@@ -1074,11 +1074,7 @@ pub fn toasts(c: &Chrome, page: Rect, stack: &ToastStack) -> Option<gpui::Statef
         .copied()
         .chain(departures.iter().map(|departure| &departure.toast))
         .collect();
-    let placement::Placement {
-        top,
-        lean_left,
-        lean_right,
-    } = placement::stack(c.layout, page, &placed);
+    let placement = placement::stack(c.layout, page, &placed);
     let motion = |late, arrived, leave_start, recovery, departing| CardMotion {
         late,
         arrived,
@@ -1095,9 +1091,9 @@ pub fn toasts(c: &Chrome, page: Rect, stack: &ToastStack) -> Option<gpui::Statef
             .absolute()
             .left(px(page.x))
             .w(px(page.w))
-            .pl(px(lean_left))
-            .pr(px(lean_right))
-            .top(px(top))
+            .pl(px(placement.lean_left))
+            .pr(px(placement.lean_right))
+            .top(px(placement.top))
             .flex()
             .flex_col()
             .items_center()
@@ -1107,6 +1103,7 @@ pub fn toasts(c: &Chrome, page: Rect, stack: &ToastStack) -> Option<gpui::Statef
                 div()
                     .debug_selector(move || format!("toast-slot:{index}"))
                     .relative()
+                    .left(px(placement.offset(toast)))
                     .top(px(stack.offset(toast.id, now)))
                     .child(toast_card(
                         c,
@@ -1127,11 +1124,12 @@ pub fn toasts(c: &Chrome, page: Rect, stack: &ToastStack) -> Option<gpui::Statef
             .children(departures.iter().map(|departure| {
                 let pose = departure.pose(now_ms);
                 let faded = Pose { dy: 0.0, ..pose };
+                let offset = placement.offset(&departure.toast);
                 div()
                     .debug_selector(|| "toast-leaving".into())
                     .absolute()
-                    .left(px(lean_left))
-                    .right(px(lean_right))
+                    .left(px(placement.lean_left + offset))
+                    .right(px(placement.lean_right - offset))
                     .top(px(departure.top + pose.dy))
                     .flex()
                     .justify_center()

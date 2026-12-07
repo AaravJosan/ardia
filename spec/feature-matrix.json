@@ -805,6 +805,11 @@
       "iphone": "desktop-only:desktop-pointer-and-keyboard-ux",
       "android": "desktop-only:desktop-pointer-and-keyboard-ux"
     },
+    "showNewTabToast": {
+      "desktop": "implemented",
+      "iphone": "desktop-only:desktop-background-tab-toast",
+      "android": "desktop-only:desktop-background-tab-toast"
+    },
     "showProfileDots": {
       "desktop": "implemented",
       "iphone": "desktop-only:desktop-sidebar-and-toolbar-layout",
