@@ -305,6 +305,15 @@ fn the_new_tab_toast_centres_on_the_window_beside_an_open_sidebar(cx: &mut TestA
         toast.left() > sidebar.right(),
         "{toast:?} clears {sidebar:?}"
     );
+    browser
+        .visual(cx)
+        .simulate_resize(gpui::size(gpui::px(500.0), gpui::px(700.0)));
+    browser.redraw(cx);
+    let narrow = browser.drawn(cx, "new-tab-toast");
+    assert!(
+        (centre_x(narrow) - window_centre(&browser, cx)).abs() < 1.0,
+        "{narrow:?} stays centred when the page narrows"
+    );
 }
 
 #[gpui::test]
