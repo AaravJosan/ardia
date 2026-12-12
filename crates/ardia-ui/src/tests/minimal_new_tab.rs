@@ -849,13 +849,16 @@ fn a_late_clipboard_answer_pastes_only_into_the_tab_it_was_pressed_on(cx: &mut T
         "a paste answered after the tab changed opens nothing on the new tab"
     );
     browser.keys(cx, "cmd-v");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
     answer("https://example.com/second");
     cx.run_until_parked();
     browser.redraw(cx);
     assert_eq!(
         browser.view(cx, |view| view.panel.typed().to_owned()),
         "https://example.com/second",
-        "a paste answered on the tab it was pressed on opens the omnibar"
+        "a slow paste answered on the tab it was pressed on still opens the omnibar"
     );
 }
 

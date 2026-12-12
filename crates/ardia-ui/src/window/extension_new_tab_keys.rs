@@ -83,17 +83,11 @@ impl BrowserWindowView {
             });
             return;
         }
+        let (send, receive) = futures::channel::oneshot::channel();
+        crate::primitives::text_input::read_clipboard_text(cx, move |text, _| {
+            let _ = send.send(text);
+        });
         cx.spawn_in(window, async move |view, cx| {
-            let (send, receive) = futures::channel::oneshot::channel();
-            let _ = view.update_in(cx, |_, window, cx| {
-                crate::primitives::text_input::with_clipboard_text(
-                    window,
-                    cx,
-                    move |text, _, _| {
-                        let _ = send.send(text);
-                    },
-                );
-            });
             let Ok(Some(text)) = receive.await else {
                 return;
             };
