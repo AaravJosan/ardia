@@ -7,11 +7,14 @@ use ardia_state::sync_engine::scope::{
 };
 use ardia_state::sync_engine::sync_core::SyncKeys;
 use ardia_state::sync_engine::{IndexMap, IndexSet};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zeroize::Zeroize;
 
 use super::{CycleContext, data_engine};
+
+mod receipts;
+
+use receipts::{PartialRevisions, PasswordReceipts};
 
 pub const PASSWORD: &str = "pws:";
 pub const READ_INTERVAL_MS: i64 = 30_000;
@@ -32,28 +35,6 @@ pub struct SealedLogin {
     pub created: i64,
     receipt_only: bool,
 }
-
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-struct PasswordReceipts {
-    rows: IndexMap<String, String>,
-    stamp: String,
-    continuing: bool,
-}
-
-impl PasswordReceipts {
-    fn allows_replacement(&self, stamp: &str) -> bool {
-        self.stamp.as_str() < stamp || (self.continuing && self.stamp == stamp)
-    }
-
-    fn note_attempt(&mut self, stamp: &str, continuing: bool) {
-        if self.stamp.as_str() <= stamp {
-            self.stamp = stamp.to_owned();
-            self.continuing = continuing;
-        }
-    }
-}
-
-type PartialRevisions = IndexMap<String, PasswordReceipts>;
 
 enum SaveResult {
     Saved,
