@@ -129,7 +129,9 @@ Three pieces, all run on a Mac mini (`mini`, or `mini2`), never on the owner's w
   spare renderers and the hang watcher off (as Chromium's `tools/pgo/generate_profile.py` runs its benchmarks). It
   waits up to `--drain` (120 s) after the browser closes for every process to write its profile and exit before
   killing anything (a hidden Ardia 0.2.51-nightly.6 exits 144 ms after `Browser.close`, its helpers 170 ms after it,
-  so nothing waits that long). After each workload it refuses a capture with no `.profraw`, an empty one or one without the raw
+  so nothing waits that long). In a hidden Ardia window, `requestAnimationFrame` can stop after a scripted scroll and
+  CDP input events can go unanswered, so the browsing exercise waits at most 250 ms for a frame, input is best effort,
+  and one `--timeout` deadline bounds the whole browsing run (3 tabs x 3 pages took 94 s there). After each workload it refuses a capture with no `.profraw`, an empty one or one without the raw
   profile magic, merges it (`llvm-profdata merge -failure-mode=any`) and checks that the workload's profile counts
   `HTMLDocumentParser`, which only renderers run: a sandboxed or killed renderer stops the run there, not hours later.
   The workload profiles are then merged with `-weighted-input` into one `.profdata`, and its function count, maximum
@@ -183,6 +185,7 @@ node scripts/benchmarks/desktop/pgo-train.mjs run --app $PGO/apps/instrumented/A
 
 # 4. The release engine from this same checkout, then the optimized one with the profile (another full build,
 #    about 5 h), and an Ardia for each
+scripts/agent/engine-build --print-args
 scripts/agent/engine-build
 scripts/build-gpui-macos.sh --release --out $PGO/apps/main --local-engine
 scripts/agent/engine-build --out-dir PGO_Optimized_arm64 --pgo-phase 2 --pgo-data $PGO/ardia.profdata
@@ -196,7 +199,11 @@ node scripts/benchmarks/desktop/speedometer.mjs run --suite $PGO/suites/speedome
 node scripts/benchmarks/desktop/speedometer.mjs report --out $PGO/sp-1 --md $PGO/sp-1.md
 ```
 
-Step 4 rebuilds `Release_GN_arm64` from the same checkout first, so the two Ardias differ only by profile. Ardia passes
+Step 4 rebuilds `Release_GN_arm64` from the same checkout first, so the two Ardias differ only by profile. That
+holds only while `out/Release_GN_arm64/args.gn` is still `gn_defines.sh`'s: `engine-build` never rewrites the release
+args, so step 4 starts with `--print-args`, which must report that it matches `out/Release_GN_arm64/args.gn`. If it
+says the file differs, refresh it with `engine/patches/build/02-gn-args.sh --apply` under the chromium lock before building, or
+the comparison measures more than the profile. Ardia passes
 `--no-sandbox` and `--disable-features` from its command line to the engine unchanged
 (`crates/ardia-engine/src/launch.rs` refuses only `user-data-dir`, test-only and field-trial seed switches), and its
 helpers inherit `LLVM_PROFILE_FILE`. Keep `ardia.profdata` where it is: `args.gn` names it by absolute path, so the optimized out dir rebuilds from it. The

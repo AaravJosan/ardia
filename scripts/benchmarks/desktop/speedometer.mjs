@@ -107,6 +107,11 @@ export function launchEnv(name, { home, port, extra = [] }) {
   return env;
 }
 
+export function wholeSeconds(name, value, max) {
+  if (!/^\d+$/.test(String(value)) || Number(value) > max) throw new Error(`--${name} must be whole seconds from 0 to ${max}, got ${value}`);
+  return Number(value);
+}
+
 export function positiveInteger(name, value, max = Number.MAX_SAFE_INTEGER) {
   if (!/^[1-9]\d*$/.test(String(value)) || Number(value) > max) throw new Error(`--${name} must be a whole number from 1 to ${max}, got ${value}`);
   return Number(value);
@@ -147,7 +152,7 @@ export function appFingerprint(app) {
   return hashFiles([executable, ...engines].map((f) => realpathSync(f)), "");
 }
 
-function realPathOf(path) {
+export function realPathOf(path) {
   const full = resolve(path);
   if (existsSync(full)) return realpathSync(full);
   const parent = dirname(full);
@@ -615,7 +620,7 @@ async function main() {
   for (const key of ["rounds", "iterations", "timeout"]) positiveInteger(key, values[key]);
   for (const key of ["port", "page-port"]) positiveInteger(key, values[key], 65535);
   if (values.port === values["page-port"]) throw new Error("--port and --page-port must differ");
-  for (const key of ["settle", "drain"]) if (!/^\d+$/.test(values[key])) throw new Error(`--${key} must be a whole number of seconds, got ${values[key]}`);
+  for (const key of ["settle", "drain"]) wholeSeconds(key, values[key], 3600);
   if (command === "run") {
     if (!values.suite) throw new Error("--suite is required");
     await run({ ...values, suite: resolve(values.suite), rounds: +values.rounds, iterations: +values.iterations, settle: +values.settle,

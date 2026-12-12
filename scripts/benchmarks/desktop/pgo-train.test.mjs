@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,7 +9,7 @@ import {
   APP_NAME, DEFAULT_REPEATS, DEFAULT_WEIGHTS, FIXTURE_KINDS, INDEXED_MAGIC, PROFRAW_NAME, RAW_MAGIC, SUITE_DRIVERS, TRAINING_ARGS, WORKLOADS,
   appProblem, browsingPlan, checkProfraw, dirProblem, fetchLlvmCommand, findLlvmProfdata, fixturePage, hasProfileCounters, mergeAll,
   mergeFinalArgs, mergeWorkloadArgs, options, parseCounts, parseShow, parseWorkloads, planLines, probeCount, profileEnv, profrawFiles,
-  speedometerArgv, suiteSource, trainingLlvm,
+  speedometerArgv, suiteSource, trainingLlvm, driveBrowsing, toolProblem, speedometerResults,
 } from "./pgo-train.mjs";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "pgo-train.mjs");
@@ -47,7 +47,10 @@ function profilingWorks() {
   const dir = mkdtempSync(join(tmpdir(), "pgo-train-probe-"));
   try {
     writeFileSync(join(dir, "p.c"), "int main(void) { return 0; }\n");
-    return compile(["-fprofile-generate", join(dir, "p.c"), "-o", join(dir, "p")]).status === 0;
+    if (compile(["-fprofile-generate", join(dir, "p.c"), "-o", join(dir, "p")]).status !== 0) return false;
+    const ran = spawnSync(join(dir, "p"), [], { env: { ...process.env, LLVM_PROFILE_FILE: join(dir, "p.profraw") } });
+    if (ran.status !== 0 || !existsSync(join(dir, "p.profraw"))) return false;
+    return spawnSync(profdata, ["merge", "-output=" + join(dir, "p.profdata"), join(dir, "p.profraw")]).status === 0;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -109,6 +112,18 @@ test("training refuses xcrun's llvm-profdata unless it was asked for, since the 
   for (const source of ["--llvm-profdata", "fetch-llvm", "the Chromium tree's toolchain"]) {
     assert.deepEqual(trainingLlvm({ path: "/l", source }), { path: "/l", source });
   }
+});
+
+test("fetch-llvm sees through a symlinked Chromium tree or --llvm-dir", (t) => {
+  const dir = scratch(t);
+  mkdirSync(join(dir, "real-src/third_party"), { recursive: true });
+  symlinkSync(join(dir, "real-src"), join(dir, "link-src"));
+  mkdirSync(join(dir, "elsewhere"));
+  symlinkSync(join(dir, "real-src/third_party"), join(dir, "elsewhere/llvm-link"));
+  assert.throws(() => fetchLlvmCommand(join(dir, "link-src"), join(dir, "real-src/third_party/llvm-build")), /outside the Chromium tree/);
+  assert.throws(() => fetchLlvmCommand(join(dir, "real-src"), join(dir, "link-src/third_party/llvm-build")), /outside the Chromium tree/);
+  assert.throws(() => fetchLlvmCommand(join(dir, "real-src"), join(dir, "elsewhere/llvm-link/not-yet/llvm")), /outside the Chromium tree/);
+  assert.equal(fetchLlvmCommand(join(dir, "link-src"), join(dir, "elsewhere/llvm")).at(-1), `--output-dir=${join(dir, "elsewhere/llvm")}`);
 });
 
 test("fetch-llvm never points update.py at the Chromium tree, whose llvm-build it would wipe", () => {
@@ -220,13 +235,37 @@ test("the browsing plan is the same every run for a seed and only names real pag
 });
 
 test("MotionMark is ready only once it has measured the frame rate it runs at", () => {
+  const button = { disabled: true };
+  const document = { readyState: "complete", getElementById: (id) => (id === "start-button" ? button : null) };
   const ready = (state) => new Function("document", "globalThis", "benchmarkController", `return (${SUITE_DRIVERS.motionmark.ready});`)(
-    { readyState: "complete" }, { benchmarkController: state }, state);
-  const controller = { startBenchmark() {}, benchmarkDefaultParameters: {} };
+    document, { benchmarkController: state }, state);
+  const controller = { startBenchmark() {}, benchmarkDefaultParameters: { "frame-rate": 60 } };
   assert.equal(ready(controller), false);
-  controller.benchmarkDefaultParameters["frame-rate"] = 120;
+  button.disabled = false;
   assert.equal(ready(controller), true);
   assert.equal(ready(undefined), false);
+});
+
+test("a JetStream subtest that throws ends the run with its errors instead of aborting the training", async () => {
+  const run = (JetStream) => new Function("JetStream", `return (${SUITE_DRIVERS.jetstream.run});`)(JetStream);
+  const failing = { errors: [{ benchmark: "Box2D", error: "RangeError: boom" }], start: () => Promise.reject(new Error("boom")) };
+  assert.deepEqual(await run(failing), { ok: false, stopped: "Error: boom", errors: ["Error: boom", "Box2D: RangeError: boom"] });
+  assert.deepEqual(await run({ errors: [], start: () => Promise.resolve() }), { ok: true, errors: [] });
+});
+
+test("the browsing workload stops at its --timeout deadline instead of waiting out each step", { timeout: 10000 }, async () => {
+  const page = {
+    send: async () => ({}),
+    close() {},
+    evaluate: (expression, ms = 15000) => expression.startsWith("__pgoExercise")
+      ? new Promise((_, fail) => setTimeout(() => fail(new Error("Runtime.evaluate: timeout")), ms))
+      : Promise.resolve(true),
+  };
+  const browser = { send: async () => ({}) };
+  const started = Date.now();
+  await assert.rejects(driveBrowsing({ browser, port: 1, base: "http://x", plan: browsingPlan({ tabs: 2, pages: 2, seed: 1 }),
+    deadline: Date.now() + 300, open: async () => ({ page, targetId: "t" }) }), /browsing: past its --timeout deadline/);
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
 
 test("the suite drivers' page expressions parse", () => {
@@ -246,7 +285,7 @@ test("options refuse what would lose or poison a profile before anything runs", 
   assert.throws(() => options([...base, "--out", join(dir, "raw/ardia.profdata")]), /outside --profraw-dir/);
   assert.throws(() => options(["run", "--profraw-dir", "r", "--out", "o.profdata"]), /--app is required/);
   assert.throws(() => options([...base, "--out", "o.profdata", "--port", "9", "--page-port", "9"]), /must differ/);
-  assert.throws(() => options([...base, "--out", "o.profdata", "--drain", "1.5"]), /--drain must be a whole number/);
+  assert.throws(() => options([...base, "--out", "o.profdata", "--drain", "1.5"]), /--drain must be whole seconds/);
   assert.throws(() => options([...base, "--out", "o.profdata", "--tabs", "0"]), /--tabs must be a whole number/);
   assert.throws(() => options([...base, "--out", "o.profdata", "extra"]), /unexpected argument extra/);
   const opt = options([...base, "--out", "o.profdata", "--workloads", "browsing,jetstream", "--repeats", "browsing=5", "--jetstream", "https://x/"]);
@@ -273,23 +312,82 @@ test("the plan names every command and stops on each problem", () => {
   assert.match(bad.lines.at(-1), /would stop: 5 problems/);
 });
 
-function fakeLlvm(dir, { probe = "40" } = {}) {
+function fakeLlvm(dir, { probe = "40", functions = "1114069" } = {}) {
   const log = join(dir, "llvm.log");
   const path = write(join(dir, "bin/llvm-profdata"), `#!/bin/sh
-printf '%s\\n' "$*" >> "${log}"
+for a in "$@"; do printf '%s\\037' "$a" >> "${log}"; done
+printf '\\n' >> "${log}"
+[ "$1" = --version ] && exit 0
 case "$1" in
   merge)
     for a in "$@"; do case "$a" in -output=*) printf '\\377lprofi\\201fake' > "\${a#-output=}" ;; esac; done ;;
   show)
     case "$2" in
       -function=*) printf ':ir\\nprobe\\n# Func Hash:\\n1\\n# Num Counters:\\n1\\n# Counter Values:\\n${probe}\\n' ;;
-      *) printf 'Total functions: 1114069\\nMaximum function count: 900\\nMaximum internal block count: 77\\n' ;;
+      *) printf 'Total functions: ${functions}\\nMaximum function count: 900\\nMaximum internal block count: 77\\n' ;;
     esac ;;
 esac
 `);
   chmodSync(path, 0o755);
   return { path, log };
 }
+
+const loggedCalls = (file) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => line.split("\x1f").slice(0, -1));
+
+test("a final profile that fails validation is never published, so the merge can be retried (fake llvm-profdata)", (t) => {
+  const dir = scratch(t);
+  const profrawDir = join(dir, "raw dir (pgo)");
+  write(join(profrawDir, "speedometer/default-1_0.profraw"), raw());
+  const out = join(dir, "out dir (pgo)/ardia.profdata");
+  const bad = fakeLlvm(join(dir, "bad"), { functions: "0" });
+  assert.throws(() => mergeAll({ llvm: bad.path, profrawDir, workloads: ["speedometer"], weights: DEFAULT_WEIGHTS, out, probe: "" }), /holds no functions/);
+  assert.equal(existsSync(out), false);
+  assert.deepEqual(readdirSync(dirname(out)), []);
+  const good = fakeLlvm(join(dir, "good"));
+  assert.equal(mergeAll({ llvm: good.path, profrawDir, workloads: ["speedometer"], weights: DEFAULT_WEIGHTS, out, probe: "" }).stats.functions, 1114069);
+  assert.equal(loggedCalls(good.log).at(-1)[0], "show");
+  write(join(dir, "taken.profdata"), "someone else's");
+  assert.throws(() => mergeAll({ llvm: good.path, profrawDir, workloads: ["speedometer"], weights: DEFAULT_WEIGHTS, out: join(dir, "taken.profdata"), probe: "" }), /already exists/);
+  assert.equal(readFileSync(join(dir, "taken.profdata"), "utf8"), "someone else's");
+});
+
+test("llvm-profdata must be a file that runs, checked before any workload", (t) => {
+  const dir = scratch(t);
+  mkdirSync(join(dir, "folder"));
+  assert.match(toolProblem(join(dir, "folder")), /isn't a file/);
+  write(join(dir, "plain"), "#!/bin/sh\nexit 0\n");
+  assert.match(toolProblem(join(dir, "plain")), /can't run/);
+  const broken = write(join(dir, "broken"), "#!/bin/sh\nexit 3\n");
+  chmodSync(broken, 0o755);
+  assert.match(toolProblem(broken), /--version failed/);
+  assert.equal(toolProblem(fakeLlvm(dir).path), null);
+});
+
+test("Speedometer results that can't be read fail the workload with the file named", (t) => {
+  const dir = scratch(t);
+  assert.throws(() => speedometerResults(join(dir, "none")), new RegExp(`can't read Speedometer's results in ${join(dir, "none/runs.jsonl").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  write(join(dir, "torn/runs.jsonl"), '{"ok": true}\n{"ok":');
+  assert.throws(() => speedometerResults(join(dir, "torn")), /can't read Speedometer's results/);
+  write(join(dir, "fine/runs.jsonl"), '{"ok":true}\n{"ok":false,"error":"x"}\n');
+  assert.deepEqual(speedometerResults(join(dir, "fine")), [{ ok: true }, { ok: false, error: "x" }]);
+});
+
+test("merge has no dry run, and --drain is bounded whole seconds", (t) => {
+  assert.throws(() => options(["merge", "--dry-run", "--profraw-dir", "r", "--out", "o.profdata"]), /merge has no --dry-run/);
+  const base = ["run", "--app", "A.app", "--profraw-dir", "r", "--out", "o.profdata"];
+  assert.throws(() => options([...base, "--drain", "9".repeat(309)]), /--drain must be whole seconds from 0 to 3600/);
+  assert.throws(() => options([...base, "--drain", "3601"]), /--drain must be whole seconds from 0 to 3600/);
+  assert.equal(options([...base, "--drain", "0"]).drain, 0);
+  assert.equal(options([...base, "--drain", "3600"]).drain, 3600);
+});
+
+test("--app resolves symlinks before the /Applications check, and launches the resolved bundle", { skip: !existsSync("/Applications") && "no /Applications here" }, (t) => {
+  const dir = scratch(t);
+  symlinkSync("/Applications", join(dir, "Apps"));
+  const opt = options(["run", "--app", join(dir, "Apps/Anything.app"), "--profraw-dir", join(dir, "r"), "--out", join(dir, "o.profdata")]);
+  assert.equal(opt.app, "/Applications/Anything.app");
+  assert.match(appProblem(opt.app), /never a bundle in \/Applications/);
+});
 
 test("the merge pipeline checks every capture, probes renderers, then merges by weight (fake llvm-profdata)", (t) => {
   const dir = scratch(t);
@@ -302,9 +400,15 @@ test("the merge pipeline checks every capture, probes renderers, then merges by 
   const merged = mergeAll({ llvm: llvm.path, profrawDir, workloads: ["speedometer", "browsing"], weights: DEFAULT_WEIGHTS, out, probe: "HTMLDocumentParser" });
   assert.deepEqual(merged.stats, { functions: 1114069, maxFunctionCount: 900, maxBlockCount: 77, totalCount: null, bytes: 12 });
   assert.deepEqual(merged.parts.map((p) => [p.workload, p.profraw, p.probe, p.weight]), [["speedometer", 1, 40, 6], ["browsing", 2, 40, 2]]);
-  const calls = readFileSync(llvm.log, "utf8").trim().split("\n");
-  assert.deepEqual(calls.map((c) => c.split(" ").slice(0, 2).join(" ")), ["merge -failure-mode=any", "show -function=HTMLDocumentParser", "merge -failure-mode=any", "show -function=HTMLDocumentParser", "merge -failure-mode=any", "show " + out]);
-  assert.match(calls[4], new RegExp(`-weighted-input=6,${profrawDir}/speedometer\\.profdata -weighted-input=2,${profrawDir}/browsing\\.profdata$`));
+  const calls = loggedCalls(llvm.log);
+  assert.deepEqual(calls.map((c) => c.slice(0, 2)), [["merge", "-failure-mode=any"], ["show", "-function=HTMLDocumentParser"], ["merge", "-failure-mode=any"],
+    ["show", "-function=HTMLDocumentParser"], ["merge", "-failure-mode=any"], ["show", calls[5][1]]]);
+  assert.deepEqual(calls[4].slice(-2), [`-weighted-input=6,${profrawDir}/speedometer.profdata`, `-weighted-input=2,${profrawDir}/browsing.profdata`]);
+  assert.equal(calls[4][2], `-output=${calls[5][1]}`);
+  assert.equal(dirname(calls[5][1]), dirname(out));
+  assert.notEqual(calls[5][1], out);
+  assert.equal(readFileSync(out).subarray(0, 8).toString("hex"), INDEXED_MAGIC);
+  assert.deepEqual(readdirSync(dirname(out)), ["ardia.profdata"]);
 });
 
 test("a workload whose renderers wrote nothing stops the merge (fake llvm-profdata)", (t) => {

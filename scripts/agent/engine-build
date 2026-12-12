@@ -82,7 +82,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --out-dir | --pgo-phase | --pgo-data)
-      [[ $# -ge 2 && -n "$2" ]] || { echo "engine-build: $1 needs a value" >&2; usage; }
+      [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { echo "engine-build: $1 needs a value (spell a path that starts with - as ./-…)" >&2; usage; }
       case "$1" in
         --out-dir) out_dir="$2" ;;
         --pgo-phase) pgo_phase="$2" ;;
@@ -133,8 +133,8 @@ fi
 [[ "$pgo_phase" != 2 || -n "$pgo_data" ]] || fail "--pgo-phase 2 needs --pgo-data <file.profdata> (merge it with scripts/benchmarks/desktop/pgo-train.mjs)"
 if [[ -n "$pgo_data" ]]; then
   [[ "$pgo_data" == /* ]] || pgo_data="$PWD/$pgo_data"
-  [[ -d "$(dirname "$pgo_data")" ]] || fail "--pgo-data: no such file: $pgo_data"
-  pgo_data="$(cd "$(dirname "$pgo_data")" && pwd -P)/$(basename "$pgo_data")"
+  pgo_folder=$(cd "$(dirname "$pgo_data")" 2>/dev/null && pwd -P) || fail "--pgo-data: no such file, or its folder can't be entered: $pgo_data"
+  pgo_data="$pgo_folder/$(basename "$pgo_data")"
 fi
 separate=""
 [[ "$name" == "$release_name" ]] || separate=1
@@ -156,12 +156,15 @@ check_target() {
   [[ ! -L "$src/out" && ! -L "$target" ]] || fail "$src/out or $target is a symlink: refusing to write through it"
   [[ ! -e "$target" || -d "$target" ]] || fail "$target isn't a directory"
   [[ ! -d "$target" || -f "$target/$marker" ]] || fail "$target already exists and engine-build --out-dir didn't make it (no $marker): pick another name"
+  if [[ -e "$target/args.gn" || -L "$target/args.gn" ]] && { [[ -L "$target/args.gn" ]] || [[ ! -f "$target/args.gn" ]]; }; then
+    fail "$target/args.gn isn't a regular file: refusing to write it"
+  fi
   if [[ -d "$target" && -d "$release" && "$(cd "$target" && pwd -P)" == "$(cd "$release" && pwd -P)" ]]; then
     fail "$target is the release out dir under another name"
   fi
   if [[ ! -d "$target" ]]; then
-    local free_kb min_free_gb=${AC_ENGINE_BUILD_MIN_FREE_GB:-60}
-    [[ "$min_free_gb" =~ ^[0-9]+$ ]] || fail "AC_ENGINE_BUILD_MIN_FREE_GB takes whole gigabytes, got $min_free_gb"
+    local free_kb min_free_gb=${AC_ENGINE_BUILD_MIN_FREE_GB-60}
+    [[ "$min_free_gb" =~ ^(0|[1-9][0-9]{0,5})$ ]] || fail "AC_ENGINE_BUILD_MIN_FREE_GB takes whole gigabytes from 0 to 999999, got '$min_free_gb'"
     free_kb=$(df -Pk "$src/out" | awk 'NR == 2 { print $4 }')
     (( free_kb / 1048576 >= min_free_gb )) || fail "$(( free_kb / 1048576 )) GB free under $src/out, a new out dir needs $min_free_gb (AC_ENGINE_BUILD_MIN_FREE_GB)"
   fi
@@ -175,7 +178,14 @@ if [[ -n "$print_args" ]]; then
   if [[ -n "$separate" ]]; then
     echo "engine-build: args.gn for out/$name (written there before gn gen)" >&2
   else
-    echo "engine-build: args.gn for out/$name (the release out dir: gn gen reads the args.gn already there)" >&2
+    echo "engine-build: args.gn for out/$name as gn_defines.sh writes it (engine/patches/build/02-gn-args.sh); the build reads the file already there" >&2
+    if [[ -f "$release/args.gn" ]]; then
+      if [[ "$(cat "$release/args.gn")" == "$planned_args" ]]; then
+        echo "engine-build: matches out/$name/args.gn" >&2
+      else
+        echo "engine-build: out/$name/args.gn differs from these, and the build uses it as it is: rerun 02-gn-args.sh, or compare before trusting a benchmark" >&2
+      fi
+    fi
   fi
   printf '%s\n' "$planned_args"
   exit 0
@@ -241,7 +251,7 @@ write_args() {
   if [[ ! -d "$target" ]]; then
     mkdir "$target" && : >"$target/$marker" || return 1
   fi
-  if [[ -L "$target/args.gn" ]] || { [[ -f "$target/args.gn" ]] && [[ "$(stat -f %l "$target/args.gn")" -gt 1 ]]; }; then
+  if [[ -L "$target/args.gn" ]] || { [[ -e "$target/args.gn" ]] && [[ ! -f "$target/args.gn" ]]; } || { [[ -f "$target/args.gn" ]] && [[ "$(stat -f %l "$target/args.gn")" -gt 1 ]]; }; then
     echo "engine-build: $target/args.gn is a link: refusing to write through it" >&2
     return 1
   fi

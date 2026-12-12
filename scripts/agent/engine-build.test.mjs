@@ -40,7 +40,7 @@ const values = (args, key) => args.filter((a) => a.startsWith(`${key}=`));
 test("--print-args for the release out dir is gn_defines.sh's list, untouched by the PGO options", (t) => {
   const r = run(t, ["--print-args"]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /args\.gn for out\/Release_GN_arm64 \(the release out dir/);
+  assert.match(r.stderr, /args\.gn for out\/Release_GN_arm64 as gn_defines\.sh writes it/);
   assert.deepEqual(values(r.args, "chrome_pgo_phase"), ["chrome_pgo_phase=2"]);
   assert.deepEqual(values(r.args, "pgo_data_path"), []);
   const sourced = spawnSync("bash", ["-c", 'source "$1/env.sh" && source "$1/gn_defines.sh" && printf "%s\\n" "${_gn_args[@]}" | LC_ALL=C sort', "bash", build],
@@ -103,7 +103,7 @@ test("--out-dir never names another target's release out dir, PGO or not", (t) =
   for (const name of ["Release_GN_arm64", "release_gn_arm64"]) {
     const same = run(t, ["--out-dir", name, "--print-args"]);
     assert.equal(same.status, 0, same.stderr);
-    assert.match(same.stderr, /args\.gn for out\/Release_GN_arm64 \(the release out dir/);
+    assert.match(same.stderr, /args\.gn for out\/Release_GN_arm64 as gn_defines\.sh writes it/);
     const phased = run(t, ["--out-dir", name, "--pgo-phase", "1", "--print-args"]);
     assert.equal(phased.status, 64, name);
   }
@@ -116,7 +116,7 @@ test("--out-dir names one directory under out/, never a path out of it", (t) => 
   for (const name of ["..", "../evil", "out/../Release_GN_arm64", "a/b", "/abs/out", ".hidden", "PGO..x", "-dash", "sp ace", "out/"]) {
     const r = run(t, ["--out-dir", name, "--print-args"]);
     assert.equal(r.status, 64, name);
-    assert.match(r.stderr, /--out-dir names one directory under out\//, name);
+    assert.match(r.stderr, /--out-dir names one directory under out\/|--out-dir needs a value/, name);
   }
 });
 
@@ -180,14 +180,14 @@ test("a second out dir that is a symlink, or a new one without room, is refused 
   const notDir = run(t, ["--out-dir", "PGO_File", "--pgo-phase", "1", "--print-args"]);
   assert.equal(notDir.status, 64);
   assert.match(notDir.stderr, /isn't a directory/);
-  const full = run(t, ["--out-dir", "PGO_New_arm64", "--pgo-phase", "1", "--print-args"], { env: { AC_ENGINE_BUILD_MIN_FREE_GB: "999999999" } });
+  const full = run(t, ["--out-dir", "PGO_New_arm64", "--pgo-phase", "1", "--print-args"], { env: { AC_ENGINE_BUILD_MIN_FREE_GB: "999999" } });
   assert.equal(full.status, 64);
-  assert.match(full.stderr, /GB free under .*a new out dir needs 999999999/);
+  assert.match(full.stderr, /GB free under .*a new out dir needs 999999/);
   const roomy = run(t, ["--out-dir", "PGO_New_arm64", "--pgo-phase", "1", "--print-args"], { env: { AC_ENGINE_BUILD_MIN_FREE_GB: "0" } });
   assert.equal(roomy.status, 0, roomy.stderr);
   mkdirSync(join(out, "PGO_Existing_arm64"));
   writeFileSync(join(out, "PGO_Existing_arm64/.ardia-engine-build"), "");
-  const existing = run(t, ["--out-dir", "PGO_Existing_arm64", "--pgo-phase", "1", "--print-args"], { env: { AC_ENGINE_BUILD_MIN_FREE_GB: "999999999" } });
+  const existing = run(t, ["--out-dir", "PGO_Existing_arm64", "--pgo-phase", "1", "--print-args"], { env: { AC_ENGINE_BUILD_MIN_FREE_GB: "999999" } });
   assert.equal(existing.status, 0, existing.stderr);
   mkdirSync(join(out, "Someone_Else"));
   writeFileSync(join(out, "Someone_Else/args.gn"), "is_debug=true\n");
@@ -197,6 +197,65 @@ test("a second out dir that is a symlink, or a new one without room, is refused 
     assert.match(foreign.stderr, /already exists and engine-build --out-dir didn't make it/);
   }
   assert.deepEqual(readdirSync(out).sort(), ["PGO_Existing_arm64", "PGO_File", "PGO_Instrument_arm64", "Release_GN_arm64", "Someone_Else"]);
+});
+
+test("an option's value can't be another option, so --print-args is never swallowed", (t) => {
+  const data = file(t, "ardia.profdata", INDEXED);
+  for (const args of [["--out-dir", "PGO_X", "--pgo-phase", "2", "--pgo-data", "--print-args", "--pgo-data", data], ["--out-dir", "--print-args"], ["--pgo-phase", "--dry-run"]]) {
+    const r = run(t, args);
+    assert.equal(r.status, 64, args.join(" "));
+    assert.match(r.stderr, /needs a value/);
+    assert.doesNotMatch(r.stderr, /taking the chromium lock/);
+  }
+  const dashed = file(t, "-dash.profdata", INDEXED);
+  const ok = run(t, ["--out-dir", "PGO_X", "--pgo-phase", "2", "--pgo-data", "./-dash.profdata", "--print-args"]);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.ok(values(ok.args, "pgo_data_path")[0].endsWith(`/-dash.profdata"`), dashed);
+});
+
+test("a --pgo-data folder that can't be entered stops engine-build instead of checking another path", { skip: process.getuid?.() === 0 && "root enters any folder" }, (t) => {
+  const data = file(t, "locked/ardia.profdata", INDEXED);
+  const folder = dirname(data);
+  spawnSync("chmod", ["000", folder]);
+  const r = run(t, ["--out-dir", "PGO_X", "--pgo-phase", "2", "--pgo-data", data, "--print-args"]);
+  spawnSync("chmod", ["755", folder]);
+  assert.equal(r.status, 64);
+  assert.match(r.stderr, /--pgo-data: no such file, or its folder can't be entered/);
+});
+
+test("AC_ENGINE_BUILD_MIN_FREE_GB is a bounded decimal", (t) => {
+  const { dir } = t.scratch ?? (t.scratch = scratch(t));
+  mkdirSync(join(dir, "src/out/Release_GN_arm64"), { recursive: true });
+  for (const value of ["08", "18446744073709551616", "1e3", "-1", ""]) {
+    const r = run(t, ["--out-dir", "PGO_New", "--pgo-phase", "1", "--print-args"], { env: { AC_ENGINE_BUILD_MIN_FREE_GB: value } });
+    assert.equal(r.status, 64, value);
+    assert.match(r.stderr, /AC_ENGINE_BUILD_MIN_FREE_GB takes whole gigabytes from 0 to 999999/, value);
+  }
+  assert.equal(run(t, ["--out-dir", "PGO_New", "--pgo-phase", "1", "--print-args"], { env: { AC_ENGINE_BUILD_MIN_FREE_GB: "0" } }).status, 0);
+});
+
+test("a marked out dir whose args.gn isn't a regular file is refused", (t) => {
+  const { dir } = t.scratch ?? (t.scratch = scratch(t));
+  const target = join(dir, "src/out/PGO_X");
+  mkdirSync(join(target, "args.gn"), { recursive: true });
+  writeFileSync(join(target, ".ardia-engine-build"), "");
+  const r = run(t, ["--out-dir", "PGO_X", "--pgo-phase", "1", "--print-args"]);
+  assert.equal(r.status, 64);
+  assert.match(r.stderr, /args\.gn isn't a regular file/);
+});
+
+test("--print-args for the release out dir says when the args.gn already there differs", (t) => {
+  const { dir } = t.scratch ?? (t.scratch = scratch(t));
+  const release = join(dir, "src/out/Release_GN_arm64");
+  mkdirSync(release, { recursive: true });
+  const expected = run(t, ["--print-args"]).stdout;
+  writeFileSync(join(release, "args.gn"), expected);
+  assert.match(run(t, ["--print-args"]).stderr, /matches out\/Release_GN_arm64\/args\.gn/);
+  writeFileSync(join(release, "args.gn"), expected + "use_local_hack=true\n");
+  const drifted = run(t, ["--print-args"]);
+  assert.equal(drifted.status, 0);
+  assert.equal(drifted.stdout, expected);
+  assert.match(drifted.stderr, /out\/Release_GN_arm64\/args\.gn differs from these/);
 });
 
 test("--help documents the PGO options", () => {

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { bundleVersion, connect, json, launchArgs, launchEnv, mainPid, positiveInteger, quit, suiteFile } from "./speedometer.mjs";
+import { bundleVersion, connect, json, launchArgs, launchEnv, mainPid, positiveInteger, quit, realPathOf, suiteFile, wholeSeconds } from "./speedometer.mjs";
 
 export const USAGE = `Trains Ardia's own PGO profile: drives an instrumented Ardia (chrome_pgo_phase=1) through a weighted workload
 mix, checks the raw profiles it writes and merges them into one indexed .profdata for a chrome_pgo_phase=2 build.
@@ -137,10 +137,32 @@ function xcrunProfdata() {
   return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
 }
 
+export function toolProblem(path) {
+  let stat;
+  try {
+    stat = statSync(path);
+  } catch {
+    return `llvm-profdata: no such file: ${path}`;
+  }
+  if (!stat.isFile()) return `llvm-profdata isn't a file: ${path}`;
+  try {
+    accessSync(path, constants.X_OK);
+  } catch {
+    return `llvm-profdata can't run (not executable): ${path}`;
+  }
+  const r = spawnSync(path, ["--version"], { encoding: "utf8", timeout: 30000 });
+  if (r.error || r.status !== 0) return `llvm-profdata --version failed (${r.error?.message ?? `exit ${r.status}`}): ${path}`;
+  return null;
+}
+
 export function fetchLlvmCommand(src, llvmDir) {
   const tree = resolve(src);
   const target = resolve(llvmDir);
-  if (target === tree || target.startsWith(tree + sep)) throw new Error(`--llvm-dir must be outside the Chromium tree (${tree}): update.py would wipe its llvm-build`);
+  const realTree = realPathOf(tree);
+  const realTarget = realPathOf(target);
+  if (realTarget === realTree || realTarget.startsWith(realTree + sep)) {
+    throw new Error(`--llvm-dir must be outside the Chromium tree (${realTree}): update.py would wipe its llvm-build`);
+  }
   return ["python3", join(tree, "tools/clang/scripts/update.py"), "--package=coverage_tools", `--output-dir=${target}`];
 }
 
@@ -268,12 +290,23 @@ export function mergeAll({ llvm, profrawDir, workloads, weights, out, probe }) {
 
 export function finalMerge({ llvm, weights, out, parts }) {
   mkdirSync(dirname(out), { recursive: true });
-  tool(llvm, mergeFinalArgs(out, parts.map((p) => ({ weight: weights[p.workload], file: p.file }))));
-  if (!existsSync(out) || !statSync(out).size) throw new Error(`llvm-profdata wrote no profile at ${out}`);
-  if (magicOf(out) !== INDEXED_MAGIC) throw new Error(`${out} isn't an indexed profile`);
-  const stats = { ...parseShow(tool(llvm, ["show", out])), bytes: statSync(out).size };
-  if (!stats.functions) throw new Error(`${out} holds no functions`);
-  return { out, stats, parts: parts.map((p) => ({ ...p, weight: weights[p.workload] })) };
+  if (existsSync(out)) throw new Error(`--out already exists: ${out} (never overwritten)`);
+  const staged = join(dirname(out), `.${process.pid}-${Date.now()}.profdata`);
+  try {
+    tool(llvm, mergeFinalArgs(staged, parts.map((p) => ({ weight: weights[p.workload], file: p.file }))));
+    if (!existsSync(staged) || !statSync(staged).size) throw new Error(`llvm-profdata wrote no profile for ${out}`);
+    if (magicOf(staged) !== INDEXED_MAGIC) throw new Error(`llvm-profdata's output for ${out} isn't an indexed profile`);
+    const stats = { ...parseShow(tool(llvm, ["show", staged])), bytes: statSync(staged).size };
+    if (!stats.functions) throw new Error(`the merged profile for ${out} holds no functions`);
+    try {
+      linkSync(staged, out);
+    } catch (e) {
+      throw new Error(e.code === "EEXIST" ? `--out already exists: ${out} (never overwritten)` : `couldn't publish ${out}: ${e.message}`);
+    }
+    return { out, stats, parts: parts.map((p) => ({ ...p, weight: weights[p.workload] })) };
+  } finally {
+    rmSync(staged, { force: true });
+  }
 }
 
 export function formatStats({ out, stats, parts }) {
@@ -295,10 +328,10 @@ export function speedometerArgv({ suite, out, app, rounds, profrawDir, port, pag
 export const SUITE_DRIVERS = {
   jetstream: {
     ready: "document.readyState === 'complete' && globalThis.JetStream?.isReady === true",
-    run: "JetStream.start().then(() => ({ ok: JetStream.errors.length === 0, errors: JetStream.errors.slice(0, 5).map((e) => `${e.benchmark}: ${e.error}`) }))",
+    run: "JetStream.start().then(() => ({ ok: JetStream.errors.length === 0 }), (e) => ({ ok: false, stopped: String(e) })).then((r) => ({ ...r, errors: [r.stopped, ...JetStream.errors.slice(0, 5).map((e) => `${e.benchmark}: ${e.error}`)].filter(Boolean) }))",
   },
   motionmark: {
-    ready: "document.readyState === 'complete' && typeof globalThis.benchmarkController?.startBenchmark === 'function' && benchmarkController.benchmarkDefaultParameters?.['frame-rate'] > 0",
+    ready: "document.readyState === 'complete' && typeof globalThis.benchmarkController?.startBenchmark === 'function' && document.getElementById('start-button')?.disabled === false",
     run: `new Promise((resolve) => {
   const show = benchmarkController.showResults.bind(benchmarkController);
   benchmarkController.showResults = () => {
@@ -327,7 +360,10 @@ const WORDS = "the of browser layout paint frame script style tab window render 
 const EXERCISE = `globalThis.__pgoExercise = async (seed) => {
   let s = seed >>> 0;
   const next = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
-  const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const frame = () => new Promise((r) => {
+    requestAnimationFrame(() => r());
+    setTimeout(r, 250);
+  });
   const root = document.getElementById("work");
   const list = document.createElement("ul");
   for (let i = 0; i < 800; i++) {
@@ -464,6 +500,11 @@ export function serve({ dir, port }) {
 }
 
 let current = null;
+let cancelled = null;
+
+function stopIfCancelled() {
+  if (cancelled) throw new Error(`stopped by ${cancelled}`);
+}
 
 async function withInstance({ app, home, port, env, args, drain }, body) {
   const { executable } = bundleVersion(app);
@@ -511,7 +552,9 @@ async function openTab(browser, port) {
 
 async function navigate(page, url, ready, ms = 60000) {
   await page.send("Page.navigate", { url });
-  for (let end = Date.now() + ms; Date.now() < end; await sleep(200)) if (await page.evaluate(ready).catch(() => false)) return;
+  for (let end = Date.now() + ms; Date.now() < end; await sleep(200)) {
+    if (await page.evaluate(ready, Math.max(1, Math.min(15000, end - Date.now()))).catch(() => false)) return;
+  }
   throw new Error(`${url} didn't get ready within ${ms / 1000} s`);
 }
 
@@ -539,31 +582,46 @@ async function runSuite({ workload, source, opt, round }) {
   }
 }
 
-export async function driveBrowsing({ browser, port, base, plan }) {
+export function timeLeft(deadline, cap, now = Date.now()) {
+  const ms = Math.min(cap, deadline - now);
+  if (ms <= 0) throw new Error("browsing: past its --timeout deadline");
+  return ms;
+}
+
+export async function driveBrowsing({ browser, port, base, plan, deadline = Infinity, open = openTab }) {
   const started = Date.now();
   const tabs = [];
   let steps = 0;
-  for (let t = 0; t < plan.length; t++) tabs.push(await openTab(browser, port));
+  const within = async (cap, work) => {
+    try {
+      return await work(timeLeft(deadline, cap));
+    } catch (e) {
+      if (Date.now() >= deadline) throw new Error("browsing: past its --timeout deadline");
+      throw e;
+    }
+  };
+  for (let t = 0; t < plan.length; t++) tabs.push(await within(60000, () => open(browser, port)));
   for (let i = 0; i < Math.max(...plan.map((tab) => tab.length)); i++) {
     for (const [t, { page, targetId }] of tabs.entries()) {
       const step = plan[t][i];
       if (!step) continue;
       await browser.send("Target.activateTarget", { targetId }).catch(() => {});
-      await navigate(page, base + step.path, `document.readyState === 'complete' && location.pathname === ${JSON.stringify(step.path)} && typeof __pgoExercise === 'function'`);
-      const done = await page.evaluate(`__pgoExercise(${step.seed})`, 120000);
+      await within(60000, (ms) => navigate(page, base + step.path, `document.readyState === 'complete' && location.pathname === ${JSON.stringify(step.path)} && typeof __pgoExercise === 'function'`, ms));
+      const done = await within(120000, (ms) => page.evaluate(`__pgoExercise(${step.seed})`, ms));
       if (!(done?.nodes > 0)) throw new Error(`browsing: ${step.path} ran no exercise`);
       for (let w = 0; w < 6; w++) {
-        await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 400, y: 300, deltaX: 0, deltaY: w < 4 ? 480 : -720 });
+        const delivered = await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 400, y: 300, deltaX: 0, deltaY: w < 4 ? 480 : -720 }, 2000).then(() => true, () => false);
+        if (!delivered) break;
         await sleep(30);
       }
       if (step.type) {
-        await page.evaluate("(document.querySelector('input,textarea') || document.body).focus()");
-        await page.send("Input.insertText", { text: `pgo ${step.seed % 1000} ${step.kind}` });
+        await within(15000, (ms) => page.evaluate("(document.querySelector('input,textarea') || document.body).focus()", ms));
+        await page.send("Input.insertText", { text: `pgo ${step.seed % 1000} ${step.kind}` }, 2000).catch(() => {});
       }
       if (step.back) {
-        await page.evaluate("history.back()");
+        await within(15000, (ms) => page.evaluate("history.back()", ms));
         await sleep(300);
-        await page.evaluate("history.forward()");
+        await within(15000, (ms) => page.evaluate("history.forward()", ms));
         await sleep(300);
       }
       steps++;
@@ -580,7 +638,8 @@ async function runBrowsing({ opt, round }) {
   const server = await serve({ port: opt.pagePort });
   try {
     return await withInstance(instanceOptions(opt, "browsing", round), (browser) =>
-      driveBrowsing({ browser, port: opt.port, base: `http://127.0.0.1:${opt.pagePort}`, plan: browsingPlan({ tabs: opt.tabs, pages: opt.pages, seed: 8733 + round }) }));
+      driveBrowsing({ browser, port: opt.port, base: `http://127.0.0.1:${opt.pagePort}`, plan: browsingPlan({ tabs: opt.tabs, pages: opt.pages, seed: 8733 + round }),
+        deadline: Date.now() + opt.timeout * 60000 }));
   } finally {
     server.close();
   }
@@ -589,6 +648,15 @@ async function runBrowsing({ opt, round }) {
 function instanceOptions(opt, workload, round) {
   return { app: opt.app, home: join(opt.profrawDir, "runs", `${workload}-${String(round).padStart(2, "0")}`, "home"), port: opt.port,
     env: [profileEnv(opt.profrawDir, workload)], args: TRAINING_ARGS, drain: opt.drain };
+}
+
+export function speedometerResults(out) {
+  const file = join(out, "runs.jsonl");
+  try {
+    return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  } catch (e) {
+    throw new Error(`can't read Speedometer's results in ${file}: ${e.message}`);
+  }
 }
 
 function runSpeedometer({ opt, source }) {
@@ -603,7 +671,12 @@ function runSpeedometer({ opt, source }) {
     child.once("exit", (code, signal) => {
       current = null;
       if (code !== 0) return fail(new Error(`speedometer.mjs exited ${signal ?? code}`));
-      const runs = readFileSync(join(out, "runs.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+      let runs;
+      try {
+        runs = speedometerResults(out);
+      } catch (e) {
+        return fail(e);
+      }
       const ok = runs.filter((r) => r.ok).length;
       if (!ok) return fail(new Error(`speedometer: no run finished (${runs.map((r) => r.error).filter(Boolean).join("; ")})`));
       if (ok < runs.length) log(`speedometer: ${runs.length - ok} of ${runs.length} runs failed; the finished ones still train`);
@@ -645,6 +718,7 @@ function preflight(opt) {
   let llvm;
   try {
     llvm = trainingLlvm(findLlvmProfdata({ explicit: opt.llvmProfdata }));
+    if (!llvm.problem) llvm = { ...llvm, problem: toolProblem(llvm.path) ?? undefined };
   } catch (e) {
     llvm = { problem: e.message };
   }
@@ -666,6 +740,7 @@ async function run(opt) {
   const timings = {};
   const parts = [];
   for (const workload of opt.workloads) {
+    stopIfCancelled();
     const source = opt.sources[workload];
     timings[workload] = [];
     if (workload === "speedometer") {
@@ -673,6 +748,7 @@ async function run(opt) {
       timings.speedometer.push((await runSpeedometer({ opt, source })).seconds);
     } else {
       for (let round = 0; round < opt.repeats[workload]; round++) {
+        stopIfCancelled();
         log(`${workload} ${round + 1}/${opt.repeats[workload]}`);
         const { seconds } = workload === "browsing" ? await runBrowsing({ opt, round }) : await runSuite({ workload, source, opt, round });
         timings[workload].push(seconds);
@@ -690,6 +766,8 @@ async function run(opt) {
 function merge(opt) {
   const llvm = findLlvmProfdata({ explicit: opt.llvmProfdata });
   if (llvm.warning) log(llvm.warning);
+  const unusable = toolProblem(llvm.path);
+  if (unusable) throw new Error(unusable);
   if (existsSync(opt.out)) throw new Error(`--out already exists: ${opt.out} (never overwritten)`);
   const workloads = opt.workloadsGiven ? opt.workloads : WORKLOADS.filter((w) => existsSync(join(opt.profrawDir, w)));
   if (!workloads.length) throw new Error(`no workload folders (${WORKLOADS.join(", ")}) in ${opt.profrawDir}`);
@@ -753,14 +831,17 @@ export function options(argv) {
     weights: parseCounts(values.weights, DEFAULT_WEIGHTS, "weights"),
   });
   if (opt.out.startsWith(opt.profrawDir + sep)) throw new Error("--out must be outside --profraw-dir");
-  if (command === "merge") return opt;
+  if (command === "merge") {
+    if (opt.dryRun) throw new Error("merge has no --dry-run: it only reads the profraw dir and writes --out, which it never overwrites");
+    return opt;
+  }
   if (!values.app) throw new Error("--app is required");
   for (const key of ["tabs", "pages", "timeout"]) positiveInteger(key, values[key], 1000);
   for (const key of ["port", "page-port"]) positiveInteger(key, values[key], 65535);
   if (values.port === values["page-port"]) throw new Error("--port and --page-port must differ");
-  if (!/^\d+$/.test(values.drain)) throw new Error(`--drain must be a whole number of seconds, got ${values.drain}`);
+  wholeSeconds("drain", values.drain, 3600);
   return Object.assign(opt, {
-    app: resolve(values.app),
+    app: realPathOf(resolve(values.app)),
     repeats: parseCounts(values.repeats, DEFAULT_REPEATS, "repeats"),
     sources: Object.fromEntries(opt.workloads.map((w) => [w, suiteSource(w, values[w])])),
     tabs: +values.tabs, pages: +values.pages, timeout: +values.timeout, drain: +values.drain, port: +values.port, pagePort: +values["page-port"],
@@ -770,6 +851,7 @@ export function options(argv) {
 function quitOnSignal(signal) {
   process.once(signal, () => {
     const running = current;
+    cancelled = signal;
     log(`${signal}: stopping`);
     const child = running?.child;
     const stopped = child && child.exitCode === null && child.signalCode === null
@@ -792,6 +874,7 @@ async function main() {
   if (opt.command === "merge") return merge(opt);
   quitOnSignal("SIGINT");
   quitOnSignal("SIGTERM");
+  quitOnSignal("SIGHUP");
   return run(opt);
 }
 
