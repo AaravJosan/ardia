@@ -238,6 +238,23 @@ fn the_settings_search_finds_a_command_by_a_combo_typed_in_words(cx: &mut TestAp
             .expect("open");
         assert_eq!(hits, ["newLittleArdia"], "{query}");
     }
+    for (query, expected) in [
+        ("ctrl tab", "tabSwitcher:forward"),
+        ("ctrl+tab", "tabSwitcher:forward"),
+        ("ctrl+shift+tab", "tabSwitcher:backward"),
+        ("ctrl shift tab", "tabSwitcher:backward"),
+    ] {
+        let hits = handle
+            .update(cx, |view, _, _| {
+                view.query = query.into();
+                crate::settings::panes::key_hits(view)
+                    .into_iter()
+                    .map(|hit| hit.id.to_string())
+                    .collect::<Vec<_>>()
+            })
+            .expect("open");
+        assert_eq!(hits, [expected], "{query}");
+    }
     let hits = handle
         .update(cx, |view, _, _| {
             view.query = "new tab".into();

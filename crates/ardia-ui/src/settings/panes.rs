@@ -2379,17 +2379,15 @@ fn other_keys(
     also
 }
 
-fn resolve_shortcuts(view: &SettingsWindowView) -> Vec<ResolvedShortcut> {
-    let platform = Platform::current();
-    let sources = ardia_state::shortcuts::default_sources(platform, &view.state.profile_order);
-    let overrides = &view.state.settings.shortcuts;
-    let map = crate::keybindings::resolve_bindings_on(&sources, overrides, &view.shift_layer);
+fn shortcut_rows(
+    state: &ardia_state::BrowserState,
+) -> impl Iterator<Item = ((usize, usize), SharedString, SharedString)> {
     let paths = menu_paths();
     let profiles_at = menu_position(Command::NextProfile.id());
-    let mut listed: Vec<ListedShortcut> = COMMANDS
+    COMMANDS
         .iter()
         .filter(|spec| spec.command != Command::TabSwitcher)
-        .filter(|spec| {
+        .filter(move |spec| {
             if paths.is_empty() {
                 !spec.command.id().starts_with("std:")
             } else {
@@ -2416,10 +2414,19 @@ fn resolve_shortcuts(view: &SettingsWindowView) -> Vec<ResolvedShortcut> {
             ),
         ])
         .chain(
-            profile_shortcut_rows(&view.state)
+            profile_shortcut_rows(state)
                 .into_iter()
-                .map(|(id, title)| ((profiles_at, 0), id, title)),
+                .map(move |(id, title)| ((profiles_at, 0), id, title)),
         )
+}
+
+fn resolve_shortcuts(view: &SettingsWindowView) -> Vec<ResolvedShortcut> {
+    let platform = Platform::current();
+    let sources = ardia_state::shortcuts::default_sources(platform, &view.state.profile_order);
+    let overrides = &view.state.settings.shortcuts;
+    let map = crate::keybindings::resolve_bindings_on(&sources, overrides, &view.shift_layer);
+    let paths = menu_paths();
+    let mut listed: Vec<ListedShortcut> = shortcut_rows(&view.state)
         .map(|(position, id, title)| {
             let primary = map.primary(&id).copied();
             let shown = primary.map(|s| s.format(platform));
@@ -4053,15 +4060,8 @@ fn resolve_key_hits(view: &SettingsWindowView) -> Vec<KeyHit> {
     );
     let keys = combo.format(platform);
     let paths = menu_paths();
-    COMMANDS
-        .iter()
-        .map(|spec| {
-            (
-                SharedString::new_static(spec.command.id()),
-                SharedString::new_static(spec.title),
-            )
-        })
-        .chain(profile_shortcut_rows(&view.state))
+    shortcut_rows(&view.state)
+        .map(|(_, id, title)| (id, title))
         .filter(|(id, _)| {
             map.bindings(id)
                 .iter()
