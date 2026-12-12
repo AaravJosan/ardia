@@ -1690,10 +1690,14 @@ const TrayRows = memo(function TrayRows({ dismissDrag }: { dismissDrag: GestureT
     const body = (
       <Animated.View key="caption" testID="searchPanelCaption" pointerEvents={passesThrough ? "box-none" : undefined} entering={resultsIn} exiting={resultsOut} style={styles.rows}>
         {currentPage ? <View style={styles.searchPanelRowsContent}>{currentPage}</View> : null}
-        <View pointerEvents={passesThrough ? "none" : undefined} style={[styles.rows, styles.incognitoNote]}>
-          {Platform.OS === "android" ? <IncognitoMark size={64} color={searchPanel.incognito.caption} /> : null}
-          {captionText}
-        </View>
+        {passesThrough ? (
+          <View pointerEvents="none" style={[styles.rows, styles.incognitoNote]}>{captionText}</View>
+        ) : (
+          <View style={[styles.rows, styles.incognitoNote]}>
+            {Platform.OS === "android" ? <IncognitoMark size={64} color={searchPanel.incognito.caption} /> : null}
+            {captionText}
+          </View>
+        )}
       </Animated.View>
     );
     return passesThrough ? body : <GestureDetector gesture={dismissDrag}>{body}</GestureDetector>;

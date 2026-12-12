@@ -210,7 +210,8 @@ extension SearchStageView {
   }
 
   func revealTravel(after delay: TimeInterval, over duration: TimeInterval, emitsReveal: Bool = true) {
-    let shouldEmit = emitsReveal && !hasRevealed
+    let firstReveal = !hasRevealed
+    let shouldEmit = emitsReveal && firstReveal
     hasRevealed = true
     revealsContents = true
     stopWaitingForContent()
@@ -218,7 +219,11 @@ extension SearchStageView {
     let curve = ArdiaDesign.MotionCurve.easeOut(duration: duration)
     let ids: [String?] = travelReveal.revealsFieldWithRows ? [revealNativeId, rowsRevealNativeId] : [rowsRevealNativeId]
     for id in ids.compactMap({ $0 }) {
-      Self.find(nativeId: id, in: self)?.restartStageOpacityFade(to: 1, after: delay, from: base, curve: curve)
+      guard let view = Self.find(nativeId: id, in: self) else { continue }
+      view.restartStageOpacityFade(to: 1, after: delay, from: base, curve: curve)
+      if firstReveal, id == rowsRevealNativeId, docked, !reduceMotionNow {
+        view.restartStageRise(by: BrowseLayout.stageRowsRiseDistance, after: delay, from: base, on: Motion.stageRowsRise)
+      }
     }
     if shouldEmit { onReveal(["late": false]) }
   }
