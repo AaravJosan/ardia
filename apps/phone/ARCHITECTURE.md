@@ -3564,8 +3564,9 @@ everywhere. Every motion value that was picked by platform now takes the iPhone'
 
 The search field grows out of the bar in about 200 ms with no bounce: the stage's `stageDeepen`, `stageOpenWiden`
 and `stageOpenSpring` are critically damped 0.2 s springs on iPhone, and Android's tray arrives on a 0.2 s critically
-damped spring and rises in 200 ms. On Android a page under the search panel is frosted (`trayDim` carries a thin
-`LookFrost`), as iPhone's docked search blurs it with `SearchStageBackdrop`. The Start page keeps its 280 ms rise.
+damped spring and rises in 200 ms. On Android 13 and later the Glass search panel uses live glass behind the dim layer.
+Thin frost over a WebView defaults to a solid fill. Classic and older Android keep the dim layer alone.
+iPhone docked search uses `SearchStageBackdrop`. The Start page keeps its 280 ms rise.
 The deck entrance and drawn menus use critically damped springs with a 0.28 s response and overshoot clamping. Drawn menus close in 180 ms.
 Sheets use a 0.34 or 0.36 s response to open and 0.28 s to close. Press release uses 0.22 s.
 With Reduce Motion the browsing bar fades in place and the compact pill changes position without sliding.
