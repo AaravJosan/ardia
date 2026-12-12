@@ -642,7 +642,7 @@ test("StagedTray exposes Close Search, docked pins/rows, and solid panel face wi
         "./SuggestionRow": { panelRowLayout: {}, panelTitleLines: 1, SuggestionRow: Stub("SuggestionRow") },
         "./MaterialSearchView": { MaterialSearchTray: Stub("MaterialSearchTray") },
         "./NewTabPins": { DockedPins: Stub("DockedPins"), PanelPins: Stub("PanelPins"), usePanelPins: () => ({ pins: null, height: 0, scrolls: false, onMeasured: () => undefined }) },
-        "./TrayInput": { TrayInput: Stub("TrayInput"), TRAY_PLACEHOLDER: "Search or enter website" },
+        "./TrayInput": { TrayInput: Stub("TrayInput"), TRAY_PLACEHOLDER: "Search or type URL" },
         "./VoiceSearchView": { presentVoiceSearchFrom: () => undefined },
         "./searchPanelTokens": {
           searchFieldHeight: () => 48,

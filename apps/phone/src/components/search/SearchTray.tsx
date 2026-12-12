@@ -440,9 +440,12 @@ function TrayLayer({ session, closing, standby = false, onClosed }: LayerProps) 
   const panelFrame = androidPanelFrame ?? { left: panelLeft, right: panelRight };
   const pinsWidth = androidPanelFrame && androidPanelFrame.width < window.width - panelLeft - panelRight ? androidPanelFrame.width : undefined;
   const corners = place.corners;
-  const [rowsHeight, setRowsHeight] = useState(ROWS_FALLBACK * browseLayout.suggestionPitch * window.fontScale);
+  const [rowsHeight, setRowsHeight] = useState(android && arcPanel ? 0 : ROWS_FALLBACK * browseLayout.suggestionPitch * window.fontScale);
   const measuredRows = useCallback((height: number) => setRowsHeight((was) => (Math.abs(was - height) < 1 ? was : height)), []);
-  const baseTrayHeight = searchTrayHeight({ commandBarMaxHeight: command?.maxHeight ?? null, placement, place, fieldHeight, fontScale: window.fontScale, rowsHeight, windowHeight: window.height, safeTop: insets.top, resting });
+  const availableTrayHeight = searchTrayHeight({ commandBarMaxHeight: command?.maxHeight ?? null, placement, place, fieldHeight, fontScale: window.fontScale, rowsHeight, windowHeight: window.height, safeTop: insets.top, resting });
+  const baseTrayHeight = android && arcPanel
+    ? Math.min(availableTrayHeight, searchPanel.fieldInset + rowsHeight + searchPanel.rowsTop + fieldHeight + searchPanel.dockGap)
+    : availableTrayHeight;
   const pinsBlock = usePanelPins({ closing, standby, availableWidth: pinsWidth, room: arcPanel && furnished ? pinsRoom(window.height, insets.top, place, resting, baseTrayHeight) : 0 });
   const liveTrayHeight = baseTrayHeight + pinsBlock.height;
   const openTrayHeight = useRef(liveTrayHeight);
@@ -756,7 +759,9 @@ function TrayLayer({ session, closing, standby = false, onClosed }: LayerProps) 
                 <>
                   <View testID="trayRowsAboveField" style={styles.rowsAboveField}>
                     <PanelPins block={pinsBlock} closing={closing} standby={standby} onLeave={beginDeparture} />
-                    <DockedContext.Provider value={true}>{furnished ? <TrayRows dismissDrag={dismissDrag} /> : <StandbyRowsKey />}</DockedContext.Provider>
+                    <TrayContentContext.Provider value={measuredRows}>
+                      <DockedContext.Provider value={true}>{furnished ? <TrayRows dismissDrag={dismissDrag} /> : <StandbyRowsKey />}</DockedContext.Provider>
+                    </TrayContentContext.Provider>
                   </View>
                   <FieldBelowRowsContext.Provider value={true}>
                     <GestureDetector gesture={dismissDrag}>
@@ -1671,8 +1676,8 @@ const TrayRows = memo(function TrayRows({ dismissDrag }: { dismissDrag: GestureT
   const dockedKey = `${session}\n${incognito ? "1" : "0"}\n${typed}`;
   useEffect(() => {
     if (caption) reportRows(INCOGNITO_CAPTION_ROWS * browseLayout.suggestionPitch * window.fontScale);
-    else if (empty) reportRows(space.s);
-  }, [caption, empty, window.fontScale]);
+    else if (empty && !(docked && hasCurrentPage)) reportRows(docked ? 0 : space.s);
+  }, [caption, empty, hasCurrentPage, docked, window.fontScale, reportRows]);
   useLayoutEffect(() => {
     const synced = syncDockedScrollQuery(dockedFrame.current, dockedActive, dockedKey);
     dockedFrame.current = synced.state;
@@ -1771,7 +1776,7 @@ const TrayRows = memo(function TrayRows({ dismissDrag }: { dismissDrag: GestureT
           bounces={false}
           overScrollMode="never"
           style={styles.dockedRows}
-          contentContainerStyle={styles.dockedRowsContent}
+          contentContainerStyle={Platform.OS === "android" ? styles.searchPanelRowsContent : styles.dockedRowsContent}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="none"
           scrollEventThrottle={16}
@@ -1792,6 +1797,7 @@ const TrayRows = memo(function TrayRows({ dismissDrag }: { dismissDrag: GestureT
             }
           }}
           onContentSizeChange={(_width, height) => {
+            if (Platform.OS === "android") reportRowsHeight(reportRows, height);
             const sized = dockedScrollContentSized(dockedFrame.current, height);
             dockedFrame.current = sized.state;
             if (list) {
