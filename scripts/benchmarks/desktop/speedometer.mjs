@@ -32,6 +32,8 @@ export const USAGE = `Speedometer 3.x across Chromium browsers, interleaved and 
   --port <n>             the instances' DevTools port (default 9471)
   --page-port <n>        the suite's local server port (default 9472)
   --timeout <mins>       give up on one run after this long (default 15)
+  --drain <secs>         after the browser closes, wait up to this long for its other processes to exit on their own
+                         before killing them (default 0); an instrumented build needs time to write its profiles
 
 Every instance: a fresh HOME and profile under <out>/runs (kept only when the run fails), launched with
 open -g -n (never activated), --no-first-run --no-default-browser-check --password-store=basic --use-mock-keychain
@@ -263,7 +265,7 @@ export function serve(root, port) {
   });
 }
 
-async function json(port, path) {
+export async function json(port, path) {
   try {
     const r = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(2000) });
     return r.ok ? await r.json() : null;
@@ -272,7 +274,7 @@ async function json(port, path) {
   }
 }
 
-function connect(url) {
+export function connect(url) {
   const ws = new WebSocket(url);
   let seq = 0;
   let closed = false;
@@ -403,7 +405,7 @@ export function cpuDelta(before, after) {
   return Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, Math.round(v * 100) / 100]));
 }
 
-function mainPid(executable) {
+export function mainPid(executable) {
   const pattern = `^${executable.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`;
   const r = spawnSync("pgrep", ["-f", pattern], { encoding: "utf8" });
   return r.status === 0 ? r.stdout.trim().split("\n").map(Number) : [];
@@ -419,7 +421,7 @@ function processRows() {
     .map((l) => l.trim().match(/^(\d+)\s+(.*)$/)).filter(Boolean).map(([, pid, command]) => ({ pid: +pid, command }));
 }
 
-async function quit(pid, port, app) {
+export async function quit(pid, port, app, drainMs = 0) {
   const version = await json(port, "/json/version");
   const alive = (p) => spawnSync("kill", ["-0", String(p)]).status === 0;
   if (version?.webSocketDebuggerUrl) {
@@ -430,8 +432,11 @@ async function quit(pid, port, app) {
     } catch {}
   }
   if (pid > 1) for (let i = 0; i < 100 && alive(pid); i++) await sleep(100);
-  const left = [...new Set([...(pid > 1 ? treePids(pid) : []), ...bundlePids(processRows(), app)])].filter((p) => p > 1 && alive(p));
+  const leftover = () => [...new Set([...(pid > 1 ? treePids(pid) : []), ...bundlePids(processRows(), app)])].filter((p) => p > 1 && alive(p));
+  for (const end = Date.now() + drainMs; Date.now() < end && leftover().length;) await sleep(250);
+  const left = leftover();
   if (left.length) spawnSync("kill", ["-KILL", ...left.map(String)]);
+  return left.length;
 }
 
 let current = null;
@@ -514,7 +519,8 @@ async function runOnce({ name, app, round, out, port, pagePort, opt, env, args, 
   } catch (e) {
     result.error = e.message;
   } finally {
-    await quit(pid, port, app);
+    const killed = await quit(pid, port, app, opt.drain * 1000);
+    if (killed && opt.drain) log(`${name}: ${killed} processes outlived the ${opt.drain} s drain and were killed`);
     current = null;
   }
   if (result.ok) rmSync(home, { recursive: true, force: true });
@@ -594,6 +600,7 @@ async function main() {
       port: { type: "string", default: "9471" },
       "page-port": { type: "string", default: "9472" },
       timeout: { type: "string", default: "15" },
+      drain: { type: "string", default: "0" },
       json: { type: "string" },
       md: { type: "string" },
       help: { type: "boolean", short: "h" },
@@ -608,11 +615,11 @@ async function main() {
   for (const key of ["rounds", "iterations", "timeout"]) positiveInteger(key, values[key]);
   for (const key of ["port", "page-port"]) positiveInteger(key, values[key], 65535);
   if (values.port === values["page-port"]) throw new Error("--port and --page-port must differ");
-  if (!/^\d+$/.test(values.settle)) throw new Error(`--settle must be a whole number of seconds, got ${values.settle}`);
+  for (const key of ["settle", "drain"]) if (!/^\d+$/.test(values[key])) throw new Error(`--${key} must be a whole number of seconds, got ${values[key]}`);
   if (command === "run") {
     if (!values.suite) throw new Error("--suite is required");
     await run({ ...values, suite: resolve(values.suite), rounds: +values.rounds, iterations: +values.iterations, settle: +values.settle,
-      port: +values.port, pagePort: +values["page-port"], timeout: +values.timeout });
+      port: +values.port, pagePort: +values["page-port"], timeout: +values.timeout, drain: +values.drain });
   }
   const summary = report(readRuns(values.out));
   const table = markdown(summary);
