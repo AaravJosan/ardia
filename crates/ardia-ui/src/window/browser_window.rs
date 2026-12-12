@@ -1430,11 +1430,19 @@ impl BrowserWindowView {
         );
     }
 
-    fn extension_key_reaches_bar(&self, window: &Window) -> bool {
-        !self.panel.is_open()
-            && self.focus.is_focused(window)
-            && self.state.shown_peek(self.window_id.as_str()).is_none()
-            && !crate::sidebar::tab_switcher::is_open(self.window_id.as_str())
+    fn extension_new_tab_takes_keys(&self, window: &Window) -> bool {
+        if self.panel.is_open()
+            || !self.focus.is_focused(window)
+            || self.state.shown_peek(self.window_id.as_str()).is_some()
+            || crate::sidebar::tab_switcher::is_open(self.window_id.as_str())
+        {
+            return false;
+        }
+        let Some(tab) = self.state.active_tab(self.window_id.as_str()) else {
+            return false;
+        };
+        let home = self.host.extension_new_tab_page(&self.window_id, &tab.id);
+        shows_extension_new_tab_page(Some(tab.as_ref()), home.as_deref())
     }
 
     fn key_opens_extension_bar(
@@ -1443,89 +1451,56 @@ impl BrowserWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.extension_key_reaches_bar(window) {
-            return;
-        }
         let paste = paste_extension_key(&event.keystroke);
-        let typed = if paste {
-            None
-        } else {
-            typeable_extension_key(&event.keystroke)
-        };
-        if !paste && typed.is_none() {
-            return;
-        }
-        let Some(tab) = self.state.active_tab(self.window_id.as_str()) else {
-            return;
-        };
-        let home = self.host.extension_new_tab_page(&self.window_id, &tab.id);
-        if !shows_extension_new_tab_page(Some(tab.as_ref()), home.as_deref()) {
+        let typed = typeable_extension_key(&event.keystroke);
+        if (!paste && typed.is_none()) || !self.extension_new_tab_takes_keys(window) {
             return;
         }
         cx.stop_propagation();
-        if paste {
-            cx.spawn_in(window, async move |view, cx| {
-                let (send, receive) = futures::channel::oneshot::channel();
-                let _ = view.update_in(cx, |_, window, cx| {
-                    crate::primitives::text_input::with_clipboard_text(
-                        window,
-                        cx,
-                        move |text, _, _| {
-                            let _ = send.send(text);
-                        },
-                    );
-                });
-                let Ok(Some(text)) = receive.await else {
-                    return;
-                };
-                if text.is_empty() {
-                    return;
-                }
-                let _ = view.update_in(cx, |this, window, cx| {
-                    this.open_pasted_extension_bar(text, window, cx);
-                });
-            })
-            .detach();
+        if let Some(typed) = typed.map(str::to_owned) {
+            self.open_extension_bar(typed.clone(), window, cx, |input, cx| {
+                input.set_text(typed, false, cx)
+            });
             return;
         }
-        let Some(typed) = typed.map(str::to_owned) else {
-            return;
-        };
-        let placement = self.key_placement();
-        self.open_panel_placed(false, Some(typed.clone()), Some(placement), window, cx);
-        self.panel
-            .input
-            .update(cx, |input, cx| input.set_text(typed, false, cx));
-        self.panel.refresh(
-            &self.state,
-            &self.window_id,
-            false,
-            ardia_state::store::now_ms(),
-            cx,
-        );
+        cx.spawn_in(window, async move |view, cx| {
+            let (send, receive) = futures::channel::oneshot::channel();
+            let _ = view.update_in(cx, |_, window, cx| {
+                crate::primitives::text_input::with_clipboard_text(
+                    window,
+                    cx,
+                    move |text, _, _| {
+                        let _ = send.send(text);
+                    },
+                );
+            });
+            let Ok(Some(text)) = receive.await else {
+                return;
+            };
+            if text.is_empty() {
+                return;
+            }
+            let _ = view.update_in(cx, |this, window, cx| {
+                if this.extension_new_tab_takes_keys(window) {
+                    this.open_extension_bar(String::new(), window, cx, |input, cx| {
+                        input.insert_pasted(&text, cx)
+                    });
+                }
+            });
+        })
+        .detach();
     }
 
-    fn open_pasted_extension_bar(
+    fn open_extension_bar(
         &mut self,
-        text: String,
+        seed: String,
         window: &mut Window,
         cx: &mut Context<Self>,
+        fill: impl FnOnce(&mut TextInput, &mut Context<TextInput>),
     ) {
-        if !self.extension_key_reaches_bar(window) {
-            return;
-        }
-        let Some(tab) = self.state.active_tab(self.window_id.as_str()) else {
-            return;
-        };
-        let home = self.host.extension_new_tab_page(&self.window_id, &tab.id);
-        if !shows_extension_new_tab_page(Some(tab.as_ref()), home.as_deref()) {
-            return;
-        }
         let placement = self.key_placement();
-        self.open_panel_placed(false, Some(String::new()), Some(placement), window, cx);
-        self.panel
-            .input
-            .update(cx, |input, cx| input.insert_pasted(&text, cx));
+        self.open_panel_placed(false, Some(seed), Some(placement), window, cx);
+        self.panel.input.update(cx, fill);
         self.panel.refresh(
             &self.state,
             &self.window_id,
