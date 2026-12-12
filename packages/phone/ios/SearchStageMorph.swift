@@ -157,6 +157,7 @@ extension SearchStageView {
     for (id, delay) in fades {
       guard let id, let view = Self.find(nativeId: id, in: self) else { continue }
       view.restartStageOpacityFade(to: 1, after: reduceMotionNow ? 0 : delay, from: base, curve: Motion.stageRevealCurve)
+      if docked, !reduceMotionNow { view.restartStageRise(by: BrowseLayout.stageRowsRiseDistance, after: delay, from: base, on: Motion.stageRowsRise) }
     }
   }
 

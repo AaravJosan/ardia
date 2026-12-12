@@ -539,6 +539,7 @@ test("StagedTray exposes Close Search, docked pins/rows, and solid panel face wi
           useStageBar: (sel: (s: { pills: Record<"address" | "plus" | "startPlus" | "deckPlus", number> }) => unknown) => sel({ pills }),
         },
         "../browsing/BarGlass": { useBarSystemGlass: () => options.barSystemGlass ?? (options.nativeGlass ?? !options.solid) },
+        "../browsing/barTint": { useSearchShade: () => "linear-gradient(180deg, #26262638 0%, #262626B8 100%)" },
         "../../state/search/standbyReveal": {
           adoptStandby: () => null,
           closeEarlyReveal: () => undefined,

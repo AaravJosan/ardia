@@ -51,7 +51,7 @@ final class StageBackdrop {
     pending = nil
     let shape = timing.reduced ? Motion.stageReduced : Self.ramp(over: timing.spring)
     let animator = UIViewPropertyAnimator(duration: shape.duration, timingParameters: UICubicTimingParameters(controlPoint1: shape.start, controlPoint2: shape.end))
-    animator.addAnimations { [view] in view.effect = UIBlurEffect(style: .systemThickMaterial) }
+    animator.addAnimations { [view] in view.effect = UIBlurEffect(style: .systemUltraThinMaterial) }
     animator.pausesOnCompletion = true
     animator.startAnimation()
     self.animator = animator

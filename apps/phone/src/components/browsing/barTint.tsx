@@ -1,7 +1,7 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { usePreferences } from "../../state/settings/store";
 import { barTintFor, UNTINTED, type BarTintPart, type PlusTint } from "./barGlassRules";
-import { plusMenuSpace } from "../../lib/menuTint";
+import { plusMenuSpace, searchShade } from "../../lib/menuTint";
 import { useProfileLook, useTheme } from "../ui";
 
 type BarTintScope = "bar" | "untinted" | null;
@@ -31,4 +31,12 @@ export function useBarTint(part: BarTintPart, incognito: boolean, dark?: boolean
   const scope = useBarTintScope();
   if (incognito || scope === "untinted") return UNTINTED;
   return barTintFor(choice, part, look.isNeutral, look.tint, dark ?? theme.dark);
+}
+
+export function useSearchShade(incognito: boolean, dark: boolean): string {
+  const look = useProfileLook();
+  const tinted = useBarTint("plus", incognito).glass !== null;
+  const space = tinted ? look.tint : null;
+  const shadeDark = incognito || dark;
+  return useMemo(() => searchShade(space, shadeDark), [space, shadeDark]);
 }
