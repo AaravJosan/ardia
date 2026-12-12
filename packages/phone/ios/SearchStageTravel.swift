@@ -120,7 +120,7 @@ extension SearchStageView {
 
   func attachBackdrop() {
     guard let id = backdropNativeId, let host = Self.find(nativeId: id, in: self) else { return }
-    backdrop.attach(to: host, style: look.panelStyle, clarity: look.clarity)
+    backdrop.attach(to: host, style: look.panelStyle)
   }
 
   func showBackdrop(_ shown: Bool) {
@@ -129,7 +129,7 @@ extension SearchStageView {
       return
     }
     attachBackdrop()
-    backdrop.show(shown, on: StageLead.travel, reduced: reduceMotion)
+    backdrop.show(shown, on: StageLead.travel, reduced: reduceMotion, clarity: look.clarity)
   }
 
   func placeLead(offset: CGFloat) {

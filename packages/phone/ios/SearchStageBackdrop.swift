@@ -17,9 +17,8 @@ final class StageBackdrop {
 
   var isAttached: Bool { view.window != nil && pending == nil }
 
-  func attach(to host: UIView, style: UIUserInterfaceStyle, clarity: Double) {
+  func attach(to host: UIView, style: UIUserInterfaceStyle) {
     view.overrideUserInterfaceStyle = style
-    material = Self.material(clarity: clarity)
     if view.superview !== host {
       view.removeFromSuperview()
       view.frame = host.bounds
@@ -30,7 +29,19 @@ final class StageBackdrop {
 
   private var pending: (spring: Spring, reduced: Bool)?
 
-  func show(_ shown: Bool, on spring: Spring, reduced: Bool) {
+  func show(_ shown: Bool, on spring: Spring, reduced: Bool, clarity: Double) {
+    let next = Self.material(clarity: clarity)
+    if shown, next != material {
+      material = next
+      if let animator, animator.state == .active {
+        let progress = animator.fractionComplete
+        animator.stopAnimation(true)
+        view.effect = nil
+        isShown = true
+        run((spring, reduced), progress: progress)
+        return
+      }
+    }
     guard shown != isShown else { return }
     isShown = shown
     if let animator, animator.state == .active {
@@ -49,13 +60,17 @@ final class StageBackdrop {
     run((spring, reduced))
   }
 
-  private func run(_ timing: (spring: Spring, reduced: Bool)) {
+  private func run(_ timing: (spring: Spring, reduced: Bool), progress: CGFloat = 0) {
     pending = nil
     let shape = timing.reduced ? Motion.stageReduced : Self.ramp(over: timing.spring)
     let animator = UIViewPropertyAnimator(duration: shape.duration, timingParameters: UICubicTimingParameters(controlPoint1: shape.start, controlPoint2: shape.end))
     animator.addAnimations { [view, material] in view.effect = UIBlurEffect(style: material) }
     animator.pausesOnCompletion = true
-    animator.startAnimation()
+    if progress > 0 {
+      animator.pauseAnimation()
+      animator.fractionComplete = progress
+    }
+    if progress < 1 { animator.startAnimation() }
     self.animator = animator
   }
 
