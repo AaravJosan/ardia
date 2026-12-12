@@ -106,7 +106,8 @@ for (const pid of process.argv.slice(5)) {
 const asMac = async (dir, run) => {
   const bin = join(dir, "bin");
   mkdirSync(bin, { recursive: true });
-  for (const [name, script] of [["ps", FAKE_PS], ["python3", FAKE_PYTHON]]) writeFileSync(join(bin, name), `#!${process.execPath}\n${script}\n`, { mode: 0o755 });
+  if (process.platform === "linux") writeFileSync(join(bin, "ps"), `#!${process.execPath}\n${FAKE_PS}\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "python3"), `#!${process.execPath}\n${FAKE_PYTHON}\n`, { mode: 0o755 });
   const { PATH } = process.env;
   const platform = Object.getOwnPropertyDescriptor(process, "platform");
   process.env.PATH = `${bin}:${PATH}`;
@@ -277,4 +278,12 @@ test("environments come back from python3 with the pids the kernel wouldn't tell
   assert.equal(read.has(4243), false);
   assert.throws(() => sweep.readProcArgs2([4242], stub("python-fails", `echo "no sysctl here" >&2\nexit 3`)), /bench-sweep: couldn't read process environments with .*python-fails: no sysctl here/);
   assert.throws(() => sweep.readProcArgs2([4242], join(dir, "no-such-python")), /bench-sweep: couldn't read process environments with .*no-such-python/);
+}));
+
+test("an empty macOS scan fails while an individual process can disappear before a signal", withDir(async (dir) => {
+  await asMac(dir, () => {
+    writeFileSync(join(dir, "bin", "python3"), "#!/bin/sh\nexit 0\n");
+    assert.equal(environmentOf(process.pid), null);
+    assert.throws(() => findMarked([dir]), /bench-sweep: couldn't read any process environments/);
+  });
 }));

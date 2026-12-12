@@ -145,6 +145,7 @@ function environments() {
   if (process.platform === "linux") return readdirSync("/proc").filter((n) => /^\d+$/.test(n)).map((n) => [+n, environmentOf(+n)]);
   const pids = execFileSync("ps", ["-axo", "pid="], { encoding: "utf8", maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "ignore"] }).split("\n").map((l) => +l.trim()).filter((pid) => pid > 0);
   const read = readProcArgs2(pids);
+  if (!read.size) throw new Error("bench-sweep: couldn't read any process environments with KERN_PROCARGS2");
   return pids.map((pid) => [pid, read.get(pid) ?? null]);
 }
 
