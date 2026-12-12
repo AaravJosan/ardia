@@ -548,6 +548,75 @@ test("visits in a profile that shares data go to the owner's history", async () 
   assert.ok(school.history.some((h) => h.url === "https://read.example/"));
 });
 
+const h1 = `${s1}:h`;
+const h3 = `${s3}:h`;
+
+const historyKeysOnCarrier = (folder: Folder, scope: string) =>
+  [...folder.scope(scope).values()].flatMap((e) => {
+    const file = JSON.parse(e.payload) as LogFile | { kind: "snapshot"; records: Record<string, unknown> };
+    return (file.kind === "log" ? file.ops.map((op) => op.k) : Object.keys(file.records)).filter((k) => k.startsWith("h:"));
+  });
+
+async function joinedRelay() {
+  const folder = new Folder();
+  const mac = new Mac(folder);
+  seedMac(mac);
+  mac.history[h1] = mac.history[s1]!;
+  delete mac.history[s1];
+  await mac.sync();
+  folder.now += 1000;
+  const phone = new Phone(folder).launch();
+  return { folder, mac, phone };
+}
+
+test("on a relay chain history lives only in the owner's p:<id>:h, both ways, with deletions and shared-data profiles", async () => {
+  const { folder, mac, phone } = await joinedRelay();
+  const relay = { splitHistory: true };
+  const fresh = "https://fresh.example/";
+  phone.visits = [
+    { u: "https://read.example/", t: "Reading on phone", vt: [START - DAY] },
+    { u: fresh, t: "Fresh", vt: [START - 3 * DAY] },
+    { u: "https://school.example/", t: "School", vt: [START], p: P3 },
+  ];
+  const first = await phone.cycle(relay);
+  folder.now += 15_000;
+  await phone.cycle(relay);
+  await mac.sync();
+  assert.deepEqual(mac.history[h1]!.get("https://read.example/")!.vt, [START - 2 * DAY, START - DAY]);
+  assert.deepEqual(mac.history[h1]!.get(fresh)!.vt, [START - 3 * DAY]);
+  assert.ok(mac.history[h1]!.has("https://school.example/"));
+  assert.deepEqual(historyKeysOnCarrier(folder, s1), []);
+  assert.deepEqual(historyKeysOnCarrier(folder, s3), []);
+  assert.deepEqual(historyKeysOnCarrier(folder, h3), []);
+  assert.equal(phone.state().scopes[h3], undefined);
+  assert.equal(Object.keys(phone.state().scopes[s1]!.records).some((k) => k.startsWith("h:")), false);
+  const school = first.view!.profiles.find((p) => p.syncId === P3)!;
+  assert.ok(school.history.some((h) => h.url === "https://read.example/"));
+
+  folder.now += 60_000;
+  mac.history[h1]!.delete(fresh);
+  await mac.sync();
+  folder.now += 15_000;
+  const removed = await phone.cycle(relay);
+  assert.deepEqual(removed.historyRemoved, [
+    { profile: P1, urls: [fresh], unassigned: true },
+    { profile: P3, urls: [fresh], unassigned: false },
+  ]);
+  const view = (await phone.cycle(relay)).view ?? removed.view!;
+  assert.equal(view.profiles.find((p) => p.syncId === P1)!.history.some((h) => h.url === fresh), false);
+});
+
+test("a folder chain keeps the phone's history in p:<id> and never makes p:<id>:h", async () => {
+  const { folder, phone } = await joined();
+  phone.visits = [{ u: "https://fresh.example/", t: "Fresh", vt: [START - DAY] }];
+  await phone.cycle();
+  folder.now += 15_000;
+  await phone.cycle();
+  assert.ok(historyKeysOnCarrier(folder, s1).includes("h:https://fresh.example/"));
+  assert.equal(folder.scopes.has(h1), false);
+  assert.equal(Object.keys(phone.state().scopes).some((scope) => scope.endsWith(":h")), false);
+});
+
 test("a send goes round trip both ways and is applied once", async () => {
   const { folder, mac, phone } = await joined();
   await phone.cycle();

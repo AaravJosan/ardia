@@ -232,6 +232,7 @@ public actor SyncEngine {
     let input = CycleInput(
       name: local.deviceName,
       retiring: retiring,
+      splitHistory: host.relay != nil,
       tabs: local.tabs?.map { .init(u: $0.url, t: $0.title, at: $0.lastActive.millisecondsSince1970, p: $0.profileSyncId) },
       visits: local.visits?.map { .init(u: $0.url, t: $0.title, vt: $0.visitedAt.map(\.millisecondsSince1970), p: $0.profileSyncId) },
       fetchedDue: local.fetchedDue.sorted()
@@ -478,6 +479,7 @@ private struct CycleInput: Encodable {
 
   var name: String
   var retiring: Bool
+  var splitHistory: Bool
   var tabs: [Tab]?
   var visits: [Visit]?
   var fetchedDue: [String]
