@@ -61,6 +61,10 @@ impl LayerRequest {
 }
 
 impl Acquisition {
+    pub(super) fn is_pending(&self) -> bool {
+        self.pending.load(Ordering::Acquire)
+    }
+
     pub(super) fn acquire(
         &self,
         layer: Retained<CAMetalLayer>,
@@ -125,7 +129,7 @@ pub(super) fn next_drawable(window_state: &Mutex<MacWindowState>) -> FrameDrawab
         let state = window_state.lock();
         if state.renderer.is_display_link_attached() {
             DrawableNeed::Supplied
-        } else if state.drawable_acquisition.pending.load(Ordering::Acquire)
+        } else if state.drawable_acquisition.is_pending()
             || state.deferred_presents.len() >= MAX_DEFERRED_DRAWABLES
             || (state.in_frame_callback && !state.deferred_presents.is_empty())
         {
@@ -172,8 +176,7 @@ mod tests {
         assert_ne!(receiver.recv().unwrap(), caller);
     }
 
-    #[test]
-    fn a_missed_deadline_does_not_queue_more_acquisitions_or_reuse_a_late_drawable() {
+    fn pending_acquisition() -> (Acquisition, mpsc::Sender<()>, mpsc::Receiver<()>) {
         let acquisition = Acquisition::default();
         let (release, wait) = mpsc::channel();
         let (late, dropped) = mpsc::channel::<()>();
@@ -182,10 +185,47 @@ mod tests {
             late
         });
         assert!(result.is_none());
+        (acquisition, release, dropped)
+    }
+
+    #[test]
+    fn a_missed_deadline_does_not_queue_more_acquisitions_or_reuse_a_late_drawable() {
+        let (acquisition, release, dropped) = pending_acquisition();
         assert!(acquisition.run(Duration::from_secs(5), || 1).is_none());
         release.send(()).unwrap();
         assert!(dropped.recv().is_err());
         assert_eq!(acquisition.run(Duration::from_secs(5), || 2), Some(2));
+    }
+
+    #[test]
+    fn an_idle_display_link_presents_after_a_restore_outlasts_all_retries() {
+        use super::super::{PRESENT_RETRIES, commit_request::CommitRequest};
+
+        let (acquisition, release, dropped) = pending_acquisition();
+
+        let mut commit = CommitRequest::default();
+        commit.require_next_frame();
+        let mut needs_present = false;
+        let mut failures = 0;
+        let mut tick = || {
+            let pending = acquisition.is_pending();
+            if !commit.take_for_layer(pending) && !needs_present {
+                return false;
+            }
+            if pending {
+                failures += 1;
+            }
+            needs_present = pending && failures <= PRESENT_RETRIES;
+            !pending
+        };
+        for _ in 0..PRESENT_RETRIES + 3 {
+            assert!(!tick());
+        }
+        release.send(()).unwrap();
+        assert!(dropped.recv().is_err());
+        assert!(tick(), "the first free tick must present without new input");
+        assert!(!tick(), "the restore is satisfied once");
+        assert_eq!(failures, 0);
     }
 
     #[test]

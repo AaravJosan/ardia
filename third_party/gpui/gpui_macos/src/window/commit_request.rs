@@ -42,6 +42,10 @@ impl CommitRequest {
         }
     }
 
+    pub(super) fn take_for_layer(&mut self, acquisition_pending: bool) -> bool {
+        !acquisition_pending && self.take()
+    }
+
     pub(super) fn take(&mut self) -> bool {
         let requested = std::mem::take(&mut self.require_presentation);
         if std::mem::take(&mut self.pending) {

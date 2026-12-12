@@ -5041,7 +5041,8 @@ fn present_commit_frame(window_state: &Rc<Mutex<MacWindowState>>) {
         return;
     }
     if let Some(mut callback) = lock.request_frame_callback.take() {
-        let requested = lock.commit_request.take();
+        let pending = lock.drawable_acquisition.is_pending();
+        let requested = lock.commit_request.take_for_layer(pending);
         crate::fast::composition::set_presents_with_transaction(&mut lock, true);
         lock.stop_display_link();
         drop(lock);
@@ -5251,7 +5252,8 @@ extern "C" fn step(view: *mut c_void) {
     }
 
     if let Some(mut callback) = lock.request_frame_callback.take() {
-        let requested = lock.commit_request.take();
+        let pending = lock.drawable_acquisition.is_pending();
+        let requested = lock.commit_request.take_for_layer(pending);
         let signal = match &lock.frame_source {
             FrameSource::DisplayLink(Some(frame_source)) => frame_source.take_signal(),
             _ => None,
