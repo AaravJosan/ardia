@@ -2151,25 +2151,25 @@ fn is_web_drop(url: &str) -> bool {
 }
 
 pub fn dropped_item_urls(items: &gpui::ExternalItems) -> Vec<String> {
-    let files = dropped_file_urls(items.paths());
-    let links = items
-        .urls()
-        .iter()
-        .map(|url| url.trim().to_owned())
-        .filter(|url| is_web_drop(url));
-    let text = items.text().map(str::trim).and_then(|raw| {
-        if raw.chars().any(char::is_whitespace) {
-            None
-        } else {
-            ardia_state::omnibox::url::fixup_url(raw).filter(|url| is_web_drop(url))
-        }
-    });
-    files
-        .into_iter()
-        .chain(links)
-        .chain(text)
-        .take(MAX_DROPPED_TABS)
-        .collect()
+    let mut urls = dropped_file_urls(items.paths());
+    urls.extend(
+        items
+            .urls()
+            .iter()
+            .map(|url| url.trim().to_owned())
+            .filter(|url| is_web_drop(url)),
+    );
+    if urls.is_empty() {
+        urls.extend(items.text().map(str::trim).and_then(|raw| {
+            if raw.chars().any(char::is_whitespace) {
+                None
+            } else {
+                ardia_state::omnibox::url::fixup_url(raw).filter(|url| is_web_drop(url))
+            }
+        }));
+    }
+    urls.truncate(MAX_DROPPED_TABS);
+    urls
 }
 
 pub fn items_drop(
@@ -5742,9 +5742,23 @@ pub(super) mod tests {
             ],
             text: Some("ardia.dev".into()),
         });
-        assert_eq!(urls.len(), 2);
-        assert_eq!(urls[0], "https://example.com/a");
-        assert!(urls[1].contains("ardia.dev"));
+        assert_eq!(urls, vec!["https://example.com/a".to_owned()]);
+        assert_eq!(
+            dropped_item_urls(&gpui::ExternalItems {
+                paths: Vec::new(),
+                urls: vec!["https://example.com/a".into()],
+                text: Some("https://example.com/a".into()),
+            }),
+            vec!["https://example.com/a".to_owned()],
+            "a dragged link carries its address as both a URL and text"
+        );
+        let text_only = dropped_item_urls(&gpui::ExternalItems {
+            paths: Vec::new(),
+            urls: Vec::new(),
+            text: Some("ardia.dev".into()),
+        });
+        assert_eq!(text_only.len(), 1);
+        assert!(text_only[0].contains("ardia.dev"));
         assert!(
             dropped_item_urls(&gpui::ExternalItems {
                 paths: Vec::new(),
