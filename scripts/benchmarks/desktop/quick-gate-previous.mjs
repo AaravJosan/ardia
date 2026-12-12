@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { githubPages, MAX_PAGES, PAGE_SIZE } from "./stable-gate-previous.mjs";
 
 const MAC_NIGHTLY = /^v(\d+)\.(\d+)\.(\d+)-nightly\.(\d+)$/;
-export const PAGE_SIZE = 100;
-export const MAX_PAGES = 10;
 
 function nightlyParts(tag) {
   const match = MAC_NIGHTLY.exec(tag ?? "");
@@ -37,16 +36,6 @@ export async function findPreviousNightly(candidate, fetchPage, { maxPages = MAX
     if (found || releases.length < PAGE_SIZE) return found;
   }
   return "";
-}
-
-export function githubPages(repo, token = process.env.GH_TOKEN) {
-  return async (page) => {
-    const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=${PAGE_SIZE}&page=${page}`, {
-      headers: { Accept: "application/vnd.github+json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    });
-    if (!response.ok) throw new Error(`GitHub answered ${response.status} for page ${page} of the releases`);
-    return response.json();
-  };
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
