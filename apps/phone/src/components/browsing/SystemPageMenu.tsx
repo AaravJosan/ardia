@@ -83,7 +83,7 @@ function MenuDetents({ siteOpen, menuHeight, children, site }: { siteOpen: boole
   const { width, height: windowHeight } = useWindowDimensions();
   const [expanded, setExpanded] = useState(false);
   const large = expanded || width > windowHeight;
-  const siteHeight = (windowHeight - top) * (large ? 1 : MEDIUM_DETENT_SHARE);
+  const siteHeight = large ? windowHeight - top : windowHeight * MEDIUM_DETENT_SHARE + bottom;
   const ink = usePageMenuInk();
   const height = menuHeight === null ? null : menuHeight + (siteHeight - menuHeight) * amount;
   const detents = amount === 1 ? SITE_PAGE_DETENTS : menuDetents(height, bottom);
