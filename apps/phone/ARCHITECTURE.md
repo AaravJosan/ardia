@@ -2875,7 +2875,7 @@ and appears over it. The phone reads the text from the live tab and processes it
   revision that a session and the Android watcher's delayed checks compare, so work from before an off and on again
   stays dead. The writer choice on Android is stored separately and survives the switch.
 
-- **Where it starts.** Pinch in on a web page at its minimum zoom or choose More Actions › Summarize Page in the page menu.
+- **Where it starts.** Pinch in on a web page at its minimum zoom or choose Summarize Page in the page menu.
   Both wait for the page to finish loading. `PagePinchWatcher` in `packages/phone/ios/PageSummary.swift` watches beside
   WebKit's own pinch. The decision is `PagePinch` in ArdiaKit's `ArdiaBrowser/Web` (`PagePinchTests`): it starts only
   when the scroll view's `zoomScale` sits at its `minimumZoomScale`, on a visible, loaded http(s) page. Once the fingers
@@ -3566,7 +3566,6 @@ The search tray and Start page share a 280 ms rise. The deck entrance, docked se
 critically damped springs with a 0.28 s response and overshoot clamping. Drawn menus close in 180 ms.
 Sheets use a 0.34 or 0.36 s response to open and 0.28 s to close. Press release uses 0.22 s.
 With Reduce Motion the browsing bar fades in place and the compact pill changes position without sliding.
-More Actions keeps the row container mounted while its height and opacity animate independently.
 
 Kept per platform on purpose: Remove animations snaps on Android (`reducedMotionMs`); Android opens a card in the
 column layout through the deck card in Reanimated (`cardOpen`), because iPhone's opening card is a Core Animation
@@ -3579,7 +3578,11 @@ which the bar's fold needs. No new telemetry: `deck_pulls_hitched` keeps watchin
 
 Reader, Find on Page, Copy Link and Share start in that order. After three uses, an action can move ahead of
 less-used actions the next time the menu opens. Ties follow the original order. Material You keeps Find on Page
-in its own row. Site Settings stays last, even when More Actions expands.
+in its own row.
+
+The page menu shows Summarize Page, Send to Device and Translate directly when available.
+Android also shows Print and Add to Home screen here. On iPhone, those actions live in the Share sheet.
+Site Settings stays last.
 
 The local preference `pageMenu.actionUses` stores four counts in the order defined by `MENU_ACTIONS`.
 Incognito tabs always use the default order and never update the counts.

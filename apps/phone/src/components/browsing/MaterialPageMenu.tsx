@@ -31,11 +31,10 @@ import {
   showFind,
   showReader,
   summarizeCurrentPage,
-  toggleMenuMore,
 } from "../../state/page/actions";
 import { orderedMenuActions, type MenuActionId } from "../../state/page/menuActionOrder";
 import { menuSwitchHint, type MenuModel, type MenuSwitch } from "../../state/page/pageMenu";
-import { useMenuActionOrder, useMenuMoreShown, useTitleFeedback } from "../../state/page/hooks";
+import { useMenuActionOrder, useTitleFeedback } from "../../state/page/hooks";
 import type { MenuPage } from "../../state/page/store";
 import { useIsPinned, useSendTargets } from "../../state/sync/hooks";
 import { syncOffered } from "../../state/sync/offer";
@@ -103,11 +102,10 @@ export function MaterialPageMenuItems({ tabId, model, onTranslate, onFind = show
   const devices = useSendTargets(tabId);
   const offersSummary = usePageSummariesEnabled() && canSummarizePages();
   const tab = useTab(tabId);
-  const moreShown = useMenuMoreShown();
   const sends = model.isWebPage && devices.length > 0;
   const prints = canPrintPages();
   const addsToHomeScreen = model.isWebPage && !tab?.isPrivate && canAddPagesToHomeScreen();
-  const more = offersSummary || sends || model.pageRows || prints || addsToHomeScreen;
+  const tools = offersSummary || sends || model.pageRows || prints || addsToHomeScreen;
   const actions = orderedMenuActions<PageAction>(
     [
       { id: "reader", icon: "docPlaintext", title: "Reader", onPress: () => chooseMenuAction("reader", showReader) },
@@ -150,14 +148,13 @@ export function MaterialPageMenuItems({ tabId, model, onTranslate, onFind = show
             {model.offersDefaultBrowser ? <ListRow icon="safariFill" title="Open in Default Browser" enabled onPress={openInDefaultBrowser} /> : null}
           </Group>
         ) : null}
-        {more ? (
+        {tools ? (
           <Group>
-            <MoreRow shown={moreShown} />
-            {moreShown && offersSummary ? <ListRow icon="sparkles" title="Summarize Page" enabled={model.summarize} onPress={summarizeCurrentPage} /> : null}
-            {moreShown && sends ? <SendRow devices={devices} /> : null}
-            {moreShown && model.pageRows ? <ListRow icon="translate" title={model.translateTitle} enabled={model.translate} onPress={onTranslate} /> : null}
-            {moreShown && prints ? <ListRow icon="printer" title="Print" enabled={model.print} onPress={printCurrentPage} /> : null}
-            {moreShown && addsToHomeScreen ? <ListRow icon="addToHomeScreen" title="Add to Home screen" enabled={model.addToHomeScreen} onPress={addCurrentToHomeScreen} /> : null}
+            {offersSummary ? <ListRow icon="sparkles" title="Summarize Page" enabled={model.summarize} onPress={summarizeCurrentPage} /> : null}
+            {sends ? <SendRow devices={devices} /> : null}
+            {model.pageRows ? <ListRow icon="translate" title={model.translateTitle} enabled={model.translate} onPress={onTranslate} /> : null}
+            {prints ? <ListRow icon="printer" title="Print" enabled={model.print} onPress={printCurrentPage} /> : null}
+            {addsToHomeScreen ? <ListRow icon="addToHomeScreen" title="Add to Home screen" enabled={model.addToHomeScreen} onPress={addCurrentToHomeScreen} /> : null}
           </Group>
         ) : null}
         {model.isWebPage ? (
@@ -327,16 +324,6 @@ function ListRow({ icon, title, enabled, onPress }: { icon: SymbolName; title: s
   return (
     <Pressable testID={`pageMenuRow:${title}`} accessibilityRole="button" accessibilityState={{ disabled: !enabled }} disabled={!enabled} android_ripple={ripple} onPress={onPress} style={styles.row}>
       <RowContent icon={icon} title={title} enabled={enabled} />
-    </Pressable>
-  );
-}
-
-function MoreRow({ shown }: { shown: boolean }) {
-  const { scheme } = useMaterialTheme();
-  const ripple = useMaterialRipple();
-  return (
-    <Pressable testID={`pageMenuRow:${actionWords.moreActions}`} accessibilityRole="button" accessibilityState={{ expanded: shown }} android_ripple={ripple} onPress={toggleMenuMore} style={styles.row}>
-      <RowContent icon="ellipsis" title={actionWords.moreActions} enabled trailing={<Symbol name={shown ? "chevronUp" : "chevronDown"} size={materialSize.icon} color={scheme.onSurfaceVariant} />} />
     </Pressable>
   );
 }
