@@ -44,7 +44,7 @@ export function useClipTime(clip: Clip, seg: Segment, play: number) {
   return clip.inS + interpolate(frame, [timing.holdIn, timing.holdIn + play], [0, (play / canvas.fps) * rateOf(seg)], clamp);
 }
 
-export function InlineVersionTag({ after, version }: { after: boolean; version: string }) {
+function InlineVersionTag({ after, version, rate }: { after: boolean; version: string; rate: number }) {
   return (
     <div
       style={{
@@ -71,7 +71,9 @@ export function InlineVersionTag({ after, version }: { after: boolean; version: 
       <div style={{ fontFamily: font.sans, fontSize: 16, fontWeight: 620, letterSpacing: "-0.01em", color: "#F2F6FA" }}>
         {after ? "After" : "Before"}
       </div>
-      <div style={{ fontFamily: font.mono, fontSize: 14, fontWeight: 460, color: "rgba(242, 246, 250, 0.72)" }}>{version}</div>
+      <div style={{ fontFamily: font.mono, fontSize: 14, fontWeight: 460, color: "rgba(242, 246, 250, 0.72)" }}>
+        {version}{rate !== 1 && ` · ${rate}× speed`}
+      </div>
     </div>
   );
 }
@@ -204,7 +206,7 @@ export function WindowFrame({
         {clip.callouts ? <CalloutToast callouts={clip.callouts} t={t} width={place.w} height={place.h} /> : null}
         <KeycapBadge events={clip.events} t={t} right={place.w - 20} top={place.h - 20} tone={tone} />
       </div>
-      <InlineVersionTag after={after} version={version} />
+      <InlineVersionTag after={after} version={version} rate={rate} />
     </div>
   );
 }
