@@ -215,7 +215,7 @@ function DockedPageMenu({ tabId, tab, model, page, open, onHidden, onTranslate, 
   });
   const listHeight = Math.max(0, (height - top - bottom) * PAGE_MENU_LIST_HEIGHT_RATIO);
   const addressHeight = tab ? materialBottomBar.field + materialBottomBar.inset : 0;
-  const compactMaxHeight = listHeight + materialSize.touchTarget + addressHeight + bottom;
+  const compactMaxHeight = !searching && page === "main" ? height : listHeight + materialSize.touchTarget + addressHeight + bottom;
   const [mainItemsHeight, setMainItemsHeight] = useState<number | null>(null);
   const fitHeight = !searching && page !== "siteSettings" && mainItemsHeight !== null ? mainItemsHeight + materialSize.touchTarget + addressHeight + bottom : undefined;
   return (
