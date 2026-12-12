@@ -9,6 +9,7 @@ pub mod client_frame;
 pub mod command_home;
 pub mod commands;
 pub mod dock_rails;
+pub mod extension_new_tab_keys;
 pub mod forget;
 pub mod fresh_tab;
 pub mod frozen_page;

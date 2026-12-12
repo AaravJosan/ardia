@@ -813,7 +813,7 @@ fn an_empty_clipboard_and_the_wrong_platform_chord_do_not_open_the_bar(cx: &mut 
 
 #[test]
 fn only_each_platforms_paste_chords_open_the_bar() {
-    use crate::window::browser_window::paste_extension_key_on;
+    use crate::window::extension_new_tab_keys::paste_extension_key_on;
     use ardia_state::shortcuts::Platform;
     let opens = |platform: Platform, keys: &'static str| {
         let keystroke = gpui::Keystroke::parse(keys).expect("keystroke");
