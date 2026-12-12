@@ -638,7 +638,15 @@ mod tests {
     fn serve(engine: &fake::FakeEngine, logins: Logins) {
         engine.answer(move |name, args| match name {
             "ac_passwords_logins" => {
-                let list: Vec<Value> = logins.lock().iter().map(|(o, u, p)| if p.is_empty() { json!({ "realm": format!("{o}/"), "username": u, "passwordless": true, "created": 1000.0 }) } else { json!({ "realm": format!("{o}/"), "username": u, "password": p, "created": 1000.0 }) }).collect();
+                let list: Vec<_> = logins.lock().iter().map(|(origin, username, password)| {
+                    let mut login = json!({ "realm": format!("{origin}/"), "username": username, "created": 1000.0 });
+                    if password.is_empty() {
+                        login["passwordless"] = json!(true);
+                    } else {
+                        login["password"] = json!(password);
+                    }
+                    login
+                }).collect();
                 Some(json!({ "logins": list }))
             }
             "ac_passwords_replace" => {
@@ -1409,12 +1417,13 @@ mod tests {
             "one passwordless login does not stop the other logins from syncing"
         );
 
-        lb.lock()
-            .iter_mut()
-            .filter(|(_, u, _)| u == "ann")
-            .for_each(|login| login.2 = "changed-on-b".into());
+        let previous = sa.records[&key].v.clone();
+        lb.lock().iter_mut().find(|(_, u, _)| u == "ann").unwrap().2 = "changed-on-b".into();
         cycle(&b, &mut sb, "BBBB");
         cycle(&a, &mut sa, "AAAA");
+        assert_ne!(sa.records[&key].v, previous);
+        assert!(sa.unapplied.contains(&key));
+        assert!(!ea.names().iter().any(|name| name == "ac_passwords_replace"));
         assert_eq!(
             la.lock()
                 .iter()
