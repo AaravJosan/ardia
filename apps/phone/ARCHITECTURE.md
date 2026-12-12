@@ -3560,6 +3560,25 @@ everywhere. Every motion value that was picked by platform now takes the iPhone'
   state, so even a reload that finishes during the pull animation dismisses the spinner. Watch
   `usage_counts.pull_refresh_timeouts` for pulls that reach the eight-second timeout.
 
+### Faster shared motion (2026-12-12)
+
+The JavaScript motion tokens (`components/ui/motion.ts`, `lib/trayMotion.ts`) were tightened toward Arc's quick,
+plain feel, and every spring on a path used all day is now critically damped with overshoot clamped. These numbers
+replace the ones above where they differ; the native SwiftUI and Compose curves did not change:
+- the search tray rises on 280 ms of the (0.2, 0, 0, 1) curve (360), and the start page under it fades and scales on
+  the same 280 ms; Android's tray arrival is a 0.28 s critically damped spring (0.3 at 0.9, which passed rest), the
+  docked search panel a 0.28 s clamped spring, the voice and mode accessory 160 ms (200), and a row's press 0.16 s
+  clamped;
+- the deck's entrance is a 0.28 s clamped spring (0.32 at 0.88, which overshot), and the pager's hint peek 220 ms
+  (260);
+- drawn menus open on a 0.28 s clamped spring (0.3) and shrink back in 180 ms (200); a long-press menu's dim comes in
+  over 240 ms (280) and leaves with the menu in 240 ms (270), as does a confirmation (270);
+- sheets rise on 0.34 s and 0.36 s clamped springs (0.39 and 0.42) and leave on 0.28 s (0.32);
+- a press lets go on a 0.22 s clamped spring (0.25); its 90 ms shortest hold is unchanged;
+- Space paging keeps its 160 ms settle and 120 ms dots in, and the dots leave in 200 ms (220);
+- with Reduce Motion the hidden browsing bar fades in place and moves off screen only once it is invisible, and the
+  host pill's shift beside the mini player is a cut, so nothing slides.
+
 Kept per platform on purpose: Remove animations snaps on Android (`reducedMotionMs`); Android opens a card in the
 column layout through the deck card in Reanimated (`cardOpen`), because iPhone's opening card is a Core Animation
 growth and the Android equivalent (`coveringCard`) is still behind the `ArdiaOpeningCard` lab flag, while both phones

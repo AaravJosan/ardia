@@ -708,7 +708,7 @@ function useBarCollapse(tabId: string, isPrivate: boolean, finding: boolean, ful
   const pillShift = useSharedValue(0);
   useEffect(() => {
     const target = besideMiniPlayer ? -(MINI_PLAYER_BESIDE.width + MINI_PLAYER_BESIDE.gap) / 2 : 0;
-    pillShift.value = reduceMotion ? withTiming(target, { duration: tabsMotion.barCollapseReduced }) : withSpring(target, tabsMotion.barCollapse);
+    pillShift.value = reduceMotion ? target : withSpring(target, tabsMotion.barCollapse);
   }, [besideMiniPlayer, reduceMotion]);
   const fold = useBarFold(collapsed, reduceMotion, pillShift);
   useEffect(() => notePageBar(collapsed ? "pill" : hidden && !finding ? "gone" : "full"), [collapsed, hidden, finding]);
@@ -722,7 +722,7 @@ function useBarCollapse(tabId: string, isPrivate: boolean, finding: boolean, ful
     hide.value = reduceMotion ? withTiming(slidesAway ? 1 : 0, { duration: tabsMotion.barCollapseReduced }) : withSpring(slidesAway ? 1 : 0, tabsMotion.barCollapse);
   }, [slidesAway, reduceMotion]);
   const travel = design === "material" ? height : browseLayout.barCollapseTravel;
-  const style = useAnimatedStyle(() => ({ opacity: 1 - hide.value, transform: [{ translateY: hide.value * travel }] }), [travel]);
+  const style = useAnimatedStyle(() => ({ opacity: 1 - hide.value, transform: [{ translateY: reduceMotion ? (hide.value >= 1 ? travel : 0) : hide.value * travel }] }), [travel, reduceMotion]);
   const expand = () => {
     if (tracked.current) tracked.current = barShown(tracked.current);
     setShownHidden(false);
