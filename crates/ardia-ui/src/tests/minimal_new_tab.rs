@@ -811,6 +811,48 @@ fn an_empty_clipboard_and_the_wrong_platform_chord_do_not_open_the_bar(cx: &mut 
     );
 }
 
+#[test]
+fn only_each_platforms_paste_chords_open_the_bar() {
+    use crate::window::browser_window::paste_extension_key_on;
+    use ardia_state::shortcuts::Platform;
+    let opens = |platform: Platform, keys: &'static str| {
+        let keystroke = gpui::Keystroke::parse(keys).expect("keystroke");
+        paste_extension_key_on(platform, &keystroke)
+    };
+    for keys in ["cmd-v", "cmd-shift-v", "cmd-alt-shift-v"] {
+        assert!(opens(Platform::Mac, keys), "{keys} pastes on macOS");
+    }
+    for keys in [
+        "ctrl-v",
+        "ctrl-shift-v",
+        "cmd-alt-v",
+        "ctrl-cmd-v",
+        "alt-v",
+        "v",
+        "fn-cmd-v",
+        "cmd-c",
+    ] {
+        assert!(!opens(Platform::Mac, keys), "{keys} stays put on macOS");
+    }
+    for platform in [Platform::Windows, Platform::Linux] {
+        for keys in ["ctrl-v", "ctrl-shift-v"] {
+            assert!(opens(platform, keys), "{keys} pastes on {platform:?}");
+        }
+        for keys in [
+            "cmd-v",
+            "cmd-shift-v",
+            "ctrl-alt-v",
+            "ctrl-cmd-v",
+            "alt-v",
+            "v",
+            "fn-ctrl-v",
+            "ctrl-c",
+        ] {
+            assert!(!opens(platform, keys), "{keys} stays put on {platform:?}");
+        }
+    }
+}
+
 #[gpui::test]
 fn pasting_on_a_normal_page_does_not_open_the_bar(cx: &mut TestAppContext) {
     let browser = browser(cx, Layout::Vertical, false);

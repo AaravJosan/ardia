@@ -343,11 +343,14 @@ fn typeable_extension_key(key: &gpui::Keystroke) -> Option<&str> {
     })
 }
 
-fn paste_extension_key(key: &gpui::Keystroke) -> bool {
+pub(crate) fn paste_extension_key_on(
+    platform: ardia_state::shortcuts::Platform,
+    key: &gpui::Keystroke,
+) -> bool {
     if key.key != "v" || key.modifiers.function {
         return false;
     }
-    if cfg!(target_os = "macos") {
+    if platform.is_mac() {
         key.modifiers.platform
             && !key.modifiers.control
             && (!key.modifiers.alt || key.modifiers.shift)
@@ -1451,7 +1454,10 @@ impl BrowserWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let paste = paste_extension_key(&event.keystroke);
+        let paste = paste_extension_key_on(
+            ardia_state::shortcuts::Platform::current(),
+            &event.keystroke,
+        );
         let typed = typeable_extension_key(&event.keystroke);
         if (!paste && typed.is_none()) || !self.extension_new_tab_takes_keys(window) {
             return;
