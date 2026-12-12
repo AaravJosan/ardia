@@ -26,6 +26,7 @@ case "$*" in
   *) stage="" ;;
 esac
 if [ -n "$QG_BENCH_PID" ] && [ "$stage" = "$QG_HANG_IN" ]; then
+  [ -z "$QG_LAUNCHED" ] || printf '%s %s\\n' "$$" "$(ps -o pgid= -p "$$" | tr -d ' ')" >> "$QG_LAUNCHED"
   exec "$QG_NODE" -e '
     const fs = require("node:fs");
     const publish = (file, text) => {
@@ -38,9 +39,20 @@ if [ -n "$QG_BENCH_PID" ] && [ "$stage" = "$QG_HANG_IN" ]; then
       process.exit(1);
     });
     const release = process.env.QG_QUIT_WHEN;
+    const lockAtExit = () => {
+      const env = { ...process.env, AC_LOCKED_QUIET_BUSY: "1" };
+      delete env.AC_LOCKED_HELD;
+      delete env.AC_LOCKED_AS;
+      const probe = require("node:child_process").spawnSync(process.env.QG_LOCKED, ["perflab", "--wait", "0", "--", "true"], { env });
+      return probe.error ? "error " + probe.error.code : String(probe.status ?? probe.signal);
+    };
     if (release) for (const signal of signals) process.on(signal, () => {
       publish(release + ".asked", signal);
-      setInterval(() => fs.existsSync(release) && process.exit(1), 20);
+      setInterval(() => {
+        if (!fs.existsSync(release)) return;
+        publish(release + ".lock-at-exit", process.env.QG_LOCKED ? lockAtExit() : "unchecked");
+        process.exit(1);
+      }, 20);
     });
     setTimeout(() => process.exit(1), 60000);
     const children = require("node:child_process");
@@ -236,11 +248,38 @@ test("a verdict that can't be saved fails the gate", macOnly, () => {
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const readPid = (file) => Number(readFileSync(file, "utf8").trim());
+const LOCK_BUSY = 75;
+
+function lockState(locked, env) {
+  const probe = spawnSync(locked, ["perflab", "--wait", "0", "--", "true"], { env: { ...process.env, ...env, AC_LOCKED_QUIET_BUSY: "1" } });
+  if (probe.status === 0) return "free";
+  if (probe.status === LOCK_BUSY) return "busy";
+  throw new Error(`the perflab probe neither took the lock nor found it busy: ${probe.error ?? `status ${probe.status}, signal ${probe.signal}`}`);
+}
+
+function launchedBy(scratch) {
+  const pids = new Set();
+  const groups = new Set();
+  for (const name of existsSync(scratch) ? readdirSync(scratch) : []) {
+    const file = join(scratch, name);
+    if (name.endsWith(".pid")) {
+      const pid = Number(readFileSync(file, "utf8").trim());
+      if (pid > 0) pids.add(pid);
+    } else if (name === "launched") {
+      for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+        const [pid, group] = line.split(" ").map(Number);
+        if (pid > 0) pids.add(pid);
+        if (group > 1) groups.add(group);
+      }
+    }
+  }
+  return { pids, groups };
+}
 
 async function withCancellableGate({ prefix, underLock = false, realSweep = false, env = () => ({}) }, body) {
   const scratch = mkdtempSync(prefix);
   const lockRoot = underLock ? mkdtempSync("/tmp/qglk-") : null;
-  const tracked = [];
+  const tracked = new Set();
   let gate = null;
   try {
     const repo = join(scratch, "repo");
@@ -248,7 +287,8 @@ async function withCancellableGate({ prefix, underLock = false, realSweep = fals
     mkdirSync(dirname(script), { recursive: true });
     copyFileSync(join(here, "quick-gate.sh"), script);
     executable(join(repo, "scripts/agent/unregister-builds"), "#!/bin/sh\nexit 0\n");
-    if (underLock) executable(join(repo, "scripts/agent/locked"), readFileSync(join(here, "../../agent/locked"), "utf8"));
+    const locked = join(repo, "scripts/agent/locked");
+    if (underLock) executable(locked, readFileSync(join(here, "../../agent/locked"), "utf8"));
     copySweep(repo);
     execFileSync("git", ["init", "-q", repo]);
     executable(join(scratch, "bin", "node"), BENCH_STUB);
@@ -265,6 +305,8 @@ async function withCancellableGate({ prefix, underLock = false, realSweep = fals
         QG_BENCH_STATUS: "0",
         QG_CALLS: join(scratch, "calls"),
         QG_BENCH_PID: join(scratch, "bench.pid"),
+        QG_LAUNCHED: join(scratch, "launched"),
+        QG_LOCKED: underLock ? locked : "",
         QG_REAL_SWEEP: realSweep ? "1" : "",
         QG_NODE: process.execPath,
         ...env(scratch),
@@ -272,12 +314,28 @@ async function withCancellableGate({ prefix, underLock = false, realSweep = fals
     });
     let stderr = "";
     gate.stderr.on("data", (d) => (stderr += d));
-    const closed = new Promise((resolve) => gate.once("close", (status, signal) => resolve({ status, signal })));
+    const exitedAt = new Promise((resolve) =>
+      gate.once("exit", (status, signal) => {
+        const { pids } = launchedBy(scratch);
+        const running = new Set([...tracked, ...pids].filter(isAlive));
+        resolve({ status, signal, aliveAtExit: (pid) => running.has(pid) });
+      }),
+    );
+    const closed = new Promise((resolve) => gate.once("close", resolve));
+    const within = async (promise, ms, what) => {
+      let timer;
+      const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} ${ms} ms later: ${stderr}`)), ms)));
+      try {
+        return await Promise.race([promise, late]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     const ctx = {
       scratch,
-      lockEnv,
+      lockState: () => lockState(locked, lockEnv),
       stderr: () => stderr,
-      track: (pid) => (tracked.push(pid), pid),
+      track: (pid) => (tracked.add(pid), pid),
       async started(file = join(scratch, "bench.pid")) {
         for (let i = 0; i < 200 && !existsSync(file); i++) await pause(100);
         assert.ok(existsSync(file), `${file} never appeared: ${stderr}`);
@@ -286,23 +344,23 @@ async function withCancellableGate({ prefix, underLock = false, realSweep = fals
         return pid;
       },
       async exited(ms = 50_000) {
-        let timer;
-        const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`the gate was still running ${ms} ms later: ${stderr}`)), ms)));
-        try {
-          return await Promise.race([closed, late]);
-        } finally {
-          clearTimeout(timer);
-        }
+        const ended = await within(exitedAt, ms, "the gate was still running");
+        await within(closed, 10_000, "the gate exited but something still held its output");
+        return ended;
       },
       calls: () => readFileSync(join(scratch, "calls"), "utf8").trim().split("\n"),
       sweep: () => `bench-sweep.mjs stop --under ${join(realpathSync(scratch), "o")}`,
     };
     return await body(ctx, gate);
   } finally {
-    try {
-      if (gate) process.kill(-gate.pid, "SIGKILL");
-    } catch {}
-    for (const pid of tracked) {
+    const { pids, groups } = launchedBy(scratch);
+    if (gate) groups.add(gate.pid);
+    for (const group of groups) {
+      try {
+        process.kill(-group, "SIGKILL");
+      } catch {}
+    }
+    for (const pid of new Set([...tracked, ...pids])) {
       try {
         if (isAlive(pid)) process.kill(pid, "SIGKILL");
       } catch {}
@@ -318,8 +376,8 @@ function cancelGate({ signal, hangIn = "round", sweepStatus = "0" }) {
   return withCancellableGate({ prefix: "/tmp/qgs-", env }, async (ctx, gate) => {
     const bench = await ctx.started();
     gate.kill(signal);
-    const { status } = await ctx.exited();
-    assert.ok(!isAlive(bench), `${label}: the bench (pid ${bench}) still runs after the gate exited`);
+    const { status, aliveAtExit } = await ctx.exited();
+    assert.ok(!aliveAtExit(bench), `${label}: the bench (pid ${bench}) still ran when the gate exited`);
     const signals = join(ctx.scratch, "bench-signals");
     const benchGot = existsSync(signals) ? readFileSync(signals, "utf8").trim() : "";
     return { status, stderr: ctx.stderr(), recorded: ctx.calls(), sweep: ctx.sweep(), benchGot };
@@ -359,8 +417,8 @@ test("the real bench-sweep stops an app the bench launched outside its group bef
     const bench = await ctx.started();
     assert.notEqual(execFileSync("ps", ["-o", "pgid=", "-p", String(app)], { encoding: "utf8" }).trim(), execFileSync("ps", ["-o", "pgid=", "-p", String(bench)], { encoding: "utf8" }).trim(), "the app shares the bench's group, so this proves nothing about the sweep");
     gate.kill("SIGTERM");
-    const { status } = await ctx.exited();
-    assert.ok(!isAlive(app), `the app instance (pid ${app}) outlived the gate: ${ctx.stderr()}`);
+    const { status, aliveAtExit } = await ctx.exited();
+    assert.ok(!aliveAtExit(app), `the app instance (pid ${app}) still ran when the gate exited: ${ctx.stderr()}`);
     assert.equal(status, 143, ctx.stderr());
     assert.match(ctx.stderr(), /stopped by SIGTERM; the bench and its app instances are gone/);
   });
@@ -370,30 +428,29 @@ test("a ^C or tool timeout that signals the whole locked command keeps perflab h
   for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
     const env = (scratch) => ({ QG_HANG_IN: "round", QG_QUIT_WHEN: join(scratch, "bench-may-quit") });
     await withCancellableGate({ prefix: "/tmp/qgl-", underLock: true, env }, async (ctx, gate) => {
-      const locked = join(ctx.scratch, "repo/scripts/agent/locked");
-      const lockFree = () => spawnSync(locked, ["perflab", "--wait", "0", "--", "true"], { env: { ...process.env, ...ctx.lockEnv, AC_LOCKED_QUIET_BUSY: "1" } }).status === 0;
       const release = join(ctx.scratch, "bench-may-quit");
       const bench = await ctx.started();
-      assert.ok(!lockFree(), `${signal}: the gate runs without holding perflab`);
+      assert.equal(ctx.lockState(), "busy", `${signal}: the gate runs without holding perflab`);
       process.kill(-gate.pid, signal);
       for (let i = 0; i < 400 && !existsSync(`${release}.asked`); i++) await pause(50);
       assert.ok(existsSync(`${release}.asked`), `${signal}: the bench was never asked to quit: ${ctx.stderr()}`);
       assert.ok(isAlive(bench), `${signal}: the bench quit before it was allowed to`);
-      assert.ok(!lockFree(), `${signal}: perflab was free while the bench (pid ${bench}) was still quitting: ${ctx.stderr()}`);
+      assert.equal(ctx.lockState(), "busy", `${signal}: perflab was free while the bench (pid ${bench}) was still quitting: ${ctx.stderr()}`);
       writeFileSync(release, "");
-      let freed = false;
+      let state = "busy";
       let freedWhileBenchRan = false;
-      for (let i = 0; i < 400 && !freed; i++) {
-        freed = lockFree();
-        if (freed) freedWhileBenchRan = isAlive(bench);
+      for (let i = 0; i < 400 && state === "busy"; i++) {
+        state = ctx.lockState();
+        if (state === "free") freedWhileBenchRan = isAlive(bench);
         else await pause(50);
       }
-      assert.ok(freed, `${signal}: perflab was never given back: ${ctx.stderr()}`);
+      assert.equal(state, "free", `${signal}: perflab was never given back: ${ctx.stderr()}`);
+      assert.equal(readFileSync(`${release}.lock-at-exit`, "utf8"), String(LOCK_BUSY), `${signal}: perflab wasn't held in the bench's last moment before it exited: ${ctx.stderr()}`);
       assert.ok(!freedWhileBenchRan, `${signal}: perflab was free before the bench (pid ${bench}) exited: ${ctx.stderr()}`);
       const ended = await ctx.exited();
       assert.ok(ended.status === code || ended.signal === signal, `${signal}: the locked gate ended with ${ended.status ?? ended.signal}: ${ctx.stderr()}`);
       assert.match(ctx.stderr(), new RegExp(`stopped by ${signal}; the bench and its app instances are gone`));
-      assert.ok(!isAlive(bench), `${signal}: the bench (pid ${bench}) outlived the gate`);
+      assert.ok(!isAlive(bench), `${signal}: the bench (pid ${bench}) outlived the locked gate`);
     });
   }
 });
@@ -401,17 +458,18 @@ test("a ^C or tool timeout that signals the whole locked command keeps perflab h
 test("a signal that lands between launching a bench and recording its pid still stops that bench", macOnly, async () => {
   const hook = (scratch) => {
     const file = join(scratch, "signal-at-launch.sh");
-    writeFileSync(file, `set -T\ntrap '[ -z "\${QG_SIGNALLED:-}" ] && [ "$BASH_COMMAND" = "child=\\$!" ] && { QG_SIGNALLED=1; kill -TERM $$; }' DEBUG\n`);
+    const launch = join(scratch, "launch.pid");
+    writeFileSync(file, `set -T\ntrap '[ -z "\${QG_SIGNALLED:-}" ] && [ "$BASH_COMMAND" = "child=\\$!" ] && { QG_SIGNALLED=1; printf %s "$!" > "${launch}"; kill -TERM $$; }' DEBUG\n`);
     return file;
   };
   await withCancellableGate({ prefix: "/tmp/qgr-", env: (scratch) => ({ QG_HANG_IN: "prepare", BASH_ENV: hook(scratch) }) }, async (ctx) => {
     const start = Date.now();
-    const { status } = await ctx.exited();
+    const { status, aliveAtExit } = await ctx.exited();
     const took = Date.now() - start;
-    const benchPid = join(ctx.scratch, "bench.pid");
-    for (let i = 0; i < 20 && !existsSync(benchPid); i++) await pause(100);
-    const bench = existsSync(benchPid) ? ctx.track(readPid(benchPid)) : 0;
-    assert.ok(!bench || !isAlive(bench), `the bench (pid ${bench}) started after the gate had exited: ${ctx.stderr()}`);
+    const launchFile = join(ctx.scratch, "launch.pid");
+    assert.ok(existsSync(launchFile), `the hook never saw the launch: ${ctx.stderr()}`);
+    const launched = ctx.track(readPid(launchFile));
+    assert.ok(!aliveAtExit(launched), `the process launched in that window (pid ${launched}) still ran when the gate exited: ${ctx.stderr()}`);
     assert.equal(status, 143, ctx.stderr());
     assert.ok(took < 15_000, `the gate took ${took} ms, so the new bench sat out the 30 s grace instead of quitting on the signal`);
     assert.ok(ctx.calls().at(-1).endsWith(ctx.sweep()), ctx.calls().join("\n"));
@@ -425,8 +483,8 @@ test("a cancel gives every process in the bench's group its grace period, not on
     const quit = join(ctx.scratch, "member-quit");
     const member = await ctx.started(`${quit}.pid`);
     gate.kill("SIGTERM");
-    const { status } = await ctx.exited();
-    assert.ok(!isAlive(member), `the group member (pid ${member}) outlived the gate`);
+    const { status, aliveAtExit } = await ctx.exited();
+    assert.ok(!aliveAtExit(member), `the group member (pid ${member}) still ran when the gate exited`);
     assert.ok(existsSync(quit), "the gate killed the group member before it finished quitting");
     assert.equal(status, 143, ctx.stderr());
   });
