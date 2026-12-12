@@ -25,8 +25,12 @@ impl DefaultDock {
         }
     }
 
-    pub fn of_bundle(bundle: &Path, written: &[(String, String)]) -> Self {
-        DefaultDock::at_launch(&probe_icon(bundle, |_| true), written)
+    pub fn of_bundle(
+        bundle: &Path,
+        written: &[(String, String)],
+        decodes: impl Fn(&[u8]) -> bool,
+    ) -> Self {
+        DefaultDock::at_launch(&probe_icon(bundle, decodes), written)
     }
 }
 

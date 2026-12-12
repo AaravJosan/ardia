@@ -1007,7 +1007,8 @@ mod platform {
 
     pub fn note_launch() {
         if let Some(path) = bundle_path() {
-            LAUNCH_ICON.note(DefaultDock::of_bundle(&path, &stored_pairs(WRITTEN_KEY)));
+            let written = stored_pairs(WRITTEN_KEY);
+            LAUNCH_ICON.note(DefaultDock::of_bundle(&path, &written, icns_decodes));
         }
     }
 
@@ -2090,31 +2091,41 @@ mod tests {
         let keys = [users_key.clone(), ours_key.clone(), pick_key(&bundle)];
         forget_defaults(&keys);
         let ours = platform::test_disk(bundle.clone(), ours_key.clone());
-        let before = DefaultDock::of_bundle(&bundle, &ours.written());
+        let before = DefaultDock::of_bundle(&bundle, &ours.written(), platform::icns_decodes);
 
         platform::test_writer(bundle.clone(), users_key)
             .sync("noir", Some("noir"))
             .expect("sync starts")
             .join()
             .unwrap();
-        let users = DefaultDock::of_bundle(&bundle, &ours.written());
+        let users = DefaultDock::of_bundle(&bundle, &ours.written(), platform::icns_decodes);
 
         platform::test_writer(bundle.clone(), ours_key)
             .sync("plum", Some("plum"))
             .expect("sync starts")
             .join()
             .unwrap();
-        let ardias = DefaultDock::of_bundle(&bundle, &ours.written());
+        let ardias = DefaultDock::of_bundle(&bundle, &ours.written(), platform::icns_decodes);
 
         let flagged = dir.path().join("Flagged.app");
         std::fs::create_dir_all(&flagged).unwrap();
         set_custom_icon_flag(&flagged);
-        let bare_flag = DefaultDock::of_bundle(&flagged, &ours.written());
+        let bare_flag = DefaultDock::of_bundle(&flagged, &ours.written(), platform::icns_decodes);
+
+        let broken = dir.path().join("BrokenIcns.app");
+        std::fs::create_dir_all(&broken).unwrap();
+        let icon = crate::bundle_icon::custom_icon_path(&broken);
+        std::fs::write(&icon, []).unwrap();
+        let mut fork = icon.into_os_string();
+        fork.push("/..namedfork/rsrc");
+        std::fs::write(fork, b"....icnsBAD.....icns").unwrap();
+        let broken_icns = DefaultDock::of_bundle(&broken, &[], platform::icns_decodes);
         forget_defaults(&keys);
         assert_eq!(before, DefaultDock::Reset);
         assert_eq!(users, DefaultDock::LeaveUsersIcon);
         assert_eq!(ardias, DefaultDock::BundleArtwork);
         assert_eq!(bare_flag, DefaultDock::BundleArtwork);
+        assert_eq!(broken_icns, DefaultDock::BundleArtwork);
     }
 
     #[cfg(target_os = "macos")]
