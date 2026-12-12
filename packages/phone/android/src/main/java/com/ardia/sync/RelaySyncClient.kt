@@ -170,8 +170,8 @@ internal class RelaySyncClient(
                         continue
                     }
                     "catch_up_required" -> {
-                        val snapId = err.optString("snapshot_id", "")
-                        if (snapId.isNotEmpty()) {
+                        val snapId = err.nonEmptyString("snapshot_id")
+                        if (snapId != null) {
                             present.add(snapId)
                             if (snapId !in skipIds) items.add(PulledItem(snapId, getBlob(scopeTag, snapId)))
                         }
@@ -184,8 +184,8 @@ internal class RelaySyncClient(
             if (status !in 200..299) throw SyncStorageUnavailable("Relay pull failed ($status).")
             val json = JSONObject(String(body))
             logEpoch = json.optLong("log_epoch", 1L)
-            val snapId = json.optString("snapshot_id", "")
-            if (snapId.isNotEmpty()) {
+            val snapId = json.nonEmptyString("snapshot_id")
+            if (snapId != null) {
                 present.add(snapId)
                 if (snapId !in skipIds && items.none { it.fileId == snapId }) {
                     items.add(PulledItem(snapId, getBlob(scopeTag, snapId)))
@@ -257,8 +257,8 @@ internal class RelaySyncClient(
                         "op" -> {
                             val scope = frame.optString("scope_tag", "")
                             val fid = frame.optString("file_id", "")
-                            val inline = frame.optString("inline_b64", "")
-                            if (scope.isNotEmpty() && fid.isNotEmpty() && inline.isNotEmpty() && inlineCache.size < 128) {
+                            val inline = frame.nonEmptyString("inline_b64")
+                            if (scope.isNotEmpty() && fid.isNotEmpty() && inline != null && inlineCache.size < 128) {
                                 runCatching { Base64.getDecoder().decode(inline) }
                                     .onSuccess { inlineCache["$scope/$fid"] = it }
                             }
@@ -338,5 +338,8 @@ internal class RelaySyncClient(
         }
     }
 }
+
+private fun JSONObject.nonEmptyString(key: String): String? =
+    (opt(key) as? String)?.takeIf { it.isNotEmpty() }
 
 internal class RelayChainMissing : SyncStorageUnavailable("Sync chain not found on relay.")
