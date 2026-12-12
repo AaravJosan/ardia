@@ -119,7 +119,8 @@ Three pieces, all run on a Mac mini (`mini`, or `mini2`), never on the owner's w
   `--out-dir` and every `Release_GN_*` name, `--out-dir` refuses anything but one directory name (no `/`, no `..`) and
   another target's release out dir (`Release_GN_x64` on arm64), it only writes into out dirs it made itself (marked
   with `.ardia-engine-build`), a symlinked or aliased out dir is refused before the lock and again under it, and a new
-  out dir needs 60 GB free (`AC_ENGINE_BUILD_MIN_FREE_GB`). `gn_defines.sh` refuses `AC_PGO_PHASE` for a `Release_GN_*` out dir too, so
+  out dir needs 60 GB free (`AC_ENGINE_BUILD_MIN_FREE_GB`). `gn_defines.sh` refuses `AC_PGO_PHASE` for a `Release_GN_*` out dir too (in any letter case, since APFS
+  folds it), so
   `engine/patches/build/02-gn-args.sh` can't write an instrumented `args.gn` there either. Phase 2 checks that
   `--pgo-data` exists, isn't empty and starts with the indexed-profile magic (a raw `.profraw` is refused) before gn or
   autoninja run. `--print-args` prints the `args.gn` a call would use without taking the lock or touching the tree.
@@ -180,12 +181,13 @@ node scripts/benchmarks/desktop/pgo-train.mjs run --app $PGO/apps/instrumented/A
   --profraw-dir $PGO/raw-1 --out $PGO/ardia.profdata \
   --speedometer $PGO/suites/speedometer --jetstream $PGO/suites/jetstream --motionmark $PGO/suites/motionmark
 
-# 4. Optimized engine with that profile (another full build, about 5 h), and its Ardia
+# 4. The release engine from this same checkout, then the optimized one with the profile (another full build,
+#    about 5 h), and an Ardia for each
+scripts/agent/engine-build
+scripts/build-gpui-macos.sh --release --out $PGO/apps/main --local-engine
 scripts/agent/engine-build --out-dir PGO_Optimized_arm64 --pgo-phase 2 --pgo-data $PGO/ardia.profdata
 scripts/build-gpui-macos.sh --release --out $PGO/apps/optimized \
   --framework "$SRC/out/PGO_Optimized_arm64/Chromium Framework.framework"
-scripts/agent/engine-build
-scripts/build-gpui-macos.sh --release --out $PGO/apps/main --local-engine
 
 # 5. Interleaved Speedometer 3.1: main's engine, the trained one, Chrome and Helium
 node scripts/benchmarks/desktop/speedometer.mjs run --suite $PGO/suites/speedometer --out $PGO/sp-1 --rounds 10 \

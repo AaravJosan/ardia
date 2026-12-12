@@ -81,11 +81,11 @@ test("no PGO phase ever targets a Release_GN_* out dir, named or defaulted", (t)
 });
 
 test("gn_defines.sh itself refuses a PGO phase for the release out dir, so 02-gn-args.sh can't write one", () => {
-  for (const [phase, out] of [["1", ""], ["1", "Release_GN_arm64"], ["2", "Release_GN_x64"]]) {
+  for (const [phase, out] of [["1", ""], ["1", "Release_GN_arm64"], ["2", "Release_GN_x64"], ["1", "release_gn_arm64"], ["1", "RELEASE_GN_ARM64"]]) {
     const r = spawnSync("bash", ["-c", 'source "$1/env.sh" && source "$1/gn_defines.sh" && echo sourced', "bash", build],
       { encoding: "utf8", env: { ...process.env, AC_TARGET_OS: "mac", AC_TARGET_CPU: "arm64", GN_OUT_CONFIGS: out, AC_PGO_PHASE: phase, AC_PGO_DATA: "" } });
     assert.equal(r.status, 64, `${phase} ${out}: ${r.stderr}`);
-    assert.match(r.stderr, /needs an out dir of its own, never out\/Release_GN_/);
+    assert.match(r.stderr, /needs an out dir of its own, never out\/Release_GN_/i);
     assert.doesNotMatch(r.stdout, /sourced/);
   }
   const bad = spawnSync("bash", ["-c", 'source "$1/env.sh" && source "$1/gn_defines.sh"', "bash", build],
@@ -95,14 +95,18 @@ test("gn_defines.sh itself refuses a PGO phase for the release out dir, so 02-gn
 });
 
 test("--out-dir never names another target's release out dir, PGO or not", (t) => {
-  for (const name of ["Release_GN_x64", "out/Release_GN_x64", "Release_GN_linux_arm64"]) {
+  for (const name of ["Release_GN_x64", "out/Release_GN_x64", "Release_GN_linux_arm64", "release_gn_x64", "RELEASE_GN_X64"]) {
     const r = run(t, ["--out-dir", name, "--print-args"]);
     assert.equal(r.status, 64, name);
     assert.match(r.stderr, /is another target's release out dir/, name);
   }
-  const same = run(t, ["--out-dir", "Release_GN_arm64", "--print-args"]);
-  assert.equal(same.status, 0, same.stderr);
-  assert.match(same.stderr, /the release out dir/);
+  for (const name of ["Release_GN_arm64", "release_gn_arm64"]) {
+    const same = run(t, ["--out-dir", name, "--print-args"]);
+    assert.equal(same.status, 0, same.stderr);
+    assert.match(same.stderr, /args\.gn for out\/Release_GN_arm64 \(the release out dir/);
+    const phased = run(t, ["--out-dir", name, "--pgo-phase", "1", "--print-args"]);
+    assert.equal(phased.status, 64, name);
+  }
   const x64 = run(t, ["--out-dir", "Release_GN_x64", "--print-args"], { env: { AC_TARGET_CPU: "x64" } });
   assert.equal(x64.status, 0, x64.stderr);
   assert.deepEqual(values(x64.args, "target_cpu"), ['target_cpu="x64"']);

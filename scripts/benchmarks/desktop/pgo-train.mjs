@@ -298,7 +298,7 @@ export const SUITE_DRIVERS = {
     run: "JetStream.start().then(() => ({ ok: JetStream.errors.length === 0, errors: JetStream.errors.slice(0, 5).map((e) => `${e.benchmark}: ${e.error}`) }))",
   },
   motionmark: {
-    ready: "document.readyState === 'complete' && typeof globalThis.benchmarkController === 'object' && typeof benchmarkController.startBenchmark === 'function'",
+    ready: "document.readyState === 'complete' && typeof globalThis.benchmarkController?.startBenchmark === 'function' && benchmarkController.benchmarkDefaultParameters?.['frame-rate'] > 0",
     run: `new Promise((resolve) => {
   const show = benchmarkController.showResults.bind(benchmarkController);
   benchmarkController.showResults = () => {
@@ -597,7 +597,7 @@ function runSpeedometer({ opt, source }) {
     port: opt.port, pagePort: opt.pagePort, timeout: opt.timeout, drain: opt.drain });
   const started = Date.now();
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath, argv, { stdio: ["ignore", "inherit", "inherit"] });
+    const child = spawn(process.execPath, argv, { stdio: ["ignore", "inherit", "inherit"], detached: true });
     current = { child };
     child.once("error", fail);
     child.once("exit", (code, signal) => {
@@ -752,7 +752,7 @@ export function options(argv) {
     workloadsGiven: values.workloads !== undefined,
     weights: parseCounts(values.weights, DEFAULT_WEIGHTS, "weights"),
   });
-  if (opt.out.startsWith(join(opt.profrawDir, ""))) throw new Error("--out must be outside --profraw-dir");
+  if (opt.out.startsWith(opt.profrawDir + sep)) throw new Error("--out must be outside --profraw-dir");
   if (command === "merge") return opt;
   if (!values.app) throw new Error("--app is required");
   for (const key of ["tabs", "pages", "timeout"]) positiveInteger(key, values[key], 1000);
@@ -771,8 +771,14 @@ function quitOnSignal(signal) {
   process.once(signal, () => {
     const running = current;
     log(`${signal}: stopping`);
-    if (running?.child) running.child.kill(signal);
-    (running?.app ? quit(running.pid, running.port, running.app) : Promise.resolve()).finally(() => process.exit(130));
+    const child = running?.child;
+    const stopped = child && child.exitCode === null && child.signalCode === null
+      ? new Promise((done) => {
+        child.once("exit", done);
+        child.kill(signal);
+      })
+      : running?.app ? quit(running.pid, running.port, running.app) : Promise.resolve();
+    stopped.finally(() => process.exit(130));
   });
 }
 

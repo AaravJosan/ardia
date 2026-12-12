@@ -47,8 +47,8 @@ case "${AC_PGO_PHASE:-}" in
     [[ -z "${AC_PGO_DATA:-}" ]] || { echo "gn_defines.sh: AC_PGO_DATA goes with AC_PGO_PHASE=2" >&2; return 64; }
     ;;
   1 | 2)
-    case "${GN_OUT_CONFIGS:-}" in
-      "" | Release_GN_*)
+    case "$(printf '%s' "${GN_OUT_CONFIGS:-}" | tr '[:upper:]' '[:lower:]')" in
+      "" | release_gn_*)
         echo "gn_defines.sh: a PGO phase $AC_PGO_PHASE build needs an out dir of its own, never out/${GN_OUT_CONFIGS:-Release_GN_$AC_TARGET_CPU}" >&2
         return 64
         ;;

@@ -113,9 +113,11 @@ if [[ -n "$out_dir" ]]; then
 else
   name=$release_name
 fi
-case "$name" in
-  "$release_name") ;;
-  Release_GN_*) fail "--out-dir $name is another target's release out dir: its args.gn is 02-gn-args.sh's to write" ;;
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+[[ "$(lower "$name")" == "$(lower "$release_name")" ]] && name=$release_name
+case "$(lower "$name")" in
+  "$(lower "$release_name")") ;;
+  release_gn_*) fail "--out-dir $name is another target's release out dir: its args.gn is 02-gn-args.sh's to write" ;;
 esac
 case "$pgo_phase" in
   "" | 1 | 2) ;;
@@ -123,8 +125,8 @@ case "$pgo_phase" in
 esac
 if [[ -n "$pgo_phase" ]]; then
   [[ -n "$out_dir" ]] || fail "--pgo-phase $pgo_phase needs --out-dir: a PGO build never goes in out/$release_name"
-  case "$name" in
-    Release_GN_*) fail "--pgo-phase $pgo_phase never builds in out/$name: Release_GN_* out dirs hold the shipping engine" ;;
+  case "$(lower "$name")" in
+    release_gn_*) fail "--pgo-phase $pgo_phase never builds in out/$name: Release_GN_* out dirs hold the shipping engine" ;;
   esac
 fi
 [[ -z "$pgo_data" || "$pgo_phase" == 2 ]] || fail "--pgo-data goes with --pgo-phase 2"

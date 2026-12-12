@@ -219,6 +219,16 @@ test("the browsing plan is the same every run for a seed and only names real pag
   }
 });
 
+test("MotionMark is ready only once it has measured the frame rate it runs at", () => {
+  const ready = (state) => new Function("document", "globalThis", "benchmarkController", `return (${SUITE_DRIVERS.motionmark.ready});`)(
+    { readyState: "complete" }, { benchmarkController: state }, state);
+  const controller = { startBenchmark() {}, benchmarkDefaultParameters: {} };
+  assert.equal(ready(controller), false);
+  controller.benchmarkDefaultParameters["frame-rate"] = 120;
+  assert.equal(ready(controller), true);
+  assert.equal(ready(undefined), false);
+});
+
 test("the suite drivers' page expressions parse", () => {
   for (const [name, driver] of Object.entries(SUITE_DRIVERS)) {
     for (const expression of [driver.ready, driver.run]) assert.doesNotThrow(() => new Function(`return (${expression});`), name);
@@ -242,6 +252,7 @@ test("options refuse what would lose or poison a profile before anything runs", 
   const opt = options([...base, "--out", "o.profdata", "--workloads", "browsing,jetstream", "--repeats", "browsing=5", "--jetstream", "https://x/"]);
   assert.deepEqual([opt.workloads, opt.repeats.browsing, opt.sources.jetstream.kind, opt.sources.browsing.kind], [["browsing", "jetstream"], 5, "url", "fixtures"]);
   assert.equal(options(["merge", "--profraw-dir", "r", "--out", "o.profdata"]).command, "merge");
+  assert.equal(options(["merge", "--profraw-dir", join(dir, "raw"), "--out", join(dir, "raw.profdata")]).out, join(dir, "raw.profdata"));
 });
 
 test("the plan names every command and stops on each problem", () => {
