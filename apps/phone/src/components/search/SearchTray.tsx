@@ -1684,25 +1684,19 @@ const TrayRows = memo(function TrayRows({ dismissDrag }: { dismissDrag: GestureT
     rows.map((_row, index) => bottoms[index] ?? 0),
     room,
   );
+  const passesThrough = docked && Platform.OS !== "android";
   if (caption && arc) {
     const captionText = <Text style={[styles.searchPanelCaption, styles.centered, { color: searchPanel.incognito.caption }]}>{INCOGNITO_CAPTION}</Text>;
     const body = (
-      <Animated.View key="caption" testID="searchPanelCaption" pointerEvents={docked ? "box-none" : undefined} entering={resultsIn} exiting={resultsOut} style={styles.rows}>
+      <Animated.View key="caption" testID="searchPanelCaption" pointerEvents={passesThrough ? "box-none" : undefined} entering={resultsIn} exiting={resultsOut} style={styles.rows}>
         {currentPage ? <View style={styles.searchPanelRowsContent}>{currentPage}</View> : null}
-        {docked ? (
-          <View pointerEvents="none" style={[styles.rows, styles.incognitoNote]}>
-            {Platform.OS === "android" ? <IncognitoMark size={64} color={searchPanel.incognito.caption} /> : null}
-            {captionText}
-          </View>
-        ) : (
-          <View style={[styles.rows, styles.incognitoNote]}>
-            {Platform.OS === "android" ? <IncognitoMark size={64} color={searchPanel.incognito.caption} /> : null}
-            {captionText}
-          </View>
-        )}
+        <View pointerEvents={passesThrough ? "none" : undefined} style={[styles.rows, styles.incognitoNote]}>
+          {Platform.OS === "android" ? <IncognitoMark size={64} color={searchPanel.incognito.caption} /> : null}
+          {captionText}
+        </View>
       </Animated.View>
     );
-    return docked ? body : <GestureDetector gesture={dismissDrag}>{body}</GestureDetector>;
+    return passesThrough ? body : <GestureDetector gesture={dismissDrag}>{body}</GestureDetector>;
   }
   if (caption) {
     return (
@@ -1715,7 +1709,7 @@ const TrayRows = memo(function TrayRows({ dismissDrag }: { dismissDrag: GestureT
     );
   }
   if (!rows.length && !currentPage) {
-    if (docked) return null;
+    if (passesThrough) return null;
     return (
       <GestureDetector gesture={dismissDrag}>
         <Animated.View key="empty" entering={resultsIn} exiting={resultsOut} style={styles.rows} collapsable={false} />
