@@ -52,7 +52,7 @@ export function ToastHost({ covered = false }: { covered?: boolean }) {
   );
 }
 
-type ToastSpot = ToastPlacement & { foldClearance: number; safeTop: number; side: number; corner: number };
+type ToastSpot = ToastPlacement & { fold: SharedValue<number> | null; foldClearance: number; safeTop: number; side: number; corner: number };
 
 function ToastLayer({ covered }: { covered: boolean }) {
   const insets = useSafeAreaInsets();
@@ -70,12 +70,15 @@ function ToastLayer({ covered }: { covered: boolean }) {
   const barSide = design === "redesigned" ? chromeLayout.barSideInset : design === "material" ? materialBottomBar.edge : browseLayout.barSideInset - 4;
   const side = toastSideInset(barSide, Math.max(insets.left, insets.right));
   const miniPlayer = useMiniPlayerRoom((s) => s.room);
+  const progress = useMiniPlayerBeside((s) => s.fold);
+  const fold = Platform.OS === "ios" && design === "redesigned" && browsing && !covered && pageBar !== "gone" && miniPlayer === 0 ? progress : null;
   const spot: ToastSpot = {
-    foldClearance: browsing && !covered && pageBar === "pill" && miniPlayer === 0 && pill !== null ? full - pill : 0,
+    fold,
+    foldClearance: fold && pill !== null ? full - pill : 0,
     safeTop: insets.top,
     keyboardLift: null,
     safeBottom: insets.bottom,
-    barClearance: miniPlayer > 0 ? full + miniPlayer : browsing ? shownBarClearance({ full, pill }, pageBar) : full,
+    barClearance: miniPlayer > 0 ? full + miniPlayer : browsing ? shownBarClearance({ full, pill }, fold ? "pill" : pageBar) : full,
     hostBottomY: hostBottom,
     barTopY: browsing || barTop === null ? null : barTop - miniPlayer,
     covered,
@@ -99,7 +102,7 @@ function ToastLayer({ covered }: { covered: boolean }) {
 
 function useKeyboardRide(spot: ToastSpot, resting: number, arrivedOverKeyboard: boolean, keyboardHeight: SharedValue<number>) {
   const screenHeight = useWindowDimensions().height;
-  const fold = useMiniPlayerBeside((s) => s.fold);
+  const fold = spot.fold;
   const reduceMotion = useReduceMotion();
   const clearance = spot.foldClearance;
   const belowHost = spot.hostBottomY > 0 ? Math.max(0, screenHeight - spot.hostBottomY) : 0;
