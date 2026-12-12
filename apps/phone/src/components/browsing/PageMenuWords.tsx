@@ -9,6 +9,7 @@ import {
   canAddPagesToHomeScreen,
   canPrintPages,
   canSummarizePages,
+  chooseMenuAction,
   summarizeCurrentPage,
   copyCurrentLink,
   editPageQuery,
@@ -30,8 +31,9 @@ import {
   toggleMenuMore,
 } from "../../state/page/actions";
 import { actionColumns } from "../../state/page/menuActionColumns";
+import { orderedMenuActions, type MenuActionId } from "../../state/page/menuActionOrder";
 import { menuSwitchHint, type MenuModel, type MenuSwitch } from "../../state/page/pageMenu";
-import { useMenuMoreShown, useTitleFeedback } from "../../state/page/hooks";
+import { useMenuActionOrder, useMenuMoreShown, useTitleFeedback } from "../../state/page/hooks";
 import { useIsPinned, useSendTargets } from "../../state/sync/hooks";
 import { useTab } from "../../state/tabs/hooks";
 import { Host, Toggle } from "@expo/ui/swift-ui";
@@ -49,7 +51,7 @@ export const usePageMenuInk = () => pageMenuInkFrom(useTheme());
 
 const useAccessibilityText = () => useWindowDimensions().fontScale >= copy().menuLargeTextScale;
 
-type Action = { icon: SymbolName; label: string; enabled: boolean; onPress: () => void };
+type Action = { id: MenuActionId; icon: SymbolName; label: string; enabled: boolean; onPress: () => void };
 
 function inRows<T>(items: T[], perRow: number): T[][] {
   const rows: T[][] = [];
@@ -80,12 +82,15 @@ export function PageMenuWords({ tabId, model, onTranslate, nativeControls = fals
   const offersSummary = usePageSummariesEnabled() && canSummarizePages();
   const isPrivate = useTab(tabId)?.isPrivate ?? false;
   const offersPasswords = usePasswordFillOffered(tabId);
-  const actions: Action[] = [
-    { icon: "docPlaintext", label: "Reader", enabled: model.tiles, onPress: showReader },
-    { icon: "textMagnifyingglass", label: "Find on Page", enabled: model.find, onPress: showFind },
-    { icon: iconRoles.copyLink, label: actionWords.copyLink, enabled: model.tiles, onPress: copyCurrentLink },
-    { icon: iconRoles.share, label: actionWords.share, enabled: model.tiles, onPress: shareCurrentPage },
-  ];
+  const actions = orderedMenuActions<Action>(
+    [
+      { id: "reader", icon: "docPlaintext", label: "Reader", enabled: model.tiles, onPress: () => chooseMenuAction("reader", showReader) },
+      { id: "find", icon: "textMagnifyingglass", label: "Find on Page", enabled: model.find, onPress: () => chooseMenuAction("find", showFind) },
+      { id: "copyLink", icon: iconRoles.copyLink, label: actionWords.copyLink, enabled: model.tiles, onPress: () => chooseMenuAction("copyLink", copyCurrentLink) },
+      { id: "share", icon: iconRoles.share, label: actionWords.share, enabled: model.tiles, onPress: () => chooseMenuAction("share", shareCurrentPage) },
+    ],
+    useMenuActionOrder(),
+  );
   const { columns, measure } = useActionColumns(actions.map((action) => action.label));
   const compact = columns === actions.length;
   const summarizes = offersSummary;
@@ -100,7 +105,7 @@ export function PageMenuWords({ tabId, model, onTranslate, nativeControls = fals
   const moreShown = useMenuMoreShown();
   const more = summarizes || sends || translates || prints || addsToHomeScreen;
   const external = openInApp || defaultBrowser;
-  const lastGroup = more ? "more" : external ? "external" : "page";
+  const lastGroup = siteSettings ? "site" : more ? "more" : external ? "external" : "page";
   const lastBottom = (group: typeof lastGroup) => (group === lastGroup ? edges?.bottom : undefined);
   return (
     <MenuScroll scrollRef={scrollRef} showing={showing} testID="pageMenuWords" style={styles.scroll} contentContainerStyle={[styles.column, large ? styles.largeBottom : null]} bounces={false} onContentSizeChange={onContentHeight ? (width, height) => (width > pageMenuCards.padding * 2 + 1 ? onContentHeight(height) : undefined) : undefined}>
@@ -119,7 +124,6 @@ export function PageMenuWords({ tabId, model, onTranslate, nativeControls = fals
         {blocks ? (
           <ToggleRow which="blockers" icon={model.blockersEnabled ? "handRaised" : "handRaisedSlash"} title={blockingWords.contentBlockers} value={model.blockersEnabled} enabled={model.siteSwitches} detail={model.blockedCount} systemSwitch={nativeControls} onChange={setBlockersOn} />
         ) : null}
-        {siteSettings ? <Row icon="gearshape" title="Site Settings" enabled pushes={nativeControls} onPress={openSiteSettings} /> : null}
       </Group>
       {external ? (
         <Group bottomRadius={lastBottom("external")}>
@@ -141,6 +145,11 @@ export function PageMenuWords({ tabId, model, onTranslate, nativeControls = fals
           }
         >
           <MoreRow shown={moreShown} />
+        </Group>
+      ) : null}
+      {siteSettings ? (
+        <Group bottomRadius={lastBottom("site")}>
+          <Row icon="gearshape" title="Site Settings" enabled pushes={nativeControls} onPress={openSiteSettings} />
         </Group>
       ) : null}
     </MenuScroll>

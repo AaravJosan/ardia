@@ -12,6 +12,7 @@ import {
   canAddPagesToHomeScreen,
   canPrintPages,
   canSummarizePages,
+  chooseMenuAction,
   closeMenuSubpage,
   copyCurrentLink,
   editPageQuery,
@@ -32,8 +33,9 @@ import {
   summarizeCurrentPage,
   toggleMenuMore,
 } from "../../state/page/actions";
+import { orderedMenuActions, type MenuActionId } from "../../state/page/menuActionOrder";
 import { menuSwitchHint, type MenuModel, type MenuSwitch } from "../../state/page/pageMenu";
-import { useMenuMoreShown, useTitleFeedback } from "../../state/page/hooks";
+import { useMenuActionOrder, useMenuMoreShown, useTitleFeedback } from "../../state/page/hooks";
 import type { MenuPage } from "../../state/page/store";
 import { useIsPinned, useSendTargets } from "../../state/sync/hooks";
 import { syncOffered } from "../../state/sync/offer";
@@ -106,11 +108,14 @@ export function MaterialPageMenuItems({ tabId, model, onTranslate, onFind = show
   const prints = canPrintPages();
   const addsToHomeScreen = model.isWebPage && !tab?.isPrivate && canAddPagesToHomeScreen();
   const more = offersSummary || sends || model.pageRows || prints || addsToHomeScreen;
-  const actions: PageAction[] = [
-    { icon: "docPlaintext", title: "Reader", onPress: showReader },
-    { icon: iconRoles.copyLink, title: actionWords.copyLink, onPress: copyCurrentLink },
-    { icon: iconRoles.share, title: actionWords.share, onPress: shareCurrentPage },
-  ];
+  const actions = orderedMenuActions<PageAction>(
+    [
+      { id: "reader", icon: "docPlaintext", title: "Reader", onPress: () => chooseMenuAction("reader", showReader) },
+      { id: "copyLink", icon: iconRoles.copyLink, title: actionWords.copyLink, onPress: () => chooseMenuAction("copyLink", copyCurrentLink) },
+      { id: "share", icon: iconRoles.share, title: actionWords.share, onPress: () => chooseMenuAction("share", shareCurrentPage) },
+    ],
+    useMenuActionOrder(),
+  );
   return (
     <>
       {large ? (
@@ -126,7 +131,7 @@ export function MaterialPageMenuItems({ tabId, model, onTranslate, onFind = show
       )}
       <Groups>
         <Group>
-          <ListRow icon="textMagnifyingglass" title="Find on Page" enabled={model.find} onPress={onFind} />
+          <ListRow icon="textMagnifyingglass" title="Find on Page" enabled={model.find} onPress={() => chooseMenuAction("find", onFind)} />
           {model.pageRows ? (
             <SwitchRow
               which="blockers"
@@ -138,7 +143,6 @@ export function MaterialPageMenuItems({ tabId, model, onTranslate, onFind = show
               onChange={setBlockersOn}
             />
           ) : null}
-          {model.isWebPage ? <ListRow icon="gearshape" title="Site Settings" enabled onPress={openSiteSettings} /> : null}
         </Group>
         {model.pageRows && (model.offersOpenInApp || model.offersDefaultBrowser) ? (
           <Group>
@@ -154,6 +158,11 @@ export function MaterialPageMenuItems({ tabId, model, onTranslate, onFind = show
             {moreShown && model.pageRows ? <ListRow icon="translate" title={model.translateTitle} enabled={model.translate} onPress={onTranslate} /> : null}
             {moreShown && prints ? <ListRow icon="printer" title="Print" enabled={model.print} onPress={printCurrentPage} /> : null}
             {moreShown && addsToHomeScreen ? <ListRow icon="addToHomeScreen" title="Add to Home screen" enabled={model.addToHomeScreen} onPress={addCurrentToHomeScreen} /> : null}
+          </Group>
+        ) : null}
+        {model.isWebPage ? (
+          <Group>
+            <ListRow icon="gearshape" title="Site Settings" enabled onPress={openSiteSettings} />
           </Group>
         ) : null}
       </Groups>
@@ -210,7 +219,7 @@ function IconButton({ icon, label, enabled, selected, onPress }: { icon: SymbolN
   return <MaterialIconButton testID={`materialMenuIcon:${label}`} icon={icon} label={label} enabled={enabled} selected={selected} onPress={onPress} />;
 }
 
-type PageAction = { icon: SymbolName; title: string; onPress: () => void };
+type PageAction = { id: MenuActionId; icon: SymbolName; title: string; onPress: () => void };
 
 function NativePageActions({ actions, enabled }: { actions: PageAction[]; enabled: boolean }) {
   const { scheme, dark } = useMaterialTheme();

@@ -121,7 +121,7 @@ function loadActions({ os, sharesWithPrint, holdZoom }: { os: "ios" | "android";
     },
     "../search/omnibox": { display: (url: string) => ({ host: new URL(url).host }) },
     "../search/store": { prepareSearch: () => undefined, presentSearch: () => undefined, searchState: () => ({}) },
-    "../settings/store": { setPreference: () => undefined },
+    "../settings/store": { currentPreferences: () => ({ pageMenuActionUses: "" }), setPreference: () => undefined },
     "../pages/store": {
       listenToPages: (listener: (event: PageEngineEvent) => void) => {
         pageListener = listener;
