@@ -111,7 +111,7 @@ fn active_pane(c: &Chrome) -> Option<PaneBar> {
         .find(|(tab, _)| *tab == active.id)?;
     Some(PaneBar {
         rect,
-        bar: lower_pane_bar(c.state, c.layout.toolbar, rect.y),
+        bar: lower_pane_bar(c, active, rect),
     })
 }
 
@@ -183,14 +183,7 @@ impl Dialog {
 
 fn input(placeholder: &'static str, text: &str, ctx: &BarCtx, cx: &mut App) -> Entity<TextInput> {
     let p = ctx.p;
-    let style = InputStyle {
-        text: p.text,
-        placeholder: p.placeholder,
-        caret: p.caret,
-        selection: p.selection,
-        font_size: crate::primitives::tokens::type_size::body(),
-        weight: FontWeight::NORMAL,
-    };
+    let style = InputStyle::palette(&p);
     let text = text.to_owned();
     cx.new(|cx| {
         let mut field = TextInput::new(placeholder, cx);

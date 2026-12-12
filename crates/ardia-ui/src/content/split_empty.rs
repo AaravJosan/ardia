@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::HostCommand;
 use crate::scale::px;
 use ardia_state::omnibox::suggest::Suggestion;
 use ardia_state::tabs::Tab;
@@ -11,13 +12,13 @@ use gpui::{
     Styled, Subscription, Window, div, prelude::*,
 };
 
+use crate::content::toolbar::empty_pane_height;
 use crate::msg::Msg;
 use crate::omnibox::{CommandPanel, PanelRequest};
 use crate::primitives::favicon::render_favicon;
 use crate::primitives::field_keys::HeldEscape;
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::text_input::{InputEvent, InputStyle};
-use crate::primitives::theme_bridge::hsla;
 use crate::window::browser_window::BrowserWindowView;
 use crate::window::chrome::Chrome;
 use crate::window::layout::Rect;
@@ -218,12 +219,8 @@ pub fn shows_split_empty(state: &BrowserState, tab: &Tab) -> bool {
 impl BrowserWindowView {
     pub(crate) fn sync_split_empty(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let chrome_style = InputStyle {
-            text: self.look.p.text,
-            placeholder: self.look.p.placeholder,
-            caret: hsla(self.look.theme.caret_color(FieldSurface::Field)),
-            selection: self.look.p.selection,
             font_size: crate::primitives::tokens::type_size::title(),
-            weight: FontWeight::NORMAL,
+            ..InputStyle::themed(&self.look, FieldSurface::Field)
         };
         let state = std::sync::Arc::clone(&self.state);
         let wanted: Vec<TabId> = self
@@ -304,13 +301,10 @@ impl BrowserWindowView {
     pub(crate) fn split_empty_fits(&self, tab: &TabId) -> usize {
         self.layout.map_or(usize::MAX, |layout| {
             let page = layout.page();
-            let pane = self.active_pane(page, tab);
-            let bar = crate::content::toolbar::lower_pane_bar(
-                &self.state,
-                layout.toolbar,
-                pane.y - page.y,
-            );
-            rows_that_fit(pane.h - bar)
+            let mut pane = self.active_pane(page, tab);
+            pane.y -= page.y;
+            let tab = self.state.tab(tab.as_str()).map(AsRef::as_ref);
+            rows_that_fit(empty_pane_height(&self.state, &layout, pane, tab))
         })
     }
 
@@ -336,8 +330,11 @@ impl BrowserWindowView {
             if let Some(pick) = items.get(index).or(all.first()).cloned() {
                 self.split_empty_choose(tab, pick, window, cx);
             } else {
-                self.host
-                    .navigate(self.window_id.clone(), tab.clone(), typed);
+                self.host.send(HostCommand::Navigate(
+                    self.window_id.clone(),
+                    tab.clone(),
+                    typed,
+                ));
             }
             return;
         }
@@ -373,7 +370,11 @@ impl BrowserWindowView {
                 } else if self.state.tab(target.as_str()).is_some() {
                     crate::switch_tab::switch_to_tab(self.host.as_ref(), target);
                 } else {
-                    self.host.navigate(self.window_id.clone(), tab.clone(), url);
+                    self.host.send(HostCommand::Navigate(
+                        self.window_id.clone(),
+                        tab.clone(),
+                        url,
+                    ));
                 }
             }
             Suggestion::Calc { value, .. } => {
@@ -391,8 +392,11 @@ impl BrowserWindowView {
             }
             other => {
                 if let Some(url) = other.url() {
-                    self.host
-                        .navigate(self.window_id.clone(), tab.clone(), url.to_owned());
+                    self.host.send(HostCommand::Navigate(
+                        self.window_id.clone(),
+                        tab.clone(),
+                        url.to_owned(),
+                    ));
                 }
             }
         }
@@ -712,8 +716,7 @@ pub fn split_empty_state(
         .split_of(tab.id.as_str())
         .map(|s| s.tab_ids())
         .unwrap_or_default();
-    let bar = crate::content::toolbar::lower_pane_bar(c.state, c.layout.toolbar, rect.y);
-    let fits = rows_that_fit(rect.h - bar);
+    let fits = rows_that_fit(empty_pane_height(c.state, c.layout, rect, Some(tab)));
     let items: Vec<Suggestion> = ranked(&pane.panel.result.items, &pane_ids, &typed_text)
         .into_iter()
         .take(fits)

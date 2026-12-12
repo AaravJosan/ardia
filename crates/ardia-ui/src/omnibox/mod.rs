@@ -7,6 +7,7 @@ pub mod motion;
 pub mod organize;
 pub mod provider_queries;
 pub mod pulse;
+mod selection;
 pub mod view;
 
 use std::collections::HashMap;
@@ -233,6 +234,7 @@ pub struct CommandPanel {
     pub input: Entity<TextInput>,
     pub result: SuggestionResult,
     pub selected: Option<usize>,
+    scroll: gpui::ScrollHandle,
     pub new_tab: Option<NewTabTarget>,
     pub placement: CommandBarPlacementState,
     pub variant: Variant,
@@ -255,6 +257,7 @@ pub struct CommandPanel {
     typed: String,
     edited: bool,
     completion: String,
+    prevent_inline: bool,
     scope_from: String,
     initial_text: String,
     split_from: bool,
@@ -402,6 +405,33 @@ fn command_actions(
     actions
 }
 
+impl CommandPanel {
+    fn refresh_plugin_actions(&mut self, cx: &gpui::App) {
+        let fresh = crate::plugins::commands::actions(self.incognito, cx);
+        let is_plugin = |action: &&CommandAction| crate::plugins::commands::is_action(&action.id);
+        if self.actions.iter().filter(is_plugin).eq(fresh.iter()) {
+            return;
+        }
+        let mut all: Vec<CommandAction> = self
+            .actions
+            .iter()
+            .filter(|action| !is_plugin(action))
+            .cloned()
+            .collect();
+        all.extend(fresh);
+        self.actions = Arc::new(all);
+    }
+}
+
+fn with_plugin_commands(
+    mut actions: Vec<CommandAction>,
+    incognito: bool,
+    cx: &gpui::App,
+) -> Vec<CommandAction> {
+    actions.extend(crate::plugins::commands::actions(incognito, cx));
+    actions
+}
+
 pub fn placeholder(scope: Option<&SearchScope>, incognito: bool) -> String {
     match scope {
         Some(scope) => crate::i18n::tf("Search {name}", &[("name", scope.name.as_str())]),
@@ -446,6 +476,7 @@ impl CommandPanel {
             }),
             result: SuggestionResult::default(),
             selected: None,
+            scroll: gpui::ScrollHandle::new(),
             new_tab: None,
             placement: CommandBarPlacementState::Field,
             variant: Variant::Panel,
@@ -468,6 +499,7 @@ impl CommandPanel {
             typed: String::new(),
             edited: false,
             completion: String::new(),
+            prevent_inline: false,
             scope_from: String::new(),
             initial_text: String::new(),
             split_from: false,
@@ -558,10 +590,12 @@ impl CommandPanel {
         self.typed.clear();
         self.edited = false;
         self.completion.clear();
+        self.prevent_inline = false;
         self.scope = None;
         self.offered = None;
         self.scope_from.clear();
         self.selected = None;
+        self.scroll = gpui::ScrollHandle::new();
         self.add_menu = None;
         self.result = SuggestionResult::default();
         self.remote.clear();
@@ -642,10 +676,14 @@ impl CommandPanel {
         self.initial_text = text.to_owned();
         self.typed = text.to_owned();
         self.hero_tab = None;
-        self.actions = Arc::new(command_actions(
-            state,
-            state.focus_order.first().map(|w| w.as_str()),
+        self.actions = Arc::new(with_plugin_commands(
+            command_actions(
+                state,
+                state.focus_order.first().map(|w| w.as_str()),
+                self.incognito,
+            ),
             self.incognito,
+            cx,
         ));
         let incognito = self.incognito;
         self.input.update(cx, |input, cx| {
@@ -675,10 +713,14 @@ impl CommandPanel {
         self.typed = saved.clone();
         self.edited = !saved.is_empty();
         self.hero_tab = Some(tab.clone());
-        self.actions = Arc::new(command_actions(
-            state,
-            state.tab(tab.as_str()).map(|t| t.window_id.as_str()),
+        self.actions = Arc::new(with_plugin_commands(
+            command_actions(
+                state,
+                state.tab(tab.as_str()).map(|t| t.window_id.as_str()),
+                incognito,
+            ),
             incognito,
+            cx,
         ));
         self.input.update(cx, |input, cx| {
             input.set_style(style, cx);
@@ -804,6 +846,7 @@ impl CommandPanel {
         let _span = ardia_profile::span(ardia_profile::Span::OmniboxQuery);
         let before = self.typed.clone();
         let next = self.input.read(cx).typed().to_owned();
+        self.shown_rows_key = None;
         let indexed = self.index(state, window);
         if self.scope.is_none()
             && self.keyword_scopes
@@ -852,6 +895,8 @@ impl CommandPanel {
         indexed: &IndexedState,
         cx: &mut gpui::App,
     ) {
+        self.prevent_inline = prevent_inline;
+        self.refresh_plugin_actions(cx);
         let result = if self.idle() {
             open_tab_start(state, window)
         } else {
@@ -917,10 +962,14 @@ impl CommandPanel {
         {
             ardia_telemetry::counts::count("command_bar_site_suggestions");
         }
+        if self.shown_rows_key.as_ref() != Some(&rows.key)
+            || !same_rows(&self.result.items, &rows.result.items)
+        {
+            self.set_selection((!rows.result.items.is_empty()).then_some(0));
+        }
         self.shown_rows_key = Some(rows.key);
         self.completion = rows.completion;
         self.offered = rows.offered;
-        self.selected = (!rows.result.items.is_empty()).then_some(0);
         self.result = rows.result;
         self.apply_field(cx);
     }
@@ -1073,19 +1122,6 @@ impl CommandPanel {
         });
     }
 
-    pub fn step(&mut self, delta: i32) {
-        self.selected =
-            crate::primitives::list::wrapped_step(self.selected, self.result.items.len(), delta);
-    }
-
-    pub fn select(&mut self, index: usize, cx: &mut gpui::App) {
-        if self.result.items.is_empty() {
-            return;
-        }
-        self.selected = Some(index.min(self.result.items.len() - 1));
-        self.apply_field(cx);
-    }
-
     pub fn move_by(&mut self, delta: i32, cx: &mut gpui::App) {
         self.step(delta);
         self.apply_field(cx);
@@ -1224,7 +1260,9 @@ impl CommandPanel {
         }
         if !self.completion.is_empty() {
             self.completion.clear();
-            self.apply_field(cx);
+            self.release_rows(cx);
+            let indexed = self.index(state, window);
+            self.rebuild(state, window, true, now, &indexed, cx);
             return Outcome::Stay;
         }
         self.reset_bar();
@@ -1324,7 +1362,7 @@ impl CommandPanel {
                 }
                 self.typed = value.clone();
                 self.completion.clear();
-                self.selected = Some(0);
+                self.set_selection(Some(0));
                 let shown = value.clone();
                 self.input
                     .update(cx, |input, cx| input.set_text(shown, true, cx));
@@ -1531,8 +1569,7 @@ impl CommandPanel {
             .insert(id.to_owned(), (query.to_owned(), rows));
         let held = held_key(&self.result.items, self.selected_index(), &self.typed);
         let indexed = self.index(state, window);
-        let prevent = self.completion.is_empty();
-        self.rebuild(state, window, prevent, now, &indexed, cx);
+        self.rebuild(state, window, self.prevent_inline, now, &indexed, cx);
         self.follow_held(held, cx);
         self.provider_enter_outcome(state, cx)
     }
@@ -1694,8 +1731,7 @@ impl CommandPanel {
     ) {
         let held = held_key(&self.result.items, self.selected_index(), &self.typed);
         let indexed = self.index(state, window);
-        let prevent = self.completion.is_empty();
-        self.rebuild(state, window, prevent, now, &indexed, cx);
+        self.rebuild(state, window, self.prevent_inline, now, &indexed, cx);
         self.follow_held(held, cx);
     }
 
@@ -2732,5 +2768,135 @@ mod tests {
         let h2 = panel.known_hosts(&s, &win_p2, &indexed);
         assert!(h2.iter().any(|h| h == "p2-tab.example"));
         assert!(!h2.iter().any(|h| h == "p1-tab.example"));
+    }
+
+    #[gpui::test]
+    fn a_late_engine_reply_never_brings_back_a_completion_escape_hid(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use ardia_state::actions::Action;
+        let ids = ardia_state::IdGen::with_launch("escape-late");
+        let mut s = BrowserState::from_session(SessionData::fresh(LoadOptions::default()), 1_000);
+        let win = s
+            .apply(
+                Action::OpenWindow {
+                    kind: ardia_state::windows::WindowKind::Main,
+                    profile: None,
+                    url: None,
+                    frame: None,
+                },
+                2_000,
+                &ids,
+            )
+            .unwrap()
+            .window
+            .unwrap();
+        let profile = s.window(win.as_str()).unwrap().profile_id.clone();
+        s.apply(
+            Action::RecordVisit {
+                profile,
+                url: "https://github.com/".into(),
+                title: "GitHub".into(),
+                favicon: None,
+            },
+            3_000,
+            &ids,
+        )
+        .unwrap();
+        let mut panel = cx.update(CommandPanel::new);
+        panel.open = true;
+        panel.variant = Variant::Hero;
+        for typed in ["g", "gi", "git"] {
+            cx.update(|cx| {
+                panel
+                    .input
+                    .update(cx, |input, cx| input.set_text(typed.to_owned(), false, cx));
+                panel.refresh(&s, &win, false, 20_000, cx);
+            });
+        }
+        assert_eq!(panel.shown_completion(), "hub.com");
+        let outcome = cx.update(|cx| panel.escape(&s, &win, 20_000, cx));
+        assert_eq!(outcome, Outcome::Stay);
+        assert_eq!(panel.shown_completion(), "");
+        let ask = panel.begin_remote(&s, &win).expect("an engine request");
+        let body = r#"["git",["git rebase"]]"#;
+        cx.update(|cx| panel.take_remote(&ask, Some(body), &s, &win, 20_000, cx));
+        assert!(panel.result.items.iter().any(|item| matches!(
+            item,
+            Suggestion::Search { query, suggested: true, .. } if query == "git rebase"
+        )));
+        assert_eq!(panel.shown_completion(), "");
+    }
+
+    #[gpui::test]
+    fn enter_after_escape_opens_what_was_typed_before_and_after_a_late_reply(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use ardia_state::actions::Action;
+        let ids = ardia_state::IdGen::with_launch("escape-enter");
+        let mut s = BrowserState::from_session(SessionData::fresh(LoadOptions::default()), 1_000);
+        let win = s
+            .apply(
+                Action::OpenWindow {
+                    kind: ardia_state::windows::WindowKind::Main,
+                    profile: None,
+                    url: None,
+                    frame: None,
+                },
+                2_000,
+                &ids,
+            )
+            .unwrap()
+            .window
+            .unwrap();
+        let profile = s.window(win.as_str()).unwrap().profile_id.clone();
+        s.apply(
+            Action::RecordVisit {
+                profile,
+                url: "https://github.com/".into(),
+                title: "GitHub".into(),
+                favicon: None,
+            },
+            3_000,
+            &ids,
+        )
+        .unwrap();
+        let mut panel = cx.update(CommandPanel::new);
+        panel.open = true;
+        panel.variant = Variant::Hero;
+        for typed in ["g", "gi", "git"] {
+            cx.update(|cx| {
+                panel
+                    .input
+                    .update(cx, |input, cx| input.set_text(typed.to_owned(), false, cx));
+                panel.refresh(&s, &win, false, 20_000, cx);
+            });
+        }
+        assert_eq!(panel.shown_completion(), "hub.com");
+        let searches_typed = |chosen: Option<&Suggestion>| match chosen {
+            Some(Suggestion::Search {
+                query, suggested, ..
+            }) => query == "git" && !suggested,
+            _ => false,
+        };
+        assert!(!searches_typed(panel.chosen()), "{:?}", panel.chosen());
+        panel.pointer_over_rows = true;
+        cx.update(|cx| panel.escape(&s, &win, 20_000, cx));
+        assert!(
+            searches_typed(panel.chosen()) && !panel.rows_held(),
+            "Enter right after Esc with the pointer on the rows: {:?}",
+            panel.chosen()
+        );
+        let ask = panel.begin_remote(&s, &win).expect("an engine request");
+        let body = r#"["git",["git rebase"]]"#;
+        cx.update(|cx| panel.take_remote(&ask, Some(body), &s, &win, 20_000, cx));
+        assert!(
+            searches_typed(panel.chosen()),
+            "Enter after the late reply: {:?}",
+            panel.chosen()
+        );
+        let outcome = cx.update(|cx| panel.escape(&s, &win, 20_000, cx));
+        assert_eq!(outcome, Outcome::Stay);
+        assert!(panel.chosen().is_none() && panel.typed.is_empty());
     }
 }

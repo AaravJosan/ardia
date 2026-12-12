@@ -85,7 +85,6 @@ pub fn open_placeholder(
     title: &str,
     host: Option<ExternalWindowHandle>,
 ) -> anyhow::Result<AnyWindowHandle> {
-    let background = coordinator.config().background;
     let bounds = host
         .is_none()
         .then(|| WindowBounds::Windowed(Bounds::centered(None, size(px(1100.), px(740.)), cx)));
@@ -95,9 +94,10 @@ pub fn open_placeholder(
             title: Some(SharedString::from(title.to_owned())),
             ..TitlebarOptions::default()
         }),
-        focus: !background,
+        focus: !coordinator.config().background,
         show: true,
         host_window: host,
+        app_id: Some(ardia_ui::window::WindowClass::Main.app_id()),
         ..WindowOptions::default()
     };
     let view = PlaceholderView {
@@ -360,6 +360,34 @@ impl Shell {
                         });
                 }
             }
+            ShellEffect::ChoosePath { id, request } => {
+                if self.coordinator.pending_path_picker(id) {
+                    let picker = request.picker();
+                    let picked: futures::future::LocalBoxFuture<
+                        'static,
+                        crate::path_picker::Picked,
+                    > = match request.open_options() {
+                        Some(options) => Box::pin(ardia_ui::file_prompt::picked_path(
+                            cx.prompt_for_paths(options),
+                        )),
+                        None => Box::pin(ardia_ui::file_prompt::picked_new_path(
+                            cx.prompt_for_new_path(
+                                &crate::path_picker::save_folder(),
+                                request.suggested_name(),
+                            ),
+                        )),
+                    };
+                    let coordinator = self.coordinator.clone();
+                    self.coordinator
+                        .spawn_under(crate::counted::token(), async move {
+                            let picked = picked.await;
+                            if let Err(problem) = &picked {
+                                log::error!("the {picker} picker {problem}");
+                            }
+                            coordinator.answer_path_picker(id, picked);
+                        });
+                }
+            }
             ShellEffect::OpenPluginSettings(name) => {
                 ardia_ui::settings::request_plugin_page(&name, cx);
                 self.open_utility(UtilityWindowKind::Settings, cx);
@@ -378,11 +406,12 @@ impl Shell {
                 let prompt = shown.and_then(|handle| {
                     handle
                         .update(cx, |_, window, cx| {
+                            let shown = request.prompt();
                             window.prompt(
-                                gpui::PromptLevel::Warning,
+                                shown.level,
                                 &request.title,
-                                Some(&request.message),
-                                &[request.confirm.as_str(), request.cancel.as_str()],
+                                shown.detail,
+                                &shown.buttons,
                                 cx,
                             )
                         })
@@ -393,12 +422,15 @@ impl Shell {
                 match prompt {
                     Some(prompt) => cx
                         .spawn(async move |_| {
-                            let chose = prompt.await.is_ok_and(|choice| choice == 0);
+                            let answered = prompt.await;
                             let _counting = carried.enter();
-                            coordinator.answer_confirm(id, chose)
+                            match answered {
+                                Ok(choice) => coordinator.answer_confirm(id, choice == 0),
+                                Err(_) => coordinator.unanswered_confirm(id),
+                            }
                         })
                         .detach(),
-                    None => coordinator.answer_confirm(id, false),
+                    None => coordinator.unanswered_confirm(id),
                 }
             }
             ShellEffect::ConfirmCloseWithDownloads {
@@ -1640,12 +1672,17 @@ impl http_client::HttpClient for BoundedImageHttpClient {
     }
 }
 
+pub const WINDOWS_APP_ID: &str = "Ardia.Browser";
+pub const WINDOWS_APP_NAME: &str = "Ardia";
+
 pub fn install(
     cx: &mut App,
     coordinator: Arc<AppCoordinator>,
     mut wakes: UnboundedReceiver<()>,
     mode: ShellMode,
 ) {
+    #[cfg(target_os = "windows")]
+    cx.set_app_identity(WINDOWS_APP_ID, WINDOWS_APP_NAME);
     let agent = format!("Ardia/{}", crate::cli::current_app_version());
     if let Ok(client) = reqwest_client::ReqwestClient::user_agent(&agent) {
         cx.set_http_client(Arc::new(BoundedImageHttpClient::new(Arc::new(client))));
@@ -2127,6 +2164,26 @@ fn app_window_surface(
 #[cfg(test)]
 mod tests {
     use super::DownloadsQuestion;
+
+    #[test]
+    fn windows_claims_its_app_id_before_any_window_opens() {
+        assert_eq!(super::WINDOWS_APP_ID, "Ardia.Browser");
+        let shell = include_str!("shell.rs");
+        let install = &shell[shell.find(concat!("pub fn ", "install(")).expect("install")..];
+        let claim = install
+            .find(concat!(
+                "cx.set_app_identity(",
+                "WINDOWS_APP_ID, WINDOWS_APP_NAME)"
+            ))
+            .expect("install claims the Windows app id");
+        let first_line = install.find(") {\n").expect("the body") + 4;
+        assert!(
+            install[first_line..claim]
+                .trim()
+                .starts_with(concat!("#[cfg(target_os = ", "\"windows\")]")),
+            "the app id is the first thing install sets, before any window or icon"
+        );
+    }
 
     #[test]
     fn only_a_shown_floating_window_that_is_not_ardias_own_counts_as_floating() {

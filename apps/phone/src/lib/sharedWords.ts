@@ -9,6 +9,7 @@ export const actionWords = {
   reload: "Reload",
   stopLoading: "Stop Loading",
   more: "More",
+  moreActions: "More Actions",
   copyLink: "Copy Link",
   copiedLink: "Copied Link",
   copiedLinkWithoutTrackers: "Copied Link Without Trackers",
@@ -81,5 +82,5 @@ export const incognitoWords = {
 } as const;
 
 export const blockingWords = {
-  blockAdsAndTrackers: "Block Ads and Trackers",
+  contentBlockers: "Content Blockers",
 } as const;

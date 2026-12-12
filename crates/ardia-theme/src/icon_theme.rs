@@ -1,5 +1,5 @@
 use crate::color::RgbaColor;
-use crate::tokens::{self, ColorRoles};
+use crate::tokens::ColorRoles;
 
 pub const MAX_THEME_SIDE: usize = 32;
 pub const OPAQUE_ALPHA: f32 = 0.975;
@@ -26,7 +26,7 @@ pub struct IconPixels<'a> {
 }
 
 impl IconPixels<'_> {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         self.width > 0
             && self.height > 0
             && self
@@ -48,7 +48,7 @@ impl IconPixels<'_> {
     }
 }
 
-fn downscaled(icon: &IconPixels<'_>) -> Vec<[f32; 4]> {
+pub(crate) fn downscaled(icon: &IconPixels<'_>) -> Vec<[f32; 4]> {
     let long = icon.width.max(icon.height);
     if long <= MAX_THEME_SIDE {
         return (0..icon.height)
@@ -263,21 +263,10 @@ pub fn dock_selection(
     }
 }
 
-pub fn dia_default_selection(dark: bool) -> DockSelection {
-    let dia = tokens::dia(dark);
-    DockSelection {
-        fill: DockFill::Solid(dia.tab_background_selected_primary),
-        ring: DockRing::Solid {
-            color: dia.dock_item_default_selection_stroke,
-            width: RING_WIDTH,
-        },
-        glyph: DockGlyph::Icon,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokens;
 
     fn solid(width: usize, height: usize, px: [u8; 4]) -> Vec<u8> {
         std::iter::repeat_n(px, width * height).flatten().collect()
@@ -395,10 +384,6 @@ mod tests {
         assert_eq!(
             selection.fill,
             DockFill::Solid(tokens::DARK.pinned_selected_fill)
-        );
-        assert_eq!(
-            dia_default_selection(true).fill,
-            DockFill::Solid(RgbaColor::BLACK)
         );
     }
 

@@ -1,42 +1,12 @@
-use std::time::Duration;
-
 use ardia_state::model::Orientation;
 use ardia_state::windows::WindowKind;
 use ardia_state::{Action, TabId};
-use gpui::{AppContext as _, Focusable as _, TestAppContext};
+use gpui::{Focusable as _, TestAppContext};
 
-use super::support::Browser;
+use super::support::{
+    Browser, outlast_page_focus_wait, page_holds_focus, retry_frames, sleep_frames as frames,
+};
 use crate::host::UiHost as _;
-use crate::window::browser_window::{PAGE_FOCUS_RESTORE_WINDOW, PAGE_FOCUS_RETRY};
-
-const FRAME: Duration = Duration::from_micros(16_667);
-
-fn frames(browser: &Browser, cx: &mut TestAppContext, count: usize) {
-    for _ in 0..count {
-        std::thread::sleep(FRAME);
-        cx.executor().advance_clock(FRAME);
-        cx.update_window(browser.handle.into(), |_, window, cx| {
-            window.simulate_next_frame(cx);
-        })
-        .expect("the window is open");
-        cx.run_until_parked();
-    }
-}
-
-fn retry_frames() -> usize {
-    (PAGE_FOCUS_RETRY.as_micros() / FRAME.as_micros()) as usize + 3
-}
-
-fn page_holds_focus(browser: &Browser, cx: &mut TestAppContext, tab: &TabId) -> bool {
-    browser
-        .handle
-        .update(cx, |view, window, cx| {
-            view.natives
-                .focus_handle(tab, cx)
-                .is_some_and(|handle| handle.is_focused(window))
-        })
-        .expect("the window is open")
-}
 
 fn any_page_holds_focus(browser: &Browser, cx: &mut TestAppContext) -> bool {
     browser
@@ -45,24 +15,24 @@ fn any_page_holds_focus(browser: &Browser, cx: &mut TestAppContext) -> bool {
         .expect("the window is open")
 }
 
+fn page_view_of(index: usize) -> ardia_engine::NativeViewHandle {
+    ardia_engine::NativeViewHandle((0x1000 * (index + 1)) as *mut std::ffi::c_void)
+}
+
 fn pages_with_views(cx: &mut TestAppContext, count: usize) -> (Browser, Vec<TabId>) {
     let browser = Browser::open(cx);
     let tabs: Vec<TabId> = (0..count)
         .map(|i| {
             let tab = browser.new_tab(cx, &format!("https://closed{i}.test/page"));
-            browser.host.set_native_views(
-                tab.clone(),
-                Some(ardia_engine::NativeViewHandle(
-                    (0x1000 * (i + 1)) as *mut std::ffi::c_void,
-                )),
-                None,
-            );
+            browser
+                .host
+                .set_native_views(tab.clone(), Some(page_view_of(i)), None);
             tab
         })
         .collect();
     browser.redraw(cx);
     browser.settle_rows(cx);
-    std::thread::sleep(PAGE_FOCUS_RESTORE_WINDOW + Duration::from_millis(50));
+    outlast_page_focus_wait(cx);
     frames(&browser, cx, retry_frames());
     (browser, tabs)
 }
@@ -246,6 +216,50 @@ fn split_with_focus_on_the_inactive_pane(
         "the active tab stays the same while the focused page closes"
     );
     (browser, active, other)
+}
+
+#[gpui::test]
+fn a_page_view_at_a_freed_views_address_still_activates_its_pane_on_focus(cx: &mut TestAppContext) {
+    let (browser, tabs) = pages_with_views(cx, 3);
+    focused_on(&browser, cx, &tabs[1]);
+    browser.act(
+        cx,
+        Action::SplitTabs {
+            tabs: vec![tabs[0].clone(), tabs[1].clone()],
+            orientation: Orientation::Horizontal,
+        },
+    );
+    frames(&browser, cx, retry_frames());
+    let active = browser.active();
+    let (other_index, other) = tabs
+        .iter()
+        .enumerate()
+        .take(2)
+        .find(|(_, tab)| **tab != active)
+        .map(|(index, tab)| (index, tab.clone()))
+        .expect("the split has an inactive pane");
+    let freed_address = page_view_of(other_index);
+    browser.host.set_native_views(other.clone(), None, None);
+    browser.redraw(cx);
+    browser
+        .host
+        .set_native_views(other.clone(), Some(freed_address), None);
+    browser.redraw(cx);
+    browser
+        .handle
+        .update(cx, |view, window, cx| {
+            assert!(
+                view.natives.focus(&other, window, cx),
+                "the pane's new page view takes keyboard focus"
+            );
+        })
+        .expect("the window is open");
+    frames(&browser, cx, retry_frames());
+    assert_eq!(
+        browser.active(),
+        other,
+        "focusing the pane's new page view activates its tab"
+    );
 }
 
 #[gpui::test]
