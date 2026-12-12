@@ -191,3 +191,120 @@ fn a_keyword_search_cancelled_in_one_settings_window_leaves_anothers_find_counte
         "the first window's find counts though the second window's search was cancelled"
     );
 }
+
+fn listed(cx: &mut TestAppContext, handle: WindowHandle<SettingsWindowView>) -> Vec<String> {
+    handle
+        .update(cx, |view, _, _| {
+            crate::settings::panes::shortcut_entries(view)
+                .into_iter()
+                .map(|entry| entry.id.to_string())
+                .collect()
+        })
+        .expect("open")
+}
+
+#[gpui::test]
+fn typing_a_combo_in_words_finds_the_command_bound_to_it(cx: &mut TestAppContext) {
+    let handle = settings(cx);
+    click(cx, handle, "settings-pane:Shortcuts");
+    click(cx, handle, "shortcuts-search");
+    for query in ["cmd+option+n", "cmd+opt+n", "cmd option n", "⌥⌘N"] {
+        search(cx, handle, query);
+        assert_eq!(listed(cx, handle), ["newLittleArdia"], "{query}");
+        assert!(on_screen(cx, handle, "shortcut:newLittleArdia").is_some());
+    }
+    for query in ["ctrl+tab", "ctrl tab"] {
+        search(cx, handle, query);
+        let found = listed(cx, handle);
+        assert!(
+            !found.is_empty() && found.iter().all(|id| id.starts_with("tabSwitcher")),
+            "{query}: {found:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn the_settings_search_finds_a_command_by_a_combo_typed_in_words(cx: &mut TestAppContext) {
+    let handle = settings(cx);
+    for query in ["cmd+option+n", "cmd option n", "⌥⌘N"] {
+        let hits = handle
+            .update(cx, |view, _, _| {
+                view.query = query.into();
+                crate::settings::panes::key_hits(view)
+                    .into_iter()
+                    .map(|hit| hit.id.to_string())
+                    .collect::<Vec<_>>()
+            })
+            .expect("open");
+        assert_eq!(hits, ["newLittleArdia"], "{query}");
+    }
+    let hits = handle
+        .update(cx, |view, _, _| {
+            view.query = "new tab".into();
+            crate::settings::panes::key_hits(view)
+        })
+        .expect("open");
+    assert!(hits.is_empty());
+}
+
+#[gpui::test]
+fn words_that_name_a_bare_key_still_search_command_names(cx: &mut TestAppContext) {
+    let sharing = crate::tests::sharing::on("shortcut-bare-key-words");
+    let handle = settings(cx);
+    click(cx, handle, "settings-pane:Shortcuts");
+    click(cx, handle, "shortcuts-search");
+    for (query, expected) in [
+        ("t", "newTab"),
+        ("n", "newTab"),
+        ("tab", "newTab"),
+        ("new tab", "newTab"),
+        ("left", "moveSplitPaneLeft"),
+        ("tab switcher", "tabSwitcher"),
+        ("copy url", "copyUrl"),
+    ] {
+        search(cx, handle, query);
+        let found = listed(cx, handle);
+        assert!(
+            found
+                .iter()
+                .any(|id| id.split(':').next() == Some(expected)),
+            "{query} lists {expected}: {found:?}"
+        );
+    }
+    let _ = sharing.taken("shortcuts_key_searches_typed");
+    for query in ["n", "tab", "left", "new tab", "delete", "home", "shift"] {
+        search(cx, handle, query);
+        cx.executor().advance_clock(Duration::from_millis(
+            crate::settings::KEYWORD_SETTLE_MS + 100,
+        ));
+        cx.run_until_parked();
+        assert_eq!(
+            sharing.taken("shortcuts_key_searches_typed"),
+            0,
+            "{query} is a word search"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_combo_typed_in_words_counts_as_a_key_search_once_settled(cx: &mut TestAppContext) {
+    let sharing = crate::tests::sharing::on("shortcut-typed-combo");
+    let handle = settings(cx);
+    click(cx, handle, "settings-pane:Shortcuts");
+    click(cx, handle, "shortcuts-search");
+    let _ = sharing.taken("shortcuts_key_searches_typed");
+    search(cx, handle, "cmd+option+n");
+    cx.executor().advance_clock(Duration::from_millis(
+        crate::settings::KEYWORD_SETTLE_MS + 100,
+    ));
+    cx.run_until_parked();
+    let counts = ardia_telemetry::counts::take(sharing.on.as_ref());
+    let field = |name: &str| {
+        counts
+            .get(name)
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0)
+    };
+    assert_eq!(field("shortcuts_key_searches_typed"), 1);
+    assert_eq!(field("shortcuts_key_searches_empty"), 0);
+}
