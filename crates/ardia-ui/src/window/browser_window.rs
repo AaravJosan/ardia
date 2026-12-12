@@ -343,6 +343,19 @@ fn typeable_extension_key(key: &gpui::Keystroke) -> Option<&str> {
     })
 }
 
+fn paste_extension_key(key: &gpui::Keystroke) -> bool {
+    if key.key != "v" || key.modifiers.function {
+        return false;
+    }
+    if cfg!(target_os = "macos") {
+        key.modifiers.platform
+            && !key.modifiers.control
+            && (!key.modifiers.alt || key.modifiers.shift)
+    } else {
+        key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt
+    }
+}
+
 fn backdrop_frame(window: &Window, layout: Option<&ChromeLayout>) -> [f32; 4] {
     match layout {
         Some(layout) => {
@@ -1417,22 +1430,31 @@ impl BrowserWindowView {
         );
     }
 
-    fn type_opens_extension_bar(
+    fn extension_key_reaches_bar(&self, window: &Window) -> bool {
+        !self.panel.is_open()
+            && self.focus.is_focused(window)
+            && self.state.shown_peek(self.window_id.as_str()).is_none()
+            && !crate::sidebar::tab_switcher::is_open(self.window_id.as_str())
+    }
+
+    fn key_opens_extension_bar(
         &mut self,
         event: &gpui::KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.panel.is_open()
-            || !self.focus.is_focused(window)
-            || self.state.shown_peek(self.window_id.as_str()).is_some()
-            || crate::sidebar::tab_switcher::is_open(self.window_id.as_str())
-        {
+        if !self.extension_key_reaches_bar(window) {
             return;
         }
-        let Some(text) = typeable_extension_key(&event.keystroke) else {
-            return;
+        let paste = paste_extension_key(&event.keystroke);
+        let typed = if paste {
+            None
+        } else {
+            typeable_extension_key(&event.keystroke)
         };
+        if !paste && typed.is_none() {
+            return;
+        }
         let Some(tab) = self.state.active_tab(self.window_id.as_str()) else {
             return;
         };
@@ -1441,12 +1463,69 @@ impl BrowserWindowView {
             return;
         }
         cx.stop_propagation();
-        let typed = text.to_owned();
+        if paste {
+            cx.spawn_in(window, async move |view, cx| {
+                let (send, receive) = futures::channel::oneshot::channel();
+                let _ = view.update_in(cx, |_, window, cx| {
+                    crate::primitives::text_input::with_clipboard_text(
+                        window,
+                        cx,
+                        move |text, _, _| {
+                            let _ = send.send(text);
+                        },
+                    );
+                });
+                let Ok(Some(text)) = receive.await else {
+                    return;
+                };
+                if text.is_empty() {
+                    return;
+                }
+                let _ = view.update_in(cx, |this, window, cx| {
+                    this.open_pasted_extension_bar(text, window, cx);
+                });
+            })
+            .detach();
+            return;
+        }
+        let Some(typed) = typed.map(str::to_owned) else {
+            return;
+        };
         let placement = self.key_placement();
         self.open_panel_placed(false, Some(typed.clone()), Some(placement), window, cx);
         self.panel
             .input
             .update(cx, |input, cx| input.set_text(typed, false, cx));
+        self.panel.refresh(
+            &self.state,
+            &self.window_id,
+            false,
+            ardia_state::store::now_ms(),
+            cx,
+        );
+    }
+
+    fn open_pasted_extension_bar(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.extension_key_reaches_bar(window) {
+            return;
+        }
+        let Some(tab) = self.state.active_tab(self.window_id.as_str()) else {
+            return;
+        };
+        let home = self.host.extension_new_tab_page(&self.window_id, &tab.id);
+        if !shows_extension_new_tab_page(Some(tab.as_ref()), home.as_deref()) {
+            return;
+        }
+        let placement = self.key_placement();
+        self.open_panel_placed(false, Some(String::new()), Some(placement), window, cx);
+        self.panel
+            .input
+            .update(cx, |input, cx| input.insert_pasted(&text, cx));
         self.panel.refresh(
             &self.state,
             &self.window_id,
@@ -6385,7 +6464,7 @@ impl BrowserWindowView {
                 }
             }))
             .on_key_down(cx.listener(Self::tab_into_toast))
-            .on_key_down(cx.listener(Self::type_opens_extension_bar))
+            .on_key_down(cx.listener(Self::key_opens_extension_bar))
             .on_key_up(cx.listener(|view, event: &gpui::KeyUpEvent, _, _| {
                 let key = event.keystroke.key.as_str();
                 crate::content::split_empty::note_key_up(key);
