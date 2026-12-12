@@ -99,7 +99,7 @@ control_version="$(info "$ctrl_app" CFBundleShortVersionString)"
 echo "quick-gate: $version (candidate) against $control_version (control) in $out"
 bench=(node "$here/native-bench.mjs" --port "$port" --quick --template-cache "$out/templates")
 labels=(--label candidate --control-label control)
-child=""
+child="" launching="" pending_signal="" pending_code=""
 # shellcheck disable=SC2329
 stop_on() {
   local signal="$1" exit_code="$2"
@@ -107,10 +107,10 @@ stop_on() {
   if [ -n "$child" ]; then
     kill -"$signal" -- -"$child" 2>/dev/null || kill -"$signal" "$child" 2>/dev/null || true
     for _ in $(seq 1 150); do
-      kill -0 "$child" 2>/dev/null || break
+      kill -0 -- -"$child" 2>/dev/null || kill -0 "$child" 2>/dev/null || break
       sleep 0.2
     done
-    kill -KILL -- -"$child" 2>/dev/null || true
+    kill -KILL -- -"$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null || true
     wait "$child" 2>/dev/null || true
   fi
   if node "$here/bench-sweep.mjs" stop --under "$out" >&2; then
@@ -120,14 +120,25 @@ stop_on() {
   fi
   exit "$exit_code"
 }
-trap 'stop_on INT 130' INT
-trap 'stop_on TERM 143' TERM
-trap 'stop_on HUP 129' HUP
+# shellcheck disable=SC2329
+on_signal() {
+  if [ -n "$launching" ]; then
+    pending_signal="$1" pending_code="$2"
+    return
+  fi
+  stop_on "$1" "$2"
+}
+trap 'on_signal INT 130' INT
+trap 'on_signal TERM 143' TERM
+trap 'on_signal HUP 129' HUP
 in_own_group() {
   local log="$1" rc=0
   shift
+  launching=1
   python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@" > "$log" 2>&1 &
   child=$!
+  launching=""
+  [ -z "$pending_signal" ] || stop_on "$pending_signal" "$pending_code"
   wait "$child" || rc=$?
   child=""
   return "$rc"

@@ -16,7 +16,7 @@ const BENCH_STUB = `#!/bin/sh
 [ -z "$QG_CALLS" ] || printf '%s\\n' "$*" >> "$QG_CALLS"
 case "$1" in
   */gate-verdict.mjs) printf '%s' "$QG_VERDICT"; exit "\${QG_VERDICT_STATUS:-0}" ;;
-  */bench-sweep.mjs) exit "\${QG_SWEEP_STATUS:-0}" ;;
+  */bench-sweep.mjs) [ -z "$QG_REAL_SWEEP" ] || exec "$QG_NODE" "$@"; exit "\${QG_SWEEP_STATUS:-0}" ;;
 esac
 [ -e "$QG_ARGS" ] || printf '%s\\n' "$@" > "$QG_ARGS"
 case "$*" in
@@ -27,15 +27,45 @@ esac
 if [ -n "$QG_BENCH_PID" ] && [ "$stage" = "$QG_HANG_IN" ]; then
   exec "$QG_NODE" -e '
     const fs = require("node:fs");
-    const file = process.env.QG_BENCH_PID;
-    fs.writeFileSync(file + ".tmp", String(process.pid));
-    fs.renameSync(file + ".tmp", file);
+    const publish = (file, text) => {
+      fs.writeFileSync(file + ".tmp", text);
+      fs.renameSync(file + ".tmp", file);
+    };
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
     const quitting = Number(process.env.QG_QUIT_MS || 0);
-    if (quitting) for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => setTimeout(() => process.exit(1), quitting));
+    if (quitting) for (const signal of signals) process.on(signal, () => setTimeout(() => process.exit(1), quitting));
     setTimeout(() => process.exit(1), 60000);
+    const children = require("node:child_process");
+    if (process.env.QG_APP_DATA) {
+      const app = children.spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: "ignore", env: { ...process.env, ARDIA_DATA_DIR: process.env.QG_APP_DATA } });
+      app.unref();
+      publish(process.env.QG_APP_PID, String(app.pid));
+    }
+    const member = process.env.QG_MEMBER_QUIT;
+    if (!member) publish(process.env.QG_BENCH_PID, String(process.pid));
+    else {
+      for (const signal of signals) process.on(signal, () => process.exit(1));
+      const child = children.spawn(process.execPath, ["-e", process.env.QG_MEMBER_CODE], { stdio: ["ignore", "ignore", "ignore", "ipc"] });
+      child.once("message", () => {
+        child.disconnect();
+        publish(member + ".pid", String(child.pid));
+        publish(process.env.QG_BENCH_PID, String(process.pid));
+      });
+    }
   '
 fi
 exit "\${QG_BENCH_STATUS:-1}"
+`;
+
+const SLOW_MEMBER = `
+const fs = require("node:fs");
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+  process.on(signal, () => setTimeout(() => {
+    fs.writeFileSync(process.env.QG_MEMBER_QUIT, "quit");
+    process.exit(0);
+  }, 1000));
+setTimeout(() => process.exit(1), 60000);
+process.send("ready");
 `;
 
 function fakeApp(dir, version) {
@@ -166,61 +196,97 @@ test("a verdict that can't be saved fails the gate", macOnly, () => {
   });
 });
 
-function cancellableGate(scratch, { underLock = false, env = {} } = {}) {
-  const repo = join(scratch, "repo");
-  const script = join(repo, "scripts/benchmarks/desktop/quick-gate.sh");
-  mkdirSync(dirname(script), { recursive: true });
-  copyFileSync(join(here, "quick-gate.sh"), script);
-  executable(join(repo, "scripts/agent/unregister-builds"), "#!/bin/sh\nexit 0\n");
-  if (underLock) executable(join(repo, "scripts/agent/locked"), readFileSync(join(here, "../../agent/locked"), "utf8"));
-  execFileSync("git", ["init", "-q", repo]);
-  executable(join(scratch, "bin", "node"), BENCH_STUB);
-  const candidate = fakeApp(join(scratch, "candidate"), "0.2.52-nightly.2");
-  const control = fakeApp(join(scratch, "control"), "0.2.52-nightly.1");
-  return spawn("bash", [script, candidate, "--control", control, "--out", join(scratch, "o")], {
-    detached: underLock,
-    env: {
-      PATH: `${join(scratch, "bin")}:${process.env.PATH}`,
-      HOME: scratch,
-      ...(underLock ? {} : { QUICK_GATE_LOCKED: "1" }),
-      QG_ARGS: join(scratch, "bench-args"),
-      QG_BENCH_STATUS: "0",
-      QG_CALLS: join(scratch, "calls"),
-      QG_BENCH_PID: join(scratch, "bench.pid"),
-      QG_NODE: process.execPath,
-      ...env,
-    },
-  });
-}
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const readPid = (file) => Number(readFileSync(file, "utf8").trim());
 
-async function benchStarted(scratch, gate, label) {
-  let stderr = "";
-  gate.stderr.on("data", (d) => (stderr += d));
-  const exited = new Promise((resolve) => gate.once("close", (status) => resolve(status)));
-  const benchPid = join(scratch, "bench.pid");
-  for (let i = 0; i < 200 && !existsSync(benchPid); i++) await new Promise((r) => setTimeout(r, 100));
-  assert.ok(existsSync(benchPid), `${label}: the bench never started: ${stderr}`);
-  const bench = Number(readFileSync(benchPid, "utf8").trim());
-  assert.ok(isAlive(bench), `${label}: the bench isn't running`);
-  return { bench, exited, stderr: () => stderr };
-}
-
-async function cancelGate({ signal, hangIn = "round", sweepStatus = "0" }) {
-  const scratch = mkdtempSync("/tmp/qgs-");
+async function withCancellableGate({ prefix, underLock = false, realSweep = false, env = () => ({}) }, body) {
+  const scratch = mkdtempSync(prefix);
+  const lockRoot = underLock ? mkdtempSync("/tmp/qglk-") : null;
+  const tracked = [];
+  let gate = null;
   try {
-    const gate = cancellableGate(scratch, { env: { QG_HANG_IN: hangIn, QG_SWEEP_STATUS: sweepStatus } });
-    const { bench, exited, stderr: output } = await benchStarted(scratch, gate, `${signal} in ${hangIn}`);
-    gate.kill(signal);
-    const status = await exited;
-    const stderr = output();
-    const benchOutlivedGate = isAlive(bench);
-    if (benchOutlivedGate) process.kill(bench, "SIGKILL");
-    assert.ok(!benchOutlivedGate, `${signal} in ${hangIn}: the bench (pid ${bench}) still runs after the gate exited`);
-    const recorded = readFileSync(join(scratch, "calls"), "utf8").trim().split("\n");
-    return { status, stderr, recorded, sweep: `bench-sweep.mjs stop --under ${join(realpathSync(scratch), "o")}` };
+    const repo = join(scratch, "repo");
+    const script = join(repo, "scripts/benchmarks/desktop/quick-gate.sh");
+    mkdirSync(dirname(script), { recursive: true });
+    copyFileSync(join(here, "quick-gate.sh"), script);
+    executable(join(repo, "scripts/agent/unregister-builds"), "#!/bin/sh\nexit 0\n");
+    if (underLock) executable(join(repo, "scripts/agent/locked"), readFileSync(join(here, "../../agent/locked"), "utf8"));
+    if (realSweep) {
+      copyFileSync(join(here, "bench-sweep.mjs"), join(dirname(script), "bench-sweep.mjs"));
+      mkdirSync(join(repo, "scripts/lib"), { recursive: true });
+      copyFileSync(join(here, "../../lib/pid.mjs"), join(repo, "scripts/lib/pid.mjs"));
+    }
+    execFileSync("git", ["init", "-q", repo]);
+    executable(join(scratch, "bin", "node"), BENCH_STUB);
+    const candidate = fakeApp(join(scratch, "candidate"), "0.2.52-nightly.2");
+    const control = fakeApp(join(scratch, "control"), "0.2.52-nightly.1");
+    const lockEnv = underLock ? { AC_LOCK_ROOT: lockRoot, AC_LOCKED_SLICE: "1" } : { QUICK_GATE_LOCKED: "1" };
+    gate = spawn("bash", [script, candidate, "--control", control, "--out", join(scratch, "o")], {
+      detached: true,
+      env: {
+        PATH: `${join(scratch, "bin")}:${process.env.PATH}`,
+        HOME: scratch,
+        ...lockEnv,
+        QG_ARGS: join(scratch, "bench-args"),
+        QG_BENCH_STATUS: "0",
+        QG_CALLS: join(scratch, "calls"),
+        QG_BENCH_PID: join(scratch, "bench.pid"),
+        QG_REAL_SWEEP: realSweep ? "1" : "",
+        QG_NODE: process.execPath,
+        ...env(scratch),
+      },
+    });
+    let stderr = "";
+    gate.stderr.on("data", (d) => (stderr += d));
+    const closed = new Promise((resolve) => gate.once("close", (status, signal) => resolve({ status, signal })));
+    const ctx = {
+      scratch,
+      lockEnv,
+      stderr: () => stderr,
+      track: (pid) => (tracked.push(pid), pid),
+      async started(file = join(scratch, "bench.pid")) {
+        for (let i = 0; i < 200 && !existsSync(file); i++) await pause(100);
+        assert.ok(existsSync(file), `${file} never appeared: ${stderr}`);
+        const pid = ctx.track(readPid(file));
+        assert.ok(isAlive(pid), `pid ${pid} from ${file} isn't running`);
+        return pid;
+      },
+      async exited(ms = 50_000) {
+        let timer;
+        const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`the gate was still running ${ms} ms later: ${stderr}`)), ms)));
+        try {
+          return await Promise.race([closed, late]);
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+      calls: () => readFileSync(join(scratch, "calls"), "utf8").trim().split("\n"),
+      sweep: () => `bench-sweep.mjs stop --under ${join(realpathSync(scratch), "o")}`,
+    };
+    return await body(ctx, gate);
   } finally {
+    try {
+      if (gate) process.kill(-gate.pid, "SIGKILL");
+    } catch {}
+    for (const pid of tracked) {
+      try {
+        if (isAlive(pid)) process.kill(pid, "SIGKILL");
+      } catch {}
+    }
     rmSync(scratch, { recursive: true, force: true });
+    if (lockRoot) rmSync(lockRoot, { recursive: true, force: true });
   }
+}
+
+function cancelGate({ signal, hangIn = "round", sweepStatus = "0" }) {
+  const label = `${signal} in ${hangIn}`;
+  return withCancellableGate({ prefix: "/tmp/qgs-", env: () => ({ QG_HANG_IN: hangIn, QG_SWEEP_STATUS: sweepStatus }) }, async (ctx, gate) => {
+    const bench = await ctx.started();
+    gate.kill(signal);
+    const { status } = await ctx.exited();
+    assert.ok(!isAlive(bench), `${label}: the bench (pid ${bench}) still runs after the gate exited`);
+    return { status, stderr: ctx.stderr(), recorded: ctx.calls(), sweep: ctx.sweep() };
+  });
 }
 
 test("INT, TERM or HUP from the lock stops the running round's whole group, sweeps its app instances and only then exits", macOnly, async () => {
@@ -248,42 +314,56 @@ test("a sweep that fails after a signal is reported and the gate still exits wit
   assert.ok(recorded.at(-1).endsWith(sweep), recorded.join("\n"));
 });
 
+test("the real bench-sweep stops an app the bench launched outside its group before a cancelled gate exits", macOnly, async () => {
+  const env = (scratch) => ({ QG_HANG_IN: "round", QG_APP_DATA: join(scratch, "o/round1/candidate/data/quick-1"), QG_APP_PID: join(scratch, "app.pid") });
+  await withCancellableGate({ prefix: "/tmp/qga-", realSweep: true, env }, async (ctx, gate) => {
+    const app = await ctx.started(join(ctx.scratch, "app.pid"));
+    const bench = await ctx.started();
+    assert.notEqual(execFileSync("ps", ["-o", "pgid=", "-p", String(app)], { encoding: "utf8" }).trim(), execFileSync("ps", ["-o", "pgid=", "-p", String(bench)], { encoding: "utf8" }).trim(), "the app shares the bench's group, so this proves nothing about the sweep");
+    gate.kill("SIGTERM");
+    const { status } = await ctx.exited();
+    assert.ok(!isAlive(app), `the app instance (pid ${app}) outlived the gate: ${ctx.stderr()}`);
+    assert.equal(status, 143, ctx.stderr());
+    assert.match(ctx.stderr(), /stopped by SIGTERM; the bench and its app instances are gone/);
+  });
+});
+
 test("a ^C or tool timeout that signals the whole locked command keeps perflab held until the quitting bench is gone", macOnly, async () => {
-  const scratch = mkdtempSync("/tmp/qgl-");
-  const lockRoot = mkdtempSync("/tmp/qglk-");
-  const lockEnv = { AC_LOCK_ROOT: lockRoot, AC_LOCKED_SLICE: "1" };
-  const locked = join(scratch, "repo/scripts/agent/locked");
-  const lockFree = () => spawnSync(locked, ["perflab", "--wait", "0", "--", "true"], { env: { ...process.env, ...lockEnv, AC_LOCKED_QUIET_BUSY: "1" } }).status === 0;
-  let bench = 0;
-  let gate = null;
-  try {
-    gate = cancellableGate(scratch, { underLock: true, env: { ...lockEnv, QG_HANG_IN: "round", QG_QUIT_MS: "1500" } });
-    const started = await benchStarted(scratch, gate, "SIGTERM under the lock");
-    bench = started.bench;
+  await withCancellableGate({ prefix: "/tmp/qgl-", underLock: true, env: () => ({ QG_HANG_IN: "round", QG_QUIT_MS: "1500" }) }, async (ctx, gate) => {
+    const locked = join(ctx.scratch, "repo/scripts/agent/locked");
+    const lockFree = () => spawnSync(locked, ["perflab", "--wait", "0", "--", "true"], { env: { ...process.env, ...ctx.lockEnv, AC_LOCKED_QUIET_BUSY: "1" } }).status === 0;
+    const bench = await ctx.started();
     assert.ok(!lockFree(), "the gate runs without holding perflab");
     process.kill(-gate.pid, "SIGTERM");
     let heldWhileBenchQuit = false;
     let freed = false;
     let freedWhileBenchRan = false;
-    for (let i = 0; i < 200 && !freed; i++) {
+    for (let i = 0; i < 400 && !freed; i++) {
       freed = lockFree();
       const benchRunning = isAlive(bench);
       if (freed) freedWhileBenchRan = benchRunning;
       else heldWhileBenchQuit ||= benchRunning;
-      if (!freed) await new Promise((r) => setTimeout(r, 50));
+      if (!freed) await pause(50);
     }
-    assert.ok(freed, `perflab was never given back: ${started.stderr()}`);
-    assert.ok(!freedWhileBenchRan, `perflab was free while the bench (pid ${bench}) was still quitting: ${started.stderr()}`);
+    assert.ok(freed, `perflab was never given back: ${ctx.stderr()}`);
+    assert.ok(!freedWhileBenchRan, `perflab was free while the bench (pid ${bench}) was still quitting: ${ctx.stderr()}`);
     assert.ok(heldWhileBenchQuit, "the bench was gone before the lock was first checked, so this proves nothing");
-    const status = await started.exited;
-    assert.ok(status === 143 || gate.signalCode === "SIGTERM", `the locked gate ended with ${status ?? gate.signalCode}: ${started.stderr()}`);
+    const { status, signal } = await ctx.exited();
+    assert.ok(status === 143 || signal === "SIGTERM", `the locked gate ended with ${status ?? signal}: ${ctx.stderr()}`);
     assert.ok(!isAlive(bench), `the bench (pid ${bench}) outlived the gate`);
-  } finally {
-    try {
-      if (gate) process.kill(-gate.pid, "SIGKILL");
-    } catch {}
-    if (bench && isAlive(bench)) process.kill(bench, "SIGKILL");
-    rmSync(scratch, { recursive: true, force: true });
-    rmSync(lockRoot, { recursive: true, force: true });
-  }
+  });
+});
+
+test("a cancel gives every process in the bench's group its grace period, not only the group leader", macOnly, async () => {
+  const env = (scratch) => ({ QG_HANG_IN: "round", QG_MEMBER_QUIT: join(scratch, "member-quit"), QG_MEMBER_CODE: SLOW_MEMBER });
+  await withCancellableGate({ prefix: "/tmp/qgm-", env }, async (ctx, gate) => {
+    await ctx.started();
+    const quit = join(ctx.scratch, "member-quit");
+    const member = await ctx.started(`${quit}.pid`);
+    gate.kill("SIGTERM");
+    const { status } = await ctx.exited();
+    assert.ok(!isAlive(member), `the group member (pid ${member}) outlived the gate`);
+    assert.ok(existsSync(quit), "the gate killed the group member before it finished quitting");
+    assert.equal(status, 143, ctx.stderr());
+  });
 });
