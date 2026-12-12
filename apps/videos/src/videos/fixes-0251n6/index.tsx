@@ -1,5 +1,5 @@
 import { productChangelog } from "../../templates/ProductChangelog";
-import segments from "./segments.json";
+import segments from "./segments";
 
 const film = productChangelog({
   id: "fixes-0251n6",

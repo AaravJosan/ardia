@@ -92,13 +92,12 @@ export interface ProductChangelogConfig {
   channel: "nightly" | "stable";
   tone?: StageTone;
   score?: string;
-  segments: unknown;
+  segments: Segment[];
 }
 
 export function productChangelog({ id, release, before, tone = "frost", score, segments }: ProductChangelogConfig) {
-  const all = segments as Segment[];
   const symbols = `footage/${id}/symbols`;
-  const shots = all.flatMap(seg => {
+  const shots = segments.flatMap(seg => {
     const play = Math.round(seg.length * canvas.fps / rateOf(seg));
     const place = comparisonBox(seg);
     const versions = [

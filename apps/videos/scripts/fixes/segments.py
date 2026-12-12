@@ -46,6 +46,18 @@ def side_clip(scene, side, lead, tail, public, video_id, sync="go"):
     return clip
 
 
+def write_segments(video_id, segments):
+    dest = os.path.join(VIDEOS, "src", "videos", video_id, "segments.ts")
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, "w") as f:
+        f.write('import type { Segment } from "../../templates/types";\n\n')
+        f.write("const segments: Segment[] = [\n")
+        for segment in segments:
+            f.write("  " + json.dumps(segment, separators=(",", ":"), allow_nan=False) + ",\n")
+        f.write("];\n\nexport default segments;\n")
+    return dest
+
+
 def main():
     spec_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "fixes-0241.json")
     public = sys.argv[2] if len(sys.argv) > 2 else os.path.join(SCRATCH, "public")
@@ -65,10 +77,7 @@ def main():
         target = os.path.join(public, name)
         if not os.path.exists(target):
             shutil.copytree(os.path.join(VIDEOS, "public", name), target)
-    dest = os.path.join(VIDEOS, "src", "videos", video_id, "segments.json")
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    with open(dest, "w") as f:
-        json.dump(out, f, separators=(",", ":"))
+    dest = write_segments(video_id, out)
     print(f"{len(out)} segments, {sum(s['length'] for s in out):.1f} s of footage -> {dest}; public dir {public}")
 
 
