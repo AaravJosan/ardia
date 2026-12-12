@@ -1,3 +1,4 @@
+use ardia_state::TabId;
 use gpui::{Context, Window};
 
 use crate::content::toolbar::shows_extension_new_tab_page;
@@ -45,19 +46,17 @@ pub(crate) fn paste_extension_key_on(
 }
 
 impl BrowserWindowView {
-    fn extension_new_tab_takes_keys(&self, window: &Window) -> bool {
+    fn extension_new_tab_taking_keys(&self, window: &Window) -> Option<TabId> {
         if self.panel.is_open()
             || !self.focus.is_focused(window)
             || self.state.shown_peek(self.window_id.as_str()).is_some()
             || crate::sidebar::tab_switcher::is_open(self.window_id.as_str())
         {
-            return false;
+            return None;
         }
-        let Some(tab) = self.state.active_tab(self.window_id.as_str()) else {
-            return false;
-        };
+        let tab = self.state.active_tab(self.window_id.as_str())?;
         let home = self.host.extension_new_tab_page(&self.window_id, &tab.id);
-        shows_extension_new_tab_page(Some(tab.as_ref()), home.as_deref())
+        shows_extension_new_tab_page(Some(tab.as_ref()), home.as_deref()).then(|| tab.id.clone())
     }
 
     pub(crate) fn key_opens_extension_bar(
@@ -71,9 +70,12 @@ impl BrowserWindowView {
             &event.keystroke,
         );
         let typed = typeable_extension_key(&event.keystroke);
-        if (!paste && typed.is_none()) || !self.extension_new_tab_takes_keys(window) {
+        if !paste && typed.is_none() {
             return;
         }
+        let Some(pressed_on) = self.extension_new_tab_taking_keys(window) else {
+            return;
+        };
         cx.stop_propagation();
         if let Some(typed) = typed.map(str::to_owned) {
             self.open_extension_bar(typed.clone(), window, cx, |input, cx| {
@@ -95,11 +97,12 @@ impl BrowserWindowView {
             let Ok(Some(text)) = receive.await else {
                 return;
             };
-            if text.is_empty() {
+            if text.trim().is_empty() {
                 return;
             }
             let _ = view.update_in(cx, |this, window, cx| {
-                if this.extension_new_tab_takes_keys(window) {
+                if this.extension_new_tab_taking_keys(window) == Some(pressed_on) {
+                    ardia_telemetry::counts::count("extension_new_tab_pastes");
                     this.open_extension_bar(String::new(), window, cx, |input, cx| {
                         input.insert_pasted(&text, cx)
                     });

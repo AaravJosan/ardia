@@ -781,6 +781,13 @@ fn an_empty_clipboard_and_the_wrong_platform_chord_do_not_open_the_bar(cx: &mut 
         !browser.view(cx, |view| view.panel.is_open()),
         "an empty clipboard does not open the omnibar"
     );
+    cx.write_to_clipboard(ClipboardItem::new_string(" \n\t ".to_owned()));
+    browser.keys(cx, "cmd-v");
+    browser.redraw(cx);
+    assert!(
+        !browser.view(cx, |view| view.panel.is_open()),
+        "a clipboard of only whitespace does not open the omnibar"
+    );
     cx.write_to_clipboard(ClipboardItem::new_string(
         "https://example.com/from-clipboard".to_owned(),
     ));
@@ -808,6 +815,47 @@ fn an_empty_clipboard_and_the_wrong_platform_chord_do_not_open_the_bar(cx: &mut 
     assert!(
         !browser.view(cx, |view| view.panel.is_open()),
         "the other platform's paste chord does not open the omnibar"
+    );
+}
+
+#[gpui::test]
+fn a_late_clipboard_answer_pastes_only_into_the_tab_it_was_pressed_on(cx: &mut TestAppContext) {
+    type Answers =
+        std::rc::Rc<std::cell::RefCell<Vec<futures::channel::oneshot::Sender<Option<String>>>>>;
+    let answers: Answers = Default::default();
+    let pending = answers.clone();
+    cx.update(|cx| {
+        cx.set_global(crate::primitives::text_input::EngineClipboard(
+            std::rc::Rc::new(move || {
+                let (send, receive) = futures::channel::oneshot::channel();
+                pending.borrow_mut().push(send);
+                futures::FutureExt::boxed_local(async move { receive.await.ok().flatten() })
+            }),
+        ))
+    });
+    let answer = |text: &str| {
+        let send = answers.borrow_mut().remove(0);
+        send.send(Some(text.to_owned())).ok();
+    };
+    let browser = extension_page(cx, Layout::Vertical);
+    browser.keys(cx, "cmd-v");
+    extension_new_tab(&browser, cx);
+    browser.redraw(cx);
+    answer("https://example.com/meant-for-the-first-tab");
+    cx.run_until_parked();
+    browser.redraw(cx);
+    assert!(
+        !browser.view(cx, |view| view.panel.is_open()),
+        "a paste answered after the tab changed opens nothing on the new tab"
+    );
+    browser.keys(cx, "cmd-v");
+    answer("https://example.com/second");
+    cx.run_until_parked();
+    browser.redraw(cx);
+    assert_eq!(
+        browser.view(cx, |view| view.panel.typed().to_owned()),
+        "https://example.com/second",
+        "a paste answered on the tab it was pressed on opens the omnibar"
     );
 }
 
