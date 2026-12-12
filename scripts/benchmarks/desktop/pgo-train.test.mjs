@@ -9,7 +9,7 @@ import {
   APP_NAME, DEFAULT_REPEATS, DEFAULT_WEIGHTS, FIXTURE_KINDS, INDEXED_MAGIC, PROFRAW_NAME, RAW_MAGIC, SUITE_DRIVERS, TRAINING_ARGS, WORKLOADS,
   appProblem, browsingPlan, checkProfraw, dirProblem, fetchLlvmCommand, findLlvmProfdata, fixturePage, hasProfileCounters, mergeAll,
   mergeFinalArgs, mergeWorkloadArgs, options, parseCounts, parseShow, parseWorkloads, planLines, probeCount, profileEnv, profrawFiles,
-  speedometerArgv, suiteSource,
+  speedometerArgv, suiteSource, trainingLlvm,
 } from "./pgo-train.mjs";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "pgo-train.mjs");
@@ -100,6 +100,15 @@ test("llvm-profdata: --llvm-profdata, then the tree's toolchain, then fetch-llvm
   assert.equal(xcode.path, "/xcode/llvm-profdata");
   assert.match(xcode.warning, /fetch-llvm/);
   assert.throws(() => findLlvmProfdata({ ...base, exists: has(), xcrun: () => null }), /no llvm-profdata/);
+});
+
+test("training refuses xcrun's llvm-profdata unless it was asked for, since the merge would fail after hours", () => {
+  const found = { path: "/xcode/llvm-profdata", source: "xcrun", warning: "w" };
+  assert.match(trainingLlvm(found).problem, /run fetch-llvm, or pass --llvm-profdata/);
+  assert.equal(trainingLlvm(found).path, "/xcode/llvm-profdata");
+  for (const source of ["--llvm-profdata", "fetch-llvm", "the Chromium tree's toolchain"]) {
+    assert.deepEqual(trainingLlvm({ path: "/l", source }), { path: "/l", source });
+  }
 });
 
 test("fetch-llvm never points update.py at the Chromium tree, whose llvm-build it would wipe", () => {

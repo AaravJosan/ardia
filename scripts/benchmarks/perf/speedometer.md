@@ -146,7 +146,9 @@ llvm-profdata has to read the raw profiles of Chromium's own clang, which Xcode'
 `third_party/llvm-build` doesn't ship it, and **never run `tools/clang/scripts/update.py --package=coverage_tools`
 against the tree**: that dir carries `*_is_first_class_gcs` markers, and update.py then deletes the whole toolchain,
 which only `gclient sync` brings back. `pgo-train.mjs fetch-llvm` runs it with `--output-dir ~/chromium-build/pgo/llvm`
-(it refuses any dir inside the tree), and `run` and `merge` find it there.
+(it refuses any dir inside the tree), and `run` and `merge` find it there. Here, the tree's clang 24 writes raw profile
+format 11 and Xcode 27.2's llvm-profdata reads format 10, so `run` refuses to train with xcrun's unless it is passed
+with `--llvm-profdata`; `merge` only warns.
 
 ### Runbook (mini)
 
@@ -180,6 +182,7 @@ node scripts/benchmarks/desktop/pgo-train.mjs run --app $PGO/apps/instrumented/A
 scripts/agent/engine-build --out-dir PGO_Optimized_arm64 --pgo-phase 2 --pgo-data $PGO/ardia.profdata
 scripts/build-gpui-macos.sh --release --out $PGO/apps/optimized \
   --framework "$SRC/out/PGO_Optimized_arm64/Chromium Framework.framework"
+scripts/agent/engine-build
 scripts/build-gpui-macos.sh --release --out $PGO/apps/main --local-engine
 
 # 5. Interleaved Speedometer 3.1: main's engine, the trained one, Chrome and Helium
@@ -189,7 +192,10 @@ node scripts/benchmarks/desktop/speedometer.mjs run --suite $PGO/suites/speedome
 node scripts/benchmarks/desktop/speedometer.mjs report --out $PGO/sp-1 --md $PGO/sp-1.md
 ```
 
-Keep `ardia.profdata` where it is: `args.gn` names it by absolute path, so the optimized out dir rebuilds from it. The
+Step 4 rebuilds `Release_GN_arm64` from the same checkout first, so the two Ardias differ only by profile. Ardia passes
+`--no-sandbox` and `--disable-features` from its command line to the engine unchanged
+(`crates/ardia-engine/src/launch.rs` refuses only `user-data-dir`, test-only and field-trial seed switches), and its
+helpers inherit `LLVM_PROFILE_FILE`. Keep `ardia.profdata` where it is: `args.gn` names it by absolute path, so the optimized out dir rebuilds from it. The
 trained engine ships only if `ardia-pgo` beats `ardia-main` beyond the paired run-to-run interval with no Speedometer
 suite slower, no JetStream or MotionMark regression past their own spread, and no regression in the browsing perf
 gates; then the profile is published beside the engine and `gn_defines.sh`'s `pgo_data_path` points release builds at

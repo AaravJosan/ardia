@@ -40,7 +40,7 @@ as Chromium's own tools/pgo/generate_profile.py runs them):
                          profile weights Speedometer 5)
   --llvm-profdata <path> default: Chromium's own (third_party/llvm-build/Release+Asserts/bin), then
                          ~/chromium-build/pgo/llvm/bin (fetch-llvm), then xcrun's, which may not read the raw
-                         profiles of Chromium's newer clang
+                         profiles of Chromium's newer clang: merge warns, run refuses it unless passed here
   --renderer-probe <s>   a function only renderers run; each workload's profile must count it, or its renderers
                          wrote nothing (sandboxed, or killed before they could) (default HTMLDocumentParser;
                          "" skips the check)
@@ -636,10 +636,15 @@ export function planLines(opt, checks) {
   return { lines, problems };
 }
 
+export function trainingLlvm(found) {
+  if (found.source !== "xcrun") return found;
+  return { ...found, warning: undefined, problem: "only xcrun's llvm-profdata was found, and Chromium's newer clang writes a raw profile format Xcode's can't be relied on to read (clang 24 writes format 11, Xcode 27.2's reads 10), so the merge would fail after the first workload: run fetch-llvm, or pass --llvm-profdata to use it anyway" };
+}
+
 function preflight(opt) {
   let llvm;
   try {
-    llvm = findLlvmProfdata({ explicit: opt.llvmProfdata });
+    llvm = trainingLlvm(findLlvmProfdata({ explicit: opt.llvmProfdata }));
   } catch (e) {
     llvm = { problem: e.message };
   }
