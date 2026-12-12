@@ -27,14 +27,11 @@ pub fn tab_close_outcomes(
 ) -> Result<Option<Map<String, Value>>, TabId> {
     let mut outcomes = Map::new();
     for id in ids {
-        let outcome = if state.tab(id.as_str()).is_none() {
-            CLOSED
-        } else if waits_for_page(c, id) {
-            ASKING
-        } else if state.in_pinned_container(id.as_str()) {
-            ASLEEP
-        } else {
-            return Err(id.clone());
+        let outcome = match state.tab(id.as_str()) {
+            None => CLOSED,
+            Some(_) if waits_for_page(c, id) => ASKING,
+            Some(t) if state.in_pinned_container(id.as_str()) && !t.page.has_page() => ASLEEP,
+            Some(_) => return Err(id.clone()),
         };
         outcomes.insert(id.to_string(), json!(outcome));
     }

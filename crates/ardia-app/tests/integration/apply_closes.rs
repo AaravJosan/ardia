@@ -226,6 +226,36 @@ fn group_stays_when_its_close_is_dropped(op: &str) {
     assert!(h.state().group(group.as_str()).is_some(), "{group} stays");
 }
 
+#[test]
+fn tab_close_fails_for_a_loaded_pinned_tab_its_dropped_close_never_unloads() {
+    let dir = tempfile::tempdir().expect("data dir");
+    let h = harness(dir.path());
+    let work = work(&h);
+    let asks = opened(&h, &work, json!({"pin": "row"}));
+    let loaded = opened(&h, &work, json!({"pin": "row"}));
+    asks_before_leaving(&h, &asks);
+    let pending = apply(&h, json!([{"op": "tab.close", "tabs": [asks.as_str()]}]));
+    assert_eq!(ok(&pending)[asks.as_str()], "asking", "{pending}");
+    let answer = apply(
+        &h,
+        json!([{"op": "tab.close", "tabs": [asks.as_str(), loaded.as_str()]}]),
+    );
+    assert_eq!(answer["ok"], false, "{answer}");
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains(&format!("tab {loaded} is still open"))),
+        "{answer}"
+    );
+    leaves(&h, &asks, true);
+    let state = h.state();
+    assert!(!state.tab(asks.as_str()).expect("pinned").page.has_page());
+    assert!(
+        state.tab(loaded.as_str()).expect("pinned").page.has_page(),
+        "{loaded} never unloaded"
+    );
+}
+
 fn pinned_group_stays_when_a_tab_close_of_its_members_is_asking(op: &str) {
     let dir = tempfile::tempdir().expect("data dir");
     let h = harness(dir.path());
