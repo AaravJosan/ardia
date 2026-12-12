@@ -5,93 +5,51 @@
       "layers": [
         {
           "name": "sun",
-          "glass": false,
+          "glass": true,
           "image-name-specializations": [
-            {
-              "value": "sun-light.png"
-            },
-            {
-              "appearance": "dark",
-              "value": "sun-dark.png"
-            },
-            {
-              "appearance": "tinted",
-              "value": "sun-tinted.png"
-            }
+            { "value": "sun-light.png" },
+            { "appearance": "dark", "value": "sun-dark.png" },
+            { "appearance": "tinted", "value": "sun-tinted.png" }
           ]
         }
       ],
-      "shadow": {
-        "kind": "none",
-        "opacity": 0.5
-      },
-      "specular": false,
-      "translucency": {
-        "enabled": false,
-        "value": 0.5
-      }
+      "shadow": { "kind": "neutral", "opacity": 0.4 },
+      "specular": true,
+      "translucency": { "enabled": true, "value": 0.35 }
     },
     {
       "name": "front",
       "layers": [
         {
           "name": "front",
-          "glass": false,
+          "glass": true,
           "image-name-specializations": [
-            {
-              "value": "front-light.png"
-            },
-            {
-              "appearance": "dark",
-              "value": "front-dark.png"
-            },
-            {
-              "appearance": "tinted",
-              "value": "front-tinted.png"
-            }
+            { "value": "front-light.png" },
+            { "appearance": "dark", "value": "front-dark.png" },
+            { "appearance": "tinted", "value": "front-tinted.png" }
           ]
         }
       ],
-      "shadow": {
-        "kind": "none",
-        "opacity": 0.5
-      },
-      "specular": false,
-      "translucency": {
-        "enabled": false,
-        "value": 0.5
-      }
+      "shadow": { "kind": "neutral", "opacity": 0.5 },
+      "specular": true,
+      "translucency": { "enabled": true, "value": 0.3 }
     },
     {
       "name": "back",
       "layers": [
         {
           "name": "back",
-          "glass": false,
+          "glass": true,
           "image-name-specializations": [
-            {
-              "value": "back-light.png"
-            },
-            {
-              "appearance": "dark",
-              "value": "back-dark.png"
-            },
-            {
-              "appearance": "tinted",
-              "value": "back-tinted.png"
-            }
+            { "value": "back-light.png" },
+            { "appearance": "dark", "value": "back-dark.png" },
+            { "appearance": "tinted", "value": "back-tinted.png" }
           ]
         }
       ],
-      "shadow": {
-        "kind": "none",
-        "opacity": 0.5
-      },
-      "specular": false,
-      "translucency": {
-        "enabled": false,
-        "value": 0.5
-      }
+      "shadow": { "kind": "neutral", "opacity": 0.35 },
+      "specular": true,
+      "translucency": { "enabled": true, "value": 0.45 }
     }
   ],
   "supported-platforms": {
@@ -101,38 +59,20 @@
     {
       "value": {
         "linear-gradient": [
-          "srgb:0.98431,0.96863,0.90980,1.00000",
-          "srgb:0.96471,0.94118,0.85490,1.00000"
+          "srgb:0.95294,0.97255,0.99216,1.00000",
+          "srgb:0.87059,0.91765,0.96471,1.00000"
         ],
-        "orientation": {
-          "start": {
-            "x": 0.5,
-            "y": 0
-          },
-          "stop": {
-            "x": 0.5,
-            "y": 1
-          }
-        }
+        "orientation": { "start": { "x": 0.5, "y": 0 }, "stop": { "x": 0.5, "y": 1 } }
       }
     },
     {
       "appearance": "dark",
       "value": {
         "linear-gradient": [
-          "srgb:0.05882,0.09020,0.07843,1.00000",
-          "srgb:0.01569,0.02745,0.02353,1.00000"
+          "srgb:0.05882,0.09804,0.14902,1.00000",
+          "srgb:0.01961,0.03922,0.06667,1.00000"
         ],
-        "orientation": {
-          "start": {
-            "x": 0.5,
-            "y": 0
-          },
-          "stop": {
-            "x": 0.5,
-            "y": 1
-          }
-        }
+        "orientation": { "start": { "x": 0.5, "y": 0 }, "stop": { "x": 0.5, "y": 1 } }
       }
     },
     {
@@ -142,16 +82,7 @@
           "srgb:0.55686,0.55686,0.55686,1.00000",
           "srgb:0.42353,0.42353,0.42353,1.00000"
         ],
-        "orientation": {
-          "start": {
-            "x": 0.5,
-            "y": 0
-          },
-          "stop": {
-            "x": 0.5,
-            "y": 1
-          }
-        }
+        "orientation": { "start": { "x": 0.5, "y": 0 }, "stop": { "x": 0.5, "y": 1 } }
       }
     }
   ]

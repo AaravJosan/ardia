@@ -1,12 +1,9 @@
 # Ardia logo
 
-Two oil-painted hills (sage `#71955A`, forest `#203F32`) under a sun (`#E6BC62`), on a parchment tile (`#F9F5E3`).
-`source/` holds the three paintings, generated with Codex image generation (round 5, "hills"):
-`app-icon.png` (the tile), `mark.png` (the hills alone) and `mark-small.png` (flat colours, for 16 pt).
+Winter edition: two translucent Liquid Glass alpine hills (glacier snow `#A8C8E2`, deep winter spruce `#163846`) under a solstice sun (`#EEC15E`), on a frost plate (`#F2F6FA` → `#DEEAF6`) in light mode and alpine night (`#0F1926` → `#050A11`) in dark mode.
+`source/` holds the reference exports: `app-icon.png` (1024 px Liquid Glass tile), `mark.png` (hills and sun alone), and `mark-small.png` (flat colours for small sizes).
 
-The app icon is no longer built here. Since 2026-11-22 it is the painted icon: the oil painting mapped onto
-constructed hills inside Safari's 102-unit inset, with its own light, dark (ink-green tile) and tinted layers. Its
-source lives outside the repo; when it changes, the files below are exported from it by hand.
+The app icon is authored as an Icon Composer document (`AppIcon.icon`) with `glass: true`, `specular: true`, and `translucency` enabled on each of the three constructed layers inside Safari's 102-unit inset, with dedicated light, dark, and tinted layers rendered by Apple's `ictool` (`--design-generation 26`).
 
 | File | What it is |
 |---|---|

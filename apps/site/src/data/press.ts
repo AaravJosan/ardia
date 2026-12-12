@@ -25,12 +25,12 @@ export const FACTS: { term: string; value: string; href?: string }[] = [
 ];
 
 export const COLOURS: { name: string; hex: string; use: string }[] = [
-  { name: "Sun", hex: "#E6BC62", use: "The logo’s sun." },
-  { name: "Sage", hex: "#71955A", use: "The hill at the back." },
-  { name: "Forest", hex: "#203F32", use: "The hill in front." },
-  { name: "Parchment", hex: "#F9F5E3", use: "The app icon’s tile." },
-  { name: "Paper", hex: "#F1ECE2", use: "The site’s background." },
-  { name: "Ink", hex: "#16130F", use: "Text on the site." },
+  { name: "Solstice", hex: "#EEC15E", use: "The winter sun." },
+  { name: "Glacier", hex: "#A8C8E2", use: "The snow hill at the back." },
+  { name: "Spruce", hex: "#163846", use: "The alpine hill in front." },
+  { name: "Frost", hex: "#F2F6FA", use: "The winter icon plate." },
+  { name: "Paper", hex: "#F1ECE2", use: "The site’s warm background." },
+  { name: "Ink", hex: "#0F1823", use: "Primary ink." },
 ];
 
 export const FONTS = [
