@@ -50,14 +50,23 @@ pub fn group_waits(
     if op == "group.ungroup" {
         return Err(still_there());
     }
-    let waiting: Vec<bool> = group.tab_ids.iter().map(|t| waits_for_page(c, t)).collect();
-    if !waiting.contains(&true) {
+    let state = c.store().snapshot();
+    let open: Vec<&TabId> = group
+        .tab_ids
+        .iter()
+        .filter(|t| state.tab(t.as_str()).is_some())
+        .collect();
+    if open.is_empty() || !open.iter().all(|t| waits_for_page(c, t)) {
         return Err(still_there());
     }
     Ok(group
         .tab_ids
         .iter()
-        .zip(waiting)
-        .map(|(t, waits)| (t.to_string(), json!(if waits { ASKING } else { CLOSED })))
+        .map(|t| {
+            (
+                t.to_string(),
+                json!(if open.contains(&t) { ASKING } else { CLOSED }),
+            )
+        })
         .collect())
 }

@@ -165,9 +165,9 @@ fn tab_close_in_another_profile_keeps_its_answer_without_outcomes() {
     );
 }
 
-fn grouped(h: &Harness, tab: &TabId) -> GroupId {
+fn grouped(h: &Harness, tabs: &[&TabId]) -> GroupId {
     h.act(Action::GroupTabs {
-        tabs: vec![tab.clone()],
+        tabs: tabs.iter().map(|t| (*t).clone()).collect(),
         name: "Reading".into(),
         pinned: false,
     })
@@ -180,13 +180,60 @@ fn group_goes_after_the_page_answers(op: &str) {
     let h = harness(dir.path());
     let work = work(&h);
     let tab = opened(&h, &work, json!({}));
-    let group = grouped(&h, &tab);
+    let plain = opened(&h, &work, json!({}));
+    let group = grouped(&h, &[&tab, &plain]);
     asks_before_leaving(&h, &tab);
     let answer = apply(&h, json!([{"op": op, "group": group.as_str()}]));
-    assert_eq!(ok(&answer)[tab.as_str()], "asking", "{answer}");
+    assert_eq!(
+        ok(&answer),
+        &json!({ tab.as_str(): "asking", plain.as_str(): "asking" }),
+        "{answer}"
+    );
     leaves(&h, &tab, true);
     assert!(h.state().group(group.as_str()).is_none(), "{group} went");
-    assert!(h.state().tab(tab.as_str()).is_none(), "{tab} closed");
+    for t in [&tab, &plain] {
+        assert!(h.state().tab(t.as_str()).is_none(), "{t} closed");
+    }
+}
+
+fn group_stays_when_its_close_is_dropped(op: &str) {
+    let dir = tempfile::tempdir().expect("data dir");
+    let h = harness(dir.path());
+    let work = work(&h);
+    let tab = opened(&h, &work, json!({}));
+    let plain = opened(&h, &work, json!({}));
+    let group = grouped(&h, &[&tab, &plain]);
+    asks_before_leaving(&h, &tab);
+    h.act(Action::CloseTabs {
+        tabs: vec![tab.clone()],
+        last_closes_window: false,
+    });
+    let answer = apply(&h, json!([{"op": op, "group": group.as_str()}]));
+    assert_eq!(answer["ok"], false, "{answer}");
+    assert_eq!(answer["error"]["code"], "failed", "{answer}");
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("is still there")),
+        "{answer}"
+    );
+    leaves(&h, &tab, true);
+    assert!(
+        h.state().tab(tab.as_str()).is_none(),
+        "{tab} closed by its own ✕"
+    );
+    assert!(h.state().tab(plain.as_str()).is_some(), "{plain} stays");
+    assert!(h.state().group(group.as_str()).is_some(), "{group} stays");
+}
+
+#[test]
+fn group_close_fails_when_another_close_of_one_member_is_still_asking() {
+    group_stays_when_its_close_is_dropped("group.close");
+}
+
+#[test]
+fn group_delete_fails_when_another_close_of_one_member_is_still_asking() {
+    group_stays_when_its_close_is_dropped("group.delete");
 }
 
 #[test]
