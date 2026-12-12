@@ -7,6 +7,7 @@ final class StageBackdrop {
   private let view = UIVisualEffectView(effect: nil)
   private var animator: UIViewPropertyAnimator?
   private(set) var isShown = false
+  private var material: UIBlurEffect.Style = .systemThinMaterial
 
   init() {
     view.isUserInteractionEnabled = false
@@ -16,8 +17,9 @@ final class StageBackdrop {
 
   var isAttached: Bool { view.window != nil && pending == nil }
 
-  func attach(to host: UIView, style: UIUserInterfaceStyle) {
+  func attach(to host: UIView, style: UIUserInterfaceStyle, clarity: Double) {
     view.overrideUserInterfaceStyle = style
+    material = Self.material(clarity: clarity)
     if view.superview !== host {
       view.removeFromSuperview()
       view.frame = host.bounds
@@ -51,7 +53,7 @@ final class StageBackdrop {
     pending = nil
     let shape = timing.reduced ? Motion.stageReduced : Self.ramp(over: timing.spring)
     let animator = UIViewPropertyAnimator(duration: shape.duration, timingParameters: UICubicTimingParameters(controlPoint1: shape.start, controlPoint2: shape.end))
-    animator.addAnimations { [view] in view.effect = UIBlurEffect(style: .systemUltraThinMaterial) }
+    animator.addAnimations { [view, material] in view.effect = UIBlurEffect(style: material) }
     animator.pausesOnCompletion = true
     animator.startAnimation()
     self.animator = animator
@@ -62,6 +64,16 @@ final class StageBackdrop {
   }
 
   private static let rampReach: CGFloat = 0.95
+
+  static func material(clarity: Double) -> UIBlurEffect.Style {
+    let clarity = GlassClarity.clamp(clarity)
+    if clarity < Self.frostedBelow { return .systemMaterial }
+    if clarity > Self.clearAbove { return .systemUltraThinMaterial }
+    return .systemThinMaterial
+  }
+
+  private static let frostedBelow = 0.25
+  private static let clearAbove = 0.75
 
   func clear() {
     isShown = false

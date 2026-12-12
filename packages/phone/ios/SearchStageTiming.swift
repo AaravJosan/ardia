@@ -24,13 +24,11 @@ nonisolated extension Motion {
   static let stageRevealFieldDelay: Double = 0
   static let stageRevealRowsDelay: Double = 0.04
   static let stageRevealCurve = ArdiaDesign.MotionCurve.easeOut(duration: 0.16)
-  static let stageRowsRise = Spring(response: 0.2, dampingRatio: 1)
   static let stageReduced = ArdiaDesign.MotionCurve.easeOut(duration: 0.2)
 }
 
 nonisolated extension BrowseLayout {
   static let stageDepartLift: CGFloat = 120
-  static let stageRowsRiseDistance: CGFloat = 20
 
   static func stageFieldCenter(fieldHeight: CGFloat) -> CGFloat {
     panelFieldInset + fieldHeight / 2
@@ -75,18 +73,6 @@ extension UIView {
     fade.fillMode = .backwards
     fade.timingFunction = curve.stageTimingFunction
     layer.add(fade, forKey: "fade")
-  }
-
-  func restartStageRise(by distance: CGFloat, after delay: CFTimeInterval, from base: CFTimeInterval, on timing: Spring) {
-    let rise = CASpringAnimation(perceptualDuration: timing.duration, bounce: timing.bounce)
-    rise.keyPath = "transform.translation.y"
-    rise.fromValue = distance
-    rise.toValue = 0
-    rise.isAdditive = true
-    rise.duration = rise.settlingDuration
-    rise.beginTime = base + delay
-    rise.fillMode = .backwards
-    layer.add(rise, forKey: "rise")
   }
 }
 

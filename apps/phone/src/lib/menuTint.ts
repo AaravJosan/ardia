@@ -1,6 +1,5 @@
 import { colorHex, fromOklab, oklab } from "@ardia/core/src/theme.ts";
 import { contrastBetween, parseColor, toHex } from "./color.ts";
-import { linearGradientCss } from "./gradient.ts";
 
 export type MenuTint = { accent: string; wash: string };
 
@@ -64,12 +63,3 @@ export function menuTint(space: string, dark: boolean): MenuTint {
 }
 
 export const plusMenuSpace = (on: boolean, incognito: boolean, space: string): string | null => (on && !incognito ? space : null);
-
-export const SEARCH_SHADE_ALPHAS = [0.22, 0.5, 0.72, 0.72] as const;
-
-export function searchShade(space: string | null, dark: boolean): string {
-  const band = MENU_TINT_BAND[dark ? "dark" : "light"].wash;
-  const hue = space ? toOklch(space) : { l: band.lightness, c: 0, h: 0 };
-  const solid = fromOklch({ l: band.lightness, c: Math.min(hue.c, band.chroma), h: hue.h });
-  return linearGradientCss(SEARCH_SHADE_ALPHAS.map((alpha) => `${solid}${toHex([alpha * 255]).slice(1)}`), false, 0, 0);
-}

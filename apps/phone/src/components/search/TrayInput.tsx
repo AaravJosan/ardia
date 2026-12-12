@@ -29,7 +29,7 @@ type Props = {
   weight?: "regular" | "medium";
 };
 
-export const TRAY_PLACEHOLDER = "Search or type URL";
+export const TRAY_PLACEHOLDER = "Search or enter website";
 
 const SHARED = {
   placeholder: TRAY_PLACEHOLDER,

@@ -120,7 +120,7 @@ extension SearchStageView {
 
   func attachBackdrop() {
     guard let id = backdropNativeId, let host = Self.find(nativeId: id, in: self) else { return }
-    backdrop.attach(to: host, style: look.panelStyle)
+    backdrop.attach(to: host, style: look.panelStyle, clarity: look.clarity)
   }
 
   func showBackdrop(_ shown: Bool) {
@@ -210,8 +210,7 @@ extension SearchStageView {
   }
 
   func revealTravel(after delay: TimeInterval, over duration: TimeInterval, emitsReveal: Bool = true) {
-    let firstReveal = !hasRevealed
-    let shouldEmit = emitsReveal && firstReveal
+    let shouldEmit = emitsReveal && !hasRevealed
     hasRevealed = true
     revealsContents = true
     stopWaitingForContent()
@@ -219,11 +218,7 @@ extension SearchStageView {
     let curve = ArdiaDesign.MotionCurve.easeOut(duration: duration)
     let ids: [String?] = travelReveal.revealsFieldWithRows ? [revealNativeId, rowsRevealNativeId] : [rowsRevealNativeId]
     for id in ids.compactMap({ $0 }) {
-      guard let view = Self.find(nativeId: id, in: self) else { continue }
-      view.restartStageOpacityFade(to: 1, after: delay, from: base, curve: curve)
-      if firstReveal, id == rowsRevealNativeId, docked, !reduceMotionNow {
-        view.restartStageRise(by: BrowseLayout.stageRowsRiseDistance, after: delay, from: base, on: Motion.stageRowsRise)
-      }
+      Self.find(nativeId: id, in: self)?.restartStageOpacityFade(to: 1, after: delay, from: base, curve: curve)
     }
     if shouldEmit { onReveal(["late": false]) }
   }

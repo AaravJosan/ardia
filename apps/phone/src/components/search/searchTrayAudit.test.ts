@@ -539,7 +539,6 @@ test("StagedTray exposes Close Search, docked pins/rows, and solid panel face wi
           useStageBar: (sel: (s: { pills: Record<"address" | "plus" | "startPlus" | "deckPlus", number> }) => unknown) => sel({ pills }),
         },
         "../browsing/BarGlass": { useBarSystemGlass: () => options.barSystemGlass ?? (options.nativeGlass ?? !options.solid) },
-        "../browsing/barTint": { useSearchShade: () => "linear-gradient(180deg, #26262638 0%, #262626B8 100%)" },
         "../../state/search/standbyReveal": {
           adoptStandby: () => null,
           closeEarlyReveal: () => undefined,
@@ -642,7 +641,7 @@ test("StagedTray exposes Close Search, docked pins/rows, and solid panel face wi
         "./SuggestionRow": { panelRowLayout: {}, panelTitleLines: 1, SuggestionRow: Stub("SuggestionRow") },
         "./MaterialSearchView": { MaterialSearchTray: Stub("MaterialSearchTray") },
         "./NewTabPins": { DockedPins: Stub("DockedPins"), PanelPins: Stub("PanelPins"), usePanelPins: () => ({ pins: null, height: 0, scrolls: false, onMeasured: () => undefined }) },
-        "./TrayInput": { TrayInput: Stub("TrayInput"), TRAY_PLACEHOLDER: "Search or type URL" },
+        "./TrayInput": { TrayInput: Stub("TrayInput"), TRAY_PLACEHOLDER: "Search or enter website" },
         "./VoiceSearchView": { presentVoiceSearchFrom: () => undefined },
         "./searchPanelTokens": {
           searchFieldHeight: () => 48,

@@ -2345,18 +2345,16 @@ Metal.
   16 pt side insets, `searchPanel.dockGap` 8 pt above the keyboard, corners `fieldHeight / 2`, the field's own fill
   and edge dropped), so the morph engine grows the + or the address capsule straight into it and folds it back with
   no change to its springs. That capsule is the scene's only glass. Behind it the dim carries `StageBackdrop`
-  (`SearchStageBackdrop.swift`), a `UIBlurEffect(.systemUltraThinMaterial)` that materializes and clears with the
-  same effect spring, so the page stays recognizable behind it (`.systemThickMaterial` read as a solid white or
-  black sheet). Over the blur `trayShade` lays a top-to-bottom wash, light at the top and deepest behind the rows
-  and field (`searchShade` in `lib/menuTint.ts`, 22 % to 72 %), in the Space's hue when the bar tint covers the +,
-  neutral otherwise and neutral dark in Incognito; it shows and hides on the docked list's spring. The field leads
-  with a magnifier in the row icons' column, so the bar's magnifier lands where it was. The suggestions and pins
-  sit outside the card in `trayDocked`, above the field and on the material,
-  bottom-up so the best match is nearest the thumb: plain rows with hairline separators inset to the text, no
+  (`SearchStageBackdrop.swift`), a `UIBlurEffect` that materializes and clears with the same effect spring (a
+  spring asked for before the dim has a window runs once it attaches, since the backdrop mounts with the open). Its
+  material follows Glass Clarity: `.systemMaterial` toward Frosted (below 25 %), `.systemThinMaterial` around
+  Standard and in Incognito, `.systemUltraThinMaterial` toward Clear (above 75 %), with no tint or wash over it
+  (`.systemThickMaterial` read as a solid sheet). Classic and Reduce Transparency skip the blur for the flat dim.
+  The suggestions and pins sit outside the card in `trayDocked`, above the field and on the material,
+  bottom-up so the best match is nearest the thumb: plain rows with no separators between them, no
   cards, and with an empty query one row of 52 pt pinned icons (the favicon at the app-icon corner, 22.37 %)
-  above them, hidden while typing. The list reveals with the stage's `rowsReveal` fade, rising 20 pt on a 0.2 s
-  critically damped spring (`stageRowsRise`) with the field, and leaves on a 0.2 s, damping 1 spring (a short fade
-  and no rise under Reduce Motion). The incognito switch in the field is the SF Symbol `eyes`
+  above them, hidden while typing. The list reveals with the stage's `rowsReveal` fade and leaves on a 0.2 s,
+  damping 1 spring (a short fade under Reduce Motion). The incognito switch in the field is the SF Symbol `eyes`
   (`eyes.inverse` when on) at the mic's size and colour; `hat.and.glasses` isn't in the iOS 27 symbol set.
 - **Seen on the simulator** (an iPhone 18 Pro simulator on the Mac, iOS 27.0, 60 Hz, 2026-11-24), late frames
   against capture off (`none`), two runs each: a 14 s scroll of Wikipedia's Glass up and down 1,926 points 0.24 and
@@ -3569,12 +3567,10 @@ everywhere. Every motion value that was picked by platform now takes the iPhone'
 
 The search field grows out of the bar in about 200 ms with no bounce: the stage's `stageDeepen`, `stageOpenWiden`
 and `stageOpenSpring` are critically damped 0.2 s springs on iPhone, and Android's tray arrives on a 0.2 s critically
-damped spring and rises in 200 ms. On Android 13 and later the Glass search panel uses live glass behind the dim layer,
-under the same Space-tinted `trayShade` as iPhone (always the dark wash, since that frost is dark) in place of the
-flat dim. Thin frost over a WebView defaults to a solid fill. Classic and older Android keep the dim layer alone.
-Android's Glass panel orders itself like iPhone's docked search: pins and suggestions above, bottom-up with the best
-match nearest the field, and the field at the panel's foot just above the keyboard (`trayRowsAboveField`), so the
-panel's rise from its bottom edge starts at the field.
+damped spring and rises in 200 ms. On Android 13 and later the Glass search panel sits over a page on live dark glass
+(`LookFrost` `glass`, which carries the Glass Clarity blur, veil and dim) in place of the flat dim, so nothing stacks
+on the frost. Thin frost over a WebView defaults to a solid fill. Classic, Reduce Transparency and older Android keep
+the dim layer alone.
 iPhone docked search uses `SearchStageBackdrop`. The Start page keeps its 280 ms rise.
 The deck entrance and drawn menus use critically damped springs with a 0.28 s response and overshoot clamping. Drawn menus close in 180 ms.
 Sheets use a 0.34 or 0.36 s response to open and 0.28 s to close. Press release uses 0.22 s.
