@@ -8,7 +8,7 @@ import { neutralAccent } from "./paletteTokens";
 import { useProfileLook } from "./theme";
 import { loadWashLayout } from "./tokens";
 
-export type LoadWashValues = { fill: SharedValue<number>; alpha: SharedValue<number> };
+export type LoadWashValues = { pageId: string; fill: SharedValue<number>; alpha: SharedValue<number> };
 
 export type WashTint = { color: string; alpha: number };
 

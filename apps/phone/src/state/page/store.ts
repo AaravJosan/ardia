@@ -15,9 +15,12 @@ export type MenuPage = "main" | "siteSettings";
 type PageUi = {
   menuOpen: boolean;
   menuOpening: number;
+  siteSettingsOpening: number;
   menuPage: MenuPage;
+  menuMoreShown: boolean;
   menuDocked: boolean;
   menuSite: MenuSite | null;
+  menuOpenInAppUrl: string | null;
   menuTranslation: MenuTranslation | null;
   translationAsk: TranslationAsk | null;
   titleFeedback: string | null;
@@ -32,9 +35,12 @@ type PageUi = {
 export const usePageUi = create<PageUi>()(() => ({
   menuOpen: false,
   menuOpening: 0,
+  siteSettingsOpening: 0,
   menuPage: "main",
+  menuMoreShown: false,
   menuDocked: false,
   menuSite: null,
+  menuOpenInAppUrl: null,
   menuTranslation: null,
   translationAsk: null,
   titleFeedback: null,

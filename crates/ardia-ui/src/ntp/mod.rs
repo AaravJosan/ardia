@@ -7,6 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::primitives::a11y::Accessible;
 use crate::scale::px;
+use crate::sidebar::motion_clock;
 use ardia_state::TabId;
 use ardia_state::tabs::Tab;
 use ardia_state::windows::WindowKind;
@@ -26,7 +27,6 @@ use crate::window::layout::Rect;
 pub const MARK_SIZE: f32 = 100.0;
 pub const MARK_ABOVE_BAR: f32 = 84.1;
 pub const DIA_OFFSET: f32 = 1.0;
-pub const BAR_EDGE_ROOM: f32 = 28.0;
 pub const CENTRE_LIFT: f32 = 158.0;
 pub const MIN_CENTRED_TOP: f32 = 100.0;
 pub const BAR_DROP: f32 = 38.0;
@@ -198,9 +198,12 @@ pub fn intro_offsets(layer: MarkLayer, seconds: f64) -> (f32, f32) {
     (drift, hidden * rise)
 }
 
+const MAX_INTRO_STARTS: usize = 256;
+
 thread_local! {
-    static INTRO_STARTS: std::cell::RefCell<std::collections::HashMap<TabId, Option<std::time::Instant>>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
+    static INTRO_STARTS: std::cell::RefCell<
+        crate::primitives::favicon::BoundedLru<TabId, Option<std::time::Instant>>,
+    > = std::cell::RefCell::new(crate::primitives::favicon::BoundedLru::new(MAX_INTRO_STARTS));
 }
 
 pub const FRESH_TAB_MS: i64 = 2_000;
@@ -211,11 +214,17 @@ pub fn opened_just_now(created_at: i64, now: i64) -> bool {
 
 fn intro_seconds(tab: &TabId, fresh: bool) -> f64 {
     INTRO_STARTS.with(|starts| {
-        starts
-            .borrow_mut()
-            .entry(tab.clone())
-            .or_insert_with(|| fresh.then(std::time::Instant::now))
-            .map_or(f64::INFINITY, |start| start.elapsed().as_secs_f64())
+        let mut starts = starts.borrow_mut();
+        if let Some(found) = starts.get(tab).copied() {
+            return found.map_or(f64::INFINITY, |start| {
+                motion_clock::since(start).as_secs_f64()
+            });
+        }
+        let start = fresh.then(motion_clock::now);
+        starts.insert(tab.clone(), start);
+        start.map_or(f64::INFINITY, |start| {
+            motion_clock::since(start).as_secs_f64()
+        })
     })
 }
 
@@ -510,5 +519,17 @@ mod tests {
             mark_color(ThemeFamily::Incognito, false),
             ProfileColor::Neutral
         );
+    }
+
+    #[test]
+    fn intro_starts_cache_is_bounded() {
+        INTRO_STARTS.with(|starts| starts.borrow_mut().clear());
+        for i in 0..(MAX_INTRO_STARTS + 64) {
+            let id = TabId::from(format!("ntp-tab-{i}"));
+            let _ = intro_seconds(&id, i % 2 == 0);
+        }
+        INTRO_STARTS.with(|starts| {
+            assert!(starts.borrow().len() <= MAX_INTRO_STARTS);
+        });
     }
 }

@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use crate::sidebar::motion_clock;
 use crate::window::motion::{Curve, Motion};
 
 use ardia_theme::tokens::{radius, space};
@@ -161,7 +162,7 @@ impl OnboardingWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let now = Instant::now();
+        let now = motion_clock::now();
         let ink = self.ink();
         let current = self.flow.current(flow_cx);
         let overlay = match (current, &self.setup_code) {
@@ -604,9 +605,9 @@ impl OnboardingWindowView {
                 ardia_theme::profile_accent(p.look())
             });
         let look = super::mock::MockLook::new(dark, accent);
-        let started = *self.style_started.get_or_insert_with(Instant::now);
+        let started = *self.style_started.get_or_insert_with(motion_clock::now);
         window.request_animation_frame();
-        let travel = sun_travel(started.elapsed().as_secs_f32() * 1000.0);
+        let travel = sun_travel(motion_clock::since(started).as_secs_f32() * 1000.0);
         let ink = if dark {
             (
                 [0x0F1A2C, 0x34506E],
@@ -704,9 +705,15 @@ impl OnboardingWindowView {
             div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))
         };
         let pill_x = STYLE_PAD + 3.0 * (STYLE_BUTTON + STYLE_BUTTON_GAP);
-        let scene = div()
+        let corner = ardia_theme::layout::DEFAULT_WINDOW_CORNER_RADIUS;
+        let border = 0.5;
+        let inner_corner = px(corner - border);
+        let sky = div()
             .absolute()
             .inset_0()
+            .bottom(px(STYLE_SEA_H))
+            .rounded_t(inner_corner)
+            .overflow_hidden()
             .bg(hsla(sky_top))
             .children((0..STYLE_SKY_BANDS - 1).map(|i| {
                 div()
@@ -748,26 +755,25 @@ impl OnboardingWindowView {
                     .size(px(520.))
                     .rounded_full()
                     .bg(col(ink.3)),
-            )
-            .child(
+            );
+        let sea = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(STYLE_SEA_H))
+            .rounded_b(inner_corner)
+            .bg(col(ink.4))
+            .children(STYLE_GLINTS.map(|(x, y, w)| {
                 div()
                     .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .h(px(STYLE_SEA_H))
-                    .bg(col(ink.4))
-                    .children(STYLE_GLINTS.map(|(x, y, w)| {
-                        div()
-                            .absolute()
-                            .left(px(x))
-                            .top(px(y))
-                            .w(px(w))
-                            .h(px(3.))
-                            .rounded(px(1.5))
-                            .bg(col(ink.5))
-                    })),
-            );
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(w))
+                    .h(px(3.))
+                    .rounded(px(1.5))
+                    .bg(col(ink.5))
+            }));
         let lights = div()
             .absolute()
             .left(px(STYLE_PAD + 1.0))
@@ -856,29 +862,23 @@ impl OnboardingWindowView {
                 )),
             );
         let edge = RgbaColor::hexa(if dark { 0xFFFFFF2E } else { 0x0000002A });
-        let corner = ardia_theme::layout::DEFAULT_WINDOW_CORNER_RADIUS;
         div()
             .id("onboarding-style-preview")
             .relative()
             .w(px(STYLE_STAGE_W))
             .h(px(STYLE_STAGE_H))
             .rounded(px(corner))
-            .border(px(0.5))
+            .border(px(border))
             .border_color(hsla(edge))
             .shadow(vec![shadow(
                 hsla(RgbaColor::black(if dark { 0.55 } else { 0.22 })),
                 10.,
                 22.,
             )])
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(corner))
-                    .overflow_hidden()
-                    .child(scene)
-                    .child(surfaces),
-            )
+            .overflow_hidden()
+            .child(sky)
+            .child(sea)
+            .child(surfaces)
             .into_any_element()
     }
 

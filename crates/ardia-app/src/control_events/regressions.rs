@@ -86,11 +86,10 @@ impl Fixture {
             approvals.to_value().to_string(),
         )
         .expect("approvals");
+        let mut session = SessionData::fresh(LoadOptions::default());
+        session.settings.cli_control = false;
         let store = Arc::new(ardia_state::BrowserStore::in_memory(
-            BrowserState::from_session(
-                SessionData::fresh(LoadOptions::default()),
-                1_795_000_000_000,
-            ),
+            BrowserState::from_session(session, 1_795_000_000_000),
             IdGen::with_launch("fcli"),
         ));
         let engine = Arc::new(MockBrowserEngine::started());
@@ -126,6 +125,11 @@ impl Fixture {
                 break;
             }
         }
+    }
+
+    fn hold_clock(&self) {
+        let now = Instant::now();
+        self.app.set_clock(move || now);
     }
 
     fn subscribe(&self, events: Value) {
@@ -391,6 +395,7 @@ fn a_held_link_keeps_its_first_navigation() {
 fn a_newer_typed_navigation_is_never_overwritten_by_an_older_answer() {
     let _scope = ControlScope::isolated();
     let f = Fixture::new("s9");
+    f.hold_clock();
     f.subscribe(json!(["tab.navigated"]));
     let tab = f.active_tab();
     let _ = f.app.dispatch_action(Action::Navigate {
@@ -435,8 +440,13 @@ fn a_decide_request_that_cannot_be_sent_settles_at_once() {
     crate::control_decide::serve_hooks(f.connection, Some(&raws), &f.app.loaded_hooks())
         .expect("served");
     assert!(
-        crate::control_decide::request(&hook, "tab.opening", json!({"url": "https://ask.test/"}))
-            .is_none(),
+        crate::control_decide::request(
+            &f.app.clock(),
+            &hook,
+            "tab.opening",
+            json!({"url": "https://ask.test/"})
+        )
+        .is_none(),
         "nobody can hear it, so Ardia uses its default now"
     );
     crate::control_decide::drop_responder(f.connection);
@@ -446,6 +456,7 @@ fn a_decide_request_that_cannot_be_sent_settles_at_once() {
 fn an_event_overflow_never_asks_a_permission_hook_twice_for_one_request() {
     let _scope = ControlScope::isolated();
     let f = Fixture::new("s31");
+    f.hold_clock();
     f.subscribe(json!([]));
     let tab = f.active_tab();
     let page = f.app.engine_tab(&tab).expect("a page");
@@ -595,6 +606,7 @@ fn closing_a_shared_folder_tab_or_group_from_the_ardia_command_is_refused() {
 fn the_new_window_command_opens_the_home_page_through_tab_opening() {
     let _scope = ControlScope::isolated();
     let f = Fixture::new("s14b");
+    f.hold_clock();
     f.subscribe(json!([]));
     f.settings(SettingsPatch::new().set("newTabUrl", "https://ask.test/home"));
     let _ = f.app.run_command_at("newWindow", None, None, None);
@@ -643,6 +655,7 @@ fn a_blank_first_commit_keeps_a_link_tab_waiting_for_its_address() {
 fn commits_before_a_held_link_is_listed_keep_their_own_address() {
     let _scope = ControlScope::isolated();
     let f = Fixture::new("s7b");
+    f.hold_clock();
     f.subscribe(json!(["tab.navigated"]));
     let (link, _) = link_from_active(&f);
     f.pump();
@@ -666,10 +679,11 @@ fn commits_before_a_held_link_is_listed_keep_their_own_address() {
         f.app.state_tab(link).is_none(),
         "still waiting for its answer"
     );
-    let _ = crate::control_decide::answer(
+    crate::control_decide::answer(
         f.connection,
         &json!({"decide": asked["decide"], "answer": null}),
-    );
+    )
+    .expect("answered");
     let lines = f.wait_for(Duration::from_secs(3), |lines| {
         lines
             .iter()

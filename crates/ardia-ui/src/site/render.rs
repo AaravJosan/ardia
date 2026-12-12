@@ -5,6 +5,7 @@ use gpui::{
     prelude::FluentBuilder,
 };
 
+use crate::HostCommand;
 use crate::site::controls::{
     hidden_elements_panel, site_button_place, site_controls_panel, zoom_panel,
 };
@@ -74,6 +75,7 @@ pub fn page_layer(
     let place = PromptPlace {
         page: popover_page(c, page),
         anchor: page_anchor(c, sidebar_toggle),
+        corner_plate: crate::window::caption_buttons::page_corner_plate(c.layout),
         new_tab_shown,
     };
     let panel_open = c.window.chrome.popover.as_ref().is_some_and(|popover| {
@@ -112,6 +114,7 @@ pub fn viewport_prompt_layer(
             url_left: None,
             sidebar_right: false,
         },
+        corner_plate: crate::window::caption_buttons::page_corner_plate(c.layout),
         new_tab_shown,
     };
     let data = site_page_of(c, tab);
@@ -138,6 +141,7 @@ pub fn popover_layer(
     let place = PromptPlace {
         page: popover_page(c, page),
         anchor: page_anchor(c, sidebar_toggle),
+        corner_plate: crate::window::caption_buttons::page_corner_plate(c.layout),
         new_tab_shown: false,
     };
     let at = |width: f32| site_button_place(&place, width);
@@ -161,7 +165,7 @@ pub fn popover_layer(
     let element = match popover {
         Popover::SiteControls => {
             if open && ui.note_panel_open(&tab.id) {
-                c.host.refresh_site_panel(tab.id.clone());
+                c.host.send(HostCommand::RefreshSitePanel(tab.id.clone()));
             }
             let data = c.host.site_panel(&tab.id);
             site_controls_panel(c, ui, tab, &data, at(SITE_PANEL_WIDTH))
@@ -181,7 +185,7 @@ pub fn popover_layer(
         }
         Popover::Custom(name) if name == HIDDEN_ELEMENTS_POPOVER => {
             if open && ui.note_panel_open(&tab.id) {
-                c.host.refresh_site_panel(tab.id.clone());
+                c.host.send(HostCommand::RefreshSitePanel(tab.id.clone()));
             }
             let data = c.host.site_panel(&tab.id);
             hidden_elements_panel(c, tab, &data, at(HIDDEN_ELEMENTS_WIDTH))

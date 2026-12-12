@@ -126,7 +126,8 @@ shared document names). The GPUI app keeps its documents in `${XDG_DATA_HOME:-~/
   runs) the shell's first contentful paint went from 1.83 s to 1.46 s and its `DOMContentLoaded` from 1.51 s to 1.17 s.
 - **Startup tab.** While the shell loads, the launch window reads the saved session on the file thread and starts the
   page it will restore (`ac_linux_startup_tab.*`): the active tab of the window `initialHostSession` restores (the
-  saved `main`, or the first saved main window when `main` has no tabs), when restoring is on, the tab is idle and on
+  saved `main`, or the first saved main window when `main` has no tabs), when restoring is on and isn't Keep tabs
+  unloaded (`restoreTabsUnloaded`, which opens to an empty tab instead), the tab is idle and on
   the window's profile, and its address is `http` or `https`. It loads in the strip's blank first tab (Chrome's new
   tab page), or in a new background tab when there is none, and no binding owns it. The shell's first `tab.create`
   for that address takes it instead of opening another, whatever its page has redirected to since. Nothing starts for
@@ -248,7 +249,7 @@ shared document names). The GPUI app keeps its documents in `${XDG_DATA_HOME:-~/
   - **Who blurs what.** The native layers blur the pages, side panels and DevTools below the shell. Shell content
     behind a panel is blurred by the panel's own CSS backdrop filter. Native extension popups sit above everything
     and are never blurred.
-  - **When it's off.** Glass needs `kNativeViewHostManagesLayers` and GPU compositing, as content's own compositing
+  - **When it's off.** Glass needs GPU compositing, as content's own compositing
     state says (`--disable-gpu-compositing` and a runtime fallback to software both count; Chromium 158 dropped
     the per-compositor software switch).
     Software compositing, SwiftShader and llvmpipe advertise `glassPanels: false`, and a runtime fallback turns glass
@@ -767,7 +768,8 @@ python3 scripts/linux/package.py \
   password, and it needs user namespaces: where they're restricted (Ubuntu 24.04 and later) it refuses to start.
 
 That makes a dev package. A release adds `--version <version>` and `--cli <ardia-cli-<version>-linux-x64.tar.gz>`, the
-pinned command renamed for this version (`scripts/release/official-plugins.py linux-cli <version> <out>`).
+pinned `linux-x64-standalone` command renamed for this version (`scripts/release/official-plugins.py linux-cli <version>
+<out>`); the pin's `linux-x64` artifact is the `cli/` plugin folder Settings › Plugins installs.
 `scripts/linux/release.sh <version>` runs the whole release build, the smoke gate included, and prints the upload
 command ([linux-ci.md](linux-ci.md) › Linux releases).
 
@@ -1367,25 +1369,30 @@ longer reached from the GPUI app.
     sidebar, where both groups sit in the controls row, and while a full-screen page hides them.
     With the address bar in a left sidebar and both groups, the right group sits at the sidebar's right end of the row
     atop it (`windowControlsInset`). A change wakes every window-settings hook (`onWindowChromeChange`). Traffic
-    lights and Hidden ignore the layout. The daily settings snapshot carries `window_buttons_side` (right, left, both,
-    none), `window_buttons_count`, `window_buttons_from_desktop` and `window_buttons_tiling_desktop`.
-  - **Tiling desktops.** On a tiling compositor or window manager the native buttons are not drawn and the `…` sits
-    alone at the right, where the layout rule puts it when no buttons are left: those desktops draw no titlebars and
-    close, move and float windows from the keyboard, and Omarchy leaves GTK's layout at GNOME's default. The engine's
-    `desktop` (the browser's `XDG_CURRENT_DESKTOP`) decides, a colon list read without case: Hyprland, sway, niri, i3,
-    river, dwl, bspwm, awesome, qtile, xmonad, dwm, herbstluftwm and Regolith (`Regolith:GNOME`, i3 or sway inside)
-    (`apps/desktop/src/platform/linux/tilingDesktop.ts`). There the effective layout is empty (`desktopButtonLayout` in
-    `state/windows/windowButtons.ts`, from the `tiling` flag `desktopButtonLayout.ts` sets and remembers), whatever
-    GTK reports, and floating windows follow it too, as Hyprland draws no titlebar on them either. The window's
-    `tiled` state can't decide it: Hyprland 0.56 reports every window, half-width and floating ones included, as
-    maximized and tiled on all four edges, and mutter tiles a maximized window on all four. GNOME, KDE, Cinnamon, XFCE
-    and the rest keep the desktop's layout, maximized or not. Traffic lights and Hidden apply as chosen. An unset or
-    unlisted `XDG_CURRENT_DESKTOP` (sway, dwm or xmonad started from a TTY or `startx`, SwayFX) keeps the desktop's
-    layout; Window buttons › Hidden is the way out there, and the snapshot sends the desktop's own side and count with
-    `window_buttons_tiling_desktop: false`. On a listed tiling desktop it sends `window_buttons_side: none`,
-    `window_buttons_count: 0` and `window_buttons_tiling_desktop: true`; watch the share of Linux snapshots with it
-    against those whose `setting_windowButtons` is `hidden`, which should fall as tiling users stop needing the
-    setting.
+    lights and Hidden ignore the layout.
+  - **Who draws the title bar.** In the GPUI app the browser, Settings and Little Ardia windows ask for client-side
+    decorations while Settings › Appearance › Window buttons is Native or Traffic lights, so Ardia draws the whole
+    frame, and server-side while it is From the desktop (`hidden`), so the desktop's own title bar and buttons take
+    over (`crates/ardia-ui/src/window/client_frame.rs`, `wanted_decorations`). A change of the setting asks again for
+    every open window (`follow_decorations`). The desktop has the last word, and each window follows its answer
+    (`WindowFrame` in `crates/ardia-ui/src/window/caption_buttons.rs`, from GPUI's `window_decorations()`): where it
+    decorates the window anyway (GPUI reports `Decorations::Server`: Hyprland, a tiled Sway window or a KWin
+    "no titlebar" rule, which draw no buttons, and on X11 a session with no compositor), Ardia draws no minimize,
+    maximize or close, as with Hidden, and the `…` stays where Hidden puts it, so a window never shows two rows of
+    controls (#8768, #7352). GNOME on Wayland has no xdg-decoration, so Ardia always draws the frame there, and From
+    the desktop shows no buttons at all. There is no list of desktop names: the old web UI's `XDG_CURRENT_DESKTOP`
+    tiling list and its `window_buttons_tiling_desktop` snapshot field are gone. Each window redraws when the
+    compositor's answer changes (the decoration configure fires GPUI's appearance callback). On Wayland, GPUI reports
+    the requested mode until the compositor's first answer arrives.
+  - **Resize edges.** A window that draws its own frame, isn't maximized or full screen and can be resized gets
+    resize edges: 5 pt along each side and 10 pt squares at the corners, inside the window, skipping any edge the
+    compositor reports as tiled (`resize_edges`). A press starts the compositor's own resize
+    (`window.start_window_resize`, counted as `window_resizes_native`), so it carries the press's serial. The edges
+    don't block hover, so the top strip still reveals from the window's top edge. The default page frame (9 pt)
+    keeps pages clear of them. A page frame under 5 pt sits wholly inside the band, so the window's margin then
+    resizes rather than moves it (the toolbar and sidebar still move it). With the page frame at 0, Wayland gives the
+    outer 5 pt of the page to the edges, because GPUI's input region takes every hitbox drawn above a page. X11 does the same: the page container's input
+    shape follows the same input steps, so the edges take the press there too (#7595). There is no shadow or outside margin yet (`set_client_inset`).
   - **Traffic lights.** Settings › Appearance › Window buttons (`windowButtons`: `native` by default, `trafficLights`
     or `hidden`; kept on this device, in the config file and in the daily settings snapshot) brings back the
     Mac's lights at the top left instead, with the Mac's layouts: no `…` (the hamburger stays in the header), the
@@ -1398,7 +1405,9 @@ longer reached from the GPUI app.
     lights where shared code places them (`setTrafficLightsCenter` in `shims/web/windowChrome.tsx`) and presses them
     through the same `captionControls.ts` as the native buttons; right-clicking them opens the window menu. The Mac
     and Windows offer no choice and hide the row.
-  - **Hidden.** `hidden` draws neither the native buttons nor the traffic lights, on any desktop (#2157). Native
+  - **Hidden.** In the GPUI app `hidden` is labelled From the desktop and asks the desktop for its own title bar
+    (Who draws the title bar above); the rest of this paragraph describes the old web UI. `hidden` draws neither the
+    native buttons nor the traffic lights, on any desktop (#2157). Native
     already draws no window buttons on the tiling desktops it recognises (Tiling desktops above); Hidden is for the
     rest, such as a tiler Ardia doesn't recognise or anyone who closes, minimizes and tiles windows from the keyboard,
     and it also drops the `…`. Its chrome reserves nothing (`HIDDEN_BUTTONS_CHROME`: leading and trailing widths 0, no
@@ -1489,6 +1498,12 @@ longer reached from the GPUI app.
   tiling it opened with: the host answers the class hook with the class the window opened with.
   `usage_counts.little_ardia_opened_floating` and `utility_windows_opened_floating` count windows that opened with
   Chromium reading the pin, once per window, in the first shell that loads in it.
+  The GPUI app's windows advertise the same classes as their Wayland app id and X11 `WM_CLASS`
+  (`WindowClass` in `crates/ardia-ui/src/window/mod.rs`): browser windows, onboarding, alerts and the plugin
+  inspector `ardia`, or `FLATPAK_ID` (`dev.ardia.Ardia`) for the main class inside the Flatpak so GNOME Shell and
+  Plasma match `dev.ardia.Ardia.desktop`; Little Ardia, Settings and Import `ardia-little`, `ardia-settings` and
+  `ardia-import`. `gpui-invariants.test.mjs` keeps these equal to `linux_formats.py`'s `StartupWMClass` values and
+  the host's classes, and fails on a titled window without a class app id (#9000).
 - **Header drag and double-click.** Dragging the header moves the window (`DispatchHostWindowDragMovement`).
   Double-clicking it runs the desktop's titlebar action.
 - **Outer frame.** The host overlays Chromium's client view, and what happens to Chromium's frame around it depends on
@@ -2859,7 +2874,7 @@ notifications, such as a meeting reminder, through Chromium's Linux notification
   is cut at 1 KiB and the body at 4 KiB, on character boundaries; `data` is at most 16 KiB. `icon` and `origin` are
   ignored. At most 64 are tracked, and the oldest is closed to make room.
 - **Type.** Chromium sends its generic notification type to its own in-app popups, not to the desktop. Ardia's
-  notifications use `NotificationHandler::Type::NEARBY_SHARE`, which has no handler on Linux, and register Ardia's
+  notifications use `NotificationHandler::Type::EXTENSION_REQUEST`, which has no handler on Linux, and register Ardia's
   handler for it on the app profile's display service.
 - **Responses.** A click sends `ArdiaApp`/`onNotificationResponse` (`{id, action: "click", tabId, windowId, data}`),
   closes the notification and activates the window. A close is reported (`action: "close"`) only for a `dismissible`
