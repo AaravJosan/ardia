@@ -329,28 +329,51 @@ test("the real bench-sweep stops an app the bench launched outside its group bef
 });
 
 test("a ^C or tool timeout that signals the whole locked command keeps perflab held until the quitting bench is gone", macOnly, async () => {
-  await withCancellableGate({ prefix: "/tmp/qgl-", underLock: true, env: () => ({ QG_HANG_IN: "round", QG_QUIT_MS: "1500" }) }, async (ctx, gate) => {
-    const locked = join(ctx.scratch, "repo/scripts/agent/locked");
-    const lockFree = () => spawnSync(locked, ["perflab", "--wait", "0", "--", "true"], { env: { ...process.env, ...ctx.lockEnv, AC_LOCKED_QUIET_BUSY: "1" } }).status === 0;
-    const bench = await ctx.started();
-    assert.ok(!lockFree(), "the gate runs without holding perflab");
-    process.kill(-gate.pid, "SIGTERM");
-    let heldWhileBenchQuit = false;
-    let freed = false;
-    let freedWhileBenchRan = false;
-    for (let i = 0; i < 400 && !freed; i++) {
-      freed = lockFree();
-      const benchRunning = isAlive(bench);
-      if (freed) freedWhileBenchRan = benchRunning;
-      else heldWhileBenchQuit ||= benchRunning;
-      if (!freed) await pause(50);
-    }
-    assert.ok(freed, `perflab was never given back: ${ctx.stderr()}`);
-    assert.ok(!freedWhileBenchRan, `perflab was free while the bench (pid ${bench}) was still quitting: ${ctx.stderr()}`);
-    assert.ok(heldWhileBenchQuit, "the bench was gone before the lock was first checked, so this proves nothing");
-    const { status, signal } = await ctx.exited();
-    assert.ok(status === 143 || signal === "SIGTERM", `the locked gate ended with ${status ?? signal}: ${ctx.stderr()}`);
-    assert.ok(!isAlive(bench), `the bench (pid ${bench}) outlived the gate`);
+  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+    await withCancellableGate({ prefix: "/tmp/qgl-", underLock: true, env: () => ({ QG_HANG_IN: "round", QG_QUIT_MS: "1500" }) }, async (ctx, gate) => {
+      const locked = join(ctx.scratch, "repo/scripts/agent/locked");
+      const lockFree = () => spawnSync(locked, ["perflab", "--wait", "0", "--", "true"], { env: { ...process.env, ...ctx.lockEnv, AC_LOCKED_QUIET_BUSY: "1" } }).status === 0;
+      const bench = await ctx.started();
+      assert.ok(!lockFree(), `${signal}: the gate runs without holding perflab`);
+      process.kill(-gate.pid, signal);
+      let heldWhileBenchQuit = false;
+      let freed = false;
+      let freedWhileBenchRan = false;
+      for (let i = 0; i < 400 && !freed; i++) {
+        freed = lockFree();
+        const benchRunning = isAlive(bench);
+        if (freed) freedWhileBenchRan = benchRunning;
+        else heldWhileBenchQuit ||= benchRunning;
+        if (!freed) await pause(50);
+      }
+      assert.ok(freed, `${signal}: perflab was never given back: ${ctx.stderr()}`);
+      assert.ok(!freedWhileBenchRan, `${signal}: perflab was free while the bench (pid ${bench}) was still quitting: ${ctx.stderr()}`);
+      assert.ok(heldWhileBenchQuit, `${signal}: the bench was gone before the lock was first checked, so this proves nothing`);
+      const ended = await ctx.exited();
+      assert.ok(ended.status === code || ended.signal === signal, `${signal}: the locked gate ended with ${ended.status ?? ended.signal}: ${ctx.stderr()}`);
+      assert.match(ctx.stderr(), new RegExp(`stopped by ${signal}; the bench and its app instances are gone`));
+      assert.ok(!isAlive(bench), `${signal}: the bench (pid ${bench}) outlived the gate`);
+    });
+  }
+});
+
+test("a signal that lands between launching a bench and recording its pid still stops that bench", macOnly, async () => {
+  const hook = (scratch) => {
+    const file = join(scratch, "signal-at-launch.sh");
+    writeFileSync(file, `set -T\ntrap '[ -z "\${QG_SIGNALLED:-}" ] && [ "$BASH_COMMAND" = "child=\\$!" ] && { QG_SIGNALLED=1; kill -TERM $$; }' DEBUG\n`);
+    return file;
+  };
+  await withCancellableGate({ prefix: "/tmp/qgr-", env: (scratch) => ({ QG_HANG_IN: "prepare", BASH_ENV: hook(scratch) }) }, async (ctx) => {
+    const start = Date.now();
+    const { status } = await ctx.exited();
+    const took = Date.now() - start;
+    const benchPid = join(ctx.scratch, "bench.pid");
+    for (let i = 0; i < 20 && !existsSync(benchPid); i++) await pause(100);
+    const bench = existsSync(benchPid) ? ctx.track(readPid(benchPid)) : 0;
+    assert.ok(!bench || !isAlive(bench), `the bench (pid ${bench}) started after the gate had exited: ${ctx.stderr()}`);
+    assert.equal(status, 143, ctx.stderr());
+    assert.ok(took < 15_000, `the gate took ${took} ms, so the new bench sat out the 30 s grace instead of quitting on the signal`);
+    assert.ok(ctx.calls().at(-1).endsWith(ctx.sweep()), ctx.calls().join("\n"));
   });
 });
 

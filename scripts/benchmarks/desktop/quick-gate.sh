@@ -37,7 +37,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$candidate" ] || usage
 if [ -z "${QUICK_GATE_LOCKED:-}" ]; then
-  exec "$root/scripts/agent/locked" perflab --wait "${GATE_LOCK_WAIT:-1800}" -- env QUICK_GATE_LOCKED=1 "$0" "$candidate" \
+  exec "$root/scripts/agent/locked" perflab --wait "${GATE_LOCK_WAIT:-1800}" -- python3 -I -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' env QUICK_GATE_LOCKED=1 "$0" "$candidate" \
     ${previous:+--previous "$previous"} ${control:+--control "$control"} ${out:+--out "$out"} --port "$port"
 fi
 info() {
@@ -105,6 +105,11 @@ stop_on() {
   local signal="$1" exit_code="$2"
   trap '' INT TERM HUP
   if [ -n "$child" ]; then
+    for _ in $(seq 1 50); do
+      [ "$(ps -o pgid= -p "$child" 2>/dev/null | tr -d ' ')" = "$child" ] && break
+      kill -0 "$child" 2>/dev/null || break
+      sleep 0.1
+    done
     kill -"$signal" -- -"$child" 2>/dev/null || kill -"$signal" "$child" 2>/dev/null || true
     for _ in $(seq 1 150); do
       kill -0 -- -"$child" 2>/dev/null || kill -0 "$child" 2>/dev/null || break
