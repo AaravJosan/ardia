@@ -42,8 +42,10 @@
 #   --out-dir NAME     build out/NAME instead: one directory name (letters, digits, _ and -), never a path, never
 #                      "..". Before step 5 it writes out/NAME/args.gn from engine/patches/build/gn_defines.sh (only
 #                      when the args changed, so an unchanged rerun stays incremental), creating out/NAME when it is
-#                      missing and at least AC_ENGINE_BUILD_MIN_FREE_GB (default 60) GB are free. The release out
-#                      dir is never written to that way; naming it is the same as leaving --out-dir out.
+#                      missing and at least AC_ENGINE_BUILD_MIN_FREE_GB (default 60) GB are free. It marks the dirs
+#                      it creates (out/NAME/.ardia-engine-build) and never writes into an existing out dir without
+#                      that mark, nor into any Release_GN_* dir: naming this target's release out dir is the same as
+#                      leaving --out-dir out, and another target's (Release_GN_x64 on arm64, say) is refused.
 #   --pgo-phase 1      an instrumented build (chrome_pgo_phase=1, symbol_level=0,
 #                      enable_resource_allowlist_generation=false) for scripts/benchmarks/desktop/pgo-train.mjs
 #   --pgo-phase 2      an optimized build with --pgo-data FILE: an indexed .profdata (llvm-profdata merge output),
@@ -111,6 +113,10 @@ if [[ -n "$out_dir" ]]; then
 else
   name=$release_name
 fi
+case "$name" in
+  "$release_name") ;;
+  Release_GN_*) fail "--out-dir $name is another target's release out dir: its args.gn is 02-gn-args.sh's to write" ;;
+esac
 case "$pgo_phase" in
   "" | 1 | 2) ;;
   *) fail "--pgo-phase is 1 (instrumented) or 2 (optimized with --pgo-data), got $pgo_phase" ;;
@@ -143,9 +149,11 @@ gn_args() {
 
 target="$src/out/$name"
 release="$src/out/$release_name"
+marker=.ardia-engine-build
 check_target() {
   [[ ! -L "$src/out" && ! -L "$target" ]] || fail "$src/out or $target is a symlink: refusing to write through it"
   [[ ! -e "$target" || -d "$target" ]] || fail "$target isn't a directory"
+  [[ ! -d "$target" || -f "$target/$marker" ]] || fail "$target already exists and engine-build --out-dir didn't make it (no $marker): pick another name"
   if [[ -d "$target" && -d "$release" && "$(cd "$target" && pwd -P)" == "$(cd "$release" && pwd -P)" ]]; then
     fail "$target is the release out dir under another name"
   fi
@@ -228,7 +236,9 @@ local_jobs=$(( memory_gb * 10 / 25 ))
 export SISO_LIMITS="step=$(( local_jobs * 2 )),local=$local_jobs,remote=$local_jobs,startlocal=$local_jobs,fastlocal=$local_jobs"
 export PYTHONPATH="$repo/scripts/agent/python-worker-cap${PYTHONPATH:+:$PYTHONPATH}"
 write_args() {
-  mkdir -p "$target" || return $?
+  if [[ ! -d "$target" ]]; then
+    mkdir "$target" && : >"$target/$marker" || return 1
+  fi
   if [[ -L "$target/args.gn" ]] || { [[ -f "$target/args.gn" ]] && [[ "$(stat -f %l "$target/args.gn")" -gt 1 ]]; }; then
     echo "engine-build: $target/args.gn is a link: refusing to write through it" >&2
     return 1

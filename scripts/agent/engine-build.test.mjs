@@ -70,7 +70,7 @@ test("no PGO phase ever targets a Release_GN_* out dir, named or defaulted", (t)
     ["--out-dir", "Release_GN_x64", "--pgo-phase", "1"], ["--out-dir", "Release_GN_arm64", "--pgo-phase", "2", "--pgo-data", "/x.profdata"]]) {
     const r = run(t, [...args, "--print-args"]);
     assert.equal(r.status, 64, args.join(" "));
-    assert.match(r.stderr, /never builds in out\/Release_GN_.*shipping engine/);
+    assert.match(r.stderr, /never builds in out\/Release_GN_.*shipping engine|is another target's release out dir/);
     assert.equal(r.stdout, "");
   }
   for (const phase of ["1", "2"]) {
@@ -92,6 +92,20 @@ test("gn_defines.sh itself refuses a PGO phase for the release out dir, so 02-gn
     { encoding: "utf8", env: { ...process.env, AC_TARGET_OS: "mac", AC_TARGET_CPU: "arm64", GN_OUT_CONFIGS: "PGO", AC_PGO_PHASE: "3", AC_PGO_DATA: "" } });
   assert.equal(bad.status, 64);
   assert.match(bad.stderr, /AC_PGO_PHASE must be 1 \(instrumented\) or 2/);
+});
+
+test("--out-dir never names another target's release out dir, PGO or not", (t) => {
+  for (const name of ["Release_GN_x64", "out/Release_GN_x64", "Release_GN_linux_arm64"]) {
+    const r = run(t, ["--out-dir", name, "--print-args"]);
+    assert.equal(r.status, 64, name);
+    assert.match(r.stderr, /is another target's release out dir/, name);
+  }
+  const same = run(t, ["--out-dir", "Release_GN_arm64", "--print-args"]);
+  assert.equal(same.status, 0, same.stderr);
+  assert.match(same.stderr, /the release out dir/);
+  const x64 = run(t, ["--out-dir", "Release_GN_x64", "--print-args"], { env: { AC_TARGET_CPU: "x64" } });
+  assert.equal(x64.status, 0, x64.stderr);
+  assert.deepEqual(values(x64.args, "target_cpu"), ['target_cpu="x64"']);
 });
 
 test("--out-dir names one directory under out/, never a path out of it", (t) => {
@@ -168,9 +182,17 @@ test("a second out dir that is a symlink, or a new one without room, is refused 
   const roomy = run(t, ["--out-dir", "PGO_New_arm64", "--pgo-phase", "1", "--print-args"], { env: { AC_ENGINE_BUILD_MIN_FREE_GB: "0" } });
   assert.equal(roomy.status, 0, roomy.stderr);
   mkdirSync(join(out, "PGO_Existing_arm64"));
+  writeFileSync(join(out, "PGO_Existing_arm64/.ardia-engine-build"), "");
   const existing = run(t, ["--out-dir", "PGO_Existing_arm64", "--pgo-phase", "1", "--print-args"], { env: { AC_ENGINE_BUILD_MIN_FREE_GB: "999999999" } });
   assert.equal(existing.status, 0, existing.stderr);
-  assert.deepEqual(readdirSync(out).sort(), ["PGO_Existing_arm64", "PGO_File", "PGO_Instrument_arm64", "Release_GN_arm64"]);
+  mkdirSync(join(out, "Someone_Else"));
+  writeFileSync(join(out, "Someone_Else/args.gn"), "is_debug=true\n");
+  for (const phase of [[], ["--pgo-phase", "1"]]) {
+    const foreign = run(t, ["--out-dir", "Someone_Else", ...phase, "--print-args"]);
+    assert.equal(foreign.status, 64);
+    assert.match(foreign.stderr, /already exists and engine-build --out-dir didn't make it/);
+  }
+  assert.deepEqual(readdirSync(out).sort(), ["PGO_Existing_arm64", "PGO_File", "PGO_Instrument_arm64", "Release_GN_arm64", "Someone_Else"]);
 });
 
 test("--help documents the PGO options", () => {

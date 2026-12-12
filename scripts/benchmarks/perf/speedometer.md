@@ -116,9 +116,10 @@ Three pieces, all run on a Mac mini (`mini`, or `mini2`), never on the owner's w
 - `scripts/agent/engine-build --out-dir NAME --pgo-phase 1|2 [--pgo-data FILE]` builds a second out dir beside
   `out/Release_GN_arm64` under the chromium lock. It writes `out/NAME/args.gn` from `engine/patches/build/gn_defines.sh`
   (only when the args changed), so the release out dir is never touched: every `--pgo-phase` refuses a missing
-  `--out-dir` and every `Release_GN_*` name, `--out-dir` refuses anything but one directory name (no `/`, no `..`), a
-  symlinked or aliased out dir is refused before the lock and again under it, and a new out dir needs 60 GB free
-  (`AC_ENGINE_BUILD_MIN_FREE_GB`). `gn_defines.sh` refuses `AC_PGO_PHASE` for a `Release_GN_*` out dir too, so
+  `--out-dir` and every `Release_GN_*` name, `--out-dir` refuses anything but one directory name (no `/`, no `..`) and
+  another target's release out dir (`Release_GN_x64` on arm64), it only writes into out dirs it made itself (marked
+  with `.ardia-engine-build`), a symlinked or aliased out dir is refused before the lock and again under it, and a new
+  out dir needs 60 GB free (`AC_ENGINE_BUILD_MIN_FREE_GB`). `gn_defines.sh` refuses `AC_PGO_PHASE` for a `Release_GN_*` out dir too, so
   `engine/patches/build/02-gn-args.sh` can't write an instrumented `args.gn` there either. Phase 2 checks that
   `--pgo-data` exists, isn't empty and starts with the indexed-profile magic (a raw `.profraw` is refused) before gn or
   autoninja run. `--print-args` prints the `args.gn` a call would use without taking the lock or touching the tree.
@@ -126,7 +127,8 @@ Three pieces, all run on a Mac mini (`mini`, or `mini2`), never on the owner's w
   fresh hidden instance with `LLVM_PROFILE_FILE=<profraw-dir>/<workload>/default-%2m.profraw`, `--no-sandbox` and
   spare renderers and the hang watcher off (as Chromium's `tools/pgo/generate_profile.py` runs its benchmarks). It
   waits up to `--drain` (120 s) after the browser closes for every process to write its profile and exit before
-  killing anything. After each workload it refuses a capture with no `.profraw`, an empty one or one without the raw
+  killing anything (a hidden Ardia 0.2.51-nightly.6 exits 144 ms after `Browser.close`, its helpers 170 ms after it,
+  so nothing waits that long). After each workload it refuses a capture with no `.profraw`, an empty one or one without the raw
   profile magic, merges it (`llvm-profdata merge -failure-mode=any`) and checks that the workload's profile counts
   `HTMLDocumentParser`, which only renderers run: a sandboxed or killed renderer stops the run there, not hours later.
   The workload profiles are then merged with `-weighted-input` into one `.profdata`, and its function count, maximum
