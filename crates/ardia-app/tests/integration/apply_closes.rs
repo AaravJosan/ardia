@@ -226,6 +226,53 @@ fn group_stays_when_its_close_is_dropped(op: &str) {
     assert!(h.state().group(group.as_str()).is_some(), "{group} stays");
 }
 
+fn pinned_group_stays_when_a_tab_close_of_its_members_is_asking(op: &str) {
+    let dir = tempfile::tempdir().expect("data dir");
+    let h = harness(dir.path());
+    let work = work(&h);
+    let tab = opened(&h, &work, json!({}));
+    let plain = opened(&h, &work, json!({}));
+    let group = h
+        .act(Action::GroupTabs {
+            tabs: vec![tab.clone(), plain.clone()],
+            name: "Pinned".into(),
+            pinned: true,
+        })
+        .group
+        .expect("a pinned group");
+    asks_before_leaving(&h, &tab);
+    let closing = apply(
+        &h,
+        json!([{"op": "tab.close", "tabs": [tab.as_str(), plain.as_str()]}]),
+    );
+    assert_eq!(ok(&closing)[tab.as_str()], "asking", "{closing}");
+    let answer = apply(&h, json!([{"op": op, "group": group.as_str()}]));
+    assert_eq!(answer["ok"], false, "{answer}");
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("is still there")),
+        "{answer}"
+    );
+    leaves(&h, &tab, true);
+    let state = h.state();
+    assert!(state.group(group.as_str()).is_some(), "{group} stays");
+    for t in [&tab, &plain] {
+        let kept = state.tab(t.as_str()).expect("a pinned member stays");
+        assert!(!kept.page.has_page(), "{t} only unloaded");
+    }
+}
+
+#[test]
+fn group_close_fails_when_a_tab_close_of_its_pinned_members_is_asking() {
+    pinned_group_stays_when_a_tab_close_of_its_members_is_asking("group.close");
+}
+
+#[test]
+fn group_delete_fails_when_a_tab_close_of_its_pinned_members_is_asking() {
+    pinned_group_stays_when_a_tab_close_of_its_members_is_asking("group.delete");
+}
+
 #[test]
 fn group_close_fails_when_another_close_of_one_member_is_still_asking() {
     group_stays_when_its_close_is_dropped("group.close");

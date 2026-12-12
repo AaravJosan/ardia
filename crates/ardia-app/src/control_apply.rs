@@ -2073,6 +2073,7 @@ impl<'a> Runner<'a> {
             self.guard_emptied(&target.tab_ids.iter().cloned().collect(), &[])?;
         }
         let tabs: Vec<String> = target.tab_ids.iter().map(|t| t.to_string()).collect();
+        let pending = closes::GroupClose::before(self.c, op.name, &target);
         self.act(match op.name {
             "group.ungroup" => Action::Ungroup {
                 group: g.id.clone(),
@@ -2085,7 +2086,7 @@ impl<'a> Runner<'a> {
             },
         });
         if self.s().group(target.id.as_str()).is_some() {
-            named.outcomes = Some(closes::group_waits(self.c, op.name, &target).map_err(fail)?);
+            named.outcomes = Some(pending.waits().map_err(fail)?);
         }
         named.tabs = Some(tabs);
         Ok(named)

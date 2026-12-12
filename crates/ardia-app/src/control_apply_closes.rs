@@ -41,32 +41,55 @@ pub fn tab_close_outcomes(
     Ok(outcomes.values().any(|o| o == ASKING).then_some(outcomes))
 }
 
-pub fn group_waits(
-    c: &AppCoordinator,
-    op: &str,
-    group: &TabGroup,
-) -> Result<Map<String, Value>, String> {
-    let still_there = || format!("group {} is still there.", group.id);
-    if op == "group.ungroup" {
-        return Err(still_there());
+pub struct GroupClose<'a> {
+    c: &'a AppCoordinator,
+    op: &'a str,
+    group: &'a TabGroup,
+    waiting_before: Vec<TabId>,
+}
+
+impl<'a> GroupClose<'a> {
+    pub fn before(c: &'a AppCoordinator, op: &'a str, group: &'a TabGroup) -> Self {
+        let waiting_before = group
+            .tab_ids
+            .iter()
+            .filter(|t| waits_for_page(c, t))
+            .cloned()
+            .collect();
+        GroupClose {
+            c,
+            op,
+            group,
+            waiting_before,
+        }
     }
-    let state = c.store().snapshot();
-    let open: Vec<&TabId> = group
-        .tab_ids
-        .iter()
-        .filter(|t| state.tab(t.as_str()).is_some())
-        .collect();
-    if open.is_empty() || !open.iter().all(|t| waits_for_page(c, t)) {
-        return Err(still_there());
+
+    pub fn waits(&self) -> Result<Map<String, Value>, String> {
+        let still_there = || format!("group {} is still there.", self.group.id);
+        if self.op == "group.ungroup" {
+            return Err(still_there());
+        }
+        let state = self.c.store().snapshot();
+        let open: Vec<&TabId> = self
+            .group
+            .tab_ids
+            .iter()
+            .filter(|t| state.tab(t.as_str()).is_some())
+            .collect();
+        let deferred_here = open.iter().any(|t| !self.waiting_before.contains(t));
+        if !deferred_here || !open.iter().all(|t| waits_for_page(self.c, t)) {
+            return Err(still_there());
+        }
+        Ok(self
+            .group
+            .tab_ids
+            .iter()
+            .map(|t| {
+                (
+                    t.to_string(),
+                    json!(if open.contains(&t) { ASKING } else { CLOSED }),
+                )
+            })
+            .collect())
     }
-    Ok(group
-        .tab_ids
-        .iter()
-        .map(|t| {
-            (
-                t.to_string(),
-                json!(if open.contains(&t) { ASKING } else { CLOSED }),
-            )
-        })
-        .collect())
 }
