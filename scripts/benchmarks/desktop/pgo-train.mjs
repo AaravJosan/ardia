@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { bundleVersion, connect, json, launchArgs, launchEnv, mainPid, positiveInteger, quit, realPathOf, suiteFile, wholeSeconds } from "./speedometer.mjs";
+import { bundleVersion, connect, json, launchArgs, launchEnv, mainPid, positiveInteger, QUIT_SIGNALS, quit, realPathOf, suiteFile, wholeSeconds } from "./speedometer.mjs";
 
 export const USAGE = `Trains Ardia's own PGO profile: drives an instrumented Ardia (chrome_pgo_phase=1) through a weighted workload
 mix, checks the raw profiles it writes and merges them into one indexed .profdata for a chrome_pgo_phase=2 build.
@@ -70,6 +70,7 @@ export const RAW_MAGIC = "8172666f72706cff";
 export const INDEXED_MAGIC = "ff6c70726f666981";
 export const RENDERER_PROBE = "HTMLDocumentParser";
 export const APP_NAME = "ardia-pgo";
+export const STOP_SIGNALS = QUIT_SIGNALS;
 const LLVM_SUBPATH = "third_party/llvm-build/Release+Asserts/bin/llvm-profdata";
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png" };
 
@@ -588,15 +589,15 @@ export function timeLeft(deadline, cap, now = Date.now()) {
   return ms;
 }
 
-export async function driveBrowsing({ browser, port, base, plan, deadline = Infinity, open = openTab }) {
+export async function driveBrowsing({ browser, port, base, plan, deadline = Infinity, open = openTab, clock = Date.now }) {
   const started = Date.now();
   const tabs = [];
   let steps = 0;
   const within = async (cap, work) => {
     try {
-      return await work(timeLeft(deadline, cap));
+      return await work(timeLeft(deadline, cap, clock()));
     } catch (e) {
-      if (Date.now() >= deadline) throw new Error("browsing: past its --timeout deadline");
+      if (clock() >= deadline) throw new Error("browsing: past its --timeout deadline");
       throw e;
     }
   };
@@ -872,9 +873,7 @@ async function main() {
   }
   if (opt.command === "fetch-llvm") return fetchLlvm(opt);
   if (opt.command === "merge") return merge(opt);
-  quitOnSignal("SIGINT");
-  quitOnSignal("SIGTERM");
-  quitOnSignal("SIGHUP");
+  for (const signal of STOP_SIGNALS) quitOnSignal(signal);
   return run(opt);
 }
 

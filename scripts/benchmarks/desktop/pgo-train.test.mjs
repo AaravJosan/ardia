@@ -9,8 +9,9 @@ import {
   APP_NAME, DEFAULT_REPEATS, DEFAULT_WEIGHTS, FIXTURE_KINDS, INDEXED_MAGIC, PROFRAW_NAME, RAW_MAGIC, SUITE_DRIVERS, TRAINING_ARGS, WORKLOADS,
   appProblem, browsingPlan, checkProfraw, dirProblem, fetchLlvmCommand, findLlvmProfdata, fixturePage, hasProfileCounters, mergeAll,
   mergeFinalArgs, mergeWorkloadArgs, options, parseCounts, parseShow, parseWorkloads, planLines, probeCount, profileEnv, profrawFiles,
-  speedometerArgv, suiteSource, trainingLlvm, driveBrowsing, toolProblem, speedometerResults,
+  speedometerArgv, suiteSource, trainingLlvm, driveBrowsing, toolProblem, speedometerResults, timeLeft, STOP_SIGNALS,
 } from "./pgo-train.mjs";
+import { QUIT_SIGNALS } from "./speedometer.mjs";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "pgo-train.mjs");
 
@@ -253,19 +254,32 @@ test("a JetStream subtest that throws ends the run with its errors instead of ab
   assert.deepEqual(await run({ errors: [], start: () => Promise.resolve() }), { ok: true, errors: [] });
 });
 
-test("the browsing workload stops at its --timeout deadline instead of waiting out each step", { timeout: 10000 }, async () => {
+test("the browsing workload stops at its --timeout deadline instead of waiting out each step", async () => {
+  let now = Date.now() + 1e9;
+  const clock = () => now;
+  const waited = [];
   const page = {
     send: async () => ({}),
     close() {},
-    evaluate: (expression, ms = 15000) => expression.startsWith("__pgoExercise")
-      ? new Promise((_, fail) => setTimeout(() => fail(new Error("Runtime.evaluate: timeout")), ms))
-      : Promise.resolve(true),
+    evaluate: async (expression, ms = 15000) => {
+      if (!expression.startsWith("__pgoExercise")) return true;
+      waited.push(ms);
+      now += ms;
+      throw new Error("Runtime.evaluate: timeout");
+    },
   };
   const browser = { send: async () => ({}) };
-  const started = Date.now();
   await assert.rejects(driveBrowsing({ browser, port: 1, base: "http://x", plan: browsingPlan({ tabs: 2, pages: 2, seed: 1 }),
-    deadline: Date.now() + 300, open: async () => ({ page, targetId: "t" }) }), /browsing: past its --timeout deadline/);
-  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+    deadline: now + 300, clock, open: async () => ({ page, targetId: "t" }) }), /browsing: past its --timeout deadline/);
+  assert.deepEqual(waited, [300]);
+  assert.throws(() => timeLeft(1000, 120000, 1000), /past its --timeout deadline/);
+  assert.equal(timeLeft(1000, 120000, 400), 600);
+  assert.equal(timeLeft(1e9, 120000, 0), 120000);
+});
+
+test("pgo-train only forwards signals the Speedometer harness cleans up on, hangup included", () => {
+  assert.deepEqual(QUIT_SIGNALS, ["SIGINT", "SIGTERM", "SIGHUP"]);
+  assert.deepEqual(STOP_SIGNALS, QUIT_SIGNALS);
 });
 
 test("the suite drivers' page expressions parse", () => {

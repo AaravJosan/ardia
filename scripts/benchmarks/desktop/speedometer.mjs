@@ -446,7 +446,9 @@ export async function quit(pid, port, app, drainMs = 0) {
 
 let current = null;
 
-function quitOnSignal(signal) {
+export const QUIT_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+
+export function quitOnSignal(signal) {
   process.once(signal, () => {
     const running = current;
     log(`${signal}: quitting${running ? ` ${running.pid ? `pid ${running.pid}` : running.app}` : ""}`);
@@ -560,8 +562,7 @@ async function run(opt) {
   const stale = staleRuns(saved, identities);
   if (stale.length) throw new Error(`${runsFile} holds runs measured another way (${stale.join(", ")}): use a new --out`);
   const server = await serve(opt.suite, opt.pagePort);
-  quitOnSignal("SIGINT");
-  quitOnSignal("SIGTERM");
+  for (const signal of QUIT_SIGNALS) quitOnSignal(signal);
   const loadTimer = setInterval(() => appendFileSync(join(out, "load.log"), `${new Date().toISOString()} ${loadavg().map((x) => x.toFixed(2)).join(" ")}\n`), 30000);
   try {
     const names = apps.map((a) => a.name);
