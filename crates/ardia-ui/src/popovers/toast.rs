@@ -438,11 +438,6 @@ impl ToastTimers {
         self.timers.remove(&id);
     }
 
-    #[cfg(test)]
-    pub fn pending(&self) -> usize {
-        self.timers.len()
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn schedule<V: 'static>(
         &mut self,
@@ -1407,6 +1402,12 @@ pub fn toasts(c: &Chrome, page: Rect, stack: &ToastStack) -> Option<gpui::Statef
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl ToastTimers {
+        pub(crate) fn pending(&self) -> usize {
+            self.timers.len()
+        }
+    }
 
     fn timed(id: u64, created_at: i64, expires_at: i64, action: Option<&str>) -> Toast {
         Toast {
