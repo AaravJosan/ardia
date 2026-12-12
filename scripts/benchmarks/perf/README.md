@@ -273,7 +273,10 @@ its process group stops every job it started (INT, then TERM, then KILL), then s
 `TMPDIR` set to a scratch folder of the run's own (`/tmp/ac-gate.XXXXXX`, which also holds the ratchet's report in
 `ac-ratchet/`), and the benches keep their data in `<out>/prep` and each round's folder, so every instance they launch
 has `ARDIA_DATA_DIR` or `HOME` inside one of those. `bench-sweep.mjs` stops exactly those: it reads each process's
-environment just before each SIGTERM and SIGKILL and never matches on executable or pid. When some still run, the
+environment just before each SIGTERM and SIGKILL (from `/proc` on Linux, from the kernel's `KERN_PROCARGS2` through
+`python3` on macOS, so a folder with a space in its name matches; `ps -E` joins the environment with spaces and can't
+tell them apart) and never matches on executable or pid. When `python3` can't read the environments it exits 1 instead of
+finding nothing. When some still run, the
 gate exits 71, whatever the verdict. Each run's bookkeeping folder, `<out>/.run.XXXXXX` (the worker's pid, each job's
 group marker, the marker folders), is removed at the end unless cleanup failed, and a second gate on the same `--out`
 touches nothing of a running one before it holds the lock. A round also records each side's build identity and the

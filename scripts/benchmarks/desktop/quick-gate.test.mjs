@@ -185,13 +185,11 @@ test("a release .zip or .dmg names the default --out from its file name, without
   });
 });
 
-test("an --out holding whitespace is refused before anything is prepared, since a cancel's sweep couldn't find its apps", macOnly, () => {
+test("an --out holding whitespace is not refused: bench-sweep.mjs reads environments exactly, so a cancel still finds the apps under it", macOnly, () => {
   for (const dir of ["qg test", "qg\ttab"]) {
     withGate({ args: ({ scratch }) => ["--out", join(scratch, dir)] }, ({ run, prep, scratch, log }) => {
-      assert.equal(run.status, 64, `${JSON.stringify(dir)}: ${log}`);
-      assert.match(run.stderr, /holds whitespace: bench-sweep\.mjs finds a cancelled gate's app instances/);
-      assert.equal(prep, null);
-      assert.ok(!existsSync(join(scratch, dir)), `${JSON.stringify(dir)} was created before it was refused`);
+      assert.equal(run.status, 12, `${JSON.stringify(dir)}: ${log}`);
+      assert.equal(prep, join(realpathSync(scratch), dir, "prep"), `${JSON.stringify(dir)}: ${log}`);
     });
   }
 });
