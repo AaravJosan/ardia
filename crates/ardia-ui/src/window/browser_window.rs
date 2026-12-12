@@ -203,6 +203,7 @@ pub struct BrowserWindowView {
     overlay_was_occluding: bool,
     pub(crate) pointer_exited: bool,
     keeps_key_appearance: Option<bool>,
+    pub(crate) extension_paste: crate::window::extension_new_tab_keys::ExtensionPaste,
     _store: StoreLink,
     _host: HostLink,
     _subscriptions: Vec<Subscription>,
@@ -581,6 +582,7 @@ impl BrowserWindowView {
             overlay_was_occluding: false,
             pointer_exited: false,
             keeps_key_appearance: None,
+            extension_paste: Default::default(),
             synced: None,
             _store: store,
             _host: host_link,
@@ -2246,6 +2248,7 @@ impl BrowserWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.extension_paste.cancel();
         self.ui.new_tab_bar_unasked = false;
         let by_key = text.is_none();
         let open_bar = self.panel.is_open() && !self.panel.is_hero();
@@ -4011,6 +4014,7 @@ impl BrowserWindowView {
     }
 
     fn on_dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
+        self.extension_paste.cancel();
         if crate::sidebar::tab_switcher::is_open(self.window_id.as_str()) {
             crate::sidebar::tab_switcher::cancel(self.window_id.as_str());
             cx.notify();

@@ -818,8 +818,7 @@ fn an_empty_clipboard_and_the_wrong_platform_chord_do_not_open_the_bar(cx: &mut 
     );
 }
 
-#[gpui::test]
-fn a_late_clipboard_answer_pastes_only_into_the_tab_it_was_pressed_on(cx: &mut TestAppContext) {
+fn slow_clipboard(cx: &mut TestAppContext) -> impl Fn(&str) + use<> {
     type Answers =
         std::rc::Rc<std::cell::RefCell<Vec<futures::channel::oneshot::Sender<Option<String>>>>>;
     let answers: Answers = Default::default();
@@ -833,10 +832,71 @@ fn a_late_clipboard_answer_pastes_only_into_the_tab_it_was_pressed_on(cx: &mut T
             }),
         ))
     });
-    let answer = |text: &str| {
+    move |text: &str| {
         let send = answers.borrow_mut().remove(0);
         send.send(Some(text.to_owned())).ok();
-    };
+    }
+}
+
+#[gpui::test]
+fn enter_pressed_before_a_slow_paste_answers_goes_to_the_pasted_address(cx: &mut TestAppContext) {
+    let answer = slow_clipboard(cx);
+    let browser = extension_page(cx, Layout::Vertical);
+    let tab = browser.active();
+    browser.keys(cx, "cmd-v");
+    browser.keys(cx, "enter");
+    assert!(
+        !browser.view(cx, |view| view.panel.is_open()),
+        "the bar waits for the clipboard"
+    );
+    answer("https://example.com/quick");
+    cx.run_until_parked();
+    browser.redraw(cx);
+    let url = browser
+        .state()
+        .tab(tab.as_str())
+        .map(|tab| tab.url.clone())
+        .unwrap_or_default();
+    assert!(
+        url.contains("example.com/quick"),
+        "Enter pressed while the paste was on its way goes to the pasted address, got {url}"
+    );
+}
+
+#[gpui::test]
+fn a_slow_paste_the_person_moved_on_from_never_opens_the_bar(cx: &mut TestAppContext) {
+    let answer = slow_clipboard(cx);
+    let browser = extension_page(cx, Layout::Vertical);
+    browser.keys(cx, "cmd-v");
+    browser.typed(cx, "h");
+    assert_eq!(
+        browser.view(cx, |view| view.panel.typed().to_owned()),
+        "h",
+        "typing opens the bar while the paste waits"
+    );
+    browser.keys(cx, "escape");
+    browser.redraw(cx);
+    answer("https://example.com/superseded");
+    cx.run_until_parked();
+    browser.redraw(cx);
+    assert!(
+        !browser.view(cx, |view| view.panel.is_open()),
+        "a paste superseded by typing and Escape does not reopen the bar"
+    );
+    browser.keys(cx, "cmd-v");
+    browser.keys(cx, "escape");
+    answer("https://example.com/cancelled");
+    cx.run_until_parked();
+    browser.redraw(cx);
+    assert!(
+        !browser.view(cx, |view| view.panel.is_open()),
+        "Escape before the clipboard answers cancels the paste"
+    );
+}
+
+#[gpui::test]
+fn a_late_clipboard_answer_pastes_only_into_the_tab_it_was_pressed_on(cx: &mut TestAppContext) {
+    let answer = slow_clipboard(cx);
     let browser = extension_page(cx, Layout::Vertical);
     browser.keys(cx, "cmd-v");
     extension_new_tab(&browser, cx);

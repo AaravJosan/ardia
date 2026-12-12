@@ -2,7 +2,7 @@ use ardia_state::TabId;
 use gpui::{Context, Window};
 
 use crate::content::toolbar::shows_extension_new_tab_page;
-use crate::primitives::text_input::TextInput;
+use crate::primitives::text_input::{InputEvent, SubmitKind, TextInput};
 use crate::window::browser_window::BrowserWindowView;
 
 fn function_key_name(key: &str) -> bool {
@@ -45,6 +45,56 @@ pub(crate) fn paste_extension_key_on(
     }
 }
 
+#[derive(Default)]
+pub(crate) struct ExtensionPaste {
+    issued: u64,
+    pending: Option<PendingPaste>,
+}
+
+struct PendingPaste {
+    id: u64,
+    tab: TabId,
+    enter: bool,
+}
+
+impl ExtensionPaste {
+    pub(crate) fn cancel(&mut self) {
+        self.pending = None;
+    }
+
+    fn begin(&mut self, tab: TabId) -> u64 {
+        self.issued += 1;
+        self.pending = Some(PendingPaste {
+            id: self.issued,
+            tab,
+            enter: false,
+        });
+        self.issued
+    }
+
+    fn hold_enter(&mut self, tab: &TabId) -> bool {
+        match &mut self.pending {
+            Some(pending) if &pending.tab == tab => {
+                pending.enter = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn finish(&mut self, id: u64) -> Option<PendingPaste> {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.id == id)
+            .then(|| self.pending.take())
+            .flatten()
+    }
+}
+
+fn plain_enter(key: &gpui::Keystroke) -> bool {
+    key.key == "enter" && !key.modifiers.modified()
+}
+
 impl BrowserWindowView {
     fn extension_new_tab_taking_keys(&self, window: &Window) -> Option<TabId> {
         if self.panel.is_open()
@@ -70,6 +120,16 @@ impl BrowserWindowView {
             &event.keystroke,
         );
         let typed = typeable_extension_key(&event.keystroke);
+        if !paste && self.extension_paste.pending.is_some() {
+            if plain_enter(&event.keystroke)
+                && let Some(tab) = self.extension_new_tab_taking_keys(window)
+                && self.extension_paste.hold_enter(&tab)
+            {
+                cx.stop_propagation();
+                return;
+            }
+            self.extension_paste.cancel();
+        }
         if !paste && typed.is_none() {
             return;
         }
@@ -83,27 +143,45 @@ impl BrowserWindowView {
             });
             return;
         }
+        let id = self.extension_paste.begin(pressed_on);
         let (send, receive) = futures::channel::oneshot::channel();
         crate::primitives::text_input::read_clipboard_text(cx, move |text, _| {
             let _ = send.send(text);
         });
         cx.spawn_in(window, async move |view, cx| {
-            let Ok(Some(text)) = receive.await else {
-                return;
-            };
-            if text.trim().is_empty() {
-                return;
-            }
+            let text = receive.await.ok().flatten();
             let _ = view.update_in(cx, |this, window, cx| {
-                if this.extension_new_tab_taking_keys(window) == Some(pressed_on) {
-                    ardia_telemetry::counts::count("extension_new_tab_pastes");
-                    this.open_extension_bar(String::new(), window, cx, |input, cx| {
-                        input.insert_pasted(&text, cx)
-                    });
-                }
+                this.finish_extension_paste(id, text, window, cx);
             });
         })
         .detach();
+    }
+
+    fn finish_extension_paste(
+        &mut self,
+        id: u64,
+        text: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pending) = self.extension_paste.finish(id) else {
+            return;
+        };
+        let Some(text) = text.filter(|text| !text.trim().is_empty()) else {
+            return;
+        };
+        if self.extension_new_tab_taking_keys(window) != Some(pending.tab) {
+            return;
+        }
+        ardia_telemetry::counts::count("extension_new_tab_pastes");
+        self.open_extension_bar(String::new(), window, cx, |input, cx| {
+            input.insert_pasted(&text, cx)
+        });
+        if pending.enter {
+            self.panel
+                .input
+                .update(cx, |_, cx| cx.emit(InputEvent::Submit(SubmitKind::Plain)));
+        }
     }
 
     fn open_extension_bar(
