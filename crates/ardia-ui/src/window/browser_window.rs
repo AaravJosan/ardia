@@ -446,6 +446,14 @@ impl BrowserWindowView {
             }),
         ];
         subscriptions.push(recovery_interceptor(window, cx));
+        let extension_paste = crate::window::extension_new_tab_keys::ExtensionPaste::default();
+        subscriptions.push(
+            crate::window::extension_new_tab_keys::pending_paste_interceptor(
+                &extension_paste,
+                window,
+                cx,
+            ),
+        );
         subscriptions.push(plugin_key_interceptor(window, window_id.clone(), cx));
         for handle in &toast_focus {
             subscriptions.push(cx.on_focus_in(handle, window, |this, window, cx| {
@@ -582,7 +590,7 @@ impl BrowserWindowView {
             overlay_was_occluding: false,
             pointer_exited: false,
             keeps_key_appearance: None,
-            extension_paste: Default::default(),
+            extension_paste,
             synced: None,
             _store: store,
             _host: host_link,

@@ -895,6 +895,28 @@ fn a_slow_paste_the_person_moved_on_from_never_opens_the_bar(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_shortcut_pressed_while_a_slow_paste_waits_cancels_it(cx: &mut TestAppContext) {
+    let answer = slow_clipboard(cx);
+    let browser = extension_page(cx, Layout::Vertical);
+    let tab = browser.active();
+    browser.keys(cx, "cmd-v");
+    browser.keys(cx, "enter");
+    browser.keys(cx, "cmd-s");
+    answer("https://example.com/after-a-shortcut");
+    cx.run_until_parked();
+    browser.redraw(cx);
+    let url = browser
+        .state()
+        .tab(tab.as_str())
+        .map(|tab| tab.url.clone())
+        .unwrap_or_default();
+    assert!(
+        !browser.view(cx, |view| view.panel.is_open()) && !url.contains("after-a-shortcut"),
+        "a bound shortcut between the paste and its answer cancels the paste and its held Enter, got {url}"
+    );
+}
+
+#[gpui::test]
 fn a_late_clipboard_answer_pastes_only_into_the_tab_it_was_pressed_on(cx: &mut TestAppContext) {
     let answer = slow_clipboard(cx);
     let browser = extension_page(cx, Layout::Vertical);

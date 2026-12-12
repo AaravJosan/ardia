@@ -1,5 +1,8 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use ardia_state::TabId;
-use gpui::{Context, Window};
+use gpui::{Context, Subscription, Window};
 
 use crate::content::toolbar::shows_extension_new_tab_page;
 use crate::primitives::text_input::{InputEvent, SubmitKind, TextInput};
@@ -49,12 +52,14 @@ pub(crate) fn paste_extension_key_on(
 pub(crate) struct ExtensionPaste {
     issued: u64,
     pending: Option<PendingPaste>,
+    keys_elsewhere: Rc<Cell<u64>>,
 }
 
 struct PendingPaste {
     id: u64,
     tab: TabId,
     enter: bool,
+    keys_elsewhere_at: u64,
 }
 
 impl ExtensionPaste {
@@ -68,12 +73,24 @@ impl ExtensionPaste {
             id: self.issued,
             tab,
             enter: false,
+            keys_elsewhere_at: self.keys_elsewhere.get(),
         });
         self.issued
     }
 
+    fn live(&mut self) -> Option<&mut PendingPaste> {
+        let keys_elsewhere = self.keys_elsewhere.get();
+        self.pending
+            .as_mut()
+            .filter(|pending| pending.keys_elsewhere_at == keys_elsewhere)
+    }
+
+    fn holds_pending(&mut self) -> bool {
+        self.live().is_some()
+    }
+
     fn hold_enter(&mut self, tab: &TabId) -> bool {
-        match &mut self.pending {
+        match self.live() {
             Some(pending) if &pending.tab == tab => {
                 pending.enter = true;
                 true
@@ -83,16 +100,36 @@ impl ExtensionPaste {
     }
 
     fn finish(&mut self, id: u64) -> Option<PendingPaste> {
-        self.pending
-            .as_ref()
-            .is_some_and(|pending| pending.id == id)
-            .then(|| self.pending.take())
-            .flatten()
+        if self.pending.as_ref().is_none_or(|pending| pending.id != id) {
+            return None;
+        }
+        let live = self.live().is_some();
+        self.pending.take().filter(|_| live)
     }
 }
 
 fn plain_enter(key: &gpui::Keystroke) -> bool {
     key.key == "enter" && !key.modifiers.modified()
+}
+
+fn keeps_a_pending_paste(key: &gpui::Keystroke) -> bool {
+    key.is_modifier_key()
+        || plain_enter(key)
+        || paste_extension_key_on(ardia_state::shortcuts::Platform::current(), key)
+}
+
+pub(crate) fn pending_paste_interceptor(
+    paste: &ExtensionPaste,
+    window: &Window,
+    cx: &mut Context<BrowserWindowView>,
+) -> Subscription {
+    let me = window.window_handle().window_id();
+    let keys_elsewhere = paste.keys_elsewhere.clone();
+    cx.intercept_keystrokes(move |event, window, _| {
+        if window.window_handle().window_id() == me && !keeps_a_pending_paste(&event.keystroke) {
+            keys_elsewhere.set(keys_elsewhere.get().wrapping_add(1));
+        }
+    })
 }
 
 impl BrowserWindowView {
@@ -120,9 +157,8 @@ impl BrowserWindowView {
             &event.keystroke,
         );
         let typed = typeable_extension_key(&event.keystroke);
-        if !paste && self.extension_paste.pending.is_some() {
-            if plain_enter(&event.keystroke)
-                && let Some(tab) = self.extension_new_tab_taking_keys(window)
+        if plain_enter(&event.keystroke) && self.extension_paste.holds_pending() {
+            if let Some(tab) = self.extension_new_tab_taking_keys(window)
                 && self.extension_paste.hold_enter(&tab)
             {
                 cx.stop_propagation();
