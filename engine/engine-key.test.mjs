@@ -603,6 +603,36 @@ describe('engine-key', { concurrency: true }, () => {
   )
 
   test(
+    'a build file that names a file a test path leaves out has no key on any platform',
+    withFixture(async ({ root, write, git, run }) => {
+      const base = await git('rev-parse', 'HEAD')
+      const builds = [
+        [`${ardia}/BUILD.gn`, 'source_set("harness") {\n  sources = [ "tests/harness.h" ]\n}\n', `${ardia}/tests/harness.h`],
+        [`${win}/src/ardia/win/BUILD.gn`, 'source_set("policy") {\n  sources = [ "../../../tests/webui_policy_test.cc" ]\n}\n', `${win}/tests/webui_policy_test.cc`],
+      ]
+      for (const [build, target, named] of builds) {
+        const existing = existsSync(join(root, build)) ? readFileSync(join(root, build), 'utf8') : ''
+        write(build, `${existing}\n${target}`)
+        await git('add', '-A')
+        await git('commit', '-q', '-m', `build ${named}`)
+        const platforms = build.startsWith(win) ? ['win'] : ['macos', 'linux', 'win']
+        for (const platform of platforms) {
+          for (const args of [['--platform', platform], ['--platform', platform, '--paths']]) {
+            const refused = await run(args)
+            assert.equal(refused.status, 1, `${build} ${args.join(' ')}`)
+            assert.ok(
+              refused.stderr.startsWith(`engine-key: ${build} names ${named}, which engine/engine-key.test-paths leaves out of every engine key`),
+              refused.stderr,
+            )
+          }
+        }
+        await git('reset', '--hard', '-q', base)
+        await git('clean', '-fdq')
+      }
+    }),
+  )
+
+  test(
     'series lines, comments, ordering, CRLF, validation and platform tagging',
     withFixture(async ({ root, keys, write, change, commit, run, git }) => {
       const base = await git('rev-parse', 'HEAD')

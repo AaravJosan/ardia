@@ -2,7 +2,10 @@
 """Tests that scripts/windows/engine/prebuilt.json pins the Windows engine key of the commit its engine was built from
 (engine/engine-key.sh --platform win <source>), keyed with this checkout's engine/engine-key.test-paths so a change to
 the test trees the key leaves out moves the pin without a new engine, and that the patches the key hashes are the ones
-series_win.py applies. Needs the source commit in this checkout (CI checks out with fetch-depth: 0).
+series_win.py applies. The macOS and Linux tables get the same check for each four-field row added since
+CARRIED_BEFORE: the commit its built key's engine-<built key:12> tag names must key to the built key, and to the row's
+key with this checkout's test paths. Needs the source commits and tags in this checkout (CI checks out with
+fetch-depth: 0).
 
 Usage: python3 scripts/windows/engine/prebuilt_test.py
 """
@@ -24,6 +27,13 @@ import series_win as build
 PREBUILT = os.path.join(build.HERE, 'prebuilt.json')
 ENGINE_KEY = os.path.join(build.REPO, 'engine', 'engine-key.sh')
 TEST_PATHS = 'engine/engine-key.test-paths'
+CARRIED_BEFORE = '24a4654cd144e6b6418e3c13db34c7108922ad33'
+TABLES = {
+    'packages/ardiacore/prebuilt-engines.tsv': 'macos',
+    'packages/ardiacore/prebuilt-engines-mac-x64.tsv': 'macos',
+    'packages/ardiacore/prebuilt-engines-linux.tsv': 'linux',
+    'packages/ardiacore/prebuilt-engines-linux-arm64.tsv': 'linux',
+}
 
 
 def git(*args, env=None):
@@ -47,6 +57,75 @@ def with_checkout_test_paths(commit):
         return git('write-tree', env=env).stdout.strip()
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+def engine_key(platform, tree):
+    keyed = subprocess.run([ENGINE_KEY, '--platform', platform, tree], capture_output=True, text=True)
+    return keyed.stdout.strip() if keyed.returncode == 0 else f'no key ({keyed.stderr.strip()})'
+
+
+def carried_rows(text):
+    rows = (line.split('\t') for line in text.splitlines() if line and not line.startswith('#'))
+    return [tuple(fields) for fields in rows if len(fields) == 4]
+
+
+def carried_row_problems(table, platform, text, before_text):
+    before = set(carried_rows(before_text))
+    problems = []
+    for row in carried_rows(text):
+        if row in before:
+            continue
+        key, tag, _, built = row
+        where = f'{table}: the row for {key[:12]}'
+        if tag != f'engine-{built[:12]}':
+            problems.append(f'{where} names {tag}, not engine-{built[:12]}, the release of its built key')
+            continue
+        source = git('rev-parse', '--verify', '--quiet', f'refs/tags/{tag}^{{commit}}').stdout.strip()
+        if not source:
+            problems.append(f'{where}: the tag {tag} is not in this checkout: fetch tags (fetch-depth: 0)')
+            continue
+        built_from = engine_key(platform, source)
+        if built_from != built:
+            problems.append(f'{where}: {tag} names {source[:12]}, whose {platform} key is {built_from[:12]}, not its built key {built[:12]}')
+            continue
+        rekeyed = engine_key(platform, with_checkout_test_paths(source))
+        if rekeyed != key:
+            problems.append(f'{where}: {source[:12]}, which {tag} was built from, keys to {rekeyed[:12]} with this checkout\'s '
+                            f'{TEST_PATHS}, so the row would serve an engine built from other sources')
+    return problems
+
+
+class CarriedRowTest(unittest.TestCase):
+    def before(self, table):
+        if git('cat-file', '-e', f'{CARRIED_BEFORE}^{{commit}}').returncode != 0:
+            self.fail(f'{CARRIED_BEFORE}, before which carried rows are not re-keyed, is not in this checkout: fetch its history (fetch-depth: 0)')
+        return git('show', f'{CARRIED_BEFORE}:{table}').stdout
+
+    def test_each_carried_row_since_the_rule_rekeys_its_built_engines_source_to_its_key(self):
+        problems = []
+        for table, platform in TABLES.items():
+            with open(os.path.join(build.REPO, table)) as f:
+                problems += carried_row_problems(table, platform, f.read(), self.before(table))
+        self.assertEqual(problems, [])
+
+    def test_a_carried_row_that_maps_a_key_to_an_engine_of_other_sources_is_refused(self):
+        table = 'packages/ardiacore/prebuilt-engines.tsv'
+        before = self.before(table)
+        with open(os.path.join(build.REPO, table)) as f:
+            text = f.read()
+        rows = carried_rows(text)
+        fresh = [row for row in rows if row not in set(carried_rows(before))]
+        self.assertTrue(fresh, f'{table} has no carried row since {CARRIED_BEFORE[:12]} to tamper with')
+        key, tag, sha, built = fresh[0]
+        older = [fields for fields in (line.split('\t') for line in before.splitlines() if line and not line.startswith('#'))
+                 if len(fields) == 3 and fields[0] != built and fields[1].startswith('engine-')][-1]
+        stale = '\t'.join((key, older[1], older[2], older[0]))
+        problems = carried_row_problems(table, 'macos', text.replace('\t'.join(fresh[0]), stale), before)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('keys to', problems[0])
+        relabelled = '\t'.join((key, 'engine-000000000000', sha, built))
+        problems = carried_row_problems(table, 'macos', text.replace('\t'.join(fresh[0]), relabelled), before)
+        self.assertEqual(problems, [f'{table}: the row for {key[:12]} names engine-000000000000, not {tag}, the release of its built key'])
 
 
 class PrebuiltKeyTest(unittest.TestCase):

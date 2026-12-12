@@ -156,8 +156,8 @@ class AcceptTest(unittest.TestCase):
             f.write('engine/chromium/src/chrome/browser/ardia/ac_autofill.cc\n')
         result = self.accept()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Windows compiles `ac_autofill.cc`, which engine/engine-key.test-paths leaves out of the Windows key',
-                      result.stdout)
+        self.assertIn('engine/chromium/src/chrome/browser/ardia/BUILD.gn names engine/chromium/src/chrome/browser/ardia/ac_autofill.cc, '
+                      'which engine/engine-key.test-paths leaves out of every engine key', result.stdout)
 
     def test_an_exclusion_spelled_with_dot_is_judged_as_the_key_reads_it(self):
         self.declare(lambda declared: declared['excluded'].append('./scripts/windows/engine/src'))

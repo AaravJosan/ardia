@@ -18,7 +18,7 @@ series_win.py takes them, and lists every problem with the file and line it come
   Each path is judged by engine-key.py's own plan, so the declaration is normalized and excluded as the key does it.
   A test tree engine/engine-key.test-paths names may ride along with a layer the build copies whole, as the shared
   layer's tests do: the key leaves it out, so the build may list its folders and copy its files, but read none of
-  them otherwise, and no source Windows compiles may sit in one.
+  them otherwise (engine-key.py refuses a build file that names one).
 - the engine/ardiacore-linux files //ardia/win compiles as they are (the WebUI shell) all exist and are
   accepted-linux-sources.txt, and linux-probe.gn still makes the compile probe's BUILD.gn.
 
@@ -270,7 +270,7 @@ def engine_key_module():
     return module
 
 
-def declared_inputs(problems, compiled):
+def declared_inputs(problems):
     where = os.path.relpath(build.KEY_INPUTS, build.REPO)
     key = engine_key_module()
     try:
@@ -286,10 +286,6 @@ def declared_inputs(problems, compiled):
             problems.append(f'{where}: {field} is {declared[field]!r}, but series_win.py reads {wanted!r}')
     hashed = lambda path: path in plan.series or plan.counts(path)
     test_only = lambda path: key.test_only(plan.test_paths, path)
-    layer = os.path.dirname(build.LAYER_BUILD)
-    for rel in compiled or []:
-        if test_only(f'{layer}/{rel}'):
-            problems.append(f'{build.LAYER_BUILD}: Windows compiles `{rel}`, which {key.TEST_PATHS} leaves out of the Windows key')
     for script in sorted(script_inputs()):
         if not hashed(script):
             problems.append(f'{where}: a Windows build step runs or sources {script}, which the Windows key does not hash')
@@ -333,7 +329,7 @@ def main():
     patches = patch_names(problems)
     sources = layer_sources(problems)
     attempt(problems, build.launch_switches_source)
-    declared_inputs(problems, sources)
+    declared_inputs(problems)
     linux = linux_sources(problems)
     if args.accept:
         if problems or sources is None or linux is None:
