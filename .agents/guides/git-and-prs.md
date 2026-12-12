@@ -67,7 +67,7 @@ For every bug fix, answer in the PR description (and ask reviewers the same):
 
 ## Second-Opinion Reviews (Optional, Large or Risky Logic Only)
 
-Normal PRs (`<=300 LOC`) go straight to **Greptile** (+ CodeRabbit) after targeted tests and fail-on-revert proof — do not run score-only `sol-loop` (`N/100` multi-round integer loops). A pre-PR second-opinion review is opt-in and only for large or risky diffs (`>300 LOC`, or touching `screen_share`, `plugins`, `window`, `engine`, races, lifetimes, crashes, security, migrations, or sync) — not UI, copy, theme, layout, or screenshot PRs.
+Normal PRs (`<=300 LOC`) go straight to **Greptile** (+ CodeRabbit) after targeted tests and fail-on-revert proof (when applicable and local verification is available; otherwise open the PR and let CI check it) — do not run score-only `sol-loop` (`N/100` multi-round integer loops). A pre-PR second-opinion review is opt-in and only for large or risky diffs (`>300 LOC`, or touching `screen_share`, `plugins`, `window`, `engine`, races, lifetimes, crashes, security, migrations, or sync) — not UI, copy, theme, layout, or screenshot PRs.
 
 - **One-shot prose review only (no score-only loops).** Ask for concrete bugs with file, line, severity, and failing input — never a numeric confidence score or a multi-round score-chasing loop. One read-only pass before opening the PR is enough; let Greptile and CI handle the rest.
 - Stay on the provider, model, and harness the user chose. Never spin up another provider's or model's agent for a review unless the user explicitly asks for one; when they do, use the provider and model they name.
