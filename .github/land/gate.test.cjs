@@ -1442,3 +1442,17 @@ test("a pull request GitHub nulled on the gated head holds the head pending inst
   await assert.rejects(gate.run({ github, context: { repo: REPO, eventName: "pull_request_target", payload: { pull_request: { number: 5, head: { sha: sha(5) } } } }, core: recordingCore() }), /hid a pull request/);
   assert.deepEqual(writes(github).map((call) => call.params.status), ["in_progress"]);
 });
+
+test("a nulled repository or same-head PR connection holds the head pending instead of reading as no other PRs", async () => {
+  const answers = {
+    repository: { repository: null },
+    connection: { repository: { object: { associatedPullRequests: null } } },
+  };
+  for (const [name, hidden] of Object.entries(answers)) {
+    const github = fakeGithub({ pulls: { 5: graphNode({ number: 5 }) }, issues: { 12: "Issue" } });
+    const answer = github.graphql;
+    github.graphql = async (query, variables) => (query.includes("associatedPullRequests") ? hidden : answer(query, variables));
+    await assert.rejects(gate.run({ github, context: { repo: REPO, eventName: "pull_request_target", payload: { pull_request: { number: 5, head: { sha: sha(5) } } } }, core: recordingCore() }), /hid the pull requests on this head/, name);
+    assert.deepEqual(writes(github).map((call) => call.params.status), ["in_progress"], name);
+  }
+});

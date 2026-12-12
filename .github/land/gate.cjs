@@ -921,8 +921,13 @@ async function writeGate(github, repo, sha, contexts, verdict, core, label) {
 async function openPullsAtHead(github, repo, sha) {
   if (!/^[0-9a-f]{40}$/.test(sha || "")) return [];
   const data = await github.graphql(HEAD_PULLS_QUERY, { owner: repo.owner, name: repo.repo, sha });
-  const commit = data && data.repository && data.repository.object;
-  const nodes = (commit && commit.associatedPullRequests && commit.associatedPullRequests.nodes) || [];
+  const repository = data && data.repository;
+  if (!repository) throw new Error("GitHub hid the pull requests on this head");
+  const commit = repository.object;
+  if (!commit) return [];
+  const connection = commit.associatedPullRequests;
+  if (!connection || !Array.isArray(connection.nodes)) throw new Error("GitHub hid the pull requests on this head");
+  const nodes = connection.nodes;
   if (!nodes.every(Boolean)) throw new Error("GitHub hid a pull request on this head");
   return nodes.filter((node) => node && node.state === "OPEN" && node.headRefOid === sha).map((node) => node.number);
 }
