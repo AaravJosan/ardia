@@ -930,16 +930,8 @@ fn address(
         })
         .on_hover(move |hovered, window, cx| emit.send(Msg::UrlHover(*hovered), window, cx))
         .map(|field| {
-            c.ui.address_press.drags_window(
-                field,
-                send_all(
-                    c.emit,
-                    focus_first(Msg::OpenCommandPanel {
-                        new_tab: false,
-                        text: None,
-                    }),
-                ),
-            )
+            let open = send_all(c.emit, focus_first(Msg::OPEN_COMMAND_BAR));
+            c.ui.address_press.drags_window(field, open)
         })
         .on_mouse_down(MouseButton::Right, move |event, window, cx| {
             cx.stop_propagation();

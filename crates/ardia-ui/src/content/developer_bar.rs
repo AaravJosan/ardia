@@ -403,14 +403,7 @@ pub fn developer_bar(c: &Chrome, tab: &Tab, width: f32) -> AnyElement {
                                         window,
                                         cx,
                                     );
-                                    emit.send(
-                                        Msg::OpenCommandPanel {
-                                            new_tab: false,
-                                            text: None,
-                                        },
-                                        window,
-                                        cx,
-                                    );
+                                    emit.send(Msg::OPEN_COMMAND_BAR, window, cx);
                                 })
                         })
                         .on_mouse_down(MouseButton::Right, move |event, window, cx| {

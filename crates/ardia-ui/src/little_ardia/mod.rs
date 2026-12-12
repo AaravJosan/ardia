@@ -1848,18 +1848,8 @@ fn little_bar(
                     .when(bar.panel_open, |this| this.opacity(0.0))
                     .hover(move |style| style.bg(p.toolbar_hover))
                     .map(|field| {
-                        let emit = c.emit.clone();
-                        c.ui.address_press
-                            .drags_window(field, move |_, window, cx| {
-                                emit.send(
-                                    Msg::OpenCommandPanel {
-                                        new_tab: false,
-                                        text: None,
-                                    },
-                                    window,
-                                    cx,
-                                )
-                            })
+                        let open = c.emit.click(Msg::OPEN_COMMAND_BAR);
+                        c.ui.address_press.drags_window(field, open)
                     })
                     .when(!tab.url.is_empty(), |this| {
                         let emit = c.emit.clone();

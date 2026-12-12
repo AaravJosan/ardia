@@ -425,13 +425,8 @@ fn address_field(c: &Chrome) -> AnyElement {
         .items_center()
         .cursor_pointer()
         .map(|field| {
-            c.ui.address_press.drags_window(
-                field,
-                c.emit.click(Msg::OpenCommandPanel {
-                    new_tab: false,
-                    text: None,
-                }),
-            )
+            let open = c.emit.click(Msg::OPEN_COMMAND_BAR);
+            c.ui.address_press.drags_window(field, open)
         })
         .map(|this| {
             let show_incognito = crate::content::toolbar::incognito_cue_placement(c)
