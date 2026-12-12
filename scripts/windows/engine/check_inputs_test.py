@@ -143,6 +143,14 @@ class AcceptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn('chrome/browser/ardia/tests/', result.stdout)
 
+    def test_reading_a_test_path_outside_a_whole_layer_copy_is_refused(self):
+        test = 'engine/chromium/src/chrome/browser/ardia/tests/test_linux_port.py'
+        self.edit('scripts/windows/engine/series_win.py', 'def launch_switches_source():\n',
+                  f'def launch_switches_source():\n    open(os.path.join(REPO, "{test}")).close()\n')
+        result = self.accept()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f'the Windows build reads {test}, which the Windows key does not hash', result.stdout)
+
     def test_a_source_windows_compiles_that_a_test_path_names_is_refused(self):
         with open(os.path.join(self.root, 'engine', 'engine-key.test-paths'), 'a') as f:
             f.write('engine/chromium/src/chrome/browser/ardia/ac_autofill.cc\n')
