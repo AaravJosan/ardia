@@ -12,12 +12,22 @@ OWNED = (('ardia', 'engine/ardiacore/src'), ('chrome/browser/ardia', 'engine/chr
 REPLACED_LAYER = 'engine/chromium/src'
 
 
-class WorkingTree:
+def git(*args):
+    return subprocess.run(['git', '-C', str(ROOT), *args], capture_output=True)
+
+
+class HeadTree:
+    def __init__(self):
+        if git('rev-parse', '--verify', '--quiet', 'HEAD^{commit}').returncode != 0:
+            raise SystemExit(f'error: {ROOT} has no HEAD commit to read engine/engine-key.test-paths from')
+
     def read(self, path):
-        try:
-            return (ROOT / path).read_bytes()
-        except FileNotFoundError:
+        if git('cat-file', '-e', f'HEAD:{path}').returncode != 0:
             return None
+        shown = git('show', f'HEAD:{path}')
+        if shown.returncode != 0:
+            raise SystemExit(f"error: couldn't read {path} at HEAD: {shown.stderr.decode(errors='replace').strip()}")
+        return shown.stdout
 
 
 def load_engine_key():
@@ -84,7 +94,7 @@ def main():
         raise SystemExit(f'error: no Chromium Framework in {framework}')
     engine_key = load_engine_key()
     try:
-        patterns = engine_key.test_paths(WorkingTree())
+        patterns = engine_key.test_paths(HeadTree())
     except engine_key.Problem as problem:
         raise SystemExit(f'error: {problem}')
     built = lambda repo_path: not engine_key.test_only(patterns, repo_path)

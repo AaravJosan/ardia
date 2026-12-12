@@ -38,6 +38,11 @@ function fixture(t, { testPaths, resourcesAt = FRAMEWORK_AT } = {}) {
     fs.cpSync(path.join(repo, file), path.join(root, file));
   }
   if (testPaths !== undefined) fs.writeFileSync(path.join(root, "engine/engine-key.test-paths"), testPaths);
+  const identity = ["-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "-c", "commit.gpgsign=false"];
+  for (const args of [["init", "-q"], ["add", "engine/engine-key.test-paths"], ["commit", "-q", "-m", "fixture"]]) {
+    const result = spawnSync("git", ["-C", root, ...identity, ...args], { encoding: "utf8" });
+    assert.equal(result.status, 0, `git ${args.join(" ")} failed:\n${result.stderr}`);
+  }
   write(path.join(root, "engine/ardiacore/apply.sh"), "#!/usr/bin/env bash\nexit 0\n");
   fs.chmodSync(path.join(root, "engine/ardiacore/apply.sh"), 0o755);
   write(
@@ -58,6 +63,9 @@ function fixture(t, { testPaths, resourcesAt = FRAMEWORK_AT } = {}) {
   write(path.join(framework, "Versions/A/Resources/Info.plist"), "plist", resourcesAt);
   fs.symlinkSync("A", path.join(framework, "Versions/Current"));
   return {
+    rewriteTestPaths(text) {
+      fs.writeFileSync(path.join(root, "engine/engine-key.test-paths"), text);
+    },
     edit(relative) {
       fs.utimesSync(path.join(src, relative), EDITED_AT, EDITED_AT);
     },
@@ -123,6 +131,13 @@ test("a replaced Chromium file engine-key.test-paths keys out is skipped", (t) =
   const tree = fixture(t, { testPaths: "engine/chromium/src/chrome/browser/ui/views/frame/**\n" });
   tree.edit("chrome/browser/ui/views/frame/browser_view.cc");
   assertFresh(tree.run());
+});
+
+test("an uncommitted engine-key.test-paths edit can't hide a stale source", (t) => {
+  const tree = fixture(t);
+  tree.rewriteTestPaths("engine/chromium/src/**\n");
+  tree.edit("chrome/browser/ardia/ardia.cc");
+  assertStale(tree.run(), "chrome/browser/ardia/ardia.cc");
 });
 
 test("a malformed engine-key.test-paths fails instead of skipping sources", (t) => {
