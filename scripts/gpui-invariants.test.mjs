@@ -35,6 +35,7 @@ function requireParity(wanted, actual, exceptions = {}) {
 }
 
 const rust = (dir) => files(dir, (path) => /\.rs$/.test(path) && !/(?:^|\/)[^/]*tests?\.rs$/.test(path));
+const sync = "crates/ardia-sync/src";
 const app = "crates/ardia-app/src";
 const webkit = "crates/ardia-webkit/src";
 const counted = "crates/ardia-telemetry/src/counted.rs";
@@ -59,6 +60,20 @@ const production = (text) => {
   }
   return kept + code.slice(from);
 };
+
+test("macOS frames leave the display cycle to AppKit and use guarded subtree layout", () => {
+  const dir = "third_party/gpui/gpui_macos/src";
+  for (const path of rust(dir)) {
+    const code = maskLiterals(production(read(path)));
+    assert.doesNotMatch(code, /\bCATransaction\s*(?:::\s*|\)\s*,\s*)flush\b/, path);
+    if (path.startsWith(`${dir}/window`)) {
+      assert.doesNotMatch(code, /\bCATransaction\s*(?:::\s*|\)\s*,\s*)commit\b/, path);
+    }
+    if (path !== `${dir}/window/layout_writes.rs`) {
+      assert.doesNotMatch(code, /\blayoutSubtreeIfNeeded\b/, path);
+    }
+  }
+});
 
 const settingsTargets = () => {
   const rows = read(`${ui}/settings/rows.rs`);
@@ -91,10 +106,10 @@ test("desktop internal URLs are routed and native routes render through the GPUI
   requireParity([...appPages, ...builtin], native);
   const exceptions = {
     "crates/ardia-ui/src/pages/history_model.rs#flags": "Chromium diagnostic WebUI",
-    "crates/ardia-app/src/sync_engine/adapters/mod.rs#game": "Legacy game URL retained for data migration",
+    "crates/ardia-sync/src/adapters/mod.rs#game": "Legacy game URL retained for data migration",
   };
   const unrouted = [];
-  for (const path of [...rust(ui), ...rust(app), ...rust(webkit)]) {
+  for (const path of [...rust(ui), ...rust(app), ...rust(webkit), ...rust(sync)]) {
     for (const url of explicitRoutes(production(read(path)))) {
       if (exceptions[`${path}#${url}`] || isDestination(url, native, destinations)) continue;
       unrouted.push(`${path} → ardia://${url}`);
@@ -261,7 +276,7 @@ test("app and UI timers and loops never add a dedicated worker thread", () => {
     "webkit/notifications.rs#show_web_notification": 1,
   };
   const found = new Map();
-  for (const path of [...rust(app), ...rust(ui), ...rust(webkit), counted]) {
+  for (const path of [...rust(app), ...rust(ui), ...rust(webkit), ...rust(sync), counted]) {
     for (const { owner, line } of threadTimers(read(path))) {
       const key = `${path.replace(/^crates\/ardia-app\/src\//, "")}#${owner}`;
       found.set(key, [...(found.get(key) ?? []), line]);
@@ -295,7 +310,7 @@ test("production code drops test modules at any indent", () => {
 });
 
 test("app and UI files that spawn threads keep their thread::sleep budget", () => {
-  const found = Object.fromEntries([...rust(app), ...rust(ui), ...rust(webkit), counted]
+  const found = Object.fromEntries([...rust(app), ...rust(ui), ...rust(webkit), ...rust(sync), counted]
     .map((path) => [path.replace(/^crates\/ardia-app\/src\//, ""), threadSleeps(read(path))])
     .filter(([, count]) => count > 0));
   assert.deepEqual(found, {
@@ -312,8 +327,8 @@ test("app and UI files that spawn threads keep their thread::sleep budget", () =
     "scripting.rs": 1,
     "shutdown_watchdog.rs": 1,
     "symbols.rs": 1,
-    "sync_engine/drive/oauth.rs": 1,
-    "sync_engine/mod.rs": 2,
+    "crates/ardia-sync/src/drive/oauth.rs": 1,
+    "crates/ardia-sync/src/lib.rs": 2,
     "crates/ardia-webkit/src/page_safety.rs": 1,
   }, "use counted::schedule_under or counted::sleep_under instead of a sleeping thread");
 });
@@ -344,6 +359,30 @@ test("the gesture clock rule rejects the wall-clock wrappers it targets", () => 
   const wrapper = "pub fn filter(&mut self, delta: &mut Point<Pixels>) {\n    self.filter_at(delta, Instant::now())\n}\n#[cfg(test)]\nmod tests {\n    fn t() { let now = Instant::now(); }\n}\n";
   assert.match(production(wrapper), wallClock);
   assert.doesNotMatch(production(wrapper.replace("Instant::now()", "now")), wallClock);
+});
+
+const toastTimersHome = `${ui}/popovers/toast.rs`;
+const holdsToastStack = /\btoast_stack\s*:\s*(?:crate::popovers::toast::)?ToastStack\b/;
+const usesToastTimers = /\btoast_timers\s*:\s*(?:crate::popovers::toast::)?ToastTimers\b/;
+const armedDeadline = /\bdeadline\s*<=\s*\*?armed\b/;
+
+function strayToastTimers(path, code) {
+  if (path === toastTimersHome) return armedDeadline.test(code);
+  return armedDeadline.test(code) || (holdsToastStack.test(code) && !usesToastTimers.test(code));
+}
+
+test("every toast stack expires and leaves through ToastTimers on the motion clock", () => {
+  const offenders = rust(ui).filter((path) => strayToastTimers(path, production(read(path))));
+  assert.deepEqual(offenders, [], "hold a crate::popovers::toast::ToastTimers beside each ToastStack so expiry and the leave wait for motion_clock::now_ms(), never an executor timer's armed deadline");
+});
+
+test("the toast timer rule rejects a window's own timers and the armed-deadline fallback", () => {
+  const own = "struct V {\n    toast_timers: HashMap<u64, Task<()>>,\n    toast_stack: crate::popovers::toast::ToastStack,\n}\n";
+  assert.ok(strayToastTimers(`${ui}/window/v.rs`, own));
+  assert.ok(!strayToastTimers(`${ui}/window/v.rs`, own.replace("HashMap<u64, Task<()>>", "crate::popovers::toast::ToastTimers")));
+  const fallback = "Some(deadline) if deadline <= now || armed.is_some_and(|armed| deadline <= armed) => deadline,";
+  assert.ok(strayToastTimers(toastTimersHome, fallback));
+  assert.ok(!strayToastTimers(toastTimersHome, fallback.replace(/ \|\| armed.*\) =>/, " =>")));
 });
 
 const stripClick = /\.click(?:_with)?\(\s*cx\s*,[^;]*?"strip-[^"]*"/g;
@@ -530,6 +569,35 @@ test("the page tint rule rejects the raw reads it targets", () => {
   assert.deepEqual(rawPageTintReads("fn backdrop(tab: &Tab) {\n    let theme = tab\n        .live\n        .theme_color\n        .filter(|_| true);\n}"), ["backdrop"]);
   assert.deepEqual(rawPageTintReads("fn ink(c: &Chrome, tab: &Tab) {\n    ardia_state::adaptive_dark::page_tint(c.state, tab, dark);\n}"), []);
   assert.deepEqual(rawPageTintReads("fn f() {\n    let note = \"tab.live.theme_color\";\n}\n#[cfg(test)]\nmod tests {\n    fn t() { tab.live.theme_color; }\n}"), []);
+});
+
+const siteLetterCallers = (source) => {
+  const code = maskLiterals(production(source));
+  const fns = fnBodies(code);
+  return [...code.matchAll(/(?<!\bfn\s+)\btile_letter_of\s*\(/g)]
+    .map((match) => enclosingFn(fns, match.index))
+    .filter((name, at, all) => all.indexOf(name) === at);
+};
+const siteLetterOwners = {
+  [`${ui}/sidebar/tile_letters.rs`]: ["site_letter_of"],
+  [`${ui}/shell_widgets/tab_faces.rs`]: ["tile_element"],
+};
+
+test("a Top App's letter names its pinned site through site_letter_of, never the tab's current address", () => {
+  const offenders = rust(ui).flatMap((path) =>
+    siteLetterCallers(read(path))
+      .filter((name) => !(siteLetterOwners[path] ?? []).includes(name))
+      .map((name) => `${path}::${name}`));
+  assert.deepEqual(offenders, [], "draw a tab's tile letter with tile_letters::tile_letters_of or site_letter_of so a tile sent to a sign-in site keeps its pinned site's letter (#8648)");
+  assert.deepEqual(Object.entries(siteLetterOwners).flatMap(([path, names]) =>
+    names.filter((name) => !siteLetterCallers(read(path)).includes(name)).map((name) => `${path}::${name}`)), [], "remove unused site letter owners");
+});
+
+test("the site letter rule rejects the raw address reads it targets", () => {
+  assert.deepEqual(siteLetterCallers("fn dock(tab: &Tab) -> String {\n    tile_letters::tile_letter_of(&tab.url, &tab.title)\n}"), ["dock"]);
+  assert.deepEqual(siteLetterCallers("pub fn tile_letter_of(url: &str, title: &str) -> String {\n    String::new()\n}"), []);
+  assert.deepEqual(siteLetterCallers("fn dock(tab: &Tab) -> String {\n    tile_letters_of(tab)\n}"), []);
+  assert.deepEqual(siteLetterCallers("fn f() {\n    let note = \"tile_letter_of(&tab.url)\";\n}\n#[cfg(test)]\nmod tests {\n    fn t() { tile_letter_of(\"\", \"\"); }\n}"), []);
 });
 
 const rawPageTop = /\b(?:page|pane|viewport)\.y\s*\+\s*(?:(?:\w+::)*[A-Z][A-Z\d_]*\b|\d)/g;
@@ -1639,4 +1707,55 @@ test("the Linux page input rule rejects a page host that leaves the input steps 
   ]);
   assert.deepEqual(unroutedLinuxPageInput(`${host}    fn routes_native_view_input(&self) -> bool { self.0.routes() }\n    fn set_native_view_input(&self, steps: &[NativeViewInputStep]) { self.0.set_input(steps); }\n}\n`), []);
   assert.deepEqual(unroutedLinuxPageInput("impl PlatformWindow for HeadlessWindow {\n    fn bounds(&self) {}\n}\n"), []);
+});
+
+const classAppId = /\bapp_id:\s*Some\(\s*(?:[\w:]*\bWindowClass::\w+|spec\.class)\.app_id\(\)\s*\)/;
+
+function windowOptionBodies(code) {
+  return [...code.matchAll(/(?<!->\s*(?:gpui::)?)\bWindowOptions\s*\{/g)].map((match) => {
+    let at = match.index + match[0].length - 1;
+    for (let depth = 0; at < code.length; at++) {
+      if (code[at] === "{") depth++;
+      else if (code[at] === "}" && --depth === 0) break;
+    }
+    return code.slice(match.index, at + 1);
+  });
+}
+
+function unclassedWindows(source) {
+  const code = production(source);
+  const misses = windowOptionBodies(maskLiterals(code))
+    .filter((body) => /\btitlebar:\s*Some\(/.test(body) && !classAppId.test(body))
+    .map((body) => body.split("\n")[0]);
+  const literals = [...code.matchAll(/\bapp_id:\s*Some\(\s*"[^"]*"/g)].map((match) => match[0]);
+  return [...misses, ...literals];
+}
+
+test("every titled GPUI window advertises the app id its Linux package installs a desktop entry for", () => {
+  const sources = [...rust(ui), ...rust(app)];
+  const unclassed = sources.flatMap((path) => unclassedWindows(read(path)).map((miss) => `${path}: ${miss}`));
+  assert.deepEqual(unclassed, [], "a hardcoded or missing app id leaves Wayland's xdg_toplevel app id and X11's WM_CLASS matching no installed desktop entry, so docks lose Ardia's name, icon and grouping (#9000)");
+  const bundleIds = rust(ui).filter((path) => production(read(path)).includes('"dev.ardia.browser"'));
+  assert.deepEqual(bundleIds, [], "dev.ardia.browser is the macOS dev bundle id, never a window's app id");
+});
+
+test("the window classes match the packaged desktop entries and the Chromium host's classes", () => {
+  const classes = matches(read(`${ui}/window/mod.rs`), /WindowClass::\w+ => "([^"]+)"/g).sort();
+  const formats = read("scripts/linux/linux_formats.py");
+  const packaged = [
+    ...matches(block(formats, /^MAIN_DESKTOP_ENTRY = ([\s\S]*?)\nWINDOW_CLASSES/m, "MAIN_DESKTOP_ENTRY"), /StartupWMClass=([\w-]+)\\n/g),
+    ...matches(block(formats, /^WINDOW_CLASSES = \{(.*)\}$/m, "WINDOW_CLASSES"), /'([\w-]+)':/g),
+  ].sort();
+  const host = matches(read("engine/ardiacore-linux/src/ardia/linux/ac_linux_window_lifecycle.h"), /k\w+WindowClass\[\] = "([^"]+)"/g);
+  assert.deepEqual(classes, packaged, "each GPUI window class needs a desktop entry with that StartupWMClass");
+  assert.deepEqual([...host, "ardia"].sort(), classes, "GPUI and the Chromium host give the same windows the same class");
+});
+
+test("the window app id rule rejects a hardcoded, missing or bundle app id", () => {
+  const titled = (field) => `fn options() -> WindowOptions {\n    WindowOptions {\n        titlebar: Some(TitlebarOptions::default()),\n${field}        ..WindowOptions::default()\n    }\n}\n`;
+  assert.deepEqual(unclassedWindows(titled('        app_id: Some("dev.ardia.browser".into()),\n')), ["WindowOptions {", 'app_id: Some("dev.ardia.browser"']);
+  assert.deepEqual(unclassedWindows(titled("")), ["WindowOptions {"]);
+  assert.deepEqual(unclassedWindows(titled("        app_id: Some(crate::window::WindowClass::Main.app_id()),\n")), []);
+  assert.deepEqual(unclassedWindows(titled("        app_id: Some(spec.class.app_id()),\n")), []);
+  assert.deepEqual(unclassedWindows("fn pill() -> WindowOptions {\n    WindowOptions {\n        titlebar: None,\n        ..WindowOptions::default()\n    }\n}\n"), []);
 });
