@@ -7,8 +7,8 @@ use ardia_state::omnibox::site_search::SearchScope;
 use ardia_state::omnibox::suggest::Suggestion;
 use ardia_state::tabs::SecurityState;
 use ardia_state::windows::WindowKind;
+use ardia_theme::FieldSurface;
 use ardia_theme::layout::{sidebar, toolbar};
-use ardia_theme::{FieldSurface, RgbaColor};
 use gpui::{
     Animation, AnimationExt, AnyElement, FontWeight, Hsla, IntoElement, KeyDownEvent, MouseButton,
     ParentElement, SharedString, Styled, div, prelude::*,
@@ -32,7 +32,7 @@ use crate::primitives::glass::GlassState;
 use crate::primitives::glass_states::{GlassBacking, GlassStates, stateful_glass_in};
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::text_input::{
-    AcceptCompletion, Backspace, InputStyle, NextLine, PreviousLine,
+    AcceptCompletion, Backspace, Copy, InputStyle, NextLine, PreviousLine,
 };
 use crate::primitives::theme_bridge::hsla;
 use crate::window::chrome::Chrome;
@@ -94,8 +94,6 @@ pub const ROW_ICON_BOX: f32 = 16.0;
 pub const REMOVE_BOX: f32 = 22.0;
 pub const REMOVE_GLYPH: f32 = 10.0;
 pub const REMOVE_RADIUS: f32 = 6.0;
-pub const SELECTED_ALPHA_DARK: f32 = 0.56;
-pub const SELECTED_ALPHA_LIGHT: f32 = 0.3;
 pub const SCOPE_HEIGHT: f32 = 26.0;
 pub const SCOPE_HERO_HEIGHT: f32 = 28.0;
 pub const SCOPE_RADIUS: f32 = 8.0;
@@ -152,12 +150,8 @@ pub fn field_lift(variant: Variant) -> f32 {
 
 pub fn field_style(look: &Look, variant: Variant) -> InputStyle {
     InputStyle {
-        text: look.p.text,
-        placeholder: look.p.placeholder,
-        caret: hsla(look.theme.caret_color(FieldSurface::NtpBarSolid)),
-        selection: look.p.selection,
         font_size: field_font(variant),
-        weight: FontWeight::NORMAL,
+        ..InputStyle::themed(look, FieldSurface::NtpBarSolid)
     }
 }
 
@@ -170,19 +164,8 @@ pub fn field_row_height(variant: Variant, compact: bool) -> f32 {
     }
 }
 
-fn role(c: &Chrome, pick: impl Fn(&ardia_theme::ColorRoles) -> RgbaColor) -> Hsla {
-    hsla(pick(&c.look.theme.roles))
-}
-
 fn selected_fill(c: &Chrome) -> Hsla {
-    match c.look.theme.power_up_color {
-        Some(color) => hsla(color).opacity(if c.look.dark {
-            SELECTED_ALPHA_DARK
-        } else {
-            SELECTED_ALPHA_LIGHT
-        }),
-        None => role(c, |r| r.command_bar_selected),
-    }
+    hsla(c.look.theme.command_bar_selected())
 }
 
 fn incognito(c: &Chrome) -> bool {
@@ -1104,6 +1087,7 @@ pub fn command_panel(c: &Chrome, panel: &CommandPanel) -> AnyElement {
     let leave_emit = c.emit.clone();
     let next_emit = c.emit.clone();
     let previous_emit = c.emit.clone();
+    let copy_emit = c.emit.clone();
     let leaves_scope = panel.scope.is_some() && panel.typed().is_empty();
     let look = super::motion::look();
     let live = look.as_ref().is_none_or(|look| look.live);
@@ -1144,6 +1128,9 @@ pub fn command_panel(c: &Chrome, panel: &CommandPanel) -> AnyElement {
                 .capture_action(move |_: &PreviousLine, window, cx| {
                     cx.stop_propagation();
                     previous_emit.send(Msg::Panel(PanelMsg::Key(PanelKey::Previous)), window, cx);
+                })
+                .capture_action(move |_: &Copy, window, cx| {
+                    copy_emit.send(Msg::Panel(PanelMsg::Copying), window, cx);
                 })
                 .capture_action(move |_: &Backspace, window, cx| {
                     if leaves_scope {

@@ -3,14 +3,16 @@ use super::{
     native_views::{
         route_key_down, route_make_first_responder, route_perform_key_equivalent, route_send_event,
     },
-    window_did_change_key_status, window_did_change_occlusion_state, window_did_change_screen,
-    window_did_move, window_did_resize, window_state_if_set,
+    sync_fullscreen_backdrop, window_did_change_key_status, window_did_change_occlusion_state,
+    window_did_change_screen, window_did_end_sheet, window_did_move, window_did_resize,
+    window_state_if_set,
 };
 use crate::ns_string;
+use block2::RcBlock;
 use objc2::{
-    class, msg_send,
+    class, ffi, msg_send,
     rc::Retained,
-    runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel},
+    runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Imp, Sel},
     sel,
 };
 use objc2_app_kit::{NSColor, NSView, NSWindow};
@@ -18,12 +20,13 @@ use parking_lot::Mutex;
 use std::{
     cell::RefCell,
     ffi::c_void,
+    mem,
     ptr::{self, NonNull},
     rc::{Rc, Weak},
     sync::{OnceLock, atomic::Ordering},
 };
 
-fn notifications() -> [(&'static str, Sel); 7] {
+fn notifications() -> [(&'static str, Sel); 10] {
     [
         ("NSWindowDidResizeNotification", sel!(windowDidResize:)),
         ("NSWindowDidMoveNotification", sel!(windowDidMove:)),
@@ -43,12 +46,91 @@ fn notifications() -> [(&'static str, Sel); 7] {
             "NSWindowDidChangeOcclusionStateNotification",
             sel!(windowDidChangeOcclusionState:),
         ),
+        (
+            "NSWindowDidEnterFullScreenNotification",
+            sel!(syncFullscreenBackdrop:),
+        ),
+        (
+            "NSWindowDidExitFullScreenNotification",
+            sel!(syncFullscreenBackdrop:),
+        ),
+        ("NSWindowDidEndSheetNotification", sel!(windowDidEndSheet:)),
         ("NSWindowWillCloseNotification", sel!(windowWillClose:)),
     ]
 }
 
 thread_local! {
     static HOSTED_WINDOWS: RefCell<Vec<(usize, Weak<Mutex<MacWindowState>>)>> = const { RefCell::new(Vec::new()) };
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum NextMethod {
+    Own(Imp),
+    Superclass(&'static AnyClass),
+}
+
+pub(super) unsafe fn patch_method(
+    window: &NSWindow,
+    selector: Sel,
+    make_imp: fn(NextMethod) -> Imp,
+) -> bool {
+    static PATCHED: Mutex<Vec<(&AnyClass, Sel)>> = Mutex::new(Vec::new());
+    let class: &'static AnyClass = unsafe { msg_send![window, class] };
+    let mut patched = PATCHED.lock();
+    if patched.contains(&(class, selector)) {
+        return true;
+    }
+    let Some(method) = class.instance_method(selector) else {
+        return false;
+    };
+    if let Some(superclass) = class.superclass()
+        && superclass
+            .instance_method(selector)
+            .is_some_and(|above| ptr::eq(above, method))
+    {
+        let ours = make_imp(NextMethod::Superclass(superclass));
+        let types = unsafe { ffi::method_getTypeEncoding(method) };
+        if !unsafe { ffi::class_addMethod(ptr::from_ref(class).cast_mut(), selector, ours, types) }
+            .as_bool()
+        {
+            unsafe { ffi::imp_removeBlock(ours) };
+            return false;
+        }
+    } else {
+        let ours = make_imp(NextMethod::Own(method.implementation()));
+        unsafe { method.set_implementation(ours) };
+    }
+    patched.push((class, selector));
+    true
+}
+
+fn layout_imp(next: NextMethod) -> Imp {
+    type Layout = unsafe extern "C-unwind" fn(*mut AnyObject, Sel);
+    let block = RcBlock::new(move |this: *mut AnyObject| {
+        let _guard = window_state(this).map(|_| super::layout_writes::enter_layout_callback());
+        match next {
+            NextMethod::Own(original) => unsafe {
+                mem::transmute::<Imp, Layout>(original)(this, sel!(layoutIfNeeded));
+            },
+            NextMethod::Superclass(superclass) => unsafe {
+                let _: () = msg_send![super(this, superclass), layoutIfNeeded];
+            },
+        }
+    });
+    unsafe { ffi::imp_implementationWithBlock(RcBlock::as_ptr(&block).cast()) }
+}
+
+pub(super) unsafe fn prepare(window: *mut AnyObject) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        window_state(window).is_none(),
+        "this NSWindow already hosts a GPUI window"
+    );
+    let window = unsafe { &*window.cast::<NSWindow>() };
+    anyhow::ensure!(
+        unsafe { patch_method(window, sel!(layoutIfNeeded), layout_imp) },
+        "could not guard the host NSWindow layout pass"
+    );
+    Ok(())
 }
 
 fn observer_class() -> &'static AnyClass {
@@ -83,6 +165,14 @@ fn observer_class() -> &'static AnyClass {
             builder.add_method(
                 sel!(windowDidChangeOcclusionState:),
                 window_did_change_occlusion_state as extern "C" fn(_, Sel, *mut AnyObject),
+            );
+            builder.add_method(
+                sel!(syncFullscreenBackdrop:),
+                window_did_change_fullscreen as extern "C" fn(_, Sel, *mut AnyObject),
+            );
+            builder.add_method(
+                sel!(windowDidEndSheet:),
+                window_did_end_sheet as extern "C" fn(_, Sel, *mut AnyObject),
             );
             builder.add_method(
                 sel!(windowWillClose:),
@@ -229,6 +319,12 @@ pub(super) fn window_state(native_window: *mut AnyObject) -> Option<Rc<Mutex<Mac
             .find(|(window, _)| *window == native_window as usize)
             .and_then(|(_, state)| state.upgrade())
     })
+}
+
+extern "C" fn window_did_change_fullscreen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
+    if let Some(window_state) = unsafe { window_state_if_set(this) } {
+        sync_fullscreen_backdrop(&window_state);
+    }
 }
 
 extern "C" fn window_will_close(this: &AnyObject, _: Sel, _: *mut AnyObject) {

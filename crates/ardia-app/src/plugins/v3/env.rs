@@ -2,7 +2,7 @@ use std::any::Any;
 use std::sync::{Arc, Weak};
 
 use ardia_state::windows::{Toast, ToastKind};
-use ardia_state::{Action, BrowserState, TabId};
+use ardia_state::{Action, BrowserState, ProfileId, TabId};
 use serde_json::{Value, json};
 
 use ardia_ui::UiHost as _;
@@ -12,6 +12,14 @@ use crate::coordinator::AppCoordinator;
 pub type Done = Box<dyn FnOnce(Result<Value, String>) + Send>;
 pub type Guard = Box<dyn Any + Send>;
 pub type Watcher = Box<dyn Fn(Arc<BrowserState>) + Send + Sync>;
+
+#[derive(Clone, Debug)]
+pub struct StateUpdate {
+    pub state: Arc<BrowserState>,
+    pub history_deleted_profiles: Vec<ProfileId>,
+}
+
+pub type UpdateWatcher = Box<dyn Fn(StateUpdate) + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DevtoolsOp {
@@ -39,13 +47,34 @@ pub trait V3Env: Send + Sync {
 
     fn watch(&self, changed: Watcher) -> Option<Guard>;
 
+    fn watch_updates(&self, changed: UpdateWatcher) -> Option<Guard> {
+        self.watch(Box::new(move |state| {
+            changed(StateUpdate {
+                state,
+                history_deleted_profiles: Vec::new(),
+            });
+        }))
+    }
+
     fn dispatch(&self, action: Action) -> Result<Option<TabId>, String>;
+
+    fn dispatch_outcome(&self, action: Action) -> Result<ardia_state::actions::Outcome, String> {
+        self.dispatch(action)
+            .map(|tab| ardia_state::actions::Outcome {
+                tab,
+                ..Default::default()
+            })
+    }
 
     fn control(&self, method: &str, params: Value, done: Done);
 
     fn devtools(&self, op: DevtoolsOp, done: Done);
 
     fn changed(&self);
+
+    fn restore_migrated_control(&self) -> Result<(), String> {
+        Err("Command Line control is unavailable".into())
+    }
 
     fn theme_stale(&self) {}
 
@@ -243,11 +272,51 @@ impl V3Env for CoordinatorV3Env {
         })
     }
 
+    fn watch_updates(&self, changed: UpdateWatcher) -> Option<Guard> {
+        self.with(|c| {
+            let topics = ardia_state::Topics::PROFILES
+                | ardia_state::Topics::WINDOWS
+                | ardia_state::Topics::TABS
+                | ardia_state::Topics::GROUPS
+                | ardia_state::Topics::SPLITS
+                | ardia_state::Topics::CLOSED
+                | ardia_state::Topics::SETTINGS
+                | ardia_state::Topics::FOCUS
+                | ardia_state::Topics::PINS
+                | ardia_state::Topics::DOWNLOADS
+                | ardia_state::Topics::HISTORY
+                | ardia_state::Topics::BOOKMARKS
+                | ardia_state::Topics::LIVE
+                | ardia_state::Topics::CHROME;
+            let subscription =
+                c.store()
+                    .subscribe(ardia_state::Interest::Topics(topics), move |update| {
+                        changed(StateUpdate {
+                            state: Arc::clone(&update.state),
+                            history_deleted_profiles: update
+                                .changes
+                                .history_deleted_profiles
+                                .clone(),
+                        });
+                    });
+            Box::new(subscription) as Guard
+        })
+    }
+
     fn dispatch(&self, action: Action) -> Result<Option<TabId>, String> {
         self.with(|c| {
             c.store()
                 .dispatch(action)
                 .map(|outcome| outcome.tab)
+                .map_err(|error| error.to_string())
+        })
+        .unwrap_or_else(|| Err("Ardia is closing".into()))
+    }
+
+    fn dispatch_outcome(&self, action: Action) -> Result<ardia_state::actions::Outcome, String> {
+        self.with(|c| {
+            c.store()
+                .dispatch(action)
                 .map_err(|error| error.to_string())
         })
         .unwrap_or_else(|| Err("Ardia is closing".into()))
@@ -334,6 +403,11 @@ impl V3Env for CoordinatorV3Env {
                 engine_reply(c, "ac_cli_devtools_close", profile, args, Ok, done);
             }
         });
+    }
+
+    fn restore_migrated_control(&self) -> Result<(), String> {
+        self.with(|c| c.restore_migrated_control())
+            .unwrap_or_else(|| Err("Ardia is closing".into()))
     }
 
     fn changed(&self) {

@@ -76,6 +76,8 @@ mod liquid_glass;
 mod native_view;
 #[cfg(test)]
 mod paint_effects_tests;
+#[cfg(test)]
+mod press_style_tests;
 mod prompts;
 mod visual_effect;
 
@@ -1593,6 +1595,11 @@ enum InputModality {
     Touch,
 }
 
+struct UploadedAtlasEntry {
+    image: std::sync::Weak<RenderImage>,
+    tiles: SmallVec<[(crate::AtlasKey, crate::AtlasTextureId, crate::TileId); 2]>,
+}
+
 /// Holds the state for a specific window.
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
@@ -1606,6 +1613,8 @@ pub struct Window {
     is_minimizable: bool,
     last_window_bounds: WindowBounds,
     pub(crate) sprite_atlas: Arc<dyn PlatformAtlas>,
+    uploaded_images: FxHashMap<crate::ImageId, UploadedAtlasEntry>,
+    pub(crate) has_deferred_atlas_drops: bool,
     pub(crate) text_system: Rc<WindowTextSystem>,
     text_rendering_mode: Rc<Cell<TextRenderingMode>>,
     rem_size: Pixels,
@@ -2934,6 +2943,8 @@ impl Window {
             is_minimizable,
             last_window_bounds: window_bounds,
             sprite_atlas,
+            uploaded_images: FxHashMap::default(),
+            has_deferred_atlas_drops: false,
             text_system,
             text_rendering_mode: cx.text_rendering_mode.clone(),
             rem_size: px(16.),
@@ -4057,7 +4068,11 @@ impl Window {
     }
 
     pub(crate) fn appearance_changed(&mut self, cx: &mut App) {
-        self.appearance = self.platform_window.appearance();
+        let appearance = self.platform_window.appearance();
+        if self.appearance != appearance {
+            self.appearance = appearance;
+            self.refresh();
+        }
 
         self.appearance_observers
             .clone()
@@ -4715,6 +4730,7 @@ impl Window {
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
         let draw_start = self.measures_frames().then(Instant::now);
         self.draw_phases = None;
+        cx.note_dropped_images();
         // Drain every draw in profiler builds so a previous frame's
         // first-invalidation timestamp can't be attributed to this one.
         #[cfg(feature = "profiler")]
@@ -4819,6 +4835,7 @@ impl Window {
         self.scene_animation_interval
             .set(self.rendered_frame.scene.animation_frame_interval());
         self.next_frame.clear();
+        cx.sweep_unused_images(Some(self));
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
         let mut focus_before_listeners = self.focus;
@@ -7733,9 +7750,10 @@ impl Window {
 
         let accepts_half_floats = self.sprite_atlas.accepts_half_float_images();
         let params = image_atlas_params(&data, frame_index, accepts_half_floats);
+        let atlas_key: crate::AtlasKey = params.into();
         let tile = self
             .sprite_atlas
-            .get_or_insert_with(params.into(), &mut || {
+            .get_or_insert_with(atlas_key.clone(), &mut || {
                 let bytes = if accepts_half_floats {
                     data.as_bytes(frame_index).map(Cow::Borrowed)
                 } else {
@@ -7747,6 +7765,7 @@ impl Window {
                 )))
             })?
             .expect("Callback above only returns Some");
+        self.record_uploaded_image(&data, atlas_key, tile.texture_id, tile.tile_id);
 
         let visible_bounds_snapped = self.snap_bounds(visible_bounds);
 
@@ -7880,9 +7899,10 @@ impl Window {
         {
             return Ok(());
         }
-        let Some(tile) = self.sprite_atlas.get_or_insert_with(
-            image_mask_params(&data, frame_index).into(),
-            &mut || {
+        let atlas_key: crate::AtlasKey = image_mask_params(&data, frame_index).into();
+        let Some(tile) = self
+            .sprite_atlas
+            .get_or_insert_with(atlas_key.clone(), &mut || {
                 let Some(bytes) = data.bgra8_bytes(frame_index) else {
                     return Ok(None);
                 };
@@ -7893,11 +7913,11 @@ impl Window {
                     .map(|pixel| pixel[3])
                     .collect();
                 Ok(Some((size, Cow::Owned(alpha))))
-            },
-        )?
+            })?
         else {
             return Ok(());
         };
+        self.record_uploaded_image(&data, atlas_key, tile.texture_id, tile.tile_id);
         let sprite = MonochromeSprite {
             order: 0,
             animation: SpriteAnimationId::NONE,
@@ -7940,8 +7960,72 @@ impl Window {
         });
     }
 
+    fn record_uploaded_image(
+        &mut self,
+        data: &Arc<RenderImage>,
+        key: crate::AtlasKey,
+        texture_id: crate::AtlasTextureId,
+        tile_id: crate::TileId,
+    ) {
+        let entry = self
+            .uploaded_images
+            .entry(data.id)
+            .or_insert_with(|| UploadedAtlasEntry {
+                image: Arc::downgrade(data),
+                tiles: SmallVec::new(),
+            });
+        if let Some(existing) = entry.tiles.iter_mut().find(|(k, _, _)| *k == key) {
+            existing.1 = texture_id;
+            existing.2 = tile_id;
+        } else {
+            entry.tiles.push((key, texture_id, tile_id));
+        }
+    }
+
+    pub(crate) fn sweep_unused_atlas_images(&mut self) {
+        if self.uploaded_images.is_empty() {
+            self.has_deferred_atlas_drops = false;
+            return;
+        }
+        let has_dead = self
+            .uploaded_images
+            .values()
+            .any(|entry| entry.image.strong_count() == 0);
+        if !has_dead {
+            self.has_deferred_atlas_drops = false;
+            return;
+        }
+        let mut live_tiles: FxHashSet<(crate::AtlasTextureId, u32)> = FxHashSet::default();
+        let mut visited_scenes: FxHashSet<*const crate::Scene> = FxHashSet::default();
+        self.rendered_frame
+            .scene
+            .collect_live_atlas_tiles(&mut live_tiles, &mut visited_scenes);
+        self.fast_layers
+            .collect_live_atlas_tiles(&mut live_tiles, &mut visited_scenes);
+        let mut deferred = false;
+        self.uploaded_images.retain(|_, entry| {
+            if entry.image.strong_count() > 0 {
+                return true;
+            }
+            let in_scene = entry
+                .tiles
+                .iter()
+                .any(|(_, texture_id, tile_id)| live_tiles.contains(&(*texture_id, tile_id.0)));
+            if in_scene {
+                deferred = true;
+                return true;
+            }
+            for (key, _, _) in &entry.tiles {
+                self.sprite_atlas.remove(key);
+            }
+            false
+        });
+        self.has_deferred_atlas_drops = deferred;
+    }
+
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
+        self.uploaded_images.remove(&data.id);
         let accepts_half_floats = self.sprite_atlas.accepts_half_float_images();
         for frame_index in 0..data.frame_count() {
             let params = image_atlas_params(&data, frame_index, accepts_half_floats);
@@ -8517,7 +8601,9 @@ impl Window {
         let old_modality = self.last_input_modality;
         self.last_input_modality = match &event {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,
-            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
+            PlatformInput::MouseMove(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::FileDrop(_) => InputModality::Mouse,
             PlatformInput::Touch(_) => InputModality::Touch,
             _ => self.last_input_modality,
         };
@@ -8806,14 +8892,15 @@ impl Window {
         if !self.touch_prediction_enabled {
             event.predicted_position = None;
         }
-        let recognized_gestures = self.touch_gestures.handle_event(&event);
+        let now = cx.background_executor().now();
+        let recognized_gestures = self.touch_gestures.handle_event(&event, now);
         if event.phase == crate::TouchPhase::Started
             && let Some(touch_drag) = self.touch_gestures.offer_touch_drag(event.id)
         {
             self.dispatch_recognized_touch_gesture(touch_drag, cx);
         }
         if event.phase == crate::TouchPhase::Started
-            && self.touch_gestures.pending_long_press().is_some()
+            && self.touch_gestures.pending_long_press(now).is_some()
         {
             self.long_press_capture = None;
         }
@@ -8824,7 +8911,7 @@ impl Window {
         }
         if event.phase == crate::TouchPhase::Started {
             self.schedule_long_press_timer(cx);
-        } else if self.touch_gestures.pending_long_press().is_none() {
+        } else if self.touch_gestures.pending_long_press(now).is_none() {
             self.long_press_timer.take();
         }
         // The platform's touch-release handler may inspect the input handler
@@ -8903,7 +8990,10 @@ impl Window {
 
     fn schedule_long_press_timer(&mut self, cx: &mut App) {
         self.long_press_timer.take();
-        let Some((touch_id, duration)) = self.touch_gestures.pending_long_press() else {
+        let Some((touch_id, duration)) = self
+            .touch_gestures
+            .pending_long_press(cx.background_executor().now())
+        else {
             return;
         };
         self.long_press_timer = Some(self.spawn(cx, async move |cx| {
@@ -8926,7 +9016,10 @@ impl Window {
 
     fn schedule_touch_momentum_tick(&mut self) {
         self.on_next_frame(|window, cx| {
-            if let Some(gesture) = window.touch_gestures.tick_momentum() {
+            if let Some(gesture) = window
+                .touch_gestures
+                .tick_momentum(cx.background_executor().now())
+            {
                 window.dispatch_momentum_gesture(gesture, cx);
             }
             if window.touch_gestures.has_momentum() {
@@ -12875,6 +12968,52 @@ mod tests {
         cx.run_until_parked();
 
         assert_eq!(observed_appearance.get(), Some(WindowAppearance::Dark));
+    }
+
+    #[gpui::test]
+    fn appearance_change_redraws_only_when_the_appearance_differs(cx: &mut TestAppContext) {
+        struct CountsRenders(Rc<Cell<usize>>);
+
+        impl Render for CountsRenders {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.0.set(self.0.get() + 1);
+                div()
+            }
+        }
+
+        let renders = Rc::new(Cell::new(0));
+        let window = cx.add_window({
+            let renders = renders.clone();
+            move |_, _| CountsRenders(renders)
+        });
+        let notices = Rc::new(Cell::new(0));
+        let _subscription = window
+            .update(cx, {
+                let notices = notices.clone();
+                move |_, window, _| {
+                    window.observe_window_appearance(move |_, _| notices.set(notices.get() + 1))
+                }
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let test_window = cx.test_window(window.into());
+        let change_to = |appearance, cx: &mut TestAppContext| {
+            let before = renders.get();
+            cx.update(|_| test_window.simulate_appearance_change(appearance));
+            cx.run_until_parked();
+            renders.get() - before
+        };
+
+        assert_eq!(change_to(WindowAppearance::Dark, cx), 1);
+        assert_eq!(change_to(WindowAppearance::Dark, cx), 0);
+        assert_eq!(change_to(WindowAppearance::Light, cx), 1);
+        assert_eq!(notices.get(), 3);
+        assert_eq!(
+            window
+                .update(cx, |_, window, _| window.appearance())
+                .unwrap(),
+            WindowAppearance::Light
+        );
     }
 
     #[gpui::test]

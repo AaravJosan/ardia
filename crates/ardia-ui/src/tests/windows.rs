@@ -13,7 +13,7 @@ use gpui::{
     TestAppContext, VisualTestContext, Window, WindowHandle, point, px,
 };
 
-use super::support::chord;
+use super::support::{Browser, SteppedClock, chord, default_profile};
 use crate::host::{DownloadSettings, OfficialPlugin, OfficialPluginState};
 use crate::host_data::{
     HostTopics, ImportBrowser, ImportBrowserProfile, ImportProgress, ImportStage, StageState,
@@ -36,17 +36,57 @@ use crate::{
     open_little_ardia_window, open_onboarding_window, open_settings_window,
 };
 
-struct ClockGuard;
-
-impl Drop for ClockGuard {
-    fn drop(&mut self) {
-        motion_clock::run_freely();
-    }
+fn with_live_folder(cx: &mut TestAppContext) -> Browser {
+    Browser::open_with(cx, |host| {
+        let mut live = ardia_state::live::LiveState::default();
+        live.create_folder(
+            "lf".into(),
+            default_profile(host).as_str(),
+            ardia_state::live::LiveFolderKind::PullRequests,
+            None,
+            0,
+        );
+        host.set_live(live);
+    })
 }
 
-fn stepped_clock() -> ClockGuard {
-    motion_clock::step_by_hand();
-    ClockGuard
+#[gpui::test]
+fn live_folders_follow_the_host_even_when_profiles_match(cx: &mut TestAppContext) {
+    let first = with_live_folder(cx);
+    assert!(first.bounds(cx, "live-folder-header").is_some());
+    let second = Browser::open(cx);
+    assert!(second.bounds(cx, "live-folder-header").is_none());
+    first.redraw(cx);
+    assert!(first.bounds(cx, "live-folder-header").is_some());
+    first.host.stage(|staged| staged.live = None);
+    first.redraw(cx);
+    assert!(first.bounds(cx, "live-folder-header").is_none());
+}
+
+#[gpui::test]
+fn live_folder_parts_survive_another_app_rendering_the_same_folder(cx: &mut TestAppContext) {
+    let first = with_live_folder(cx);
+    let mut other = cx.new_app();
+    let second = with_live_folder(&mut other);
+    assert!(second.bounds(&mut other, "live-folder-header").is_some());
+    second.host.set_live(Default::default());
+    second.redraw(&mut other);
+    assert!(second.bounds(&mut other, "live-folder-header").is_none());
+    other.quit();
+    first.click(cx, "live-folder-header");
+    assert!(first.host.calls().contains(&HostCall::Live(
+        ardia_state::live::LiveCommand::SetCollapsed {
+            folder: "lf".into(),
+            collapsed: true
+        }
+    )));
+    first
+        .handle
+        .update(cx, |_, window, _| window.remove_window())
+        .expect("close");
+    cx.run_until_parked();
+    let reopened = Browser::open(cx);
+    assert!(reopened.bounds(cx, "live-folder-header").is_none());
 }
 
 struct Win<'a, V: 'static> {
@@ -319,6 +359,83 @@ fn official_cli(blurb: &str, version: Option<&str>) -> Vec<OfficialPlugin> {
     }]
 }
 
+fn visit_for_history_test(host: &MockUiHost) {
+    let profile = host.store().snapshot().profile_order[0].clone();
+    for _ in 0..3 {
+        host.store()
+            .dispatch(Action::RecordVisit {
+                profile: profile.clone(),
+                url: "https://github.com/".into(),
+                title: "GitHub".into(),
+                favicon: None,
+            })
+            .unwrap();
+    }
+}
+
+fn clear_while_open<V: gpui::Render + 'static>(win: &mut Win<'_, V>) {
+    let profile = win.state().profile_order[0].clone();
+    let history = Arc::downgrade(win.state().history_of(&profile).unwrap());
+    win.dispatch(Action::ClearHistory {
+        profile: profile.clone(),
+        since: None,
+        until: i64::MAX,
+    });
+    assert!(win.state().history_of(&profile).unwrap().is_empty());
+    assert_eq!(history.strong_count(), 0);
+}
+
+#[gpui::test]
+fn settings_releases_cleared_history(cx: &mut TestAppContext) {
+    let mut win =
+        Win::<SettingsWindowView>::open_with(cx, visit_for_history_test, open_settings_window);
+    let profile = win.state().profile_order[0].clone();
+    let stats = |view: &SettingsWindowView| crate::settings::panes::profile_stats(view, &profile);
+    assert!(win.read(stats).starts_with("1 page in history"));
+    clear_while_open(&mut win);
+    assert!(win.read(stats).starts_with("0 pages in history"));
+}
+
+#[gpui::test]
+fn import_releases_cleared_history(cx: &mut TestAppContext) {
+    let mut win =
+        Win::<ImportWindowView>::open_with(cx, visit_for_history_test, open_import_window);
+    clear_while_open(&mut win);
+}
+
+#[gpui::test]
+fn onboarding_releases_cleared_history(cx: &mut TestAppContext) {
+    let mut win = Win::onboarding(cx, visit_for_history_test);
+    assert_eq!(win.read(OnboardingWindowView::chosen_pins), ["github"]);
+    clear_while_open(&mut win);
+    assert!(win.read(OnboardingWindowView::chosen_pins).is_empty());
+}
+
+#[gpui::test]
+fn onboarding_pin_suggestions_follow_history_while_visible(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let mut win = Win::onboarding(cx, |_| {});
+    win.update(|view, window, cx| {
+        window.activate_a11y_for_tests();
+        view.flow.go_to(Step::Pins, 0);
+        cx.notify();
+    });
+    win.settle();
+    let check = |win: &mut Win<'_, OnboardingWindowView>, selected: bool| {
+        let tree = win.update(|_, window, _| window.a11y_tree_for_tests().unwrap());
+        let github = tree.nodes.iter().find(|(_, n)| n.label() == Some("GitHub"));
+        assert_eq!(github.and_then(|(_, n)| n.toggled()), Some(selected.into()));
+        let button = if selected { "Pin 1 Tab" } else { "Continue" };
+        assert!(tree.nodes.iter().any(|(_, n)| n.label() == Some(button)));
+    };
+    check(&mut win, false);
+    visit_for_history_test(&win.host);
+    win.cx.run_until_parked();
+    check(&mut win, true);
+    clear_while_open(&mut win);
+    check(&mut win, false);
+}
+
 #[gpui::test]
 fn shortcuts_list_and_conflicts_follow_the_active_keyboard_layout(cx: &mut TestAppContext) {
     let mut s = Win::settings_on(cx, "settings-pane:Shortcuts");
@@ -499,6 +616,120 @@ fn settings_popups_pick_values_and_use_native_menus_when_available(cx: &mut Test
     }
 }
 
+#[gpui::test]
+fn sidebar_text_size_slider_keys_and_menu_resize_the_sidebar_live(cx: &mut TestAppContext) {
+    use ardia_theme::SidebarTextSize;
+    use ardia_theme::layout::sidebar;
+    let shown = |s: &mut Win<'_, SettingsWindowView>| {
+        let size = s.cfg().sidebar_text_size;
+        let saved = s.cfg().get("sidebarTextSize");
+        (size.pt(), saved, sidebar::row_height())
+    };
+    let mut s = Win::settings_on(cx, "settings-pane:Appearance");
+    s.reveal("appearance.sidebarTextSize");
+    assert_eq!(shown(&mut s), (13, Some("default".into()), 34.0));
+    assert!(!s.has("sidebar-text-size-reset"));
+
+    let slider = s.bounds("slider:sidebarTextSize").expect("slider");
+    s.click_at(point(slider.right() - px(8.), slider.center().y));
+    assert_eq!(shown(&mut s), (20, Some(20.into()), 52.0));
+    let slider = s.bounds("slider:sidebarTextSize").expect("slider");
+    s.click_at(point(slider.left() + px(8.), slider.center().y));
+    assert_eq!(shown(&mut s), (11, Some(11.into()), 29.0));
+    assert!(s.has("sidebar-text-size-reset"));
+
+    let ring_on_slider = |s: &mut Win<'_, SettingsWindowView>| {
+        let slider = s.bounds("slider:sidebarTextSize").expect("slider");
+        s.bounds("focus-ring")
+            .is_some_and(|ring| (ring.center().y - slider.center().y).abs() < px(2.))
+    };
+    let mut tabs = 0;
+    while !ring_on_slider(&mut s) {
+        assert!(tabs < 400, "Tab never reaches the sidebar text size slider");
+        s.keys("tab");
+        tabs += 1;
+    }
+    for (key, points) in [("right", 12), ("right", 13), ("right", 14), ("left", 13)] {
+        s.keys(key);
+        assert_eq!(s.cfg().sidebar_text_size.pt(), points, "{key}");
+    }
+    assert_eq!(shown(&mut s), (13, Some("default".into()), 34.0));
+    s.keys("end");
+    assert_eq!(shown(&mut s), (20, Some(20.into()), 52.0));
+    s.keys("home");
+    assert_eq!(s.cfg().sidebar_text_size.pt(), 11);
+
+    s.host.take_calls();
+    s.host.set_menu_pick(Some(Some("15".into())));
+    s.click("popup:appearance.sidebarTextSize");
+    let menus = s.map_calls(|c| match c {
+        HostCall::ShowMenu(it) => Some(it),
+        _ => None,
+    });
+    let listed: Vec<_> = menus[0]
+        .iter()
+        .map(|i| (i.id.as_str(), i.title.as_str(), i.checked))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("11", "11 pt", true),
+            ("12", "12 pt", false),
+            ("13", "Default", false),
+            ("14", "14 pt", false),
+            ("15", "Large", false),
+            ("16", "16 pt", false),
+            ("17", "Larger", false),
+            ("18", "18 pt", false),
+            ("19", "19 pt", false),
+            ("20", "20 pt", false),
+        ]
+    );
+    assert_eq!(shown(&mut s), (15, Some("large".into()), 39.0));
+    s.click("sidebar-text-size-reset");
+    assert_eq!(shown(&mut s), (13, Some("default".into()), 34.0));
+    assert_eq!(s.cfg().sidebar_text_size, SidebarTextSize::DEFAULT);
+    assert!(!s.has("sidebar-text-size-reset"));
+}
+
+#[gpui::test]
+fn dragging_the_sidebar_text_size_slider_keeps_it_under_the_pointer(cx: &mut TestAppContext) {
+    let mut s = Win::settings_on(cx, "settings-pane:Appearance");
+    s.reveal("appearance.sidebarTextSize");
+    let resting = s.bounds("slider:sidebarTextSize").expect("slider");
+    let track_left = resting.left() + px(7.);
+    let track_width = resting.size.width - px(14.);
+    let at = |points: u8| {
+        let fraction = f32::from(points - 11) / 9.0;
+        point(track_left + track_width * fraction, resting.center().y)
+    };
+    let mut v = VisualTestContext::from_window(s.handle.into(), s.cx);
+    v.simulate_mouse_down(at(13), MouseButton::Left, Modifiers::none());
+    v.simulate_mouse_move(
+        at(13) + point(px(3.), px(0.)),
+        Some(MouseButton::Left),
+        Modifiers::none(),
+    );
+    v.run_until_parked();
+    let mut seen = Vec::new();
+    for points in (13..=20).chain((11..=19).rev()) {
+        for _ in 0..3 {
+            v.simulate_mouse_move(at(points), Some(MouseButton::Left), Modifiers::none());
+            v.run_until_parked();
+            let shown = s.host.store().snapshot().settings.sidebar_text_size.pt();
+            let slider = v.debug_bounds("slider:sidebarTextSize").expect("slider");
+            seen.push((points, shown, slider == resting));
+        }
+    }
+    v.simulate_mouse_up(at(11), MouseButton::Left, Modifiers::none());
+    v.run_until_parked();
+    let wanted: Vec<_> = seen
+        .iter()
+        .map(|&(points, _, _)| (points, points, true))
+        .collect();
+    assert_eq!(seen, wanted);
+}
+
 struct DrawnAs;
 
 impl DrawnAs {
@@ -542,7 +773,7 @@ fn linux_settings_choose_native_buttons_traffic_lights_or_none(cx: &mut TestAppC
             [
                 ("native", "Native"),
                 ("trafficLights", "Traffic lights"),
-                ("hidden", "Hidden"),
+                ("hidden", "From the desktop"),
             ]
         );
         assert_eq!(s.cfg().window_buttons, expected, "{pick}");
@@ -947,7 +1178,7 @@ fn onboarding_intro_privacy_and_theme_fade_work_end_to_end(cx: &mut TestAppConte
     });
     assert_eq!(state, (1, true, None));
 
-    let _clock = stepped_clock();
+    let _clock = SteppedClock::start();
     motion_clock::advance(Duration::from_secs(10));
     let mut o = Win::onboarding(cx, |_| {});
     let probe = |o: &mut Win<'_, OnboardingWindowView>| {
@@ -964,7 +1195,7 @@ fn onboarding_intro_privacy_and_theme_fade_work_end_to_end(cx: &mut TestAppConte
 
 #[gpui::test]
 fn the_plugins_step_installs_the_picked_plugins_then_continues(cx: &mut TestAppContext) {
-    let _clock = stepped_clock();
+    let _clock = SteppedClock::start();
     let cli = official_cli("Drive Ardia from your terminal or an agent.", Some("0.7.0"));
     let mut o = Win::onboarding(cx, |h| {
         h.set_official_plugins(Some(cli), Some("offline".into()))
@@ -992,6 +1223,41 @@ fn the_plugins_step_installs_the_picked_plugins_then_continues(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn onboarding_at_outro_does_not_requery_official_plugins_on_every_redraw(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let mut cli = official_cli("Drive Ardia from your terminal or an agent.", Some("0.8.0"));
+    cli[0].state = crate::host::OfficialPluginState::Installed;
+    let mut o = Win::onboarding(cx, |h| h.set_official_plugins(Some(cli), None));
+    o.update(|v, _, cx| {
+        v.flow.go_to(Step::Outro, 0);
+        cx.notify();
+    });
+    o.settle();
+    o.host.reset_official_plugins_calls();
+    for _ in 0..4 {
+        o.update(|_, _, cx| cx.notify());
+        o.settle();
+    }
+    assert_eq!(
+        o.host.official_plugins_calls(),
+        0,
+        "redraws at Outro must not re-query official_plugins"
+    );
+    let updated = official_cli("Drive Ardia from your terminal or an agent.", Some("0.9.0"));
+    o.host.set_official_plugins(Some(updated), None);
+    o.settle();
+    assert_eq!(
+        o.host.official_plugins_calls(),
+        1,
+        "a PLUGINS host change refreshes the cached catalog once"
+    );
+    o.host.reset_official_plugins_calls();
+    o.update(|_, _, cx| cx.notify());
+    o.settle();
+    assert_eq!(o.host.official_plugins_calls(), 0);
+}
+
+#[gpui::test]
 fn onboarding_imports_watch_only_their_own_run_and_keep_completed_results(cx: &mut TestAppContext) {
     fn start_safari(cx: &mut TestAppContext) -> Win<'_, OnboardingWindowView> {
         let prev = Some(import_run(7, "Chrome", true));
@@ -1004,8 +1270,12 @@ fn onboarding_imports_watch_only_their_own_run_and_keep_completed_results(cx: &m
     let init = o.read(|v| (v.importing, v.this_import().is_some()));
     assert_eq!(init, (Some(Source::Safari), false));
     let pref =
-        o.cx.update(|cx| cx.try_global::<PreferredSource>().map(|p| p.0.clone()));
-    assert_eq!(pref.as_deref(), Some("safari"));
+        o.cx.update(|cx| cx.try_global::<PreferredSource>().cloned());
+    let wanted = PreferredSource {
+        id: "safari".to_owned(),
+        name: "Safari".to_owned(),
+    };
+    assert_eq!(pref, Some(wanted));
     o.app_update(|cx| cx.set_global(ImportWindowOpen(false)));
     assert_eq!(o.read(|v| v.importing), None);
 

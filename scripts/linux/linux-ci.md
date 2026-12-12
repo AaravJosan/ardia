@@ -12,7 +12,7 @@ Linux CI follows the Mac's prebuilt-engine model. Chromium is compiled only on a
 | --- | --- |
 | [`.github/workflows/linux-engine-fixtures.yml`](../.github/workflows/linux-engine-fixtures.yml) | Runs on pull requests and pushes to `main` that touch what the Linux build and its fixture suites read (not the Mac, iPhone, Android or Windows native code beyond the few files the parity fixtures compare against, which `scripts/ci/workflow-paths.test.mjs` checks), and by hand: a vouch `gate` job for pull requests from forks, then the engine fixture job on Blacksmith's `blacksmith-8vcpu-ubuntu-2404` |
 | [`.github/actions/linux-setup`](../.github/actions/linux-setup/action.yml) | Ubuntu packages for the fixtures (clang, dbus, NSS tools, gnome-keyring, PyGObject), Node 24, pnpm and `pnpm install --frozen-lockfile`. Packages go through [`scripts/linux/apt-install.sh`](apt-install.sh): no Recommends, and the package lists and `.deb`s a run fetched are kept in the actions cache (one entry per job and package list, renewed weekly), so a run installs them without the Ubuntu mirror and updates the lists only when they no longer suffice. It prints how many MB apt fetched and how long each apt command took |
-| [`scripts/engine/linux-fixtures.sh`](../engine/linux-fixtures.sh) | Runs the bootstrap test and the Python engine suites. `--shard I/N` selects a subset, and fixture modules run in parallel |
+| [`scripts/engine/linux-fixtures.sh`](../engine/linux-fixtures.sh) | Runs the bootstrap test and the Python engine suites. `--shard I/N` selects a subset, and the suites and fixture modules share one `--jobs` pool, longest suite first. A Chromium-side test that compiles C++ scenarios under ASan/UBSan builds them through [`sanitized_scenarios.py`](../../engine/chromium/src/chrome/browser/ardia/tests/sanitized_scenarios.py): one object per source in parallel, each with its own 180 s budget, at `-O0` unless the scenario binary's runtime needs `-O1`, so no single serial `-O2` compile of many sources outruns its budget while it shares the runner with every other fixture module |
 | [`scripts/linux/publish-engine.sh`](publish-engine.sh) | Builder side: stages, strips and archives an engine from a Chromium out dir; `--upload` publishes it and adds its table row |
 | [`packages/ardiacore/prebuilt-engines-linux.tsv`](../packages/ardiacore/prebuilt-engines-linux.tsv) | `key<TAB>tag<TAB>sha256` for each Linux engine published in ardia-browser/ardia, and a fourth field, the key it was published under, when that engine's sources are this key's (rows carried over when the key changed) |
 | `packages/ardiacore/scripts/fetch-engine.sh --arch linux-x86_64` | Dispatches to [`scripts/linux/fetch-engine.sh`](fetch-engine.sh); the Mac path is unchanged |
@@ -142,7 +142,15 @@ package job red after almost every merge.
      finish loading while its page never draws) and `quit` over `ArdiaControl.sock` (layout only while the engine
      can't load `libardia_app.so`). An unpainted page fails the smoke unless the engine is the nearest published one
      rather than this commit's own (`runtime_files.py serves`), when it passes `--allow-unpainted` and only warns
-     (releases smoke through `scripts/linux/release.sh`, which never passes it);
+     (releases smoke through `scripts/linux/release.sh`, which never passes it). Once the engine loads
+     `libardia_app.so`, both runs pass `--record`: ffmpeg x11grab films the Xvfb screen to `x11-smoke.mp4` and
+     wf-recorder films sway's headless output to `wayland-smoke.mp4`. The smoke drives Ardia only once the recorder
+     has opened its MP4 (so its SIGINT handler is in place), never after a fixed settle. Each recorder gets SIGINT
+     before `quit`, and the smoke fails unless the MP4 holds its `ftyp`, `mdat` and `moov` atoms; a failing smoke
+     still stops the recorder and keeps what it filmed. A Wayland stage that aims the cursor after a layout change (leaving full
+     screen) waits until grim shows the page back where it was, never only for the page's own viewport report: the
+     hosted page reports its new size before the app's next commit moves its subsurface, and sway routes the warp,
+     and the button that follows it, by the layout it shows at that moment;
   7. on a full run or a release, writes the Flathub files for that tarball (`linux_formats.py flathub`, screenshots
      pinned to the run's commit), lints the manifest with Flathub's `flatpak-builder-lint` (its image pinned by digest)
      and validates the metainfo offline with that image's `appstreamcli`; a failure fails a full run and only warns
@@ -150,8 +158,8 @@ package job red after almost every merge.
   8. installs the `.deb` with `scripts/linux/deb-install-test.sh` in Debian 13 and Ubuntu 24.04 containers
      (dependencies resolve, every library is found, `chrome-sandbox` is setuid root, the AppArmor profile only where
      the 4.0 ABI is, `apt purge` leaves nothing); a failure fails the job;
-  9. uploads the packages, their SHA-256 files and `provenance.txt` as the `linux` artifact, and the smoke report as
-     `smoke-gpui-linux-x64`, for 14 days.
+  9. uploads the packages, their SHA-256 files and `provenance.txt` as the `linux` artifact, and the smoke report,
+     with both smoke videos and their `recorder.log`, as `smoke-gpui-linux-x64`, for 14 days.
 - **Distribution packages.** On full runs `gpui-x64` also builds the `.rpm` and, once the engine loads
   `libardia_app.so`, the Flatpak (`package.py --flatpak-repo`: `flatpak-builder` exports it to an OSTree repository and
   the install test installs `dev.ardia.Ardia//stable` from that repository, skipping `flatpak build-bundle`, whose
@@ -426,6 +434,6 @@ hand. The one-time setup is in [releasing.md](../../.agents/guides/releasing-ref
   skipped run. Pushes, manual runs and pull requests from a branch of this repository skip the gate and build at once:
   only people with write access push those branches, and the gate would only spend a runner to say so.
   A newer push cancels the run before it, on `main` too; manual runs are never cancelled.
-- **Runner.** `checks` and `package` run on Blacksmith's `blacksmith-8vcpu-ubuntu-2404` ([ci-runners.md](../../.agents/guides/ci-runners.md)).
+- **Runner.** `checks` runs on GitHub's free `ubuntu-24.04` ([ci-runners.md](../../.agents/guides/ci-runners.md)).
 - **No engine.** With no published engine for this commit's key or the 200 engine commits before it, `package` fails
   and says to publish one.

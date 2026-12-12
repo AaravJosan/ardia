@@ -52,9 +52,12 @@ pub struct NewTab {
     pub index: Option<usize>,
     pub after: Option<TabId>,
     pub pin: Option<TabPin>,
+    pub pinned_url: Option<String>,
     pub snapshot: Option<Box<TabSnapshot>>,
     pub require_profile: Option<ProfileId>,
     pub opens_split: bool,
+    pub container: Option<ContainerId>,
+    pub by_page: bool,
 }
 
 impl NewTab {
@@ -173,6 +176,11 @@ pub enum Action {
     RestoreClosed {
         id: EntryId,
         window: Option<WindowId>,
+    },
+    RestoreLayout {
+        window: WindowId,
+        layout: Box<crate::saved_layout::SavedLayout>,
+        close_others: bool,
     },
     ClearRecentlyClosed {
         window: Option<WindowId>,
@@ -492,6 +500,34 @@ pub enum Action {
     DeleteProfile {
         profile: ProfileId,
     },
+    CreateContainer {
+        profile: ProfileId,
+        name: String,
+        color: ColorChoice,
+        icon: Option<String>,
+    },
+    UpdateContainer {
+        profile: ProfileId,
+        container: ContainerId,
+        name: String,
+        color: ColorChoice,
+        icon: Option<String>,
+    },
+    DeleteContainer {
+        profile: ProfileId,
+        container: ContainerId,
+    },
+    OpenInContainer {
+        profile: ProfileId,
+        container: Option<ContainerId>,
+        window: Option<WindowId>,
+        url: Option<String>,
+        new_window: bool,
+    },
+    MoveTabToContainer {
+        tab: TabId,
+        container: Option<ContainerId>,
+    },
     ReorderProfiles {
         order: Vec<ProfileId>,
     },
@@ -559,6 +595,12 @@ pub enum Action {
         window: Option<WindowId>,
     },
     RecordVisit {
+        profile: ProfileId,
+        url: String,
+        title: String,
+        favicon: Option<String>,
+    },
+    UpdateVisit {
         profile: ProfileId,
         url: String,
         title: String,

@@ -96,9 +96,9 @@ fn a_new_name_or_description_needs_a_fresh_review() {
         ),
         Ok(true)
     );
-    for spoofed in [&renamed, &redescribed] {
-        assert!(super::super::grants::needs_review(spoofed, book.get("a")));
-        assert!(!super::super::grants::effective(spoofed, book.get("a").unwrap()).enabled);
+    for updated in [&renamed, &redescribed] {
+        assert!(!super::super::grants::needs_review(updated, book.get("a")));
+        assert!(super::super::grants::effective(updated, book.get("a").unwrap()).enabled);
     }
 }
 
@@ -176,4 +176,43 @@ fn entry_paths_stay_inside_the_plugin() {
     ] {
         assert!(!valid_entry(bad), "{bad}");
     }
+}
+
+#[test]
+fn api_version_defaults_to_current_and_rejects_unsupported_versions() {
+    let defaulted = parse(r#"{"manifest":3,"id":"a","name":"A","main":"m.ts"}"#).unwrap();
+    assert_eq!(defaulted.api_version, HOST_API_VERSION);
+    let explicit =
+        parse(r#"{"manifest":3,"apiVersion":1,"id":"a","name":"A","main":"m.ts"}"#).unwrap();
+    assert_eq!(explicit.api_version, HOST_API_VERSION);
+    let unsupported =
+        parse(r#"{"manifest":3,"apiVersion":2,"id":"a","name":"A","main":"m.ts"}"#).unwrap_err();
+    assert!(
+        unsupported
+            .iter()
+            .any(|problem| problem.contains("apiVersion")),
+        "{unsupported:?}"
+    );
+}
+
+#[test]
+fn a_slot_entry_must_name_its_slot_and_appends_by_default() {
+    let manifest = parse(
+        r#"{"manifest":3,"id":"footer-note","name":"Footer Note","capabilities":{"chrome":true},
+            "contributes":{"slots":[{"slot":"sidebar.footer","view":"src/footer.tsx"}]}}"#,
+    )
+    .expect("a sidebar.footer slot is valid");
+    assert_eq!(manifest.slots.len(), 1);
+    assert_eq!(manifest.slots[0].slot, SlotId::SidebarFooter);
+    assert_eq!(manifest.slots[0].mode, Composition::Append);
+    let problems = parse(
+        r#"{"manifest":3,"id":"footer-note","name":"Footer Note","capabilities":{"chrome":true},
+            "contributes":{"slots":[{"view":"src/footer.tsx"}]}}"#,
+    )
+    .unwrap_err()
+    .join("\n");
+    assert!(
+        problems.contains("contributes.slots[0].slot must name a chrome slot like sidebar.footer"),
+        "{problems}"
+    );
 }

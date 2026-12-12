@@ -41,8 +41,7 @@ impl OnboardingWindowView {
                     placeholder: ink.steps,
                     caret: ink.title,
                     selection: ink.tile_border_selected,
-                    font_size: crate::primitives::tokens::type_size::body(),
-                    weight: FontWeight::NORMAL,
+                    ..InputStyle::default()
                 },
                 cx,
             );
@@ -133,7 +132,7 @@ impl OnboardingWindowView {
         if !pins.is_empty() {
             self.pin_sites(&pins);
         }
-        self.state = self.host.store().snapshot();
+        self.refresh_state();
     }
 
     fn adopt_choices(&mut self, choices: &SetupChoices, lines: Vec<String>) {
