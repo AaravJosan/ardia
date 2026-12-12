@@ -13,11 +13,11 @@
 # profile swipe → main-thread run-loop turn p99, new window → on screen. A row fails when the pooled ranges separate
 # or the candidate is worse in both rounds by more than the control's own round-to-round spread (gate-verdict.mjs).
 # Both copies are signed ad hoc (scratch launches use the mock keychain), so it runs over ssh with a locked keychain.
-# INT, TERM or HUP (scripts/agent/locked passes them to this script alone) stops the running bench's whole process group,
-# waits for it, stops the app instances under --out (bench-sweep.mjs) and exits 130, 143 or 129, so the perflab lock is
-# never given back while a bench still runs.
+# INT, TERM or HUP (scripts/agent/locked passes them to this script alone) stops the running bench's whole process group
+# (HUP reaches it as TERM, which native-bench quits its instances on), waits for it, stops the app instances under --out
+# (bench-sweep.mjs) and exits 130, 143 or 129, so the perflab lock is never given back while a bench still runs.
 # Exit: 0 pass, 1 a row fails, 2 a round is invalid, 10 no candidate or control, 12 prepare, 13 and 14 the rounds,
-# 15 no verdict or it couldn't be saved, 64 usage or an --out too deep for the control socket,
+# 15 no verdict or it couldn't be saved, 64 usage or an --out too deep for the control socket or holding whitespace,
 # 75 the perflab lock stayed busy (GATE_LOCK_WAIT seconds, default 1800).
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -74,8 +74,15 @@ version=""
 [[ "$candidate" == *.app ]] && [ -d "$candidate" ] && version="$(info "$candidate" CFBundleShortVersionString || true)"
 work_name="${version:-$(basename "$candidate" | sed -E 's/\.(app|dmg|zip)$//; s/^[Aa][Rr][Dd][Ii][Aa]-//')}"
 out="${out:-$HOME/ardia-scratch/qg-${work_name//-nightly./n}}"
+refuse_spaced_out() {
+  case "$out" in
+    *[[:space:]]*) code=64 die "--out '$out' holds whitespace: bench-sweep.mjs finds a cancelled gate's app instances by the --out in their environment, which ps prints split on whitespace, so they would outlive a cancel; pass an --out without spaces" ;;
+  esac
+}
+refuse_spaced_out
 mkdir -p "$out"
 out="$(cd "$out" && pwd -P)"
+refuse_spaced_out
 deepest_socket="$out/round2/candidate/data/launch-9/ArdiaControl.sock"
 [ "$(printf %s "$deepest_socket" | LC_ALL=C wc -c)" -le 103 ] ||
   code=64 die "--out $out is too deep: $deepest_socket would pass macOS's 103-byte Unix socket path limit, so the bench could never reach the app; pass a shorter --out"
@@ -102,7 +109,8 @@ labels=(--label candidate --control-label control)
 child="" launching="" pending_signal="" pending_code=""
 # shellcheck disable=SC2329
 stop_on() {
-  local signal="$1" exit_code="$2"
+  local signal="$1" exit_code="$2" forward="$1"
+  [ "$signal" != HUP ] || forward=TERM
   trap '' INT TERM HUP
   if [ -n "$child" ]; then
     for _ in $(seq 1 50); do
@@ -110,7 +118,7 @@ stop_on() {
       kill -0 "$child" 2>/dev/null || break
       sleep 0.1
     done
-    kill -"$signal" -- -"$child" 2>/dev/null || kill -"$signal" "$child" 2>/dev/null || true
+    kill -"$forward" -- -"$child" 2>/dev/null || kill -"$forward" "$child" 2>/dev/null || true
     for _ in $(seq 1 150); do
       kill -0 -- -"$child" 2>/dev/null || kill -0 "$child" 2>/dev/null || break
       sleep 0.2
