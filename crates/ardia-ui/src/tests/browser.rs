@@ -525,6 +525,42 @@ fn copy_url_uses_the_highlighted_address_without_opening_it(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn copy_url_translates_the_highlighted_address_notice(cx: &mut TestAppContext) {
+    let b = H::open(cx);
+    b.set(cx, "language", "zh-Hans");
+    b.keys(cx, "cmd-l");
+    b.typed(cx, "google.com");
+    b.keys(cx, "cmd-shift-c");
+    assert_eq!(copied_text(cx).as_deref(), Some("https://google.com"));
+    assert_eq!(b.toasts()[0].message, "已拷贝网址");
+}
+
+#[gpui::test]
+fn copy_url_translates_page_clean_link_and_multiple_link_notices(cx: &mut TestAppContext) {
+    let b = H::open(cx);
+    b.set(cx, "language", "zh-Hans");
+    let first = b.active();
+    b.keys(cx, "cmd-shift-c");
+    assert_eq!(b.toasts()[0].message, "已拷贝当前网址");
+    let other = b.new_tab(cx, "https://example.org/story?utm_source=test");
+    b.keys(cx, "cmd-shift-c");
+    assert!(
+        b.toasts()
+            .iter()
+            .any(|t| t.message == "已拷贝不含跟踪参数的净化链接")
+    );
+    b.act(
+        cx,
+        Action::SelectTabs {
+            window: b.window.clone(),
+            tabs: vec![first, other],
+        },
+    );
+    b.keys(cx, "cmd-shift-c");
+    assert!(b.toasts().iter().any(|t| t.message == "已拷贝 2 个链接"));
+}
+
+#[gpui::test]
 fn rebound_copy_url_follows_the_highlight_to_an_open_tab(cx: &mut TestAppContext) {
     let b = H::open(cx);
     let first = b.active();

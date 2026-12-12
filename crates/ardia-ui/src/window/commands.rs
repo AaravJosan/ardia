@@ -241,7 +241,8 @@ impl BrowserWindowView {
                 ardia_telemetry::counts::count("url_copies");
                 ardia_telemetry::counts::count("url_copies_of_selected_tabs");
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                let message = format!("Copied {} Links", selected.len());
+                let count = selected.len().to_string();
+                let message = crate::i18n::tf("Copied {count} Links", &[("count", &count)]);
                 let toast = crate::popovers::toast::copied(message, motion_clock::now_ms());
                 self.push_toast(toast, window, cx);
             }

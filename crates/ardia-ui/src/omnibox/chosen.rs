@@ -21,7 +21,7 @@ impl super::CommandPanel {
             ardia_telemetry::counts::count("url_copies_cleaned");
             crate::popovers::menu_items::copied_link_message(url)
         } else {
-            "Copied URL"
+            crate::i18n::t("Copied URL")
         };
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
         ardia_telemetry::counts::count("url_copies");
