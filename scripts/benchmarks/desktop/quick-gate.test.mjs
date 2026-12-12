@@ -15,6 +15,7 @@ const macOnly = { skip: process.platform !== "darwin" && "quick-gate.sh unpacks 
 const BENCH_STUB = `#!/bin/sh
 [ -z "$QG_CALLS" ] || printf '%s\\n' "$*" >> "$QG_CALLS"
 case "$1" in
+  --input-type=module) exec "$QG_NODE" "$@" ;;
   */gate-verdict.mjs) printf '%s' "$QG_VERDICT"; exit "\${QG_VERDICT_STATUS:-0}" ;;
   */bench-sweep.mjs) [ -z "$QG_REAL_SWEEP" ] || exec "$QG_NODE" "$@"; exit "\${QG_SWEEP_STATUS:-0}" ;;
 esac
@@ -90,6 +91,13 @@ function executable(file, text) {
   chmodSync(file, 0o755);
 }
 
+function copySweep(repo) {
+  mkdirSync(join(repo, "scripts/benchmarks/desktop"), { recursive: true });
+  copyFileSync(join(here, "bench-sweep.mjs"), join(repo, "scripts/benchmarks/desktop/bench-sweep.mjs"));
+  mkdirSync(join(repo, "scripts/lib"), { recursive: true });
+  copyFileSync(join(here, "../../lib/pid.mjs"), join(repo, "scripts/lib/pid.mjs"));
+}
+
 function withGate({ version = "0.2.51-nightly.2", archive = null, args = () => [], env = {}, before = () => {} }, inspect) {
   const scratch = mkdtempSync("/tmp/qgh-");
   try {
@@ -99,6 +107,7 @@ function withGate({ version = "0.2.51-nightly.2", archive = null, args = () => [
     const script = join(repo, "scripts/benchmarks/desktop/quick-gate.sh");
     mkdirSync(dirname(script), { recursive: true });
     copyFileSync(join(here, "quick-gate.sh"), script);
+    copySweep(repo);
     executable(join(repo, "scripts/agent/unregister-builds"), "#!/bin/sh\nexit 0\n");
     execFileSync("git", ["init", "-q", repo]);
     const bin = join(scratch, "bin");
@@ -119,7 +128,7 @@ function withGate({ version = "0.2.51-nightly.2", archive = null, args = () => [
     const run = spawnSync("bash", [script, candidate, "--control", control, ...args(ctx)], {
       encoding: "utf8",
       timeout: 60_000,
-      env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, QUICK_GATE_LOCKED: "1", QG_ARGS: benchArgs, ...env },
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, QUICK_GATE_LOCKED: "1", QG_ARGS: benchArgs, QG_NODE: process.execPath, ...env },
     });
     const prepArgs = existsSync(benchArgs) ? readFileSync(benchArgs, "utf8").split("\n") : null;
     const prep = prepArgs && prepArgs[prepArgs.indexOf("--out") + 1];
@@ -171,6 +180,17 @@ test("an --out holding whitespace is refused before anything is prepared, since 
       assert.match(run.stderr, /holds whitespace: bench-sweep\.mjs finds a cancelled gate's app instances/);
       assert.equal(prep, null);
       assert.ok(!existsSync(join(scratch, dir)), `${JSON.stringify(dir)} was created before it was refused`);
+    });
+  }
+});
+
+test("an --out bench-sweep.mjs refuses to sweep (home, a shared temporary folder) is refused before anything is prepared", macOnly, () => {
+  for (const [out, why] of [[({ home }) => home, /holds the home folder/], [() => "/var/tmp", /is a shared temporary folder/]]) {
+    withGate({ args: (ctx) => ["--out", out(ctx)] }, ({ run, prep, log }) => {
+      assert.equal(run.status, 64, log);
+      assert.match(run.stderr, why);
+      assert.match(run.stderr, /bench-sweep\.mjs would refuse to stop a cancelled gate's app instances there/);
+      assert.equal(prep, null);
     });
   }
 });
@@ -229,11 +249,7 @@ async function withCancellableGate({ prefix, underLock = false, realSweep = fals
     copyFileSync(join(here, "quick-gate.sh"), script);
     executable(join(repo, "scripts/agent/unregister-builds"), "#!/bin/sh\nexit 0\n");
     if (underLock) executable(join(repo, "scripts/agent/locked"), readFileSync(join(here, "../../agent/locked"), "utf8"));
-    if (realSweep) {
-      copyFileSync(join(here, "bench-sweep.mjs"), join(dirname(script), "bench-sweep.mjs"));
-      mkdirSync(join(repo, "scripts/lib"), { recursive: true });
-      copyFileSync(join(here, "../../lib/pid.mjs"), join(repo, "scripts/lib/pid.mjs"));
-    }
+    copySweep(repo);
     execFileSync("git", ["init", "-q", repo]);
     executable(join(scratch, "bin", "node"), BENCH_STUB);
     const candidate = fakeApp(join(scratch, "candidate"), "0.2.52-nightly.2");
