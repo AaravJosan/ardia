@@ -16,6 +16,8 @@ series_win.py takes them, and lists every problem with the file and line it come
   through $AC_MAC_BUILD_DIR, $AC_WIN_BUILD_DIR, $AC_REPO, the script's own folder, or a variable the script sets to
   a repository folder with `cd … && pwd`; other variables point into the Chromium build tree, outside the repository.
   Each path is judged by engine-key.py's own plan, so the declaration is normalized and excluded as the key does it.
+  A test tree engine/engine-key.test-paths names may ride along with a layer the build copies, as the shared layer's
+  tests do, but the key leaves it out, so no source Windows compiles may sit in one.
 - the engine/ardiacore-linux files //ardia/win compiles as they are (the WebUI shell) all exist and are
   accepted-linux-sources.txt, and linux-probe.gn still makes the compile probe's BUILD.gn.
 
@@ -256,7 +258,7 @@ def engine_key_module():
     return module
 
 
-def declared_inputs(problems):
+def declared_inputs(problems, compiled):
     where = os.path.relpath(build.KEY_INPUTS, build.REPO)
     key = engine_key_module()
     try:
@@ -271,6 +273,11 @@ def declared_inputs(problems):
         if declared[field] != wanted:
             problems.append(f'{where}: {field} is {declared[field]!r}, but series_win.py reads {wanted!r}')
     hashed = lambda path: path in plan.series or plan.counts(path)
+    test_only = lambda path: key.test_only(plan.test_paths, path)
+    layer = os.path.dirname(build.LAYER_BUILD)
+    for rel in compiled or []:
+        if test_only(f'{layer}/{rel}'):
+            problems.append(f'{build.LAYER_BUILD}: Windows compiles `{rel}`, which {key.TEST_PATHS} leaves out of the Windows key')
     for script in sorted(script_inputs()):
         if not hashed(script):
             problems.append(f'{where}: a Windows build step runs or sources {script}, which the Windows key does not hash')
@@ -281,10 +288,10 @@ def declared_inputs(problems):
         if listing not in declared['resource_lists']:
             problems.append(f'{where}: 03-helium.py brands with {listing}, which resource_lists does not name')
     for path in observed['files']:
-        if not hashed(path):
+        if not hashed(path) and not test_only(path):
             problems.append(f'{where}: the Windows build reads {path}, which the Windows key does not hash')
     for folder in observed['folders']:
-        if not hashed(folder):
+        if not hashed(folder) and not test_only(folder):
             problems.append(f'{where}: the Windows build lists {folder}, which no Windows key tree covers')
 
 
@@ -311,7 +318,7 @@ def main():
     patches = patch_names(problems)
     sources = layer_sources(problems)
     attempt(problems, build.launch_switches_source)
-    declared_inputs(problems)
+    declared_inputs(problems, sources)
     linux = linux_sources(problems)
     if args.accept:
         if problems or sources is None or linux is None:

@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Tests that scripts/windows/engine/prebuilt.json pins the Windows engine key of the commit its engine was built from
-(engine/engine-key.sh --platform win <source>), and that the patches the key hashes are the ones series_win.py applies.
-Needs the source commit in this checkout (CI checks out with fetch-depth: 0).
+(engine/engine-key.sh --platform win <source>), keyed with this checkout's engine/engine-key.test-paths so a change to
+the test trees the key leaves out moves the pin without a new engine, and that the patches the key hashes are the ones
+series_win.py applies. Needs the source commit in this checkout (CI checks out with fetch-depth: 0).
 
 Usage: python3 scripts/windows/engine/prebuilt_test.py
 """
 import gc
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 import warnings
 
@@ -20,10 +23,30 @@ import series_win as build
 
 PREBUILT = os.path.join(build.HERE, 'prebuilt.json')
 ENGINE_KEY = os.path.join(build.REPO, 'engine', 'engine-key.sh')
+TEST_PATHS = 'engine/engine-key.test-paths'
 
 
-def git(*args):
-    return subprocess.run(['git', '-C', build.REPO, *args], capture_output=True, text=True)
+def git(*args, env=None):
+    return subprocess.run(['git', '-C', build.REPO, *args], capture_output=True, text=True, env=env)
+
+
+def with_checkout_test_paths(commit):
+    scratch = tempfile.mkdtemp(prefix='prebuilt-key-')
+    try:
+        env = {**os.environ, 'GIT_INDEX_FILE': os.path.join(scratch, 'index')}
+        steps = [('read-tree', commit)]
+        if os.path.isfile(os.path.join(build.REPO, TEST_PATHS)):
+            blob = git('hash-object', '-w', '--', TEST_PATHS).stdout.strip()
+            steps.append(('update-index', '--add', '--cacheinfo', f'100644,{blob},{TEST_PATHS}'))
+        else:
+            steps.append(('update-index', '--force-remove', '--', TEST_PATHS))
+        for step in steps:
+            done = git(*step, env=env)
+            if done.returncode != 0:
+                raise AssertionError(f'git {step[0]} failed: {done.stderr.strip()}')
+        return git('write-tree', env=env).stdout.strip()
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 class PrebuiltKeyTest(unittest.TestCase):
@@ -50,11 +73,12 @@ class PrebuiltKeyTest(unittest.TestCase):
         source = self.pin['source']
         if git('cat-file', '-e', f'{source}^{{commit}}').returncode != 0:
             self.fail(f'{source}, the prebuilt engine\'s source, is not in this checkout: fetch its history (fetch-depth: 0)')
-        keyed = subprocess.run([ENGINE_KEY, '--platform', 'win', source], capture_output=True, text=True)
+        keyed = subprocess.run([ENGINE_KEY, '--platform', 'win', with_checkout_test_paths(source)], capture_output=True, text=True)
         self.assertEqual(keyed.returncode, 0, keyed.stderr)
         self.assertEqual(keyed.stdout.strip(), self.pin['key'],
-                         f'scripts/windows/engine/prebuilt.json: the Windows key of {source[:12]} is {keyed.stdout.strip()}, '
-                         'not the pinned key: pin the key engine/engine-key.sh --platform win gives the engine\'s source commit')
+                         f'scripts/windows/engine/prebuilt.json: the Windows key of {source[:12]} with this checkout\'s {TEST_PATHS} '
+                         f'is {keyed.stdout.strip()}, not the pinned key: pin the key engine/engine-key.sh --platform win gives '
+                         'the engine\'s source commit with this checkout\'s test paths')
 
     def test_the_key_hashes_the_patches_the_build_applies_in_order(self):
         planned = build.plan_patches(build.checkout_text)

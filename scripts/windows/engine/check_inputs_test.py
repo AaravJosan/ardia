@@ -133,6 +133,24 @@ class AcceptTest(unittest.TestCase):
         self.assertIn('the Windows build reads engine/chromium/src/chrome/browser/ardia/BUILD.gn, which the Windows key does not hash',
                       result.stdout)
 
+    def test_the_test_trees_a_layer_copy_carries_stay_out_of_the_windows_key(self):
+        paths = subprocess.run([os.path.join(self.root, 'engine', 'engine-key.sh'), '--platform', 'win', '--paths'],
+                               capture_output=True, text=True, cwd=self.root)
+        self.assertEqual(paths.returncode, 0, paths.stderr)
+        for tree in ('engine/chromium/src/chrome/browser/ardia/tests', 'scripts/windows/engine/tests'):
+            self.assertIn(f':(exclude,glob){tree}/**', paths.stdout.split('\n'))
+        result = self.accept()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('chrome/browser/ardia/tests/', result.stdout)
+
+    def test_a_source_windows_compiles_that_a_test_path_names_is_refused(self):
+        with open(os.path.join(self.root, 'engine', 'engine-key.test-paths'), 'a') as f:
+            f.write('engine/chromium/src/chrome/browser/ardia/ac_autofill.cc\n')
+        result = self.accept()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Windows compiles `ac_autofill.cc`, which engine/engine-key.test-paths leaves out of the Windows key',
+                      result.stdout)
+
     def test_an_exclusion_spelled_with_dot_is_judged_as_the_key_reads_it(self):
         self.declare(lambda declared: declared['excluded'].append('./scripts/windows/engine/src'))
         result = self.accept()
