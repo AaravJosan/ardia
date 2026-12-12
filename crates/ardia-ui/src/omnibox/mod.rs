@@ -1,5 +1,6 @@
 pub mod chosen;
 pub mod frame;
+pub mod held_rows;
 pub mod hero;
 pub mod key_loss;
 pub mod labels;
@@ -39,9 +40,10 @@ use ardia_state::{BrowserState, TabId, WindowId};
 use gpui::{AppContext, Entity, Pixels, Point, Window};
 
 use crate::keybindings;
-use crate::primitives::text_input::{InputStyle, TextInput};
+use crate::primitives::text_input::{Edit, InputStyle, TextInput};
 
 pub use frame::Variant;
+pub use held_rows::{rows_wait, same_rows};
 pub use view::command_panel;
 
 pub const SUGGESTION_LIMIT: usize = 8;
@@ -165,20 +167,6 @@ struct WaitingRows {
     result: SuggestionResult,
     completion: String,
     offered: Option<SearchScope>,
-}
-
-pub fn same_rows(a: &[Suggestion], b: &[Suggestion]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.key() == y.key())
-}
-
-pub fn rows_wait(
-    holding: bool,
-    shown_key: Option<&str>,
-    shown: &[Suggestion],
-    key: &str,
-    next: &[Suggestion],
-) -> bool {
-    holding && shown_key == Some(key) && !shown.is_empty() && !same_rows(shown, next)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -835,8 +823,7 @@ impl CommandPanel {
         &mut self,
         state: &BrowserState,
         window: &WindowId,
-        deleting: bool,
-        inserted: usize,
+        edit: Edit,
         now: i64,
         cx: &mut gpui::App,
     ) {
@@ -878,7 +865,7 @@ impl CommandPanel {
         if !self.remote_fits_typed() || self.remote_request(state, window).is_none() {
             self.forget_remote();
         }
-        let prevent = deleting || inserted_many(&before, &self.typed, inserted);
+        let prevent = edit.deleting || inserted_many(&before, &self.typed, edit.inserted);
         self.rebuild(state, window, prevent, now, &indexed, cx);
     }
 
@@ -2397,7 +2384,7 @@ mod tests {
                 panel
                     .input
                     .update(cx, |input, cx| input.set_text(text.to_owned(), false, cx));
-                panel.refresh(state, &win, false, 0, 20_000, cx);
+                panel.refresh(state, &win, Edit::default(), 20_000, cx);
             });
         };
 
@@ -2530,7 +2517,7 @@ mod tests {
                 panel
                     .input
                     .update(cx, |input, cx| input.set_text(host.to_owned(), false, cx));
-                panel.refresh(state, &win, false, 0, 20_000, cx);
+                panel.refresh(state, &win, Edit::default(), 20_000, cx);
                 panel.offered.as_ref().map(|scope| scope.host.clone())
             })
         };
@@ -2690,7 +2677,7 @@ mod tests {
                 panel
                     .input
                     .update(cx, |input, cx| input.set_text(host.to_owned(), false, cx));
-                panel.refresh(state, &win, false, 0, 20_000, cx);
+                panel.refresh(state, &win, Edit::default(), 20_000, cx);
                 panel.offered.as_ref().map(|scope| scope.host.clone())
             })
         };
@@ -2829,7 +2816,7 @@ mod tests {
                 panel
                     .input
                     .update(cx, |input, cx| input.set_text(typed.to_owned(), false, cx));
-                panel.refresh(&s, &win, false, 0, 20_000, cx);
+                panel.refresh(&s, &win, Edit::default(), 20_000, cx);
             });
         }
         assert_eq!(panel.shown_completion(), "hub.com");
@@ -2887,7 +2874,7 @@ mod tests {
                 panel
                     .input
                     .update(cx, |input, cx| input.set_text(typed.to_owned(), false, cx));
-                panel.refresh(&s, &win, false, 0, 20_000, cx);
+                panel.refresh(&s, &win, Edit::default(), 20_000, cx);
             });
         }
         assert_eq!(panel.shown_completion(), "hub.com");

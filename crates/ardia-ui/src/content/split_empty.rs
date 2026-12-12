@@ -453,7 +453,7 @@ impl BrowserWindowView {
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputEvent::Changed { deleting, inserted } => {
+            InputEvent::Changed { edit } => {
                 let state = std::sync::Arc::clone(&self.state);
                 let window_id = self.window_id.clone();
                 let host = std::sync::Arc::clone(&self.host);
@@ -466,14 +466,8 @@ impl BrowserWindowView {
                         &state,
                         &window_id,
                     );
-                    pane.panel.refresh(
-                        &state,
-                        &window_id,
-                        *deleting,
-                        *inserted,
-                        ardia_state::store::now_ms(),
-                        cx,
-                    );
+                    pane.panel
+                        .refresh(&state, &window_id, *edit, ardia_state::store::now_ms(), cx);
                     pane.panel.input.update(cx, |input, cx| {
                         input.set_placeholder(SEARCH_PLACEHOLDER, cx)
                     });

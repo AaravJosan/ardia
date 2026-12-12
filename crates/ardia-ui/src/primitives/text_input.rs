@@ -351,9 +351,15 @@ pub enum SubmitKind {
     Shift,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Edit {
+    pub deleting: bool,
+    pub inserted: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InputEvent {
-    Changed { deleting: bool, inserted: usize },
+    Changed { edit: Edit },
     Submit(SubmitKind),
     Cancel,
     Up,
@@ -1508,7 +1514,9 @@ impl TextInput {
         self.granularity = Step::Character;
         self.viewport.goal_x = None;
         self.viewport.reveal_caret = true;
-        cx.emit(InputEvent::Changed { deleting, inserted });
+        cx.emit(InputEvent::Changed {
+            edit: Edit { deleting, inserted },
+        });
         cx.notify();
     }
 
@@ -1639,8 +1647,10 @@ impl TextInput {
         self.refused_long = refused;
         if refused {
             cx.emit(InputEvent::Changed {
-                deleting,
-                inserted: 0,
+                edit: Edit {
+                    deleting,
+                    inserted: 0,
+                },
             });
             cx.notify();
         }
@@ -3445,8 +3455,10 @@ impl EntityInputHandler for TextInput {
         self.viewport.goal_x = None;
         self.viewport.reveal_caret = true;
         cx.emit(InputEvent::Changed {
-            deleting: self.text.len() < previous_len,
-            inserted,
+            edit: Edit {
+                deleting: self.text.len() < previous_len,
+                inserted,
+            },
         });
         cx.notify();
     }
@@ -4338,8 +4350,8 @@ mod tests {
         let log = seen.clone();
         cx.update(|_, cx| {
             cx.subscribe(&input, move |_, event: &InputEvent, _| {
-                if let InputEvent::Changed { deleting, inserted } = event {
-                    log.borrow_mut().push((*deleting, *inserted));
+                if let InputEvent::Changed { edit } = event {
+                    log.borrow_mut().push((edit.deleting, edit.inserted));
                 }
             })
             .detach()

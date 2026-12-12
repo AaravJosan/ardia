@@ -152,7 +152,7 @@ impl BrowserWindowView {
             return;
         }
         let outcome = match event {
-            InputEvent::Changed { deleting, inserted } => {
+            InputEvent::Changed { edit } => {
                 self.panel.extensions =
                     crate::omnibox::extension_candidates(&self.host.extensions(&self.window_id));
                 self.panel.providers = crate::omnibox::provider_queries::discover_providers(
@@ -167,14 +167,8 @@ impl BrowserWindowView {
                         ardia_telemetry::ids::now_ms(),
                     );
                 }
-                self.panel.refresh(
-                    &state,
-                    &self.window_id,
-                    *deleting,
-                    *inserted,
-                    Self::now(),
-                    cx,
-                );
+                self.panel
+                    .refresh(&state, &self.window_id, *edit, Self::now(), cx);
                 if let Some(tab) = &hero
                     && !self.panel.result.items.is_empty()
                 {
