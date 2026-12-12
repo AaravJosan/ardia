@@ -6530,9 +6530,10 @@ Whole stack (`SettingsView.swift`):
 - Presentation: main uses a plain `.sheet(item:)` from `RootView`, with no presentation modifiers. On iPhone ours is
   Expo UI's `BottomSheet` with none either (`ExpoSettingsSheet`): system detent, corners, drag to dismiss and
   scaled-back page; Done and a drag both close Settings through `onIsPresentedChange`.
-- Done (`ExpoSettingsDone.tsx`) is plain semibold system blue text on every Settings page, with no glass capsule
-  behind it: its `ToolbarItem` passes `sharedBackground="hidden"`, which our `@expo/ui` patch maps to iOS 26's
-  `.sharedBackgroundVisibility(.hidden)`. The toolbar item keeps its tap area. Archive and Library keep the capsule.
+- Done appears at the root of the Settings sheet. Pushed pages keep their Back button. On iPhone,
+  `ExpoSettingsDone.tsx` passes `sharedBackground="hidden"` to the toolbar item. Our `@expo/ui` patch maps
+  it to SwiftUI's `.sharedBackgroundVisibility(.hidden)`, leaving the blue label and its tap area intact.
+  Archive and Library keep the capsule. Android's Glass and Classic layouts also show Done as plain text.
 - Every page a screen links to is drawn whole before the tap, so a push slides in with its title and rows from the
   first frame (#4066; a title-only placeholder slid in empty for about 380 ms). A page drawn early touches no
   network and no site data: its mount work (refreshes, `settings_panes_opened`) runs through `useWhenOpened` each
