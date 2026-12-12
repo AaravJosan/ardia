@@ -264,11 +264,10 @@ function MoreRows({ shown, children }: { shown: boolean; children: ReactNode }) 
   }, [shown, reveal]);
   const clip = useAnimatedStyle(() => ({
     height: height.value * (reduceMotion ? Number(shown) : reveal.value),
-    opacity: reveal.value,
-    overflow: "hidden",
   }), [shown, reduceMotion]);
+  const fade = useAnimatedStyle(() => ({ opacity: reveal.value }));
   return (
-    <Animated.View testID="pageMenuMoreRows" pointerEvents={shown ? "auto" : "none"} accessibilityElementsHidden={!shown} importantForAccessibility={shown ? "auto" : "no-hide-descendants"} style={clip}>
+    <Animated.View testID="pageMenuMoreRows" collapsable={false} pointerEvents={shown ? "auto" : "none"} accessibilityElementsHidden={!shown} importantForAccessibility={shown ? "auto" : "no-hide-descendants"} style={[styles.moreClip, clip, fade]}>
       <View style={styles.moreContent} onLayout={(event) => { height.value = event.nativeEvent.layout.height; }}>
         <DividedRows rows={Children.toArray(children)} leadingDivider />
       </View>
@@ -410,6 +409,7 @@ const styles = StyleSheet.create({
   tileSquare: { aspectRatio: 1 },
   tileLarge: { minHeight: pageMenuCards.largeTextTileHeight },
   medium: { fontWeight: "500" },
+  moreClip: { overflow: "hidden" },
   moreContent: { position: "absolute", top: 0, left: 0, right: 0 },
   group: { borderRadius: pageMenuCards.groupRadius, ...smoothCorners, overflow: "hidden" },
   divider: { height: pageMenuCards.divider, marginLeft: LABEL_START },
