@@ -10,7 +10,7 @@ import { ActionButton, font, radius, settingsLayout, space, useReduceMotion, use
 export const pairingTitle = "Enter Pairing Code";
 export const pairingHint = "On your computer, open Ardia Sync, choose Connect Another Device, then Get Pairing Code.";
 
-export function PairingCode({ onClose, onConnected }: { onClose: () => void; onConnected: () => void }) {
+export function PairingCode({ visible = true, onClose, onConnected, onDismiss }: { visible?: boolean; onClose: () => void; onConnected: () => void; onDismiss?: () => void }) {
   const theme = useTheme();
   const reduceMotion = useReduceMotion();
   const [code, setCode] = useState("");
@@ -54,7 +54,7 @@ export function PairingCode({ onClose, onConnected }: { onClose: () => void; onC
   };
 
   return (
-    <Modal visible presentationStyle="fullScreen" animationType={reduceMotion ? "fade" : "slide"} onRequestClose={close}>
+    <Modal visible={visible} presentationStyle="fullScreen" animationType={reduceMotion ? "fade" : "slide"} onRequestClose={close} onDismiss={onDismiss}>
       <SettingsPage title={pairingTitle} leading={<BarButton title={dismissWords.cancel} onPress={close} />} onClose={Platform.OS === "android" ? close : undefined} dismissesKeyboard>
         <View style={styles.content}>
           <Text accessibilityLiveRegion="polite" style={[font.body, { color: theme.secondaryLabel }]}>

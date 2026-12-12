@@ -60,7 +60,8 @@ export function ExpoSyncConnectPage() {
   const buttonsFit = window.width - STEP_CHROME >= PHRASE_BUTTONS_WIDTH * window.fontScale;
   const phrase = useConnectDraft((s) => s.phrase);
   const [scans] = useState(canScanCodes);
-  const [pairing, setPairing] = useState(false);
+  const [pairing, setPairing] = useState<"open" | "connected" | null>(null);
+  const pairedAway = useRef(false);
   const [scanning, setScanning] = useState(false);
   const [coverShown, setCoverShown] = useState(false);
   const scannerExit = useRef<ScannerExit | null>(null);
@@ -109,6 +110,18 @@ export function ExpoSyncConnectPage() {
     if (next.pushWords) pushSettings({ page: "syncWords" });
   };
 
+  const paired = () => {
+    pairedAway.current = true;
+    setPairing("connected");
+  };
+
+  const pairingGone = () => {
+    if (!pairedAway.current) return;
+    pairedAway.current = false;
+    setPairing(null);
+    finished({ result: "connected" });
+  };
+
   const connect = async () => {
     if (!hasPhrase || connecting) return;
     setConnecting(true);
@@ -127,7 +140,7 @@ export function ExpoSyncConnectPage() {
     <Form modifiers={modifierList(settingsPage(syncWords.connect), tint(PlatformColor("systemBlue")), settingsChrome(), neverBounces(), interactiveDismissDisabled(busy), isRoot ? null : navigationBarBackButtonHidden(busy))}>
       <ExpoHero title={syncWords.connect} subtitle="Connect with a code from your computer." systemImage="macbook.and.iphone" tint="sync" />
       <Section footer={<Text>{pairingHint}</Text>}>
-        <ExpoSettingsAction title={pairingTitle} size="full" isDisabled={busy} onPress={() => setPairing(true)} />
+        <ExpoSettingsAction title={pairingTitle} size="full" isDisabled={busy} onPress={() => setPairing("open")} />
       </Section>
       <Section title="Other Ways to Connect" footer={<Text>{copy().phraseStays}</Text>}>
         <ExpoStep number={1} title="Scan your Recovery Kit or enter your phrase" detail={MAC_HINT} progress={hasPhrase ? "done" : "current"}>
@@ -174,7 +187,7 @@ export function ExpoSyncConnectPage() {
         page
       )}
       <RNHostView matchContents>
-        {pairing ? <PairingCode onClose={() => setPairing(false)} onConnected={() => finished({ result: "connected" })} /> : (
+        {pairing ? <PairingCode visible={pairing === "open"} onClose={() => setPairing(null)} onConnected={paired} onDismiss={pairingGone} /> : (
           <Modal visible={scanning} presentationStyle="fullScreen" animationType={scannerPresentation(reduceMotion)} onRequestClose={() => closeScanner("cancel")} onDismiss={scannerGone}>
             <View style={styles.cover}>
               <SyncScan
