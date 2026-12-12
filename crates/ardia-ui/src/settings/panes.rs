@@ -2379,21 +2379,10 @@ fn other_keys(
     also
 }
 
-fn shortcut_rows(
-    state: &ardia_state::BrowserState,
-) -> impl Iterator<Item = ((usize, usize), SharedString, SharedString)> {
-    let paths = menu_paths();
-    let profiles_at = menu_position(Command::NextProfile.id());
+fn command_rows() -> impl Iterator<Item = ((usize, usize), SharedString, SharedString)> {
     COMMANDS
         .iter()
         .filter(|spec| spec.command != Command::TabSwitcher)
-        .filter(move |spec| {
-            if paths.is_empty() {
-                !spec.command.id().starts_with("std:")
-            } else {
-                paths.contains_key(spec.command.id())
-            }
-        })
         .map(|spec| {
             (
                 (menu_position(spec.command.id()), 1),
@@ -2401,23 +2390,30 @@ fn shortcut_rows(
                 SharedString::new_static(spec.title),
             )
         })
-        .chain([
-            (
-                (menu_position(SWITCHER_FORWARD), 1),
-                SharedString::new_static(SWITCHER_FORWARD),
-                SharedString::new_static("Tab Switcher (forward)"),
-            ),
-            (
-                (menu_position(SWITCHER_BACKWARD), 1),
-                SharedString::new_static(SWITCHER_BACKWARD),
-                SharedString::new_static("Tab Switcher (backward)"),
-            ),
-        ])
-        .chain(
-            profile_shortcut_rows(state)
-                .into_iter()
-                .map(move |(id, title)| ((profiles_at, 0), id, title)),
-        )
+}
+
+fn expanded_rows(
+    state: &ardia_state::BrowserState,
+) -> impl Iterator<Item = ((usize, usize), SharedString, SharedString)> {
+    let profiles_at = menu_position(Command::NextProfile.id());
+    [
+        (
+            (menu_position(SWITCHER_FORWARD), 1),
+            SharedString::new_static(SWITCHER_FORWARD),
+            SharedString::new_static("Tab Switcher (forward)"),
+        ),
+        (
+            (menu_position(SWITCHER_BACKWARD), 1),
+            SharedString::new_static(SWITCHER_BACKWARD),
+            SharedString::new_static("Tab Switcher (backward)"),
+        ),
+    ]
+    .into_iter()
+    .chain(
+        profile_shortcut_rows(state)
+            .into_iter()
+            .map(move |(id, title)| ((profiles_at, 0), id, title)),
+    )
 }
 
 fn resolve_shortcuts(view: &SettingsWindowView) -> Vec<ResolvedShortcut> {
@@ -2426,7 +2422,11 @@ fn resolve_shortcuts(view: &SettingsWindowView) -> Vec<ResolvedShortcut> {
     let overrides = &view.state.settings.shortcuts;
     let map = crate::keybindings::resolve_bindings_on(&sources, overrides, &view.shift_layer);
     let paths = menu_paths();
-    let mut listed: Vec<ListedShortcut> = shortcut_rows(&view.state)
+    let mut listed: Vec<ListedShortcut> = command_rows()
+        .filter(|(_, id, _)| {
+            paths.contains_key(id.as_ref()) || (paths.is_empty() && !id.starts_with("std:"))
+        })
+        .chain(expanded_rows(&view.state))
         .map(|(position, id, title)| {
             let primary = map.primary(&id).copied();
             let shown = primary.map(|s| s.format(platform));
@@ -4060,7 +4060,8 @@ fn resolve_key_hits(view: &SettingsWindowView) -> Vec<KeyHit> {
     );
     let keys = combo.format(platform);
     let paths = menu_paths();
-    shortcut_rows(&view.state)
+    command_rows()
+        .chain(expanded_rows(&view.state))
         .map(|(_, id, title)| (id, title))
         .filter(|(id, _)| {
             map.bindings(id)

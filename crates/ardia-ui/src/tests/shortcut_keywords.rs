@@ -325,3 +325,63 @@ fn a_combo_typed_in_words_counts_as_a_key_search_once_settled(cx: &mut TestAppCo
     assert_eq!(field("shortcuts_key_searches_typed"), 1);
     assert_eq!(field("shortcuts_key_searches_empty"), 0);
 }
+
+fn key_hit_ids(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<SettingsWindowView>,
+    query: &str,
+) -> Vec<String> {
+    handle
+        .update(cx, |view, _, _| {
+            view.query = query.into();
+            crate::settings::panes::key_hits(view)
+                .into_iter()
+                .map(|hit| hit.id.to_string())
+                .collect()
+        })
+        .expect("open")
+}
+
+#[gpui::test]
+fn the_settings_search_finds_every_bound_command_by_its_own_keys(cx: &mut TestAppContext) {
+    use ardia_state::shortcuts::{Key, Modifiers, Platform, default_sources};
+    let handle = settings(cx);
+    let platform = Platform::current();
+    let profiles = handle
+        .update(cx, |view, _, _| view.state.profile_order.clone())
+        .expect("open");
+    for source in default_sources(platform, &profiles)
+        .into_iter()
+        .filter(|source| !source.id.starts_with("selectTab:"))
+    {
+        for key in source
+            .keys
+            .iter()
+            .filter(|key| key.modifiers != Modifiers::NONE || matches!(key.key, Key::Function(_)))
+        {
+            let label = key.format(platform);
+            let hits = key_hit_ids(cx, handle, &label);
+            assert!(
+                hits.contains(&source.id),
+                "{label} finds {}: {hits:?}",
+                source.id
+            );
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn the_settings_search_finds_desktop_only_commands_by_their_keys(cx: &mut TestAppContext) {
+    let handle = settings(cx);
+    for (query, expected) in [
+        ("F11", "std:toggleFullScreen:"),
+        ("f11", "std:toggleFullScreen:"),
+        ("ctrl+shift+q", "std:quit:"),
+        ("Ctrl+Shift+Q", "std:quit:"),
+        ("ctrl tab", "tabSwitcher:forward"),
+        ("ctrl+shift+tab", "tabSwitcher:backward"),
+    ] {
+        assert_eq!(key_hit_ids(cx, handle, query), [expected], "{query}");
+    }
+}
