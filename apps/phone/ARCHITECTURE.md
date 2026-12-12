@@ -2316,7 +2316,7 @@ Metal.
   with the page's full address in the field, all of it selected, so typing replaces it (the arc panel used to empty
   it); from + the field is empty. Either way the open is the close run backwards: the moment `present` runs, the
   stage lays a glass shape over the control (`StageLead`, `SearchStageLead.swift`) and springs it wider on
-  `stageDeepen` (0.28, damping 1) with the control's glyph riding it, before the panel's content has laid out; once
+  `stageDeepen` (0.2, damping 1) with the control's glyph riding it, before the panel's content has laid out; once
   it has, `StageEmergence` takes the lead's shown frame and radius (the path a reopen mid-close uses) and grows it
   into the field and the card as the keyboard rises. Every cancel (dim tap, swipe down, the back action;
   all of them run `cancelSearch`) folds the panel straight back into the control it came from in one spring (`StageMorph.landsOffCentre` picks the direct
@@ -2334,7 +2334,7 @@ Metal.
   `interactive` it is the system's interactive glass, which is the +'s press (the RN lift only cancels
   `PressInPlace`'s shrink). The Space colour tints the + alone; the panel is neutral glass. On open the stage holds
   the panel's glass at the + frame and radius, then springs its frame and corners to the card on `stageDeepen`
-  (0.28, 1), with the card lens on the same spring so the clip and the glass edge never part. The fold back flies
+  (0.2, 1), with the card lens on the same spring so the clip and the glass edge never part. The fold back flies
   `StageMorphView`, whose surface is the same system glass, so the shape that lands and the + it lands on are one
   material. Not yet in a shared `UIGlassContainerEffect`: the + lives in the bar and the panel in the stage above
   the dim, two view trees at different depths, so one container cannot hold both without moving the +'s glass into
@@ -2350,7 +2350,7 @@ Metal.
   the open). The suggestions and pins sit outside the card in `trayDocked`, above the field and on the material,
   bottom-up so the best match is nearest the thumb: plain rows with hairline separators inset to the text, no
   cards, and with an empty query one row of 52 pt pinned icons (the favicon at the app-icon corner, 22.37 %)
-  above them, hidden while typing. The list reveals with the stage's `rowsReveal` fade and leaves on a 0.28 s,
+  above them, hidden while typing. The list reveals with the stage's `rowsReveal` fade and leaves on a 0.2 s,
   damping 1 spring (a short fade under Reduce Motion). The incognito switch in the field is the SF Symbol `eyes`
   (`eyes.inverse` when on) at the mic's size and colour; `hat.and.glasses` isn't in the iOS 27 symbol set.
 - **Seen on the simulator** (an iPhone 18 Pro simulator on the Mac, iOS 27.0, 60 Hz, 2026-11-24), late frames
@@ -3562,8 +3562,11 @@ everywhere. Every motion value that was picked by platform now takes the iPhone'
 
 ### Shared phone motion (2026-12-12)
 
-The search tray and Start page share a 280 ms rise. The deck entrance, docked search and drawn menus use
-critically damped springs with a 0.28 s response and overshoot clamping. Drawn menus close in 180 ms.
+The search field grows out of the bar in about 200 ms with no bounce: the stage's `stageDeepen`, `stageOpenWiden`
+and `stageOpenSpring` are critically damped 0.2 s springs on iPhone, and Android's tray arrives on a 0.2 s critically
+damped spring and rises in 200 ms. On Android a page under the search panel is frosted (`trayDim` carries a thin
+`LookFrost`), as iPhone's docked search blurs it with `SearchStageBackdrop`. The Start page keeps its 280 ms rise.
+The deck entrance and drawn menus use critically damped springs with a 0.28 s response and overshoot clamping. Drawn menus close in 180 ms.
 Sheets use a 0.34 or 0.36 s response to open and 0.28 s to close. Press release uses 0.22 s.
 With Reduce Motion the browsing bar fades in place and the compact pill changes position without sliding.
 More Actions keeps the row container mounted while its height and opacity animate independently.
@@ -3733,8 +3736,12 @@ and drawn-menu usage counts; no new telemetry fields are sent.
     tabs there. A second tap restores the regular deck and its scroll position. Closing the last Incognito card
     leaves the Incognito deck open. The Archive capsule and Open Archive stay on the regular side. Android's
     standard deck keeps regular and private tabs together. Watch `deck_incognito_switches` for use.
-  - Start, browsing and the tab deck share the iPhone bottom bar inset. On a 402 × 874 display, the 48 pt controls
-    sit 38 pt from the edges with 8 pt gaps. The glass container uses the same gap so the controls stay separate at
+  - Start, browsing and the tab deck share the iPhone bottom bar inset. On any iPhone with rounded display corners
+    (`ROUNDED_PHONE_BAR`) the 48 pt controls sit 15 pt above the bottom edge, inside the home indicator's inset as
+    Safari's bar does, and 20 pt from the sides with 8 pt gaps; square-cornered iPhones and iPads keep an even
+    16 pt. The address capsule shows a magnifier on the left, the page's domain centred between it and the `···`,
+    and the tabs button shows the tab count (up to 99+). Android keeps its bar 4 pt above the gesture handle or 8 pt
+    above the buttons. The glass container uses the same gap so the controls stay separate at
     rest. Search Tabs and its temporary label during a pull use the address field’s icon and text offsets.
     The deck header and Android deck keep their 16 pt inset. Watch `deck_bar_swipes` and `deck_bar_swipes_returned`.
   - Closing a card has no dust cloud. The card flies off the top on main's `flyAway` spring (response 0.32, no bounce), starting at the flick's speed, and the cards after it close the gap in the same frames: the order drops the card at once and a leaving record (`DeckLeave` in `lib/deckGeometry.ts`, timed by one UI-thread clock) draws it until it is off the screen. Closing the last tab lets the card leave before the start screen comes. With Reduce Motion the card fades where it is.

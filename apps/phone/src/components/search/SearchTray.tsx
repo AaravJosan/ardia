@@ -670,6 +670,7 @@ function TrayLayer({ session, closing, standby = false, onClosed }: LayerProps) 
     return departurePose.value?.lift ?? liftOf(heldLift.value, frameHeight ?? keyboard.height.value, keyboard.full.value, hasLanded.value, isClosing.value, pinned.value, floor.value, typesOnHardware.value);
   };
   const dimStyle = useAnimatedStyle(() => ({ opacity: dim.value * trayArrivalPose(arrival.value, reduceMotion).opacity * (1 - clampedProgress(drag.value, trayHeight + currentLift())) }), [trayHeight, safeBottom, reduceMotion]);
+  const frostsPage = origin === "page" && panel && !solid && !standby;
   const covered = useTrayCovers((state) => state.covers > 0);
   const trayOnTop = !closing && !covered && !voice && !standby;
   useEffect(() => {
@@ -717,6 +718,7 @@ function TrayLayer({ session, closing, standby = false, onClosed }: LayerProps) 
       {closing || standby ? null : <FabricCatchUp motion={trayMotionNow} testID="trayFabricCatchUp" />}
       {bornStandby ? <UiFrameMark testID="traySearchUiMark" style={[uiFrameMarkStyle, revealStyle]} animatedProps={shownMark} /> : null}
       <Animated.View testID="trayDim" style={[StyleSheet.absoluteFill, dimStyle]}>
+        {frostsPage ? <LookFrost source={SURFACES_FROST} variant="thin" cornerRadius={0} fill={theme.trayDim} dark={incognito || theme.dark} style={StyleSheet.absoluteFill} /> : null}
         <GestureDetector gesture={backdropTap}>
           <View
             testID="trayDimTap"
@@ -726,7 +728,7 @@ function TrayLayer({ session, closing, standby = false, onClosed }: LayerProps) 
             {...screenReaderActions([{ name: "activate", run: closeFromTouch }])}
             onAccessibilityEscape={closeFromTouch}
             collapsable={false}
-            style={[StyleSheet.absoluteFill, { backgroundColor: origin === "page" ? theme.trayDim : ink.clear }]}
+            style={[StyleSheet.absoluteFill, { backgroundColor: origin === "page" && !frostsPage ? theme.trayDim : ink.clear }]}
           />
         </GestureDetector>
       </Animated.View>
