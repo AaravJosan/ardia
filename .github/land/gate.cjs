@@ -133,6 +133,7 @@ const HEAD_PULLS_QUERY = `query($owner: String!, $name: String!, $sha: GitObject
 const IP_ALLOW_LIST = /\bIP allow list enabled\b/;
 const IP_ALLOW_LIST_TOLERANT = Symbol("ipAllowListTolerant");
 const HIDDEN_PATHS_SHOWN = 5;
+const HIDDEN_FILES = "GitHub hid some of its changed files";
 
 function isIpAllowListError(item) {
   return Boolean(item) && item.type === "FORBIDDEN" && IP_ALLOW_LIST.test(String(item.message || ""));
@@ -620,6 +621,7 @@ function visualFacts(node) {
   const info = files.pageInfo;
   const ui = uiFiles(files.nodes);
   if (ui.length) return { state: proof, files: ui.slice(0, NAMED_FILES), more: Boolean(info && info.hasNextPage) || ui.length > NAMED_FILES };
+  if (!files.nodes.every(Boolean)) return { state: "unknown", detail: HIDDEN_FILES };
   const count = files.nodes.length;
   const total = Number.isInteger(files.totalCount) ? files.totalCount : null;
   if (!info) return total !== null && total <= count ? { state: "unneeded" } : { state: "unknown", detail: "its changed files past the first page weren't listed" };
@@ -680,6 +682,7 @@ async function resolveVisual(github, repo, pull, visualCache) {
         storeVisual(visualCache, cacheKey, { state: "ui", files: listed, more: true });
         return { ...pull, visual: { state: proof, files: listed, more: true } };
       }
+      if (!files.nodes.every(Boolean)) return { ...pull, visual: { state: "unknown", detail: HIDDEN_FILES } };
       count += files.nodes.length;
       const info = files.pageInfo;
       if (!info) return { ...pull, visual: { state: "unknown", detail: "a page of its changed files came back without paging info" } };
@@ -920,6 +923,7 @@ async function openPullsAtHead(github, repo, sha) {
   const data = await github.graphql(HEAD_PULLS_QUERY, { owner: repo.owner, name: repo.repo, sha });
   const commit = data && data.repository && data.repository.object;
   const nodes = (commit && commit.associatedPullRequests && commit.associatedPullRequests.nodes) || [];
+  if (!nodes.every(Boolean)) throw new Error("GitHub hid a pull request on this head");
   return nodes.filter((node) => node && node.state === "OPEN" && node.headRefOid === sha).map((node) => node.number);
 }
 

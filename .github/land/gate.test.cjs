@@ -1416,3 +1416,29 @@ test("a check run, check suite or label GitHub nulled holds the verdict pending 
   }
   assert.equal(gate.evaluate(gate.pullFromSweepNode(graphNode())).state, "success");
 });
+
+test("a changed file GitHub nulled leaves visual proof unknown instead of unneeded, on the first page and on later pages", async () => {
+  const first = graphNode({ files: ["docs/a.md"], fileTotal: 2 });
+  first.files.nodes.push(null);
+  assert.equal(gate.visualFacts(first).state, "unknown");
+  assert.equal(gate.visualFacts(graphNode({ files: ["docs/a.md"] })).state, "unneeded");
+  const paged = fakeGithub({ pulls: { 1: graphNode({ files: ["scripts/a.sh"], moreFiles: true }) } });
+  const answer = paged.graphql;
+  paged.graphql = async (query, variables) => {
+    if (!query.includes("headRefOid baseRefOid files(")) return answer(query, variables);
+    return { repository: { pullRequest: { headRefOid: sha(1), baseRefOid: sha(9), files: { totalCount: 3, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ path: "docs/a.md" }, null] } } } };
+  };
+  const pull = await gate.readPull(paged, REPO, 1, new Map(), new Map());
+  assert.equal(pull.visual.state, "unknown");
+});
+
+test("a pull request GitHub nulled on the gated head holds the head pending instead of judging only the PRs it could see", async () => {
+  const github = fakeGithub({ pulls: { 5: graphNode({ number: 5 }) }, issues: { 12: "Issue" } });
+  const answer = github.graphql;
+  github.graphql = async (query, variables) => {
+    if (!query.includes("associatedPullRequests")) return answer(query, variables);
+    return { repository: { object: { associatedPullRequests: { nodes: [{ number: 5, state: "OPEN", headRefOid: variables.sha }, null] } } } };
+  };
+  await assert.rejects(gate.run({ github, context: { repo: REPO, eventName: "pull_request_target", payload: { pull_request: { number: 5, head: { sha: sha(5) } } } }, core: recordingCore() }), /hid a pull request/);
+  assert.deepEqual(writes(github).map((call) => call.params.status), ["in_progress"]);
+});

@@ -740,3 +740,25 @@ test("a check run GitHub nulled keeps the board's verdict pending, never green",
   const board = await shepherd.run({ github: fakeGithub({ pages: [[hidden]] }), context, core, now: NOW, appToken: "", dryRun: true });
   assert.equal(board.prs[0].gate, "pending");
 });
+
+test("a green head whose sibling read GitHub nulled stays pending on the board instead of passing", async () => {
+  const cases = {
+    repository: (data) => ({ repository: null, ...Object.fromEntries(Object.entries(data).filter(([key]) => key !== "repository")) }),
+    commit: (data) => ({ repository: { ...data.repository, h0: null } }),
+    connection: (data) => ({ repository: { ...data.repository, h0: { associatedPullRequests: null } } }),
+    "pull request": (data) => ({ repository: { ...data.repository, h0: { associatedPullRequests: { nodes: [...data.repository.h0.associatedPullRequests.nodes, null] } } } }),
+  };
+  for (const [name, hide] of Object.entries(cases)) {
+    const github = fakeGithub({ pages: [[node({ number: 1 })]] });
+    const answer = github.graphql;
+    github.graphql = async (query, variables) => {
+      const data = await answer(query, variables);
+      return /h0: object/.test(query) ? hide(data) : data;
+    };
+    const board = await shepherd.run({ github, context, core, now: NOW, appToken: "", dryRun: true });
+    assert.equal(board.prs[0].gate, "pending", name);
+    assert.match(board.prs[0].gateReasons.join("\n"), /hid a pull request that shares this head/, name);
+  }
+  const clean = await shepherd.run({ github: fakeGithub({ pages: [[node({ number: 1 })]] }), context, core, now: NOW, appToken: "", dryRun: true });
+  assert.equal(clean.prs[0].gate, "success");
+});
