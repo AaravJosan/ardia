@@ -156,7 +156,7 @@ function DrawnPageMenu({ tabId, model, open, onHidden, onToneCoverage }: PageMen
       if (!pageUi().menuOpen && pageUi().menuOpening === opening && pageUi().menuPage !== "main") closeMenuSubpage();
     };
     return (
-      <Sheet open={open} onDismiss={closePageMenu} onHidden={hiddenOnMain} onShown={menuArrived} fill={ink.solid} onTapAway={tappedAway} grabber floating={FLOATING_MENU} catchUpPingMs={MENU_CATCH_UP_PING_MS} contentHeight={fittedHeight ?? undefined}>
+      <Sheet open={open} onDismiss={closePageMenu} onHidden={hiddenOnMain} onShown={menuArrived} fill={ink.solid} onTapAway={tappedAway} grabber floating={FLOATING_MENU} halfOpen={FLOATING_MENU && page === "siteSettings"} catchUpPingMs={MENU_CATCH_UP_PING_MS} contentHeight={fittedHeight ?? undefined}>
         {confirmation}
         <LayoutAnimationConfig skipEntering>
           <Animated.View key={page} entering={FadeIn.duration(tabsMotion.surfaceFade).reduceMotion(ReduceMotion.Never)} exiting={FadeOut.duration(tabsMotion.surfaceFade).reduceMotion(ReduceMotion.Never)} style={styles.subpageSwap}>
