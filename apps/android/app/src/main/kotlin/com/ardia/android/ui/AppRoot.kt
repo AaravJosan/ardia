@@ -136,7 +136,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
         val covered = settingsOpen || library != null || archive || !onboarded
         val browsing = surface == Surface.Browsing
         val readingCovers = research != null || (browsing && page != null && (reader?.pageId == page?.id || summary?.pageId == page?.id))
-        val pageCovers = browsing && (pageMenu || fullscreen != null)
+        val pageCovers = browsing && (pageMenu || fullscreen != null || request != null)
         val miniPlayer = rememberMiniPlayer(browser, covered || search != null || linkMenu != null || readingCovers || pageCovers)
         val under = when {
             covered -> null
