@@ -163,6 +163,7 @@ val sharePhoneSources = tasks.register<SharePhoneSources>("sharePhoneSources") {
             "research/ResearchDigest.kt",
             "research/ResearchAnswer.kt",
             "research/PageSummaryDigest.kt",
+            "phone/HostTrips.kt",
             "phone/OnDeviceWriter.kt",
             "phone/PagePinchWatcher.kt",
         ),
@@ -186,8 +187,8 @@ android {
         require(phonon.resolve("assets/phonon/THIRD_PARTY_NOTICES.txt").isFile())
         architectures.forEach { abi -> require(phonon.resolve("jniLibs/$abi/libptts_ffi.so").isFile()) }
         sourceSets.getByName("main") {
-            jniLibs.srcDir(phonon.resolve("jniLibs"))
-            assets.srcDir(phonon.resolve("assets"))
+            jniLibs.directories.add(phonon.resolve("jniLibs").path)
+            assets.directories.add(phonon.resolve("assets").path)
         }
         externalNativeBuild.cmake.path = file("CMakeLists.txt")
     }

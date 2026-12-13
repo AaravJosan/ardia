@@ -77,8 +77,7 @@ internal class DriveSyncFolder(
         if (!isFile(parts)) throw SyncFolderException.Missing()
         val copies = (scopes[parts.take(2)]?.get(parts[2]) ?: drive.list(fileKey(parts), prefix = false)).sortedBy(GoogleDriveClient.Entry::id)
         if (copies.isEmpty()) throw SyncFolderException.Missing()
-        val limit = minOf(maxBytes, GoogleDriveClient.MAX_MEDIA_BYTES.toULong())
-        val readable = copies.filter { it.size.toULong() <= limit }
+        val readable = copies.filter { it.size in 1L..GoogleDriveClient.MAX_MEDIA_BYTES.toLong() && it.size.toULong() <= maxBytes }
         if (readable.isEmpty()) throw SyncFolderException.TooLarge()
         var fallback: ByteArray? = null
         for (copy in readable) {

@@ -56,7 +56,7 @@ while (($#)); do
   esac
 done
 [[ -n $device && -n $out ]] || fail "--device and --out are required"
-"${sim[@]}" list devices booted | grep -qF "($device) (Booted)" || fail "$device is not a booted simulator"
+"${sim[@]}" list devices booted | grep -F "($device) (Booted)" >/dev/null || fail "$device is not a booted simulator"
 
 data="" group=""
 locate_containers() {
