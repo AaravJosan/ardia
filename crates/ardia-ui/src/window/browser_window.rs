@@ -5188,7 +5188,7 @@ impl BrowserWindowView {
                     let bounds = Rect::new(page.x + rect.x, page.y + rect.y, rect.w, rect.h);
                     return super::client_frame::slide_page(window, chrome.layout, bounds, element);
                 }
-                wrap_clipped_slot(element, page.x, rect, held_origin.x, viewport, raster)
+                wrap_clipped_slot(element, page.x, rect, held_origin.x, viewport, window)
             };
             let live = web(page_view, devtools, dt_layout, slots);
             if let Some(old) = natives

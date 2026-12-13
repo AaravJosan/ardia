@@ -195,16 +195,27 @@ pub fn visible_devtools_rect(d: [f32; 2], p: PlacedSpan, c: Option<f32>, r: Rast
     EngineRect::new(vx, 0.0, vw, vh)
 }
 
-pub fn wrap_clipped_slot(el: El, x: f32, r: Rect, hx: f32, v: Rect, s: Raster) -> El {
+pub fn wrap_clipped_slot(el: El, x: f32, r: Rect, hx: f32, v: Rect, window: &Window) -> El {
+    let s = Raster::new(window.scale_factor());
     let p = place_held_pane(x, r, hx, v, s);
     if !p.clipped {
         return el;
     }
     let sc = s.sane().1;
-    let (dx, w) = (
-        gpui::px((p.placed_left - p.vis_left) / sc),
-        gpui::px(p.vp_width / sc),
-    );
+    let (placed, width) = if let Some(area) = window.native_view_area() {
+        let screen = Raster {
+            interface: 1.0,
+            device: sc,
+        };
+        let left = screen.device_dots(area.left().into());
+        let right = screen.device_dots(area.right().into());
+        let width = ((p.vp_left + p.vp_width).min(right) - p.vp_left.max(left)).max(0.0);
+        (p.placed_left.clamp(left, (right - width).max(left)), width)
+    } else {
+        (p.placed_left, p.vp_width)
+    };
+    let dx = gpui::px((placed - p.vis_left) / sc);
+    let w = gpui::px(width / sc);
     let inner = div().absolute().top_0().h_full().left(dx).w(w).child(el);
     let outer = div().relative().size_full().overflow_hidden();
     outer.child(inner).into_any_element()

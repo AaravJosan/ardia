@@ -1193,12 +1193,30 @@ fn check_devtools_docking(p: &mut PanelProbe<'_>, t: &TabId, bar: &str, cx: &mut
     let lat = Some(std::time::Duration::from_millis(450));
     b.host.set_resize_ack_latency(t.clone(), lat);
     if bar == "toolbar" {
-        set_dt(b, t, 1, 200.0, psize(cx));
+        let held_size = psize(cx);
+        set_dt(b, t, 1, 200.0, held_size);
+        let check_size = |(width, height): (f64, f64)| {
+            let requests = b.host.take_devtools_sizes();
+            assert!(requests.len() >= 2);
+            for size in requests {
+                assert_eq!(size, [width as f32, height as f32]);
+            }
+        };
+        let _ = b.host.take_devtools_sizes();
         let f0 = p.slide(true, &[10], cx).pop().unwrap()[0];
+        check_size(held_size);
         let f1 = p.step(65, cx)[0];
+        check_size(held_size);
         assert!(f0.4 && f0.5[2] == 0. && f0.5[3] > 0. && f1.4 && f1.5[2] > 0.);
         p.hit_edge(cx, true, false, "right-dt");
-        let _ = (p.step(100, cx), p.slide(false, &[160], cx));
+        let _ = p.step(100, cx);
+        let open_size = psize(cx);
+        assert!(open_size.0 < held_size.0);
+        check_size(open_size);
+        let _ = p.slide(false, &[65], cx);
+        check_size(held_size);
+        let _ = p.step(95, cx);
+        check_size(held_size);
         toggle(cx);
         let _ = p.step(300, cx);
         set_dt(b, t, 2, 120.0, psize(cx));
