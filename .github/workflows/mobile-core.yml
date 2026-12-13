@@ -6,6 +6,8 @@ on:
       - "apps/iphone/**"
       - "apps/android/**"
       - "scripts/mobile/build-android-core.sh"
+      - "packages/core/src/tlds.ts"
+      - "packages/core/src/bangList.json"
       - "crates/ardia-mobile/**"
       - "crates/ardia-mobile-store/**"
       - "crates/ardia-mobile-sync/**"
@@ -70,7 +72,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (needs.gate.result == 'skipped' || (needs.gate.result == 'success' && needs.gate.outputs.run == 'true')) }}
     name: Format, lint, test and deny
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     defaults:
       run:
@@ -88,7 +90,7 @@ jobs:
           key: mobile-core-linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: mobile-core-linux-
       - name: Toolchain
-        run: rustup toolchain install && rustc --version && cargo --version
+        run: scripts/ci/rustup.sh toolchain install && rustc --version && cargo --version
       - name: Format
         run: cargo fmt --check $MOBILE_CRATES
       - name: Clippy
@@ -118,7 +120,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (needs.gate.result == 'skipped' || (needs.gate.result == 'success' && needs.gate.outputs.run == 'true')) }}
     name: XCFramework and Swift package
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: macos-26
     timeout-minutes: 60
     defaults:
       run:
@@ -136,7 +138,7 @@ jobs:
           key: mobile-core-macos-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: mobile-core-macos-
       - name: Toolchain
-        run: rustup toolchain install && rustup target add aarch64-apple-ios aarch64-apple-ios-sim && rustc --version
+        run: scripts/ci/rustup.sh toolchain install && scripts/ci/rustup.sh target add aarch64-apple-ios aarch64-apple-ios-sim && rustc --version
       - name: Build the XCFramework
         run: scripts/mobile/build-core.sh --force
       - name: The build leaves tracked files unchanged
@@ -173,7 +175,7 @@ jobs:
         run: |
           ndk="$(sed -n 's/^ndkVersion=//p' packages/mobile-core/android/core.properties)"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.0" "build-tools;37.0.0" "ndk;$ndk"
-          rustup toolchain install
+          scripts/ci/rustup.sh toolchain install
       - name: Build the app and test the bindings
         working-directory: apps/android
         run: ./gradlew --no-daemon --max-workers=2 -PardiaBuildRoot="$RUNNER_TEMP/android" :app:assembleDebug :app:testDebugUnitTest :ardia-mobile:testDebugUnitTest

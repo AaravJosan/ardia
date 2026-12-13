@@ -231,8 +231,8 @@ stamped=()
 
 for abi in ${todo[@]+"${todo[@]}"}; do
   triple="$(triple_for "$abi")"
-  if ! rustup target list --installed 2>/dev/null | grep -qx "$triple"; then
-    rustup target add "$triple"
+  if ! rustup target list --installed 2>/dev/null | grep -Fx "$triple" >/dev/null; then
+    scripts/ci/rustup.sh target add "$triple"
   fi
   cc="$toolchain/bin/$(clang_for "$triple")"
   upper="$(tr 'a-z-' 'A-Z_' <<<"$triple")"
