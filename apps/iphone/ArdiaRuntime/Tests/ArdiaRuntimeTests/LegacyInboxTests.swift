@@ -81,7 +81,7 @@ struct LegacyInboxTests {
     let inboxBefore = try FileManager.default.contentsOfDirectory(atPath: system.appending(path: "Inbox").path(percentEncoded: false)).sorted()
 
     let ledger = scratch.paths.legacySharesLedger
-    #expect(LegacyShareInbox.handOff(system: system, ledgerFile: ledger, now: now) == 3)
+    #expect(LegacyShareInbox.handOff(system: system, ledgerFile: ledger, now: now) == 4)
     #expect(LegacyShareInbox.handOff(system: system, ledgerFile: ledger, now: now) == 0)
     try FileManager.default.removeItem(at: ledger)
     #expect(LegacyShareInbox.handOff(system: system, ledgerFile: ledger, now: now) == 0)
@@ -89,13 +89,53 @@ struct LegacyInboxTests {
     let outbox = system.appending(path: "Outbox", directoryHint: .isDirectory)
     let names = try FileManager.default.contentsOfDirectory(atPath: outbox.path(percentEncoded: false)).sorted()
     let millis = String(format: "%013lld", Int64(recent.timeIntervalSince1970 * 1000))
-    #expect(Set(names) == Set([open, add, send].map { "\(millis)-\($0.uuidString.lowercased()).json" }))
+    #expect(Set(names) == Set([open, add, send, submitted].map { "\(millis)-\($0.uuidString.lowercased()).json" }))
     let addEnvelope = try JSONSerialization.jsonObject(with: Data(contentsOf: outbox.appending(path: "\(millis)-\(add.uuidString.lowercased()).json"))) as? [String: Any]
     #expect(addEnvelope?["kind"] as? String == "addTab")
     #expect(addEnvelope?["spaceId"] as? String == "s1")
     let sendEnvelope = try JSONSerialization.jsonObject(with: Data(contentsOf: outbox.appending(path: "\(millis)-\(send.uuidString.lowercased()).json"))) as? [String: Any]
     #expect(sendEnvelope?["deviceId"] as? String == "m1")
+    #expect(sendEnvelope?["sendKey"] as? String == send.uuidString.lowercased())
+    #expect(addEnvelope?["sendKey"] == nil)
     #expect(try FileManager.default.contentsOfDirectory(atPath: system.appending(path: "Inbox").path(percentEncoded: false)).sorted() == inboxBefore)
+  }
+
+  @Test func aSendTheExpoAppRoutedOrSubmittedKeepsItsWireKeyCreationAndRoute() throws {
+    let system = try #require(scratch.paths.appGroupSystem)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let routed = UUID(), submitted = UUID()
+    let created = now.addingTimeInterval(-90)
+    let mac = #"{"send":{"to":{"id":"m1","name":"Mac","kind":"mac"}}}"#
+    try writeShare(routed, share(routed, action: mac, created: created, extra: #","spaceId":"s1","submittedSpaceId":"s2""#), in: system)
+    try writeShare(submitted, share(submitted, action: mac, created: created, extra: #","spaceId":"s1","submitted":true,"submittedSpaceId":"s3""#), in: system)
+
+    #expect(LegacyShareInbox.handOff(system: system, ledgerFile: scratch.paths.legacySharesLedger, now: now) == 2)
+
+    let outbox = system.appending(path: "Outbox", directoryHint: .isDirectory)
+    let millis = Int64((created.timeIntervalSince1970 * 1000).rounded())
+    for (id, route) in [(routed, "s2"), (submitted, "s3")] {
+      let wire = id.uuidString.lowercased()
+      let name = String(format: "%013lld", millis) + "-" + wire
+      let envelope = try JSONSerialization.jsonObject(with: Data(contentsOf: outbox.appending(path: name + ".json"))) as? [String: Any]
+      #expect(envelope?["id"] as? String == name)
+      #expect(envelope?["kind"] as? String == "sendToMac")
+      #expect(envelope?["sendKey"] as? String == wire)
+      #expect((envelope?["createdMs"] as? NSNumber)?.int64Value == millis)
+      #expect(envelope?["spaceId"] as? String == route)
+      #expect(envelope?["deviceId"] as? String == "m1")
+    }
+  }
+
+  @Test func theOutboxNameStaysPutWhenTheClockRunsBehindTheShare() throws {
+    let system = try #require(scratch.paths.appGroupSystem)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let ahead = UUID()
+    try writeShare(ahead, share(ahead, action: #"{"open":{}}"#, created: now.addingTimeInterval(3_600)), in: system)
+    #expect(LegacyShareInbox.handOff(system: system, ledgerFile: scratch.paths.legacySharesLedger, now: now) == 1)
+    try FileManager.default.removeItem(at: scratch.paths.legacySharesLedger)
+    #expect(LegacyShareInbox.handOff(system: system, ledgerFile: scratch.paths.legacySharesLedger, now: now.addingTimeInterval(60)) == 0)
+    let outbox = system.appending(path: "Outbox", directoryHint: .isDirectory)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: outbox.path(percentEncoded: false)).count == 1)
   }
 
   @Test func convertedSharesOpenAsTabsThroughTheCore() async throws {

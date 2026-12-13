@@ -111,6 +111,8 @@ struct Envelope {
     v: u32,
     id: String,
     created_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    send_key: Option<String>,
     #[serde(flatten)]
     action: OutboxAction,
 }
@@ -119,6 +121,7 @@ struct Envelope {
 pub struct OutboxItem {
     pub id: String,
     pub created_ms: i64,
+    pub send_key: Option<String>,
     pub action: OutboxAction,
 }
 
@@ -141,6 +144,10 @@ fn is_item_id(stem: &str) -> bool {
     millis.len() == 13
         && millis.bytes().all(|b| b.is_ascii_digit())
         && uuid::Uuid::parse_str(uuid).is_ok_and(|u| u.hyphenated().to_string() == uuid)
+}
+
+fn is_send_key(key: &str) -> bool {
+    uuid::Uuid::parse_str(key).is_ok_and(|u| u.hyphenated().to_string() == key)
 }
 
 fn item_id(created_ms: i64) -> String {
@@ -182,6 +189,7 @@ pub fn enqueue(app_group_dir: &Path, action: OutboxAction, now_ms: i64) -> Store
         v: OUTBOX_VERSION,
         id: id.clone(),
         created_ms: now_ms,
+        send_key: None,
         action,
     };
     let bytes = serde_json::to_vec(&envelope).map_err(|_| StoreError::Invalid("outbox item"))?;
@@ -291,10 +299,17 @@ fn judge(path: &Path, stem: &str, now_ms: i64) -> Verdict {
     {
         return Verdict::Expired;
     }
+    let carries_send_key = matches!(envelope.action, OutboxAction::SendToMac { .. });
+    match (&envelope.send_key, carries_send_key) {
+        (None, _) => {}
+        (Some(key), true) if is_send_key(key) => {}
+        (Some(_), _) => return Verdict::SetAside,
+    }
     match envelope.action.validated() {
         Some(action) => Verdict::Keep(OutboxItem {
             id: envelope.id,
             created_ms: envelope.created_ms,
+            send_key: envelope.send_key,
             action,
         }),
         None => Verdict::SetAside,
@@ -440,6 +455,48 @@ mod tests {
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(judged_within(real, id.clone()), Some(true));
         assert_eq!(judged_within(link, id), Some(false));
+    }
+
+    fn write_send(group: &Path, send_key: Option<&str>, kind: &str) -> String {
+        let stem = stem();
+        let dir = outbox_dir(group);
+        fs::create_dir_all(&dir).unwrap();
+        let mut envelope = serde_json::json!({
+            "v": 1, "id": stem, "createdMs": NOW, "kind": kind,
+            "url": "https://a.example/", "title": "A", "deviceId": "maca", "spaceId": null,
+        });
+        if let Some(key) = send_key {
+            envelope["sendKey"] = key.into();
+        }
+        fs::write(
+            dir.join(format!("{stem}{EXTENSION}")),
+            serde_json::to_vec(&envelope).unwrap(),
+        )
+        .unwrap();
+        stem
+    }
+
+    #[test]
+    fn a_send_keeps_the_wire_key_it_was_handed_and_rejects_a_forged_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let group = dir.path();
+        let wire = "0b6f6f4e-8a3b-4e0e-9c55-6f1f7c1f0b2a";
+        let kept = write_send(group, Some(wire), "sendToMac");
+        let plain = write_send(group, None, "sendToMac");
+        write_send(group, Some(&wire.to_uppercase()), "sendToMac");
+        write_send(group, Some("send:x"), "sendToMac");
+        write_send(group, Some(wire), "addTab");
+        let drained = read_pending(group, NOW).unwrap();
+        assert_eq!(drained.set_aside, 3);
+        let mut keys: Vec<(String, Option<String>)> = drained
+            .items
+            .iter()
+            .map(|item| (item.id.clone(), item.send_key.clone()))
+            .collect();
+        keys.sort();
+        let mut expected = vec![(kept, Some(wire.to_owned())), (plain, None)];
+        expected.sort();
+        assert_eq!(keys, expected);
     }
 
     #[test]

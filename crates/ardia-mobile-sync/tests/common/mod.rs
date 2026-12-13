@@ -224,8 +224,9 @@ impl Host for ReplayHost {
         let list = actor.journal.entry(scope.to_owned()).or_default();
         for raw in batches {
             let file: Value = serde_json::from_str(raw).unwrap();
-            if !list.iter().any(|x| x["seq"] == file["seq"]) {
-                list.push(file);
+            match list.iter_mut().find(|x| x["seq"] == file["seq"]) {
+                Some(saved) => *saved = file,
+                None => list.push(file),
             }
         }
         Ok(())

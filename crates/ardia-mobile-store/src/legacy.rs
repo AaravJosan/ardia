@@ -3,6 +3,7 @@ use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
+use rusqlite::types::{Value, ValueRef};
 use rusqlite::{Connection, OpenFlags, Transaction, params};
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +21,14 @@ pub const IMPORTED_RECEIPT: &str = "LegacyExpo.imported";
 pub const SHARE_KEY_PREFIX: &str = "share-";
 pub const SETTLED_SHARES: &str = "LegacyExpo.shares.json";
 const PROGRESS_MARKER: &str = "legacy.expo.progress";
+const LEDGER_PREFIX: &str = "legacy.expo.ledger.";
+const LEDGER_PATTERN: &str = "legacy.expo.ledger.*";
+const CURSORED_TABLES: [(&str, &str); 4] = [
+    ("tabs", "id"),
+    ("tab_state", "id"),
+    ("visits", "id"),
+    ("preferences", "key"),
+];
 const STAGING_PREFIX: &str = "LegacyImport-";
 const LONGEST_STATE: usize = 8 * 1024 * 1024;
 const MOST_SETTLED_SHARES: u16 = 10_000;
@@ -78,11 +87,159 @@ impl Phase {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 struct Progress {
     phase: Phase,
     after: Option<String>,
     report: ImportReport,
+    source: Option<String>,
+    batches: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Kind {
+    Tab,
+    State,
+    Visit,
+    Setting,
+}
+
+impl Kind {
+    fn table(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Tab => ("tabs", "id"),
+            Self::State => ("tab_state", "id"),
+            Self::Visit => ("visits", "id"),
+            Self::Setting => ("settings", "key"),
+        }
+    }
+
+    fn bind(self, key: &str) -> Option<Value> {
+        match self {
+            Self::Visit => key.parse().ok().map(Value::Integer),
+            Self::Tab | Self::State | Self::Setting => Some(Value::Text(key.to_owned())),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Written {
+    kind: Kind,
+    key: String,
+    digest: String,
+}
+
+struct Digest(u128);
+
+impl Digest {
+    const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+
+    fn new() -> Self {
+        Self(Self::OFFSET)
+    }
+
+    fn bytes(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 ^= u128::from(*byte);
+            self.0 = self.0.wrapping_mul(Self::PRIME);
+        }
+    }
+
+    fn sized(&mut self, bytes: &[u8]) {
+        self.bytes(&u64::try_from(bytes.len()).unwrap_or(u64::MAX).to_le_bytes());
+        self.bytes(bytes);
+    }
+
+    fn value(&mut self, value: ValueRef<'_>) {
+        match value {
+            ValueRef::Null => self.bytes(&[0]),
+            ValueRef::Integer(n) => {
+                self.bytes(&[1]);
+                self.bytes(&n.to_le_bytes());
+            }
+            ValueRef::Real(r) => {
+                self.bytes(&[2]);
+                self.bytes(&r.to_bits().to_le_bytes());
+            }
+            ValueRef::Text(text) => {
+                self.bytes(&[3]);
+                self.sized(text);
+            }
+            ValueRef::Blob(blob) => {
+                self.bytes(&[4]);
+                self.sized(blob);
+            }
+        }
+    }
+
+    fn hex(&self) -> String {
+        format!("{:032x}", self.0)
+    }
+}
+
+fn source_fingerprint(conn: &Connection) -> String {
+    let mut digest = Digest::new();
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap_or(-1);
+    digest.bytes(&version.to_le_bytes());
+    for (table, order) in CURSORED_TABLES {
+        digest.sized(table.as_bytes());
+        let Ok(mut statement) = conn.prepare(&format!("SELECT * FROM {table} ORDER BY {order}"))
+        else {
+            digest.bytes(b"absent");
+            continue;
+        };
+        let width = statement.column_count();
+        let Ok(mut rows) = statement.query([]) else {
+            digest.bytes(b"unread");
+            continue;
+        };
+        loop {
+            match rows.next() {
+                Ok(Some(row)) => {
+                    digest.bytes(b"row");
+                    for column in 0..width {
+                        match row.get_ref(column) {
+                            Ok(value) => digest.value(value),
+                            Err(_) => digest.bytes(b"cell"),
+                        }
+                    }
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    digest.bytes(b"broken");
+                    break;
+                }
+            }
+        }
+    }
+    digest.hex()
+}
+
+fn row_digest(conn: &Connection, kind: Kind, key: &str) -> StoreResult<Option<String>> {
+    let Some(bound) = kind.bind(key) else {
+        return Ok(None);
+    };
+    let (table, column) = kind.table();
+    let mut statement =
+        conn.prepare_cached(&format!("SELECT * FROM {table} WHERE {column} = ?1"))?;
+    let width = statement.column_count();
+    let mut rows = statement.query(params![bound])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let mut digest = Digest::new();
+    for column in 0..width {
+        digest.value(row.get_ref(column)?);
+    }
+    Ok(Some(digest.hex()))
+}
+
+fn written(tx: &Transaction<'_>, kind: Kind, key: String) -> StoreResult<Option<Written>> {
+    Ok(row_digest(tx, kind, &key)?.map(|digest| Written { kind, key, digest }))
 }
 
 enum Batch {
@@ -516,7 +673,12 @@ fn open_source(path: &Path) -> Result<Connection, ImportOutcome> {
     Ok(conn)
 }
 
-fn write_batch(tx: &Transaction<'_>, batch: &Batch, report: &mut ImportReport) -> StoreResult<()> {
+fn write_batch(
+    tx: &Transaction<'_>,
+    batch: &Batch,
+    report: &mut ImportReport,
+) -> StoreResult<Vec<Written>> {
+    let mut ledger = Vec::new();
     match batch {
         Batch::Tabs(tabs) => {
             for tab in tabs {
@@ -528,6 +690,7 @@ fn write_batch(tx: &Transaction<'_>, batch: &Batch, report: &mut ImportReport) -
                     continue;
                 }
                 rows::put_tab(tx, tab)?;
+                ledger.extend(written(tx, Kind::Tab, tab.id.clone())?);
                 if tab.archived_at_ms.is_some() {
                     report.archived = report.archived.saturating_add(1);
                 } else {
@@ -545,6 +708,7 @@ fn write_batch(tx: &Transaction<'_>, batch: &Batch, report: &mut ImportReport) -
                     .query_row(params![id], |row| row.get(0))?;
                 if wanted {
                     rows::save_state(tx, id, Some(data))?;
+                    ledger.extend(written(tx, Kind::State, id.clone())?);
                     report.states = report.states.saturating_add(1);
                 }
             }
@@ -555,6 +719,11 @@ fn write_batch(tx: &Transaction<'_>, batch: &Batch, report: &mut ImportReport) -
                     "INSERT INTO visits (url, title, visited_ms, space_id, transition) VALUES (?1, ?2, ?3, ?4, ?5)",
                 )?
                 .execute(params![url, title, at, space, transition.key()])?;
+                ledger.extend(written(
+                    tx,
+                    Kind::Visit,
+                    tx.last_insert_rowid().to_string(),
+                )?);
                 report.visits = report.visits.saturating_add(1);
             }
         }
@@ -565,16 +734,88 @@ fn write_batch(tx: &Transaction<'_>, batch: &Batch, report: &mut ImportReport) -
                     .query_row(params![key.key()], |row| row.get(0))?;
                 if !exists {
                     write_setting(tx, *key, Some(value))?;
+                    ledger.extend(written(tx, Kind::Setting, key.key().to_owned())?);
                     report.settings = report.settings.saturating_add(1);
                 }
             }
         }
     }
-    Ok(())
+    Ok(ledger)
 }
 
 fn progress_json(progress: &Progress) -> StoreResult<String> {
     serde_json::to_string(progress).map_err(|_| StoreError::Invalid("import progress"))
+}
+
+fn forget_progress(tx: &Transaction<'_>) -> StoreResult<()> {
+    remove_meta(tx, PROGRESS_MARKER)?;
+    tx.execute(
+        "DELETE FROM meta WHERE key GLOB ?1",
+        params![LEDGER_PATTERN],
+    )?;
+    Ok(())
+}
+
+fn ledger(tx: &Transaction<'_>) -> StoreResult<Vec<Written>> {
+    let mut statement = tx.prepare("SELECT value FROM meta WHERE key GLOB ?1")?;
+    let values = statement.query_map(params![LEDGER_PATTERN], |row| row.get::<_, String>(0))?;
+    let mut entries = Vec::new();
+    for value in values {
+        if let Ok(batch) = serde_json::from_str::<Vec<Written>>(&value?) {
+            entries.extend(batch);
+        }
+    }
+    Ok(entries)
+}
+
+fn unchanged(tx: &Transaction<'_>, entry: &Written) -> StoreResult<bool> {
+    Ok(row_digest(tx, entry.kind, &entry.key)?.as_deref() == Some(entry.digest.as_str()))
+}
+
+fn has_state(tx: &Transaction<'_>, id: &str) -> StoreResult<bool> {
+    Ok(tx
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM tab_state WHERE id = ?1)")?
+        .query_row(params![id], |row| row.get(0))?)
+}
+
+fn undo_written(tx: &Transaction<'_>) -> StoreResult<()> {
+    let entries = ledger(tx)?;
+    for kind in [Kind::State, Kind::Visit, Kind::Setting, Kind::Tab] {
+        for entry in entries.iter().filter(|entry| entry.kind == kind) {
+            if !unchanged(tx, entry)? || (kind == Kind::Tab && has_state(tx, &entry.key)?) {
+                continue;
+            }
+            let (table, column) = kind.table();
+            if let Some(bound) = kind.bind(&entry.key) {
+                tx.prepare_cached(&format!("DELETE FROM {table} WHERE {column} = ?1"))?
+                    .execute(params![bound])?;
+            }
+        }
+    }
+    forget_progress(tx)
+}
+
+fn resume_or_restart(db: &crate::db::Database, source: String) -> StoreResult<Progress> {
+    let saved = db
+        .read(|conn| crate::settings::read_meta(conn, PROGRESS_MARKER))?
+        .map(|json| serde_json::from_str::<Progress>(&json).ok());
+    if let Some(Some(saved)) = saved
+        && saved.source.as_ref().is_none_or(|seen| *seen == source)
+    {
+        return Ok(Progress {
+            source: Some(source),
+            ..saved
+        });
+    }
+    db.write(move |tx| {
+        undo_written(tx)?;
+        let fresh = Progress {
+            source: Some(source),
+            ..Progress::default()
+        };
+        write_meta(tx, PROGRESS_MARKER, &progress_json(&fresh)?)?;
+        Ok(fresh)
+    })
 }
 
 fn stream(
@@ -582,10 +823,7 @@ fn stream(
     conn: &Connection,
     limits: ImportBatches,
 ) -> StoreResult<ImportReport> {
-    let mut progress = db
-        .read(|conn| crate::settings::read_meta(conn, PROGRESS_MARKER))?
-        .and_then(|json| serde_json::from_str::<Progress>(&json).ok())
-        .unwrap_or_default();
+    let mut progress = resume_or_restart(db, source_fingerprint(conn))?;
     while progress.phase != Phase::Done {
         let read = read_batch(conn, progress.phase, progress.after.as_deref(), limits);
         let mut next = progress.clone();
@@ -605,7 +843,13 @@ fn stream(
         };
         progress = db.write(move |tx| {
             if let Some(batch) = &batch {
-                write_batch(tx, batch, &mut next.report)?;
+                let ledger = write_batch(tx, batch, &mut next.report)?;
+                if !ledger.is_empty() {
+                    let json = serde_json::to_string(&ledger)
+                        .map_err(|_| StoreError::Invalid("import ledger"))?;
+                    write_meta(tx, &format!("{LEDGER_PREFIX}{}", next.batches), &json)?;
+                    next.batches = next.batches.saturating_add(1);
+                }
             }
             write_meta(tx, PROGRESS_MARKER, &progress_json(&next)?)?;
             Ok(next)
@@ -652,7 +896,7 @@ fn conclude(db: &crate::db::Database, receipt: &Path, marker: &str) -> StoreResu
     let written = marker.to_owned();
     db.write(move |tx| {
         write_meta(tx, IMPORT_MARKER, &written)?;
-        remove_meta(tx, PROGRESS_MARKER)
+        forget_progress(tx)
     })?;
     write_receipt(receipt, marker);
     Ok(())
@@ -740,7 +984,7 @@ pub fn import(
         let carried = read_receipt(&receipt);
         db.write(move |tx| {
             write_meta(tx, IMPORT_MARKER, &carried)?;
-            remove_meta(tx, PROGRESS_MARKER)
+            forget_progress(tx)
         })?;
         return Ok(ImportOutcome::AlreadyImported);
     }
@@ -859,6 +1103,7 @@ mod tests {
             phase: Phase::Visits,
             after: first.last.clone(),
             report: ImportReport::default(),
+            ..Progress::default()
         };
         db.write(move |tx| {
             write_batch(tx, &first.batch, &mut done.report)?;

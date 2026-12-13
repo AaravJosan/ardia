@@ -540,3 +540,26 @@ fn private_restored_and_hostile_commits_leave_history_alone() {
     }
     assert!(store.navigation_of(&tab).is_some());
 }
+
+#[test]
+fn redelivery_after_close_and_archive_clear_does_not_reopen_a_received_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let action = || TabAction::Open {
+        request: OpenRequest {
+            received: Some(ardia_mobile_store::tabs::Received {
+                key: "receipt-one".into(),
+                from_device: None,
+            }),
+            ..OpenRequest::new("https://received.example/", TabOrigin::Sent)
+        },
+    };
+    let store = open_store(dir.path());
+    let id = store.apply(action(), 1000).unwrap().opened.unwrap().id;
+    store.apply(TabAction::Close { id }, 2000).unwrap();
+    store.apply(TabAction::ClearArchive, 3000).unwrap();
+    store.checkpoint().unwrap();
+    store.close().unwrap();
+    let again = open_store(dir.path());
+    assert!(again.apply(action(), 4000).unwrap().opened.is_none());
+    again.close().unwrap();
+}

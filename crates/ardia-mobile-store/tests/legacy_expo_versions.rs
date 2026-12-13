@@ -295,3 +295,161 @@ fn a_staging_copy_left_by_a_killed_import_is_cleared() {
     ));
     assert!(!stale.exists());
 }
+
+const BOOM: &str = "https://boom.example/";
+
+fn add_expo_visits(source: &Path, count: i64) {
+    let conn = Connection::open(source).unwrap();
+    for n in 0..count {
+        let url = if n == count - 50 {
+            BOOM.to_owned()
+        } else {
+            format!("https://old-{n}.example/")
+        };
+        conn.execute(
+            "INSERT INTO visits (url, title, visitedAt, profileSyncId, transition) VALUES (?1, 'Old', ?2, NULL, 'link')",
+            params![url, 100 + n],
+        )
+        .unwrap();
+    }
+}
+
+fn native(dir: &Path) -> Connection {
+    Connection::open(dir.join("browser.sqlite")).unwrap()
+}
+
+fn import_interrupted_after_the_first_history_batch(data: &Path, source: &Path) {
+    store(data).close().unwrap();
+    native(data)
+        .execute_batch(&format!(
+            "CREATE TRIGGER interrupt_import BEFORE INSERT ON visits WHEN NEW.url = '{BOOM}' \
+             BEGIN SELECT RAISE(ABORT, 'killed'); END"
+        ))
+        .unwrap();
+    {
+        let store = store(data);
+        assert!(store.import_legacy(source, 100).is_err());
+        store.close().unwrap();
+    }
+    let conn = native(data);
+    conn.execute_batch("DROP TRIGGER interrupt_import").unwrap();
+    let committed: i64 = conn
+        .query_row("SELECT count(*) FROM visits", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(committed, 500);
+    conn.execute(
+        "INSERT INTO visits (url, title, visited_ms, space_id, transition) VALUES ('https://native-only.example/', 'Mine', 50000, NULL, 'typed')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO tabs (id, url, title, created_ms, last_active_ms, archived_at_ms, position, origin) \
+         VALUES ('NATIVE-1', 'https://native-tab.example/', 'Mine', 1, 1, NULL, 9.0, 'typed')",
+        [],
+    )
+    .unwrap();
+}
+
+fn native_visit_urls(dir: &Path) -> Vec<String> {
+    let conn = native(dir);
+    let mut statement = conn.prepare("SELECT url FROM visits ORDER BY url").unwrap();
+    statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn family(dir: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let path = e.unwrap().path();
+            let bytes = fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn an_interrupted_import_resumes_against_an_unchanged_expo_profile_without_duplicates() {
+    let data = tempfile::tempdir().unwrap();
+    let legacy = tempfile::tempdir().unwrap();
+    let source = legacy.path().join("browser.db");
+    drop(expo_db(&source, 4, false));
+    add_expo_visits(&source, 600);
+    import_interrupted_after_the_first_history_batch(data.path(), &source);
+    let before = family(legacy.path());
+    let store = store(data.path());
+    let ImportOutcome::Imported(report) = store.import_legacy(&source, 200).unwrap() else {
+        panic!("expected the import to finish");
+    };
+    assert_eq!(report.visits, 601);
+    let urls = native_visit_urls(data.path());
+    assert_eq!(urls.len(), 602);
+    let mut unique = urls.clone();
+    unique.dedup();
+    assert_eq!(unique.len(), 602);
+    assert!(urls.iter().any(|u| u == "https://native-only.example/"));
+    assert_eq!(family(legacy.path()), before);
+}
+
+#[test]
+fn an_interrupted_import_restarts_cleanly_when_the_expo_profile_changed_after_a_rollback() {
+    let data = tempfile::tempdir().unwrap();
+    let legacy = tempfile::tempdir().unwrap();
+    let source = legacy.path().join("browser.db");
+    drop(expo_db(&source, 4, false));
+    add_expo_visits(&source, 600);
+    import_interrupted_after_the_first_history_batch(data.path(), &source);
+    {
+        let expo = Connection::open(&source).unwrap();
+        expo.execute_batch(
+            "DELETE FROM visits;
+             INSERT INTO visits (url, title, visitedAt, profileSyncId, transition) VALUES ('https://after-rollback.example/', 'New', 90000, NULL, 'typed');
+             DELETE FROM tabs WHERE id = 'ARCH-1';",
+        )
+        .unwrap();
+        let reused: i64 = expo
+            .query_row("SELECT id FROM visits", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(reused, 1);
+    }
+    native(data.path())
+        .execute_batch(
+            "UPDATE visits SET url = 'https://reused-id.example/' WHERE id = 1;
+             UPDATE tabs SET title = 'Renamed here' WHERE id = 'SHARED-1';",
+        )
+        .unwrap();
+    let before = family(legacy.path());
+    let store = store(data.path());
+    let ImportOutcome::Imported(report) = store.import_legacy(&source, 200).unwrap() else {
+        panic!("expected the import to finish");
+    };
+    assert_eq!(report.visits, 1);
+    assert_eq!((report.tabs, report.archived), (1, 0));
+    assert_eq!(
+        native_visit_urls(data.path()),
+        [
+            "https://after-rollback.example/",
+            "https://native-only.example/",
+            "https://reused-id.example/"
+        ]
+    );
+    let urls: Vec<String> = tab_urls(data.path()).into_iter().map(|t| t.0).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://native-tab.example/",
+            "https://open.example/",
+            "https://shared.example/"
+        ]
+    );
+    assert_eq!(
+        store.import_legacy(&source, 300).unwrap(),
+        ImportOutcome::AlreadyImported
+    );
+    assert_eq!(family(legacy.path()), before);
+}

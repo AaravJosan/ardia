@@ -85,6 +85,17 @@ impl Phone {
         self.companion.cycle(&input, &host, now)
     }
 
+    fn cycle_without_saving(&mut self, now: i64) -> Result<CycleOutput, CompanionError> {
+        let input = CycleInput {
+            name: "iPhone".into(),
+            now: Some(now),
+            ..CycleInput::default()
+        };
+        let mut host = self.host(None);
+        host.fail_save = true;
+        self.companion.cycle(&input, &host, now)
+    }
+
     fn send(&mut self, profile: &str, key: &str, at: i64) {
         #[expect(clippy::cast_precision_loss, reason = "test times are small")]
         let input = SendInput {
@@ -273,4 +284,37 @@ fn a_recovered_send_is_not_queued_again_under_the_same_key() {
 
     assert_eq!(phone.landed("again"), 1);
     assert_eq!(phone.state("again", Some(PERSONAL)), SendState::Published);
+}
+
+#[test]
+fn a_send_trimmed_from_a_published_batch_is_not_credited_after_a_lost_state_save() {
+    let mut phone = Phone::paired();
+    let early = START + 2000;
+    let late = START + 2000 + 86_400_000;
+    phone.send(PERSONAL, "trimmed", early);
+    phone.send(PERSONAL, "carried", late);
+    assert!(phone.cycle(START + 3000, Some("before")).is_err());
+    assert_eq!(phone.landed("trimmed"), 0);
+    assert_eq!(phone.landed("carried"), 0);
+
+    phone.restart();
+    let expired = early + WEEK + 1;
+    let unsaved = phone.cycle_without_saving(expired);
+    assert_eq!(phone.landed("trimmed"), 0, "{unsaved:?}");
+    assert_eq!(phone.landed("carried"), 1);
+    let journaled: Vec<String> = phone.actor.borrow().journal[&format!("p:{PERSONAL}")]
+        .iter()
+        .flat_map(|batch| batch["ops"].as_array().cloned().unwrap_or_default())
+        .filter_map(|op| op["k"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(journaled, vec!["send:carried".to_owned()]);
+
+    phone.restart();
+    phone.cycle(expired + 1, None).unwrap();
+
+    assert_eq!(phone.landed("trimmed"), 0);
+    assert_eq!(phone.journal_of(PERSONAL), 0);
+    assert!(!phone.published_sends().contains(&"send:trimmed".to_owned()));
+    assert_eq!(phone.state("carried", Some(PERSONAL)), SendState::Published);
+    assert_eq!(phone.state("trimmed", Some(PERSONAL)), SendState::Missing);
 }

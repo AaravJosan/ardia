@@ -1,5 +1,6 @@
 use crate::Millis;
 use crate::canon::utf16_len;
+use crate::hlc::Hlc;
 use crate::scope::{
     FileKind, FileMeta, LogFile, Op, RecoveryRead, ScopeOptions, ScopeState, SyncFile, Transport,
     TransportError, WriteDeadline, log_payload, mark_applied, mark_before_durable, parse_sync_file,
@@ -119,27 +120,84 @@ fn queue_outgoing(
     Ok(skipped)
 }
 
+struct Landed {
+    id: Option<String>,
+    bytes: u64,
+    carried: Vec<Op>,
+    uncarried: Vec<Op>,
+}
+
+impl Landed {
+    fn written(id: String, payload: &str) -> Self {
+        Landed {
+            id: Some(id),
+            bytes: utf16_len(payload),
+            carried: Vec::new(),
+            uncarried: Vec::new(),
+        }
+    }
+
+    fn sorted(
+        id: Option<String>,
+        bytes: u64,
+        file: &LogFile,
+        carries: impl Fn(&Op) -> bool,
+    ) -> Self {
+        let (carried, uncarried) = file.ops.iter().cloned().partition(|op| carries(op));
+        Landed {
+            id,
+            bytes,
+            carried,
+            uncarried,
+        }
+    }
+
+    fn recovered(&self, file: &LogFile) -> LogFile {
+        LogFile {
+            ops: self.carried.clone(),
+            ..file.clone()
+        }
+    }
+}
+
 enum Found {
-    Landed(Option<String>),
+    Landed(Landed),
     Absent,
     Pending,
 }
 
+struct LandedLog {
+    id: String,
+    bytes: u64,
+    stamps: HashSet<(String, Hlc)>,
+}
+
+struct LandedSnapshot {
+    vv: BTreeMap<String, u64>,
+    stamps: HashMap<String, Hlc>,
+}
+
 struct OutgoingLookup {
     removed: bool,
-    logs: HashMap<(String, u64), String>,
-    snapshots: HashMap<String, u64>,
+    logs: HashMap<(String, u64), LandedLog>,
+    snapshots: Vec<LandedSnapshot>,
     inspected: IndexSet<String>,
     known: IndexSet<String>,
     read: bool,
     pending: bool,
 }
 
-fn index_snapshot(snapshots: &mut HashMap<String, u64>, vv: &BTreeMap<String, u64>) {
-    for (device, seq) in vv {
-        if *seq > snapshots.get(device).copied().unwrap_or(0) {
-            snapshots.insert(device.clone(), *seq);
-        }
+fn carries_batch(entry: &FileMeta, journal: &[LogFile]) -> bool {
+    match entry.k {
+        FileKind::Log => journal
+            .iter()
+            .any(|batch| batch.device == entry.d && Some(batch.seq) == entry.s),
+        FileKind::Snapshot => entry.vv.as_ref().is_some_and(|vv| {
+            journal
+                .iter()
+                .any(|batch| vv.get(&batch.device).copied().unwrap_or(0) >= batch.seq)
+        }),
+        FileKind::Bad => false,
     }
 }
 
@@ -147,39 +205,48 @@ impl OutgoingLookup {
     fn new(state: &ScopeState, removed: bool) -> Self {
         let inspected: IndexSet<String> =
             state.recovery_inspected.iter().flatten().cloned().collect();
-        let mut lookup = OutgoingLookup {
+        let journal = state.journal.as_deref().unwrap_or_default();
+        let mut known = inspected.clone();
+        for (id, entry) in &state.files {
+            if entry.k != FileKind::Bad && !carries_batch(entry, journal) {
+                known.insert(id.clone());
+            }
+        }
+        OutgoingLookup {
             removed,
             logs: HashMap::new(),
-            snapshots: HashMap::new(),
-            known: inspected.clone(),
+            snapshots: Vec::new(),
+            known,
             inspected,
             read: false,
             pending: false,
-        };
-        for (id, entry) in &state.files {
-            if entry.k == FileKind::Bad {
-                continue;
-            }
-            lookup.known.insert(id.clone());
-            if entry.k == FileKind::Log
-                && let Some(seq) = entry.s
-            {
-                lookup.logs.insert((entry.d.clone(), seq), id.clone());
-            }
-            if entry.k == FileKind::Snapshot
-                && let Some(vv) = &entry.vv
-            {
-                index_snapshot(&mut lookup.snapshots, vv);
-            }
         }
-        lookup
     }
 
-    fn matching(&self, file: &LogFile) -> Option<Option<String>> {
-        if let Some(id) = self.logs.get(&(file.device.clone(), file.seq)) {
-            return Some(Some(id.clone()));
+    fn matching(&self, file: &LogFile) -> Option<Landed> {
+        if let Some(log) = self.logs.get(&(file.device.clone(), file.seq)) {
+            return Some(Landed::sorted(
+                Some(log.id.clone()),
+                log.bytes,
+                file,
+                |op| log.stamps.contains(&(op.k.clone(), op.h.clone())),
+            ));
         }
-        (self.snapshots.get(&file.device).copied().unwrap_or(0) >= file.seq).then_some(None)
+        let covering: Vec<&LandedSnapshot> = self
+            .snapshots
+            .iter()
+            .filter(|snapshot| snapshot.vv.get(&file.device).copied().unwrap_or(0) >= file.seq)
+            .collect();
+        (!covering.is_empty()).then(|| {
+            Landed::sorted(None, 0, file, |op| {
+                covering.iter().any(|snapshot| {
+                    snapshot
+                        .stamps
+                        .get(&op.k)
+                        .is_none_or(|stamp| *stamp >= op.h)
+                })
+            })
+        })
     }
 
     fn find(
@@ -238,18 +305,34 @@ impl OutgoingLookup {
                 self.pending = true;
                 continue;
             };
-            let carries_journal = match &entry {
+            let carries_journal = match entry {
                 SyncFile::Log(log) => {
-                    self.logs.insert((log.device.clone(), log.seq), id.clone());
-                    journal
+                    let carries = journal
                         .iter()
-                        .any(|batch| batch.device == log.device && batch.seq == log.seq)
+                        .any(|batch| batch.device == log.device && batch.seq == log.seq);
+                    self.logs.insert(
+                        (log.device, log.seq),
+                        LandedLog {
+                            id: id.clone(),
+                            bytes: utf16_len(payload),
+                            stamps: log.ops.into_iter().map(|op| (op.k, op.h)).collect(),
+                        },
+                    );
+                    carries
                 }
                 SyncFile::Snapshot(snapshot) => {
-                    index_snapshot(&mut self.snapshots, &snapshot.vv);
-                    journal.iter().any(|batch| {
+                    let carries = journal.iter().any(|batch| {
                         snapshot.vv.get(&batch.device).copied().unwrap_or(0) >= batch.seq
-                    })
+                    });
+                    self.snapshots.push(LandedSnapshot {
+                        vv: snapshot.vv,
+                        stamps: snapshot
+                            .records
+                            .into_iter()
+                            .map(|(key, record)| (key, record.h))
+                            .collect(),
+                    });
+                    carries
                 }
             };
             if present.contains(id.as_str())
@@ -263,6 +346,25 @@ impl OutgoingLookup {
             (!self.inspected.is_empty()).then(|| self.inspected.iter().cloned().collect());
         Ok(())
     }
+}
+
+fn requeue_uncarried(state: &mut ScopeState, uncarried: &[Op], expired: &dyn Fn(&Op) -> bool) {
+    let mut lapsed = Vec::new();
+    for op in uncarried {
+        if !state
+            .records
+            .get(&op.k)
+            .is_some_and(|record| record.h == op.h)
+        {
+            continue;
+        }
+        if expired(op) {
+            lapsed.push(op.clone());
+        } else if !state.outbox.iter().any(|queued| queued.k == op.k) {
+            state.outbox.push(op.clone());
+        }
+    }
+    discard_unsent(state, &lapsed);
 }
 
 fn finish_outgoing(
@@ -329,17 +431,17 @@ pub fn recover_removed_outgoing(
                     remaining.push(LogFile { ops, ..file });
                 }
             }
-            Found::Landed(id) => landed.push((file, id)),
+            Found::Landed(found) => landed.push((file, found)),
         }
     }
     if absent.is_empty() && landed.is_empty() {
         return Ok(false);
     }
     discard_unsent(state, &absent);
-    for (file, id) in landed {
-        let bytes = utf16_len(&log_payload(&file));
-        finish_outgoing(state, &file, id, bytes, now);
-        on_outgoing_recovery(&file);
+    for (file, found) in landed {
+        requeue_uncarried(state, &found.uncarried, &|op| discard(&op.k));
+        on_outgoing_recovery(&found.recovered(&file));
+        finish_outgoing(state, &file, found.id, found.bytes, now);
     }
     if remaining.is_empty() {
         state.journal = None;
@@ -389,7 +491,7 @@ pub fn flush(
     let mut index = 0;
     while let Some(mut file) = state.journal.as_ref().and_then(|j| j.get(index)).cloned() {
         let mut payload = log_payload(&file);
-        let mut landed: Option<Option<String>> = None;
+        let mut landed: Option<Landed> = None;
         let mut checked_carrier = file.seq > previous_seq;
         let mut rejected_at = f64::NEG_INFINITY;
         while landed.is_none() {
@@ -413,11 +515,17 @@ pub fn flush(
                     let finder = lookup.get_or_insert_with(|| OutgoingLookup::new(state, false));
                     match finder.find(state, transport, scope, &file)? {
                         Found::Pending => break,
-                        Found::Landed(id) => {
+                        Found::Landed(found) => {
+                            let expired_by = |op: &Op| {
+                                options.write_deadline.is_some_and(|deadline_of| {
+                                    deadline_of(&op.k, &op.v).is_some_and(|deadline| deadline <= at)
+                                })
+                            };
+                            requeue_uncarried(state, &found.uncarried, &expired_by);
                             if let Some(recovered) = options.on_outgoing_recovery.as_mut() {
-                                recovered(&file);
+                                recovered(&found.recovered(&file));
                             }
-                            landed = Some(id);
+                            landed = Some(found);
                         }
                         Found::Absent => {}
                     }
@@ -444,7 +552,7 @@ pub fn flush(
             }
             let limit = not_after.is_finite().then_some(not_after);
             match transport.write_before(scope, &payload, limit)? {
-                Some(id) => landed = Some(Some(id)),
+                Some(id) => landed = Some(Landed::written(id, &payload)),
                 None if not_after.is_finite() => rejected_at = not_after,
                 None => {
                     return Err(TransportError::Failed(
@@ -457,7 +565,7 @@ pub fn flush(
             index += 1;
             continue;
         };
-        finish_outgoing(state, &file, landed, utf16_len(&payload), now());
+        finish_outgoing(state, &file, landed.id, landed.bytes, now());
         if let Some(journal) = state.journal.as_mut() {
             journal.remove(index);
         }

@@ -325,6 +325,29 @@ impl Store {
         self.db.read(|conn| rows::archived_tab(conn, id))
     }
 
+    fn already_received(&self, data: &TabsData, request: &OpenRequest) -> StoreResult<bool> {
+        let Some(received) = &request.received else {
+            return Ok(false);
+        };
+        if request.origin != TabOrigin::Sent || request.is_private {
+            return Ok(false);
+        }
+        if data
+            .open
+            .iter()
+            .any(|tab| tab.received_key.as_ref() == Some(&received.key))
+        {
+            return Ok(true);
+        }
+        self.db.read(|conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM received_tabs WHERE receipt = ?1)",
+                [&received.key],
+                |row| row.get::<_, bool>(0),
+            )?)
+        })
+    }
+
     pub fn apply(&self, action: TabAction, now: i64) -> StoreResult<TabsOutcome> {
         let restoring = match &action {
             TabAction::RestoreArchived { id } => {
@@ -351,6 +374,9 @@ impl Store {
         match action {
             TabAction::Open { request } => {
                 let request = clean_request(request)?;
+                if self.already_received(&data, &request)? {
+                    return self.finish(&data, delta, None, reopened);
+                }
                 opened = Some(data.open_tab(&request, now, ids::new_tab_id(), &mut delta));
             }
             TabAction::Select { id } => {

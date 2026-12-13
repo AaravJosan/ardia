@@ -456,7 +456,12 @@ class AndroidSync(
         val opened = ArrayList<String>()
         val notices = ArrayList<ReceivedTabNotice>()
         for (tab in received.take(MOST_RECEIVED)) {
-            if (SyncInboxLedger.tab(tab.key) in ledger || tab.key in held) {
+            if (SyncInboxLedger.tab(tab.key) in ledger) {
+                handled += tab
+                continue
+            }
+            if (tab.key in held) {
+                opened += SyncInboxLedger.tab(tab.key)
                 handled += tab
                 continue
             }
@@ -479,7 +484,10 @@ class AndroidSync(
                 return notices
             }
             ledger.remember(opened)
-            if (!io { ledger.save() }) Log.w(TAG, "sync.received.ledger")
+            if (!io { ledger.save() }) {
+                Log.w(TAG, "sync.received.ledger")
+                return notices
+            }
         }
         if (handled.isNotEmpty()) {
             try {
@@ -514,10 +522,11 @@ class AndroidSync(
             after = null,
             selecting = false,
             spaceId = spaceId,
-            received = Received(tab.key, tab.fromDevice),
+            received = Received(tab.key, tab.fromDevice.ifEmpty { null }),
             pinnedKey = null,
         )
-        store.apply(TabAction.Open(request)) ?: return ReceivedOpen.Failed
+        val result = store.apply(TabAction.Open(request)) ?: return ReceivedOpen.Failed
+        if (result.opened == null) return ReceivedOpen.Refused
         return ReceivedOpen.Opened(ReceivedTabNotice(title, validated.url, tab.fromDevice, tab.fromDeviceId, spaceId))
     }
 

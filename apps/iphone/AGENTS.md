@@ -106,7 +106,7 @@ Isolated development build
 - Ardia Rust uses `com.shivamhwp.ardiarust`, its own extensions and app group, and `ardiarust://` links.
   A normal install has no access to the Expo container. Test upgrades only with a separate simulator fixture.
 - The Expo database is never written. The import copies `Application Support/SQLite/browser.db` and its `-wal` and
-  `-shm` into staging, reads the copy in bounded batches that resume after a kill, and runs once. Proof:
+  `-journal` into staging, reads the copy in bounded batches that resume after a kill, and runs once. Proof:
   `crates/ardia-mobile-store/src/legacy.rs` tests and `ArdiaRuntimeTests/LegacyImportTests.swift` hold a live WAL
   connection open, import twice, reset a damaged native store, and compare bytes, inode, mtime and the folder listing.
 - The Expo pairing in `Sync/sync.json` is only read (`LegacySyncPairing.swift`). The device id, folder bookmark,

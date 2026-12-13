@@ -1058,3 +1058,153 @@ fn a_folder_written_by_rust_opens_in_rust_and_typescript_checks_it() {
     .unwrap();
     assert_eq!(canonical(&state), canonical(&manifest["state"]));
 }
+
+struct FlakyFolder {
+    inner: Arc<MemoryFolder>,
+    failing: std::sync::atomic::AtomicBool,
+}
+
+impl SyncFolder for FlakyFolder {
+    fn list(&self, path: &str) -> Result<Vec<FolderEntry>, FolderError> {
+        self.inner.list(path)
+    }
+
+    fn read(&self, path: &str, max_bytes: u64) -> Result<Vec<u8>, FolderError> {
+        self.inner.read(path, max_bytes)
+    }
+
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), FolderError> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(FolderError::Io("disk full".into()));
+        }
+        self.inner.write(path, bytes)
+    }
+
+    fn create_directory(&self, path: &str) -> Result<(), FolderError> {
+        self.inner.create_directory(path)
+    }
+
+    fn remove(&self, path: &str) -> Result<(), FolderError> {
+        self.inner.remove(path)
+    }
+}
+
+fn journaled_sends(store: &MemoryStore, keys: &SyncKeys) -> Vec<String> {
+    let Some(sealed) = store.raw(LocalFile::Journal.name()) else {
+        return Vec::new();
+    };
+    let opened = keys
+        .open(
+            &sealed,
+            ardia_mobile_sync::keys::LOCAL_SCOPE_TAG,
+            LocalFile::Journal.seal_id(),
+        )
+        .unwrap();
+    let journal: Value = serde_json::from_slice(&opened).unwrap();
+    journal["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|entry| {
+            let batch: Value = serde_json::from_str(entry["batch"].as_str().unwrap()).unwrap();
+            batch["ops"].as_array().cloned().unwrap_or_default()
+        })
+        .filter_map(|op| op["k"].as_str().map(str::to_owned))
+        .filter(|key| key.starts_with("send:"))
+        .collect()
+}
+
+#[test]
+fn a_trimmed_send_batch_is_journaled_before_it_goes_out_and_only_its_sends_count() {
+    let (seeded, entropy) = mac_world(9);
+    let keys = SyncKeys::from_entropy(&entropy).unwrap();
+    let folder = Arc::new(FlakyFolder {
+        inner: seeded,
+        failing: std::sync::atomic::AtomicBool::new(false),
+    });
+    let store = Arc::new(MemoryStore::new());
+    let clock = Arc::new(std::sync::atomic::AtomicI64::new(START));
+    let device = "trimaaaaaaaaaaaaaaaaaaaaaa";
+    let trimmed = "trimmedaaaaaaaaaaaaaaaaaaa";
+    let carried = "carriedaaaaaaaaaaaaaaaaaaa";
+    let day = 86_400_000;
+    let week = 7 * day;
+    SyncEngine::prepare_fresh(store.as_ref(), device, &[]).unwrap();
+    let open = |prefix: char| {
+        let now = Arc::clone(&clock);
+        SyncEngine::new(
+            device,
+            &entropy,
+            Arc::clone(&folder) as Arc<dyn SyncFolder>,
+            "file:///sync/",
+            Arc::clone(&store) as Arc<dyn LocalStore>,
+            EngineOptions {
+                now: Arc::new(move || now.load(Ordering::SeqCst)),
+                file_ids: counter_ids(prefix),
+                ..EngineOptions::default()
+            },
+        )
+        .unwrap()
+    };
+
+    let mut engine = open('t');
+    let view = engine
+        .cycle(&browsing("iPhone"), false, None)
+        .unwrap()
+        .snapshot
+        .unwrap()
+        .view;
+    let profile = view.profiles[0].sync_id.clone();
+    engine
+        .send(
+            "https://trimmed.example/",
+            "Trimmed",
+            MAC,
+            &profile,
+            trimmed,
+            Some(START),
+        )
+        .unwrap();
+    engine
+        .send(
+            "https://carried.example/",
+            "Carried",
+            MAC,
+            &profile,
+            carried,
+            Some(START + day),
+        )
+        .unwrap();
+    folder.failing.store(true, Ordering::SeqCst);
+    let unwritten = engine.cycle(&browsing("iPhone"), false, None);
+    assert_eq!(
+        journaled_sends(&store, &keys),
+        vec![format!("send:{trimmed}"), format!("send:{carried}")],
+        "{unwritten:?}"
+    );
+    drop(engine);
+
+    folder.failing.store(false, Ordering::SeqCst);
+    clock.store(START + week + 1, Ordering::SeqCst);
+    store.fail_writes(&[LocalFile::State]);
+    let mut engine = open('u');
+    let unsaved = engine.cycle(&browsing("iPhone"), false, None);
+    assert_eq!(
+        journaled_sends(&store, &keys),
+        vec![format!("send:{carried}")],
+        "{unsaved:?}"
+    );
+    drop(engine);
+
+    store.fail_writes(&[]);
+    let mut engine = open('v');
+    engine.cycle(&browsing("iPhone"), false, None).unwrap();
+    assert_eq!(
+        engine.send_state(carried, Some(&profile)).unwrap(),
+        ardia_mobile_sync::companion::SendState::Published
+    );
+    assert_ne!(
+        engine.send_state(trimmed, Some(&profile)).unwrap(),
+        ardia_mobile_sync::companion::SendState::Published
+    );
+}

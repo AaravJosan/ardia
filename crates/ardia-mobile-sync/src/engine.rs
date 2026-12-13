@@ -73,18 +73,18 @@ impl SyncJournal {
             let seq = serde_json::from_str::<Sequence>(batch)
                 .map_err(|_| TransportError::Failed("couldn't save the sync journal".into()))?
                 .seq;
-            if self
+            match self
                 .entries
-                .iter()
-                .any(|e| e.scope == scope && e.seq == seq)
+                .iter_mut()
+                .find(|e| e.scope == scope && e.seq == seq)
             {
-                continue;
+                Some(entry) => entry.batch.clone_from(batch),
+                None => self.entries.push(JournalEntry {
+                    scope: scope.to_owned(),
+                    seq,
+                    batch: batch.clone(),
+                }),
             }
-            self.entries.push(JournalEntry {
-                scope: scope.to_owned(),
-                seq,
-                batch: batch.clone(),
-            });
         }
         Ok(())
     }

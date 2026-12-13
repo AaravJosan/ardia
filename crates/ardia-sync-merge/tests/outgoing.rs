@@ -452,3 +452,117 @@ fn a_removed_space_waits_when_the_folder_cannot_be_read_but_not_when_cancelled()
         Err(TransportError::Cancelled)
     );
 }
+
+const DAY: i64 = 86_400_000;
+
+#[test]
+fn a_recovered_carrier_credits_only_the_ops_it_actually_holds() {
+    let trimmed = send_op("trimmed", SENT_AT, 1);
+    let carried = send_op("carried", SENT_AT + DAY, 2);
+    let mut state = restored(vec![trimmed.clone(), carried.clone()]);
+    let carrier = Carrier::new(EXPIRED);
+    let landed = log_payload(&batch(1, vec![carried.clone()]));
+    carrier.holding("landed", &landed);
+
+    let flushed = flush_at(&mut state, &carrier, EXPIRED);
+
+    flushed.result.unwrap();
+    assert_eq!(flushed.recovered, vec![carried.k.clone()]);
+    assert_eq!(carrier.files.borrow().len(), 1);
+    assert_eq!(state.journal, None);
+    assert!(state.outbox.is_empty());
+    assert!(!state.records.contains_key(&trimmed.k));
+    assert!(!state.base.contains_key(&trimmed.k));
+    assert!(state.records.contains_key(&carried.k));
+    let meta = &state.files["landed"];
+    assert_eq!((meta.k.clone(), meta.s), (FileKind::Log, Some(1)));
+    assert_eq!(meta.b, Some(ardia_sync_merge::canon::utf16_len(&landed)));
+}
+
+#[test]
+fn an_uncarried_op_that_has_not_expired_goes_back_to_the_outbox() {
+    let trimmed = send_op("trimmed", SENT_AT, 1);
+    let tabs = tabs_op(2);
+    let mut state = restored(vec![trimmed.clone(), tabs.clone()]);
+    let carrier = Carrier::new(EXPIRED);
+    carrier.holding("landed", &log_payload(&batch(1, vec![])));
+
+    let flushed = flush_at(&mut state, &carrier, EXPIRED);
+
+    flushed.result.unwrap();
+    assert!(flushed.recovered.is_empty());
+    assert!(!state.records.contains_key(&trimmed.k));
+    assert_eq!(state.outbox, vec![tabs.clone()]);
+    assert!(state.records.contains_key(&tabs.k));
+    assert_eq!(state.journal, None);
+}
+
+#[test]
+fn a_known_carrier_is_read_again_before_its_ops_are_credited() {
+    let trimmed = send_op("trimmed", SENT_AT, 1);
+    let carried = send_op("carried", SENT_AT + DAY, 2);
+    let mut state = restored(vec![trimmed.clone(), carried.clone()]);
+    state.files.insert(
+        "landed".into(),
+        serde_json::from_value(json!({ "d": PHONE, "k": "log", "s": 1, "at": SENT_AT, "b": 1 }))
+            .unwrap(),
+    );
+    let carrier = Carrier::new(EXPIRED);
+    carrier.holding("landed", &log_payload(&batch(1, vec![carried.clone()])));
+
+    let flushed = flush_at(&mut state, &carrier, EXPIRED);
+
+    flushed.result.unwrap();
+    assert_eq!(flushed.recovered, vec![carried.k]);
+    assert!(!carrier.recovery_reads.borrow()[0].contains(&"landed".to_owned()));
+    assert!(!state.records.contains_key(&trimmed.k));
+}
+
+#[test]
+fn a_snapshot_holding_an_older_stamp_does_not_credit_the_newer_send() {
+    let older = send_op("replaced", SENT_AT - DAY, 1);
+    let newer = send_op("replaced", SENT_AT, 2);
+    let mut state = restored(vec![newer.clone()]);
+    let carrier = Carrier::new(EXPIRED);
+    let snapshot = SnapshotFile {
+        v: 1,
+        kind: "snapshot".into(),
+        device: MAC.into(),
+        at: SENT_AT,
+        vv: BTreeMap::from([(PHONE.to_owned(), 1)]),
+        seen: BTreeMap::new(),
+        records: IndexMap::from([(
+            older.k.clone(),
+            SyncRecord {
+                h: older.h,
+                v: older.v,
+                o: (PHONE.into(), 0),
+            },
+        )]),
+    };
+    carrier.holding("snapshot", &snapshot_payload(&snapshot));
+
+    let flushed = flush_at(&mut state, &carrier, EXPIRED);
+
+    flushed.result.unwrap();
+    assert!(flushed.recovered.is_empty());
+    assert!(!state.records.contains_key(&newer.k));
+    assert_eq!(state.journal, None);
+}
+
+#[test]
+fn a_removed_space_credits_only_what_its_carrier_holds() {
+    let trimmed = send_op("trimmed", SENT_AT, 1);
+    let carried = send_op("carried", SENT_AT + DAY, 2);
+    let mut state = restored(vec![trimmed.clone(), carried.clone()]);
+    let carrier = Carrier::new(EXPIRED);
+    carrier.holding("landed", &log_payload(&batch(1, vec![carried.clone()])));
+
+    let (result, recovered) = recover(&mut state, &carrier, false);
+
+    assert_eq!(result, Ok(true));
+    assert_eq!(recovered, vec![carried.k]);
+    assert_eq!(state.journal, None);
+    assert!(!state.records.contains_key(&trimmed.k));
+    assert!(state.outbox.is_empty());
+}

@@ -306,8 +306,9 @@ fn drain(
                 selecting: false,
             },
             action @ (OutboxAction::SendToMac { .. } | OutboxAction::SaveBookmark { .. }) => {
+                let key = item.send_key.as_deref().unwrap_or(&item.id);
                 let handoff = courier.as_mut().map_or(Handoff::Unavailable, |c| {
-                    c.hand_off(&item.id, item.created_ms, &action)
+                    c.hand_off(key, item.created_ms, &action)
                 });
                 match handoff {
                     Handoff::Delivered => {

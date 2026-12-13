@@ -192,7 +192,6 @@ nonisolated struct LegacyShare: Equatable, Sendable {
   var title: String
   var createdMs: Int64
   var spaceId: String?
-  var handedOff: Bool
   var failedForGood: Bool
 
   static func parse(_ data: Data, id: UUID) -> LegacyShare? {
@@ -212,22 +211,20 @@ nonisolated struct LegacyShare: Equatable, Sendable {
       kind = .send(deviceId: deviceId)
     default: return nil
     }
-    let submittedSpace = item["submittedSpaceId"] as? String
     return LegacyShare(
       id: id, kind: kind, url: url, title: item["title"] as? String ?? "", createdMs: Int64(createdMilliseconds),
-      spaceId: submittedSpace ?? item["spaceId"] as? String,
-      handedOff: (item["submitted"] as? Bool) == true || submittedSpace != nil,
+      spaceId: item["submittedSpaceId"] as? String ?? item["spaceId"] as? String,
       failedForGood: (item["failure"] as? String).map(lastingFailures.contains) ?? false)
   }
 
-  func outboxId(nowMs: Int64) -> String {
-    let millis = min(max(createdMs, 0), min(nowMs, 9_999_999_999_999))
-    return String(format: "%013lld", millis) + "-" + id.uuidString.lowercased()
+  var wireKey: String { id.uuidString.lowercased() }
+
+  var outboxId: String {
+    String(format: "%013lld", min(max(createdMs, 0), 9_999_999_999_999)) + "-" + wireKey
   }
 
   func envelope(nowMs: Int64) -> Data? {
-    let id = outboxId(nowMs: nowMs)
-    var object: [String: Any] = ["v": 1, "id": id, "createdMs": min(max(createdMs, 0), nowMs), "url": url]
+    var object: [String: Any] = ["v": 1, "id": outboxId, "createdMs": min(max(createdMs, 0), nowMs), "url": url]
     switch kind {
     case .open:
       object["kind"] = "open"
@@ -237,6 +234,7 @@ nonisolated struct LegacyShare: Equatable, Sendable {
       object["spaceId"] = spaceId ?? NSNull()
     case .send(let deviceId):
       object["kind"] = "sendToMac"
+      object["sendKey"] = wireKey
       object["title"] = title
       object["deviceId"] = deviceId
       object["spaceId"] = spaceId ?? NSNull()
@@ -288,13 +286,13 @@ nonisolated enum LegacyShareInbox {
     shares.sort { $0.createdMs < $1.createdMs }
     for share in shares {
       let mark = InboxLedger.share(share.id)
-      if share.isStale(nowMs: nowMs) || share.handedOff || share.failedForGood
+      if share.isStale(nowMs: nowMs) || share.failedForGood
         || (share.kind == .open && DurableFile.exists(consumed.appending(path: share.id.uuidString)))
       {
         ledger.remember([mark])
         continue
       }
-      let outboxId = share.outboxId(nowMs: nowMs)
+      let outboxId = share.outboxId
       let target = outbox.appending(path: outboxId + ".json")
       if DurableFile.exists(target) {
         ledger.remember([mark])

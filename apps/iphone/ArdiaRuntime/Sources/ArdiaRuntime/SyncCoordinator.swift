@@ -372,7 +372,12 @@ public final class SyncCoordinator {
     var opened: [String] = []
     var notices: [ReceivedTabNotice] = []
     for tab in received.prefix(64) {
-      if ledger.contains(InboxLedger.tab(tab.key)) || held.contains(tab.key) {
+      if ledger.contains(InboxLedger.tab(tab.key)) {
+        handled.append(tab)
+        continue
+      }
+      if held.contains(tab.key) {
+        opened.append(InboxLedger.tab(tab.key))
         handled.append(tab)
         continue
       }
@@ -397,7 +402,10 @@ public final class SyncCoordinator {
         return notices
       }
       ledger.remember(opened)
-      if !ledger.save(to: paths.inboxLedger) { Self.log.error("sync.received.ledger") }
+      guard ledger.save(to: paths.inboxLedger) else {
+        Self.log.error("sync.received.ledger")
+        return notices
+      }
     }
     do {
       try await session.acknowledge(handled)
@@ -418,8 +426,9 @@ public final class SyncCoordinator {
     let title = cleanTitle(title: title)
     let request = OpenRequest(
       url: validated.url, title: title, origin: .sent, isPrivate: false, after: nil, selecting: false,
-      spaceId: spaceId, received: Received(key: key, fromDevice: fromDevice), pinnedKey: nil)
-    guard (try? runtime.applyMobile(.open(request: request))) != nil else { return .failed }
+      spaceId: spaceId, received: Received(key: key, fromDevice: fromDevice.isEmpty ? nil : fromDevice), pinnedKey: nil)
+    guard let result = try? runtime.applyMobile(.open(request: request)) else { return .failed }
+    guard result.opened != nil else { return .refused }
     return .opened(ReceivedTabNotice(title: title, url: validated.url, device: fromDevice, deviceID: fromDeviceId, spaceID: spaceId))
   }
 
@@ -463,7 +472,7 @@ public final class SyncCoordinator {
     var complete = true
     for tab in inbox.received where !ledger.contains(InboxLedger.tab(tab.key)) {
       if held.contains(tab.key) {
-        handled.append(InboxLedger.tab(tab.key))
+        opened.append(InboxLedger.tab(tab.key))
         continue
       }
       let spaceId = tab.profileSyncId.isEmpty ? nil : tab.profileSyncId

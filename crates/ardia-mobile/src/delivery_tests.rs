@@ -85,6 +85,22 @@ impl Rig {
         outbox_enqueue(path_text(&self.group()), action, at).unwrap()
     }
 
+    fn hand_over_legacy(&self, url: &str, wire_key: &str, created_ms: i64, route: &str) -> String {
+        let id = format!("{created_ms:013}-{wire_key}");
+        let dir = outbox_dir(&self.group());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{id}.json")),
+            serde_json::to_vec(&serde_json::json!({
+                "v": 1, "id": id, "createdMs": created_ms, "sendKey": wire_key, "kind": "sendToMac",
+                "url": url, "title": "Shared page", "deviceId": MAC, "spaceId": route,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        id
+    }
+
     fn item_path(&self, id: &str) -> PathBuf {
         outbox_dir(&self.group()).join(format!("{id}.json"))
     }
@@ -125,6 +141,13 @@ fn published_ops(shared: &Path, entropy: &[u8], profile: &str) -> Vec<serde_json
         }
     }
     ops
+}
+
+fn op_keys(ops: &[serde_json::Value], url: &str) -> Vec<String> {
+    ops.iter()
+        .filter(|op| op["v"]["u"].as_str() == Some(url))
+        .filter_map(|op| op["k"].as_str().map(str::to_owned))
+        .collect()
 }
 
 pub(crate) fn count_ops(ops: &[serde_json::Value], prefix: &str, url: &str) -> usize {
@@ -513,5 +536,80 @@ async fn the_queue_is_capped_by_count_size_and_age() {
         ]
     );
     rig.enqueue(send_to_mac("https://room-again.example/"));
+    rig.core.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_legacy_share_the_expo_app_already_sent_joins_its_wire_key_and_goes_out_once() {
+    let rig = Rig::new().await;
+    let (session, profile) = rig.paired().await;
+    let wire = "6a1d0c4e-2f7b-4c1e-9a55-0d7f3b1c2e9a";
+    let url = "https://expo-sent.example/";
+    let created = now_ms() - 60_000;
+    session
+        .send(
+            url.to_owned(),
+            "Shared page".to_owned(),
+            MAC.to_owned(),
+            profile.clone(),
+            wire.to_owned(),
+        )
+        .await
+        .unwrap();
+    let id = rig.hand_over_legacy(url, wire, created, &profile);
+    let kept = std::fs::read(rig.item_path(&id)).unwrap();
+
+    let handed = rig.core.ingest_outbox().await.unwrap();
+    assert_eq!((handed.delivered, handed.waiting), (0, 1));
+    session.cycle(phone_browsing(), false, None).await.unwrap();
+    assert_eq!(rig.queued(), 0);
+    assert_eq!(
+        op_keys(&rig.published(&profile), url),
+        vec![format!("send:{wire}")]
+    );
+
+    std::fs::write(rig.item_path(&id), &kept).unwrap();
+    let replayed = rig.core.ingest_outbox().await.unwrap();
+    assert_eq!((replayed.delivered, replayed.waiting), (0, 0));
+    session.cycle(phone_browsing(), false, None).await.unwrap();
+    assert_eq!(
+        op_keys(&rig.published(&profile), url),
+        vec![format!("send:{wire}")]
+    );
+    session.retire().await.unwrap();
+    rig.core.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_legacy_share_routed_but_never_sent_goes_out_under_its_wire_key() {
+    let rig = Rig::new().await;
+    let (session, profile) = rig.paired().await;
+    let wire = "9e3b7a10-5c2d-4f8e-b1a4-7c6d5e4f3a2b";
+    let url = "https://expo-routed.example/";
+    rig.hand_over_legacy(url, wire, now_ms() - 60_000, &profile);
+
+    let handed = rig.core.ingest_outbox().await.unwrap();
+    assert_eq!((handed.delivered, handed.waiting), (0, 1));
+    assert_eq!(
+        session
+            .send_state(wire.to_owned(), Some(profile.clone()))
+            .await
+            .unwrap(),
+        SendState::Queued
+    );
+    session.cycle(phone_browsing(), false, None).await.unwrap();
+    assert_eq!(rig.queued(), 0);
+    assert_eq!(
+        op_keys(&rig.published(&profile), url),
+        vec![format!("send:{wire}")]
+    );
+    assert_eq!(
+        session
+            .send_state(wire.to_owned(), Some(profile.clone()))
+            .await
+            .unwrap(),
+        SendState::Published
+    );
+    session.retire().await.unwrap();
     rig.core.close().await.unwrap();
 }
