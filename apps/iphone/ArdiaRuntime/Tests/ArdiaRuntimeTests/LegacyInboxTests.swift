@@ -18,28 +18,46 @@ struct LegacyInboxTests {
     {"v":2,"readUpTo":3,"applied":["k-done"],"entries":[\
     {"id":1,"received":[{"key":"k-done","url":"https://done.example","title":"Done","fromDevice":"Mac","fromDeviceId":"m1","sentAt":1,"profileSyncId":"p1"},\
     {"key":"k1","url":"https://one.example/a","title":"One","fromDevice":"Mac","fromDeviceId":"m1","sentAt":2,"profileSyncId":""}],"removals":[]},\
-    {"id":2,"received":[{"key":"broken"}],"removals":[]},\
     {"id":3,"received":[],"removals":[{"profileSyncId":null,"urls":["https://gone.example/"],"includesUnassigned":false},\
     {"profileSyncId":"p1","urls":["https://b.example/","https://a.example/"],"includesUnassigned":true}]}]}
     """
 
-  @Test func readsPendingTabsAndRemovalsAndSkipsAppliedAndBrokenEntries() {
-    let inbox = LegacyPhoneInbox.parse(Data(Self.inboxJSON.utf8))
+  @Test func readsPendingTabsAndRemovalsAndSkipsAppliedEntries() throws {
+    let inbox = try #require(LegacyPhoneInbox.parse(Data(Self.inboxJSON.utf8)))
     #expect(inbox.received.map(\.key) == ["k1"])
     #expect(inbox.received.first?.profileSyncId == "")
     #expect(inbox.removals.count == 2)
     #expect(inbox.removals[0].profileSyncId == nil)
     #expect(inbox.removals[1].urls == ["https://a.example/", "https://b.example/"])
     #expect(inbox.removals[1].includesUnassigned)
-    #expect(inbox.digest == LegacyPhoneInbox.parse(Data(Self.inboxJSON.utf8)).digest)
+    #expect(inbox.digest == LegacyPhoneInbox.parse(Data(Self.inboxJSON.utf8))?.digest)
     #expect(inbox.removals[0].identity != inbox.removals[1].identity)
   }
 
-  @Test func readsTheFirstFormatAndToleratesGarbage() {
+  @Test func readsTheFirstFormat() {
     let list = #"[{"id":1,"received":[{"key":"k","url":"https://x.example","title":"","fromDevice":"Mac","fromDeviceId":"m","sentAt":5,"profileSyncId":"p"}],"removals":[]}]"#
-    #expect(LegacyPhoneInbox.parse(Data(list.utf8)).received.map(\.key) == ["k"])
-    let garbage = LegacyPhoneInbox.parse(Data("not json".utf8))
-    #expect(garbage.received.isEmpty && garbage.removals.isEmpty && !garbage.digest.isEmpty)
+    #expect(LegacyPhoneInbox.parse(Data(list.utf8))?.received.map(\.key) == ["k"])
+    #expect(LegacyPhoneInbox.parse(Data("[]".utf8))?.received.isEmpty == true)
+  }
+
+  @Test(arguments: [
+    "",
+    "not json",
+    String(LegacyInboxTests.inboxJSON.dropLast(9)),
+    #"{"v":3,"applied":[],"readUpTo":0,"entries":[]}"#,
+    #"{"applied":[],"readUpTo":0,"entries":[]}"#,
+    #"{"v":2,"applied":[],"readUpTo":0}"#,
+    #"{"v":2,"entries":[1]}"#,
+    #"{"v":2,"entries":[],"applied":[false]}"#,
+    #"[{"id":1,"received":[],"removals":[{"urls":[],"includesUnassigned":"bad"}]}]"#,
+    #"{"v":2,"entries":[{"id":"x","received":[],"removals":[]}]}"#,
+    #"{"v":2,"entries":[{"id":1,"received":[{"key":"broken"}],"removals":[]}]}"#,
+    #"{"v":2,"entries":[{"id":1,"received":[],"removals":[{"profileSyncId":7,"urls":[]}]}]}"#,
+    #"[{"id":1,"received":[],"removals":[{"profileSyncId":null}]}]"#,
+    "42",
+  ])
+  func refusesInboxesItCannotFullyRead(_ text: String) {
+    #expect(LegacyPhoneInbox.parse(Data(text.utf8)) == nil)
   }
 
   @Test func ledgerSurvivesARestartAndForgetsTheOldest() {
@@ -74,11 +92,34 @@ struct LegacyInboxTests {
     let (runtime, report) = await scratch.openRuntime()
     #expect(report.phase == .open)
     let sync = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
-    #expect(await sync.replayLegacyInbox() == false)
+    #expect(await sync.legacyInboxAllowsSync() == false)
+    #expect(sync.isHeldByLegacyInbox)
     #expect(InboxLedger.load(scratch.paths.inboxLedger).finishedDigest == nil)
     try inbox.write(to: file)
-    #expect(await sync.replayLegacyInbox())
+    #expect(await sync.legacyInboxAllowsSync())
+    #expect(!sync.isHeldByLegacyInbox)
     #expect(InboxLedger.load(scratch.paths.inboxLedger).finishedDigest == LegacyPhoneInbox.read(file)?.digest)
+    await runtime.close()
+  }
+
+  @Test func aMalformedInboxStaysPendingUntilItIsRepaired() async throws {
+    let file = scratch.paths.legacyPhoneInbox
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let inbox = Data(Self.replayJSON.utf8)
+    try inbox.prefix(inbox.count / 2).write(to: file)
+    #expect(LegacyPhoneInbox.read(file) == nil)
+    try scratch.writeLegacy(Scratch.expoSchema(version: 4))
+    let (runtime, report) = await scratch.openRuntime()
+    #expect(report.phase == .open)
+    let sync = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
+    #expect(await sync.legacyInboxAllowsSync() == false)
+    #expect(sync.isHeldByLegacyInbox)
+    #expect(InboxLedger.load(scratch.paths.inboxLedger).finishedDigest == nil)
+    try inbox.write(to: file)
+    #expect(await sync.legacyInboxAllowsSync())
+    #expect(!sync.isHeldByLegacyInbox)
+    #expect(InboxLedger.load(scratch.paths.inboxLedger).finishedDigest == LegacyPhoneInbox.read(file)?.digest)
+    #expect(InboxLedger.load(scratch.paths.inboxLedger).finishedDigest != nil)
     await runtime.close()
   }
 

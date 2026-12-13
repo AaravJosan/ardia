@@ -128,25 +128,28 @@ nonisolated struct LegacyPhoneInbox: Equatable, Sendable {
     return parse(data)
   }
 
-  static func parse(_ data: Data) -> LegacyPhoneInbox {
-    var inbox = LegacyPhoneInbox(digest: SHA256.hash(data: data).hexText)
-    guard !data.isEmpty, let value = try? JSONSerialization.jsonObject(with: data) else { return inbox }
+  static func parse(_ data: Data) -> LegacyPhoneInbox? {
+    guard !data.isEmpty, let value = try? JSONSerialization.jsonObject(with: data) else { return nil }
     let entries: [Any]
     var applied = Set<String>()
     if let list = value as? [Any] {
       entries = list
-    } else if let object = value as? [String: Any], let list = object["entries"] as? [Any] {
+    } else if let object = value as? [String: Any], object["v"] as? Int == 2, let list = object["entries"] as? [Any] {
       entries = list
-      applied = Set((object["applied"] as? [Any])?.compactMap { $0 as? String } ?? [])
+      if let keys = object["applied"] {
+        guard let keys = keys as? [String] else { return nil }
+        applied = Set(keys)
+      }
     } else {
-      return inbox
+      return nil
     }
+    var inbox = LegacyPhoneInbox(digest: SHA256.hash(data: data).hexText)
     var seen = Set<String>()
-    for case let entry as [String: Any] in entries {
-      guard entry["id"] is NSNumber, let tabs = entry["received"] as? [Any], let removals = entry["removals"] as? [Any] else { continue }
+    for raw in entries {
+      guard let entry = raw as? [String: Any], entry["id"] is NSNumber, let tabs = entry["received"] as? [Any], let removals = entry["removals"] as? [Any] else { return nil }
       let parsedTabs = tabs.compactMap(receivedTab)
       let parsedRemovals = removals.compactMap(removal)
-      guard parsedTabs.count == tabs.count, parsedRemovals.count == removals.count else { continue }
+      guard parsedTabs.count == tabs.count, parsedRemovals.count == removals.count else { return nil }
       for received in parsedTabs where !applied.contains(received.key) && seen.insert(received.key).inserted {
         inbox.received.append(received)
       }
@@ -171,6 +174,7 @@ nonisolated struct LegacyPhoneInbox: Equatable, Sendable {
     case nil, is NSNull: profile = nil
     default: return nil
     }
+    if let flag = removal["includesUnassigned"], !(flag is Bool) { return nil }
     return LegacyRemoval(profileSyncId: profile, urls: Array(Set(urls)).sorted(), includesUnassigned: (removal["includesUnassigned"] as? Bool) ?? false)
   }
 }

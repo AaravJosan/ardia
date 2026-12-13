@@ -33,6 +33,7 @@ public final class SyncCoordinator {
   public private(set) var phraseAdded = false
   public private(set) var folderProblem: String?
   public private(set) var lastSyncedAtMs: Int64?
+  private(set) var isHeldByLegacyInbox = false
 
   @ObservationIgnored let runtime: CoreRuntime
   @ObservationIgnored let paths: CorePaths
@@ -51,6 +52,7 @@ public final class SyncCoordinator {
   @ObservationIgnored private var retiring: Task<Void, Never>?
   @ObservationIgnored private var legacyInboxReplay: Task<LegacyInboxReplay, Never>?
   @ObservationIgnored private var legacyInboxFinished = false
+  @ObservationIgnored private var stopHeldByLegacyInbox = false
   @ObservationIgnored public var onViewChanged: ((SyncView?) -> Void)?
   @ObservationIgnored public var onReceivedTabs: (([ReceivedTabNotice]) -> Void)?
 
@@ -205,11 +207,21 @@ public final class SyncCoordinator {
 
   private func retirePending() async {
     if let retiring { return await retiring.value }
-    guard pairing == nil, let stopped = SyncStopping.load(directory: paths.sync)?.pending else { return }
-    let task = Task { await self.retire(stopped) }
+    guard pairing == nil, SyncStopping.load(directory: paths.sync)?.pending != nil else { return }
+    let task = Task { await self.retireAfterLegacyInbox() }
     retiring = task
     await task.value
     retiring = nil
+  }
+
+  private func retireAfterLegacyInbox() async {
+    guard await legacyInboxAllowsSync() else {
+      stopHeldByLegacyInbox = true
+      return
+    }
+    stopHeldByLegacyInbox = false
+    guard pairing == nil, let stopped = SyncStopping.load(directory: paths.sync)?.pending else { return }
+    await retire(stopped)
   }
 
   private func retire(_ stopped: SyncPairing) async {
@@ -305,7 +317,7 @@ public final class SyncCoordinator {
   @discardableResult
   public func cycleNow(deadline: Duration? = nil) async -> Bool {
     guard session != nil else {
-      await replayLegacyInbox()
+      if stopHeldByLegacyInbox { await retirePending() } else { await replayLegacyInbox() }
       return false
     }
     if let running = cycleTask {
@@ -331,9 +343,9 @@ public final class SyncCoordinator {
     guard let session, let client = runtime.client else { return }
     isCycling = true
     defer { isCycling = false }
-    let removalsReplayed = await replayLegacyInbox()
+    guard await legacyInboxAllowsSync(), !Task.isCancelled, !isStopping else { return }
     let due = fetchedDue
-    let local = await LocalBrowsingBuilder.build(client: client, deviceName: deviceName, fetchedDue: due, includesVisits: removalsReplayed)
+    let local = await LocalBrowsingBuilder.build(client: client, deviceName: deviceName, fetchedDue: due)
     do {
       let cycle = try await session.cycle(local, deadline: deadline)
       fetchedDue = cycle.visitsDue
@@ -477,6 +489,15 @@ public final class SyncCoordinator {
     var removalsDone: Bool { self != .removalsPending }
   }
 
+  func legacyInboxAllowsSync() async -> Bool {
+    let allowed = await replayLegacyInbox()
+    isHeldByLegacyInbox = !allowed
+    guard !allowed else { return true }
+    Self.log.info("sync.legacy-inbox.held")
+    if case .ok = health { health = .connecting }
+    return false
+  }
+
   @discardableResult
   func replayLegacyInbox() async -> Bool {
     if legacyInboxFinished { return true }
@@ -616,6 +637,10 @@ public final class SyncCoordinator {
       return false
     }
     await retirePending()
+    guard await legacyInboxAllowsSync() else {
+      folderProblem = String(localized: "Ardia is still applying history changes from before the update. Try again in a moment.")
+      return false
+    }
     do {
       let deviceId = try syncNewDeviceId()
       try KeychainItem.syncEntropy(deviceId: deviceId).write(entropy)
@@ -713,9 +738,12 @@ public final class SyncCoordinator {
     foregroundTimer?.cancel()
     var landed = false
     if let session, let client = runtime.client {
-      let removalsReplayed = await replayLegacyInbox()
-      let local = await LocalBrowsingBuilder.build(client: client, deviceName: deviceName, fetchedDue: [], includesVisits: removalsReplayed)
-      landed = (try? await session.stop(local)) == true
+      if await legacyInboxAllowsSync() {
+        let local = await LocalBrowsingBuilder.build(client: client, deviceName: deviceName, fetchedDue: [])
+        landed = (try? await session.stop(local)) == true
+      } else {
+        stopHeldByLegacyInbox = true
+      }
       if !landed { try? await session.retire() }
     }
     pairingStore.remove()
@@ -752,7 +780,7 @@ nonisolated enum LocalBrowsingBuilder {
   static let visitLimit = 5000
 
   @concurrent
-  static func build(client: CoreClient, deviceName: String, fetchedDue: [String], includesVisits: Bool = true, now: Date = .now) async -> LocalBrowsing {
+  static func build(client: CoreClient, deviceName: String, fetchedDue: [String], now: Date = .now) async -> LocalBrowsing {
     let open = client.tabs.snapshot().open
     let tabs =
       open
@@ -760,8 +788,7 @@ nonisolated enum LocalBrowsingBuilder {
       .sorted { $0.lastActiveMs > $1.lastActiveMs }
       .prefix(tabLimit)
       .map { LocalTabRecord(url: $0.url, title: $0.title, lastActiveMs: $0.lastActiveMs, profileSyncId: $0.spaceId) }
-    var visits: [LocalVisitRecord]?
-    if includesVisits { visits = await recentVisits(client: client, since: now.unixMilliseconds - visitWindowMs) }
+    let visits = await recentVisits(client: client, since: now.unixMilliseconds - visitWindowMs)
     return LocalBrowsing(deviceName: deviceName, tabs: Array(tabs), visits: visits, fetchedDue: fetchedDue)
   }
 
