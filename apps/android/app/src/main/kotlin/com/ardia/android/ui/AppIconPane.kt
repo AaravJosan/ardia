@@ -49,6 +49,8 @@ import com.ardia.android.theme.LocalAppDark
 import com.ardia.phone.AppIconAlias
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal object AppIconWords {
@@ -92,6 +94,8 @@ private fun spokenNameOf(id: String) = if (isMinimal(id)) "${nameOf(id)}, ${AppI
 
 internal val LocalSettingsPush = compositionLocalOf<(SettingsPane) -> Unit> { {} }
 
+private val iconChoices = Mutex()
+
 private class IconChoices(val offered: List<AppIconAlias>, val current: String)
 
 private suspend fun loadChoices(context: Context): IconChoices = withContext(Dispatchers.IO) {
@@ -127,7 +131,7 @@ internal fun AppIconPane(browser: Browser) {
         if (id != shown.current) {
             choices = IconChoices(shown.offered, id)
             scope.launch {
-                val chosen = withContext(Dispatchers.IO) { AppIcons.want(context, id) }
+                val chosen = iconChoices.withLock { withContext(Dispatchers.IO) { AppIcons.want(context, id) } }
                 if (chosen) {
                     NativeTelemetry.count(Counted.AppIconsChanged)
                 } else {

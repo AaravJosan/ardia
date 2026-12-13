@@ -96,7 +96,7 @@ object TelemetryWords {
                     listOf("video_assistant_opened", "video_assistant_gestures", "video_assistant_controls"),
                 ),
                 SentItem(
-                    "In the same daily counts: how often you chose Grid for your tabs, how often you chose a new app icon in Settings › Appearance › App Icon, and how often the phone refused the change. Counts only, never which icon, and never from a private tab",
+                    "In the same daily counts: how often you chose Grid for your tabs, how often you chose a new app icon in Settings › Appearance › App Icon, and how often the phone refused the change. Counts only, never which icon",
                     listOf("deck_grid_shown", "app_icons_changed", "app_icon_changes_failed"),
                 ),
             ),

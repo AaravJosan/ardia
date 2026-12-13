@@ -230,7 +230,7 @@ fun TabDeck(browser: Browser) {
             } else if (grid) {
                 TabGrid(
                     browser = browser,
-                    tabs = tabs,
+                    tabs = remember(tabs) { tabs.sortedBy { it.position } },
                     g = remember(maxWidth, maxHeight) { TabGridGeometry.of(maxWidth.value, maxHeight.value) },
                     selectedId = snapshot.selectedId,
                     pictureRevision = pictureRevision,
