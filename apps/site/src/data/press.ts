@@ -60,8 +60,8 @@ export interface Logo {
 }
 
 export const LOGOS: Logo[] = [
-  { id: "app-icon", title: "App icon", use: "The one to use. The painted tile, as it sits in the Dock.", ground: "light", formats: ["png"] },
-  { id: "mark-painted", title: "Painted mark", use: "The hills without the tile, for when the logo stands on its own.", ground: "light", formats: ["png"] },
+  { id: "app-icon", title: "App icon", use: "The winter glass tile as it appears in the Dock.", ground: "light", formats: ["png"] },
+  { id: "mark-painted", title: "Winter mark", use: "The hills without the tile, for when the logo stands on its own.", ground: "light", formats: ["png"] },
   { id: "mark-colour", title: "Flat mark", use: "Three flat colors, for small sizes and print.", ground: "light", formats: ["svg", "png"] },
   { id: "mark-black", title: "One color, black", use: "On light backgrounds.", ground: "light", formats: ["svg", "png"] },
   { id: "mark-white", title: "One color, white", use: "On dark backgrounds and photos.", ground: "night", formats: ["svg", "png"] },

@@ -1,31 +1,22 @@
-# Ardia logo
+# Ardia winter icons
 
-Winter edition: two translucent Liquid Glass alpine hills (glacier snow `#A8C8E2`, deep winter spruce `#163846`) under a solstice sun (`#EEC15E`), on a frost plate (`#F2F6FA` → `#DEEAF6`) in light mode and alpine night (`#0F1926` → `#050A11`) in dark mode.
-`source/` holds the reference exports: `app-icon.png` (1024 px Liquid Glass tile), `mark.png` (hills and sun alone), and `mark-small.png` (flat colours for small sizes).
+The winter mark has a glacier ridge (`#A8C8E2`), a spruce ridge (`#163846`) and a solstice sun (`#EEC15E`). Preserve the same silhouette and layer order in every palette. Keep the Dev build’s circuit board visible. Use the single-color silhouette for template images.
 
-The app icon is authored as an Icon Composer document (`AppIcon.icon`) with `glass: true`, `specular: true`, and `translucency` enabled on each of the three constructed layers inside Safari's 102-unit inset, with dedicated light, dark, and tinted layers rendered by Apple's `ictool` (`--design-generation 26`).
+## Regeneration
 
-| File | What it is |
-|---|---|
-| `crates/ardia-app/resources/AppIcon.icon` | The icon, as Icon Composer layers (`<part>-light`, `-dark`, `-tinted`) and three fills: parchment, ink green (dark) and a neutral mid grey (tinted), so the system tint colours the plate. `apps/phone/ios/App/AppIcon.icon` keeps the same fills |
-| `crates/ardia-app/resources/AppIcon.appiconset/*` | `ictool` renders of `AppIcon.icon` at each size, for an older Xcode |
-| `crates/ardia-app/resources/app-icons/<id>.png` | The Settings › App Icon choices (midnight, daylight, plum, ocean, mono, noir): finished 512 px `ictool` renders that `crates/ardia-app/src/app_icon_choice.rs` shows as they are |
-| `crates/ardia-app/resources/app-icons/<id>-flat.png` | The flat row of the same choices (default, midnight, daylight, plum, ocean, mono, noir): the `Final/flat/light` hills, sun and plate in each choice's colours, rendered by `ictool` from SVG layers at 1024 px and set on 512 px like the painted ones (412 px tile, a 30% black shadow blurred 7 px and dropped 3 px) |
-| `apps/browser/assets/app-icon.png` | A 512 px `ictool` render, for onboarding and the check-in banner |
-| `apps/phone/ios/App/Assets.xcassets/AppIcon-<id>.appiconset`, `AppIconPreview-<id>.imageset`, `apps/phone/android/app/src/main/res/**/ic_launcher_<id>*`, `apps/phone/assets/appIcons/<id>.png` | The phones' App Icon choices, the Mac's fourteen. Not exported by hand: `python3 assets/brand/ardia/phone_app_icons.py` derives them from the two rows above and the iPhone icon's 1024 px layers (a painted choice is those layers with the colour map that turns the default painting into the Mac's render of that choice; a flat one is the Mac render's three shapes traced at 1024 px), and prints how closely each square picture matches the Mac's render (within 2 of 255 rms; Android's minimal icons then take their painted twin's plate). Run it again whenever a Mac choice or the painting changes; `apps/phone/scripts/appIconSet.test.mjs` fails while the phones and the Mac list different icons |
+Use Python 3 with Pillow and WebP support on a Mac with Xcode 26 and Icon Composer. Run from the repository root.
 
-`python3 assets/brand/ardia/build.py` (numpy, Pillow, SciPy) builds every size into `output/brand/ardia/final/`. Where they go:
+```sh
+python3 assets/brand/ardia/build.py
+python3 assets/brand/ardia/install.py
+python3 assets/brand/ardia/phone_app_icons.py
+node --test apps/phone/scripts/appIconSet.test.mjs
+```
 
-| Built file | Slot |
-|---|---|
-| `ntp-mark[-<colour>]-{back,front,sun}*.png` | `apps/browser/assets/`: the New Tab page, hills on the bottom edge rising from behind the bar, as three layers that rise one after another (the light hill behind, painted on under the dark one; the dark hill; the sun); one set per profile colour (green is the brand painting). `ntp-mark[-<colour>]*.png` is the whole painting the layers are cut from (not installed) |
-| `new-tab-mark*.png` | `apps/browser/assets/new-tab-mark*.png`: one colour (drawn tinted), hills split and the sun cut free |
-| `icon-512.png` | `extras/raycast-ardia/assets/icon.png` |
-| `apple-touch-icon.png` | `apps/site/public/apple-touch-icon.png` |
+- The primary Icon Composer documents live in `crates/ardia-app/resources/AppIcon.icon` and `apps/phone/ios/App/AppIcon.icon`. Keep the light, dark and tinted layers in sync. The 1024 px reference exports in `source/` are the glass tile, the gradient mark and the flat mark. Refresh these first when changing the silhouette or primary colors.
+- `build.py` reads the original layer masks and writes the Mac sizes, opaque touch icon, monochrome glyph and separate New Tab animation layers at 1×, 2× and 3× to `output/brand/ardia/final/`.
+- `install.py` installs the Mac catalog, Dev layers, New Tab assets, iOS action icon, touch icons, docs favicons, Chromium product images, notification helper catalog and Windows ICO. Changing engine inputs takes effect in the next engine builds. Keep the Windows ICO sizes and Android adaptive safe area intact.
+- `phone_app_icons.py` renders all seven glass and seven minimal choices from the same palette definitions. It updates Mac alternates, iOS alternates, Android adaptive layers and Settings previews. The default Android launcher also has a vector fallback. Keep its gradients aligned with the React Native, Swift and Kotlin logo components. Keep the existing choice identifiers so saved preferences still resolve.
+- `python3 assets/brand/ardia/phone_app_icons.py --report` compares the centers of Mac and phone artwork without writing files. Check the edges visually at 16, 32 and 64 px. Check all four corners on phone previews. Phone tiles must be opaque so the OS can mask them.
 
-The site's header icon, favicon and share image are cut from the same files (`apps/site`).
-
-Chromium's own logos are exported by hand from the same source as the app icon: the product logo PNGs and SVGs, the
-notification helper's `app.icns` and `Assets.car` in `engine/chromium/src`, and the vector glyphs and mono logo in
-`engine/patches/build/ardia-icons`. `engine/chromium/apply.sh` copies the `engine/chromium/src` files over the tree's on
-every engine build, so a change ships after `scripts/agent/engine-build` and needs a new engine for each platform.
+When changing the primary art, also check the site and dashboard headers, docs wordmarks, favicon, share cards, press kit, onboarding and Raycast icon. The site splits the sun and hills for animation. Keep their transparent bounds aligned.
