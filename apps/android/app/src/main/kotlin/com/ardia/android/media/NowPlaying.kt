@@ -63,14 +63,14 @@ class NowPlaying(
             delay(PENDING_CONFIRM_MS)
             dropPending(media.pageId, mine)
         }
-        if (!engine.mediaCommand(media.pageId, if (playing) "play" else "pause", null)) dropPending(media.pageId, mine)
+        if (!command(media, if (playing) "play" else "pause")) dropPending(media.pageId, mine)
         count(media, Counted.MiniPlayerControlsUsed)
     }
 
     fun skip(media: PageMediaSessionItem, control: SkipControl) {
         when (control) {
-            is SkipControl.Track -> engine.mediaCommand(media.pageId, if (control.forward) "next" else "previous", null)
-            is SkipControl.Seconds -> engine.mediaCommand(media.pageId, "skip", control.seconds.toDouble())
+            is SkipControl.Track -> command(media, if (control.forward) "next" else "previous")
+            is SkipControl.Seconds -> command(media, "skip", control.seconds.toDouble())
         }
         count(media, Counted.MiniPlayerControlsUsed)
     }
@@ -90,6 +90,9 @@ class NowPlaying(
         countedState.update { it + (media.pageId to media.startedAtWallMs) }
         count(media, Counted.MiniPlayerShown)
     }
+
+    private fun command(media: PageMediaSessionItem, name: String, seconds: Double? = null): Boolean =
+        engine.mediaCommand(media.pageId, name, seconds, media.playback.takeIf { it > 0 }, media.frame.ifEmpty { null })
 
     private fun count(media: PageMediaSessionItem, field: Counted) = NativeTelemetry.countPublic(field, media.isPrivate)
 
