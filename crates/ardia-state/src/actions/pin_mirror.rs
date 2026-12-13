@@ -1146,36 +1146,23 @@ impl Tx<'_> {
             })
             .map(|v| v.id.clone())
             .collect();
+        let mut carried_local = crate::split_origins::PaneOrigins::new();
         if !stale.is_empty() {
-            let splits = self.splits_mut();
-            for id in &stale {
-                splits.shift_remove(id);
-            }
+            crate::split_origins::remove_splits_keeping_origins(
+                self.splits_mut(),
+                &stale,
+                &mut carried_local,
+            );
         }
         for x in &wanted {
             if !self.s.splits.values().any(|v| same(v, x)) {
-                let gone: HashSet<TabId> = x.tab_ids().into_iter().collect();
                 let id = self.ids.split();
-                let splits = self.splits_mut();
-                let touched: Vec<SplitId> = splits
-                    .values()
-                    .filter(|v| v.tab_ids().iter().any(|t| gone.contains(t)))
-                    .map(|v| v.id.clone())
-                    .collect();
-                for sid in touched {
-                    let rest = splits[&sid].without_panes(&gone);
-                    if rest.pane_count() >= 2 {
-                        splits.insert(sid, Arc::new(rest));
-                    } else {
-                        splits.shift_remove(&sid);
-                    }
-                }
-                let view = SplitView {
-                    id: id.clone(),
-                    ..x.clone()
-                }
-                .normalized();
-                splits.insert(id.clone(), Arc::new(view));
+                crate::split_origins::replace_mirrored_split(
+                    self.splits_mut(),
+                    id.clone(),
+                    x,
+                    &mut carried_local,
+                );
                 push_unique(&mut self.out.changes.splits, &id);
             }
             let block: Vec<TabId> = ids

@@ -1,11 +1,13 @@
 use crate::groups::{GroupColor, MAX_GROUP_DEPTH, TabGroup};
-use crate::ids::{GroupId, TabId, is_own_id};
+use crate::ids::{GroupId, SplitId, TabId, is_own_id};
 use crate::json;
 use crate::model::{Millis, TabPin};
+use crate::splits::SplitView;
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -192,4 +194,69 @@ pub(crate) fn pruned_origins(origins: &PaneOrigins, gone: &HashSet<TabId>) -> Pa
     let mut kept = origins.clone();
     kept.retain(|tab, _| !gone.contains(tab));
     kept
+}
+
+pub(crate) fn harvest_origins(
+    from: &PaneOrigins,
+    only: Option<&HashSet<TabId>>,
+    into: &mut PaneOrigins,
+) {
+    for (tab, origin) in from {
+        if only.is_none_or(|set| set.contains(tab)) {
+            into.insert(tab.clone(), origin.clone());
+        }
+    }
+}
+
+pub(crate) fn remove_splits_keeping_origins(
+    splits: &mut IndexMap<SplitId, Arc<SplitView>>,
+    ids: &[SplitId],
+    into: &mut PaneOrigins,
+) {
+    for id in ids {
+        if let Some(removed) = splits.shift_remove(id) {
+            harvest_origins(&removed.origins, None, into);
+        }
+    }
+}
+
+pub(crate) fn replace_mirrored_split(
+    splits: &mut IndexMap<SplitId, Arc<SplitView>>,
+    id: SplitId,
+    target: &SplitView,
+    carried: &mut PaneOrigins,
+) {
+    let gone: HashSet<TabId> = target.tab_ids().into_iter().collect();
+    let touched: Vec<SplitId> = splits
+        .values()
+        .filter(|v| v.tab_ids().iter().any(|t| gone.contains(t)))
+        .map(|v| v.id.clone())
+        .collect();
+    for sid in touched {
+        harvest_origins(&splits[&sid].origins, Some(&gone), carried);
+        let rest = splits[&sid].without_panes(&gone);
+        if rest.pane_count() >= 2 {
+            splits.insert(sid, Arc::new(rest));
+        } else {
+            splits.shift_remove(&sid);
+        }
+    }
+    let origins = take_origins(carried, &target.tab_ids());
+    let view = SplitView {
+        id: id.clone(),
+        origins,
+        ..target.clone()
+    }
+    .normalized();
+    splits.insert(id, Arc::new(view));
+}
+
+pub(crate) fn take_origins(from: &mut PaneOrigins, panes: &[TabId]) -> PaneOrigins {
+    let mut out = PaneOrigins::new();
+    for pane in panes {
+        if let Some(origin) = from.shift_remove(pane) {
+            out.insert(pane.clone(), origin);
+        }
+    }
+    out
 }

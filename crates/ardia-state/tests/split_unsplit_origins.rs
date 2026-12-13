@@ -500,3 +500,154 @@ fn multi_window_pinned_folder_survives_split_and_unsplit() {
     assert_eq!(mirrored.name, "Docs");
     assert_eq!(mirrored.tab_ids.len(), 1);
 }
+
+#[test]
+fn split_tabs_carries_existing_lead_pane_origin_into_new_split() {
+    let mut w = World::new();
+    let win = window_at(&mut w, "https://home.test/");
+    let a = open_bg(&mut w, &win, "https://a.test/");
+    let b = open_bg(&mut w, &win, "https://b.test/");
+    let d = open_bg(&mut w, &win, "https://d.test/");
+    let folder = make_folder(&mut w, &[&b], "Docs", true, None, None);
+
+    w.act(Action::SplitTabs {
+        tabs: vec![a, b.clone()],
+        orientation: Orientation::Horizontal,
+    });
+    w.act(Action::SplitTabs {
+        tabs: vec![b.clone(), d],
+        orientation: Orientation::Horizontal,
+    });
+    let split = split_id_of(&w, &b);
+    w.act(Action::Unsplit { split });
+    check_invariants(&w.state);
+
+    assert_eq!(group_id_of(&w, &b), Some(folder.clone()));
+    assert_eq!(w.state.groups[&folder].tab_ids, vec![b]);
+}
+
+#[test]
+fn tile_anchored_join_preserves_carried_folder_origin() {
+    let mut w = World::new();
+    let win = window_at(&mut w, "https://home.test/");
+    let tile = open_bg(&mut w, &win, "https://tile.test/");
+    w.act(Action::SetPin {
+        tab: tile.clone(),
+        pin: Some(TabPin::TILE),
+    });
+    let loose = open_bg(&mut w, &win, "https://loose.test/");
+    let sole = open_bg(&mut w, &win, "https://sole.test/");
+    let folder = make_folder(&mut w, &[&sole], "Docs", true, None, None);
+
+    w.act(Action::DropIntoSplit {
+        tab: sole.clone(),
+        anchor: loose,
+        side: SplitSide::Right,
+    });
+    w.act(Action::DropIntoSplit {
+        tab: sole.clone(),
+        anchor: tile,
+        side: SplitSide::Right,
+    });
+    let split = split_id_of(&w, &sole);
+    w.act(Action::Unsplit { split });
+    check_invariants(&w.state);
+
+    assert_eq!(group_id_of(&w, &sole), Some(folder.clone()));
+    assert_eq!(w.state.groups[&folder].tab_ids, vec![sole]);
+}
+
+#[test]
+fn moving_split_pane_to_another_window_restores_saved_pin_metadata() {
+    let mut w = World::new();
+    let w1 = window_at(&mut w, "https://home.test/");
+    let w2 = window_at(&mut w, "https://other.test/");
+    w.act(Action::FocusWindow { window: w1.clone() });
+    let a = open_bg(&mut w, &w1, "https://a.test/");
+    let b = open_bg(&mut w, &w1, "https://b.test/");
+    w.act(Action::SetPin {
+        tab: b.clone(),
+        pin: Some(TabPin::Row),
+    });
+    let saved_url = w.state.tabs[&b].pinned_url.clone();
+
+    w.act(Action::SplitTabs {
+        tabs: vec![a, b.clone()],
+        orientation: Orientation::Horizontal,
+    });
+    assert_eq!(w.state.tabs[&b].pin, None);
+
+    w.act(Action::MoveTab {
+        tab: b.clone(),
+        window: w2.clone(),
+        index: 0,
+    });
+    check_invariants(&w.state);
+
+    assert_eq!(w.state.tabs[&b].window_id, w2);
+    assert_eq!(w.state.tabs[&b].pin, Some(TabPin::Row));
+    assert_eq!(w.state.tabs[&b].pinned_url, saved_url);
+}
+
+#[test]
+fn three_pane_redock_preserves_moved_panes_folder_origin() {
+    let mut w = World::new();
+    let win = window_at(&mut w, "https://home.test/");
+    let a = open_bg(&mut w, &win, "https://a.test/");
+    let b = open_bg(&mut w, &win, "https://b.test/");
+    let c = open_bg(&mut w, &win, "https://c.test/");
+    let folder = make_folder(&mut w, &[&b], "Docs", true, None, None);
+
+    w.act(Action::SplitTabs {
+        tabs: vec![a.clone(), b.clone(), c],
+        orientation: Orientation::Horizontal,
+    });
+    w.act(Action::DropIntoSplit {
+        tab: b.clone(),
+        anchor: a,
+        side: SplitSide::Top,
+    });
+    let split = split_id_of(&w, &b);
+    w.act(Action::Unsplit { split });
+    check_invariants(&w.state);
+
+    assert_eq!(group_id_of(&w, &b), Some(folder.clone()));
+    assert_eq!(w.state.groups[&folder].tab_ids, vec![b]);
+}
+
+#[test]
+fn mirrored_split_flip_in_other_window_preserves_local_origins() {
+    let mut w = World::new();
+    let w1 = window_at(&mut w, "https://home.test/");
+    let a = open_bg(&mut w, &w1, "https://a.test/");
+    w.act(Action::SetPin {
+        tab: a.clone(),
+        pin: Some(TabPin::Row),
+    });
+    let b = open_bg(&mut w, &w1, "https://b.test/");
+    let w2 = window_at(&mut w, "https://other.test/");
+    w.act(Action::FocusWindow { window: w1.clone() });
+
+    w.act(Action::DropIntoSplit {
+        tab: b.clone(),
+        anchor: a,
+        side: SplitSide::Right,
+    });
+    let mirrored_split = w
+        .state
+        .splits
+        .values()
+        .find(|s| s.window_id == w2)
+        .expect("mirrored split in w2")
+        .id
+        .clone();
+    w.act(Action::FlipSplit {
+        split: mirrored_split,
+    });
+    let w1_split = split_id_of(&w, &b);
+    w.act(Action::Unsplit { split: w1_split });
+    check_invariants(&w.state);
+
+    assert_eq!(w.state.tabs[&b].pin, None);
+    assert_eq!(group_id_of(&w, &b), None);
+}

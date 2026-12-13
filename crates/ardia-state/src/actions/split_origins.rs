@@ -7,7 +7,7 @@ impl Tx<'_> {
             return false;
         };
         if lead.pin.as_ref().is_some_and(TabPin::is_tile) {
-            return true;
+            return false;
         }
         if lead.pin.as_ref().is_some_and(TabPin::is_row) {
             return origin.pin.as_ref().is_some_and(TabPin::is_row) && origin.groups.is_empty();
@@ -236,6 +236,30 @@ impl Tx<'_> {
         true
     }
 
+    pub(super) fn restore_origin_pin(&mut self, tab_id: &TabId, origin: &PaneOrigin) {
+        let Some(tab) = self.s.tabs.get(tab_id).cloned() else {
+            return;
+        };
+        let pin = if tab.profile_id.is_incognito() {
+            None
+        } else {
+            origin.pin.clone()
+        };
+        let pinned_url = pin.as_ref().and_then(|_| {
+            origin
+                .pinned_url
+                .clone()
+                .filter(|u| !u.is_empty())
+                .or_else(|| (!tab.url.is_empty()).then(|| tab.url.clone()))
+        });
+        let pin_key = pin.as_ref().and_then(|_| origin.pin_key.clone());
+        if let Some(t) = self.tab_mut(tab_id) {
+            t.pin = pin;
+            t.pinned_url = pinned_url;
+            t.pin_key = pin_key;
+        }
+    }
+
     fn restore_single_origin(&mut self, window: &WindowId, tab_id: &TabId, origin: &PaneOrigin) {
         let Some(tab) = self.s.tabs.get(tab_id).cloned() else {
             return;
@@ -245,24 +269,7 @@ impl Tx<'_> {
             self.set_groups(left);
         }
         let (target_group, existed_before) = if origin.groups.is_empty() {
-            let pin = if tab.profile_id.is_incognito() {
-                None
-            } else {
-                origin.pin.clone()
-            };
-            let pinned_url = pin.as_ref().and_then(|_| {
-                origin
-                    .pinned_url
-                    .clone()
-                    .filter(|u| !u.is_empty())
-                    .or_else(|| (!tab.url.is_empty()).then(|| tab.url.clone()))
-            });
-            let pin_key = pin.as_ref().and_then(|_| origin.pin_key.clone());
-            if let Some(t) = self.tab_mut(tab_id) {
-                t.pin = pin;
-                t.pinned_url = pinned_url;
-                t.pin_key = pin_key;
-            }
+            self.restore_origin_pin(tab_id, origin);
             (None, false)
         } else {
             let mut next = (*self.s.groups).clone();

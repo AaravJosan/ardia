@@ -34,6 +34,11 @@ impl Tx<'_> {
             .cloned()
             .collect();
         let mut origins = crate::split_origins::PaneOrigins::new();
+        if !tile(&lead)
+            && let Some(origin) = carried.get(&unique[0])
+        {
+            origins.insert(unique[0].clone(), origin.clone());
+        }
         for t in joining.iter().filter(|t| *t != &unique[0]) {
             if let Some(origin) = self.resolve_pane_origin(t, &unique[0], carried.get(t).cloned()) {
                 origins.insert(t.clone(), origin);

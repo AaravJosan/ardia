@@ -627,16 +627,14 @@ impl SplitView {
 
     fn redocked(&self, tab: &TabId, anchor: &TabId, side: SplitSide) -> Option<SplitView> {
         let rest = self.without_panes(&HashSet::from([tab.clone()]));
-        if rest.pane_count() < 2 {
-            let pair =
-                SplitView::paired(self.id.clone(), self.window_id.clone(), anchor, tab, side);
-            return Some(SplitView {
-                origins: self.origins.clone(),
-                extra: self.extra.clone(),
-                ..pair
-            });
-        }
-        rest.inserted(anchor, tab, side)
+        let mut next = if rest.pane_count() < 2 {
+            SplitView::paired(self.id.clone(), self.window_id.clone(), anchor, tab, side)
+        } else {
+            rest.inserted(anchor, tab, side)?
+        };
+        next.origins = self.origins.clone();
+        next.extra = self.extra.clone();
+        Some(next)
     }
 
     pub fn moved_pane(&self, tab: &TabId, anchor: &TabId, side: SplitSide) -> Option<SplitView> {
