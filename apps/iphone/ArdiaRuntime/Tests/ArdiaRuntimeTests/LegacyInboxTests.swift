@@ -174,18 +174,21 @@ struct LegacyInboxTests {
     await again.close()
   }
 
-  @Test(arguments: [false, true])
-  func completedLedgerUpgradesOnlyTheOriginalRemoval(replaced: Bool) async throws {
+  @Test(arguments: ["unchanged", "replacement", "metadata", "incomplete"])
+  func oldRemovalReceiptsRequireACompletedMatchingSnapshot(scenario: String) async throws {
     let file = scratch.paths.legacyPhoneInbox
     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(Self.replayJSON.utf8).write(to: file)
     let inbox = try #require(LegacyPhoneInbox.read(file))
     let removal = try #require(inbox.removals.first)
     let old = InboxLedger.removal(removal.legacyIdentity)
-    let ledger = InboxLedger(handled: [old], finishedDigest: inbox.digest)
+    let ledger = InboxLedger(handled: [old], finishedDigest: scenario == "incomplete" ? nil : inbox.digest)
     #expect(ledger.save(to: scratch.paths.inboxLedger))
-    if replaced {
+    if scenario == "replacement" {
       let next = Self.replayJSON.replacingOccurrences(of: #""id":1"#, with: #""id":2"#)
+      try Data(next.utf8).write(to: file)
+    } else if scenario == "metadata" {
+      let next = Self.replayJSON.replacingOccurrences(of: #""readUpTo":1"#, with: #""readUpTo":0"#)
       try Data(next.utf8).write(to: file)
     }
     try scratch.writeLegacy(
@@ -198,10 +201,15 @@ struct LegacyInboxTests {
     let sync = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
     await sync.start()
     let upgraded = InboxLedger.load(scratch.paths.inboxLedger)
-    #expect(!upgraded.contains(old))
-    let current = try #require(LegacyPhoneInbox.read(file)?.removals.first)
-    #expect(upgraded.contains(InboxLedger.removal(current.identity)))
-    #expect(try await library.history(query: "").isEmpty == replaced)
+    if scenario == "unchanged" {
+      #expect(await sync.replayLegacyInbox())
+      #expect(!upgraded.contains(old))
+      #expect(upgraded.contains(InboxLedger.removal(removal.identity)))
+    } else {
+      #expect(await sync.replayLegacyInbox() == false)
+      #expect(upgraded == ledger)
+    }
+    #expect(try await library.history(query: "").map(\.url) == ["https://gone.example/"])
     await runtime.close()
   }
 

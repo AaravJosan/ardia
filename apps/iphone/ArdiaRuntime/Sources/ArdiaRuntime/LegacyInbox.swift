@@ -74,17 +74,15 @@ nonisolated struct InboxLedger: Equatable, Sendable {
     handled.removeFirst(overflow)
   }
 
-  mutating func migrateRemovals(_ inbox: LegacyPhoneInbox) -> Bool {
+  mutating func prepareRemovals(_ inbox: LegacyPhoneInbox, at file: URL) -> Bool {
     let old = Set(handled.filter { $0.hasPrefix("removal:space:") || $0.hasPrefix("removal:everywhere|") })
-    guard !old.isEmpty else { return false }
+    guard !old.isEmpty else { return true }
+    let matches = inbox.removals.filter { old.contains(Self.removal($0.legacyIdentity)) }
+    guard matches.isEmpty || finishedDigest == inbox.digest else { return false }
     handled.removeAll { old.contains($0) }
     members.subtract(old)
-    if finishedDigest == inbox.digest {
-      remember(inbox.removals.compactMap { removal in
-        old.contains(Self.removal(removal.legacyIdentity)) ? Self.removal(removal.identity) : nil
-      })
-    }
-    return true
+    remember(matches.map { Self.removal($0.identity) })
+    return save(to: file)
   }
 
   static func tab(_ key: String) -> String { "tab:" + key }

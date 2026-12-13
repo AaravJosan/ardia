@@ -517,7 +517,7 @@ public final class SyncCoordinator {
       return .removalsPending
     }
     var ledger = InboxLedger.load(paths.inboxLedger)
-    if ledger.migrateRemovals(inbox), !ledger.save(to: paths.inboxLedger) {
+    guard ledger.prepareRemovals(inbox, at: paths.inboxLedger) else {
       Self.log.error("sync.legacy-inbox.ledger")
       return .removalsPending
     }
