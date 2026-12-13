@@ -18,9 +18,9 @@
 # (apps/phone/scripts/asc.mjs next-build), because the native app uploads to the same record.
 #
 # Everything is native, so the archive builds the checkout. --commit is accepted for the Expo script's sake and must
-# name HEAD. The tree must be clean. The Rust core is rebuilt (scripts/mobile/build-core.sh) and the generated
-# project must match its generator. The app carries ArdiaBuildCommit, ArdiaBuildDirty and ArdiaBuildSource like
-# the Expo stamp.
+# name HEAD. The tree must be clean, untracked files included, because the synchronized groups compile them. The
+# Rust core is rebuilt (scripts/mobile/build-core.sh) and the generated project must match its generator. The app
+# carries ArdiaBuildCommit, ArdiaBuildDirty and ArdiaBuildSource like the Expo stamp.
 #
 # Checks before anything leaves the machine: the identity in every bundle, every bundle id and product, every
 # target's version and build, the release version, the display names, three extensions and their extension
@@ -110,7 +110,7 @@ commit="$(git -C "$root" rev-parse HEAD)"
 wanted="$(git -C "$root" rev-parse --verify "$rev^{commit}" 2>/dev/null)" || die "--commit $rev is not a commit"
 [ "$wanted" = "$commit" ] || die "the native app builds the checkout: check out $rev ($wanted) first, HEAD is $commit"
 nativePaths=(apps/iphone packages/mobile-core packages/core-rs crates Cargo.toml Cargo.lock rust-toolchain.toml scripts/mobile/build-core.sh)
-dirtyNative="$(cd "$root" && git status --porcelain=v1 --untracked-files=no -- "${nativePaths[@]}" | cut -c4- | tr '\n' ' ')"
+dirtyNative="$(cd "$root" && git status --porcelain=v1 --untracked-files=all -- "${nativePaths[@]}" | cut -c4- | tr '\n' ' ')"
 [ -z "$dirtyNative" ] || { (cd "$root" && git --no-pager diff --stat -- "${nativePaths[@]}" >&2); die "the native tree has uncommitted changes, commit them first: $dirtyNative"; }
 node "$here/generate-project.mjs" --check >/dev/null || die "apps/iphone/Ardia.xcodeproj differs from its generator: run node apps/iphone/scripts/generate-project.mjs and commit"
 
@@ -228,7 +228,7 @@ for bundle in "$app" "$app"/PlugIns/*.appex; do
   name="$(basename "$bundle")"
   executable="$bundle/$(plist_value "$bundle" CFBundleExecutable)"
   [ -f "$executable" ] || die "$name has no executable"
-  debugMap="$(nm -a "$executable" 2>/dev/null | grep ' - ' | grep -v ' OPT radr://5614542$' | head -3 || true)"
+  debugMap="$(nm -a "$executable" 2>/dev/null | grep ' - ' | grep -v ' OPT radr://5614542$' | awk 'NR <= 3' || true)"
   [ -z "$debugMap" ] || die "$name still carries its debug map, the Release strip didn't run: $debugMap"
   dsym="$archive/dSYMs/$name.dSYM"
   [ -d "$dsym" ] || die "the archive keeps no dSYM for $name"
