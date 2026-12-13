@@ -68,16 +68,16 @@ import com.ardia.mobile.Bookmark
 import com.ardia.mobile.BookmarkKind
 import com.ardia.mobile.DownloadRecord
 import com.ardia.mobile.DownloadState
-import com.ardia.mobile.HistoryDay
 import com.ardia.mobile.HistoryScope
 import com.ardia.mobile.Tab
 import com.ardia.mobile.TabOrigin
 import com.ardia.mobile.Visit
+import com.ardia.mobile.ViewBookmark
+import com.ardia.mobile.ViewProfile
 import com.ardia.mobile.VisitCursor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.TimeZone
 
@@ -87,11 +87,17 @@ private val sectionNames = mapOf(
     LibrarySection.Downloads to "Downloads",
 )
 
-fun dayTitle(dayStartMs: Long, now: Long = System.currentTimeMillis()): String = when {
-    DateUtils.isToday(dayStartMs) -> "Today"
-    DateUtils.isToday(dayStartMs + DateUtils.DAY_IN_MILLIS) -> "Yesterday"
-    now - dayStartMs < 6 * DateUtils.DAY_IN_MILLIS -> DateUtils.formatDateTime(null, dayStartMs, DateUtils.FORMAT_SHOW_WEEKDAY)
-    else -> DateUtils.formatDateTime(null, dayStartMs, DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR)
+
+fun dayTitle(dayStartMs: Long, now: Long = System.currentTimeMillis()): String {
+    val today = localDayStart(now)
+    val day = localDayStart(dayStartMs)
+    val daysAgo = Math.round((today - day) / DateUtils.DAY_IN_MILLIS.toDouble())
+    return when {
+        daysAgo <= 0L -> "Today"
+        daysAgo == 1L -> "Yesterday"
+        daysAgo < 7L -> java.text.SimpleDateFormat("EEEE", java.util.Locale.getDefault()).format(Date(day))
+        else -> DateFormat.getDateInstance(DateFormat.LONG).format(Date(day))
+    }
 }
 
 private fun clock(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
@@ -101,7 +107,7 @@ fun LibraryScreen(browser: Browser, section: LibrarySection) {
     val scheme = MaterialTheme.colorScheme
     var searching by remember(section) { mutableStateOf(false) }
     var query by remember(section) { mutableStateOf("") }
-    var folders by remember { mutableStateOf(listOf<Bookmark>()) }
+    var folders by remember { mutableStateOf(listOf<BookmarkFolderRef>()) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
     BackHandler {
         when {
@@ -232,128 +238,309 @@ fun ListItemRow(
     }
 }
 
+sealed interface HistoryEntry {
+    val key: String
+    val url: String
+    val title: String
+    val atMs: Long
+
+    data class Local(val visit: Visit) : HistoryEntry {
+        override val key: String get() = "visit-${visit.id}"
+        override val url: String get() = visit.url
+        override val title: String get() = visit.title
+        override val atMs: Long get() = visit.visitedMs
+    }
+
+    data class Synced(val entry: SyncedHistoryEntry) : HistoryEntry {
+        override val key: String get() = "synced-${entry.url}"
+        override val url: String get() = entry.url
+        override val title: String get() = entry.title
+        override val atMs: Long get() = entry.visitedMs
+    }
+}
+
+data class MergedHistoryDay(val dayStartMs: Long, val entries: List<HistoryEntry>)
+
+fun mergeHistoryDays(local: List<Visit>, synced: List<SyncedHistoryEntry>, complete: Boolean): List<MergedHistoryDay> {
+    val floor = when {
+        complete -> Long.MIN_VALUE
+        else -> local.minOfOrNull { it.visitedMs } ?: Long.MAX_VALUE
+    }
+    val byDay = LinkedHashMap<Long, MutableList<HistoryEntry>>()
+    val localUrls = HashMap<Long, MutableSet<String>>()
+    for (visit in local) {
+        val day = localDayStart(visit.visitedMs)
+        byDay.getOrPut(day) { ArrayList() }.add(HistoryEntry.Local(visit))
+        localUrls.getOrPut(day) { HashSet() }.add(visit.url)
+    }
+    for (entry in synced) {
+        if (entry.visitedMs < floor) continue
+        val day = localDayStart(entry.visitedMs)
+        if (localUrls[day]?.contains(entry.url) == true) continue
+        byDay.getOrPut(day) { ArrayList() }.add(HistoryEntry.Synced(entry))
+    }
+    return byDay.entries
+        .sortedByDescending { it.key }
+        .map { (day, entries) -> MergedHistoryDay(day, entries.sortedByDescending { it.atMs }) }
+}
+
+@Composable
+private fun rememberLibraryProfile(browser: Browser): ViewProfile? {
+    val state = syncStateOf(rememberAndroidSync())
+    val snapshot by browser.snapshot.collectAsState()
+    return shownProfile(syncedView(state), snapshot.spaces)
+}
+
+private fun openSyncedLink(browser: Browser, profile: ViewProfile?, url: String, title: String, select: Boolean = true) {
+    val opened = openSynced(browser, url, title, profile?.syncId, select = select)
+    when {
+        !opened -> browser.notice("This link can’t open here")
+        select -> browser.closeLibrary()
+        else -> browser.notice("Opened in a new tab")
+    }
+}
+
+@Composable
+private fun LoadFailedRow(message: String, onRetry: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Symbol(ArdiaSymbols.exclamationmarkTriangleFill, size = 18.dp, tint = scheme.onSurfaceVariant)
+        Text(message, modifier = Modifier.weight(1f), style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant)
+        TextButton(onClick = onRetry) { Text("Try Again") }
+    }
+}
+
 @Composable
 private fun HistoryList(browser: Browser, query: String) {
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
     val revision by browser.store.historyRevision.collectAsState()
-    val days = remember(query, revision) { mutableStateListOf<HistoryDay>() }
+    val profile = rememberLibraryProfile(browser)
+    var visits by remember(query, revision) { mutableStateOf(listOf<Visit>()) }
     var next by remember(query, revision) { mutableStateOf<VisitCursor?>(null) }
     var done by remember(query, revision) { mutableStateOf(false) }
     var loading by remember(query, revision) { mutableStateOf(false) }
-    var menu by remember { mutableStateOf<Visit?>(null) }
+    var failed by remember(query, revision) { mutableStateOf(false) }
+    var menu by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val offset = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
     suspend fun more() {
-        if (loading || done) return
+        if (loading || done || failed) return
         loading = true
-        val page = runCatching { browser.store.history.days(next, query.trim(), 200u, offset) }.getOrNull()
+        val page = runCatching { browser.store.history.days(next, query.trim(), 200u, offset) }
         loading = false
-        if (page == null) {
-            done = true
-            return
-        }
-        page.days.forEach { day ->
-            val at = days.indexOfFirst { it.dayStartMs == day.dayStartMs }
-            if (at >= 0) days[at] = days[at].copy(visits = days[at].visits + day.visits) else days.add(day)
-        }
-        next = page.next
-        done = page.next == null
+        page.onSuccess { result ->
+            visits = visits + result.days.flatMap { it.visits }
+            next = result.next
+            done = result.next == null
+        }.onFailure { failed = true }
     }
+    val retry: () -> Unit = {
+        failed = false
+        scope.launch { more() }
+    }
+    val synced = remember(profile, query) { syncedHistory(profile, query) }
+    val days = remember(visits, synced, done) { mergeHistoryDays(visits, synced, done) }
+    val list = rememberLazyListState()
     LaunchedEffect(query, revision) {
         if (query.isNotEmpty()) delay(150)
         more()
     }
-    val list = rememberLazyListState()
-    LaunchedEffect(list) {
+    LaunchedEffect(query) {
+        if (list.firstVisibleItemIndex > 0) list.scrollToItem(0)
+    }
+    LaunchedEffect(list, query, revision) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index to list.layoutInfo.totalItemsCount }
             .collect { (last, total) -> if (last != null && last >= total - 10) more() }
     }
     if (days.isEmpty()) {
-        if (done || !loading) EmptyState(ArdiaSymbols.clockArrowCirclepath, if (query.isBlank()) "No History" else "No Results", if (query.isBlank()) "Pages you visit show up here." else "Nothing matches “${query.trim()}”.")
+        when {
+            failed -> EmptyState(ArdiaSymbols.exclamationmarkTriangleFill, "Couldn’t Load History", action = { FilledTonalButton(onClick = retry) { Text("Try Again") } })
+            done -> EmptyState(ArdiaSymbols.clockArrowCirclepath, if (query.isBlank()) "No History" else "No Results", if (query.isBlank()) "Pages you visit show up here." else "Nothing matches “${query.trim()}”.")
+        }
         return
     }
     LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
         days.forEach { day ->
             item(key = "day-${day.dayStartMs}") { SectionHeader(dayTitle(day.dayStartMs)) }
-            items(day.visits, key = { "visit-${it.id}" }) { visit ->
+            items(day.entries, key = { it.key }) { entry ->
+                val isSynced = entry is HistoryEntry.Synced
                 Box {
                     ListItemRow(
-                        leading = { Favicon(null, visit.url, 24.dp) },
-                        headline = visit.title.ifBlank { visit.url },
-                        supporting = shownHost(visit.url),
-                        trailing = clock(visit.visitedMs),
+                        leading = { Favicon(null, entry.url, 24.dp) },
+                        headline = entry.title.ifBlank { entry.url },
+                        supporting = if (isSynced) listOfNotNull(shownHost(entry.url), profile?.name).joinToString(" · ") else shownHost(entry.url),
+                        trailing = clock(entry.atMs),
                         onClick = {
-                            browser.closeLibrary()
-                            browser.openTab(visit.url, TabOrigin.TYPED, isPrivate = false)
+                            if (isSynced) openSyncedLink(browser, profile, entry.url, entry.title) else {
+                                browser.closeLibrary()
+                                browser.openTab(entry.url, TabOrigin.TYPED, isPrivate = false)
+                            }
                         },
-                        onLongClick = { menu = visit },
+                        onLongClick = { menu = entry.key },
                     )
-                    DropdownMenu(expanded = menu?.id == visit.id, onDismissRequest = { menu = null }, shape = RoundedCornerShape(16.dp)) {
+                    DropdownMenu(expanded = menu == entry.key, onDismissRequest = { menu = null }, shape = RoundedCornerShape(16.dp)) {
                         DropdownMenuItem(text = { Text("Open in New Tab") }, leadingIcon = { Symbol(ArdiaSymbols.plus) }, onClick = {
                             menu = null
-                            browser.openTab(visit.url, TabOrigin.TYPED, isPrivate = false, select = false)
-                            browser.notice("Opened in a new tab")
+                            if (isSynced) openSyncedLink(browser, profile, entry.url, entry.title, select = false) else {
+                                browser.openTab(entry.url, TabOrigin.TYPED, isPrivate = false, select = false)
+                                browser.notice("Opened in a new tab")
+                            }
                         })
                         DropdownMenuItem(text = { Text("Copy Link") }, leadingIcon = { Symbol(ArdiaSymbols.docOnDoc) }, onClick = {
                             menu = null
-                            copyLink(context, visit.url)
+                            copyLink(context, entry.url)
                         })
-                        DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.trash, tint = MaterialTheme.colorScheme.error) }, onClick = {
-                            menu = null
-                            scope.launch { runCatching { browser.store.history.deleteVisits(listOf(visit.id)) } }
-                        })
-                        DropdownMenuItem(text = { Text("Delete All Visits to This Site", color = MaterialTheme.colorScheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.trash, tint = MaterialTheme.colorScheme.error) }, onClick = {
-                            menu = null
-                            scope.launch { runCatching { browser.store.history.deleteUrls(listOf(visit.url), HistoryScope.Everywhere) } }
-                        })
+                        if (entry is HistoryEntry.Local) {
+                            DropdownMenuItem(text = { Text("Delete", color = scheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.trash, tint = scheme.error) }, onClick = {
+                                menu = null
+                                scope.launch { runCatching { browser.store.history.deleteVisits(listOf(entry.visit.id)) } }
+                            })
+                            DropdownMenuItem(text = { Text("Delete All Visits to This Site", color = scheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.trash, tint = scheme.error) }, onClick = {
+                                menu = null
+                                scope.launch { runCatching { browser.store.history.deleteUrls(listOf(entry.url), HistoryScope.Everywhere) } }
+                            })
+                        }
                     }
                 }
             }
         }
+        if (failed) item(key = "history-failed") { LoadFailedRow("Couldn’t load more history.", retry) }
     }
 }
 
+private sealed interface BookmarkRow {
+    val key: String
+
+    data class Header(override val key: String, val title: String) : BookmarkRow
+    data class SyncedItem(val item: ViewBookmark) : BookmarkRow {
+        override val key: String get() = "synced-${item.key}"
+    }
+    data class LocalItem(val item: Bookmark) : BookmarkRow {
+        override val key: String get() = "local-${item.id}"
+    }
+}
+
+private fun localOrder(items: List<Bookmark>): List<Bookmark> = items.sortedWith(compareBy({ it.kind != BookmarkKind.FOLDER }, { it.position }))
+
 @Composable
-private fun BookmarkList(browser: Browser, query: String, folder: Bookmark?, onFolder: (Bookmark) -> Unit) {
+private fun BookmarkList(browser: Browser, query: String, folder: BookmarkFolderRef?, onFolder: (BookmarkFolderRef) -> Unit) {
     val context = LocalContext.current
     val revision by browser.store.bookmarkRevision.collectAsState()
-    var items by remember(query, folder?.id, revision) { mutableStateOf<List<Bookmark>?>(null) }
-    LaunchedEffect(query, folder?.id, revision) {
+    val profile = rememberLibraryProfile(browser)
+    val syncedRoots = profile?.bookmarks.orEmpty()
+    val localFolder = (folder as? BookmarkFolderRef.Local)?.bookmark
+    val needsLocal = folder !is BookmarkFolderRef.Synced
+    var attempt by remember { mutableStateOf(0) }
+    var local by remember(query, localFolder?.id, revision) { mutableStateOf<List<Bookmark>?>(null) }
+    var failed by remember(query, localFolder?.id, revision) { mutableStateOf(false) }
+    LaunchedEffect(query, localFolder?.id, revision, attempt, needsLocal) {
+        if (!needsLocal) return@LaunchedEffect
         if (query.isNotBlank()) delay(150)
-        items = runCatching {
-            if (query.isBlank()) browser.store.bookmarks.children(folder?.spaceId, folder?.id) else browser.store.bookmarks.search(query.trim(), 200u, null)
-        }.getOrDefault(emptyList())
+        runCatching {
+            if (query.isBlank()) browser.store.bookmarks.children(localFolder?.spaceId, localFolder?.id) else localBookmarkMatches(browser.store.bookmarks, query)
+        }.onSuccess {
+            local = it
+            failed = false
+        }.onFailure { failed = true }
     }
-    val shown = items ?: return
-    if (shown.isEmpty()) {
-        EmptyState(ArdiaSymbols.star, if (query.isNotBlank()) "No Results" else if (folder != null) "Empty Folder" else "No Bookmarks", if (query.isBlank() && folder == null) "Pages you bookmark show up here." else null)
-        return
+    val retry: () -> Unit = {
+        failed = false
+        attempt++
     }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(shown.sortedWith(compareBy({ it.kind != BookmarkKind.FOLDER }, { it.position })), key = { it.id }) { item ->
-            if (item.kind == BookmarkKind.FOLDER) {
-                ListItemRow(
-                    leading = { Symbol(ArdiaSymbols.folderFill, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    headline = item.title.ifBlank { "Untitled Folder" },
-                    onClick = { onFolder(item) },
-                )
-            } else {
-                val url = item.url ?: return@items
-                ListItemRow(
-                    leading = { Favicon(null, url, 24.dp) },
-                    headline = item.title.ifBlank { url },
-                    supporting = shownHost(url),
-                    onClick = {
-                        browser.closeLibrary()
-                        browser.openTab(url, TabOrigin.TYPED, isPrivate = false)
-                    },
-                    onLongClick = {
-                        copyLink(context, url)
-                        browser.notice("Link Copied")
-                    },
-                )
+    val rows = remember(query, folder, syncedRoots, local) {
+        val syncedUrls = syncedBookmarkUrls(syncedRoots)
+        fun withoutSynced(items: List<Bookmark>) = items.filter { it.kind == BookmarkKind.FOLDER || it.url?.let(syncedUrls::contains) != true }
+        buildList<BookmarkRow> {
+            when {
+                query.isNotBlank() -> {
+                    syncedBookmarkMatches(syncedRoots, query).forEach { add(BookmarkRow.SyncedItem(it)) }
+                    withoutSynced(local.orEmpty()).forEach { add(BookmarkRow.LocalItem(it)) }
+                }
+                folder is BookmarkFolderRef.Synced -> findSyncedFolder(syncedRoots, folder.key)?.children.orEmpty().forEach { add(BookmarkRow.SyncedItem(it)) }
+                folder is BookmarkFolderRef.Local -> localOrder(local.orEmpty()).forEach { add(BookmarkRow.LocalItem(it)) }
+                else -> {
+                    val groups = syncedBookmarkGroups(syncedRoots)
+                    groups.forEach { group ->
+                        group.title?.let { add(BookmarkRow.Header("header-${group.key}", it)) }
+                        group.items.forEach { add(BookmarkRow.SyncedItem(it)) }
+                    }
+                    val phone = localOrder(withoutSynced(local.orEmpty()))
+                    if (groups.isNotEmpty() && phone.isNotEmpty()) add(BookmarkRow.Header("header-local", "On This Phone"))
+                    phone.forEach { add(BookmarkRow.LocalItem(it)) }
+                }
             }
         }
+    }
+    val loadFailed = failed && needsLocal
+    val waiting = needsLocal && local == null && !failed
+    if (rows.isEmpty()) {
+        when {
+            waiting -> Unit
+            loadFailed -> EmptyState(ArdiaSymbols.exclamationmarkTriangleFill, "Couldn’t Load Bookmarks", action = { FilledTonalButton(onClick = retry) { Text("Try Again") } })
+            else -> EmptyState(ArdiaSymbols.star, if (query.isNotBlank()) "No Results" else if (folder != null) "Empty Folder" else "No Bookmarks", if (query.isBlank() && folder == null) "Pages you bookmark show up here." else null)
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        items(rows, key = { it.key }) { row ->
+            when (row) {
+                is BookmarkRow.Header -> SectionHeader(row.title)
+                is BookmarkRow.SyncedItem -> {
+                    val item = row.item
+                    val url = item.url
+                    if (url == null) {
+                        val title = item.title.ifBlank { "Untitled Folder" }
+                        ListItemRow(
+                            leading = { Symbol(ArdiaSymbols.folderFill, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            headline = title,
+                            onClick = { onFolder(BookmarkFolderRef.Synced(item.key, title)) },
+                        )
+                    } else {
+                        ListItemRow(
+                            leading = { Favicon(null, url, 24.dp) },
+                            headline = remoteTitle(item.title, url),
+                            supporting = shownHost(url),
+                            onClick = { openSyncedLink(browser, profile, url, item.title) },
+                            onLongClick = {
+                                copyLink(context, url)
+                                browser.notice("Link Copied")
+                            },
+                        )
+                    }
+                }
+                is BookmarkRow.LocalItem -> {
+                    val item = row.item
+                    val url = item.url
+                    if (item.kind == BookmarkKind.FOLDER) {
+                        ListItemRow(
+                            leading = { Symbol(ArdiaSymbols.folderFill, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            headline = item.title.ifBlank { "Untitled Folder" },
+                            onClick = { onFolder(BookmarkFolderRef.Local(item)) },
+                        )
+                    } else if (url != null) {
+                        ListItemRow(
+                            leading = { Favicon(null, url, 24.dp) },
+                            headline = item.title.ifBlank { url },
+                            supporting = shownHost(url),
+                            onClick = {
+                                browser.closeLibrary()
+                                browser.openTab(url, TabOrigin.TYPED, isPrivate = false)
+                            },
+                            onLongClick = {
+                                copyLink(context, url)
+                                browser.notice("Link Copied")
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (loadFailed) item(key = "bookmarks-failed") { LoadFailedRow("Couldn’t load bookmarks on this phone.", retry) }
     }
 }
 
@@ -517,13 +704,7 @@ private fun LazyListScope.archiveRows(tabs: List<Tab>, browser: Browser) {
     var lastDay: Long? = null
     tabs.forEach { tab ->
         val at = tab.archivedAtMs ?: tab.lastActiveMs
-        val day = Calendar.getInstance().apply {
-            timeInMillis = at
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        val day = localDayStart(at)
         if (day != lastDay) {
             lastDay = day
             item(key = "archive-day-$day") { SectionHeader(dayTitle(day)) }

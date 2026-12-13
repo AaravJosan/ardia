@@ -1,23 +1,32 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ardia_mobile_sync::companion::View;
 use ardia_mobile_sync::companion::send_state::SendState;
 use ardia_mobile_sync::engine::{CachedSnapshot, FolderCheck};
 use ardia_mobile_sync::{
-    ChainStatus, CycleOutcome, EngineOptions, FolderEntry, FolderError, FsFolder, FsStore,
-    HistoryRemoval, LocalBrowsing, LocalFile, ReceivedTab, Snapshot, StoreError, SyncEngine,
-    SyncError,
+    ChainStatus, CycleOutcome, EngineOptions, HistoryRemoval, LocalBrowsing, ReceivedTab,
+    SyncEngine, SyncError,
 };
 use parking_lot::Mutex;
 use zeroize::Zeroizing;
 
 use ardia_mobile_store::now_ms;
 
-use crate::core::{Inner, checked_dir};
+mod bridge;
+mod records;
+
+pub(crate) use bridge::{FolderBridge, StoreBridge};
+pub use bridge::{
+    LocalStore, LocalStoreError, SyncFolder, SyncFolderError, sync_folder_at, sync_store_at,
+};
+pub use records::{
+    CachedSyncView, SyncAttention, SyncCycle, SyncSearch, SyncSnapshot, SyncStart, SyncStarted,
+    SyncView,
+};
+
+use crate::core::Inner;
 use crate::error::{CoreError, CoreResult, InvalidReason, SyncCode};
 use crate::events::CoreEvent;
-use crate::omnibox::CustomEngine;
 use crate::worker::Lane;
 
 const LONGEST_SYNC_TEXT: usize = 8 * 1024;
@@ -26,372 +35,6 @@ const LONGEST_DEADLINE_MS: u32 = 10 * 60 * 1000;
 const FOREGROUND_DEADLINE_MS: u32 = 2 * 60 * 1000;
 const MOST_GHOSTS: usize = 64;
 const ENTROPY_BYTES: usize = 32;
-
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
-pub enum SyncFolderError {
-    #[error("missing")]
-    Missing,
-    #[error("timed out")]
-    TimedOut,
-    #[error("too large")]
-    TooLarge,
-    #[error("exists")]
-    Exists,
-    #[error("unavailable")]
-    Unavailable,
-    #[error("unexpected")]
-    Unexpected,
-}
-
-impl From<uniffi::UnexpectedUniFFICallbackError> for SyncFolderError {
-    fn from(_: uniffi::UnexpectedUniFFICallbackError) -> Self {
-        Self::Unexpected
-    }
-}
-
-impl From<SyncFolderError> for FolderError {
-    fn from(error: SyncFolderError) -> Self {
-        match error {
-            SyncFolderError::Missing => Self::Missing,
-            SyncFolderError::TimedOut => Self::TimedOut,
-            SyncFolderError::TooLarge => Self::TooLarge,
-            SyncFolderError::Exists => Self::Exists,
-            SyncFolderError::Unavailable => Self::Io("unavailable".to_owned()),
-            SyncFolderError::Unexpected => Self::Io("unexpected".to_owned()),
-        }
-    }
-}
-
-impl From<FolderError> for SyncFolderError {
-    fn from(error: FolderError) -> Self {
-        match error {
-            FolderError::Missing => Self::Missing,
-            FolderError::TimedOut => Self::TimedOut,
-            FolderError::TooLarge => Self::TooLarge,
-            FolderError::Exists => Self::Exists,
-            FolderError::Io(_) => Self::Unavailable,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
-pub enum LocalStoreError {
-    #[error("unavailable")]
-    Unavailable,
-    #[error("unexpected")]
-    Unexpected,
-}
-
-impl From<uniffi::UnexpectedUniFFICallbackError> for LocalStoreError {
-    fn from(_: uniffi::UnexpectedUniFFICallbackError) -> Self {
-        Self::Unexpected
-    }
-}
-
-impl From<LocalStoreError> for StoreError {
-    fn from(error: LocalStoreError) -> Self {
-        match error {
-            LocalStoreError::Unavailable => Self::Io("unavailable".to_owned()),
-            LocalStoreError::Unexpected => Self::Io("unexpected".to_owned()),
-        }
-    }
-}
-
-impl From<StoreError> for LocalStoreError {
-    fn from(_: StoreError) -> Self {
-        Self::Unavailable
-    }
-}
-
-#[uniffi::export(rust, foreign)]
-pub trait SyncFolder: Send + Sync {
-    fn list(&self, path: String) -> Result<Vec<FolderEntry>, SyncFolderError>;
-    fn read(&self, path: String, max_bytes: u64) -> Result<Vec<u8>, SyncFolderError>;
-    fn write(&self, path: String, bytes: Vec<u8>) -> Result<(), SyncFolderError>;
-    fn create_directory(&self, path: String) -> Result<(), SyncFolderError>;
-    fn remove(&self, path: String) -> Result<(), SyncFolderError>;
-    fn start_download(&self, path: String);
-}
-
-#[uniffi::export(rust, foreign)]
-pub trait LocalStore: Send + Sync {
-    fn read(&self, file: LocalFile) -> Result<Option<Vec<u8>>, LocalStoreError>;
-    fn write(&self, file: LocalFile, bytes: Vec<u8>) -> Result<(), LocalStoreError>;
-    fn remove(&self, file: LocalFile) -> Result<(), LocalStoreError>;
-    fn set_aside(&self, file: LocalFile, reason: String) -> Result<(), LocalStoreError>;
-}
-
-pub(crate) struct FolderBridge(pub(crate) Arc<dyn SyncFolder>);
-
-impl ardia_mobile_sync::SyncFolder for FolderBridge {
-    fn list(&self, path: &str) -> Result<Vec<FolderEntry>, FolderError> {
-        Ok(self.0.list(path.to_owned())?)
-    }
-
-    fn read(&self, path: &str, max_bytes: u64) -> Result<Vec<u8>, FolderError> {
-        let bytes = self.0.read(path.to_owned(), max_bytes)?;
-        if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > max_bytes {
-            return Err(FolderError::TooLarge);
-        }
-        Ok(bytes)
-    }
-
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), FolderError> {
-        Ok(self.0.write(path.to_owned(), bytes.to_vec())?)
-    }
-
-    fn create_directory(&self, path: &str) -> Result<(), FolderError> {
-        Ok(self.0.create_directory(path.to_owned())?)
-    }
-
-    fn remove(&self, path: &str) -> Result<(), FolderError> {
-        Ok(self.0.remove(path.to_owned())?)
-    }
-
-    fn start_download(&self, path: &str) {
-        self.0.start_download(path.to_owned());
-    }
-}
-
-struct StoreBridge(Arc<dyn LocalStore>);
-
-impl ardia_mobile_sync::LocalStore for StoreBridge {
-    fn read(&self, file: LocalFile) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.0.read(file)?)
-    }
-
-    fn write(&self, file: LocalFile, bytes: &[u8]) -> Result<(), StoreError> {
-        Ok(self.0.write(file, bytes.to_vec())?)
-    }
-
-    fn remove(&self, file: LocalFile) -> Result<(), StoreError> {
-        Ok(self.0.remove(file)?)
-    }
-
-    fn set_aside(&self, file: LocalFile, reason: &str) -> Result<(), StoreError> {
-        Ok(self.0.set_aside(file, reason.to_owned())?)
-    }
-}
-
-struct PlainFolder(FsFolder);
-
-impl SyncFolder for PlainFolder {
-    fn list(&self, path: String) -> Result<Vec<FolderEntry>, SyncFolderError> {
-        Ok(ardia_mobile_sync::SyncFolder::list(&self.0, &path)?)
-    }
-
-    fn read(&self, path: String, max_bytes: u64) -> Result<Vec<u8>, SyncFolderError> {
-        Ok(ardia_mobile_sync::SyncFolder::read(
-            &self.0, &path, max_bytes,
-        )?)
-    }
-
-    fn write(&self, path: String, bytes: Vec<u8>) -> Result<(), SyncFolderError> {
-        Ok(ardia_mobile_sync::SyncFolder::write(
-            &self.0, &path, &bytes,
-        )?)
-    }
-
-    fn create_directory(&self, path: String) -> Result<(), SyncFolderError> {
-        Ok(ardia_mobile_sync::SyncFolder::create_directory(
-            &self.0, &path,
-        )?)
-    }
-
-    fn remove(&self, path: String) -> Result<(), SyncFolderError> {
-        Ok(ardia_mobile_sync::SyncFolder::remove(&self.0, &path)?)
-    }
-
-    fn start_download(&self, path: String) {
-        ardia_mobile_sync::SyncFolder::start_download(&self.0, &path);
-    }
-}
-
-struct PlainStore(FsStore);
-
-impl LocalStore for PlainStore {
-    fn read(&self, file: LocalFile) -> Result<Option<Vec<u8>>, LocalStoreError> {
-        Ok(ardia_mobile_sync::LocalStore::read(&self.0, file)?)
-    }
-
-    fn write(&self, file: LocalFile, bytes: Vec<u8>) -> Result<(), LocalStoreError> {
-        Ok(ardia_mobile_sync::LocalStore::write(&self.0, file, &bytes)?)
-    }
-
-    fn remove(&self, file: LocalFile) -> Result<(), LocalStoreError> {
-        Ok(ardia_mobile_sync::LocalStore::remove(&self.0, file)?)
-    }
-
-    fn set_aside(&self, file: LocalFile, reason: String) -> Result<(), LocalStoreError> {
-        Ok(ardia_mobile_sync::LocalStore::set_aside(
-            &self.0, file, &reason,
-        )?)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct SyncSearch {
-    pub engine_id: String,
-    pub custom_url: Option<String>,
-    pub custom_engines: Vec<CustomEngine>,
-}
-
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct SyncView {
-    pub devices: Vec<ardia_mobile_sync::companion::view::ViewDevice>,
-    pub profiles: Vec<ardia_mobile_sync::companion::view::ViewProfile>,
-    pub logins: Vec<ardia_mobile_sync::companion::logins::ViewLoginOwner>,
-    pub logins_truncated: bool,
-    pub search: Option<SyncSearch>,
-    pub look: Option<ardia_mobile_sync::companion::view::ViewLook>,
-}
-
-impl From<View> for SyncView {
-    fn from(view: View) -> Self {
-        Self {
-            devices: view.devices,
-            profiles: view.profiles,
-            logins: view.logins,
-            logins_truncated: view.logins_truncated,
-            search: view.search.map(|search| SyncSearch {
-                engine_id: search.engine_id,
-                custom_url: search.custom_url,
-                custom_engines: search
-                    .custom_engines
-                    .into_iter()
-                    .map(|engine| CustomEngine {
-                        id: engine.id,
-                        name: engine.name,
-                        keyword: engine.keyword,
-                        url: engine.url,
-                    })
-                    .collect(),
-            }),
-            look: view.look,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct SyncSnapshot {
-    pub view: SyncView,
-    pub synced_at_ms: Option<i64>,
-}
-
-impl From<Snapshot> for SyncSnapshot {
-    fn from(snapshot: Snapshot) -> Self {
-        Self {
-            view: snapshot.view.into(),
-            synced_at_ms: snapshot.synced_at_ms,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
-#[expect(clippy::large_enum_variant)]
-pub enum CachedSyncView {
-    Missing,
-    Read { snapshot: SyncSnapshot },
-    Unreadable,
-}
-
-impl From<CachedSnapshot> for CachedSyncView {
-    fn from(cached: CachedSnapshot) -> Self {
-        match cached {
-            CachedSnapshot::Missing => Self::Missing,
-            CachedSnapshot::Read(snapshot) => Self::Read {
-                snapshot: (*snapshot).into(),
-            },
-            CachedSnapshot::Unreadable => Self::Unreadable,
-        }
-    }
-}
-
-#[derive(uniffi::Record)]
-pub struct SyncStarted {
-    pub session: Arc<SyncSession>,
-    pub cached: CachedSyncView,
-}
-
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct SyncCycle {
-    pub status: ChainStatus,
-    pub snapshot: Option<SyncSnapshot>,
-    pub received: Vec<ReceivedTab>,
-    pub history_removed: Vec<HistoryRemoval>,
-    pub visits_due: Vec<String>,
-    pub pending: u64,
-    pub published: u64,
-    pub changed: u64,
-    pub chain_seen: bool,
-}
-
-impl From<CycleOutcome> for SyncCycle {
-    fn from(outcome: CycleOutcome) -> Self {
-        Self {
-            status: outcome.status,
-            snapshot: outcome.snapshot.map(SyncSnapshot::from),
-            received: outcome.received,
-            history_removed: outcome.history_removed,
-            visits_due: outcome.visits_due,
-            pending: outcome.pending,
-            published: outcome.published,
-            changed: outcome.changed,
-            chain_seen: outcome.chain_seen,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum SyncAttention {
-    StateUnreadable,
-    ChainMissing,
-}
-
-#[derive(Clone, uniffi::Record)]
-pub struct SyncStart {
-    pub device_id: String,
-    pub entropy: Vec<u8>,
-    pub folder_identity: String,
-    pub chain_seen: bool,
-}
-
-impl std::fmt::Debug for SyncStart {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SyncStart")
-            .field("device_id", &self.device_id)
-            .field("entropy", &"<redacted>")
-            .field("folder_identity", &self.folder_identity)
-            .field("chain_seen", &self.chain_seen)
-            .finish()
-    }
-}
-
-impl From<SyncError> for CoreError {
-    fn from(error: SyncError) -> Self {
-        let code = match error {
-            SyncError::Cancelled => return Self::Cancelled,
-            SyncError::CouldNotSave | SyncError::Store(_) => SyncCode::CouldNotSave,
-            SyncError::Refused => SyncCode::Refused,
-            SyncError::Retired => SyncCode::Retired,
-            SyncError::EngineAlreadyRunning => SyncCode::AlreadyRunning,
-            SyncError::StateUnavailable => SyncCode::StateUnavailable,
-            SyncError::StateUnreadable => SyncCode::StateUnreadable,
-            SyncError::Phrase(_) => SyncCode::WrongPhrase,
-            SyncError::Keys => SyncCode::BadKeys,
-            SyncError::Random => SyncCode::NoRandom,
-            SyncError::Sealed => SyncCode::Damaged,
-            SyncError::Folder(FolderError::Missing) => SyncCode::FolderMissing,
-            SyncError::Folder(FolderError::TimedOut) => SyncCode::FolderTimedOut,
-            SyncError::Folder(FolderError::TooLarge) => SyncCode::FolderTooLarge,
-            SyncError::Folder(FolderError::Exists | FolderError::Io(_)) => {
-                SyncCode::FolderUnavailable
-            }
-            SyncError::Sync(_) => SyncCode::Failed,
-        };
-        Self::Sync { code }
-    }
-}
 
 pub(crate) fn checked_text(text: &str, field: &str) -> CoreResult<()> {
     if text.len() > LONGEST_SYNC_TEXT {
@@ -817,16 +460,4 @@ pub fn sync_prepare_fresh(
         &device_id,
         &ghosts,
     )?)
-}
-
-#[uniffi::export]
-pub fn sync_folder_at(directory: String) -> CoreResult<Arc<dyn SyncFolder>> {
-    let path = checked_dir(&directory, "sync folder")?;
-    Ok(Arc::new(PlainFolder(FsFolder::new(path))))
-}
-
-#[uniffi::export]
-pub fn sync_store_at(directory: String) -> CoreResult<Arc<dyn LocalStore>> {
-    let path = checked_dir(&directory, "sync store")?;
-    Ok(Arc::new(PlainStore(FsStore::new(path))))
 }

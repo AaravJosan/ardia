@@ -428,12 +428,6 @@ impl Companion {
         true
     }
 
-    pub fn state_unsaved(&mut self) -> bool {
-        self.saved_json.clear();
-        self.saved_print.clear();
-        true
-    }
-
     pub fn change_folder(
         &mut self,
         folder: Option<String>,

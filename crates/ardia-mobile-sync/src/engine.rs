@@ -1,27 +1,30 @@
+mod actions;
+mod host;
+mod journal;
+
 use crate::cancel::{CancelToken, CycleTicket};
 use crate::companion::adapters::{LocalTab, LocalVisit};
-use crate::companion::cycle::Mutation;
-use crate::companion::{
-    BookmarkInput, Companion, CompanionError, CycleInput, LoadInput, LoginInput, ProfileKey,
-    RemovalsDone, SendInput, SendState, View,
-};
+use crate::companion::{Companion, CompanionError, CycleInput, LoadInput, View};
 use crate::error::SyncError;
-use crate::folder::{FolderError, SyncFolder};
-use crate::host::{ChainStatus, Host};
-use crate::keys::{LOCAL_SCOPE_TAG, SyncKeys, is_tag};
+use crate::folder::SyncFolder;
+use crate::host::ChainStatus;
+use crate::keys::{SyncKeys, is_tag};
 use crate::store::{LocalFile, LocalStore};
-use crate::vault::{Limits, Vault, VaultError};
-use ardia_sync_merge::scope::as_float;
-use ardia_sync_merge::{IndexMap, Listing, Millis, RecoveryRead, TransportError, now_ms};
+use crate::vault::{Limits, Vault};
+use actions::saved;
+use ardia_sync_merge::{Millis, TransportError, now_ms};
+use host::{EngineHost, SealedRead, read_fresh, read_sealed, write_sealed};
+use journal::Origin;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
-use zeroize::Zeroizing;
+
+pub use journal::{JournalEntry, SyncJournal};
 
 pub type NowSource = Arc<dyn Fn() -> Millis + Send + Sync>;
 pub type IdSource = Arc<dyn Fn() -> Result<String, SyncError> + Send + Sync>;
@@ -42,86 +45,6 @@ impl Default for EngineOptions {
             now: Arc::new(now_ms),
             file_ids: Arc::new(crate::keys::new_device_id),
         }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct JournalEntry {
-    pub scope: String,
-    pub seq: u64,
-    pub batch: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SyncJournal {
-    pub entries: Vec<JournalEntry>,
-}
-
-#[derive(Deserialize)]
-struct Sequence {
-    seq: u64,
-}
-
-#[derive(Deserialize)]
-struct Origin {
-    device: String,
-}
-
-impl SyncJournal {
-    fn add(&mut self, scope: &str, batches: &[String]) -> Result<(), TransportError> {
-        for batch in batches {
-            let seq = serde_json::from_str::<Sequence>(batch)
-                .map_err(|_| TransportError::Failed("couldn't save the sync journal".into()))?
-                .seq;
-            match self
-                .entries
-                .iter_mut()
-                .find(|e| e.scope == scope && e.seq == seq)
-            {
-                Some(entry) => entry.batch.clone_from(batch),
-                None => self.entries.push(JournalEntry {
-                    scope: scope.to_owned(),
-                    seq,
-                    batch: batch.clone(),
-                }),
-            }
-        }
-        Ok(())
-    }
-
-    fn prune(&mut self, saved: &BTreeMap<String, u64>) {
-        self.entries
-            .retain(|e| e.seq > saved.get(&e.scope).copied().unwrap_or(0));
-    }
-
-    fn only(self, device: &str) -> SyncJournal {
-        SyncJournal {
-            entries: self
-                .entries
-                .into_iter()
-                .filter(|e| {
-                    serde_json::from_str::<Origin>(&e.batch).is_ok_and(|o| o.device == device)
-                })
-                .collect(),
-        }
-    }
-
-    fn batches(&self) -> IndexMap<String, Value> {
-        let mut scopes: BTreeMap<&str, Vec<&JournalEntry>> = BTreeMap::new();
-        for entry in &self.entries {
-            scopes.entry(&entry.scope).or_default().push(entry);
-        }
-        scopes
-            .into_iter()
-            .map(|(scope, mut entries)| {
-                entries.sort_by_key(|e| e.seq);
-                let parsed = entries
-                    .into_iter()
-                    .filter_map(|e| serde_json::from_str::<Value>(&e.batch).ok())
-                    .collect();
-                (scope.to_owned(), Value::Array(parsed))
-            })
-            .collect()
     }
 }
 
@@ -225,172 +148,8 @@ impl CycleOutcome {
     }
 }
 
-enum SealedRead {
-    Missing,
-    Opened(Zeroizing<Vec<u8>>),
-    Unreadable,
-    Failed,
-}
-
 static LIVE: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static TOKENS: AtomicU64 = AtomicU64::new(1);
-
-fn read_sealed(store: &dyn LocalStore, keys: &SyncKeys, file: LocalFile) -> SealedRead {
-    match store.read(file) {
-        Err(_) => SealedRead::Failed,
-        Ok(None) => SealedRead::Missing,
-        Ok(Some(bytes)) => keys
-            .open(&bytes, LOCAL_SCOPE_TAG, file.seal_id())
-            .map_or(SealedRead::Unreadable, SealedRead::Opened),
-    }
-}
-
-fn write_sealed(
-    store: &dyn LocalStore,
-    keys: &SyncKeys,
-    file: LocalFile,
-    payload: &[u8],
-) -> Result<(), SyncError> {
-    let sealed = keys.seal(payload, LOCAL_SCOPE_TAG, file.seal_id())?;
-    Ok(store.write(file, &sealed)?)
-}
-
-fn read_fresh(store: &dyn LocalStore) -> Option<FreshMarker> {
-    store
-        .read(LocalFile::Fresh)
-        .ok()
-        .flatten()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-}
-
-struct EngineHost<'a> {
-    vault: Vault<'a>,
-    store: &'a dyn LocalStore,
-    keys: &'a SyncKeys,
-    device: &'a str,
-    journal: &'a RefCell<SyncJournal>,
-    chain_seen: &'a Cell<bool>,
-    timed_out: Cell<bool>,
-    file_ids: &'a IdSource,
-    now: &'a NowSource,
-}
-
-impl EngineHost<'_> {
-    fn timed_out<T>(&self) -> Result<T, TransportError> {
-        self.timed_out.set(true);
-        Err(TransportError::Unreadable(
-            "the sync folder didn't answer in time".into(),
-        ))
-    }
-}
-
-impl Host for EngineHost<'_> {
-    fn chain_status(&self) -> ChainStatus {
-        let Ok(entries) = self.vault.folder.list("") else {
-            self.timed_out.set(true);
-            return ChainStatus::Unavailable;
-        };
-        if entries.iter().any(|e| e.name == self.keys.chain_tag()) {
-            self.chain_seen.set(true);
-            return ChainStatus::Ok;
-        }
-        if self.chain_seen.get() || entries.iter().any(|e| e.name != ".DS_Store") {
-            ChainStatus::Missing
-        } else {
-            ChainStatus::Unavailable
-        }
-    }
-
-    fn read(&self, scope: &str, known: &[String]) -> Result<Listing, TransportError> {
-        match self.vault.read(scope, known) {
-            Ok(listing) if listing.timed_out => self.timed_out(),
-            Ok(listing) => Ok(listing.listing),
-            Err(FolderError::TimedOut) => self.timed_out(),
-            Err(e) => Err(TransportError::Unreadable(e.to_string())),
-        }
-    }
-
-    fn write(&self, scope: &str, payload: &str) -> Result<String, TransportError> {
-        self.write_before(scope, payload, None)?
-            .ok_or_else(|| TransportError::Failed("the sync file wasn't written".into()))
-    }
-
-    fn write_before(
-        &self,
-        scope: &str,
-        payload: &str,
-        not_after: Option<f64>,
-    ) -> Result<Option<String>, TransportError> {
-        let id = (self.file_ids)().map_err(|e| TransportError::Failed(e.to_string()))?;
-        let expired = || not_after.is_some_and(|limit| as_float((self.now)()) >= limit);
-        match self
-            .vault
-            .write_unless(scope, payload.as_bytes(), &id, &expired)
-        {
-            Ok(true) => Ok(Some(id)),
-            Ok(false) => Ok(None),
-            Err(VaultError::ChainMissing) => Err(TransportError::ChainMissing),
-            Err(VaultError::Cancelled | VaultError::Folder(FolderError::TimedOut)) => {
-                self.timed_out()
-            }
-            Err(e) => Err(TransportError::Failed(e.to_string())),
-        }
-    }
-
-    fn read_for_recovery(
-        &self,
-        scope: &str,
-        known: &[String],
-    ) -> Result<RecoveryRead, TransportError> {
-        let read = self.vault.read(scope, known);
-        if self.vault.cancel.is_cancelled() {
-            return Err(TransportError::Cancelled);
-        }
-        match read {
-            Ok(listing) if listing.timed_out => Ok(RecoveryRead::TimedOut),
-            Ok(listing) => Ok(RecoveryRead::Listing(listing.listing)),
-            Err(FolderError::TimedOut) => Ok(RecoveryRead::TimedOut),
-            Err(e) => Err(TransportError::Unreadable(e.to_string())),
-        }
-    }
-
-    fn remove(&self, scope: &str, ids: &[String]) -> Result<(), TransportError> {
-        self.vault
-            .remove(scope, ids)
-            .map_err(|e| TransportError::Failed(e.to_string()))
-    }
-
-    fn persist_journal(&self, scope: &str, batches: &[String]) -> Result<(), TransportError> {
-        let mut next = self.journal.borrow().clone();
-        next.add(scope, batches)?;
-        let json = serde_json::to_vec(&next)
-            .map_err(|_| TransportError::Failed("couldn't save the sync journal".into()))?;
-        write_sealed(self.store, self.keys, LocalFile::Journal, &json)
-            .map_err(|_| TransportError::Failed("couldn't save the sync journal".into()))?;
-        *self.journal.borrow_mut() = next;
-        Ok(())
-    }
-
-    fn save_state(&self, json: &str, seqs: &BTreeMap<String, u64>) -> bool {
-        if write_sealed(self.store, self.keys, LocalFile::State, json.as_bytes()).is_err() {
-            return false;
-        }
-        if read_fresh(self.store).is_some_and(|f| f.device == self.device) {
-            self.store.remove(LocalFile::Fresh).ok();
-        }
-        let mut next = self.journal.borrow().clone();
-        next.prune(seqs);
-        if next != *self.journal.borrow() {
-            if next.entries.is_empty() {
-                self.store.remove(LocalFile::Journal).ok();
-            } else if let Ok(bytes) = serde_json::to_vec(&next) {
-                write_sealed(self.store, self.keys, LocalFile::Journal, &bytes).ok();
-            }
-            *self.journal.borrow_mut() = next;
-        }
-        true
-    }
-}
 
 pub struct SyncEngine {
     device: String,
@@ -421,25 +180,6 @@ impl std::fmt::Debug for SyncEngine {
 impl Drop for SyncEngine {
     fn drop(&mut self) {
         self.release();
-    }
-}
-
-fn mutated(result: Result<Mutation, CompanionError>) -> Result<Mutation, SyncError> {
-    let mutation = result.map_err(|e| SyncError::Sync(e.to_string()))?;
-    if mutation.refused == Some(true) {
-        return Err(SyncError::Refused);
-    }
-    if !mutation.saved {
-        return Err(SyncError::CouldNotSave);
-    }
-    Ok(mutation)
-}
-
-fn saved(result: Result<crate::companion::Saved, CompanionError>) -> Result<(), SyncError> {
-    if result.map_err(|e| SyncError::Sync(e.to_string()))?.saved {
-        Ok(())
-    } else {
-        Err(SyncError::CouldNotSave)
     }
 }
 
@@ -780,163 +520,6 @@ impl SyncEngine {
                 }),
             SealedRead::Unreadable | SealedRead::Failed => CachedSnapshot::Unreadable,
         }
-    }
-
-    pub fn send(
-        &mut self,
-        url: &str,
-        title: &str,
-        to_device: &str,
-        profile_sync_id: &str,
-        key: &str,
-        created_at: Option<Millis>,
-    ) -> Result<(), SyncError> {
-        self.check_live()?;
-        self.load()?;
-        let input = SendInput {
-            profile: profile_sync_id.to_owned(),
-            key: key.to_owned(),
-            u: url.to_owned(),
-            t: title.to_owned(),
-            to: to_device.to_owned(),
-            at: float(created_at.unwrap_or_else(|| self.now())),
-        };
-        let (result, _) = self.with_host(|companion, host, _| companion.send(&input, host));
-        mutated(result).map(|_| ())
-    }
-
-    pub fn send_state(
-        &mut self,
-        key: &str,
-        profile_sync_id: Option<&str>,
-    ) -> Result<SendState, SyncError> {
-        self.check_live()?;
-        self.load()?;
-        self.companion
-            .send_published(key, profile_sync_id)
-            .map(|s| s.state)
-            .map_err(|e| SyncError::Sync(e.to_string()))
-    }
-
-    pub fn send_submitted(&mut self, key: &str) -> Result<bool, SyncError> {
-        self.check_live()?;
-        self.load()?;
-        self.companion
-            .send_submitted(key)
-            .map_err(|e| SyncError::Sync(e.to_string()))
-    }
-
-    pub fn acknowledge(&mut self, tabs: &[ReceivedTab]) -> Result<(), SyncError> {
-        self.check_live()?;
-        if tabs.is_empty() {
-            return Ok(());
-        }
-        self.load()?;
-        let items: Vec<ProfileKey> = tabs
-            .iter()
-            .map(|t| ProfileKey {
-                profile: t.profile_sync_id.clone(),
-                key: t.key.clone(),
-            })
-            .collect();
-        let (result, _) = self.with_host(|companion, host, _| companion.acknowledge(&items, host));
-        saved(result)
-    }
-
-    pub fn acknowledge_removals(&mut self, removals: &[HistoryRemoval]) -> Result<(), SyncError> {
-        self.check_live()?;
-        if removals.is_empty() {
-            return Ok(());
-        }
-        self.load()?;
-        let items: Vec<RemovalsDone> = removals
-            .iter()
-            .filter_map(|r| {
-                let mut urls = r.urls.clone();
-                urls.sort();
-                r.profile_sync_id
-                    .clone()
-                    .map(|profile| RemovalsDone { profile, urls })
-            })
-            .collect();
-        let (result, _) =
-            self.with_host(|companion, host, _| companion.removals_done(&items, host));
-        saved(result)
-    }
-
-    pub fn add_bookmark(
-        &mut self,
-        url: &str,
-        title: &str,
-        profile_sync_id: &str,
-    ) -> Result<bool, SyncError> {
-        self.check_live()?;
-        self.load()?;
-        let key = (self.options.file_ids)()?;
-        let input = BookmarkInput {
-            profile: profile_sync_id.to_owned(),
-            key,
-            u: url.to_owned(),
-            t: title.to_owned(),
-            at: float(self.now()),
-        };
-        let (result, _) = self.with_host(|companion, host, _| companion.add_bookmark(&input, host));
-        mutated(result).map(|m| m.existing != Some(true))
-    }
-
-    pub fn remove_bookmark(&mut self, key: &str, profile_sync_id: &str) -> Result<(), SyncError> {
-        self.check_live()?;
-        self.load()?;
-        let input = ProfileKey {
-            profile: profile_sync_id.to_owned(),
-            key: key.to_owned(),
-        };
-        let (result, _) =
-            self.with_host(|companion, host, _| companion.remove_bookmark(&input, host));
-        mutated(result).map(|_| ())
-    }
-
-    pub fn save_login(
-        &mut self,
-        owner: &str,
-        origin: &str,
-        username: &str,
-        sealed: &str,
-        profile_sync_id: &str,
-    ) -> Result<(), SyncError> {
-        self.check_live()?;
-        self.load()?;
-        let input = LoginInput {
-            profile: profile_sync_id.to_owned(),
-            owner: owner.to_owned(),
-            origin: origin.to_owned(),
-            username: username.to_owned(),
-            sealed: sealed.to_owned(),
-            at: Some(float(self.now())),
-        };
-        let (result, _) =
-            self.with_host(|companion, host, now| companion.save_login(&input, host, now));
-        mutated(result).map(|_| ())
-    }
-
-    pub fn seal_password(
-        &self,
-        password: &str,
-        origin: &str,
-        username: &str,
-    ) -> Result<String, SyncError> {
-        self.check_live()?;
-        self.keys.seal_password(password, origin, username)
-    }
-
-    pub fn open_password(
-        &self,
-        sealed: &str,
-        origin: &str,
-        username: &str,
-    ) -> Result<Zeroizing<String>, SyncError> {
-        self.check_live()?;
-        self.keys.open_password(sealed, origin, username)
     }
 
     pub fn change_folder(

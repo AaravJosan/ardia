@@ -109,12 +109,6 @@ pub fn string_of(value: &Value) -> String {
     }
 }
 
-pub fn finite_numbers(value: Option<&Value>) -> Vec<f64> {
-    value
-        .and_then(Value::as_array)
-        .map_or_default(|items| items.iter().filter_map(finite).collect())
-}
-
 pub fn order(a: &str, b: &str) -> Ordering {
     utf16_order(a, b)
 }

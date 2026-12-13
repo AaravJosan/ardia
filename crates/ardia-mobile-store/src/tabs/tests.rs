@@ -1,6 +1,7 @@
 use super::*;
 use proptest::prelude::*;
 use std::cell::Cell;
+use std::collections::HashSet;
 
 thread_local! {
     static NEXT: Cell<u32> = const { Cell::new(0) };

@@ -156,7 +156,7 @@ fn a_fresh_phone_joins_publishes_and_sees_the_mac() {
     let (folder, entropy) = mac_world(1);
     let store = Arc::new(MemoryStore::new());
     let mut engine = phone(
-        "phoneaaaaaaaaaaaaaaaaaaaaa",
+        "freshaaaaaaaaaaaaaaaaaaaaa",
         Arc::clone(&folder),
         Arc::clone(&store),
         &entropy,

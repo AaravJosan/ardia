@@ -146,6 +146,13 @@ async fn the_omnibox_finds_open_tabs_and_history() {
         omnibox.parse_remote(vec![b'['; 300 * 1024]).queries.len(),
         0
     );
+    assert!(matches!(
+        omnibox.load_bangs(vec![0xff, 0xfe]),
+        Err(CoreError::InvalidInput {
+            reason: InvalidReason::Malformed,
+            ..
+        })
+    ));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -250,6 +257,11 @@ fn external_urls_are_gated_without_leaking_them_in_errors() {
         validate_external_url("https://example.com/a".into(), UrlSource::ShareExtension).unwrap();
     assert!(ok.from_another_app);
     assert!(display_url("https://xn--80ak6aa92e.com/".into()).host_is_lookalike);
+}
+
+#[test]
+fn the_core_version_is_the_crate_version() {
+    assert_eq!(core_version(), env!("CARGO_PKG_VERSION"));
 }
 
 #[test]
