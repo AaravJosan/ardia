@@ -271,7 +271,8 @@ private fun Artwork(media: PageMediaSessionItem, tab: Tab?, size: Dp, shape: Rou
     val scheme = MaterialTheme.colorScheme
     val art = MiniPlayerRules.artwork(media)
     var image by remember(art) { mutableStateOf<ImageBitmap?>(art?.let(FaviconCache::cached)) }
-    LaunchedEffect(art) { if (art != null && image == null) image = FaviconCache.load(art) }
+    val longestSide = with(LocalDensity.current) { size.roundToPx() * 2 }
+    LaunchedEffect(art) { if (art != null && image == null) image = FaviconCache.load(art, longestSide) }
     Box(Modifier.size(size).clip(shape).background(scheme.onSurface.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
         val shown = image
         if (shown != null) {
