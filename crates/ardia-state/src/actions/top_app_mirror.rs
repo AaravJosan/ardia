@@ -167,7 +167,20 @@ fn parked_entries(old: &[ParkedTab], tiles: &[Item], profile: &ProfileId) -> Vec
 }
 
 impl Tx<'_> {
-    pub(super) fn restore_shared_top_apps(&mut self, prev: &BrowserState) -> Vec<ProfileId> {
+    pub(super) fn settle_pins(
+        &mut self,
+        prev: &BrowserState,
+        moved: &HashSet<TabId>,
+        recover: bool,
+    ) {
+        let restored = self.restore_shared_top_apps(prev);
+        self.settle_pin_homes(prev);
+        let authored = self.s.clone();
+        self.mirror_pins(prev, moved);
+        self.mirror_top_apps(prev, &authored, &restored, recover);
+    }
+
+    fn restore_shared_top_apps(&mut self, prev: &BrowserState) -> Vec<ProfileId> {
         if self.s.persisted.parked_pins.is_empty()
             || Arc::ptr_eq(&prev.window_order, &self.s.window_order)
         {
@@ -241,11 +254,12 @@ impl Tx<'_> {
         }
     }
 
-    pub(crate) fn mirror_top_apps(
+    fn mirror_top_apps(
         &mut self,
         prev: &BrowserState,
         authored: &BrowserState,
         restored: &[ProfileId],
+        recover: bool,
     ) {
         let key = circles_key(self.s);
         let merged_before = self.s.persisted.top_apps_merged.clone();
@@ -379,14 +393,12 @@ impl Tx<'_> {
                     .or_else(|| edits.next())
             };
             let source = edit.as_ref().map(|(i, _, _)| *i);
-            let recovering = prev.windows.is_empty()
-                && self.out.reopened.is_none()
-                && circle.iter().any(|p| restored.contains(p));
+            let restoring = circle.iter().any(|p| restored.contains(p));
             let receives = |i: usize| {
                 source.is_some()
                     || turned_on
-                    || (!old.is_empty() && !old.contains(&i))
-                    || (recovering && members[i].window.is_some() && sigs[i].is_empty())
+                    || (!restoring && !old.is_empty() && !old.contains(&i))
+                    || (restoring && recover && members[i].window.is_some() && sigs[i].is_empty())
             };
             let merged_items: Vec<Item> = if source.is_some() {
                 Vec::new()

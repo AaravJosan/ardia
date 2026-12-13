@@ -421,14 +421,6 @@ impl<'a> Tx<'a> {
         }
     }
 
-    fn settle_pins(&mut self, prev: &BrowserState, moved: &HashSet<TabId>) {
-        let restored = self.restore_shared_top_apps(prev);
-        self.settle_pin_homes(prev);
-        let authored = self.s.clone();
-        self.mirror_pins(prev, moved);
-        self.mirror_top_apps(prev, &authored, &restored);
-    }
-
     fn settle_windows(&mut self) {
         let touched: Vec<WindowId> = self
             .out
@@ -1014,7 +1006,7 @@ impl BrowserState {
                 tx.adopt_parked_pins(window, profile);
             }
         }
-        tx.settle_pins(&empty, &HashSet::new());
+        tx.settle_pins(&empty, &HashSet::new(), true);
         match tx.s.settings.on_launch() {
             OnLaunch::KeepTabsUnloaded => tx.show_fresh_tabs_at_load(),
             OnLaunch::KeepWindowsAndTabs | OnLaunch::StartFresh => tx.activate_shown_at_load(),
@@ -1032,6 +1024,7 @@ impl BrowserState {
             return self.tear_off(tabs, *frame, now, ids);
         }
         let fast = self.is_fast_live_update(&action);
+        let recover = matches!(action, Action::OpenLastWindowOrNew);
         let mut next = self.clone();
         let mut tx = Tx::new(&mut next, now, ids);
         tx.run(action)?;
@@ -1040,7 +1033,7 @@ impl BrowserState {
             return Ok((next, out));
         }
         let moved = std::mem::take(&mut tx.sidebar_moves);
-        Ok(next.settled_with(self, now, ids, out, &moved))
+        Ok(next.settled_with(self, now, ids, out, &moved, recover))
     }
 
     fn is_fast_live_update(&self, action: &Action) -> bool {
@@ -1078,17 +1071,17 @@ impl BrowserState {
         let mut tx = Tx::new(&mut next, now, ids);
         let (window, blank) = tx.open_torn_off_window(&tabs, frame)?;
         let out = std::mem::take(&mut tx.out);
-        let (opened, out) = next.settled_with(self, now, ids, out, &HashSet::new());
+        let (opened, out) = next.settled_with(self, now, ids, out, &HashSet::new(), false);
         let mut next = opened.clone();
         let mut tx = Tx::new(&mut next, now, ids);
         tx.out = out;
         tx.move_torn_off(&tabs, &window, &blank)?;
         let out = std::mem::take(&mut tx.out);
-        Ok(next.settled_with(&opened, now, ids, out, &HashSet::new()))
+        Ok(next.settled_with(&opened, now, ids, out, &HashSet::new(), false))
     }
 
     pub fn settled_after(self, prev: &BrowserState, now: Millis, ids: &IdGen) -> BrowserState {
-        self.settled_with(prev, now, ids, Outcome::default(), &HashSet::new())
+        self.settled_with(prev, now, ids, Outcome::default(), &HashSet::new(), false)
             .0
     }
 
@@ -1099,12 +1092,13 @@ impl BrowserState {
         ids: &IdGen,
         before: Outcome,
         moved: &HashSet<TabId>,
+        recover: bool,
     ) -> (BrowserState, Outcome) {
         let mut tx = Tx::new(&mut self, now, ids);
         tx.out = before;
         tx.settle_groups();
         tx.settle_windows();
-        tx.settle_pins(prev, moved);
+        tx.settle_pins(prev, moved, recover);
         tx.pages_into_splits(prev);
         tx.mirror_tabs(prev);
         tx.unshare_tabs(prev);
