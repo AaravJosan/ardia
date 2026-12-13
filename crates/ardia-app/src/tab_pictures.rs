@@ -44,6 +44,7 @@ struct Kept {
     fit: PictureFit,
     decoding: Option<u64>,
     shown: Option<Shown>,
+    refresh_deferred: bool,
 }
 
 #[derive(Default)]
@@ -58,6 +59,9 @@ pub struct TabPictures {
 
 impl TabPictures {
     pub fn ask(&mut self, tab: &TabId) -> u64 {
+        if let Some(kept) = self.pictures.get_mut(tab) {
+            kept.refresh_deferred = false;
+        }
         self.asks += 1;
         self.asked.insert(tab.clone(), self.asks);
         self.asks
@@ -65,6 +69,24 @@ impl TabPictures {
 
     pub fn is_latest_ask(&self, tab: &TabId, ask: u64) -> bool {
         self.asked.get(tab) == Some(&ask)
+    }
+
+    pub fn defer_refresh(&mut self, tab: &TabId) -> bool {
+        let Some(kept) = self
+            .pictures
+            .get_mut(tab)
+            .filter(|kept| kept.bytes.is_some() || kept.shown.is_some())
+        else {
+            return false;
+        };
+        kept.refresh_deferred = true;
+        true
+    }
+
+    pub fn take_deferred_refresh(&mut self, tab: &TabId) -> bool {
+        self.pictures
+            .get_mut(tab)
+            .is_some_and(|kept| std::mem::take(&mut kept.refresh_deferred))
     }
 
     pub fn keep_bytes(&mut self, tab: TabId, bytes: Vec<u8>) -> u64 {
@@ -90,6 +112,7 @@ impl TabPictures {
                         fit,
                         decoding: None,
                         shown: None,
+                        refresh_deferred: false,
                     },
                 );
             }
@@ -263,6 +286,13 @@ pub fn may_picture(state: &BrowserState, tab: &TabId) -> bool {
     state
         .window(tab.window_id.as_str())
         .is_some_and(|window| window.kind != ardia_state::windows::WindowKind::Incognito)
+}
+
+fn only_tab_in_window(state: &BrowserState, tab: &TabId) -> bool {
+    state
+        .tab(tab.as_str())
+        .and_then(|listed| state.window(listed.window_id.as_str()))
+        .is_some_and(|window| matches!(window.tab_ids.as_slice(), [only] if only == tab))
 }
 
 pub fn capture_params() -> Value {
@@ -597,6 +627,27 @@ impl AppCoordinator {
         });
     }
 
+    pub(crate) fn settle_picture(&self, tab: &TabId) {
+        if !crate::webkit::page::has(tab)
+            && only_tab_in_window(&self.store.snapshot(), tab)
+            && self.bridge.lock().tab_pictures.defer_refresh(tab)
+        {
+            return;
+        }
+        self.remember_picture(tab);
+    }
+
+    fn refresh_deferred_picture(&self, tab: &TabId) {
+        let awake = self
+            .store
+            .snapshot()
+            .tab(tab.as_str())
+            .is_some_and(|listed| listed.page.has_page());
+        if awake {
+            self.remember_picture(tab);
+        }
+    }
+
     fn switcher_picture_bytes_taken(&self, tab: TabId, ask: u64, bytes: Vec<u8>, fit: PictureFit) {
         let state = self.store.snapshot();
         {
@@ -611,9 +662,17 @@ impl AppCoordinator {
     }
 
     pub(crate) fn picture_of(&self, tab: &TabId) -> Option<Arc<RenderImage>> {
-        let (shown, job) = self.bridge.lock().tab_pictures.wanted(tab);
+        let (shown, job, refresh) = {
+            let mut bridge = self.bridge.lock();
+            let (shown, job) = bridge.tab_pictures.wanted(tab);
+            (shown, job, bridge.tab_pictures.take_deferred_refresh(tab))
+        };
         if let Some(job) = job {
             self.decode_picture(job);
+        }
+        if refresh {
+            let tab = tab.clone();
+            self.post(move |me| me.refresh_deferred_picture(&tab));
         }
         shown
     }
