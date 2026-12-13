@@ -60,6 +60,7 @@ const GATED_WORKFLOWS = [
   "mobile-core.yml",
   "ios.yml",
   "android.yml",
+  "arch.yml",
   "linux.yml",
   "linux-engine-fixtures.yml",
   "windows.yml",
