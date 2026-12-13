@@ -6,6 +6,21 @@ use ardia_ui::host_data::HostTopics;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+pub const METHOD: crate::control_protocol::MethodSpec = crate::control_protocol::MethodSpec {
+    name: "groups.activity",
+    area: "tabs",
+    mutates: true,
+    description: "Publish a plan and tab actions on a normal group. Check status before each operation and stop when no longer working.",
+    params: || {
+        json!({"type":"object","properties":{
+            "group":{"type":"string"}, "session":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"},
+            "op":{"type":"string","enum":["start","step","status","finish","stop"]},
+            "plan":{"type":"string","maxLength":2048},"action":{"type":"string","maxLength":240},"tab":{"type":"string"}
+        },"required":["group","session","op"],"additionalProperties":false})
+    },
+    result: "{status}",
+};
+
 fn invalid(message: &str) -> ControlError {
     ControlError::new("invalid_params", message)
 }

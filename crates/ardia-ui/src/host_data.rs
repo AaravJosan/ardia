@@ -972,11 +972,8 @@ impl SyncStatus {
 }
 
 fn units(count: Millis, unit: &str) -> String {
-    if count == 1 {
-        format!("1 {unit} ago")
-    } else {
-        format!("{count} {unit}s ago")
-    }
+    let suffix = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{suffix} ago")
 }
 
 pub fn ago(now: Millis, then: Millis) -> String {

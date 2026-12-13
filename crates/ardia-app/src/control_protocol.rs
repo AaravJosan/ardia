@@ -251,28 +251,8 @@ pub const CATALOG: &[MethodSpec] = &[
         },
         result: "{ ok }",
     },
-    MethodSpec {
-        name: "tabs.list",
-        area: "tabs",
-        mutates: false,
-        description: "Every tab the command may use, with its pin, group, split, page state and times.",
-        params: || json!({ "type": "object", "properties": { "window": { "type": "string" }, "profile": { "type": "string" } }, "additionalProperties": false }),
-        result: "[tab]",
-    },
-    MethodSpec {
-        name: "groups.activity",
-        area: "tabs",
-        mutates: true,
-        description: "Publish a plan and tab actions on a normal group. Check status before each operation and stop when no longer working.",
-        params: || {
-            json!({"type":"object","properties":{
-            "group":{"type":"string"}, "session":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"},
-            "op":{"type":"string","enum":["start","step","status","finish","stop"]},
-            "plan":{"type":"string","maxLength":2048},"action":{"type":"string","maxLength":240},"tab":{"type":"string"}
-        },"required":["group","session","op"],"additionalProperties":false})
-        },
-        result: "{status}",
-    },
+    crate::control_tabs::LIST,
+    crate::control_activity::METHOD,
     MethodSpec {
         name: "tabs.hold",
         area: "tabs",

@@ -571,9 +571,9 @@ fn header(c: &Chrome, group: &TabGroup, children: &[Entry], label: SharedString)
         .when(
             activity.is_some_and(|a| a.phase == crate::group_activity::Phase::Working),
             |row| {
-                row.bg(p.accent.alpha(0.12))
+                row.bg(p.accent.alpha(0.09))
                     .shadow(vec![crate::primitives::controls::shadow(
-                        p.accent.alpha(0.25),
+                        p.accent.alpha(0.18),
                         0.,
                         10.,
                     )])
