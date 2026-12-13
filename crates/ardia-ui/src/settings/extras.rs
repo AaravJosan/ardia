@@ -979,6 +979,7 @@ pub fn plugin_page(view: &SettingsWindowView, name: &str) -> AnyElement {
     {
         top.push(status);
     }
+    let control_plugin = detail.official && name == CONTROL_PLUGIN;
     if detail.active && !detail.programs.is_empty() {
         let entry = view
             .host
@@ -1006,8 +1007,32 @@ pub fn plugin_page(view: &SettingsWindowView, name: &str) -> AnyElement {
             );
         }
         top.push(tagged("plugin-programs".into(), programs));
+        if control_plugin
+            && matches!(entry.as_ref().map(|e| &e.status), Some(ProgramsStatus::Linked { linked, .. }) if linked.iter().any(|program| program == "ardia"))
+        {
+            let prompt = crate::i18n::t(
+                "Use Ardia to read the title of example.com in a temporary tab, then close it.",
+            );
+            let copied =
+                view.extras.copied.as_ref().is_some_and(|(text, at)| {
+                    text == prompt && motion_clock::since(*at) < COPIED_FOR
+                });
+            top.push(tagged(
+                "plugin-agent-task".into(),
+                row("plugin-agent-task", &p)
+                    .title("Try in a new agent session")
+                    .description(prompt)
+                    .child(
+                        PushButton::new(
+                            "plugin-agent-copy",
+                            if copied { "Copied" } else { "Copy Prompt" },
+                            &p,
+                        )
+                        .on_click(view.emit.click(cmd(format!("copy:{prompt}")))),
+                    ),
+            ));
+        }
     }
-    let control_plugin = detail.official && name == CONTROL_PLUGIN;
     if control_plugin {
         top.push(tagged(
             "plugin-control-pill".into(),

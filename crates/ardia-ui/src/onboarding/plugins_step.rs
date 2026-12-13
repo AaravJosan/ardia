@@ -135,8 +135,19 @@ impl PluginsStep {
     pub fn primary_title(&self, plugins: &[OfficialPlugin]) -> &'static str {
         match self.phase {
             Phase::Working => "Installing…",
+            Phase::Offer if plugins.iter().any(|p| p.name == "cli" && self.is_picked(p)) => {
+                "Set up agents"
+            }
             Phase::Offer if !self.picked(plugins).is_empty() => "Install",
             _ => "Continue",
+        }
+    }
+
+    fn installed_subtitle(&self) -> &'static str {
+        if self.installed.iter().any(|name| name == "cli") {
+            "Start a new agent session and ask “Use Ardia to read the title of example.com in a temporary tab, then close it.”"
+        } else {
+            "Open a new terminal to use it."
         }
     }
 
@@ -317,7 +328,7 @@ impl OnboardingWindowView {
         let (title, subtitle) = if nothing {
             ("You're already set", "Nothing to install.")
         } else if phase == Phase::Installed {
-            ("Installed", "Open a new terminal to use it.")
+            ("Installed", self.plugins_step.installed_subtitle())
         } else {
             ("Want the extras?", "Official plugins. Optional.")
         };
@@ -337,7 +348,11 @@ impl OnboardingWindowView {
                         SharedString::from(format!("onboarding-plugin-{}", plugin.name)),
                         Some(parts::card_symbol(&plugin.icon, &ink)),
                         &plugin.title,
-                        &plugin.blurb,
+                        if plugin.name == "cli" {
+                            "Let programs control Ardia and install skills for detected coding agents."
+                        } else {
+                            &plugin.blurb
+                        },
                         picked,
                         false,
                         &ink,
@@ -531,11 +546,33 @@ mod tests {
         ];
         let mut step = PluginsStep::default();
         assert_eq!(step.picked(&plugins), vec!["cli".to_owned()]);
-        assert_eq!(step.primary_title(&plugins), "Install");
+        assert_eq!(step.primary_title(&plugins), "Set up agents");
         step.toggle(&plugins[0]);
         assert_eq!(step.primary_title(&plugins), "Continue");
         step.phase = Phase::Working;
         assert_eq!(step.primary_title(&plugins), "Installing…");
+    }
+
+    #[test]
+    fn agent_setup_requires_the_cli_and_only_suggests_a_task_after_success() {
+        let plugins = vec![
+            plugin("cli", OfficialPluginState::Available),
+            plugin("other", OfficialPluginState::Available),
+        ];
+        let mut step = PluginsStep::default();
+        step.toggle(&plugins[0]);
+        step.toggle(&plugins[1]);
+        assert_eq!(step.primary_title(&plugins), "Install");
+        assert_eq!(step.picked(&plugins), vec!["other"]);
+        step.finished_one("other", Ok(()));
+        step.finished_one("cli", Err("Cancelled".into()));
+        step.settle();
+        assert!(!step.installed_subtitle().contains("example.com"));
+        step.finished_one("cli", Ok(()));
+        step.settle();
+        assert!(step.installed_subtitle().contains("example.com"));
+        step.reset();
+        assert!(!step.installed_subtitle().contains("example.com"));
     }
 
     #[test]
