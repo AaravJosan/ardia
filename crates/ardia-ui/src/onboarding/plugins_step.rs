@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
-use ardia_theme::tokens::{radius, space};
+use ardia_theme::tokens::space;
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, Window, div,
     prelude::*,
@@ -143,8 +144,11 @@ impl PluginsStep {
         }
     }
 
-    fn installed_subtitle(&self) -> &'static str {
+    fn installed_subtitle(&self, ready: bool) -> &'static str {
         if self.installed.iter().any(|name| name == "cli") {
+            if !ready {
+                return "Finish setting up Command Line in Settings → Plugins.";
+            }
             "Start a new agent session and ask “Use Ardia to read the title of example.com in a temporary tab, then close it.”"
         } else {
             "Open a new terminal to use it."
@@ -325,12 +329,12 @@ impl OnboardingWindowView {
             && !plugins
                 .iter()
                 .any(|p| p.state == OfficialPluginState::Available);
-        let (title, subtitle) = if nothing {
-            ("You're already set", "Nothing to install.")
+        let title = if nothing {
+            "You're already set"
         } else if phase == Phase::Installed {
-            ("Installed", self.plugins_step.installed_subtitle())
+            "Installed"
         } else {
-            ("Want the extras?", "Official plugins. Optional.")
+            "Install optional plugins?"
         };
         let cards: Vec<AnyElement> = plugins
             .iter()
@@ -348,11 +352,6 @@ impl OnboardingWindowView {
                         SharedString::from(format!("onboarding-plugin-{}", plugin.name)),
                         Some(parts::card_symbol(&plugin.icon, &ink)),
                         &plugin.title,
-                        if plugin.name == "cli" {
-                            "Let programs control Ardia and install skills for detected coding agents."
-                        } else {
-                            &plugin.blurb
-                        },
                         picked,
                         false,
                         &ink,
@@ -362,9 +361,30 @@ impl OnboardingWindowView {
                 self.plugin_status_card(plugin, cx)
             })
             .collect();
+        let hint = match phase {
+            Phase::Offer
+                if plugins
+                    .iter()
+                    .any(|p| p.name == "cli" && self.plugins_step.is_picked(p)) =>
+            {
+                Some("Let programs control Ardia and install skills for detected coding agents.")
+            }
+            Phase::Installed => {
+                let ready = self
+                    .host
+                    .plugin_detail("cli")
+                    .is_some_and(|detail| detail.active && detail.official)
+                    && self
+                        .host
+                        .plugin_programs()
+                        .iter()
+                        .any(|entry| entry.links_ardia());
+                Some(self.plugins_step.installed_subtitle(ready))
+            }
+            _ => None,
+        };
         super::screens::section_layout(
-            title,
-            Some(subtitle),
+            crate::i18n::t(title),
             None,
             vec![
                 div()
@@ -372,6 +392,14 @@ impl OnboardingWindowView {
                     .flex_col()
                     .gap(px(space::M))
                     .children(cards)
+                    .when_some(hint, |this, text| {
+                        this.child(
+                            div()
+                                .text_color(ink.subtitle)
+                                .text_size(px(crate::primitives::tokens::type_size::small()))
+                                .child(crate::i18n::t(text)),
+                        )
+                    })
                     .into_any_element(),
             ],
             &ink,
@@ -401,7 +429,7 @@ impl OnboardingWindowView {
         } else if installed {
             Some("Installed".to_owned())
         } else {
-            Some(plugin.blurb.clone())
+            None
         };
         let retry = (failure.is_some() && self.plugins_step.phase == Phase::Failed).then(|| {
             let name = plugin.name.clone();
@@ -416,15 +444,9 @@ impl OnboardingWindowView {
                 click,
             ))
         });
-        div()
-            .py(px(space::M))
-            .px(px(space::L))
-            .rounded(px(radius::panel()))
+        parts::option_panel(&ink)
             .bg(ink.tile)
-            .border(px(1.))
-            .border_color(ink.tile_border)
             .opacity(if soon { SOON_OPACITY } else { 1.0 })
-            .flex()
             .flex_col()
             .gap(px(space::M))
             .child(
@@ -433,23 +455,14 @@ impl OnboardingWindowView {
                     .flex_row()
                     .items_center()
                     .gap(px(space::L))
-                    .child(
-                        div()
-                            .size(px(28.))
-                            .rounded(px(radius::tile()))
-                            .bg(ink.icon_container)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(symbol(
-                                self.host.as_ref(),
-                                &plugin.icon,
-                                13.,
-                                16.,
-                                SymbolWeight::Regular,
-                                ink.title,
-                            )),
-                    )
+                    .child(parts::icon_box(28., &ink).child(symbol(
+                        self.host.as_ref(),
+                        &plugin.icon,
+                        13.,
+                        16.,
+                        SymbolWeight::Regular,
+                        ink.title,
+                    )))
                     .child(
                         div()
                             .flex_1()
@@ -477,7 +490,11 @@ impl OnboardingWindowView {
                     )
                     .when(soon, |this| this.child(parts::tag("Coming soon", &ink)))
                     .when(working, |this| {
-                        this.child(crate::primitives::controls::spinner(16., ink.subtitle))
+                        this.child(crate::primitives::controls::spinner_with_period(
+                            16.,
+                            ink.subtitle,
+                            Duration::from_millis(ardia_theme::motion::SPINNER_PERIOD_MS / 2),
+                        ))
                     })
                     .when(installed && failure.is_none() && !working, |this| {
                         this.child(parts::check_ring(true, false, &ink))
@@ -567,12 +584,13 @@ mod tests {
         step.finished_one("other", Ok(()));
         step.finished_one("cli", Err("Cancelled".into()));
         step.settle();
-        assert!(!step.installed_subtitle().contains("example.com"));
+        assert!(!step.installed_subtitle(true).contains("example.com"));
         step.finished_one("cli", Ok(()));
         step.settle();
-        assert!(step.installed_subtitle().contains("example.com"));
+        assert!(!step.installed_subtitle(false).contains("example.com"));
+        assert!(step.installed_subtitle(true).contains("example.com"));
         step.reset();
-        assert!(!step.installed_subtitle().contains("example.com"));
+        assert!(!step.installed_subtitle(true).contains("example.com"));
     }
 
     #[test]

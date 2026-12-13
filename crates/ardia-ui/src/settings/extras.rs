@@ -1,3 +1,5 @@
+mod programs;
+
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -981,57 +983,7 @@ pub fn plugin_page(view: &SettingsWindowView, name: &str) -> AnyElement {
     }
     let control_plugin = detail.official && name == CONTROL_PLUGIN;
     if detail.active && !detail.programs.is_empty() {
-        let entry = view
-            .host
-            .plugin_programs()
-            .into_iter()
-            .find(|e| e.plugin == name);
-        let line = entry
-            .as_ref()
-            .map(programs_text)
-            .unwrap_or_else(|| detail.programs.join(", "));
-        let mut programs = row("plugin-programs", &p)
-            .title(if detail.programs.len() == 1 {
-                "Its command"
-            } else {
-                "Its commands"
-            })
-            .description(line);
-        if entry.as_ref().is_some_and(PluginPrograms::can_relink) {
-            programs = programs.child(
-                PushButton::new("plugin-programs-again", "Try Again", &p).on_click(
-                    view.emit.click(Msg::Command(SharedString::from(format!(
-                        "settings:relinkPrograms:{name}"
-                    )))),
-                ),
-            );
-        }
-        top.push(tagged("plugin-programs".into(), programs));
-        if control_plugin
-            && matches!(entry.as_ref().map(|e| &e.status), Some(ProgramsStatus::Linked { linked, .. }) if linked.iter().any(|program| program == "ardia"))
-        {
-            let prompt = crate::i18n::t(
-                "Use Ardia to read the title of example.com in a temporary tab, then close it.",
-            );
-            let copied =
-                view.extras.copied.as_ref().is_some_and(|(text, at)| {
-                    text == prompt && motion_clock::since(*at) < COPIED_FOR
-                });
-            top.push(tagged(
-                "plugin-agent-task".into(),
-                row("plugin-agent-task", &p)
-                    .title("Try in a new agent session")
-                    .description(prompt)
-                    .child(
-                        PushButton::new(
-                            "plugin-agent-copy",
-                            if copied { "Copied" } else { "Copy Prompt" },
-                            &p,
-                        )
-                        .on_click(view.emit.click(cmd(format!("copy:{prompt}")))),
-                    ),
-            ));
-        }
+        programs::rows(view, name, &detail, &mut top);
     }
     if control_plugin {
         top.push(tagged(
