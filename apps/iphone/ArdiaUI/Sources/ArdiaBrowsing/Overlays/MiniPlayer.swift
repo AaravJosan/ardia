@@ -72,7 +72,7 @@ struct MiniPlayer: View {
     .padding(.leading, 8)
     .padding(.trailing, 6)
     .frame(width: width, height: Self.height)
-    .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
+    .clarityGlass(GlassTokens.glass(clarity: clarity, interactive: true, tint: nil, incognito: tab.isPrivate), clarity: clarity, in: .capsule)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(String(localized: "Now Playing"))
     .accessibilityAction(.magicTap) { tab.send(isPlaying ? .pause : .play) }
@@ -183,7 +183,7 @@ struct MiniPlayerBeside: View {
     }
     .padding(.leading, 6)
     .frame(width: 64, height: 30)
-    .clarityGlass(clarity.glass, clarity: clarity, in: .capsule)
+    .clarityGlass(GlassTokens.glass(clarity: clarity, interactive: false, tint: nil, incognito: tab.isPrivate), clarity: clarity, in: .capsule)
   }
 }
 #endif
