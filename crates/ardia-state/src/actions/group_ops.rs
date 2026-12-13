@@ -446,7 +446,12 @@ impl Tx<'_> {
             .get(&g.window_id)
             .is_some_and(|w| w.kind == WindowKind::Incognito);
         if !private && tabs.iter().any(|t| !t.url.is_empty()) {
-            let nested = groups::descendants(&self.s.groups, g.id.as_str())
+            let descendants = groups::descendants(&self.s.groups, g.id.as_str());
+            let extra = TabGroup::closed_chromium_ids(
+                &self.s.groups,
+                std::iter::once(&g.id).chain(&descendants),
+            );
+            let nested = descendants
                 .iter()
                 .filter_map(|id| self.s.groups.get(id))
                 .map(|c| crate::closed::NestedGroupSnapshot {
@@ -497,7 +502,7 @@ impl Tx<'_> {
                     .first()
                     .and_then(|f| self.s.profile_index(&g.window_id, &g.profile_id, f)),
                 closed_at: self.now,
-                extra: Default::default(),
+                extra,
             };
             if deleted {
                 self.closed_mut().deleted_groups.push(entry);
@@ -619,15 +624,8 @@ impl Tx<'_> {
                 .cloned()
                 .zip(made.iter().cloned()),
         );
-        let fresh = |taken: &groups::Groups, id: &GroupId, ids: &IdGen| {
-            if taken.contains_key(id) {
-                ids.group()
-            } else {
-                id.clone()
-            }
-        };
         let mut groups = (*self.s.groups).clone();
-        let gid = fresh(&groups, &entry.group.id, self.ids);
+        let gid = TabGroup::reopened_id(&groups, &entry.group.id, self.ids);
         let parent = entry.group.parent_id.clone().filter(|p| {
             groups
                 .get(p)
@@ -643,6 +641,7 @@ impl Tx<'_> {
         root.name = entry.group.name.clone();
         root.icon = entry.group.icon.clone();
         root.color = entry.group.color;
+        root.restore_chromium_id(&entry.extra, &entry.group.id);
         let pinned = parent
             .as_ref()
             .and_then(|p| groups.get(p))
@@ -686,7 +685,7 @@ impl Tx<'_> {
             if members.is_empty() {
                 continue;
             }
-            let id = fresh(&groups, &n.id, self.ids);
+            let id = TabGroup::reopened_id(&groups, &n.id, self.ids);
             let mut child = TabGroup::new(
                 id.clone(),
                 window.clone(),
@@ -697,6 +696,7 @@ impl Tx<'_> {
             child.name = n.name.clone();
             child.icon = n.icon.clone();
             child.color = n.color;
+            child.restore_chromium_id(&entry.extra, &n.id);
             child.collapsed = n.collapsed;
             child.pinned = pinned;
             child.parent_id = Some(parent);

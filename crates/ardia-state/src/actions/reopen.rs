@@ -660,11 +660,7 @@ impl Tx<'_> {
             let Some(first) = members.first().and_then(|t| self.s.tabs.get(t)) else {
                 continue;
             };
-            let gid = if groups.contains_key(&g.id) {
-                self.ids.group()
-            } else {
-                g.id.clone()
-            };
+            let gid = TabGroup::reopened_id(&groups, &g.id, self.ids);
             let mut group = TabGroup::new(
                 gid.clone(),
                 id.clone(),
@@ -675,6 +671,7 @@ impl Tx<'_> {
             group.name = g.name.clone();
             group.icon = g.icon.clone();
             group.color = g.color;
+            group.restore_chromium_id(&entry.extra, &g.id);
             group.collapsed = g.collapsed;
             renamed.push((g.id.clone(), gid.clone()));
             groups.insert(gid, Arc::new(group));

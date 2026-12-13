@@ -355,3 +355,41 @@ fn a_restored_group_lists_its_members_in_the_windows_tab_order() {
     assert_eq!(state.groups[&id].tab_ids, vec![a, b]);
     check_invariants(&state);
 }
+
+#[test]
+fn chromium_group_tokens_survive_closing_and_reopening_a_group_or_window() {
+    for close_window in [false, true] {
+        let mut w = World::new();
+        let other = w.open();
+        let win = w.open();
+        let a = w.open_tab(&win, "a.test");
+        let b = w.open_tab(&win, "b.test");
+        let outer = group(&mut w, &[&a, &b], "Outer");
+        let inner = group(&mut w, &[&a], "Inner");
+        for (id, token) in [(&outer, "first"), (&inner, "second")] {
+            w.act(Action::UpdateGroup {
+                group: id.clone(),
+                patch: ardia_state::GroupPatch {
+                    chromium_group_id: Some(token.into()),
+                    ..Default::default()
+                },
+            });
+        }
+        if close_window {
+            w.act(Action::CloseWindow { window: win });
+        } else {
+            w.act(Action::CloseGroup { group: outer });
+        }
+        w.state = common::reloaded(&w.state, w.now);
+        w.act(Action::ReopenClosed {
+            window: Some(other),
+        });
+        for (name, token) in [("Outer", "first"), ("Inner", "second")] {
+            assert_eq!(
+                w.state.groups[&named(&w, name)].chromium_group_id(),
+                Some(token)
+            );
+        }
+        check_invariants(&w.state);
+    }
+}
