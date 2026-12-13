@@ -1584,12 +1584,16 @@ pub fn shared_card(
     )
 }
 
-pub fn step_shared_motion(c: &Chrome) {
+pub fn step_shared_motion(c: &Chrome, position: f32) {
     if !shares_card(c) {
         return;
     }
-    let key = motion_key(c.window.id.as_str(), &c.window.profile_id, true);
-    let pinnable = shown_players(c, &c.window.profile_id)
+    let order = &c.state.profile_order;
+    let profile = order
+        .get(lead_slot(position, order.len()))
+        .unwrap_or(&c.window.profile_id);
+    let key = motion_key(c.window.id.as_str(), profile, true);
+    let pinnable = shown_players(c, profile)
         .first()
         .is_none_or(|(tab, _, session)| !shows_time_left(c, tab, session));
     stepped(&key, &key, crate::sidebar::motion_clock::now(), pinnable);
