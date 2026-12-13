@@ -52,9 +52,9 @@ impl SyncEngine {
 
     fn edit_setting(&self, op: commits::DocOp, ack: Option<choices::ChoiceAck>) -> bool {
         #[cfg(test)]
-        if let Some(staged) = self.hooks.lock().setting_staged.take() {
-            staged();
-        }
+        let staged = self.hooks.lock().setting_staged.take();
+        #[cfg(test)]
+        staged.into_iter().for_each(|staged| staged());
         if let Err(problem) = self.save_setting_alone(&op) {
             log::warn!(
                 "[sync] the sync setting couldn't be saved, so it wasn't applied: {problem}"
@@ -174,9 +174,9 @@ impl SyncEngine {
         let stamps: Vec<String> = {
             let mut clock = self.edit_clock.lock();
             #[cfg(test)]
-            if let Some(hook) = self.hooks.lock().edit_clock_held.as_ref() {
-                hook();
-            }
+            let hook = self.hooks.lock().edit_clock_held.clone();
+            #[cfg(test)]
+            hook.into_iter().for_each(|hook| hook());
             if clock.device() != device {
                 let mut fresh = Clock::new(&device, saved_clock.as_deref());
                 fresh.observe(&clock.last());

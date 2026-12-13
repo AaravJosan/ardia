@@ -942,7 +942,7 @@ impl AppCoordinator {
         }
     }
 
-    fn record_visit(
+    pub(crate) fn record_visit(
         &self,
         tab: &TabId,
         title: &str,
@@ -1584,12 +1584,7 @@ impl AppCoordinator {
                     self.extension_install_invalidated(&service);
                 }
                 ardia_engine::ServiceTopic::ExtensionsAction => {
-                    if service
-                        .payload
-                        .get("kind")
-                        .and_then(serde_json::Value::as_str)
-                        == Some("registry")
-                    {
+                    if self.extension_action_needs_list(&service) {
                         self.extensions_changed();
                     } else {
                         self.extension_actions_changed();
@@ -2390,7 +2385,7 @@ impl AppCoordinator {
     ) -> bool {
         let keys = crate::new_tab_links::click_keys(
             &crate::peek_links::last_mouse_up(),
-            std::time::Instant::now(),
+            self.clock_now(),
             crate::peek_links::peek_test_hooks(),
         )
         .filter(|_| self.opened_by_click(tab, disposition));
