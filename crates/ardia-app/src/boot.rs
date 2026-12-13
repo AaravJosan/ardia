@@ -820,6 +820,7 @@ mod chromium {
     use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 
     use super::{HostedBoot, Owned, main_queue};
+    use crate::adopt::holds_engine_lock;
     use crate::cli::LaunchConfig;
     use crate::coordinator::AppCoordinator;
     use crate::hosted_input::GpuiInputRoutes;
@@ -971,9 +972,7 @@ mod chromium {
             let config = config.clone();
             let engine_for_profile = engine.clone();
             engine.on_profile_acquired(move |user_data_dir| {
-                if let Err(problem) =
-                    crate::adopt::holds_engine_lock(&config.data_dir, user_data_dir)
-                {
+                if let Err(problem) = holds_engine_lock(&config.data_dir, user_data_dir) {
                     *acquired.borrow_mut() = Acquired::Foreign(problem);
                     return PROFILE_REFUSED_EXIT;
                 }
