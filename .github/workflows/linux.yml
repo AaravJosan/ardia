@@ -361,7 +361,7 @@ jobs:
           pull_pids=()
           if [ "$RELEASE_MODE" != true ] && [ "$FULL" = true ]; then
             for img in debian:13 ubuntu:24.04 fedora:43 almalinux:9 opensuse/tumbleweed python:3.13-alpine ghcr.io/flathub/flatpak-builder-lint@sha256:3b30c3271880f14c9ba2a057795861c9dcfcc3322ab6e45d4d491311b232d9e7; do
-              docker pull -q "$img" >/dev/null 2>&1 &
+              timeout -k 30s 240 docker pull -q "$img" >/dev/null 2>&1 &
               pull_pids+=("$!:$img")
             done
           fi
@@ -670,7 +670,7 @@ jobs:
       - name: Smoke, lint and install tests in parallel
         id: smoke
         if: ${{ !cancelled() && steps.ci-package.outcome == 'success' }}
-        timeout-minutes: 40
+        timeout-minutes: 45
         env:
           HAS_LOADER: ${{ steps.build.outputs.has_loader }}
           ENGINE_EXACT: ${{ steps.build.outputs.engine_exact }}
@@ -719,7 +719,7 @@ jobs:
               missing_text=$(printf '%s and ' "${missing[@]}")
               missing_text=${missing_text% and }
               echo "::notice::the nearest published Linux engine lacks $missing_text (#6716); skipping the native Wayland smoke until the #6716 engine is published"
-              touch "$logs/wayland.skipped"
+              touch "$logs/wayland.skipped" || return 1
               return 0
             fi
             local wayland_args=(--wayland --record --package "$package" --out "$RUNNER_TEMP/smoke-gpui-wayland" --expected-version "$VERSION" --require-ubo)
