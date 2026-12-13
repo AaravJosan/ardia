@@ -1833,24 +1833,7 @@ impl BrowserWindowView {
             self.pick_tab(tab, true, false, window, cx);
             return;
         }
-        self.host.dispatch(Action::NewTab {
-            window: self.window_id.clone(),
-            tab: NewTab {
-                url: Some(source.url.clone()),
-                profile: Some(source.profile_id.clone()),
-                container: source.container_id.clone(),
-                ..NewTab::default()
-            },
-        });
-        let after = self.host.store().snapshot();
-        if after
-            .active_tab(self.window_id.as_str())
-            .is_some_and(|opened| {
-                !before.tabs.contains_key(&opened.id) && opened.profile_id == source.profile_id
-            })
-        {
-            self.host.dispatch(Action::ReturnToPinnedUrl { tab });
-        }
+        self.host.pop_out_top_app(source.clone());
         self.on_store(Topics::ALL, window, cx);
     }
 
