@@ -1,0 +1,162 @@
+---
+title: "Install on Linux"
+description: "Install and update Ardia on Arch Linux, Omarchy, Debian, Ubuntu, Fedora, openSUSE and other Linux distributions."
+date: "2026-12-13"
+category: "Getting Started"
+categoryOrder: 0
+categoryIcon: "rocket"
+order: 3
+---
+# Install on Linux
+
+These instructions are for x86-64 PCs running Wayland or X11. Choose one installation method.
+
+## Arch Linux
+
+On Arch and Omarchy, use Ardia's signed pacman repository to get `ardia-bin` with your system updates. You don't need an AUR helper.
+
+**Already have Ardia?** Check who owns the browser and which repositories pacman uses.
+
+```bash
+pacman -Qo /usr/bin/ardia
+pacman-conf --repo-list
+```
+
+- If `ardia-bin` owns the browser and you see `ardia` or `ardia-nightly`, skip to [Update Ardia](#update-ardia).
+- If you installed `ardia-bin` with `makepkg -si` and neither repository is listed, you can add the repository below and keep your installed package.
+- If you ran the tarball's `install.sh`, keep using Ardia's built-in updater. The files overlap with the pacman package. Don't install over them or force an overwrite.
+
+### Verify the signing key
+
+Download the [public key](https://ardia.dev/arch/ardia.asc) and display its fingerprint.
+
+```bash
+curl -fLSs https://ardia.dev/arch/ardia.asc -o ardia.asc
+gpg --show-keys --fingerprint ardia.asc
+```
+
+Check that there is exactly one primary key (`pub`) and its full fingerprint matches the one below. You can also check it in [Ardia's source repository](https://github.com/ardia-browser/ardia/blob/main/scripts/linux/linux-port.md#installing-on-linux).
+
+```text
+A7B4 D285 1BB4 4561 DD10 C03B 4847 42F0 A39B 0332
+```
+
+Stop if either check fails. Once verified, trust the key system-wide for pacman.
+
+```bash
+sudo pacman-key --add ardia.asc
+sudo pacman-key --lsign-key A7B4D2851BB44561DD10C03B484742F0A39B0332
+```
+
+### Choose a channel
+
+Add **one** of these sections to the end of `/etc/pacman.conf`, after your distribution's repositories. Keep `$arch` exactly as shown.
+
+**Stable** is recommended for most people.
+
+```ini
+[ardia]
+SigLevel = Required TrustedOnly
+Server = https://ardia.dev/arch/stable/$arch
+```
+
+**Nightly** gets new builds sooner and also receives newer stable releases.
+
+```ini
+[ardia-nightly]
+SigLevel = Required TrustedOnly
+Server = https://ardia.dev/arch/nightly/$arch
+```
+
+Pacman follows the repository you chose. Set **Settings › General › Updates › Update channel** in Ardia to match so you get the right notifications.
+
+### Install Ardia
+
+On **Arch Linux**, upgrade your system and install Ardia together.
+
+```bash
+sudo pacman -Syu --needed ardia-bin
+```
+
+On **Omarchy**, update through Omarchy first. Once the update succeeds, install the package.
+
+```bash
+omarchy update && sudo pacman -S --needed ardia-bin
+```
+
+Run `pacman -Si ardia-bin` and check that **Repository** shows the channel you selected.
+
+### Update Ardia
+
+Run `sudo pacman -Syu` on Arch Linux or `omarchy update` on Omarchy. Restart Ardia after the upgrade. If pacman doesn't offer the version in the notification, check that the repository matches your channel and that the package has been published.
+
+### Uninstall Ardia
+
+Run `sudo pacman -R ardia-bin` and remove the Ardia section from `/etc/pacman.conf`. If you no longer use either Ardia repository, remove the signing key.
+
+```bash
+sudo pacman-key --delete A7B4D2851BB44561DD10C03B484742F0A39B0332
+```
+
+### Manual Arch installs
+
+If you prefer to manage each update yourself, download `ardia-bin-<version>.src.tar.gz` from [GitHub Releases](https://github.com/ardia-browser/ardia/releases). Unpack it, open the `ardia-bin` directory and run `makepkg -si` as your regular user. Repeat with each new release.
+
+## Debian and Ubuntu
+
+On Debian 13, Ubuntu 24.04 or later, download the `.deb` from [GitHub Releases](https://github.com/ardia-browser/ardia/releases). Use the downloaded filename in place of the example.
+
+```bash
+sudo apt install ./Ardia-<version>-linux-x64.deb
+```
+
+## Fedora and openSUSE
+
+For Stable, add Ardia's signed RPM repository. On Fedora with DNF 5, run
+
+```bash
+sudo dnf config-manager addrepo --from-repofile=https://ardia.dev/rpm/ardia.repo
+sudo dnf install ardia
+```
+
+On RHEL 9 and related distributions with DNF 4 and `dnf-plugins-core`, run
+
+```bash
+sudo dnf config-manager --add-repo https://ardia.dev/rpm/ardia.repo
+sudo dnf install ardia
+```
+
+On openSUSE, run
+
+```bash
+sudo zypper addrepo https://ardia.dev/rpm/ardia-zypper.repo
+sudo zypper install ardia
+```
+
+For Nightly, download the new `.rpm` from [GitHub Releases](https://github.com/ardia-browser/ardia/releases) for each update. Import the signing key and check the downloaded file, replacing `<version>` with the version you downloaded.
+
+```bash
+sudo rpm --import https://ardia.dev/rpm/ardia.asc
+rpm -K ./Ardia-<version>-linux-x64.rpm
+```
+
+Only proceed if the digests and signatures are OK. Install the file with `sudo dnf install ./Ardia-<version>-linux-x64.rpm` or `sudo zypper install ./Ardia-<version>-linux-x64.rpm` on openSUSE.
+
+## Flatpak
+
+Download the `.flatpak` from [GitHub Releases](https://github.com/ardia-browser/ardia/releases). Substitute the downloaded filename and repeat with each new release.
+
+```bash
+flatpak install --user ./Ardia-<version>-linux-x64.flatpak
+```
+
+## AppImage and tarball
+
+For a portable copy, make the AppImage executable with `chmod +x` and run it. Ubuntu 24.04 and later restrict the user namespaces it needs, so use the `.deb` there.
+
+For a system-wide install from the [tarball](https://ardia.dev/downloads/), replace `<version>` with the downloaded version.
+
+```bash
+tar xf Ardia-<version>-linux-x64.tar.xz
+sudo ./ardia/install.sh
+```

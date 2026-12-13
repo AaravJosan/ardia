@@ -54,3 +54,14 @@ test("site links and docs config point to ardia.dev/docs", () => {
   const docsConfig = JSON.parse(readFileSync(new URL("apps/docs/config.json", root), "utf8"));
   assert.equal(docsConfig.url, "https://ardia.dev/docs");
 });
+
+test("Linux package links on Downloads lead to visible sections of the install guide", () => {
+  const downloads = readFileSync(new URL("src/pages/downloads.astro", site), "utf8");
+  const guide = readFileSync(new URL("apps/docs/docs/linux.mdx", root), "utf8");
+  const sections = new Set(
+    Array.from(guide.matchAll(/^## (.+)$/gm), ([, title]) => title.toLowerCase().replaceAll(" ", "-")),
+  );
+  const links = Array.from(downloads.matchAll(/\/docs\/linux#([\w-]+)/g), ([, id]) => id);
+  assert.ok(links.includes("arch-linux"));
+  for (const id of links) assert.ok(sections.has(id), `Missing Linux heading for #${id}`);
+});
