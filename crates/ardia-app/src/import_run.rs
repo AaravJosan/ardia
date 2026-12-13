@@ -3188,6 +3188,49 @@ mod tests {
     }
 
     #[test]
+    fn chrome_selects_the_mirrored_pin_in_the_new_window() {
+        let app = coordinator(|_| {});
+        let tabs = (0..2)
+            .flat_map(|window_index| {
+                [
+                    ImportedTab {
+                        window_index,
+                        url: "https://pin.example/".into(),
+                        pinned: true,
+                        active: window_index == 1,
+                        ..ImportedTab::default()
+                    },
+                    ImportedTab {
+                        window_index,
+                        url: format!("https://example.com/{window_index}"),
+                        active: window_index == 0,
+                        ..ImportedTab::default()
+                    },
+                ]
+            })
+            .collect();
+        apply(
+            &app,
+            chrome_plan(&["tabs"]),
+            vec![ReadProfile {
+                tabs: Some(Ok(tabs)),
+                ..ReadProfile::default()
+            }],
+        );
+        let state = app.store().snapshot();
+        assert_eq!(state.window_order.len(), 2);
+        let window = &state.windows[&state.window_order[1]];
+        assert_eq!(window.tab_ids.len(), 2);
+        let active = &window.active_tab_ids[&window.profile_id];
+        assert_eq!(state.tabs[active].url, "https://pin.example/");
+        assert!(state.tabs[active].is_pinned());
+        assert_eq!(
+            app.import_progress().unwrap().stage("tabs").unwrap().done,
+            3
+        );
+    }
+
+    #[test]
     fn chrome_import_keeps_a_hundred_tabs_in_five_windows() {
         let app = coordinator(|_| {});
         let original = main_window(&app);

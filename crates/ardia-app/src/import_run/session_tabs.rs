@@ -27,6 +27,7 @@ impl AppCoordinator {
                 *existing.entry(tab.url.as_str()).or_default() += 1;
             }
         }
+        let mut selected_pins = std::collections::HashMap::new();
         let mut windows = std::collections::BTreeMap::<_, Vec<_>>::new();
         for tab in tabs {
             if !crate::import_readers::is_web_url(&tab.url) {
@@ -34,6 +35,9 @@ impl AppCoordinator {
             }
             if tab.pinned {
                 if !pins.insert(tab.url.as_str()) {
+                    if tab.active {
+                        selected_pins.insert(tab.window_index, tab.url.as_str());
+                    }
                     continue;
                 }
             } else if let Some(count) = existing.get_mut(tab.url.as_str())
@@ -47,7 +51,7 @@ impl AppCoordinator {
 
         let mut total = 0;
         let mut first = main_window_for(&state, profile);
-        for source in windows.into_values() {
+        for (index, source) in windows {
             let (window, blank) = if let Some(window) = first.take() {
                 (window, None)
             } else {
@@ -64,6 +68,20 @@ impl AppCoordinator {
                 };
                 (window, outcome.tab)
             };
+            let mirrored_pin = selected_pins.get(&index).and_then(|url| {
+                let snapshot = self.store.snapshot();
+                snapshot
+                    .windows
+                    .get(&window)?
+                    .tab_ids
+                    .iter()
+                    .find(|id| {
+                        snapshot.tabs.get(*id).is_some_and(|tab| {
+                            &tab.profile_id == profile && tab.is_pinned() && tab.url == *url
+                        })
+                    })
+                    .cloned()
+            });
             let incoming: Vec<_> = source
                 .iter()
                 .map(|t| IncomingTab::from_tab(t, t.pinned.then_some(TabPin::TILE)))
@@ -79,7 +97,11 @@ impl AppCoordinator {
             total += made.len();
             if let Some(blank) = blank {
                 let selected = source.iter().position(|t| t.active).unwrap_or(0);
-                if let Some(tab) = made.get(selected).or_else(|| made.first()) {
+                if let Some(tab) = mirrored_pin
+                    .as_ref()
+                    .or_else(|| made.get(selected))
+                    .or_else(|| made.first())
+                {
                     self.dispatch_quietly(Action::ActivateTab { tab: tab.clone() });
                     self.dispatch_quietly(Action::ForgetTabs { tabs: vec![blank] });
                 }
