@@ -838,7 +838,8 @@ impl Command {
     pub fn acts_on_peek(self) -> bool {
         matches!(
             self,
-            Command::Reload
+            Command::FocusCommandBar
+                | Command::Reload
                 | Command::ForceReload
                 | Command::Stop
                 | Command::Back
