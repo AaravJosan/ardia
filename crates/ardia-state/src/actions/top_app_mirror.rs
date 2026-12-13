@@ -204,6 +204,21 @@ impl Tx<'_> {
                 if !pins.tabs.iter().any(is_parked_tile) {
                     continue;
                 }
+                if order.len() > 1 {
+                    let live: HashSet<_> = self
+                        .s
+                        .windows
+                        .values()
+                        .filter(|other| other.kind == WindowKind::Main && &other.id != window)
+                        .flat_map(|other| other.tab_ids.iter())
+                        .filter_map(|id| self.s.tabs.get(id))
+                        .filter(|tab| &tab.profile_id == profile && tab.is_pinned())
+                        .map(|tab| tab.pin_key())
+                        .collect();
+                    Arc::make_mut(&mut self.s.persisted).parked_pins[profile]
+                        .tabs
+                        .retain(|tab| !is_parked_tile(tab) || !live.contains(tab.id.as_str()));
+                }
                 self.adopt_parked_pins(window, profile);
                 if !w.active_tab_ids.contains_key(profile)
                     && let Some(restored_window) = self.window_mut(window)

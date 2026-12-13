@@ -681,6 +681,36 @@ fn reopening_shared_apps_respects_a_synced_unpin_in_an_open_space() {
 }
 
 #[test]
+fn shared_apps_prefer_a_live_destination_in_another_restored_window() {
+    let mut session = session_with_parked_shared_apps();
+    session["windowOrder"] = json!(["w1", "w2"]);
+    let mut second = win_doc("w2", "work", "second", 2);
+    second["tabIds"] = json!(["app", "second"]);
+    session["windows"].as_array_mut().unwrap().push(second);
+    session["tabs"].as_array_mut().unwrap().extend([
+        tab_doc("app", "w2", "default", "current.test", Some("tile")),
+        tab_doc("second", "w2", "work", "second.test", None),
+    ]);
+    let personal = ProfileId::default_profile();
+    session["parkedPins"]["default"]["tabs"][1] = ptab_json(&personal, tile("extra", "extra.test"));
+    let state = hydrate_session(session);
+    assert_eq!(state.windows.len(), 2);
+    assert_eq!(state.tabs["app"].pin_home(), "https://current.test/");
+    for window in state.windows.values() {
+        let mut homes: Vec<_> = window
+            .tab_ids
+            .iter()
+            .map(|id| &state.tabs[id])
+            .filter(|t| t.profile_id == personal && t.pin == Some(TabPin::TILE))
+            .map(|t| t.pin_home())
+            .collect();
+        homes.sort_unstable();
+        assert_eq!(homes, ["https://current.test/", "https://extra.test/"]);
+    }
+    check_invariants(&state);
+}
+
+#[test]
 fn a_parked_copy_does_not_replace_a_live_top_app_or_reach_an_independent_space() {
     let mut session = session_with_parked_shared_apps();
     let mut independent = session.clone();
