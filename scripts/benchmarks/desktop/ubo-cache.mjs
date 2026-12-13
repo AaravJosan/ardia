@@ -2,6 +2,8 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export const UBO_ID = "blockjmkbacgjkknlgpkjjiijinjdanf";
+export const LEGACY_UBO_ID = "fajbdaomknpkicfjcpipdmcpoamdmilh";
+export const UBO_ORIGINS = new Set([`chrome-extension://${UBO_ID}`, `chrome-extension://${LEGACY_UBO_ID}`]);
 export const UBO_ENGINE_KEY_SETS = ["", "Ardia2"].map((infix) => ["Main", "NetFilteringEngine", "ExtFilteringEngine"].map((engine) => `cache/selfie/static${infix}${engine}`));
 export const UBO_ENGINE_KEYS = UBO_ENGINE_KEY_SETS[0];
 

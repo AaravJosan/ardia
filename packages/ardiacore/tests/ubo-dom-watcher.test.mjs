@@ -205,11 +205,22 @@ setTimeout(() => {
   assert.equal(result.hashCount, 3);
 });
 
-test("patched Helium uBO strips Helium branding and avoids startup suspend-reload", { timeout: 180_000 }, async (t) => {
+test("patched Helium uBO strips Helium branding, restores filter updates, and avoids startup suspend-reload", { timeout: 180_000 }, async (t) => {
   const files = await patchedFiles(t);
   if (!files) return;
   assert.ok(!files.about.includes("(Helium)"), "about.js does not show Helium branding");
   assert.ok(!files.assets.includes('"Helium filters"'), "assets.json renames Helium filters");
+  assert.ok(!files.assets.includes('"^cdnURLs"') && !files.assets.includes('"^patchURLs"'), "assets.json restores CDN and patch update URLs");
+  const registry = JSON.parse(files.assets);
+  assert.ok(Array.isArray(registry.easylist?.cdnURLs) && registry.easylist.cdnURLs.some((u) => u.startsWith("https://")));
+  assert.ok(Array.isArray(registry.easylist?.patchURLs) && registry.easylist.patchURLs.some((u) => u.startsWith("https://")));
+  assert.ok(registry["plowe-0"]?.contentURL?.some((u) => u.startsWith("https://")));
+  assert.ok(registry["public_suffix_list.dat"]?.contentURL?.some((u) => u.startsWith("https://")));
+  assert.equal(registry["adguard-generic"]?.off, true);
+  assert.ok(registry["adguard-generic"]?.contentURL?.some((u) => u.startsWith("https://")));
+  assert.equal(registry["adguard-cookies"]?.off, true);
+  assert.ok(registry["adguard-cookies"]?.contentURL?.some((u) => u.startsWith("https://")));
   assert.ok(files.contentscript.includes("document.getElementsByTagName('noscript').length !== 0"), "noscript check skips IPC when no noscript tag exists");
-  assert.ok(files.storage.includes("vAPI.Net.canSuspend() && µb.readyToFilter"), "startup filter load does not trigger premature unsuspend reload");
+  assert.ok(files.storage.includes("vAPI.Net.canSuspend() && µb.readyToFilter"), "startup filter load does not suspend before readyToFilter");
+  assert.ok(files.storage.includes("if ( suspended ) {\n            suspended = false;\n            vAPI.net.unsuspend();\n        }"), "startup filter load only unsuspends when it suspended");
 });

@@ -7,7 +7,9 @@ gpui_pin="$root/crates/ardia-app/resources/ubo.sh"
 repo="$(sed -n 's/^UBO_REPO="\(.*\)"$/\1/p' "$pin")"
 repo="${repo:-imputnet/uBlock}"
 current="$(sed -n 's/^UBO_VERSION="\(.*\)"$/\1/p' "$pin")"
+gpui_current="$(sed -n 's/^UBO_VERSION="\(.*\)"$/\1/p' "$gpui_pin")"
 [ -n "$current" ] || { echo "error: no UBO_VERSION in $pin" >&2; exit 1; }
+[ -n "$gpui_current" ] || { echo "error: no UBO_VERSION in $gpui_pin" >&2; exit 1; }
 
 release="$(curl -fsSL --retry 3 -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$repo/releases/latest")"
 read -r latest url digest < <(python3 -I -c '
@@ -21,7 +23,7 @@ digest = (a.get("digest") or "").removeprefix("sha256:")
 print(r["tag_name"], a["browser_download_url"], digest or "-")
 ' <<< "$release")
 
-if [ "$latest" = "$current" ]; then
+if [ "$latest" = "$current" ] && [ "$latest" = "$gpui_current" ]; then
   echo "uBO $current is the latest release"
   "$root/packages/ardiacore/scripts/ubo.sh"
   exit 0
@@ -67,7 +69,7 @@ restore_pin() {
   echo "error: uBO $latest didn't install; the pin stays at $current" >&2
   exit 1
 }
-sed -i '' "s/^UBO_VERSION=\".*\"$/UBO_VERSION=\"$latest\"/; s/^UBO_SHA256=\".*\"$/UBO_SHA256=\"$sha\"/" "$pin" "$gpui_pin"
+sed -i '' "s/^UBO_VERSION=\".*\"$/UBO_VERSION=\"$latest\"/; s/^UBO_SHA256=\".*\"$/UBO_SHA256=\"$sha\"/" "$pin" "$gpui_pin" || restore_pin
 "$root/packages/ardiacore/scripts/ubo.sh" || restore_pin
 [ "$(sed 's/-[^-]*$//' "$ubo/.version")" = "$latest" ] || restore_pin
 echo "uBO $current -> $latest (sha256 $sha)"

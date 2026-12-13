@@ -7,7 +7,7 @@ UBO_REPO="imputnet/uBlock"
 UBO_VERSION="1.77.4-4"
 UBO_SHA256="f09711455a572af42c925cb38746a4c6f001472b9d95d81edd15d5601ac9fe6d"
 UBO_KEY="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyqQYDhKkM6NlQjOgb11DpHQHsqvK4IMPDIDhvmR47JDGOrf/UyI6+wmx9MfMuqzUBFigip+57UUr+mWoWtI4eNga1zKb8wEphTDmm0Oo0NHInSlN5t8FmUEPjJ0WVf+CiwA3ucf32OAe+1akOLtMAgHqe4jax7k/b69miKDz3gvi7lEPmP+H4XDoQ3dOSgEHyjyP4Nf7QgPPrvK2zkB+8q17T0w2bTApETDDkr45K563pxBqb7i9JmYPP+sXQEB8qDevA5BlPAYBAINFZPOO+SOPpMUguOSA/eb1mjNcfLMGwJs1Zn5ejxqT3RgceqjrN86AgpQvCVeqFtcal/LZFwIDAQAB"
-UBO_PATCH="42"
+UBO_PATCH="43"
 ubo="$vendor/ubo"
 stamp="$UBO_VERSION-$UBO_PATCH"
 installed() { [ -f "$ubo/.version" ] && [ "$(cat "$ubo/.version")" = "$stamp" ]; }
@@ -61,6 +61,51 @@ if not storage:
     del manifest["storage"]
 with open(path, "w", encoding="utf-8", newline="\n") as handle:
     json.dump(manifest, handle, indent=2)
+assets_path = os.path.join(ext, "assets/assets.json")
+with open(assets_path, encoding="utf-8") as handle:
+    assets_registry = json.load(handle)
+for key, entry in assets_registry.items():
+    if not isinstance(entry, dict):
+        continue
+    if "^cdnURLs" in entry:
+        entry["cdnURLs"] = entry.pop("^cdnURLs")
+    if "^patchURLs" in entry:
+        entry["patchURLs"] = entry.pop("^patchURLs")
+    if entry.get("parent") == "Helium filters":
+        entry["parent"] = "Built-in filters"
+    if isinstance(entry.get("title"), str) and entry["title"].startswith("Helium filters"):
+        entry["title"] = entry["title"].replace("Helium filters", "Built-in filters", 1)
+for key, remote in (
+    ("adguard-generic", ["https://filters.adtidy.org/extension/ublock/filters/2_without_easylist.txt"]),
+    ("adguard-cookies", ["https://filters.adtidy.org/extension/ublock/filters/18.txt"]),
+):
+    if key in assets_registry and not assets_registry[key].get("contentURL"):
+        assets_registry[key]["contentURL"] = remote
+for key, remote in (
+    ("plowe-0", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=1&mimetype=plaintext"),
+    ("public_suffix_list.dat", "https://publicsuffix.org/list/public_suffix_list.dat"),
+):
+    if key in assets_registry:
+        urls = assets_registry[key].get("contentURL", [])
+        if isinstance(urls, str):
+            urls = [urls]
+        if remote not in urls:
+            assets_registry[key]["contentURL"] = [remote, *urls]
+for key in (
+    "adguard-generic",
+    "adguard-cookies",
+    "adguard-spyware-url",
+    "easylist-newsletters",
+    "easylist-notifications",
+    "fanboy-cookiemonster",
+    "ublock-annoyances",
+    "ublock-cookies-easylist",
+):
+    if key in assets_registry:
+        assets_registry[key]["off"] = True
+with open(assets_path, "w", encoding="utf-8", newline="\n") as handle:
+    json.dump(assets_registry, handle, indent=2, ensure_ascii=False)
+    handle.write("\n")
 def patch(rel, old, new):
     path = os.path.join(ext, rel)
     with open(path, encoding="utf-8") as handle:
@@ -72,12 +117,6 @@ def patch(rel, old, new):
 patch("js/about.js",
       "    dom.text('#aboutNameVer', `${appData.name} ${appData.version} (Helium)`);\n",
       "    dom.text('#aboutNameVer', appData.name + ' ' + appData.version);\n")
-patch("assets/assets.json",
-      '\t\t"parent": "Helium filters",\n\t\t"title": "Helium filters \u2013 Annoyances",',
-      '\t\t"parent": "Built-in filters",\n\t\t"title": "Built-in filters \u2013 Annoyances",')
-patch("assets/assets.json",
-      '\t\t"parent": "Helium filters",\n\t\t"title": "Helium filters \u2013 Unbreak",',
-      '\t\t"parent": "Built-in filters",\n\t\t"title": "Built-in filters \u2013 Unbreak",')
 patch("js/background.js", "prefetchingDisabled: true,", "prefetchingDisabled: false,")
 patch("js/background.js", "    noDashboard: false,", "    noDashboard: true,")
 patch("js/background.js", "    autoUpdateDelayAfterLaunch: 37,", "    autoUpdateDelayAfterLaunch: 600,")
