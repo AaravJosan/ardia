@@ -662,22 +662,29 @@ class Browser(
                 page.events.collect { event -> handle(id, page, event) }
             }
             launch {
+                var previousIcon: String? = null
+                var icon: String? = null
                 page.state
                     .map { Triple(it.title, it.faviconUrl, it.themeColor) }
                     .distinctUntilChanged()
-                    .collect { (title, favicon, theme) -> describe(id, page, title, favicon, theme) }
+                    .collect { (title, favicon, theme) ->
+                        if (favicon != previousIcon) {
+                            previousIcon = favicon
+                            icon = storableFaviconUrl(favicon)
+                            if (favicon != null && icon == null) NativeTelemetry.countPublic(Counted.FaviconsSkipped, tab(id)?.isPrivate != false)
+                        }
+                        describe(id, page, title, icon, theme)
+                    }
             }
         }
     }
 
-    private fun describe(id: String, page: Page, title: String, favicon: String?, theme: Int?) {
+    private fun describe(id: String, page: Page, title: String, icon: String?, theme: Int?) {
         val url = committed[id]
         val navigation = navigations[id]
         if (url != null && navigation != null && title.isNotBlank() && page.state.value.url == url) {
             commit(id, page, navigation, url, title, Transition.OTHER)
         }
-        val icon = storableFaviconUrl(favicon)
-        if (favicon != null && icon == null) NativeTelemetry.countPublic(Counted.FaviconsSkipped, tab(id)?.isPrivate != false)
         val color = theme?.let { String.format("#%06X", it and 0xFFFFFF) }
         val last = patched[id]
         if (icon == last?.faviconUrl && color == last?.themeColor) return
