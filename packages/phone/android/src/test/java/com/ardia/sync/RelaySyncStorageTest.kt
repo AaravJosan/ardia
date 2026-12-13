@@ -5,6 +5,8 @@ import com.ardia.sync.core.SyncVault
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -16,6 +18,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 class RelaySyncStorageTest {
     @Test
@@ -131,6 +136,112 @@ class RelaySyncStorageTest {
         }
     }
 
+    @Test
+    fun deriveRecoverySeedIsDeterministicAndAutoRecoversOn401() {
+        val entropy = ByteArray(32) { 0x2a.toByte() }
+        val seed = RelayEd25519.deriveRecoverySeed(entropy)
+        assertEquals(32, seed.size)
+        assertArrayEquals(seed, RelayEd25519.deriveRecoverySeed(entropy))
+        assertFalse(seed.contentEquals(RelayEd25519.deriveRecoverySeed(ByteArray(32) { 0x2b.toByte() })))
+
+        val enrolled = AtomicBoolean(false)
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: return MockResponse().setResponseCode(404)
+                return when {
+                    path.endsWith("/hello") && !enrolled.get() -> MockResponse().setResponseCode(401)
+                    path.endsWith("/recover") && request.method == "POST" -> {
+                        enrolled.set(true)
+                        MockResponse().setResponseCode(200).setBody("{\"ok\":true}")
+                    }
+                    path.endsWith("/hello") -> MockResponse().setBody(
+                        JSONObject()
+                            .put("relay_url", server.url("/").toString().trimEnd('/'))
+                            .put("log_epoch", 1)
+                            .put("key_epoch", 1)
+                            .put("scopes", JSONObject())
+                            .toString(),
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+        try {
+            val keys = SyncKeys(entropy)
+            val client = RelaySyncClient(
+                baseUrl = server.url("/").toString(),
+                chainTag = keys.chainTag,
+                deviceId = "android-phone-1",
+                deviceSeed = RelayEd25519.generateSeed(),
+            )
+            val hello = client.ensureEnrolled(seed)
+            assertTrue(enrolled.get())
+            assertEquals(1L, hello.getLong("log_epoch"))
+            val access = LocalFolderAccess()
+            val location = SyncFolderLocation.Relay(client.relayUrl)
+            assertEquals("Ardia Sync", location.name)
+            assertTrue(access.hasAccess(location))
+            assertTrue(access.keep(location))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun mobileSyncMetaDefaultsToOff() {
+        val meta = SyncMeta()
+        assertFalse(meta.enabled)
+        assertEquals(null, meta.folder)
+    }
+
     private fun hex(input: String): ByteArray =
         ByteArray(input.length / 2) { i -> input.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class RelaySnapshotTest {
+    @Test
+    fun pullWithNullSnapshotDeliversOpsWithoutFetchingABlob() {
+        val payload = "sealed-op".toByteArray()
+        val blobRequests = AtomicInteger(0)
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: return MockResponse().setResponseCode(404)
+                return when {
+                    path.contains("/blobs/") -> {
+                        blobRequests.incrementAndGet()
+                        MockResponse().setResponseCode(400).setBody("{\"error\":\"invalid_tag\"}")
+                    }
+                    path.contains("/ops") && request.method == "GET" -> MockResponse().setBody(
+                        """{"log_epoch":1,"head_seq":1,"floor_seq":0,"snapshot_id":null,"snapshot_seq":0,""" +
+                            """"server_time_ms":1000,"has_more":false,"ops":[{"server_seq":1,"file_id":"op-1",""" +
+                            """"device_id":"mac-1","client_seq":1,"sha256":"${RelayEd25519.sha256Hex(payload)}",""" +
+                            """"size_bytes":${payload.size},"key_epoch":1,"created_at_ms":1000,""" +
+                            """"inline_b64":"${Base64.getEncoder().encodeToString(payload)}"}]}""",
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+        try {
+            val client = RelaySyncClient(
+                baseUrl = server.url("/").toString(),
+                chainTag = "chain",
+                deviceId = "phone-1",
+                deviceSeed = RelayEd25519.generateSeed(),
+            )
+            val batch = client.pull("scope")
+            assertEquals(listOf("op-1"), batch.items.map { it.fileId })
+            assertArrayEquals(payload, batch.items[0].bytes)
+            assertEquals(listOf("op-1"), batch.present)
+            assertEquals(0, blobRequests.get())
+        } finally {
+            server.shutdown()
+        }
+    }
 }

@@ -194,6 +194,7 @@ class SyncEngine(
         val input = CycleInput(
             name = local.deviceName,
             retiring = retiring,
+            splitHistory = host.vault.storage is RelaySyncStorage,
             drivePayloadBytes = if (host.vault.storage is GoogleDriveSyncStorage) GoogleDriveClient.MAX_MEDIA_BYTES - 4096 else null,
             tabs = local.tabs?.map { CycleInput.Tab(it.url, it.title, it.lastActive.toDouble(), it.profileSyncId) },
             visits = local.visits?.map { visit -> CycleInput.Visit(visit.url, visit.title, visit.visitedAt.map { it.toDouble() }, visit.profileSyncId) },
@@ -408,6 +409,7 @@ private data class Saved(val saved: Boolean, val refused: Boolean? = null)
 private data class CycleInput(
     val name: String,
     val retiring: Boolean,
+    val splitHistory: Boolean = false,
     val drivePayloadBytes: Int? = null,
     val tabs: List<Tab>?,
     val visits: List<Visit>?,

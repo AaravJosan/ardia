@@ -163,6 +163,16 @@ class SyncKeys(entropy: ByteArray) {
 
         internal fun newNonce(): ByteArray = ByteArray(NONCE_BYTES).also { random.nextBytes(it) }
 
+        fun deriveRecoverySeed(entropy: ByteArray): ByteArray {
+            require(entropy.size == RecoveryPhrase.ENTROPY_BYTES)
+            return hkdf(entropy, "relay-recovery-ed25519")
+        }
+
+        fun relaySyncRoot(entropy: ByteArray): ByteArray {
+            require(entropy.size == RecoveryPhrase.ENTROPY_BYTES)
+            return hkdf(entropy, "relay-sync-root/v2")
+        }
+
         private fun hkdf(entropy: ByteArray, info: String): ByteArray {
             val prk = hmac(SALT, entropy)
             return hmac(prk, info.toByteArray() + byteArrayOf(1))
