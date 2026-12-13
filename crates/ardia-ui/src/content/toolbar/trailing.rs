@@ -66,7 +66,7 @@ impl ToolbarPlan {
         }
         if leading > 0. && self.field_width < minimum + leading {
             let end = self.field_left + self.field_width;
-            if end >= row.button + minimum + leading {
+            if end >= row.button + minimum {
                 self.fold_navigation(row, minimum + leading, end);
             }
         }

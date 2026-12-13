@@ -1185,25 +1185,7 @@ fn compose_inner(
             .children(after.map(render).map(layer))
             .into_any_element();
     }
-    let row = div().flex().when_horizontal(slot.horizontal());
-    row.children(before.map(render))
-        .child(base)
-        .children(after.map(render))
-        .into_any_element()
-}
-
-trait Axis {
-    fn when_horizontal(self, horizontal: bool) -> Self;
-}
-
-impl Axis for gpui::Div {
-    fn when_horizontal(self, horizontal: bool) -> Self {
-        if horizontal {
-            self.flex_row().items_center()
-        } else {
-            self.flex_col()
-        }
-    }
+    layout::inline(slot, before.map(render), base, after.map(render))
 }
 
 #[derive(Default)]

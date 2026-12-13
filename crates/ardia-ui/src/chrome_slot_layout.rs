@@ -84,3 +84,55 @@ impl SlotId {
         )
     }
 }
+
+pub(super) fn inline(
+    slot: SlotId,
+    before: impl Iterator<Item = gpui::AnyElement>,
+    base: gpui::AnyElement,
+    after: impl Iterator<Item = gpui::AnyElement>,
+) -> gpui::AnyElement {
+    use gpui::prelude::*;
+    let row = if slot.horizontal() {
+        gpui::div().flex().flex_row().items_center()
+    } else {
+        gpui::div().flex().flex_col()
+    };
+    if slot == SlotId::ToolbarLeading {
+        return row
+            .w_full()
+            .children(leading_controls("toolbar-prepend", before))
+            .child(base)
+            .children(leading_controls("toolbar-append", after))
+            .into_any_element();
+    }
+    row.children(before)
+        .child(base)
+        .children(after)
+        .into_any_element()
+}
+
+fn leading_controls(
+    id: &'static str,
+    controls: impl Iterator<Item = gpui::AnyElement>,
+) -> Option<gpui::AnyElement> {
+    use gpui::prelude::*;
+    let mut controls = controls.peekable();
+    controls.peek()?;
+    Some(
+        gpui::div()
+            .id(id)
+            .debug_selector(|| id.into())
+            .min_w_0()
+            .flex()
+            .overflow_x_scroll()
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .child(
+                gpui::div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .children(controls),
+            )
+            .into_any_element(),
+    )
+}

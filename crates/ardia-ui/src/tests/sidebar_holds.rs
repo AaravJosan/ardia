@@ -281,35 +281,57 @@ fn folded_navigation_moves_with_prepended_controls(cx: &mut TestAppContext) {
     let (_, platform, buttons) = desktops()[2];
     let _drawn = Drawn::on(platform, buttons);
     let browser = pinned_toolbar(cx, 500.);
-    let _action = cx.update(|cx| {
-        chrome_slots::register(
-            Contribution::new(
-                "leading",
-                SlotId::ToolbarLeading,
-                Composition::Prepend,
-                |_, _| {
-                    gpui::div()
-                        .size(gpui::px(28.))
-                        .flex_none()
-                        .debug_selector(|| "before-navigation".into())
-                        .into_any_element()
-                },
-            ),
-            cx,
-        )
-    });
-    for compact in [false, true] {
+    let mut actions = Vec::new();
+    for (count, compact) in [(1, false), (1, true), (4, false), (4, true)] {
+        while actions.len() < count {
+            let index = actions.len();
+            actions.push(cx.update(|cx| {
+                chrome_slots::register(
+                    Contribution::new(
+                        "leading",
+                        SlotId::ToolbarLeading,
+                        Composition::Prepend,
+                        move |_, _| {
+                            gpui::div()
+                                .size(gpui::px(28.))
+                                .flex_none()
+                                .debug_selector(move || format!("before-navigation-{index}"))
+                                .into_any_element()
+                        },
+                    ),
+                    cx,
+                )
+            }));
+        }
         super::support::apply_settings_and_redraw(
             &browser,
             cx,
             ardia_state::settings::SettingsPatch::new().set("compactToolbar", compact),
         );
-        let button = browser.bounds(cx, "before-navigation").unwrap();
+        let button = browser.bounds(cx, "before-navigation-0").unwrap();
+        let viewport = browser.bounds(cx, "toolbar-prepend").unwrap();
         let nav = browser.bounds(cx, "toolbar-navigation").unwrap();
         assert!((nav.center().y - button.center().y).abs() <= gpui::px(1.));
         let field = browser.bounds(cx, "url-field").unwrap();
+        assert!(viewport.size.width >= button.size.width);
+        if count == 1 {
+            assert_eq!(button, viewport);
+        } else if !compact {
+            let at = viewport.center();
+            let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+            visual.simulate_mouse_move(at, None, Modifiers::none());
+            visual.simulate_event(super::support::swipe_event(
+                at,
+                -36.,
+                gpui::ScrollPhase::Changed,
+            ));
+            visual.run_until_parked();
+            browser.redraw(cx);
+            assert!(browser.bounds(cx, "before-navigation-0").unwrap().left() < button.left());
+            assert_eq!(browser.bounds(cx, "toolbar-navigation"), Some(nav));
+        }
         assert!(
-            button.right() <= nav.left() && nav.right() <= field.left(),
+            viewport.right() <= nav.left() && nav.right() <= field.left(),
             "{button:?} {nav:?} {field:?}"
         );
         let tab = browser.active();
