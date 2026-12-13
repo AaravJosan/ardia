@@ -564,7 +564,7 @@ impl MacEngine {
             )
         }
         .map_err(|attempts| EngineError::NotLoaded(describe_attempts(&attempts)))?;
-        unsafe { Self::with_library(library) }
+        Self::from_validated_library(library, EventBus::new())
     }
 
     #[allow(clippy::missing_safety_doc)]
@@ -583,6 +583,13 @@ impl MacEngine {
         preflight(library).map_err(|problem| {
             EngineError::NotLoaded(format!("{}: {problem}", library.path().display()))
         })?;
+        Self::from_validated_library(library, bus)
+    }
+
+    fn from_validated_library(
+        library: &'static EngineLibrary,
+        bus: EventBus,
+    ) -> EngineResult<Self> {
         let set_sink = library.set_event_sink().expect("checked by the preflight");
         ensure_bridge_host()?;
         platform::install_background_guard_if_requested()?;

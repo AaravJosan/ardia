@@ -21,6 +21,11 @@ pub fn headless() -> gpui::Application {
     gpui::Application::with_platform(current_platform(true))
 }
 
+pub fn prewarm_metal() {
+    #[cfg(target_os = "macos")]
+    gpui_macos::prewarm_metal();
+}
+
 #[cfg(target_os = "macos")]
 pub use gpui_macos::hosted_window as macos_hosted_window;
 

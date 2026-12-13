@@ -1005,6 +1005,7 @@ mod chromium {
                 }
             });
         }
+        gpui_platform::prewarm_metal();
         crate::launch_journey::mark_chromium();
         let exit = engine.launch(&config.launch_options());
         let outcome = std::mem::replace(&mut *acquired.borrow_mut(), Acquired::Waiting);

@@ -802,6 +802,7 @@ pub fn signed_for_distribution() -> bool {
 #[cfg(target_os = "macos")]
 mod mac {
     use std::ffi::c_void;
+    use std::sync::OnceLock;
 
     use objc2::msg_send;
     use objc2::rc::Retained;
@@ -946,15 +947,25 @@ mod mac {
     }
 
     pub fn resolve_self() -> ControlPeer {
-        let mut code: CFTypeRef = std::ptr::null();
-        let status = unsafe { SecCodeCopySelf(0, &mut code) };
-        match Owned::take(status, code) {
-            Some(code) => resolve_code(&code, std::process::id() as i32),
-            None => ControlPeer::unknown(0),
-        }
+        static OWN_CODE: OnceLock<ControlPeer> = OnceLock::new();
+        OWN_CODE
+            .get_or_init(|| {
+                let mut code: CFTypeRef = std::ptr::null();
+                let status = unsafe { SecCodeCopySelf(0, &mut code) };
+                match Owned::take(status, code) {
+                    Some(code) => resolve_code(&code, std::process::id() as i32),
+                    None => ControlPeer::unknown(0),
+                }
+            })
+            .clone()
     }
 
     pub fn signed_for_distribution() -> bool {
+        static DISTRIBUTED: OnceLock<bool> = OnceLock::new();
+        const REQUIREMENT_FAILED: OSStatus = -67050;
+        if let Some(signed) = DISTRIBUTED.get() {
+            return *signed;
+        }
         let mut code: CFTypeRef = std::ptr::null();
         let status = unsafe { SecCodeCopySelf(0, &mut code) };
         let Some(code) = Owned::take(status, code) else {
@@ -963,7 +974,11 @@ mod mac {
         let Some(requirement) = requirement(DISTRIBUTION) else {
             return true;
         };
-        unsafe { SecCodeCheckValidity(code.0, 0, requirement.0) == 0 }
+        let status = unsafe { SecCodeCheckValidity(code.0, 0, requirement.0) };
+        if matches!(status, 0 | REQUIREMENT_FAILED) {
+            return *DISTRIBUTED.get_or_init(|| status == 0);
+        }
+        false
     }
 
     fn requirement(text: &str) -> Option<Owned> {
