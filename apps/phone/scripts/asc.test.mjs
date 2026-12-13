@@ -1291,7 +1291,7 @@ test("listing refuses text over Apple's limits, bad URLs, a wrong size, alpha an
 test("listing --check passes on the committed store and iPhone project, so ios-release mode=listing can send it", () => {
   const offline = `globalThis.fetch = () => { throw new Error("listing --check made a request"); };`;
   const run = spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(offline)}`, script, "listing", "--check"], {
-    env: { ...process.env, ASC_KEY: "", ASC_KEY_ID: "", ASC_ISSUER: "" },
+    env: { ...process.env, ASC_KEY: "", ASC_KEY_ID: "", ASC_ISSUER: "", ...NO_CONTACT },
     encoding: "utf8",
   });
   assert.equal(run.status, 0, run.stderr);
