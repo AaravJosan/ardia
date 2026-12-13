@@ -46,12 +46,34 @@ def side_clip(scene, side, lead, tail, public, video_id, sync="go"):
     return clip
 
 
+def comparison_segments(entry, public):
+    if "stillAt" not in entry:
+        return [entry]
+    offset = entry["stillAt"]
+    if not 0 <= offset < entry["length"]:
+        raise ValueError(f"Still time outside {entry['scene']}")
+    pair = {k: entry[k] for k in ("scene", "title", "body", "cam", "length", "beforeVersion", "afterVersion") if k in entry}
+    pair["kind"] = "ui"
+    for side in ("before", "after"):
+        clip = entry[side]
+        x, y, width, height = [round(v * clip["scale"]) for v in entry["cam"]]
+        pair[side] = os.path.splitext(clip["file"])[0] + ".png"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(clip["inS"] + offset),
+                        "-i", os.path.join(public, clip["file"]), "-vf", f"crop={width}:{height}:{x}:{y}:exact=1",
+                        "-frames:v", "1", "-abort_on", "empty_output", os.path.join(public, pair[side])], check=True)
+    if entry.get("showAction"):
+        pair["length"] = 3
+        action = {k: v for k, v in entry.items() if k not in ("stillAt", "showAction")}
+        return [action, pair]
+    return [pair]
+
+
 def write_segments(video_id, segments):
     dest = os.path.join(VIDEOS, "src", "videos", video_id, "segments.ts")
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     with open(dest, "w") as f:
-        f.write('import type { Segment } from "../../templates/types";\n\n')
-        f.write("const segments: Segment[] = [\n")
+        f.write('import type { ChangelogSegment } from "../../templates/types";\n\n')
+        f.write("const segments: ChangelogSegment[] = [\n")
         for segment in segments:
             f.write("  " + json.dumps(segment, separators=(",", ":"), allow_nan=False) + ",\n")
         f.write("];\n\nexport default segments;\n")
@@ -72,7 +94,7 @@ def main():
         entry = {k: v for k, v in seg.items() if k not in ("lead", "tail", "sync")}
         entry["length"] = round(seg["lead"] + seg["tail"], 3)
         entry.update(clips)
-        out.append(entry)
+        out.extend(comparison_segments(entry, public))
     for name in ("brand", "fonts"):
         target = os.path.join(public, name)
         if not os.path.exists(target):

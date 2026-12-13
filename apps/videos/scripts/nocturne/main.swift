@@ -32,12 +32,19 @@ let alpine = try texture(args[2])
 let mark = try texture("public/brand/mark.png")
 let titles = try texture("public/nocturne/titles.png")
 let comparison = ProcessInfo.processInfo.environment["ARDIA_COMPARE"] == "1"
+let beforeStill = try texture("public/nocturne/before.png")
+let afterStill = try texture(args[3])
+let arrow = try texture("public/brand/cursor-arrow.png")
+let points = try JSONDecoder().decode([[Int]].self, from: Data(contentsOf: URL(fileURLWithPath: "public/nocturne/moves.json")))
+guard points.allSatisfy({ $0.count == 3 }), zip(points, points.dropFirst()).allSatisfy({ $0[0] < $1[0] }) else {
+    throw CocoaError(.fileReadCorruptFile)
+}
 let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 2720, height: 1600, mipmapped: true)
 descriptor.storageMode = .shared
 let film = device.makeTexture(descriptor: descriptor)!
 let size = width * height * 4
 let output = device.makeBuffer(length: size, options: .storageModeShared)!
-let frames = args.dropFirst(3).compactMap { Int($0) }
+let frames = args.dropFirst(4).compactMap { Int($0) }
 let input = FileHandle.standardInput
 for frame in frames.isEmpty ? Array(0..<891) : frames {
     try autoreleasepool {
@@ -55,7 +62,10 @@ for frame in frames.isEmpty ? Array(0..<891) : frames {
         let pass = buffer.makeComputeCommandEncoder()!
         pass.setComputePipelineState(pipeline)
         pass.setTextures([film, alpine, mark], range: 0..<3)
-        pass.setTexture(titles, index: 3)
+        pass.setTextures([titles, beforeStill, afterStill, arrow], range: 3..<7)
+        let point = points.last { $0[0] <= frame }
+        var mouse = SIMD2<Float>(Float(point?[1] ?? 0), Float(point?[2] ?? 0))
+        pass.setBytes(&mouse, length: 8, index: 2)
         pass.setBuffer(output, offset: 0, index: 0)
         var settings = SIMD4<UInt32>(UInt32(width), UInt32(height), UInt32(frame), comparison ? 1 : 0)
         pass.setBytes(&settings, length: 16, index: 1)

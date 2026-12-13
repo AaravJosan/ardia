@@ -79,7 +79,7 @@ export function KeycapBadge({ events, t, right, top, tone }: { events: Event[]; 
         boxShadow: "0 8px 20px rgba(15, 24, 35, 0.22)",
         fontFamily: font.mono,
         fontWeight: 540,
-        fontSize: 20,
+        fontSize: 30,
         lineHeight: 1,
         whiteSpace: "nowrap",
       }}
@@ -89,7 +89,7 @@ export function KeycapBadge({ events, t, right, top, tone }: { events: Event[]; 
   );
 }
 
-export function EdgeHighlight({ highlights, t }: { highlights: Highlight[]; t: number }) {
+export function FocusGlow({ highlights, t }: { highlights: Highlight[]; t: number }) {
   return (
     <>
       {highlights.map((h) => {
@@ -102,14 +102,12 @@ export function EdgeHighlight({ highlights, t }: { highlights: Highlight[]; t: n
             key={`${h.t}`}
             style={{
               position: "absolute",
-              left: h.x,
-              top: h.y,
-              width: h.w,
-              height: h.h,
+              left: h.x - h.w * .45,
+              top: h.y - h.h * .75,
+              width: h.w * 1.9,
+              height: h.h * 2.5,
               opacity,
-              background: "rgba(235, 191, 94, 0.42)",
-              boxShadow: "0 0 14px 5px rgba(235, 191, 94, 0.34)",
-              borderRadius: 4,
+              background: `radial-gradient(ellipse closest-side, ${accent.solstice}50, ${accent.solstice}22 54%, transparent)`,
             }}
           />
         );

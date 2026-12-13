@@ -24,12 +24,8 @@ captions = [
     (146, ["One site.", "Two accounts."]),
     (164, ["Tab previews", "match your", "theme."]),
     (152, ["Hover for the", "bookmark", "button."]),
-    (150, ["One shared", "sign-in."]),
-    (150, ["Separate", "sign-ins."]),
-    (156, ["Dark tab", "previews."]),
-    (149, ["Previews in", "your theme."]),
 ]
-atlas = Image.new("L", (1440, 5120))
+atlas = Image.new("L", (1440, 6400))
 draw = ImageDraw.Draw(atlas)
 for row, (size, lines) in enumerate(captions):
     face = font("sans", size, wght=520, opsz=32)
@@ -39,7 +35,19 @@ for row, (size, lines) in enumerate(captions):
         y = row * 640 + 320 + (index - (len(lines) - 1) * .5) * size * .99
         draw.text((16, y), line, font=face, fill=255, anchor="lm")
 draw.text((23, 595), "0.2.51-nightly.6", font=font("mono", 51, wght=450), anchor="lm", fill=255)
-for row in range(4, 8):
-    label = "Before   nightly.5" if row % 2 == 0 else "After   nightly.6"
-    draw.text((21, 535 + row * 640), label, font=font("mono", 59, wght=500), anchor="lm", fill=255)
+label = font("sans", 190, wght=640, opsz=32)
+detail = font("sans", 103, wght=510, opsz=32)
+version = font("mono", 62, wght=500)
+for i, (name, description) in enumerate([("Before", "One shared sign-in"), ("After", "Separate sign-ins")]):
+    y = (4+i)*640
+    draw.text((16, y+226), name, font=label, fill=255, anchor="lm")
+    draw.text((18, y+411), description, font=detail, fill=255, anchor="lm")
+    y += 1280
+    draw.text((720, y+220), name, font=label, fill=255, anchor="mm")
+    draw.text((720, y+400), f"nightly.{5+i}", font=version, fill=255, anchor="mm")
+draw.text((720, 8*640+320), "Tab previews", font=label, fill=255, anchor="mm")
+symbols = ImageFont.truetype("/System/Library/Fonts/Apple Symbols.ttf", 165)
+for i, key in enumerate("⌥⌘↑"):
+    draw.text((122+i*177, 9*640+320), key, font=symbols, fill=255, anchor="mm")
+draw.text((633, 9*640+320), "Previous tab", font=detail, fill=255, anchor="lm")
 atlas.convert("RGB").save("public/nocturne/titles.png")

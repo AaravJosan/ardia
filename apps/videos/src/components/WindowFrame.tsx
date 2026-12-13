@@ -3,12 +3,12 @@ import { Easing, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurr
 import { clamp } from "../design/motion";
 import { accent, canvas, font, radius, stages, timing, type StageTone } from "../design/tokens";
 import type { Clip, Event, Pointer, Segment } from "../templates/types";
-import { AlertReplica, CalloutToast, ClickRipples, EdgeHighlight, KeycapBadge, MenuReplica, NoteTag, NotificationBanner, OverlayWindow, PageGoneCover, WindowGoneCover } from "./Annotations";
+import { AlertReplica, CalloutToast, ClickRipples, FocusGlow, KeycapBadge, MenuReplica, NoteTag, NotificationBanner, OverlayWindow, PageGoneCover, WindowGoneCover } from "./Annotations";
 
 const CURSOR_PT_W = 112 / 2.72;
 const CURSOR_PT_H = 160 / 2.72;
-const CURSOR_HOT_X = 18 / 2.72;
-const CURSOR_HOT_Y = 16 / 2.72;
+const CURSOR_HOT_X = 20 / 2.72;
+const CURSOR_HOT_Y = 20 / 2.72;
 const HELD_RATE = 0.0001;
 
 export type FrameBox = { left: number; top: number; w: number; h: number };
@@ -44,36 +44,18 @@ export function useClipTime(clip: Clip, seg: Segment, play: number) {
   return clip.inS + interpolate(frame, [timing.holdIn, timing.holdIn + play], [0, (play / canvas.fps) * rateOf(seg)], clamp);
 }
 
-function InlineVersionTag({ after, version, rate }: { after: boolean; version: string; rate: number }) {
+export function ComparisonLabel({ after, version, rate = 1 }: { after: boolean; version: string; rate?: number }) {
   return (
-    <div
-      style={{
-        position: "absolute",
-        left: 0,
-        top: "calc(100% + 10px)",
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        padding: "8px 14px",
-        borderRadius: radius.pill,
-        background: "rgba(12, 20, 30, 0.78)",
-        boxShadow: "0 8px 22px rgba(0, 0, 0, 0.24), inset 0 0 0 1px rgba(242, 246, 250, 0.14)",
-      }}
-    >
-      <div
-        style={{
-          width: 7,
-          height: 7,
-          borderRadius: "50%",
-          background: after ? accent.glacier : "rgba(242, 246, 250, 0.45)",
-        }}
-      />
-      <div style={{ fontFamily: font.sans, fontSize: 16, fontWeight: 620, letterSpacing: "-0.01em", color: "#F2F6FA" }}>
+    <div style={{
+      position: "absolute", top: "calc(100% + 20px)", left: "50%", transform: "translateX(-50%)",
+      display: "flex", gap: 22, alignItems: "baseline", whiteSpace: "nowrap", color: accent.spruce,
+    }}>
+      <span style={{ fontFamily: font.sans, fontSize: 60, lineHeight: 1, fontWeight: 640, letterSpacing: "-0.035em" }}>
         {after ? "After" : "Before"}
-      </div>
-      <div style={{ fontFamily: font.mono, fontSize: 14, fontWeight: 460, color: "rgba(242, 246, 250, 0.72)" }}>
+      </span>
+      <span style={{ fontFamily: font.mono, fontSize: 22, fontWeight: 480 }}>
         {version}{rate !== 1 && ` · ${rate}× speed`}
-      </div>
+      </span>
     </div>
   );
 }
@@ -176,7 +158,7 @@ export function WindowFrame({
           {(clip.dialogs ?? []).map((d) => (
             <AlertReplica key={`${d.t}`} dialog={d} t={t} />
           ))}
-          {clip.highlights ? <EdgeHighlight highlights={clip.highlights} t={t} /> : null}
+          {clip.highlights ? <FocusGlow highlights={clip.highlights} t={t} /> : null}
           {seg.ripple ? <ClickRipples events={clip.events} t={t} /> : null}
           {(clip.notes ?? []).map((n) => (
             <NoteTag key={`${n.t}`} note={n} t={t} />
@@ -184,6 +166,14 @@ export function WindowFrame({
           {(clip.menus ?? []).map((m) => (
             <MenuReplica key={`${m.t}`} menu={m} t={t} p={p} symbols={symbols} />
           ))}
+          {p && !(gone && t >= gone.t) && (
+            <div style={{
+              position: "absolute", left: p.x, top: p.y, width: 56, height: 56, borderRadius: "50%",
+              transform: `translate(-50%, -50%) scale(${p.pressed ? 0.82 : 1})`,
+              background: `radial-gradient(circle, transparent 45%, ${accent.frost}44 98%)`,
+              boxShadow: `inset 1px 1px 2px ${stages.frost.surfaceElevated}, 0 0 24px ${accent.solstice}66`,
+            }} />
+          )}
           {p && !(gone && t >= gone.t) ? (
             <Img
               src={staticFile("brand/cursor-arrow.png")}
@@ -206,7 +196,7 @@ export function WindowFrame({
         {clip.callouts ? <CalloutToast callouts={clip.callouts} t={t} width={place.w} height={place.h} /> : null}
         <KeycapBadge events={clip.events} t={t} right={place.w - 20} top={place.h - 20} tone={tone} />
       </div>
-      <InlineVersionTag after={after} version={version} rate={rate} />
+      <ComparisonLabel after={after} version={version} rate={rate} />
     </div>
   );
 }

@@ -139,7 +139,6 @@ export type Segment = {
   zoom?: { from: number; to: number; cam: [number, number, number, number] };
   cursor?: boolean;
   ripple?: boolean;
-  layout?: "side" | "stack";
   rate?: number;
   note?: string;
   beforeVersion?: string;
@@ -149,3 +148,11 @@ export type Segment = {
   before?: Clip;
   after: Clip;
 };
+
+export type UIComparison = Pick<Segment, "scene" | "title" | "body" | "cam" | "length" | "beforeVersion" | "afterVersion"> & {
+  kind: "ui";
+  before: `${string}.png`;
+  after: `${string}.png`;
+};
+
+export type ChangelogSegment = Segment | UIComparison;

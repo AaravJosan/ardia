@@ -1,13 +1,13 @@
 import { Audio } from "@remotion/media";
 import type { ReactNode } from "react";
-import { AbsoluteFill, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { Headline, Signature } from "../components/BrandMark";
 import { Stage } from "../components/Stage";
-import { rateOf, WindowFrame, type FrameBox } from "../components/WindowFrame";
+import { ComparisonLabel, rateOf, WindowFrame, type FrameBox } from "../components/WindowFrame";
 import { loadDesignFonts } from "../design/fonts";
 import { clamp, smoothInOut } from "../design/motion";
-import { canvas, light, timing, type StageTone } from "../design/tokens";
-import type { Segment } from "./types";
+import { canvas, light, radius, timing, type StageTone } from "../design/tokens";
+import type { ChangelogSegment, Segment, UIComparison } from "./types";
 
 loadDesignFonts();
 
@@ -74,7 +74,7 @@ export function productDemoChangelog({ release, source, shots, score }: { releas
   return launchFilm(release, shots.map(shot => ({ frames: shot.to - shot.from, content: <Take source={source} shot={shot} /> })), score);
 }
 
-const STAGE_AREA = { top: 164, bottom: 986 };
+const STAGE_AREA = { top: 164, bottom: 944 };
 const STAGE_HEIGHT = STAGE_AREA.bottom - STAGE_AREA.top;
 const STAGE_WIDTH = canvas.width - canvas.marginX * 2;
 function comparisonBox(seg: Segment): FrameBox {
@@ -85,6 +85,29 @@ function comparisonBox(seg: Segment): FrameBox {
   return { left: Math.round((canvas.width - w) / 2), top: STAGE_AREA.top + Math.round((STAGE_HEIGHT - h) / 2), w, h };
 }
 
+function StillPair({ seg, before, release }: { seg: UIComparison; before: string; release: string }) {
+  const [, , width, height] = seg.cam;
+  const gap = canvas.marginX;
+  const scale = Math.min((STAGE_WIDTH - gap) / (2 * width), STAGE_HEIGHT / height);
+  const w = Math.round(width * scale);
+  const h = Math.round(height * scale);
+  return (
+    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center" }}>
+      <div style={{ position: "absolute", top: 54 }}>
+        <Headline text={seg.title} size={seg.title.length > 46 ? 58 : 72} />
+      </div>
+      <div style={{ display: "flex", gap }}>
+        {[seg.before, seg.after].map((src, index) => (
+          <div key={src} style={{ position: "relative", width: w, height: h }}>
+            <Img src={staticFile(src)} style={{ width: w, height: h, objectFit: "contain", borderRadius: radius.frame, boxShadow: light.shadow }} />
+            <ComparisonLabel after={index === 1} version={index === 1 ? seg.afterVersion ?? release : seg.beforeVersion ?? before} />
+          </div>
+        ))}
+      </div>
+    </AbsoluteFill>
+  );
+}
+
 export interface ProductChangelogConfig {
   id: string;
   release: string;
@@ -92,12 +115,15 @@ export interface ProductChangelogConfig {
   channel: "nightly" | "stable";
   tone?: StageTone;
   score?: string;
-  segments: Segment[];
+  segments: ChangelogSegment[];
 }
 
 export function productChangelog({ id, release, before, tone = "frost", score, segments }: ProductChangelogConfig) {
   const symbols = `footage/${id}/symbols`;
   const shots = segments.flatMap(seg => {
+    if ("kind" in seg) {
+      return [{ frames: Math.round(seg.length * canvas.fps), content: <StillPair {...{ seg, before, release }} /> }];
+    }
     const play = Math.round(seg.length * canvas.fps / rateOf(seg));
     const place = comparisonBox(seg);
     const versions = [

@@ -650,7 +650,9 @@ first.
 
 Every release film uses the shared system in `apps/videos/DESIGN.md`. Extend that system for new treatments and run
 `pnpm -C apps/videos typecheck`. Show the same action on the previous release and then the current one at matching
-framing. Only purely visual changes can use two simultaneous detail crops. For the painted version follow the
+framing. For every visual UI change show matched PNG crops side by side with prominent Before and After labels.
+Never pair videos. Use `stillAt` for the PNG capture time and `showAction` to keep an interaction before the pair.
+Use soft glow or clear glass for the cursor and active control, and show recorded shortcuts at keydown. For the painted version follow the
 Painted nightly section of `apps/videos/README.md`. For Remotion use the paired recording workflow
 (composition `fixes-<id>`, like `fixes-0245n3`; footage in `apps/videos/public/footage/fixes-<id>`, filmed in hidden
 instances, captured by pid). A film is data, never a copied folder. In `apps/videos/scripts/fixes`:

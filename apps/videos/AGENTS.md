@@ -12,4 +12,4 @@ Read `apps/videos/DESIGN.md` before creating or editing any composition.
 
 ## All future films
 
-Use the shared system for every render path and expand it when a film needs a reusable treatment. Read the evolution and review rules in DESIGN.md. Run `node scripts/check-design.mjs` from this directory. Match before and after sequentially within one camera move. Reserve simultaneous close crops for visual differences only.
+Use the shared system for every render path and expand it when a film needs a reusable treatment. Read the evolution and review rules in DESIGN.md. Run `node scripts/check-design.mjs` from this directory. Show behavior sequentially in one camera move. Every visual UI change needs matched PNGs side by side with prominent Before and After labels. Never pair moving footage. Use soft light and clear glass for real input cues. Avoid rectangular highlights.

@@ -12,7 +12,11 @@ Record a hidden scratch window at 2× with `scripts/demo-rec.swift`. Include the
 
 Hold one browser window and one page in a continuous take. Move closer to the control and vary perspective between actions. Keep the camera steady during input. Let the surrounding painting move in parallax and change light with the theme. Keep paint off the browser. Leave out hardware, display bezels and reverse product shots.
 
-Show one change at a time. Keep interactions at recorded speed. When slowing a detail for inspection, show the playback rate beside the version on both passes. Present before and after in sequence at matching coordinates. Only a purely visual difference warrants two simultaneous, tightly aligned detail crops. Keep the same window visible through all motion. Avoid scene cuts, title cards, wipes and synthetic clicks. Let brief sentence-case Allo captions occupy the space beside the window. Use Martian Mono for the release number.
+Show one change at a time. Keep interactions at recorded speed. When slowing a detail for inspection, show the playback rate beside the version on both passes. Show behavior sequentially at matching coordinates. For every UI change, hold two PNG details side by side at identical scale, crop and interaction state. Put Before on the left and After on the right. Set the labels larger than the versions, outside the images. When a feature changes both behavior and appearance, show the action first and settle on the still pair. Never play moving footage side by side.
+
+Track the recorded pointer hotspot in browser coordinates so the halo stays aligned through zoom and perspective. Let a clear glass rim catch the light around the cursor and diffuse a soft glow over the active control. Keep the text sharp. Avoid boxes around controls. Show the actual shortcut at keydown and fade it after the result.
+
+Keep the same window visible through all motion. Avoid scene cuts, title cards, wipes and synthetic clicks. Let brief sentence-case Allo captions occupy the space beside the window. Use Martian Mono for the release number.
 
 Check the latest published tag against the build in the recording. A pending release note can be ahead of the available build. In 0.2.51-nightly.6 the Work and Personal tabs share a URL and use separate container cookies. Switch at frames 201 and 297, hover Work from 394 to 535, then hover the address field from 626 to 713. The page and account names are fixtures. The glass, preview card and bookmark action come from the browser.
 
@@ -32,4 +36,4 @@ Start every film from a shared template. The Remotion templates and the painted 
 
 When a release calls for a new treatment, add it to the system in the same change. Explain the visual problem here, update the example that uses it and check a previous film at the same time. Regenerate the native title atlas after a font or caption change. Review a wide frame, a close interaction and the return to the full window. Preserve the original recording and published exports unless replacing one intentionally.
 
-The first painted comparison uses two matching builds. The first switch at frame 238 shows separate accounts. Reframe on the same sidebar and switch at 591 to show the themed preview. The last 80 frames hold the final recorded state. Keep before and after labels below the description. Omit a comparison if both builds behave the same way.
+The painted comparison changes from nightly.5 to nightly.6 at frame 238. At 352, Option–Command–Up selects the previous tab. The pointer settles on Work at 444. The preview expands into two stills held from frames 574 through 664, then returns to the same window. Omit a comparison if both builds behave and look the same.

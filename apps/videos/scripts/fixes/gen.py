@@ -50,7 +50,7 @@ def main():
                 hooks.clip(seg, side, clip, video_id)
             clip["events"] = [e for e in clip["events"] if not any(k in e for k in dropped)]
             entry[side] = clip
-        out.append(entry)
+        out.extend(seg_lib.comparison_segments(entry, PUBLIC))
     dest = seg_lib.write_segments(video_id, out)
     print(f"{len(out)} segments, {sum(s['length'] for s in out):.1f} s -> {dest}")
 
