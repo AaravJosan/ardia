@@ -20,3 +20,7 @@ node --test apps/phone/scripts/appIconSet.test.mjs
 - `python3 assets/brand/ardia/phone_app_icons.py --report` compares the centers of Mac and phone artwork without writing files. Check the edges visually at 16, 32 and 64 px. Check all four corners on phone previews. Phone tiles must be opaque so the OS can mask them.
 
 When changing the primary art, also check the site and dashboard headers, docs wordmarks, favicon, share cards, press kit, onboarding and Raycast icon. The site splits the sun and hills for animation. Keep their transparent bounds aligned.
+
+## Chromium favicons
+
+The two `components/resources/default_*_percent/chromium/favicon_product.png` files are inputs to the published step 3 patch bases. Keep those originals intact. Generate the current 16 px and 32 px icons in `chrome/app/theme/default_*_percent/common/favicon_ntp.png`. The Chromium and Windows layers install each into both slots in step 4. Run `python3 -m unittest discover -s scripts/engine/tests` and `python3 scripts/engine/series-zero-fuzz.py --platform all --offsets warn` after changing the layer.

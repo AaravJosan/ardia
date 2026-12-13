@@ -44,9 +44,9 @@ def web():
 def engine():
     tile = Image.open(SOURCE / "app-icon.png").convert("RGBA")
     theme = ENGINE / "chrome/app/theme/chromium"
-    for path in ENGINE.glob("**/chromium/*.png"):
-        if not path.name.startswith(("product_logo", "favicon_product")):
-            continue
+    logos = list(ENGINE.glob("**/chromium/product_logo*.png"))
+    logos.extend(theme.parent / f"default_{density}_percent/common/favicon_ntp.png" for density in (100, 200))
+    for path in logos:
         with Image.open(path) as old:
             size = old.width
         side = round(size * .92)
