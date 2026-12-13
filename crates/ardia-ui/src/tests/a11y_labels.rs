@@ -226,6 +226,21 @@ fn the_command_bar_speaks_its_results(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn settings_slash_hint_focuses_search_on_accessibility_press(cx: &mut TestAppContext) {
+    let handle = settings(cx, |_| {});
+    let tree = spoken(cx, handle.into());
+    assert_spoken(&tree, &[(Role::TextInput, "Search")]);
+    let hint = find(&tree, Role::Button, "Focus Settings search");
+    assert!(hint.presses);
+    press(cx, handle.into(), hint.node);
+    handle
+        .update(cx, |view, window, cx| {
+            assert!(view.search.read(cx).is_focused(window));
+        })
+        .expect("settings open");
+}
+
+#[gpui::test]
 fn general_settings_toggles_carry_their_row_titles(cx: &mut TestAppContext) {
     let tree = settings_pane(cx, Pane::General);
     assert_spoken(
@@ -385,6 +400,7 @@ fn onboarding_at(
     cx.run_until_parked();
     handle
         .update(cx, |view, _, cx| {
+            view.flow.mode = crate::onboarding::flow::SetupMode::Custom;
             view.flow.go_to(step, sub);
             cx.notify();
         })
@@ -398,7 +414,18 @@ fn onboarding_speaks_like_the_old_app(cx: &mut TestAppContext) {
     use crate::onboarding::Step;
     let intro = onboarding_at(cx, Step::Intro, 0);
     assert_spoken(&intro, &[(Role::Group, crate::onboarding::intro::WORDMARK)]);
+    let source = onboarding_at(cx, Step::Source, 0);
+    assert!(find(&source, Role::Button, "Back").disabled);
+    assert_spoken(
+        &source,
+        &[
+            (Role::RadioGroup, "Setup mode"),
+            (Role::RadioButton, "Quick setup"),
+            (Role::RadioButton, "Custom setup"),
+        ],
+    );
     let layout = onboarding_at(cx, Step::Layout, 0);
+    assert!(!find(&layout, Role::Button, "Back").disabled);
     assert_spoken(
         &layout,
         &[(Role::Button, "Continue"), (Role::Button, "Back")],
