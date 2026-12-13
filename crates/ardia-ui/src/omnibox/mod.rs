@@ -935,12 +935,6 @@ impl CommandPanel {
 
     fn show_rows(&mut self, rows: WaitingRows, cx: &mut gpui::App) {
         self.waiting_rows = None;
-        if !rows.completion.is_empty() {
-            ardia_telemetry::counts::count("command_bar_inline_completions");
-            if rows.result.exact_action_yielded {
-                ardia_telemetry::counts::count("command_bar_exact_action_yielded");
-            }
-        }
         if self.scope.is_none()
             && rows.result.items.iter().any(|item| {
                 matches!(item, Suggestion::Page { url, tab_id: None, .. }
@@ -958,6 +952,12 @@ impl CommandPanel {
         self.completion = rows.completion;
         self.offered = rows.offered;
         self.result = rows.result;
+        if !self.shown_completion().is_empty() {
+            ardia_telemetry::counts::count("command_bar_inline_completions");
+            if self.result.exact_action_yielded {
+                ardia_telemetry::counts::count("command_bar_exact_action_yielded");
+            }
+        }
         self.apply_field(cx);
     }
 
