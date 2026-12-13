@@ -35,8 +35,9 @@ class AppExtensionViewTests(unittest.TestCase):
             ('actionStates', 'hooks.action_states', 'ardia::LinuxExtensionActionStates('),
             ('sidePanelUrl', 'hooks.side_panel_url', 'ardia::LinuxExtensionSidePanelUrl('),
         ):
-            self.assertIn(f'op == "{op}"', shared_op)
-            self.assertLess(shared_op.index(f'op == "{op}"'), shared_op.index(hook_field))
+            branch_start = shared_op.index(f'if (op == "{op}"')
+            branch = shared_op[branch_start:shared_op.index('\n  }\n', branch_start)]
+            self.assertIn(f'{hook_field}.Run(', branch)
             self.assertIn(hook_field, hooks)
             self.assertLess(hooks.index(hook_field), hooks.index(helper))
         window_op = body(self.host, 'void DispatchWindowOp(')

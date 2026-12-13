@@ -57,11 +57,12 @@ class ComponentExtensionTests(unittest.TestCase):
         refusal = 'if (!profile || profile->IsOffTheRecord() || profile->ShutdownStarted()) {'
         self.assertIn(refusal, load)
         self.assertLess(load.index(refusal), load.index('extensions::ExtensionSystem::Get(profile)'))
+        add = between(profile_ops, 'void FinishLoadDesktopComponentExtension(', 'bool SafeProfileDirectoryComponent(')
         for blocking in ('base::ReadFile', 'base::PathExists', 'base::DirectoryExists', 'MakeAbsoluteFilePath',
                          'CanonicalPath(', 'ManifestWithUsableKey(', 'AddOrReplace(checked.root)'):
             self.assertNotIn(blocking, load)
+            self.assertNotIn(blocking, add)
         self.assertIn('extension_system->ready().Post(', load)
-        add = between(profile_ops, 'void FinishLoadDesktopComponentExtension(', 'bool SafeProfileDirectoryComponent(')
         added = 'loader->AddOrReplace(std::move(checked.manifest), checked.root)'
         shutdown_guard = 'if (!profile || profile->ShutdownStarted()) {'
         self.assertIn(shutdown_guard, add)

@@ -605,9 +605,15 @@ void Host::CreateTab(base::DictValue args, HWND parent, Reply reply) {
       std::move(reply).Run(Error("the offered tab is gone"));
       return;
     }
+    const int tab_id = TabState::TabIdOf(existing);
+    const std::string offered_profile = core_.OfferProfileName(tab_id);
     core_.SetTab(key, existing);
-    core_.EraseOffer(TabState::TabIdOf(existing));
-    BindTab(existing, key)->NoteNavigation();
+    core_.EraseOffer(tab_id);
+    TabState* state = BindTab(existing, key);
+    if (!offered_profile.empty()) {
+      state->set_profile_name(offered_profile);
+    }
+    state->NoteNavigation();
     TabEvents::Attach(existing);
   }
   if (existing) {
@@ -615,11 +621,12 @@ void Host::CreateTab(base::DictValue args, HWND parent, Reply reply) {
       std::move(reply).Run(Error("the tab could not move to this window"));
       return;
     }
-    if (const std::string requested_profile = Text(args, "profile");
-        !requested_profile.empty()) {
+    if (TabState* state = TabState::FromWebContents(existing);
+        state && !state->profile_name().empty()) {
       if (Browser* browser = BrowserOf(existing)) {
-        if (auto found = hosted_.find(browser); found != hosted_.end()) {
-          found->second.profile_name = requested_profile;
+        if (auto found = hosted_.find(browser);
+            found != hosted_.end() && found->second.profile_name.empty()) {
+          found->second.profile_name = state->profile_name();
         }
       }
     }
@@ -663,13 +670,18 @@ void Host::CreateTabInProfile(std::string key,
     std::move(reply).Run(Error("no browser for this profile"));
     return;
   }
-  hosted_[browser].profile_name = profile_name;
+  if (hosted_[browser].profile_name.empty()) {
+    hosted_[browser].profile_name = profile_name;
+  }
   std::string error;
   content::WebContents* contents = core_.OpenNewTab(
       browser, key, url, std::string(), base::BindOnce(&BindTab), &error);
   if (!contents) {
     std::move(reply).Run(Error(error.empty() ? "the tab did not open" : error));
     return;
+  }
+  if (TabState* state = TabState::FromWebContents(contents)) {
+    state->set_profile_name(profile_name);
   }
   TabEvents::Attach(contents);
   base::DictValue result;
@@ -977,8 +989,12 @@ bool Host::PlaceTab(content::WebContents* contents, HWND parent) {
       current->second.profile == profile) {
     return true;
   }
+  TabState* state = TabState::FromWebContents(contents);
   const std::string source_profile_name =
-      current != hosted_.end() ? current->second.profile_name : std::string();
+      state && !state->profile_name().empty()
+          ? state->profile_name()
+          : (current != hosted_.end() ? current->second.profile_name
+                                      : std::string());
   Browser* target = BrowserFor(parent, profile);
   if (!target) {
     return false;
@@ -1356,13 +1372,14 @@ void Host::NoteOpened(Browser* browser,
   if (auto found = hosted_.find(browser); found != hosted_.end()) {
     parent = found->second.parent;
   }
+  const std::string offered_profile = NameOf(browser, model, index);
   ardia::desktop::DesktopOpenedTab opened = core_.BuildOpenedTab(
       browser, model, contents, index, foreground, ParentId(parent),
-      NameOf(browser, model, index));
+      offered_profile);
   core_.NoteOffer(
       contents, ParentId(parent),
       ardiacore::TestInstance() ? kTestOfferDeadline : kOfferDeadline,
-      base::SingleThreadTaskRunner::GetCurrentDefault());
+      base::SingleThreadTaskRunner::GetCurrentDefault(), offered_profile);
   if (opened.popup || !opened.foreground || opened.foreign ||
       opened.opener_key.empty() || !OpenRequest::FromWebContents(contents)) {
     Emit("tab.opened", std::move(opened.payload));
@@ -1412,10 +1429,6 @@ void Host::EmitOpened(base::DictValue payload,
 std::string Host::NameOf(Browser* browser,
                          TabStripModel* model,
                          int index) const {
-  if (auto found = hosted_.find(browser);
-      found != hosted_.end() && !found->second.profile_name.empty()) {
-    return found->second.profile_name;
-  }
   Profile* profile = browser ? browser->GetProfile() : nullptr;
   if (model && index >= 0 && index < model->count()) {
     content::WebContents* opener = nullptr;
@@ -1427,7 +1440,12 @@ std::string Host::NameOf(Browser* browser,
         opener = tab->GetFirstWebContentsInLiveOriginalOpenerChain();
       }
     }
-    if (opener) {
+    if (opener &&
+        Profile::FromBrowserContext(opener->GetBrowserContext()) == profile) {
+      if (TabState* state = TabState::FromWebContents(opener);
+          state && !state->profile_name().empty()) {
+        return state->profile_name();
+      }
       Browser* opener_browser = BrowserOf(opener);
       auto found =
           opener_browser ? hosted_.find(opener_browser) : hosted_.end();
@@ -1436,6 +1454,10 @@ std::string Host::NameOf(Browser* browser,
         return found->second.profile_name;
       }
     }
+  }
+  if (auto found = hosted_.find(browser);
+      found != hosted_.end() && !found->second.profile_name.empty()) {
+    return found->second.profile_name;
   }
   auto found = profile_names_.find(profile);
   return found == profile_names_.end() ? NameOfProfile(profile)

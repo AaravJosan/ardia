@@ -190,12 +190,11 @@ void ShowDevTools(content::WebContents* contents, std::string_view panel) {
                         : panel == "inspect" ? IDC_DEV_TOOLS_INSPECT
                         : panel == "toggle"  ? IDC_DEV_TOOLS_TOGGLE
                                               : 0;
-  if (command_id) {
-    ExecuteChromeCommand(contents, command_id);
-  } else {
-    DevToolsWindow::OpenDevToolsWindow(contents, DevToolsToggleAction::Show(),
-                                       DevToolsOpenedByAction::kUnknown);
+  if (command_id && ExecuteChromeCommand(contents, command_id)) {
+    return;
   }
+  DevToolsWindow::OpenDevToolsWindow(contents, DevToolsToggleAction::Show(),
+                                     DevToolsOpenedByAction::kUnknown);
 }
 
 void CloseDevTools(content::WebContents* contents) {

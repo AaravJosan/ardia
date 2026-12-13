@@ -102,11 +102,16 @@ class DesktopTabObserver : public content::WebContentsObserver,
 
   const std::string& key() const { return key_; }
   void ReleaseKey() { key_.clear(); }
+  const std::string& profile_name() const { return profile_name_; }
+  void set_profile_name(std::string profile_name) {
+    profile_name_ = std::move(profile_name);
+  }
   bool closed_by_host() const { return closed_by_host_; }
   void set_closed_by_host() { closed_by_host_ = true; }
   bool frozen() const { return frozen_; }
   void set_frozen(bool frozen) { frozen_ = frozen; }
   void WatchOpeningBlank(int64_t navigation_id);
+  bool IsOpeningBlank(const content::NavigationEntry* entry) const;
   bool OnlyShowedOpeningBlank() const;
   void SetSampledTheme(std::optional<DesktopTabThemeSample> sample,
                        content::WeakDocumentPtr document);
@@ -199,6 +204,7 @@ class DesktopTabObserver : public content::WebContentsObserver,
   enum class CloseStep { kOpen, kAwaitingBeforeUnload, kUnloading };
 
   std::string key_;
+  std::string profile_name_;
   bool closed_by_host_ = false;
   DesktopTabObserverDelegate delegate_;
   bool navigation_pending_ = false;

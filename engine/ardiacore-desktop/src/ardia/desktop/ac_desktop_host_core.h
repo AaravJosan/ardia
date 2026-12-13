@@ -44,6 +44,7 @@ struct DesktopOffer {
   base::WeakPtr<content::WebContents> contents;
   uint64_t parent = 0;
   bool heard = false;
+  std::string profile_name;
 };
 
 struct DesktopOpening {
@@ -105,7 +106,9 @@ class DesktopHostCore {
   void NoteOffer(content::WebContents* contents,
                  uint64_t parent,
                  base::TimeDelta deadline,
-                 scoped_refptr<base::SingleThreadTaskRunner> runner = nullptr);
+                 scoped_refptr<base::SingleThreadTaskRunner> runner = nullptr,
+                 std::string profile_name = {});
+  std::string OfferProfileName(int tab_id) const;
   void ExpireOffer(int tab_id);
   void MarkOfferHeard(content::WebContents* contents);
   void EraseOffer(int tab_id);

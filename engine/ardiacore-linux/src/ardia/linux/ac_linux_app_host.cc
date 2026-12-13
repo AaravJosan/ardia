@@ -1685,7 +1685,10 @@ class LinuxAppHost : public BrowserCollectionObserver,
       return true;
     }
     const std::string source_profile_name =
-        current != hosted_.end() ? current->second.profile_name : std::string();
+        bound && !bound->profile_name().empty()
+            ? bound->profile_name()
+            : (current != hosted_.end() ? current->second.profile_name
+                                        : std::string());
     Browser* target = NewPage(parent, profile);
     if (!target) {
       return false;
@@ -1847,21 +1850,26 @@ class LinuxAppHost : public BrowserCollectionObserver,
         reply.SendError("the offered tab belongs to another container");
         return;
       }
+      const std::string offered_profile = core_.OfferProfileName(*adopt_id);
       if (!StaysWhereOpened(offered, parent) &&
           !PlaceTabInParent(offered, parent, key)) {
         reply.SendError("the offered tab could not move");
         return;
       }
-      if (!profile_name.empty()) {
+      if (!offered_profile.empty()) {
         if (Browser* browser = BrowserOf(offered)) {
-          if (auto found = hosted_.find(browser); found != hosted_.end()) {
-            found->second.profile_name = profile_name;
+          if (auto found = hosted_.find(browser);
+              found != hosted_.end() && found->second.profile_name.empty()) {
+            found->second.profile_name = offered_profile;
           }
         }
       }
       core_.EraseOffer(*adopt_id);
       core_.SetTab(key, offered);
       AppTabObserver* observer = AppTabObserver::Attach(offered, key, ObserverDelegate());
+      if (!offered_profile.empty()) {
+        observer->set_profile_name(offered_profile);
+      }
       observer->NoteNavigation();
       base::DictValue result;
       result.Set("tab", AppTabObserver::TabIdOf(offered));
@@ -1958,6 +1966,9 @@ class LinuxAppHost : public BrowserCollectionObserver,
       CloseNewPage(browser);
       reply.SendError(error.empty() ? "the tab did not open" : error);
       return;
+    }
+    if (AppTabObserver* observer = AppTabObserver::FromWebContents(contents)) {
+      observer->set_profile_name(profile_name);
     }
     hosted_[browser].profile_name = profile_name;
     hosted_[browser].owner_key = key;
@@ -3028,10 +3039,6 @@ class LinuxAppHost : public BrowserCollectionObserver,
   std::string NameOfProfile(Browser* browser,
                             TabStripModel* model,
                             int index) const {
-    if (auto found = hosted_.find(browser);
-        found != hosted_.end() && !found->second.profile_name.empty()) {
-      return found->second.profile_name;
-    }
     Profile* profile = browser ? browser->GetProfile() : nullptr;
     if (model && index >= 0 && index < model->count()) {
       content::WebContents* opener = nullptr;
@@ -3043,7 +3050,12 @@ class LinuxAppHost : public BrowserCollectionObserver,
           opener = tab->GetFirstWebContentsInLiveOriginalOpenerChain();
         }
       }
-      if (opener) {
+      if (opener &&
+          Profile::FromBrowserContext(opener->GetBrowserContext()) == profile) {
+        if (AppTabObserver* observer = AppTabObserver::FromWebContents(opener);
+            observer && !observer->profile_name().empty()) {
+          return observer->profile_name();
+        }
         Browser* opener_browser = BrowserOf(opener);
         auto found =
             opener_browser ? hosted_.find(opener_browser) : hosted_.end();
@@ -3052,6 +3064,10 @@ class LinuxAppHost : public BrowserCollectionObserver,
           return found->second.profile_name;
         }
       }
+    }
+    if (auto found = hosted_.find(browser);
+        found != hosted_.end() && !found->second.profile_name.empty()) {
+      return found->second.profile_name;
     }
     if (auto found = profile_names_.find(profile);
         found != profile_names_.end()) {
@@ -3069,10 +3085,11 @@ class LinuxAppHost : public BrowserCollectionObserver,
     if (auto found = hosted_.find(browser); found != hosted_.end()) {
       parent = found->second.parent;
     }
-    core_.NoteOffer(contents, parent, kOfferDeadline, ui_task_runner_);
+    const std::string offered_profile = NameOfProfile(browser, model, index);
+    core_.NoteOffer(contents, parent, kOfferDeadline, ui_task_runner_,
+                    offered_profile);
     ardia::desktop::DesktopOpenedTab opened = core_.BuildOpenedTab(
-        browser, model, contents, index, foreground, parent,
-        NameOfProfile(browser, model, index));
+        browser, model, contents, index, foreground, parent, offered_profile);
     Emit("tab.opened", std::move(opened.payload));
   }
 

@@ -105,11 +105,16 @@ void DesktopTabObserver::WatchOpeningBlank(int64_t navigation_id) {
   }
 }
 
+bool DesktopTabObserver::IsOpeningBlank(
+    const content::NavigationEntry* entry) const {
+  return entry && opening_entry_id_ &&
+         entry->GetUniqueID() == opening_entry_id_;
+}
+
 bool DesktopTabObserver::OnlyShowedOpeningBlank() const {
   content::NavigationController& controller = web_contents()->GetController();
-  content::NavigationEntry* committed = controller.GetLastCommittedEntry();
-  return controller.GetEntryCount() == 1 && committed && opening_entry_id_ &&
-         committed->GetUniqueID() == opening_entry_id_;
+  return controller.GetEntryCount() == 1 &&
+         IsOpeningBlank(controller.GetLastCommittedEntry());
 }
 
 void DesktopTabObserver::SetSampledTheme(
@@ -118,13 +123,13 @@ void DesktopTabObserver::SetSampledTheme(
   content::WebContents* contents = web_contents();
   content::RenderFrameHost* frame =
       contents ? contents->GetPrimaryMainFrame() : nullptr;
+  const std::optional<DesktopTabThemeSample> current =
+      sampled_theme_ &&
+              sampled_theme_document_.AsRenderFrameHostIfValid() == frame
+          ? sampled_theme_
+          : std::nullopt;
   if (!frame || document.AsRenderFrameHostIfValid() != frame ||
-      (sampled_theme_document_.AsRenderFrameHostIfValid() == frame &&
-       sampled_theme_ == sample)) {
-    return;
-  }
-  if (!sample && !sampled_theme_) {
-    sampled_theme_document_ = std::move(document);
+      sample == current) {
     return;
   }
   sampled_theme_ = std::move(sample);
@@ -746,7 +751,7 @@ GURL DesktopTabObserver::CommittedPageURL(content::WebContents* contents) {
     return GURL();
   }
   DesktopTabObserver* observer = FromWebContents(contents);
-  if (observer && observer->OnlyShowedOpeningBlank()) {
+  if (observer && observer->IsOpeningBlank(committed)) {
     return GURL();
   }
   return committed->GetURL();

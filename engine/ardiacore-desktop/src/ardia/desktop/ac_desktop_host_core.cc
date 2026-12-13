@@ -197,9 +197,11 @@ void DesktopHostCore::NoteOffer(
     content::WebContents* contents,
     uint64_t parent,
     base::TimeDelta deadline,
-    scoped_refptr<base::SingleThreadTaskRunner> runner) {
+    scoped_refptr<base::SingleThreadTaskRunner> runner,
+    std::string profile_name) {
   const int id = DesktopTabObserver::TabIdOf(contents);
-  offers_[id] = {contents->GetWeakPtr(), parent, false};
+  offers_[id] = {contents->GetWeakPtr(), parent, false,
+                 std::move(profile_name)};
   if (runner) {
     runner->PostDelayedTask(
         FROM_HERE,
@@ -207,6 +209,11 @@ void DesktopHostCore::NoteOffer(
                        weak_factory_.GetWeakPtr(), id),
         deadline);
   }
+}
+
+std::string DesktopHostCore::OfferProfileName(int tab_id) const {
+  auto found = offers_.find(tab_id);
+  return found == offers_.end() ? std::string() : found->second.profile_name;
 }
 
 void DesktopHostCore::ExpireOffer(int tab_id) {
@@ -642,11 +649,15 @@ void DesktopHostCore::ReplaceTabContents(
     return;
   }
   const std::string key = old_observer->key();
+  const std::string profile_name = old_observer->profile_name();
   const bool was_closed_by_host = old_observer->closed_by_host();
   old_observer->ReleaseKey();
   tabs_[key] = new_contents;
   DesktopTabObserver* new_observer =
       DesktopTabObserver::Attach(new_contents, key, std::move(delegate));
+  if (!profile_name.empty()) {
+    new_observer->set_profile_name(profile_name);
+  }
   if (was_closed_by_host) {
     new_observer->set_closed_by_host();
   }

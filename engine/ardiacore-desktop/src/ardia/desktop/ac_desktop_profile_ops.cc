@@ -1,6 +1,7 @@
 #include "ardia/desktop/ac_desktop_profile_ops.h"
 
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -683,6 +684,15 @@ void DesktopPrivateSessions::Release(const std::string& name,
       }
     }
   }
+  for (auto entry = resuming_.begin(); entry != resuming_.end();) {
+    if (entry->name == name) {
+      matched = true;
+      refused.push_back(std::move(*entry));
+      entry = resuming_.erase(entry);
+    } else {
+      ++entry;
+    }
+  }
   if (ended) {
     End(ended);
   } else if (close_unowned_bare && at == 0 && !matched) {
@@ -736,9 +746,14 @@ void DesktopPrivateSessions::SessionGone(Session* session,
   if (waiting.empty()) {
     return;
   }
-  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE, base::BindOnce(&DesktopPrivateSessions::Resume,
-                                weak_factory_.GetWeakPtr(), std::move(waiting)));
+  resuming_.insert(resuming_.end(), std::make_move_iterator(waiting.begin()),
+                   std::make_move_iterator(waiting.end()));
+  if (!resume_posted_) {
+    resume_posted_ = true;
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&DesktopPrivateSessions::Resume,
+                                  weak_factory_.GetWeakPtr()));
+  }
 }
 
 void DesktopPrivateSessions::End(Session* session) {
@@ -773,7 +788,10 @@ void DesktopPrivateSessions::End(Session* session) {
           weak_factory_.GetWeakPtr(), weak));
 }
 
-void DesktopPrivateSessions::Resume(std::vector<Waiting> waiting) {
+void DesktopPrivateSessions::Resume() {
+  resume_posted_ = false;
+  std::vector<Waiting> waiting;
+  waiting.swap(resuming_);
   for (Waiting& entry : waiting) {
     Open(entry.name, entry.original.get(), std::move(entry.opened));
   }

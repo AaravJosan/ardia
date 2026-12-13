@@ -144,7 +144,7 @@ class DesktopPrivateSessions {
   ~DesktopPrivateSessions();
 
   void End(Session* session);
-  void Resume(std::vector<Waiting> waiting);
+  void Resume();
   void Overdue(base::WeakPtr<Profile> profile);
   static void Refuse(std::vector<Waiting> waiting);
 
@@ -152,6 +152,8 @@ class DesktopPrivateSessions {
   std::set<uint64_t> active_tokens_;
   std::set<Session*> sessions_;
   std::set<std::string> released_;
+  std::vector<Waiting> resuming_;
+  bool resume_posted_ = false;
   DesktopPrivateSessionHooks hooks_;
   base::WeakPtrFactory<DesktopPrivateSessions> weak_factory_{this};
 };
