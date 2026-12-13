@@ -427,8 +427,7 @@ test("pin retries truncated Content-Length responses even when Content-Encoding 
       installerHits += 1;
       if (installerHits === 1) {
         res.writeHead(200, { "Content-Length": String(body.length), "Content-Encoding": "identity" });
-        res.write(body.subarray(0, 3));
-        res.socket.destroy();
+        res.write(body.subarray(0, 3), () => res.socket.destroy());
         return;
       }
       res.writeHead(200, { "Content-Length": String(body.length), "Content-Encoding": "identity" });
