@@ -765,11 +765,18 @@ impl Shell {
         let prompt = shown.and_then(|handle| {
             handle
                 .update(cx, |_, window, cx| {
+                    #[cfg(target_os = "linux")]
+                    let buttons = [
+                        gpui::PromptButton::ok(question.leave.clone()),
+                        gpui::PromptButton::cancel(question.keep.clone()),
+                    ];
+                    #[cfg(not(target_os = "linux"))]
+                    let buttons = [question.leave.as_str(), question.keep.as_str()];
                     window.prompt(
                         gpui::PromptLevel::Warning,
                         &question.title,
                         Some(&question.detail),
-                        &[question.leave.as_str(), question.keep.as_str()],
+                        &buttons,
                         cx,
                     )
                 })
@@ -1696,6 +1703,8 @@ pub fn install(
     if mode == ShellMode::Standalone {
         bind_menu_keys(cx);
     }
+    #[cfg(target_os = "linux")]
+    ardia_ui::alert::install_prompt_builder(cx);
     ardia_ui::bind_global_keybindings(cx);
     crate::text_services::install(cx, coordinator.clone());
     #[cfg(target_os = "macos")]
