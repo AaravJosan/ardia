@@ -118,6 +118,7 @@ impl Suggestion {
 pub struct SuggestionResult {
     pub items: Vec<Suggestion>,
     pub completion: String,
+    pub exact_action_yielded: bool,
     pub via: Vec<(String, SuggestionVia)>,
 }
 
@@ -909,8 +910,7 @@ pub fn build_suggestions(
         }
         return SuggestionResult {
             items: out.items,
-            completion: String::new(),
-            via: Vec::new(),
+            ..Default::default()
         };
     }
     let bare = strip_web_scheme(query);
@@ -1175,7 +1175,7 @@ pub fn build_suggestions(
         .into_iter()
         .filter(|(_, score, exact)| *exact || *score >= 50.0)
         .peekable();
-    let default_action = action_hits.next_if(|(_, _, exact)| *exact);
+    let exact_action = action_hits.next_if(|(_, _, exact)| *exact);
     let target = inline.as_ref().map(|i| {
         let (text, url) = inline_target(&q, i.c);
         let saved = segment_cut
@@ -1190,10 +1190,10 @@ pub fn build_suggestions(
             .flatten();
         (text, saved.unwrap_or(url))
     });
-    let completion: String = target
-        .as_ref()
-        .and_then(|(text, _)| Some(text[typed_end(text, &q)?..].to_owned()))
-        .unwrap_or_default();
+    let inline_page = target.as_ref().and_then(|(text, url)| {
+        let suffix = &text[typed_end(text, &q)?..];
+        (options.limit > 0 && !suffix.is_empty()).then_some((url, suffix))
+    });
 
     let open_tab_at = |url: &str| -> Option<Suggestion> {
         if !options.switch_to_open_tab {
@@ -1261,8 +1261,8 @@ pub fn build_suggestions(
     let tab_leads = tab_rows
         .first()
         .filter(|t| tabs_lead && t.m >= STRONG_MATCH && (!no_inline || typed_is_page(t.c, &q)));
-    let site_tab = match &target {
-        Some((_, root)) if tabs_lead && !completion.is_empty() => tab_rows.iter().find(|t| {
+    let site_tab = match inline_page {
+        Some((root, _)) if tabs_lead => tab_rows.iter().find(|t| {
             t.m >= STRONG_MATCH
                 && t.c
                     .origin
@@ -1302,9 +1302,7 @@ pub fn build_suggestions(
 
     let (extension_rows, extension_exact) =
         extension_suggestions(query, options.extensions, EXTENSION_ROWS);
-    let first = if let Some((action, _, _)) = default_action {
-        action_row(action)
-    } else if let (Some((_, url)), false) = (&target, completion.is_empty()) {
+    let first = if let Some((url, _)) = inline_page {
         let (row, is_literal) = known(url).unwrap_or_else(|| {
             let row = Suggestion::Page {
                 url: url.clone(),
@@ -1322,6 +1320,8 @@ pub fn build_suggestions(
             (!options.website_first).then_some(SuggestionVia::SearchFirstInline),
         );
         tag(row, segment_cut.then_some(SuggestionVia::PathSegment))
+    } else if let Some((action, _, _)) = exact_action {
+        action_row(action)
     } else if let Some(url) = &typed {
         match known(url) {
             Some((row, is_literal)) => tag(row, literal(is_literal)),
@@ -1347,7 +1347,7 @@ pub fn build_suggestions(
         search.clone()
     };
     out.push(first);
-    let preferred_tab = if let Some((_, url)) = target.as_ref().filter(|_| !completion.is_empty()) {
+    let preferred_tab = if let Some((url, _)) = inline_page {
         open_tab_at(url)
             .map(|row| (row, SuggestionVia::OpenTab))
             .or_else(|| site_tab.map(|t| (matching_tab(t), SuggestionVia::MatchingTab)))
@@ -1392,12 +1392,15 @@ pub fn build_suggestions(
             value: calc.display,
         });
     }
+    if let Some((action, _, _)) = exact_action.filter(|_| inline_page.is_some()) {
+        out.push(action_row(action));
+    }
     let actions = action_hits.map(|(action, _, _)| action);
     for action in options
         .group_actions
         .iter()
         .chain(actions)
-        .take(action_limit - usize::from(default_action.is_some()))
+        .take(action_limit - usize::from(exact_action.is_some()))
     {
         out.push(action_row(action));
     }
@@ -1529,7 +1532,8 @@ pub fn build_suggestions(
     let via = shown_via(&items, &tagged);
     SuggestionResult {
         items,
-        completion,
+        completion: inline_page.map_or_else(String::new, |(_, suffix)| suffix.to_owned()),
+        exact_action_yielded: inline_page.is_some() && exact_action.is_some(),
         via,
     }
 }
@@ -1555,8 +1559,7 @@ fn scoped_suggestions(
                 options.providers,
                 options.limit,
             ),
-            completion: String::new(),
-            via: Vec::new(),
+            ..Default::default()
         };
     }
     let mut out = Output {
@@ -1600,8 +1603,7 @@ fn scoped_suggestions(
     }
     SuggestionResult {
         items: out.items,
-        completion: String::new(),
-        via: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -1627,8 +1629,7 @@ fn bang_suggestions(
         });
         return SuggestionResult {
             items: out.items,
-            completion: String::new(),
-            via: Vec::new(),
+            ..Default::default()
         };
     }
     out.push(Suggestion::Search {
@@ -1658,8 +1659,7 @@ fn bang_suggestions(
     }
     SuggestionResult {
         items: out.items,
-        completion: String::new(),
-        via: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -1744,6 +1744,47 @@ mod tests {
         );
         assert!(matches!(&result.items[1], Suggestion::Search { query, .. } if query == "git"));
         assert!(result.items.len() <= 8);
+    }
+
+    #[test]
+    fn an_exact_action_yields_only_to_a_shown_inline_page() {
+        let engines = built_in_engines();
+        let mut options = SuggestOptions::new(&engines[0], NOW);
+        let command = CommandAction {
+            id: "show-status".into(),
+            title: "Command Line: Show Status".into(),
+            keywords: vec!["link".into()],
+            hint: None,
+            icon: None,
+        };
+        options.actions = std::slice::from_ref(&command);
+        let url = "https://linkedin.com/";
+        let index = SuggestionIndex::build(vec![saved(url, "LinkedIn", None)], vec![]);
+        let empty = SuggestionIndex::build(vec![], vec![]);
+        let result = build_suggestions("link", &empty, &[], &options);
+        assert_eq!(result.items[0], action_row(&command));
+        assert!(result.completion.is_empty());
+
+        let result = build_suggestions("link", &index, &[], &options);
+        assert_eq!(first_url(&result), Some(url));
+        assert_eq!(result.completion, "edin.com");
+        assert!(result.items[1..].contains(&action_row(&command)));
+
+        options.prevent_inline = true;
+        let result = build_suggestions("link", &index, &[], &options);
+        assert_eq!(result.items[0], action_row(&command));
+        assert!(result.completion.is_empty());
+    }
+
+    #[test]
+    fn no_rows_means_no_inline_completion() {
+        let engines = built_in_engines();
+        let index = SuggestionIndex::build(history(), vec![]);
+        let mut options = SuggestOptions::new(&engines[0], NOW);
+        options.limit = 0;
+        let result = build_suggestions("git", &index, &[], &options);
+        assert!(result.items.is_empty());
+        assert!(result.completion.is_empty());
     }
 
     #[test]
