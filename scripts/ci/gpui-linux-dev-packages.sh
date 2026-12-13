@@ -18,12 +18,15 @@ installed() {
     [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" = installed ] || return 1
   done
 }
-if [ "$(dpkg-query -W -f='${db:Status-Status}' liboss4-salsa-asound2 2>/dev/null)" = installed ]; then
-  sudo dpkg --purge --force-depends liboss4-salsa-asound2
-fi
+install_cached() {
+  if [ "$(dpkg-query -W -f='${db:Status-Status}' liboss4-salsa-asound2 2>/dev/null)" = installed ]; then
+    sudo dpkg --purge --force-depends liboss4-salsa-asound2
+  fi
+  sudo dpkg --force-unsafe-io --auto-deconfigure -i "${cached[@]}"
+}
 shopt -s nullglob
 cached=("$archives"/*.deb)
-if (( ${#cached[@]} )) && sudo dpkg --force-unsafe-io --auto-deconfigure -i "${cached[@]}" && installed; then
+if (( ${#cached[@]} )) && install_cached && installed; then
   exit 0
 fi
 if ! sudo apt-get "${options[@]}" install -y -qq --no-install-recommends --download-only "${libraries[@]}"; then
@@ -39,6 +42,6 @@ if ! sudo apt-get "${options[@]}" install -y -qq --no-install-recommends --downl
 fi
 cached=("$archives"/*.deb)
 if (( ${#cached[@]} )); then
-  sudo dpkg --force-unsafe-io --auto-deconfigure -i "${cached[@]}"
+  install_cached
 fi
 installed
