@@ -26,7 +26,7 @@ struct StoreEnv {
     changed: AtomicUsize,
     stall: Mutex<Option<String>>,
     stalled: AtomicBool,
-    hold_changes: AtomicBool,
+    held_until: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     held_change: AtomicBool,
 }
 
@@ -98,9 +98,10 @@ impl V3Env for StoreEnv {
 
     fn changed(&self) {
         self.changed.fetch_add(1, Ordering::Relaxed);
-        while self.hold_changes.load(Ordering::Acquire) {
+        let held_until = self.held_until.lock().take();
+        if let Some(release) = held_until {
             self.held_change.store(true, Ordering::Release);
-            std::thread::sleep(Duration::from_millis(5));
+            let _ = release.recv();
         }
     }
 
@@ -167,7 +168,7 @@ impl World {
             changed: AtomicUsize::new(0),
             stall: Mutex::new(None),
             stalled: AtomicBool::new(false),
-            hold_changes: AtomicBool::new(false),
+            held_until: Mutex::new(None),
             held_change: AtomicBool::new(false),
         });
         let sink = Arc::new(Recorded::default());
@@ -1053,23 +1054,16 @@ fn removing_the_installed_copy_stops_a_runtime_even_when_a_dev_copy_matches() {
 #[test]
 fn closing_never_deadlocks_on_a_folder_change_that_is_still_being_handled() {
     let world = World::new();
+    let dir = world.plugin("poke", manifest("poke", json!({})), &[("main.ts", "")]);
     world.manager.watch_folders();
-    world.env.hold_changes.store(true, Ordering::Release);
-    let deadline = Instant::now() + WAIT;
-    let mut round = 0;
-    while !world.env.held_change.load(Ordering::Acquire) {
-        assert!(
-            Instant::now() < deadline,
-            "the folder watcher never reported a change"
-        );
-        world.plugin(
-            &format!("poke{round}"),
-            manifest(&format!("poke{round}"), json!({})),
-            &[("main.ts", "")],
-        );
-        round += 1;
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    assert!(world.manager.folder_watcher().unwrap().watching());
+    let (release, hold) = std::sync::mpsc::channel();
+    *world.env.held_until.lock() = Some(hold);
+    crate::folder_watch::write_until_seen(
+        |touch| std::fs::write(dir.join("main.ts"), touch.to_string()).unwrap(),
+        || world.env.held_change.load(Ordering::Acquire),
+        "watcher handling a plugin change",
+    );
     let manager = Arc::clone(&world.manager);
     let (closed, closing) = std::sync::mpsc::channel();
     let started = Instant::now();
@@ -1077,8 +1071,14 @@ fn closing_never_deadlocks_on_a_folder_change_that_is_still_being_handled() {
         manager.shutdown();
         let _ = closed.send(());
     });
-    std::thread::sleep(Duration::from_millis(100));
-    world.env.hold_changes.store(false, Ordering::Release);
+    while world.manager.folder_watcher().is_some() {
+        assert!(
+            started.elapsed() < super::manager::SHUTDOWN_BUDGET,
+            "shutdown never detached the folder watcher"
+        );
+        std::thread::yield_now();
+    }
+    drop(release);
     assert!(
         closing
             .recv_timeout(super::manager::SHUTDOWN_BUDGET + Duration::from_secs(2))
