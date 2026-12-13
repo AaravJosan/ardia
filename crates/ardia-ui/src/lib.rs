@@ -21,7 +21,7 @@ pub mod ntp;
 pub mod omnibox;
 pub mod onboarding;
 pub mod pages;
-pub mod platform_copy;
+pub use ardia_state::platform_copy;
 pub mod plugins;
 pub mod popovers;
 pub mod press_telemetry;
@@ -52,7 +52,7 @@ use gpui::{AnyWindowHandle, App, AppContext, px, size};
 
 pub use host::{
     AboutInfo, AppIconChoice, ArcThemeChoice, ClearBrowsingData, Confirmation, DevToolsPanel,
-    DownloadSettings, HostTabView, LoginItemState, NativeMenuItem, OnboardingRecord,
+    DownloadSettings, HostCommand, HostTabView, LoginItemState, NativeMenuItem, OnboardingRecord,
     OnboardingSystem, OnboardingSystemChoice, OpenWindowTarget, PageCommand, PluginRow,
     ProfileFlagKind, ProfileFlags, TextPrompt, ThemePresetEvent, UiHost, UtilityWindowKind,
     WindowCorner, bind_global_keybindings, prompt_confirmation,
