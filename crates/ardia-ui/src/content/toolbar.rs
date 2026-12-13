@@ -397,6 +397,10 @@ impl TrailingItems {
     }
 }
 
+fn minimum_slots(casting: bool, actions: usize) -> usize {
+    usize::from(casting) + usize::from(actions > 0)
+}
+
 pub fn trailing_items(casting: bool, actions: usize, room: usize) -> TrailingItems {
     let room = room.saturating_sub(usize::from(casting));
     let overflow = actions > room;
@@ -1314,7 +1318,17 @@ pub fn sidebar_field_extensions_shown(c: &Chrome, hovered: bool) -> bool {
         || crate::content::toolbar_extensions::drag_of(&c.window.id).is_some()
 }
 
-pub fn sidebar_field_has_accessories(c: &Chrome, room: f32) -> bool {
+pub(crate) fn sidebar_field_items(
+    row: &toolbar::ToolbarRow,
+    room: f32,
+    casting: bool,
+    actions: usize,
+) -> TrailingItems {
+    let slots = items_fitting(row, room).max(minimum_slots(casting, actions));
+    trailing_items(casting, actions, slots)
+}
+
+pub fn sidebar_field_has_accessories(c: &Chrome) -> bool {
     let Some(tab) = c.active else {
         return false;
     };
@@ -1323,11 +1337,7 @@ pub fn sidebar_field_has_accessories(c: &Chrome, room: f32) -> bool {
         &c.window.id,
         Some(&tab.id),
     );
-    let actions = feed.actions_of(&c.window.profile_id);
-    let casting = feed.casting.contains(&tab.id);
-    let row = &sidebar_field_row();
-    let limit = items_fitting(row, room);
-    trailing_items(casting && limit > 0, actions.len(), limit).count() > 0
+    feed.casting.contains(&tab.id) || !feed.actions_of(&c.window.profile_id).is_empty()
 }
 
 pub fn sidebar_field_accessories(
@@ -1352,8 +1362,7 @@ pub fn sidebar_field_accessories(
         .zip(tab)
         .is_some_and(|(feed, tab)| feed.casting.contains(&tab.id));
     let row = &sidebar_field_row();
-    let limit = items_fitting(row, room);
-    let items = trailing_items(casting && limit > 0, actions.len(), limit);
+    let items = sidebar_field_items(row, room, casting, actions.len());
     tab.filter(|_| items.count() > 0).map(|tab| {
         let bar = Bar {
             c,
@@ -1503,7 +1512,17 @@ pub fn plan(
     let field_left = breadcrumb_x(sidebar_toggle) - FIELD_TEXT_LEFT;
     let alone = trailing_layout(row, 0, card_radius);
     let room = card_width - field_left - FIELD_MIN_WIDTH - alone.items_right - alone.field_right;
-    let items = trailing_items(casting, actions, items_fitting(row, room.max(0.0)));
+    let mut slots = items_fitting(row, room);
+    let needed = minimum_slots(casting, actions);
+    if slots < needed {
+        let field = card_width - field_left - trailing_layout(row, needed, card_radius).field_right;
+        let controls = 3.0 * row.field_button;
+        let minimum = FIELD_TEXT_LEFT + row.field_button + controls + FIELD_TRAILING_INSET;
+        if field >= minimum {
+            slots = needed;
+        }
+    }
+    let items = trailing_items(casting, actions, slots);
     let trailing = trailing_layout(row, items.count(), card_radius);
     ToolbarPlan {
         items,
@@ -2282,6 +2301,23 @@ mod tests {
         assert_eq!(one.field_right, 8.0 + 28.0 + 14.0 - 6.0);
         let three = trailing_layout(&toolbar::REGULAR, 3, 10.0);
         assert_eq!(three.items_width, 3.0 * 30.0 - 2.0);
+    }
+
+    #[test]
+    fn narrow_toolbars_keep_pinned_extensions_reachable() {
+        use ardia_theme::layout::{DEFAULT_SIDEBAR_WIDTH, MIN_WINDOW_WIDTH, PAGE_FRAME_MAX};
+        let narrowest = MIN_WINDOW_WIDTH - DEFAULT_SIDEBAR_WIDTH - f32::from(PAGE_FRAME_MAX);
+        for row in [&toolbar::REGULAR, &toolbar::COMPACT] {
+            for toggle in [true, false] {
+                for width in narrowest as usize..=400 {
+                    let one = plan(row, width as f32, 10.0, toggle, false, 1);
+                    assert_eq!(one.items.actions, 1, "{width} pt, toggle={toggle}");
+                    let many = plan(row, width as f32, 10.0, toggle, false, 10);
+                    assert!(many.items.overflow);
+                    assert!(many.field_width >= 4.0 * row.field_button);
+                }
+            }
+        }
     }
 
     #[test]

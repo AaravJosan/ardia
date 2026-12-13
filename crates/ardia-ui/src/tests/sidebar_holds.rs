@@ -93,6 +93,89 @@ fn pinned(id: &str) -> ExtensionItem {
 }
 
 #[gpui::test]
+fn narrow_sidebar_keeps_pinned_extensions_reachable(cx: &mut TestAppContext) {
+    let browser = Browser::open_with(cx, |host| host.set_extensions(vec![pinned("fixture")]));
+    let tab = browser.new_tab(cx, "https://github.com/ardia-browser/ardia");
+    browser.act(
+        cx,
+        Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new()
+                .set("addressBar", "sidebar")
+                .set("sidebarWidth", ardia_theme::layout::SIDEBAR_MIN_WIDTH),
+            from_sync: false,
+        },
+    );
+    browser.redraw(cx);
+    point_at(&browser, cx, "arc-address-actions");
+    let button = browser.bounds(cx, "toolbar-action:fixture").expect("pin");
+    let field = browser.bounds(cx, "arc-address").expect("field");
+    let url = browser.bounds(cx, "arc-address-text").expect("URL");
+    assert!(button.right() <= field.right() && button.left() >= url.right());
+    assert!(url.size.width >= gpui::px(50.0));
+    browser.click(cx, "toolbar-action:fixture");
+    assert!(
+        browser
+            .host
+            .calls()
+            .contains(&crate::mock::HostCall::Extension {
+                tab,
+                extension: "fixture".into(),
+            })
+    );
+
+    setting(&browser, cx, "addressBarButtons", "always");
+    browser
+        .host
+        .set_extensions(vec![pinned("fixture"), pinned("second")]);
+    browser.redraw(cx);
+    browser.click(cx, "toolbar-extensions");
+    assert!(browser.bounds(cx, "menu-extension:fixture").is_some());
+    assert!(browser.bounds(cx, "menu-extension:second").is_some());
+}
+
+#[gpui::test]
+fn a_pin_follows_the_address_bar_and_remains_in_site_controls_in_minimalism(
+    cx: &mut TestAppContext,
+) {
+    use super::support::setting;
+    use crate::msg::Msg;
+    let browser = Browser::open_with(cx, |host| host.set_extensions(vec![pinned("fixture")]));
+    let tab = browser.new_tab(cx, "https://example.com/");
+    browser
+        .host
+        .set_site_panel(tab, crate::site::SitePanel::default());
+    setting(&browser, cx, "addressBarButtons", "always");
+    setting(&browser, cx, "sidebarWidth", 182);
+    for layout in ["top", "sidebar"] {
+        setting(&browser, cx, "tabLayout", layout);
+        setting(&browser, cx, "addressBar", "toolbar");
+        assert!(browser.bounds(cx, "toolbar-action:fixture").is_some());
+    }
+    setting(&browser, cx, "addressBar", "sidebar");
+    assert!(browser.bounds(cx, "toolbar-action:fixture").is_some());
+    browser.keys(cx, "cmd-s");
+    browser
+        .handle
+        .update(cx, |view, window, cx| {
+            view.dock.snap(0.0);
+            view.handle(Msg::EdgeHover(true), window, cx);
+            view.peek.snap(1.0);
+        })
+        .expect("open");
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "peek-sidebar").is_some());
+    assert!(browser.bounds(cx, "toolbar-action:fixture").is_some());
+    setting(&browser, cx, "minimalismMode", true);
+    assert!(browser.bounds(cx, "arc-address").is_none());
+    super::support::send_and_park(
+        &browser,
+        cx,
+        Msg::TogglePopover(ardia_state::windows::Popover::SiteControls),
+    );
+    assert!(browser.bounds(cx, "site-extension:fixture").is_some());
+}
+
+#[gpui::test]
 fn the_empty_tabs_sidebar_field_shows_pinned_extensions_and_counts_presses(
     cx: &mut TestAppContext,
 ) {
