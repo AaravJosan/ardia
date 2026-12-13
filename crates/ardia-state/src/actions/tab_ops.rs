@@ -440,6 +440,9 @@ impl Tx<'_> {
         if tab.profile_id.is_incognito() && pin.is_some() {
             return Err(ActionError::Invalid("incognito tabs can't be pinned"));
         }
+        if pin.is_none() && tab.pin.is_none() {
+            return Ok(());
+        }
         let home = pin.as_ref().map(|_| {
             tab.pinned_url
                 .clone()
