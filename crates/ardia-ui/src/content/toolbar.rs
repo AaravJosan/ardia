@@ -851,13 +851,13 @@ fn address(
     bar: &Bar,
     tab: &Tab,
     feed: &ToolbarFeed,
-    left: f32,
-    width: f32,
+    plan: &ToolbarPlan,
     in_split: bool,
     leading: bool,
     focus: Option<Msg>,
     blank: bool,
 ) -> (AnyElement, PaneOverflow) {
+    let width = plan.field_width;
     let c = bar.c;
     let ink = &bar.ink;
     let row = bar.row;
@@ -892,7 +892,7 @@ fn address(
     let hover_translate = on_hover && !inputs.translated;
     let hover_zoom = on_hover && !inputs.zoom_open;
     let mut overflow = PaneOverflow::default();
-    if in_split {
+    if in_split || plan.items.actions > 0 || plan.items.overflow {
         let mut room = width - badges.field_min(row);
         let mut reserve = |visible: bool, count: usize| {
             let needed = count as f32 * row.field_button;
@@ -904,6 +904,9 @@ fn address(
             }
         };
         show_capture = reserve(show_capture, 1);
+        if !in_split {
+            shown.site_controls = reserve(shown.site_controls, 1);
+        }
         shown.popups = reserve(shown.popups, 1);
         overflow.popups = Some(inputs.popups > 0 && !shown.popups);
         shown.zoom = reserve(shown.zoom && !hover_zoom, 1);
@@ -911,13 +914,14 @@ fn address(
         shown.reader = reserve(shown.reader && !hover_reader, 1);
         shown.open_in_app = reserve(shown.open_in_app, 1);
         tools = reserve(tools, 3);
-        if !reserve(true, 1) {
+        if in_split && !reserve(true, 1) {
             shown.site_controls = false;
             overflow.site_controls = true;
         }
         shown.zoom |= reserve(hover_zoom && hovered && inputs.zoomed, 1);
         shown.translate |= reserve(hover_translate && hovered && inputs.translate_offered, 1);
         shown.reader |= reserve(hover_reader && hovered && inputs.reader_available, 1);
+        shown.split = reserve(shown.split, 1);
         shown.page = reserve(shown.page, 1);
     }
     let emit = c.emit.clone();
@@ -981,7 +985,7 @@ fn address(
             tab.id.clone(),
         ))
         .absolute()
-        .left(px(left))
+        .left(px(plan.field_left))
         .top(px(toolbar::url_field_top(row)))
         .w(px(width.max(0.0)))
         .h(px(row.field))
@@ -1495,6 +1499,7 @@ fn trailing_row(
 }
 
 pub struct ToolbarPlan {
+    folded: bool,
     pub items: TrailingItems,
     pub trailing: Trailing,
     pub field_left: f32,
@@ -1509,22 +1514,32 @@ pub fn plan(
     casting: bool,
     actions: usize,
 ) -> ToolbarPlan {
-    let field_left = breadcrumb_x(sidebar_toggle) - FIELD_TEXT_LEFT;
+    let mut field_left = breadcrumb_x(sidebar_toggle) - FIELD_TEXT_LEFT;
+    let mut folded = false;
     let alone = trailing_layout(row, 0, card_radius);
     let room = card_width - field_left - FIELD_MIN_WIDTH - alone.items_right - alone.field_right;
     let mut slots = items_fitting(row, room);
     let needed = minimum_slots(casting, actions);
     if slots < needed {
-        let field = card_width - field_left - trailing_layout(row, needed, card_radius).field_right;
-        let controls = 3.0 * row.field_button;
-        let minimum = FIELD_TEXT_LEFT + row.field_button + controls + FIELD_TRAILING_INSET;
-        if field >= minimum {
+        let end = card_width - trailing_layout(row, needed, card_radius).field_right;
+        let minimum = PaneBadges::default().field_min(row);
+        let toggle_end = if sidebar_toggle {
+            toolbar::ICON_CENTERS[0] + row.button / 2.0
+        } else {
+            0.0
+        };
+        if end - field_left >= minimum + row.field_button {
+            slots = needed;
+        } else if actions > 0 && end - toggle_end >= minimum {
+            folded = true;
+            field_left = toggle_end;
             slots = needed;
         }
     }
     let items = trailing_items(casting, actions, slots);
     let trailing = trailing_layout(row, items.count(), card_radius);
     ToolbarPlan {
+        folded,
         items,
         trailing,
         field_left,
@@ -1768,7 +1783,7 @@ fn pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed) -> AnyElement {
         shown_actions,
     );
     let mut split_room = split_trailing(row);
-    let mut folded = false;
+    let mut folded = plan.folded;
     let mut show_field = true;
     if pane.in_split {
         let minimum = badges.field_min(row);
@@ -1903,8 +1918,7 @@ fn pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed) -> AnyElement {
             &bar,
             shown,
             feed,
-            plan.field_left,
-            plan.field_width,
+            &plan,
             pane.in_split,
             pane.owns_incognito,
             focus,
@@ -2305,16 +2319,29 @@ mod tests {
 
     #[test]
     fn narrow_toolbars_keep_pinned_extensions_reachable() {
-        use ardia_theme::layout::{DEFAULT_SIDEBAR_WIDTH, MIN_WINDOW_WIDTH, PAGE_FRAME_MAX};
-        let narrowest = MIN_WINDOW_WIDTH - DEFAULT_SIDEBAR_WIDTH - f32::from(PAGE_FRAME_MAX);
+        use ardia_theme::layout::{
+            DEFAULT_SIDEBAR_WIDTH, MIN_WINDOW_WIDTH, PAGE_FRAME_MAX, PageFrame,
+        };
+        let frame = PageFrame::default_window(f32::from(PAGE_FRAME_MAX));
+        let narrowest =
+            MIN_WINDOW_WIDTH - frame.docked_card_left(DEFAULT_SIDEBAR_WIDTH) - frame.inset;
         for row in [&toolbar::REGULAR, &toolbar::COMPACT] {
             for toggle in [true, false] {
                 for width in narrowest as usize..=400 {
-                    let one = plan(row, width as f32, 10.0, toggle, false, 1);
-                    assert_eq!(one.items.actions, 1, "{width} pt, toggle={toggle}");
-                    let many = plan(row, width as f32, 10.0, toggle, false, 10);
-                    assert!(many.items.overflow);
-                    assert!(many.field_width >= 4.0 * row.field_button);
+                    for cast in [false, true] {
+                        let one = plan(row, width as f32, frame.radius, toggle, cast, 1);
+                        assert_eq!(
+                            one.items.actions, 1,
+                            "{width} pt, toggle={toggle}, cast={cast}"
+                        );
+                        let many = plan(row, width as f32, frame.radius, toggle, cast, 10);
+                        assert!(many.items.overflow);
+                        assert_eq!(many.items.cast, cast);
+                        assert!(
+                            many.field_width
+                                >= PaneBadges::default().field_min(row) + row.field_button
+                        );
+                    }
                 }
             }
         }

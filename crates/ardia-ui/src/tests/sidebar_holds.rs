@@ -134,6 +134,116 @@ fn narrow_sidebar_keeps_pinned_extensions_reachable(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn narrow_toolbar_keeps_page_controls_inside_the_field_beside_a_pin(cx: &mut TestAppContext) {
+    use super::support::setting;
+    let browser = Browser::open_with(cx, |host| host.set_extensions(vec![pinned("fixture")]));
+    let tab = browser.active();
+    browser.host.set_reader(
+        tab.clone(),
+        crate::pages::reader::ReaderStatus {
+            available: true,
+            active: false,
+        },
+    );
+    browser.act(
+        cx,
+        Action::SetZoom {
+            tab: tab.clone(),
+            zoom: 1.25,
+        },
+    );
+    setting(&browser, cx, "addressBar", "toolbar");
+    setting(&browser, cx, "addressBarButtons", "always");
+    setting(&browser, cx, "windowButtons", "hidden");
+    setting(
+        &browser,
+        cx,
+        "pageFrame",
+        ardia_theme::layout::PAGE_FRAME_MAX,
+    );
+    for (extra, last) in [
+        (3.0, "url-zoom"),
+        (0.0, "url-zoom"),
+        (25.0, "url-popups"),
+        (54.0, "url-popups"),
+    ] {
+        if last == "url-popups" {
+            browser.host.set_site_page(
+                tab.clone(),
+                Some(crate::site::SitePage {
+                    popups: vec![crate::site::model::BlockedPopupItem {
+                        id: "p1".into(),
+                        url: "https://popup.example/".into(),
+                        origin: "https://x.example".into(),
+                    }],
+                    ..Default::default()
+                }),
+            );
+        }
+        VisualTestContext::from_window(browser.handle.into(), cx).simulate_resize(gpui::size(
+            gpui::px(ardia_theme::layout::MIN_WINDOW_WIDTH + extra),
+            gpui::px(600.0),
+        ));
+        browser.redraw(cx);
+        let field = browser.bounds(cx, "url-field").expect("address");
+        let pin = browser.bounds(cx, "toolbar-action:fixture").expect("pin");
+        let site = browser
+            .bounds(cx, "url-site-controls")
+            .expect("site controls");
+        let trailing = browser.bounds(cx, last).expect(last);
+        let first = browser
+            .bounds(cx, "url-copy")
+            .or_else(|| browser.bounds(cx, "url-bookmark"))
+            .or_else(|| browser.bounds(cx, "url-split"))
+            .unwrap_or(site);
+        assert!(
+            first.left() >= field.left() + gpui::px(32.0),
+            "{field:?} {first:?}"
+        );
+        assert!(trailing.right() <= field.right() && field.right() <= pin.left());
+    }
+}
+
+#[gpui::test]
+fn narrow_toolbar_keeps_pins_clear_of_native_window_buttons(cx: &mut TestAppContext) {
+    use super::corner_plate_overlays::{Drawn, desktops};
+    use ardia_state::shortcuts::Platform;
+    for (case, platform, buttons) in desktops()
+        .into_iter()
+        .chain([("macOS", Platform::Mac, None)])
+    {
+        let _drawn = Drawn::on(platform, buttons);
+        let browser = Browser::open_with(cx, |host| host.set_extensions(vec![pinned("fixture")]));
+        super::support::apply_settings_and_redraw(
+            &browser,
+            cx,
+            ardia_state::settings::SettingsPatch::new()
+                .set("addressBar", "toolbar")
+                .set("windowButtons", "native")
+                .set("pageFrame", ardia_theme::layout::PAGE_FRAME_MAX),
+        );
+        cx.simulate_window_resize(
+            browser.handle.into(),
+            gpui::size(
+                gpui::px(ardia_theme::layout::MIN_WINDOW_WIDTH),
+                gpui::px(600.0),
+            ),
+        );
+        browser.redraw(cx);
+        let pin = browser.bounds(cx, "toolbar-action:fixture").expect(case);
+        let field = browser.bounds(cx, "url-field").expect(case);
+        let toggle = browser.bounds(cx, "toolbar-sidebar").expect(case);
+        assert!(
+            toggle.right() <= field.left() && field.right() <= pin.left(),
+            "{case}"
+        );
+        if let Some(corner) = browser.bounds(cx, "caption-corner") {
+            assert!(pin.right() <= corner.left(), "{case}");
+        }
+    }
+}
+
+#[gpui::test]
 fn a_pin_follows_the_address_bar_and_remains_in_site_controls_in_minimalism(
     cx: &mut TestAppContext,
 ) {
