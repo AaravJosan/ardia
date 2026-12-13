@@ -39,6 +39,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import snapshot_index  # noqa: E402
@@ -61,7 +62,7 @@ BACKOFF_BASE = 0.5
 BACKOFF_CAP = 30.0
 URL_REFRESH_AFTER_ERRORS = 2
 RETRYABLE_HTTP_CODES = {408, 429}
-LOCAL_FS_ERRNOS = {errno.ENOSPC, errno.EBADF, errno.EROFS, errno.EACCES, errno.EPERM}
+LOCAL_FS_ERRNOS = {errno.ENOSPC, errno.EBADF, errno.EROFS, errno.EACCES, errno.EPERM, errno.EFBIG}
 TRANSIENT_ERRORS = (urllib.error.URLError, http.client.HTTPException, OSError, TimeoutError)
 SLEEP = time.sleep
 UNIFORM = random.uniform
@@ -69,16 +70,30 @@ _runs = {}
 PART_DIRS = {"overlay": "overlay", "out": "out", "listing": "listing"}
 
 
+class LocalFilesystemError(OSError):
+    def __init__(self, error):
+        super().__init__(getattr(error, "errno", None), str(error))
+        self.cause = error
+
+
 def is_retryable_http(code):
     return (500 <= code < 600) or code in RETRYABLE_HTTP_CODES
 
 
 def is_local_fs_error(error):
+    if isinstance(error, LocalFilesystemError):
+        return True
     return isinstance(error, OSError) and error.errno in LOCAL_FS_ERRNOS
 
 
 class ArtifactUnavailableError(RuntimeError):
     pass
+
+
+class ArtifactLookupError(RuntimeError):
+    def __init__(self, cause):
+        super().__init__(str(cause))
+        self.cause = cause
 
 
 class SnapshotFetchError(RuntimeError):
@@ -98,7 +113,7 @@ def is_github_api_auth_error(error):
 def is_recoverable_artifact_error(error):
     if isinstance(error, (SystemExit, KeyboardInterrupt)) or is_local_fs_error(error):
         return False
-    if isinstance(error, (ArtifactUnavailableError, zipfile.BadZipFile)):
+    if isinstance(error, (ArtifactUnavailableError, ArtifactLookupError, zipfile.BadZipFile, zlib.error)):
         return True
     if is_github_api_auth_error(error):
         return False
@@ -341,9 +356,12 @@ def fetch_range(url, fd, start, end, sleep=None, uniform=None):
                         raise IOError(f"overlong read for range {start}-{end}")
                     view = memoryview(block)
                     while view:
-                        written = os.pwrite(fd, view, offset)
+                        try:
+                            written = os.pwrite(fd, view, offset)
+                        except OSError as error:
+                            raise LocalFilesystemError(error) from error
                         if written <= 0:
-                            raise IOError("short pwrite")
+                            raise LocalFilesystemError(IOError("short pwrite"))
                         offset += written
                         view = view[written:]
             if offset != end + 1:
@@ -363,8 +381,11 @@ def download_unranged(url, tmp, sleep=None, uniform=None):
     wait = SLEEP if sleep is None else sleep
     for attempt in range(UNRANGED_ATTEMPTS):
         location, generation = url.get()
-        tmp.seek(0)
-        tmp.truncate(0)
+        try:
+            tmp.seek(0)
+            tmp.truncate(0)
+        except OSError as error:
+            raise LocalFilesystemError(error) from error
         try:
             with urllib.request.urlopen(location, timeout=120) as response:
                 expected_header = response.headers.get("Content-Length") if response.headers else None
@@ -374,11 +395,17 @@ def download_unranged(url, tmp, sleep=None, uniform=None):
                     block = response.read(1 << 22)
                     if not block:
                         break
-                    tmp.write(block)
+                    try:
+                        tmp.write(block)
+                    except OSError as error:
+                        raise LocalFilesystemError(error) from error
                     written += len(block)
             if expected is not None and written != expected:
                 raise IOError(f"short read: {written} of {expected} bytes")
-            tmp.flush()
+            try:
+                tmp.flush()
+            except OSError as error:
+                raise LocalFilesystemError(error) from error
             return
         except TRANSIENT_ERRORS as error:
             outcome = classify_signed_url_error(url, generation, error, attempt, UNRANGED_ATTEMPTS)
@@ -395,8 +422,11 @@ def ranged_download(url, tmp, sleep=None, uniform=None):
     if size is None:
         download_unranged(url, tmp, sleep=sleep, uniform=uniform)
         return
-    tmp.truncate(size)
-    tmp.flush()
+    try:
+        tmp.truncate(size)
+        tmp.flush()
+    except OSError as error:
+        raise LocalFilesystemError(error) from error
     spans = [(start, min(start + CHUNK, size) - 1) for start in range(0, size, CHUNK)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=STREAMS_PER_FILE) as pool:
         for future in [pool.submit(fetch_range, url, tmp.fileno(), a, b, sleep, uniform) for a, b in spans]:
@@ -420,7 +450,12 @@ def download(artifact, dest):
 
 
 def fetch_artifact(name, dest, branch):
-    artifact = named(name, branch)
+    try:
+        artifact = named(name, branch)
+    except BaseException as error:
+        if is_recoverable_artifact_error(error):
+            raise ArtifactLookupError(error) from error
+        raise
     if artifact is None:
         raise ArtifactUnavailableError(f"artifact_store: no unexpired artifact {name} on {branch or 'any branch'}")
     download(artifact, dest)
@@ -473,16 +508,21 @@ def iter_index_candidates(prefix, branch, max_candidates=MAX_INDEX_CANDIDATES):
             if yielded >= max_candidates:
                 break
         if yielded < max_candidates:
-            for artifact in iter_seeded_with_run_suffix(name, branch, limit=max_candidates - yielded):
-                artifact_id = artifact.get("id")
-                if artifact_id is not None and artifact_id in seen_ids:
-                    continue
-                if artifact_id is not None:
-                    seen_ids.add(artifact_id)
-                yield artifact
-                yielded += 1
-                if yielded >= max_candidates:
-                    break
+            try:
+                for artifact in iter_seeded_with_run_suffix(name, branch, limit=max_candidates - yielded):
+                    artifact_id = artifact.get("id")
+                    if artifact_id is not None and artifact_id in seen_ids:
+                        continue
+                    if artifact_id is not None:
+                        seen_ids.add(artifact_id)
+                    yield artifact
+                    yielded += 1
+                    if yielded >= max_candidates:
+                        break
+            except BaseException as error:
+                if not is_recoverable_artifact_error(error):
+                    raise
+                print(f"artifact_store: legacy seed lookup for {name} failed ({error}); continuing", file=sys.stderr)
 
 
 def fetch_index(prefix, kind, dest, run, branch):
@@ -510,6 +550,19 @@ def part_jobs(index, parts):
     return jobs
 
 
+def remove_path(path):
+    path = pathlib.Path(path)
+    try:
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        elif path.is_dir():
+            shutil.rmtree(path)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        raise LocalFilesystemError(error) from error
+
+
 def fetch_snapshot_parts(index, parts, branch, reusable=None):
     parts = pathlib.Path(parts)
     parts.mkdir(parents=True, exist_ok=True)
@@ -518,18 +571,17 @@ def fetch_snapshot_parts(index, parts, branch, reusable=None):
     if reusable is not None:
         for folder in list(reusable):
             if desired.get(folder) != reusable[folder]:
-                shutil.rmtree(parts / folder, ignore_errors=True)
+                remove_path(parts / folder)
                 reusable.pop(folder, None)
     for entry in parts.iterdir():
         if entry.name.startswith("base-") and entry.name not in desired and entry.is_dir():
-            shutil.rmtree(entry, ignore_errors=True)
+            remove_path(entry)
     to_fetch = []
     for folder, key, dest in jobs:
         if reusable is not None and reusable.get(folder) == key and dest.is_dir():
             print(f"artifact_store: reusing {folder} ({key})", file=sys.stderr)
             continue
-        if dest.exists():
-            shutil.rmtree(dest, ignore_errors=True)
+        remove_path(dest)
         to_fetch.append((folder, key, dest))
     if not to_fetch:
         return
@@ -567,21 +619,56 @@ def fetch_snapshot_parts(index, parts, branch, reusable=None):
 
 def fetch_parts(index_file, parts, branch):
     index = json.loads(pathlib.Path(index_file).read_text())
+    parts = pathlib.Path(parts)
+    parts.mkdir(parents=True, exist_ok=True)
+    jobs = [(key, parts / f"base-{i}") for i, key in enumerate(index["base"]["keys"], 1)]
+    jobs += [(index[part]["key"], parts / PART_DIRS[part]) for part in ("overlay", "out", "listing")]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=PARALLEL_PARTS) as pool:
+        futures = [pool.submit(fetch, key, dest, branch) for key, dest in jobs]
+        first_error = None
+        for future in futures:
+            try:
+                future.result()
+            except BaseException as error:
+                if first_error is None:
+                    first_error = error
+        if first_error is not None:
+            raise first_error
+
+
+def publish_index_copies(src, dest_dirs):
+    prepared = []
     try:
-        fetch_snapshot_parts(index, parts, branch)
-    except SnapshotFetchError as error:
-        first = error.failures[0][1]
-        if isinstance(first, ArtifactUnavailableError):
-            sys.exit(str(first))
-        raise first
-
-
-def write_index_copy(src, dest_dir):
-    dest_dir = pathlib.Path(dest_dir)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    tmp = dest_dir / ".index.json.tmp"
-    shutil.copyfile(src, tmp)
-    os.replace(tmp, dest_dir / "index.json")
+        for dest_dir in dest_dirs:
+            target_dir = pathlib.Path(dest_dir)
+            target_dir.mkdir(parents=True, exist_ok=True)
+            tmp = target_dir / ".index.json.tmp"
+            shutil.copyfile(src, tmp)
+            prepared.append((tmp, target_dir / "index.json"))
+    except BaseException:
+        for tmp, _ in prepared:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        raise
+    published = []
+    try:
+        for tmp, final in prepared:
+            os.replace(tmp, final)
+            published.append(final)
+    except BaseException:
+        for final in published:
+            try:
+                final.unlink()
+            except OSError:
+                pass
+        for tmp, _ in prepared:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        raise
 
 
 def fetch_tree(prefix, parts, branch, index_dest=None, max_candidates=MAX_INDEX_CANDIDATES,
@@ -642,15 +729,15 @@ def fetch_tree(prefix, parts, branch, index_dest=None, max_candidates=MAX_INDEX_
             try:
                 fetch_snapshot_parts(index, parts, branch, reusable=reusable)
             except SnapshotFetchError as error:
-                for key, _ in error.failures:
-                    failed_keys.add(key)
+                for key, failure in error.failures:
+                    if not isinstance(failure, ArtifactLookupError):
+                        failed_keys.add(key)
                 last_error = error
                 print(f"artifact_store: snapshot {candidate['name']} from run {run_id} failed ({error}); "
                       f"trying earlier snapshot", file=sys.stderr)
                 continue
-            write_index_copy(stage_index, parts)
-            if index_dest:
-                write_index_copy(stage_index, index_dest)
+            dest_dirs = [parts] + ([index_dest] if index_dest else [])
+            publish_index_copies(stage_index, dest_dirs)
             print(f"found=true\nname={candidate['name']}\nrun={run_id}")
             print(f"artifact_store: restored {candidate['name']} from run {run_id} (attempt {tried})", file=sys.stderr)
             return candidate

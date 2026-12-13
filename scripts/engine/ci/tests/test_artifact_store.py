@@ -17,6 +17,7 @@ from unittest import mock
 import urllib.error
 import urllib.parse
 import zipfile
+import zlib
 
 CI = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CI))
@@ -902,6 +903,7 @@ class FetchTreeFallbackTest(ArtifactStoreTestBase):
             with lock:
                 downloaded_ids.append(artifact["id"])
             if artifact["name"] == idx_200["out"]["key"]:
+                (dest / "partial.tmp").write_bytes(b"half")
                 raise OSError(errno.ENOSPC, "No space left on device")
             for filename, data in payloads[artifact["id"]].items():
                 (dest / filename).write_bytes(data)
@@ -917,6 +919,7 @@ class FetchTreeFallbackTest(ArtifactStoreTestBase):
 
         self.assertEqual(ctx.exception.errno, errno.ENOSPC)
         self.assertNotIn(art_100["id"], downloaded_ids)
+        self.assertFalse((parts / "out").exists())
         self.assertFalse((parts / "index.json").exists())
 
     def test_bad_signature_and_wrong_prefix_fail_fast_without_falling_back(self):
@@ -1222,6 +1225,177 @@ class FetchTreeFallbackTest(ArtifactStoreTestBase):
         self.assertEqual((parts / "base-1/piece").read_bytes(), b"B" * 32768)
         self.assertGreaterEqual(blob_hits[broken_out_id], artifact_store.RANGE_ATTEMPTS)
         self.assertGreaterEqual(len(self.sleeps), artifact_store.RANGE_ATTEMPTS - 1)
+
+    def test_zlib_decompression_error_falls_back_to_earlier_index(self):
+        self.assertTrue(artifact_store.is_recoverable_artifact_error(zlib.error("corrupt stream")))
+        runs = {200: self.run_record(200), 100: self.run_record(100)}
+        idx_100 = self.signed_index("100-1", base_count=1)
+        art_200 = self.artifact_record(f"{self.PREFIX}-index", 200, "2026-12-13T10:00:00Z")
+        art_100 = self.artifact_record(f"{self.PREFIX}-index", 100, "2026-12-13T09:00:00Z")
+        artifacts_by_name = {f"{self.PREFIX}-index": [art_200, art_100]}
+        for key in idx_100["base"]["keys"] + [idx_100["overlay"]["key"], idx_100["out"]["key"], idx_100["listing"]["key"]]:
+            artifacts_by_name[key] = [self.artifact_record(key, 100, "2026-12-13T09:00:00Z")]
+
+        def fake_download(artifact, dest):
+            dest = pathlib.Path(dest)
+            dest.mkdir(parents=True, exist_ok=True)
+            if artifact["id"] == art_200["id"]:
+                raise zlib.error("Error -3 while decompressing data")
+            if artifact["id"] == art_100["id"]:
+                (dest / "index.json").write_text(json.dumps(idx_100))
+            else:
+                (dest / "piece").write_bytes(b"ok")
+
+        parts = self.tmp / "parts"
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "t", "TRIPWIRE_KEY": self.TRIPWIRE_KEY}):
+            with mock.patch.object(artifact_store, "api", side_effect=self.fake_api(runs, artifacts_by_name)):
+                with mock.patch.object(artifact_store, "download", side_effect=fake_download):
+                    chosen = artifact_store.fetch_tree(
+                        self.PREFIX, parts, "main", check_signature=True, require_complete=True
+                    )
+        self.assertEqual(chosen["id"], art_100["id"])
+
+    def test_efbig_during_ranged_truncate_is_fatal_local_fs_error(self):
+        class FakeTmp:
+            def truncate(self, size):
+                raise OSError(errno.EFBIG, "File too large")
+
+            def flush(self):
+                pass
+
+        with mock.patch.object(artifact_store, "blob_size", return_value=4096):
+            with self.assertRaises(artifact_store.LocalFilesystemError) as ctx:
+                artifact_store.ranged_download(mock.Mock(), FakeTmp())
+        self.assertEqual(ctx.exception.errno, errno.EFBIG)
+        self.assertFalse(artifact_store.is_recoverable_artifact_error(ctx.exception))
+
+    def test_legacy_seed_runs_http_500_still_falls_through_to_exact_seed_index(self):
+        runs = {200: self.run_record(200), 10: self.run_record(10, workflow="engine-seed.yml")}
+        idx_200 = self.signed_index("200-1", base_count=1)
+        idx_seed = self.signed_index("10-1", base_count=1)
+        art_200 = self.artifact_record(f"{self.PREFIX}-index", 200, "2026-12-13T10:00:00Z")
+        art_seed = self.artifact_record(f"{self.PREFIX}-seed-index", 10, "2026-12-12T08:00:00Z")
+        artifacts_by_name = {
+            f"{self.PREFIX}-index": [art_200],
+            f"{self.PREFIX}-seed-index": [art_seed],
+        }
+        for idx, run_id in ((idx_200, 200), (idx_seed, 10)):
+            for key in idx["base"]["keys"] + [idx["overlay"]["key"], idx["out"]["key"], idx["listing"]["key"]]:
+                artifacts_by_name.setdefault(key, []).append(self.artifact_record(key, run_id, "2026-12-13T08:00:00Z"))
+        base_api = self.fake_api(runs, artifacts_by_name)
+
+        def flaky_api(path, sleep=None, uniform=None):
+            if "engine-seed.yml/runs" in path:
+                raise urllib.error.HTTPError(f"{artifact_store.API}{path}", 500, "Server Error", {}, None)
+            return base_api(path)
+
+        def fake_download(artifact, dest):
+            dest = pathlib.Path(dest)
+            dest.mkdir(parents=True, exist_ok=True)
+            if artifact["id"] == art_200["id"]:
+                raise urllib.error.HTTPError("https://blob.example/200", 500, "Server Error", {}, None)
+            if artifact["id"] == art_seed["id"]:
+                (dest / "index.json").write_text(json.dumps(idx_seed))
+            else:
+                (dest / "piece").write_bytes(b"ok")
+
+        parts = self.tmp / "parts"
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "t", "TRIPWIRE_KEY": self.TRIPWIRE_KEY}):
+            with mock.patch.object(artifact_store, "api", side_effect=flaky_api):
+                with mock.patch.object(artifact_store, "download", side_effect=fake_download):
+                    chosen = artifact_store.fetch_tree(
+                        self.PREFIX, parts, "main", check_signature=True, require_complete=True
+                    )
+        self.assertEqual(chosen["id"], art_seed["id"])
+
+    def test_lookup_failure_does_not_blacklist_shared_part_for_next_snapshot(self):
+        runs = {200: self.run_record(200), 100: self.run_record(100)}
+        idx_200 = self.signed_index("200-1", base_count=1)
+        idx_100 = self.signed_index("100-1", base_count=1)
+        art_200 = self.artifact_record(f"{self.PREFIX}-index", 200, "2026-12-13T10:00:00Z")
+        art_100 = self.artifact_record(f"{self.PREFIX}-index", 100, "2026-12-13T09:00:00Z")
+        base_key = idx_200["base"]["keys"][0]
+        artifacts_by_name = {f"{self.PREFIX}-index": [art_200, art_100]}
+        for idx, run_id in ((idx_200, 200), (idx_100, 100)):
+            for key in idx["base"]["keys"] + [idx["overlay"]["key"], idx["out"]["key"], idx["listing"]["key"]]:
+                artifacts_by_name.setdefault(key, []).append(self.artifact_record(key, run_id, "2026-12-13T09:00:00Z"))
+        base_api = self.fake_api(runs, artifacts_by_name)
+        base_lookups = [0]
+
+        def flaky_lookup_api(path, sleep=None, uniform=None):
+            if f"name={urllib.parse.quote(base_key)}" in path or f"name={base_key}" in path:
+                base_lookups[0] += 1
+                if base_lookups[0] == 1:
+                    raise urllib.error.HTTPError(f"{artifact_store.API}{path}", 500, "Server Error", {}, None)
+            return base_api(path)
+
+        def fake_download(artifact, dest):
+            dest = pathlib.Path(dest)
+            dest.mkdir(parents=True, exist_ok=True)
+            if artifact["id"] == art_200["id"]:
+                (dest / "index.json").write_text(json.dumps(idx_200))
+            elif artifact["id"] == art_100["id"]:
+                (dest / "index.json").write_text(json.dumps(idx_100))
+            else:
+                (dest / "piece").write_bytes(b"ok")
+
+        parts = self.tmp / "parts"
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "t", "TRIPWIRE_KEY": self.TRIPWIRE_KEY}):
+            with mock.patch.object(artifact_store, "api", side_effect=flaky_lookup_api):
+                with mock.patch.object(artifact_store, "download", side_effect=fake_download):
+                    chosen = artifact_store.fetch_tree(
+                        self.PREFIX, parts, "main", check_signature=True, require_complete=True
+                    )
+        self.assertEqual(chosen["id"], art_100["id"])
+        self.assertEqual(base_lookups[0], 2)
+
+    def test_unremovable_part_dir_raises_local_fs_error_before_download(self):
+        parts = self.tmp / "parts"
+        out_dir = parts / "out"
+        out_dir.mkdir(parents=True)
+        idx = self.signed_index("200-1", base_count=1)
+        with mock.patch.object(artifact_store.shutil, "rmtree", side_effect=PermissionError(errno.EACCES, "denied")):
+            with self.assertRaises(artifact_store.LocalFilesystemError):
+                artifact_store.fetch_snapshot_parts(idx, parts, "main")
+
+    def test_publish_index_copies_leaves_no_primary_index_when_second_dest_is_file(self):
+        src = self.tmp / "stage-index.json"
+        src.write_text('{"ok":true}')
+        parts = self.tmp / "parts"
+        bad_dest = self.tmp / "not-a-dir"
+        bad_dest.write_text("file")
+        with self.assertRaises(OSError):
+            artifact_store.publish_index_copies(src, [parts, bad_dest])
+        self.assertFalse((parts / "index.json").exists())
+        self.assertFalse((parts / ".index.json.tmp").exists())
+
+    def test_legacy_fetch_parts_preserves_submission_order_and_finishes_all_jobs(self):
+        idx = self.signed_index("200-1", base_count=1)
+        idx_file = self.tmp / "index.json"
+        idx_file.write_text(json.dumps(idx))
+        parts = self.tmp / "parts"
+        base_key = idx["base"]["keys"][0]
+        out_key = idx["out"]["key"]
+        completed = []
+        lock = threading.Lock()
+        out_failed = threading.Event()
+
+        def fake_fetch(key, dest, branch):
+            if key == out_key:
+                out_failed.set()
+                raise urllib.error.HTTPError("https://blob.example/out", 500, "Server Error", {}, None)
+            if key == base_key:
+                out_failed.wait(timeout=2)
+                sys.exit(f"missing {base_key}")
+            with lock:
+                completed.append(key)
+
+        with mock.patch.object(artifact_store, "fetch", side_effect=fake_fetch):
+            with self.assertRaises(SystemExit) as ctx:
+                artifact_store.fetch_parts(idx_file, parts, "main")
+        self.assertIn(base_key, str(ctx.exception))
+        self.assertIn(idx["overlay"]["key"], completed)
+        self.assertIn(idx["listing"]["key"], completed)
 
 
 if __name__ == "__main__":
