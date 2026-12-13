@@ -70,22 +70,22 @@ thread_local! {
 
 pub(crate) fn cut(total: f32, sizes: &[f64], gap: f32) -> Vec<(f32, f32)> {
     let free = (total - gap * sizes.len().saturating_sub(1) as f32).max(0.0);
-    let mut at = 0.0;
-    let mut used = 0.0;
+    let mut fraction = 0.0;
+    let mut edge = 0.0;
     sizes
         .iter()
         .enumerate()
         .map(|(index, share)| {
-            let left = (free - used).max(0.0);
-            let size = if index + 1 == sizes.len() {
-                left
+            let start = edge;
+            fraction += share;
+            edge = if index + 1 == sizes.len() {
+                free
+            } else if sizes.len() == 2 {
+                (free.floor() * fraction as f32).round()
             } else {
-                (free * *share as f32).round().clamp(0.0, left)
+                (f64::from(free) * fraction) as f32
             };
-            let out = (at, size);
-            at += size + gap;
-            used += size;
-            out
+            (start + index as f32 * gap, edge - start)
         })
         .collect()
 }
@@ -1488,25 +1488,9 @@ fn divider_handle(
         } else {
             CursorStyle::ResizeUpDown
         })
-        .child(
-            div()
-                .id(("split-handle-mark", key))
-                .w(px(if vertical {
-                    HANDLE_THICKNESS
-                } else {
-                    HANDLE_LENGTH
-                }))
-                .h(px(if vertical {
-                    HANDLE_LENGTH
-                } else {
-                    HANDLE_THICKNESS
-                }))
-                .rounded_full()
-                .bg(mark)
-                .opacity(0.0)
-                .group_hover(group.clone(), |style| style.opacity(HANDLE_HOVER_OPACITY))
-                .group_active(group, |style| style.opacity(HANDLE_DRAG_OPACITY)),
-        )
+        .child(super::slots::divider_mark(
+            c, &split.id, divider, key, group, mark,
+        ))
         .on_click(move |event, window, cx| {
             let target = format!("split-handle:{}:{key}", even_split.id.as_str());
             if crate::click_chain::click(&target, event, window) != 2 {

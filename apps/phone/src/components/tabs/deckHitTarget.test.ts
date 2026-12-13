@@ -290,7 +290,7 @@ test("the first Work deck render mounts Work's card before effects run", () => {
     "../../state/tabs/hooks": { useShownSpace: () => space, useIncognito: no, usePrivateCount: () => 0, useCanReopen: no, useHasArchivedTabs: no },
     "../../state/tabs/tabModels": { plusMenuCloses: noop },
     "../browsing/PersistentMaterialBar": { useMaterialBarHosted: no },
-    "../ui": { capsule: (size: number) => size / 2, deckChromeLayout: {}, tabsLayout: {}, tabsMotion: {}, useDesign: () => "material", useTheme: () => ({ dark: false }), useFocusReturn: noop, useReduceMotion: no },
+    "../ui": { capsule: (size: number) => size / 2, deckChromeLayout: {}, tabsLayout: {}, tabsMotion: {}, useDesign: () => "material", useTheme: () => ({ dark: false }), useFocusReturn: noop, useReduceMotion: no, useDrawsGlass: no },
     "../ui/contrast": { useScreenReader: no },
     "../ui/materialRoles": { MATERIAL_STATE: {} },
     "../ui/materialTokens": { materialSize: { fab: 56 } },
@@ -465,7 +465,7 @@ test("DeckBottomBar registers screen hit bounds accurately in native BarGlassGro
       "../ui": {
         capsule: (n: number) => n / 2,
         controlSize: { bar: 48 },
-        deckChromeLayout: { edge: 16, incognitoEyes: 18, barGap: 12, menuGap: 8, searchTrail: 12, searchLead: 12, searchSpacing: 8, searchGlyph: 14 },
+        deckChromeLayout: { edge: 16, barSide: 38, incognitoEyes: 18, barGap: 8, menuGap: 8, searchTrail: 12, searchLead: 13, searchSpacing: 6, searchGlyph: 16, searchText: 15, searchMaxTextScale: 1.35 },
         deckChromeMotion: { keyboard: 150 },
         FieldAccessory: Stub("FieldAccessory"),
         font: { callout: {} },
@@ -735,7 +735,7 @@ test("the deck Space pan holds a commit through a delayed JS handoff and settles
     "../../state/tabs/tabsState": {},
     "../../lib/deckGeometry": {},
     "../../lib/spacePaging": spacePaging,
-    "../ui": {},
+    "../ui": { spaceMotion: { settle: {}, dotsIn: {}, dotsOut: {} } },
   };
   const mod = { exports: {} as Record<string, unknown> };
   const require = createRequire(file);

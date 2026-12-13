@@ -10,6 +10,7 @@ use crate::settings::rows::Pane;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuTarget {
+    Page(TabId),
     App,
     SidebarOverflow,
     StripOverflow,
@@ -33,6 +34,7 @@ pub enum MenuTarget {
     },
     Reload(TabId),
     SplitPane(TabId),
+    PaneToolbar(crate::content::toolbar_menus::PaneMenu),
     UrlBar(TabId, Option<ardia_state::omnibox::PasteAction>),
     Site(crate::site::menus::SiteMenu),
     LittleProfile,
@@ -164,6 +166,7 @@ pub enum Msg {
         toggle: bool,
         range: bool,
     },
+    PopOutTopApp(TabId),
     PickTabIntoGroup(TabId),
     OfferHoverFieldFocus(gpui::FocusHandle),
     ReturnHoverFieldFocus(gpui::FocusHandle),
@@ -178,6 +181,9 @@ pub enum Msg {
     ClearUnpinned,
     UndoClear,
     DismissToast(u64),
+    RestoreMenuFocus,
+    FocusPanePage,
+    EditPaneAddress,
     OpenCommandPanel {
         new_tab: bool,
         text: Option<String>,

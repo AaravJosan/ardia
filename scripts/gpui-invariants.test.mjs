@@ -94,7 +94,7 @@ const isDestination = (route, native, sections) => {
 test("desktop internal URLs are routed and native routes render through the GPUI page dispatcher", () => {
   const core = read("packages/core/src/appUrls.ts");
   const appPages = quoted(block(core, /APP_PAGE_HOSTS\s*=\s*\[([^\]]+)\]/, "desktop app URL hosts"));
-  const router = read(`${state}/omnibox/url.rs`);
+  const router = read("crates/ardia-omnibox/src/url.rs");
   const appHosts = quoted(block(router, /const APP_PAGES[^=]+=[^\[]*\[([^\]]+)\]/, "GPUI app URL hosts"));
   const renderHosts = matches(block(read(`${ui}/pages/mod.rs`), /pub fn of\([\s\S]*?match [^\n]+\.as_str\(\) \{([\s\S]*?)\n        \}\)?/, "GPUI page dispatcher"), /"([a-z-]+)"\s*=>/g);
   const destinations = settingsTargets();
@@ -359,6 +359,30 @@ test("the gesture clock rule rejects the wall-clock wrappers it targets", () => 
   const wrapper = "pub fn filter(&mut self, delta: &mut Point<Pixels>) {\n    self.filter_at(delta, Instant::now())\n}\n#[cfg(test)]\nmod tests {\n    fn t() { let now = Instant::now(); }\n}\n";
   assert.match(production(wrapper), wallClock);
   assert.doesNotMatch(production(wrapper.replace("Instant::now()", "now")), wallClock);
+});
+
+const toastTimersHome = `${ui}/popovers/toast.rs`;
+const holdsToastStack = /\btoast_stack\s*:\s*(?:crate::popovers::toast::)?ToastStack\b/;
+const usesToastTimers = /\btoast_timers\s*:\s*(?:crate::popovers::toast::)?ToastTimers\b/;
+const armedDeadline = /\bdeadline\s*<=\s*\*?armed\b/;
+
+function strayToastTimers(path, code) {
+  if (path === toastTimersHome) return armedDeadline.test(code);
+  return armedDeadline.test(code) || (holdsToastStack.test(code) && !usesToastTimers.test(code));
+}
+
+test("every toast stack expires and leaves through ToastTimers on the motion clock", () => {
+  const offenders = rust(ui).filter((path) => strayToastTimers(path, production(read(path))));
+  assert.deepEqual(offenders, [], "hold a crate::popovers::toast::ToastTimers beside each ToastStack so expiry and the leave wait for motion_clock::now_ms(), never an executor timer's armed deadline");
+});
+
+test("the toast timer rule rejects a window's own timers and the armed-deadline fallback", () => {
+  const own = "struct V {\n    toast_timers: HashMap<u64, Task<()>>,\n    toast_stack: crate::popovers::toast::ToastStack,\n}\n";
+  assert.ok(strayToastTimers(`${ui}/window/v.rs`, own));
+  assert.ok(!strayToastTimers(`${ui}/window/v.rs`, own.replace("HashMap<u64, Task<()>>", "crate::popovers::toast::ToastTimers")));
+  const fallback = "Some(deadline) if deadline <= now || armed.is_some_and(|armed| deadline <= armed) => deadline,";
+  assert.ok(strayToastTimers(toastTimersHome, fallback));
+  assert.ok(!strayToastTimers(toastTimersHome, fallback.replace(/ \|\| armed.*\) =>/, " =>")));
 });
 
 const stripClick = /\.click(?:_with)?\(\s*cx\s*,[^;]*?"strip-[^"]*"/g;
@@ -989,6 +1013,35 @@ function enclosingBlock(blank, at) {
   return [start, blank.length];
 }
 
+function macForkLines(source) {
+  const code = withoutComments(source);
+  const blank = maskLiterals(code);
+  const excluded = [];
+  const gated = /#\s*\[\s*cfg\s*\(\s*(?:test|target_os\s*=\s*"linux"|not\s*\(\s*target_os\s*=\s*"macos"\s*\))\s*\)\s*\]\s*(?:#\[[^\]]*\]\s*)*(?:(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:fn|mod)\s+[^;{}]*|unsafe\s*)?\{/g;
+  for (const match of code.matchAll(gated)) {
+    if (blank[match.index] !== "#") continue;
+    excluded.push(enclosingBlock(blank, match.index + match[0].length));
+  }
+  return [...blank.matchAll(/(?:(?:\.|::)\s*pre_exec|\blibc\s*::\s*fork)\s*\(/g)]
+    .filter(({ index }) => !excluded.some(([from, to]) => from < index && index < to))
+    .map(({ index }) => code.slice(0, index).split("\n").length);
+}
+
+test("the macOS fork guard only exempts the gated block", () => {
+  const hook = "unsafe { command.pre_exec(setup); }";
+  assert.deepEqual(macForkLines(`#[cfg(target_os = "linux")]\n${hook}\n${hook}`), [3]);
+  assert.deepEqual(macForkLines(`#[cfg(not(target_os = "macos"))]\nfn pty() { ${hook} }`), []);
+  assert.deepEqual(macForkLines(`#[cfg(test)] mod tests { ${hook} }\nfn live() { libc::fork(); }`), [2]);
+  assert.deepEqual(macForkLines(`#[cfg(any(target_os = "linux", target_os = "macos"))]\n${hook}`), [2]);
+  assert.deepEqual(macForkLines('let s = "cmd.pre_exec(f)";\ncmd\n .pre_exec (f);'), [3]);
+});
+
+test("macOS app spawns stay off fork and pre_exec in the Chromium process", () => {
+  const offenders = files(app, (path) => path.endsWith(".rs") && !path.endsWith("/tests.rs"))
+    .flatMap((path) => macForkLines(read(path)).map((line) => `${path}:${line}`));
+  assert.deepEqual(offenders, [], "pre_exec forces fork in a multithreaded macOS process. Use posix_spawn-compatible commands");
+});
+
 function dynamicTextFields(code, blank) {
   const bound = new Set(matches(code, /\blet\s+(?:mut\s+)?(\w+)\s*(?::[^=;]+)?=\s*(?:[\w:]+::)?(?:class|get)\(\s*c"NSTextField"\s*\)/g));
   return [...bound].flatMap((name) =>
@@ -1456,34 +1509,24 @@ test("the accept rule rejects a polled listener whose accepted stream stays non-
   assert.deepEqual(nonblockingAccepts("fn serve(l: &TcpListener) {\n    l.set_nonblocking(true).unwrap();\n}\n#[cfg(test)]\nmod tests {\n    fn t(l: &TcpListener) { let _ = l.accept(); }\n}"), []);
 });
 
-const uncomposedSlots = {
-  SidebarRoot: "only embedded as a portal inside a replaced window.root (#8079)",
-  TabStripRoot: "only embedded as a portal inside a replaced window.root (#8079)",
-  ...Object.fromEntries([
-    "SidebarHeader", "SidebarPinned", "SidebarTabs", "SidebarGroupRow",
-    "TabStripTab", "TabStripLeading", "TabStripTrailing",
-    "ToolbarRoot", "ToolbarLeading", "ToolbarOmnibox", "ToolbarTrailing", "ToolbarExtensions",
-    "OmniboxPopup", "OmniboxResultRow", "OmniboxInput",
-    "ContentRoot", "ContentTopBar", "ContentBottomBar", "ContentStatusBar", "ContentSplitDivider",
-    "NewTabRoot", "MenusTab", "MenusGroup", "MenusPage", "MenusToolbar",
-  ].map((slot) => [slot, "accepted but not yet composed or reserved (#8079)"])),
-};
-
 const slotSource = (source) => maskLiterals(production(source));
 
 function composedSlots(declared, code) {
   const composed = new Set(matches(code, /\bcompose(?:_covered)?\(\s*(?:(?:crate::)?chrome_slots::)?SlotId::(\w+)/g));
-  const composesDock = fnBodies(code).some(({ body }) => matches(body, /\blet\s+(\w+)\s*=\s*(?:(?:crate::)?chrome_slots::)?SlotId::dock\(/g)
+  const bodies = fnBodies(code);
+  const composesDock = bodies.some(({ body }) => matches(body, /\blet\s+(\w+)\s*=\s*(?:(?:crate::)?chrome_slots::)?SlotId::dock\(/g)
     .some((name) => new RegExp(String.raw`\bcompose(?:_covered)?\(\s*${name}\b`).test(body)));
   if (composesDock) for (const slot of declared.filter((name) => /^Dock[A-Z]/.test(name))) composed.add(slot);
+  const routes = bodies.find(({ name }) => name === "menu_slot");
+  const placesMenu = bodies.some(({ body }) => /target\.and_then\(menu_slot\)/.test(body) && /\bcompose\(slot,/.test(body));
+  if (routes && placesMenu) for (const slot of matches(routes.body, /SlotId::(Menus\w+|ProfileSwitcher)/g)) composed.add(slot);
   return composed;
 }
 
-test("every declared chrome slot is composed where its chrome renders, or listed as not yet composed", () => {
+test("every declared chrome slot is composed where its chrome renders", () => {
   const declared = matches(block(read(`${ui}/chrome_slots.rs`), /\bslots!\s*\{([\s\S]*?)\n\}/, "the slots! list"), /^\s*(\w+)\s*=/gm);
   const composed = composedSlots(declared, rust(ui).map((path) => slotSource(read(path))).join("\n"));
-  requireParity(declared, composed, uncomposedSlots);
-  assert.deepEqual(Object.keys(uncomposedSlots).filter((slot) => !declared.includes(slot)), [], "remove uncomposedSlots entries for slots that no longer exist");
+  requireParity(declared, composed);
 });
 
 test("the chrome slot rule rejects a declared slot nothing composes", () => {
@@ -1495,6 +1538,14 @@ test("the chrome slot rule rejects a declared slot nothing composes", () => {
   assert.deepEqual([...composedSlots(declared, slotSource("fn f() { let note = \"compose(SlotId::SidebarFooter, w, None, d)\"; let raw = r#\"compose(SlotId::WindowRoot, w, None, d)\"#; }"))], []);
   assert.deepEqual([...composedSlots(declared, slotSource("fn f() { let label = \"footer\"; compose(SlotId::SidebarFooter, label, None, d) }"))], ["SidebarFooter"]);
   assert.deepEqual([...composedSlots(declared, "fn dock(edge: E) -> SlotId { SlotId::dock(edge) }\npub fn compose(slot: SlotId) -> El { compose_covered(slot, w, None, d, None) }")], []);
+});
+
+test("menu slots require a target route and a renderer that consumes it", () => {
+  const route = "fn menu_slot(target: &MenuTarget) { (SlotId::MenusTab, None) }";
+  const place = "fn placed_menu() { if let Some((slot, key)) = target.and_then(menu_slot) { compose(slot, window, key, stock) } }";
+  assert.deepEqual([...composedSlots([], route)], []);
+  assert.deepEqual([...composedSlots([], place)], []);
+  assert.deepEqual([...composedSlots([], route + place)], ["MenusTab"]);
 });
 
 const extensionTabHosts = {
@@ -1734,4 +1785,43 @@ test("the window app id rule rejects a hardcoded, missing or bundle app id", () 
   assert.deepEqual(unclassedWindows(titled("        app_id: Some(crate::window::WindowClass::Main.app_id()),\n")), []);
   assert.deepEqual(unclassedWindows(titled("        app_id: Some(spec.class.app_id()),\n")), []);
   assert.deepEqual(unclassedWindows("fn pill() -> WindowOptions {\n    WindowOptions {\n        titlebar: None,\n        ..WindowOptions::default()\n    }\n}\n"), []);
+});
+
+function occludingHoverCardBodies(source) {
+  const code = maskLiterals(production(source));
+  return [...code.matchAll(/\b(?:glass_panel|popover)\s*\(|\.\s*occlude\s*\(/g)].map((m) => m[0].replace(/\s+/g, ""));
+}
+
+test("hover card bodies never occlude the hover_card shell that dismisses them on leave", () => {
+  const groupPanel = read(`${ui}/sidebar/group_list/panel.rs`);
+  assert.deepEqual(
+    occludingHoverCardBodies(groupPanel),
+    [],
+    "GroupPanel renders inside hover_card::card_shell, so an inner .occlude() or glass_panel() blocks card_hover and leaves the collapsed folder preview stuck on screen (#9302); use hover_glass_panel",
+  );
+  assert.match(
+    production(groupPanel),
+    /\bhover_glass_panel\s*\(/,
+    "GroupPanel renders its glass/fallback shell through hover_glass_panel",
+  );
+  const bodies = [
+    { path: `${ui}/media/mini_player.rs`, fn: "hover_player" },
+    { path: `${ui}/live/views.rs`, fn: "calendar_card" },
+  ];
+  for (const { path, fn } of bodies) {
+    const body = fnBodies(maskLiterals(production(read(path)))).find(({ name }) => name === fn)?.body;
+    assert.ok(body, `expected ${fn} in ${path}`);
+    assert.deepEqual(
+      occludingHoverCardBodies(body),
+      [],
+      `${path}#${fn} renders inside hover_card::card_for and must not occlude its parent's card_hover`,
+    );
+  }
+});
+
+test("the hover card occlusion rule rejects glass_panel, popover and .occlude inside a hover card body", () => {
+  assert.deepEqual(occludingHoverCardBodies('glass_panel("group-panel", p.glass, r, &p)'), ["glass_panel("]);
+  assert.deepEqual(occludingHoverCardBodies('popover("p", p.glass, w, &p)'), ["popover("]);
+  assert.deepEqual(occludingHoverCardBodies('div().occlude()'), [".occlude("]);
+  assert.deepEqual(occludingHoverCardBodies('hover_glass_panel("group-panel", p.glass, r, &p)'), []);
 });

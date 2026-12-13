@@ -31,6 +31,7 @@ use crate::window::page_overlays::{PaneOverlayMsg, PaneOverlays};
 
 pub mod find;
 pub mod gestures;
+mod panel;
 pub mod small_chrome;
 
 use small_chrome::{
@@ -151,6 +152,7 @@ impl LittleArdiaWindowView {
                 })
             }),
             cx.subscribe_in(&panel.input, window, Self::on_panel_input),
+            cx.subscribe_in(&panel.input, window, Self::on_index_ready),
             cx.subscribe_in(&little_find.input, window, Self::on_find_input),
             cx.subscribe_in(&little_find.replace, window, Self::on_replace_input),
             cx.observe_window_appearance(window, |this, window, cx| {
@@ -361,6 +363,7 @@ impl LittleArdiaWindowView {
         let style =
             crate::omnibox::view::field_style(&self.look, crate::omnibox::Variant::Dropdown);
         let state = Arc::clone(&self.state);
+        self.panel.warm_index(&state, &self.window_id, cx);
         self.panel.prepare_variant(
             &state,
             crate::omnibox::Variant::Dropdown,
@@ -590,30 +593,7 @@ impl LittleArdiaWindowView {
                     ardia_state::store::now_ms(),
                     cx,
                 );
-                let host = Arc::clone(&self.host);
-                let profile =
-                    crate::omnibox::provider_queries::window_profile(&state, &self.window_id);
-                crate::omnibox::provider_queries::query_providers(
-                    &host,
-                    profile,
-                    &mut self.panel,
-                    window,
-                    cx,
-                    |this: &mut Self, answer, window, cx| {
-                        let state = Arc::clone(&this.state);
-                        let chosen = this.panel.take_provider_rows(
-                            answer,
-                            &state,
-                            &this.window_id,
-                            ardia_state::store::now_ms(),
-                            cx,
-                        );
-                        if let Some(outcome) = chosen {
-                            this.run_panel_outcome(outcome, window, cx);
-                        }
-                        cx.notify();
-                    },
-                );
+                self.request_providers(window, cx);
                 cx.notify();
             }
             InputEvent::Submit(SubmitKind::Plain | SubmitKind::Alternate | SubmitKind::Shift) => {
@@ -668,6 +648,11 @@ impl LittleArdiaWindowView {
         let state = Arc::clone(&self.state);
         let engine = state.default_search_engine();
         let now = ardia_state::store::now_ms();
+        if let PanelMsg::Key(key) = &msg
+            && self.panel.queue_key(*key)
+        {
+            return;
+        }
         let last = self.panel.result.items.len().saturating_sub(1);
         let outcome = match msg {
             PanelMsg::Key(PanelKey::PageUp) => {
@@ -867,7 +852,17 @@ impl LittleArdiaWindowView {
             "littleArdia:copyLink" => self.copy_link(cx),
             "littleArdia:profileMenu" => {}
             "std:undo:" | "std:redo:" => self.host.run_app_command(self.window_id.clone(), id),
-            "copyUrl" => self.copy_url(cx),
+            "copyUrl" => {
+                if let Some(toast) = self.panel.copy_highlighted_url(cx) {
+                    ardia_telemetry::counts::count("little_ardia_url_copies");
+                    self.host.dispatch(Action::PushToast {
+                        window: self.window_id.clone(),
+                        toast,
+                    });
+                } else {
+                    self.copy_url(cx);
+                }
+            }
             "reload" | "forceReload" => {
                 if let Some(tab) = tab {
                     self.host
@@ -1470,7 +1465,7 @@ impl LittleArdiaWindowView {
             profile_alpha: 1.0,
             toast_hold: self.toast_hold,
             address_press: self.address_press.clone(),
-            ..ChromeUi::default()
+            ..ChromeUi::default().with_scale(window)
         };
         let native_menu = if self.host.native_menus() {
             self.menu.take()
@@ -1685,7 +1680,7 @@ impl LittleArdiaWindowView {
             .when_some(panel_layer, |this, layer| {
                 this.child(deferred(layer).with_priority(2))
             })
-            .children(crate::window::client_frame::resize_edges(window))
+            .map(|root| crate::window::client_frame::decorate(root, window))
             .into_any_element()
     }
 }

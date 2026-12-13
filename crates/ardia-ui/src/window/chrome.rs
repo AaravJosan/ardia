@@ -42,6 +42,13 @@ pub struct ChromeUi {
     pub native_page: Option<crate::window::layout::Rect>,
 }
 
+impl ChromeUi {
+    pub fn with_scale(mut self, window: &Window) -> Self {
+        self.scale_bits = window.scale_factor().to_bits();
+        self
+    }
+}
+
 pub struct Chrome<'a> {
     pub state: &'a BrowserState,
     pub window: &'a BrowserWindow,
