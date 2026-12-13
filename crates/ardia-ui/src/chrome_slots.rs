@@ -66,6 +66,9 @@ slots! {
     MenusToolbar = "menus.toolbar",
 }
 
+#[path = "chrome_slot_layout.rs"]
+mod layout;
+
 const SLOT_COUNT: usize = SlotId::ALL.len();
 
 impl SlotId {
@@ -78,26 +81,6 @@ impl SlotId {
 
     pub const fn index(self) -> usize {
         self as usize
-    }
-
-    pub const fn horizontal(self) -> bool {
-        matches!(
-            self,
-            SlotId::TabStripRoot
-                | SlotId::TabStripLeading
-                | SlotId::TabStripTrailing
-                | SlotId::ToolbarRoot
-                | SlotId::ToolbarLeading
-                | SlotId::ToolbarOmnibox
-                | SlotId::ToolbarTrailing
-                | SlotId::ToolbarExtensions
-                | SlotId::DockTop
-                | SlotId::DockBottom
-        )
-    }
-
-    pub const fn layered(self) -> bool {
-        matches!(self, SlotId::WindowRoot | SlotId::ContentOverlay)
     }
 
     pub const fn dock(edge: DockEdge) -> SlotId {
@@ -156,6 +139,7 @@ pub struct Contribution {
     pub mode: Composition,
     pub priority: i32,
     pub render: SlotRender,
+    key: Option<SharedString>,
 }
 
 impl Contribution {
@@ -171,7 +155,17 @@ impl Contribution {
             mode,
             priority: 0,
             render: Rc::new(render),
+            key: None,
         }
+    }
+
+    pub fn for_key(mut self, key: impl Into<SharedString>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    fn matches(&self, key: Option<&str>) -> bool {
+        self.key.as_deref().is_none_or(|target| Some(target) == key)
     }
 
     pub fn priority(mut self, priority: i32) -> Self {
@@ -890,49 +884,9 @@ fn info(entry: &Entry, shadowed: bool, silenced: bool) -> ContributionInfo {
     }
 }
 
-pub fn contributions(slot: SlotId, cx: &App) -> Vec<ContributionInfo> {
-    let Some(registry) = cx.try_global::<Registry>() else {
-        return Vec::new();
-    };
-    let table = &registry.table;
-    let winner = table.replacer(slot).map(|entry| entry.id);
-    table.entries[slot.index()]
-        .iter()
-        .map(|entry| {
-            let silenced = !table.heard(entry.id);
-            let shadowed = entry.contribution.mode == Composition::Replace
-                && winner.is_some_and(|winner| winner != entry.id);
-            info(
-                entry,
-                shadowed || silenced || table.muted[slot.index()],
-                silenced,
-            )
-        })
-        .collect()
-}
-
-pub fn conflicts(cx: &App) -> Vec<SlotConflict> {
-    let Some(registry) = cx.try_global::<Registry>() else {
-        return Vec::new();
-    };
-    let table = &registry.table;
-    SlotId::ALL
-        .iter()
-        .filter_map(|slot| {
-            let mut replacers = table.entries[slot.index()].iter().filter(|entry| {
-                entry.contribution.mode == Composition::Replace && table.heard(entry.id)
-            });
-            let winner = replacers.next()?;
-            let shadowed: Vec<ContributionInfo> =
-                replacers.map(|entry| info(entry, true, false)).collect();
-            (!shadowed.is_empty()).then(|| SlotConflict {
-                slot: *slot,
-                winner: info(winner, false, false),
-                shadowed,
-            })
-        })
-        .collect()
-}
+#[path = "chrome_slot_conflicts.rs"]
+mod resolution;
+pub use resolution::{conflicts, contributions, inline_count};
 
 pub fn sync_thread(cx: &App) {
     let current = cx
@@ -976,11 +930,20 @@ pub fn contributed_in(slot: SlotId, private: bool) -> bool {
 }
 
 pub fn shown_in(slot: SlotId, window: &str) -> bool {
+    visible(slot, window, |_| true)
+}
+
+pub fn shown_for(slot: SlotId, window: &str, key: Option<&str>) -> bool {
+    visible(slot, window, |entry| entry.contribution.matches(key))
+}
+
+fn visible(slot: SlotId, window: &str, matches: impl Fn(&Entry) -> bool) -> bool {
     let private = private_window(window);
     with_table(|table| {
         table.active(slot)
             && table.entries[slot.index()].iter().any(|entry| {
                 table.heard(entry.id)
+                    && matches(entry)
                     && (!private || table.allows_private(&entry.contribution.owner))
             })
     })
@@ -1115,7 +1078,7 @@ pub fn compose_covered(
     let context = SlotContext { slot, window, key };
     let entries: Vec<&Entry> = table.entries[slot.index()]
         .iter()
-        .filter(|entry| table.heard(entry.id))
+        .filter(|entry| table.heard(entry.id) && entry.contribution.matches(key))
         .filter(|entry| !private || table.allows_private(&entry.contribution.owner))
         .collect();
     let lit = table.highlight;

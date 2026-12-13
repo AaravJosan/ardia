@@ -33,6 +33,7 @@ pub mod scroll_edge;
 pub mod scroll_hold;
 pub mod search_tabs;
 pub mod selected_pill;
+mod slots;
 pub mod sort_tabs;
 pub mod split_rules;
 pub mod strip_counts;
@@ -66,13 +67,14 @@ use gpui::{
 use crate::msg::{MenuTarget, Msg};
 use crate::primitives::icons::Icon;
 use crate::sidebar::footer::{footer, footer_height, footer_moving};
-use crate::sidebar::header::header;
 use crate::sidebar::pager::{Phase, with_pager};
 use crate::sidebar::scroll_edge::{
     EDGE_INSET, edge_line, hidden_below, list_edge_lift, scrolled_past_top, span_of,
 };
 use crate::window::chrome::Chrome;
 use crate::window::layout::{ARC_FIELD_GAP, ARC_FIELD_ROW, Rect};
+pub use slots::sidebar_body;
+use slots::{header, rows, tile_grid};
 
 pub use crate::sidebar::footer::{
     FOOTER_BOTTOM_GAP, SWITCHER_ICON, SWITCHER_ICON_CELL, SwitcherLevels, switcher_band_top,
@@ -849,7 +851,7 @@ fn field_page(c: &Chrome, show_incognito: bool) -> Vec<AnyElement> {
     out
 }
 
-fn rows(
+fn native_rows(
     c: &Chrome,
     sections: &model::Sections,
     profile: &ProfileId,
@@ -1149,7 +1151,7 @@ fn page(c: &Chrome, profile: &ProfileId, page_height: f32, top_apps_anchored: bo
     let top_gap = sidebar_top_gap(c);
     let was_docked = docked_for(&key);
     let player_height = crate::media::sidebar_player::player_height(c, profile, was_docked);
-    let has_tiles = pinned_shown() && !sections.tiles.is_empty();
+    let has_tiles = pinned_shown() && (!sections.tiles.is_empty() || slots::has_pinned(c, profile));
     let cells = folders::cell_count(&sections.tiles);
     let fixed = has_tiles && top_apps_fit(c, cells, page_height - player_height);
     let lift = if has_tiles && fixed {
@@ -1379,10 +1381,6 @@ fn vertical_active_indicator(c: &Chrome, profile: &ProfileId) -> Option<AnyEleme
         origin_left,
         origin_top,
     ))
-}
-
-fn tile_grid(c: &Chrome, profile: &ProfileId, inner: f32, place: drag::GridPlace) -> AnyElement {
-    pinned_grid::pinned_grid(c, profile, &c.sections.tiles, inner, place)
 }
 
 pub(crate) fn page_active<'a>(
@@ -1711,6 +1709,7 @@ fn pages(c: &Chrome, position: f32, index: Option<usize>, page_height: f32) -> A
             page_active(c, &profile)
         };
         let can_snapshot = sliding
+            && !slots::page_is_custom(c)
             && !c.ui.a11y_active
             && c.ui.rename.is_none()
             && !handle.has_pending_scroll()
@@ -2090,7 +2089,7 @@ fn stray_gestures(window_key: String, swipe: SwipeHandler) -> AnyElement {
         .into_any_element()
 }
 
-pub fn sidebar_body(c: &Chrome) -> AnyElement {
+fn native_sidebar_body(c: &Chrome) -> AnyElement {
     let now = crate::sidebar::motion_clock::now();
     let arc = c.layout.sidebar_field;
     let index = paging_index(c);

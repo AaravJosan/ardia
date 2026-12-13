@@ -2264,3 +2264,35 @@ void run();
     assert_eq!(state.tabs[&placed[0]].window_id, world.window);
     assert!(!state.windows[&little].tab_ids.contains(&placed[0]));
 }
+
+#[test]
+fn a_plugin_discovers_slots_and_registers_one_group_without_changing_other_headers() {
+    let world = World::new();
+    world.plugin(
+        "chrome-demo",
+        manifest("chrome-demo", json!({"chrome":true})),
+        &[
+            (
+                "main.ts",
+                r#"
+import { slots, registerSlot } from "ardia/chrome";
+import { set } from "ardia/storage";
+const catalog = slots();
+registerSlot({slot:"sidebar.groupRow",key:"reading",view:"header.tsx"});
+set("catalog",catalog);
+"#,
+            ),
+            (
+                "header.tsx",
+                "export default function Header(){return <div>Reading</div>}",
+            ),
+        ],
+    );
+    world.approve("chrome-demo");
+    let catalog = world.wait_for_storage("chrome-demo", "catalog");
+    let entries = catalog.as_array().unwrap();
+    assert_eq!(entries.len(), ardia_ui::chrome_slots::SlotId::ALL.len());
+    assert!(entries.contains(&json!({"slot":"sidebar.groupRow","keyed":true,"layout":"row"})));
+    assert!(entries.contains(&json!({"slot":"window.root","keyed":false,"layout":"layers"})));
+    assert!(world.sink.take().iter().any(|op|matches!(op,UiOp::Slot(mount,_) if mount.key.as_deref()==Some("reading") && mount.slot==ardia_ui::chrome_slots::SlotId::SidebarGroupRow)));
+}

@@ -30,6 +30,8 @@ use gpui::{
 use serde_json::json;
 
 mod common;
+#[path = "chrome_extensibility/sidebar.rs"]
+mod sidebar_slots;
 
 use common::{Opened, handle_of, owner_of};
 

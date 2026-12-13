@@ -216,3 +216,24 @@ fn a_slot_entry_must_name_its_slot_and_appends_by_default() {
         "{problems}"
     );
 }
+
+#[test]
+fn keyed_slots_validate_the_surface_and_participate_in_approval() {
+    let source = r#"{"manifest":3,"id":"group-note","name":"Group Note","capabilities":{"chrome":true},"contributes":{"slots":[{"slot":"sidebar.groupRow","key":"group-a","view":"src/group.tsx"}]}}"#;
+    let manifest = parse(source).expect("group id");
+    assert_eq!(manifest.slots[0].key.as_deref(), Some("group-a"));
+    assert_ne!(
+        manifest.capability_hash(),
+        parse(&source.replace("group-a", "group-b"))
+            .unwrap()
+            .capability_hash()
+    );
+    assert!(
+        parse(&source.replace("sidebar.groupRow", "window.root"))
+            .unwrap_err()
+            .join(" ")
+            .contains(".key requires")
+    );
+    assert!(parse(&source.replace("group-a", "")).is_err());
+    assert!(parse(&source.replace("group-a", &"x".repeat(257))).is_err());
+}

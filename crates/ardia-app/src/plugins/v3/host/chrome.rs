@@ -63,7 +63,9 @@ pub fn slot_mount(ctx: &Arc<PluginCtx>, options: &Map<String, Value>) -> Result<
         .and_then(Value::as_i64)
         .unwrap_or(0)
         .clamp(-1000, 1000) as i32;
+    let key = super::super::manifest::slot_key(Some(slot), options.get("key"))?;
     Ok(SlotMount {
+        key,
         view: view_of(ctx, options)?,
         slot,
         mode,
@@ -104,12 +106,20 @@ pub fn module(ctx: &Arc<PluginCtx>) -> HostModule {
     let notify_ctx = Arc::clone(ctx);
     HostModule::new(MODULE)
         .doc("Adds views to Ardia's chrome slots and dock rails, and shows notifications.")
+        .sync_fn(
+            "slots",
+            Signature::new().returns("{ slot: string; keyed: boolean; layout: 'layers' | 'row' | 'column' }[]"),
+            |_| Ok(Value::Array(SlotId::ALL.iter().map(|slot| json!({
+                "slot": slot.as_str(), "keyed": slot.accepts_key(),
+                "layout": if slot.layered() { "layers" } else if slot.horizontal() { "row" } else { "column" }
+            })).collect())),
+        )
         .async_fn(
             "registerSlot",
             Signature::new()
                 .param(
                     "options",
-                    "{ slot: string; mode?: \"prepend\" | \"append\" | \"wrap\" | \"replace\"; view: string; export?: string; props?: unknown; priority?: number }",
+                    "{ slot: string; key?: string; mode?: \"prepend\" | \"append\" | \"wrap\" | \"replace\"; view: string; export?: string; props?: unknown; priority?: number }",
                 )
                 .returns("number"),
             move |args, responder| {

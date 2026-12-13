@@ -103,7 +103,7 @@ says it has no special access. Installing an official plugin turns it on.
 | `ardia/cdp` | `attach(tabId)`, `send`, `detach`; events `event`, `detached`. |
 | `ardia/theme` | `current`, `isDark`; event `changed`. |
 | `ardia/shortcuts` | `register(command, keys, { when })`, `unregister`; event `fired`. Chords must start with Cmd, Ctrl, Alt or a function key. |
-| `ardia/chrome` | `registerSlot`, `registerDock`, `unregister`, `commands`, `notify`; event `command`. |
+| `ardia/chrome` | `slots`, `registerSlot`, `registerDock`, `unregister`, `commands`, `notify`; event `command`. |
 
 ## Saving and restoring a tab layout
 
@@ -169,22 +169,61 @@ puts a window back as it was, as long as the plugin may open every tab's URL (se
 `windowLayout()` in `ardia/state` is the raw state view and needs the Ardia Data grant. `layout()`
 is the shape `restoreLayout` takes, and it needs only `tabs`.
 
-## Chrome slots that render
+## Customizing browser chrome
 
-A slot entry must name its `slot`; `mode` defaults to `append`. These slots are composed into a
-window today:
+A desktop plugin can compose any of the 35 slots below. Call `slots()` from `ardia/chrome` to
+discover the slot names, whether each accepts a `key`, and how siblings are laid out (`row`,
+`column`, or `layers`). Check for the function before using it on older builds. Older hosts
+accepted some slot names without drawing them.
 
-- `window.root`, `content.overlay`, and `dock.left`, `dock.right`, `dock.top`, `dock.bottom`.
-- `sidebar.tabRow`, once per tab row in the vertical sidebar.
-- `sidebar.footer`, at the bottom of the vertical sidebar, docked or floating, with or without the
-  Arc address field. While a contribution is shown, the footer grows by one 41 pt band and the tab
-  list shrinks to match. `prepend` and `append` views sit above or below the profile switcher,
-  `wrap` and `replace` get the stock footer as their inner element, and anything taller than the
-  footer is clipped: a view cannot paint outside the footer, while the profile switcher's name
-  tooltips still draw whole above it. With no contribution the footer is unchanged.
-- `sidebar.root` and `tabStrip.root`, as `NativeSlot` portals inside a replaced `window.root`.
+Use `contributes.slots` for fixed views or `registerSlot` for a view that follows an item. Both
+accept `slot`, `mode`, `priority`, `view`, `export` and an optional `key`. A key is an exact
+identifier of 1 to 256 bytes. Omit it to target every instance. There is no matching by title or
+URL. The key filters placement, so pass the data your component needs through `props` when
+registering dynamically. A single unkeyed registration shares its view across matching items.
+The window root has its own per-window lifecycle described below.
 
-The other declared slots are accepted but not rendered yet (#8079).
+```ts
+import { registerSlot, unregister } from "ardia/chrome";
+
+export async function customizeGroup(groupId: string) {
+  const handle = await registerSlot({
+    slot: "sidebar.groupRow",
+    key: groupId,
+    mode: "wrap",
+    view: "src/group.tsx",
+    props: { groupId },
+  });
+  return () => unregister(handle);
+}
+```
+
+Render `<NativeSlot />` from `ardia/widgets` once inside a wrapper to keep the native element.
+Use `replace` for a fully custom view. An omitted mode appends. Higher priority wins among
+matching replacements, with registration order breaking ties. A keyed and a general replacement
+can coexist. Use a higher priority on the specific one to give it precedence. Removing the
+contribution, muting the slot or entering Safe Mode restores the underlying view. Declare
+`chrome` for slots, `uiOverrides` for wrap and replace, and `windowRoot` for the window root.
+
+| Slots | Key | Placement |
+| --- | --- | --- |
+| `window.root` | — | Whole window. A replacement can still embed `sidebar.root` and `tabStrip.root` by name. |
+| `sidebar.root`, `sidebar.header`, `sidebar.footer` | — | Vertical sidebar, top section or footer. Footer contributions share a clipped 41 pt band. |
+| `sidebar.pinned`, `sidebar.tabs` | Profile ID | Pinned tile grid or scrollable rows. |
+| `sidebar.tabRow`, `sidebar.groupRow` | Tab ID or group ID | Tab row or group header. Replacing a header preserves its member tabs. |
+| `tabStrip.root`, `tabStrip.leading`, `tabStrip.trailing` | — | Horizontal strip or one button-sized area at either end. System caption controls remain separate. |
+| `tabStrip.tab` | Tab ID | Tab face, including pinned tabs and split members. |
+| `toolbar.root`, `toolbar.leading`, `toolbar.omnibox`, `toolbar.trailing`, `toolbar.extensions` | Tab ID when present | Toolbar, navigation, displayed address, trailing actions or extensions. Trailing controls use the nonsplit toolbar. |
+| `omnibox.popup`, `omnibox.input` | — | Command panel and editable field. Native focus and keyboard handling stay with Ardia. |
+| `omnibox.resultRow` | Zero-based decimal position | One suggestion row. The key carries no search text. |
+| `content.root`, `content.overlay` | Tab ID | Individual pane or whole page overlay for the active tab. |
+| `content.topBar`, `content.bottomBar`, `content.statusBar` | Tab ID | Top and bottom overlays preserve the viewport size. Status appears with the link hover indicator. |
+| `content.splitDivider` | Split ID followed by `:0`, `:1`, … or `:stack` | Divider mark. The native drag target remains usable. |
+| `newTab.root` | Tab ID | Built-in new tab page. |
+| `menus.tab`, `menus.group` | Tab ID or group ID | Matching context menus use the composable in-window menu. Other items keep native menus. |
+| `menus.toolbar` | — | Reload, address, pane, downloads button, extension overflow and split menus. |
+| `menus.page` | Tab ID | The browser engine's page menu offers **Plugin actions…** to open the contributed panel for the active tab. Engine menu items stay intact. |
+| `dock.left`, `dock.right`, `dock.top`, `dock.bottom` | — | Dock rails on each window edge. |
 
 ## Runtime, timers, media and widgets
 

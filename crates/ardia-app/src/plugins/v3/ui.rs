@@ -38,6 +38,7 @@ pub struct DockMount {
 }
 
 pub struct SlotMount {
+    pub key: Option<String>,
     pub view: ViewMount,
     pub slot: SlotId,
     pub mode: Composition,
@@ -236,6 +237,7 @@ impl UiState {
             }
             UiOp::Slot(mount, reply) => {
                 let SlotMount {
+                    key,
                     view,
                     slot,
                     mode,
@@ -260,6 +262,10 @@ impl UiState {
                         shown.clone().into(),
                     );
                     (owner, contribution, Some(shown))
+                };
+                let contribution = match key {
+                    Some(key) => contribution.for_key(key),
+                    None => contribution,
                 };
                 let outcome =
                     chrome_slots::register_checked(contribution.priority(priority), policy, cx)

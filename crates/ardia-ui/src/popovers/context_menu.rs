@@ -2,7 +2,7 @@ use crate::scale::px;
 use ardia_theme::layout::panel;
 use gpui::{
     AnyElement, App, Bounds, ElementId, Hsla, IntoElement, ParentElement, Pixels, Point,
-    RenderOnce, SharedString, Styled, Window, anchored, deferred, div, prelude::*,
+    RenderOnce, SharedString, Styled, Window, div, prelude::*,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -403,6 +403,7 @@ pub fn tile_folder_actions(c: &Chrome, folder: &str) -> Vec<MenuEntry> {
 pub fn menu_entries(c: &Chrome, target: &MenuTarget) -> Option<Vec<MenuEntry>> {
     let (state, window) = (c.state, c.window);
     Some(match target {
+        MenuTarget::Page(_) => Vec::new(),
         MenuTarget::Tab(tab) => {
             let targets = state
                 .tab(tab.as_str())
@@ -764,22 +765,12 @@ pub fn entries_menu_with(
     at: Point<Pixels>,
     takes_focus: bool,
 ) -> AnyElement {
-    deferred(
-        anchored()
-            .position(at)
-            .snap_to_window_with_margin(px(MENU_MARGIN))
-            .child(MenuList {
-                at,
-                id: id.into(),
-                entries: entries.into(),
-                p: *c.p,
-                emit: c.emit.clone(),
-                takes_focus,
-            }),
-    )
-    .with_priority(3)
-    .into_any_element()
+    placed_menu(c, id.into(), entries.into(), at, takes_focus, None)
 }
+
+mod slots;
+pub(crate) use slots::customized;
+use slots::placed_menu;
 
 pub fn takes_keyboard_focus(target: &MenuTarget) -> bool {
     matches!(target, MenuTarget::App | MenuTarget::PaneToolbar(_))
@@ -926,12 +917,13 @@ pub fn context_menu_cached(
         });
         entries
     });
-    entries_menu_with(
+    placed_menu(
         c,
-        format!("menu:{:?}:{:?}", target, at),
+        format!("menu:{target:?}:{at:?}").into(),
         entries,
         at,
         takes_keyboard_focus(target),
+        Some(target),
     )
 }
 
@@ -941,12 +933,13 @@ pub fn forget_cached_menu(window: &ardia_state::WindowId) {
 
 pub fn context_menu(c: &Chrome, target: &MenuTarget, at: Point<Pixels>) -> AnyElement {
     let entries = target_entries(c, target).unwrap_or_default();
-    entries_menu_with(
+    placed_menu(
         c,
-        format!("menu:{:?}:{:?}", target, at),
-        entries,
+        format!("menu:{target:?}:{at:?}").into(),
+        std::rc::Rc::new(entries),
         at,
         takes_keyboard_focus(target),
+        Some(target),
     )
 }
 

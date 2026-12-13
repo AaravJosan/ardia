@@ -5017,13 +5017,6 @@ impl BrowserWindowView {
         rect: Rect,
         in_viewport: bool,
     ) -> Option<AnyElement> {
-        if shows_empty_card(chrome.state, tab) {
-            return Some(crate::window::page_overlays::new_tab_drop_area(
-                div().size_full().into_any_element(),
-                &tab.id,
-                chrome.emit,
-            ));
-        }
         if let Some(pane) = self
             .split_empty
             .panes
@@ -5167,7 +5160,7 @@ impl BrowserWindowView {
             },
             bottom: radius,
         };
-        let slot = |tab: &Arc<Tab>, rect: Rect, viewport: Rect| -> AnyElement {
+        let stock = |tab: &Arc<Tab>, rect: Rect, viewport: Rect| -> AnyElement {
             if let Some(drawn) = self.drawn_tab_body(chrome, tab, rect, false) {
                 return drawn;
             }
@@ -5239,9 +5232,12 @@ impl BrowserWindowView {
                 .top(px(page.y))
                 .w(px(page.w))
                 .h(px(page.h))
-                .child(slot(full, page, page))
+                .child(stock(full, page, page))
                 .into_any_element();
         }
+        let slot = |tab: &Arc<Tab>, rect, viewport| {
+            crate::content::slots::pane(chrome, &tab.id, stock(tab, rect, viewport))
+        };
         match self.state.split_of(active.id.as_str()) {
             Some(split) => {
                 let gap = chrome.layout.frame.split_gap;
@@ -5282,11 +5278,8 @@ impl BrowserWindowView {
                         .over(Some(&active.id))
                         .and_then(|from| self.state.tab(from.as_str())),
                     |this, from| {
-                        let card = if shows_empty_card(chrome.state, from) {
-                            div().size_full().into_any_element()
-                        } else {
-                            new_tab_page(chrome, Rect::new(0.0, 0.0, page.w, page.h), from, None)
-                        };
+                        let card =
+                            new_tab_page(chrome, Rect::new(0.0, 0.0, page.w, page.h), from, None);
                         this.child(
                             div()
                                 .id("new-tab-linger")
@@ -5772,7 +5765,10 @@ impl BrowserWindowView {
         };
         let active = state.active_tab(self.window_id.as_str()).cloned();
         let host = Arc::clone(&self.host);
-        let native_menu = if self.host.native_menus() {
+        let native_menu = if self.host.native_menus()
+            && !self.ui.menu.as_ref().is_some_and(|(target, _)| {
+                crate::popovers::context_menu::customized(self.window_id.as_str(), target)
+            }) {
             self.ui.menu.take()
         } else {
             None
