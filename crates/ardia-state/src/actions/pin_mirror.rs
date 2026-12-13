@@ -1,6 +1,6 @@
 use super::*;
 use crate::omnibox::url::same_page;
-use crate::splits::SplitSlot;
+use crate::{split_origins::mirror_split, splits::SplitSlot};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug)]
@@ -64,10 +64,7 @@ pub(super) fn with_splits(s: &BrowserState, w: &BrowserWindow, mut x: Section) -
         .splits
         .values()
         .filter(|v| v.window_id == w.id && v.tab_ids().iter().all(|id| key_of.contains_key(id)))
-        .map(|v| SplitView {
-            slots: map_slot_ids(&v.slots, |id| key_of[id].clone()),
-            ..(**v).clone()
-        })
+        .map(|v| mirror_split(v, map_slot_ids(&v.slots, |id| key_of[id].clone())))
         .filter(|v| {
             let keys = v.tab_ids();
             keys.iter().collect::<HashSet<_>>().len() == keys.len()
