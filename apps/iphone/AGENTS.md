@@ -134,7 +134,9 @@ App identity
 - The app target's first build phase, "Check App Identity", fails unless the bundle id, app group and scheme match
   the chosen identity, and warns on every replacement build.
 - The Expo database is never written. The import copies `Application Support/SQLite/browser.db` and its `-wal` and
-  `-journal` into staging, reads the copy in bounded batches that resume after a kill, and runs once. Proof:
+  `-journal` into staging, reads the copy in bounded batches that resume after a kill, and records a baseline. If Expo runs
+  again, the importer looks for new tabs and visits and carries changed settings over only when the native
+  value still matches the original. It does not mirror Expo deletions or send native changes back. Proof:
   `crates/ardia-mobile-store/src/legacy.rs` tests and `ArdiaRuntimeTests/LegacyImportTests.swift` hold a live WAL
   connection open, import twice, reset a damaged native store, and compare bytes, inode, mtime and the folder listing.
 - The Expo pairing in `Sync/sync.json` is only read (`LegacySyncPairing.swift`). The device id, folder bookmark,
@@ -223,7 +225,7 @@ These are read only when `ArdiaTestBuild` is YES (the Debug configuration). Rele
 - The simulator build checks the replacement identity. A signed upgrade over Expo remains unverified. In it, a successful
   Stop Sync deletes the shared `Ardia Sync Key` item while Expo's `sync.json` still says enabled, so going back to
   Expo after that leaves Expo paired without its key. Check rollback with a test pairing first.
-- A legacy import that fails twice, or an Expo store newer than the importer knows, stops the core from opening on
+- An initial import that fails twice, or a new installation with an unsupported Expo schema, stops the core from opening on
   every launch. With the replacement identity, that blocks the whole app until a fixed build ships.
 - Expo's `com.ardia.browser.ios.share-outbox` processing task and `processing` background mode are not carried
   over. What iOS does with a request Expo had already scheduled is untested.
