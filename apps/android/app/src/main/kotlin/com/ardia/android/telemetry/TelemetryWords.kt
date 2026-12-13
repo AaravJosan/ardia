@@ -36,8 +36,12 @@ object TelemetryWords {
                     listOf("legacy_import"),
                 ),
                 SentItem(
-                    "At most once a day, for the last day you used Ardia before today: how many tabs you opened, searches you made, and times you opened the Library, Settings panes or Find on Page. Counts only, never which pages, tabs or words, and never from a private tab",
-                    listOf("usage_counts", "tabs_opened", "searches", "library_opened", "settings_panes_opened", "find_opened_bar"),
+                    "At most once a day, for the last day you used Ardia before today: how many tabs you opened, site icons Ardia couldn’t save, searches you made, and times you opened the Library, Settings panes or Find on Page. Counts only, never which pages, tabs or words, and never from a private tab",
+                    listOf("usage_counts", "tabs_opened", "favicons_skipped", "searches", "library_opened", "settings_panes_opened", "find_opened_bar"),
+                ),
+                SentItem(
+                    "How often Ardia kept sync off to protect data from a previous version. No folder names or account details",
+                    listOf("legacy_sync_held"),
                 ),
                 SentItem(
                     "In the same daily counts: how many downloads were saved, how many stopped partway, and how many you cancelled. Counts only, never the file, its name or the site, and never from a private tab",

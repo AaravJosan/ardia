@@ -209,6 +209,13 @@ android {
             abiFilters += architectures
         }
     }
+    if (upgradeTarget == "dev") {
+        val expoDevKeystore = phoneApp.resolve("android/app/debug.keystore")
+        require(expoDevKeystore.isFile()) { "Expected the Expo development keystore at $expoDevKeystore" }
+        signingConfigs.getByName("debug") {
+            storeFile = expoDevKeystore
+        }
+    }
     buildTypes {
         getByName("debug") {
             isMinifyEnabled = false

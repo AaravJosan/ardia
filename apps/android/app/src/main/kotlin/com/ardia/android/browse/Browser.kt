@@ -676,17 +676,18 @@ class Browser(
         if (url != null && navigation != null && title.isNotBlank() && page.state.value.url == url) {
             commit(id, page, navigation, url, title, Transition.OTHER)
         }
+        val icon = storableFaviconUrl(favicon)
+        if (favicon != null && icon == null) NativeTelemetry.countPublic(Counted.FaviconsSkipped, tab(id)?.isPrivate != false)
         val color = theme?.let { String.format("#%06X", it and 0xFFFFFF) }
         val last = patched[id]
-        if (favicon == last?.faviconUrl && color == last?.themeColor) return
-        val patch = TabPatch(url = null, title = null, faviconUrl = favicon, themeColor = color, snapshotFile = null, pinnedKey = null)
-        patched[id] = patch
-        if (favicon != null || color != null) patch(id, patch)
+        if (icon == last?.faviconUrl && color == last?.themeColor) return
+        val patch = TabPatch(url = null, title = null, faviconUrl = icon, themeColor = color, snapshotFile = null, pinnedKey = null)
+        if ((icon == null && color == null) || patch(id, patch)) patched[id] = patch
     }
 
-    private fun patch(id: String, patch: TabPatch) {
-        if (tab(id) == null) return
-        store.apply(TabAction.Update(id, patch))
+    private fun patch(id: String, patch: TabPatch): Boolean {
+        if (tab(id) == null) return false
+        return store.apply(TabAction.Update(id, patch)) != null
     }
 
     private fun handle(id: String, page: Page, event: PageEvent) {
@@ -767,6 +768,20 @@ class Browser(
         private const val TAG = "ArdiaBrowser"
     }
 }
+
+private const val LONGEST_STORED_URL_BYTES = 32 * 1024
+
+internal fun storableFaviconUrl(url: String?): String? {
+    if (url == null || url.length !in 8..LONGEST_STORED_URL_BYTES) return null
+    val prefix = url.take(8)
+    if (prefix.any { it.code > 127 }) return null
+    if (!prefix.startsWith("http://", ignoreCase = true) && !prefix.equals("https://", ignoreCase = true)) return null
+    if (url.any { it.isISOControl() || isBidiControl(it) }) return null
+    return url.takeIf { it.encodeToByteArray().size <= LONGEST_STORED_URL_BYTES }
+}
+
+private fun isBidiControl(c: Char): Boolean =
+    c == '\u061C' || c == '\u200E' || c == '\u200F' || c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069'
 
 fun TabsSnapshot.selected(): Tab? = selectedId?.let { id -> open.firstOrNull { it.id == id } ?: privates.firstOrNull { it.id == id } }
 

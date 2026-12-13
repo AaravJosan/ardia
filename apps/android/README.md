@@ -15,18 +15,21 @@ and material palettes come from `apps/phone`. Keep those sources available when 
 
 ## Test an upgrade
 
-Use a disposable profile and the same signing key for both installations. Install an Expo development
-build as `com.ardia.browser.android.dev`, create tabs, history and settings, then build with
-`-PardiaUpgradeTarget=dev` and install the APK as an update. Uninstalling first deletes the data under test.
+Use a disposable profile. Install an Expo development build as `com.ardia.browser.android.dev`, create
+tabs, history and settings, then build with `-PardiaUpgradeTarget=dev` and install the APK as an update.
+That build signs with the public Android debug key in `apps/phone/android/app/debug.keystore`, the same key
+as the Expo development build, so Android accepts the update. Default and store builds don't use it.
+Uninstalling first deletes the data under test.
 
 The native app reads a staged copy of `files/SQLite/browser.db` and its journal. It imports open and
 archived tabs, tab state, history and supported preferences. It also carries over blocking preferences
 and copies tab pictures. A newer schema stops the upgrade. An interrupted import needs its source
 to finish. A corrupt source can be retried after repair.
 
-Sync requires reconnecting. Changes still waiting in Expo stay in its store. Keep the original profile
-for recovery. After a completed import the two stores diverge. Returning to Expo shows the old profile,
-and reinstalling the native app over it does not merge later Expo edits.
+The native app keeps pending Expo sync changes in the previous store. It pauses new pairing when it
+detects an existing Expo pairing, saved sync data or unreadable sync settings. Browsing still works.
+Keep a separate copy of the original profile for recovery. Rollback is unsupported. The two databases
+diverge after import, and both apps can modify the same WebView cookies and site storage.
 
 ## Optional features
 

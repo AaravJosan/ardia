@@ -7,6 +7,8 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import com.ardia.android.core.CoreStore
+import com.ardia.android.telemetry.Counted
+import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.mobile.CachedSyncView
 import com.ardia.mobile.ChainStatus
 import com.ardia.mobile.CoreEvent
@@ -201,6 +203,7 @@ class AndroidSync(
     }
 
     suspend fun useFolder(treeUri: Uri): Boolean {
+        if (stateFlow.value.pairing == null) previousAppRefusal()?.let { return fail(it) }
         val tree = treeUri.toString()
         val kept = io {
             try {
@@ -231,6 +234,10 @@ class AndroidSync(
         }
         if (stateFlow.value.pairing == null && pendingEntropy == null) {
             fail("Add your recovery phrase first.")
+            return null
+        }
+        if (stateFlow.value.pairing == null) previousAppRefusal()?.let {
+            fail(it)
             return null
         }
         stateFlow.update { it.copy(connecting = true, problem = null) }
@@ -398,15 +405,16 @@ class AndroidSync(
         listen()
         val pairing = io { loadPairing() }
         if (pairing == null) {
-            val previousSync = io { File(app.noBackupFilesDir, "Sync/sync.json").isFile }
+            val previousApp = io { previousApp() }
+            if (previousApp.blocksPairing) NativeTelemetry.count(Counted.LegacySyncHeld)
             stateFlow.update {
                 it.copy(
                     health = SyncHealth.Off,
                     pairing = null,
-                    problem = if (previousSync) "Connect this phone again to resume sync. Changes waiting in the previous app stay there." else it.problem,
+                    problem = LegacyExpoSync.problem(previousApp) ?: it.problem,
                 )
             }
-            if (!previousSync && io { !pairingStore.file.exists() }) disconnectLogins()
+            if (previousApp == LegacyExpoSync.Absent && io { !pairingStore.file.exists() }) disconnectLogins()
             retirePending()
             SyncJobs.update(app, wanted = io { wantsBackground() }, flush = false)
             return
@@ -737,6 +745,10 @@ class AndroidSync(
     }
 
     private suspend fun pair(location: SyncLocation, entropy: ByteArray): Boolean {
+        previousAppRefusal()?.let { problem ->
+            discard(location)
+            return fail(problem)
+        }
         refusal(location, entropy, fresh = true)?.let { problem ->
             discard(location)
             return fail(problem)
@@ -958,9 +970,14 @@ class AndroidSync(
         io { release(treeUri) }
     }
 
+    private fun previousApp(): LegacyExpoSync = LegacyExpoSync.read(app.noBackupFilesDir)
+
+    private suspend fun previousAppRefusal(): String? = LegacyExpoSync.problem(io { previousApp() })
+
     private fun release(treeUri: String) {
         if (treeUri.isEmpty() || pairingStore.load()?.treeUri == treeUri) return
         if (SyncStopping.load(directory)?.pending?.treeUri == treeUri) return
+        if (previousApp().holdsFolder(treeUri)) return
         try {
             resolver.releasePersistableUriPermission(Uri.parse(treeUri), READ_AND_WRITE)
         } catch (error: SecurityException) {
