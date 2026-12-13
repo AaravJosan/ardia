@@ -2,9 +2,9 @@ use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 
-use futures::StreamExt as _;
 use futures::future::LocalBoxFuture;
 use futures::stream::FuturesUnordered;
+use futures::{FutureExt as _, StreamExt as _};
 use serde_json::{Value, json};
 
 pub const PACK_CHARS: usize = 600;
@@ -272,6 +272,7 @@ pub async fn drain_passages<P: DrainPort + 'static>(port: Rc<P>) -> Result<bool,
     let mut backlog: VecDeque<Vec<Passage>> = VecDeque::new();
     let mut exhausted = false;
     let mut asked = false;
+    let mut started_model = false;
     let mut page_lost = false;
     let stage = |name: DrainStage| {
         if shared.borrow().failure.is_none() {
@@ -294,6 +295,12 @@ pub async fn drain_passages<P: DrainPort + 'static>(port: Rc<P>) -> Result<bool,
                 Rc::clone(&shared),
                 pack,
             )));
+        }
+        if !started_model && !running.is_empty() {
+            started_model = true;
+            if running.len() < IN_FLIGHT && !exhausted && running.next().now_or_never().is_some() {
+                continue;
+            }
         }
         if running.len() < IN_FLIGHT && !exhausted {
             stage(DrainStage::Collect);
@@ -399,6 +406,7 @@ mod tests {
         fail: bool,
         holding: Cell<bool>,
         translated: Cell<usize>,
+        translations_at_collect: RefCell<Vec<usize>>,
         release_after: Option<usize>,
         failing_applies: Cell<usize>,
         landing_timeouts: Cell<usize>,
@@ -410,6 +418,9 @@ mod tests {
         }
 
         fn next(&self, _max: usize) -> LocalBoxFuture<'static, Option<PageBatch>> {
+            self.translations_at_collect
+                .borrow_mut()
+                .push(self.translated.get());
             let batch = self
                 .batches
                 .borrow_mut()
@@ -508,6 +519,14 @@ mod tests {
             .collect();
         ids.sort_unstable();
         ids
+    }
+
+    #[test]
+    fn starts_the_first_translation_before_requesting_more_page_text() {
+        let page = page(false);
+        let done = futures::executor::block_on(drain_passages(Rc::clone(&page)));
+        assert_eq!(done, Ok(true));
+        assert_eq!(&page.translations_at_collect.borrow()[..2], &[0, 1]);
     }
 
     #[test]
