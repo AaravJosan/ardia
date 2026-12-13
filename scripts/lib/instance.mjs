@@ -349,7 +349,7 @@ class Instance {
   output() { return existsSync(this.log) ? readFileSync(this.log, "utf8") : ""; }
 }
 
-export const UBO_ID = "fajbdaomknpkicfjcpipdmcpoamdmilh";
+export const UBO_ID = "blockjmkbacgjkknlgpkjjiijinjdanf";
 
 export async function uboReady(port, { seconds = 90, until = Date.now() + seconds * 1000 } = {}) {
   const left = () => Math.max(1, until - Date.now());

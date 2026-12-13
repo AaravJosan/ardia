@@ -3,10 +3,11 @@ set -euo pipefail
 
 vendor="$(cd "$(dirname "$0")/.." && pwd)/vendor"
 
-UBO_VERSION="1.77.4"
-UBO_SHA256="fe5c6ed9c6edfaf0dce1cff875b2629f647be40b8ac571c1a5f8fece8d22e5c4"
-UBO_KEY="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv1MPdIgJjIsN4Y0N/20GDNPfN4J//aknk5dsH8Y1LBxSnz3Jp/BT187Gub5cv6lee5CUVDmVBa3Yiqow8GMna5KwX+ZP+yc1pt/ewzyNxm2BzoQPgWz+1DgZaahz56/szi1EEtWVYxd3wNxFN4wPDqwV6aqlnV4R3RnxlF1ocw1kDgJ+8BxR1EY+MB+H8bymdef+xB3TNifBZIVmZt81cC3UMOG6KWRTU1wtIXsW+ZqSv5zaeFHLkjG4MPB7EfcMGrvO80ElJBZZLdrTmYOL4uUPsz2Wy6GiPWzpDmzzI9RfsZm11sLiJo63blcPF0Cz3sM0wQfxJPPcQuqkZDReswIDAQAB"
-UBO_PATCH="35"
+UBO_REPO="imputnet/uBlock"
+UBO_VERSION="1.77.4-4"
+UBO_SHA256="f09711455a572af42c925cb38746a4c6f001472b9d95d81edd15d5601ac9fe6d"
+UBO_KEY="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyqQYDhKkM6NlQjOgb11DpHQHsqvK4IMPDIDhvmR47JDGOrf/UyI6+wmx9MfMuqzUBFigip+57UUr+mWoWtI4eNga1zKb8wEphTDmm0Oo0NHInSlN5t8FmUEPjJ0WVf+CiwA3ucf32OAe+1akOLtMAgHqe4jax7k/b69miKDz3gvi7lEPmP+H4XDoQ3dOSgEHyjyP4Nf7QgPPrvK2zkB+8q17T0w2bTApETDDkr45K563pxBqb7i9JmYPP+sXQEB8qDevA5BlPAYBAINFZPOO+SOPpMUguOSA/eb1mjNcfLMGwJs1Zn5ejxqT3RgceqjrN86AgpQvCVeqFtcal/LZFwIDAQAB"
+UBO_PATCH="42"
 ubo="$vendor/ubo"
 stamp="$UBO_VERSION-$UBO_PATCH"
 installed() { [ -f "$ubo/.version" ] && [ "$(cat "$ubo/.version")" = "$stamp" ]; }
@@ -17,7 +18,7 @@ fi
 if ! installed; then
   zip="$ubo/uBlock0_$UBO_VERSION.chromium.zip"
   if [ ! -f "$zip" ]; then
-    url="https://github.com/gorhill/uBlock/releases/download/$UBO_VERSION/uBlock0_$UBO_VERSION.chromium.zip"
+    url="https://github.com/$UBO_REPO/releases/download/$UBO_VERSION/uBlock0_$UBO_VERSION.chromium.zip"
     echo "Downloading $url"
     curl -fL --retry 3 -o "$zip.part" "$url"
     mv "$zip.part" "$zip"
@@ -58,6 +59,15 @@ def patch(rel, old, new):
     if source.count(old) != 1:
         sys.exit(f"ubo.sh: {rel} no longer has exactly one {old.strip().splitlines()[0]!r}")
     open(path, "w").write(source.replace(old, new))
+patch("js/about.js",
+      "    dom.text('#aboutNameVer', `${appData.name} ${appData.version} (Helium)`);\n",
+      "    dom.text('#aboutNameVer', appData.name + ' ' + appData.version);\n")
+patch("assets/assets.json",
+      '\t\t"parent": "Helium filters",\n\t\t"title": "Helium filters \u2013 Annoyances",',
+      '\t\t"parent": "Built-in filters",\n\t\t"title": "Built-in filters \u2013 Annoyances",')
+patch("assets/assets.json",
+      '\t\t"parent": "Helium filters",\n\t\t"title": "Helium filters \u2013 Unbreak",',
+      '\t\t"parent": "Built-in filters",\n\t\t"title": "Built-in filters \u2013 Unbreak",')
 patch("js/background.js", "prefetchingDisabled: true,", "prefetchingDisabled: false,")
 patch("js/background.js", "    noDashboard: false,", "    noDashboard: true,")
 patch("js/background.js", "    autoUpdateDelayAfterLaunch: 37,", "    autoUpdateDelayAfterLaunch: 600,")
@@ -118,6 +128,30 @@ patch("js/start.js",
       "            return;\n"
       "        }\n",
       "")
+patch("js/storage.js",
+      "    let loadingPromise;\n"
+      "    let t0 = 0;\n",
+      "    let loadingPromise;\n"
+      "    let t0 = 0;\n"
+      "    let suspended = false;\n")
+patch("js/storage.js",
+      "        redirectEngine.freeze();\n"
+      "        vAPI.net.unsuspend();\n"
+      "        filteringBehaviorChanged();\n",
+      "        redirectEngine.freeze();\n"
+      "        if ( suspended ) {\n"
+      "            suspended = false;\n"
+      "            vAPI.net.unsuspend();\n"
+      "        }\n"
+      "        filteringBehaviorChanged();\n")
+patch("js/storage.js",
+      "        if ( vAPI.Net.canSuspend() ) {\n"
+      "            vAPI.net.suspend();\n"
+      "        }\n",
+      "        if ( vAPI.Net.canSuspend() && µb.readyToFilter ) {\n"
+      "            vAPI.net.suspend();\n"
+      "            suspended = true;\n"
+      "        }\n")
 patch("js/diff-updater.js",
       "const resolveURL = (path, url) => {\n",
       "const ardiaPatchAllowed = (patchPath, base, patchURL) => {\n"
@@ -553,6 +587,15 @@ patch("js/resources/proxy-apply.js",
       "            return proxyApplyFn.setProto(target, next);\n"
       "        }\n"
       "    };\n")
+patch("js/contentscript.js",
+      "        vAPI.messaging.send('contentscript', {\n"
+      "            what: 'shouldRenderNoscriptTags',\n"
+      "        });\n",
+      "        if ( document.getElementsByTagName('noscript').length !== 0 ) {\n"
+      "            vAPI.messaging.send('contentscript', {\n"
+      "                what: 'shouldRenderNoscriptTags',\n"
+      "            });\n"
+      "        }\n")
 PY
   [ -d "$ubo/ext" ] && mv "$ubo/ext" "$ubo/ext.old"
   mv "$ubo/ext.new" "$ubo/ext"
