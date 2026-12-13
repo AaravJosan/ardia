@@ -1,0 +1,13 @@
+{
+  "manifest": 3,
+  "id": "agent-spaces",
+  "name": "Agent Spaces",
+  "version": "0.1.0",
+  "description": "Follow scripted research tasks in the left dock and take over their tabs.",
+  "capabilities": { "chrome": true, "tabs": true },
+  "contributes": {
+    "docks": [
+      { "id": "agent-spaces.tasks", "title": "Agent Spaces", "edge": "left", "view": "src/panel.tsx" }
+    ]
+  }
+}
