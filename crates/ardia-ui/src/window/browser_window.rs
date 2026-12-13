@@ -2298,6 +2298,7 @@ impl BrowserWindowView {
             cx,
         );
         if self.panel.idle() {
+            self.panel.warm_index(&state, &self.window_id, cx);
             self.panel.refresh(
                 &state,
                 &self.window_id,
