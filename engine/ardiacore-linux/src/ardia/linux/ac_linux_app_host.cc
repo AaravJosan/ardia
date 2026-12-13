@@ -2430,7 +2430,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
                 "executeExtensionAction requires an extension id")));
             return;
           }
-          host->NoteExtensionViewBrowser(BrowserOf(contents));
+          host->NoteExtensionViewBrowser(host->BrowserOf(contents));
           std::move(reply).Run(base::Value(shown));
         },
         base::Unretained(this));
@@ -2459,7 +2459,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
             return;
           }
           if (url->is_string()) {
-            host->NoteExtensionViewBrowser(BrowserOf(contents));
+            host->NoteExtensionViewBrowser(host->BrowserOf(contents));
           }
           std::move(reply).Run(std::move(*url));
         },

@@ -47,10 +47,10 @@ class AppExtensionViewTests(unittest.TestCase):
     def test_the_view_belongs_to_the_page_that_asked_for_it_in_a_split_window(self):
         hooks = body(self.host, 'DesktopTabCallHooks TabCallHooks(')
         self.assertLess(hooks.index('ardia::LinuxExecuteExtensionAction('),
-                        hooks.index('NoteExtensionViewBrowser(BrowserOf(contents))'))
+                        hooks.index('host->NoteExtensionViewBrowser(host->BrowserOf(contents))'))
         side_panel = hooks[hooks.index('hooks.side_panel_url'):]
         self.assertLess(side_panel.index('ardia::LinuxExtensionSidePanelUrl('),
-                        side_panel.index('NoteExtensionViewBrowser(BrowserOf(contents))'))
+                        side_panel.index('host->NoteExtensionViewBrowser(host->BrowserOf(contents))'))
         shown = body(self.host, 'Browser* ShownBrowserIn(')
         self.assertLess(shown.index('extension_view_browsers_.find(window_handle)'),
                         shown.index('for (const auto& [browser, hosted] : hosted_)'))
