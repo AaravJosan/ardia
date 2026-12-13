@@ -473,6 +473,7 @@ a Windows build needs.
 | `chromium-ardia-container-partitions.patch` | applies | OS-neutral | Shared; Windows refuses container tabs (`Unsupported`), so no `ardia-container-*` partition exists there and every check this patch adds is false |
 | `chromium-adaptive-dark-web-content.patch` | applies | OS-neutral | Shared; `ac_adaptive_dark.cc` is a shared `chrome/browser/ardia` source Windows builds, and the app's `ac_adaptive_dark_set` engine service sets the hook there as on the Mac and Linux |
 | `chromium-hidden-document-pip-focus.patch` | applies | OS-neutral | The shared navigator shows Document Picture-in-Picture from hidden tabs without activating its window on Windows too (#9219). |
+| `chromium-extension-tab-opener.patch` | applies | OS-neutral | Windows reads the opener from the same strip at insertion. |
 
 The plan (`series_win.py`) is the 114 shared lines above marked "applies", in the series' order, then the 20
 Windows-only patches (`series-win`, [below](#windows-only-patches)): 134 in all. `test_patch_docs.py` fails when a
