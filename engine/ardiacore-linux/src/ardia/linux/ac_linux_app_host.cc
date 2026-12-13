@@ -3056,6 +3056,11 @@ class LinuxAppHost : public BrowserCollectionObserver,
             observer && !observer->profile_name().empty()) {
           return observer->profile_name();
         }
+        if (std::string offered =
+                core_.OfferProfileName(AppTabObserver::TabIdOf(opener));
+            !offered.empty()) {
+          return offered;
+        }
         Browser* opener_browser = BrowserOf(opener);
         auto found =
             opener_browser ? hosted_.find(opener_browser) : hosted_.end();

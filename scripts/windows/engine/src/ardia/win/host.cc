@@ -1446,6 +1446,11 @@ std::string Host::NameOf(Browser* browser,
           state && !state->profile_name().empty()) {
         return state->profile_name();
       }
+      if (std::string offered =
+              core_.OfferProfileName(TabState::TabIdOf(opener));
+          !offered.empty()) {
+        return offered;
+      }
       Browser* opener_browser = BrowserOf(opener);
       auto found =
           opener_browser ? hosted_.find(opener_browser) : hosted_.end();
