@@ -16,6 +16,7 @@ on:
       - iOS
       - Linux
       - Linux engine fixtures
+      - Mobile core
       - Rust
       - Stale pull requests
       - Vouch

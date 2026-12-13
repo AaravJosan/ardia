@@ -1031,8 +1031,18 @@ mod tests {
             .unwrap()
     }
 
-    fn family_state(source: &Path) -> Vec<(String, Vec<u8>, u64, std::time::SystemTime)> {
+    #[cfg(unix)]
+    fn file_identity(meta: &fs::Metadata) -> u64 {
         use std::os::unix::fs::MetadataExt;
+        meta.ino()
+    }
+
+    #[cfg(not(unix))]
+    fn file_identity(_meta: &fs::Metadata) -> u64 {
+        0
+    }
+
+    fn family_state(source: &Path) -> Vec<(String, Vec<u8>, u64, std::time::SystemTime)> {
         ["", "-wal", "-shm"]
             .iter()
             .map(|suffix| {
@@ -1043,7 +1053,7 @@ mod tests {
                 (
                     (*suffix).to_owned(),
                     fs::read(&path).unwrap(),
-                    meta.ino(),
+                    file_identity(&meta),
                     meta.modified().unwrap(),
                 )
             })

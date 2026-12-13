@@ -251,6 +251,7 @@ fn the_macs_rust_sync_applies_what_the_phone_wrote() {
             &me,
             &profile.sync_id,
             "phonesendaaaaaaaaaaaaaaaaa",
+            None,
         )
         .unwrap();
     assert!(

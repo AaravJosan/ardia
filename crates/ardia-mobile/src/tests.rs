@@ -875,6 +875,7 @@ async fn a_newer_database_is_named_and_left_alone() {
     assert!(database_in(dir.path()).exists());
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_locked_database_reads_as_protected_data_unavailable() {
     use std::os::unix::fs::PermissionsExt;

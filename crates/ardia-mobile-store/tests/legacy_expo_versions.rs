@@ -245,6 +245,7 @@ fn a_store_reset_after_the_import_does_not_bring_the_old_tabs_back() {
     assert!(store.snapshot().open.is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlinked_expo_database_is_not_followed() {
     let data = tempfile::tempdir().unwrap();

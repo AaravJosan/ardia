@@ -1,6 +1,9 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
+#[cfg(windows)]
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -265,14 +268,32 @@ enum Verdict {
     Expired,
 }
 
+#[cfg(unix)]
+const ITEM_OPEN_FLAGS: i32 = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+#[cfg(windows)]
+const ITEM_OPEN_FLAGS: u32 = windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+
+#[cfg(unix)]
+fn is_reparse_point(_metadata: &fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn is_reparse_point(metadata: &fs::Metadata) -> bool {
+    metadata.file_attributes()
+        & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+        != 0
+}
+
 fn open_item(path: &Path) -> Option<File> {
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .custom_flags(ITEM_OPEN_FLAGS)
         .open(path)
         .ok()?;
     let metadata = file.metadata().ok()?;
-    (metadata.is_file() && metadata.len() <= LONGEST_ITEM).then_some(file)
+    (metadata.is_file() && !is_reparse_point(&metadata) && metadata.len() <= LONGEST_ITEM)
+        .then_some(file)
 }
 
 fn judge(path: &Path, stem: &str, now_ms: i64) -> Verdict {
@@ -406,8 +427,6 @@ pub fn mark_applied(tx: &Transaction<'_>, id: &str, now_ms: i64) -> StoreResult<
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     const NOW: i64 = 1_700_000_000_000;
@@ -416,15 +435,17 @@ mod tests {
         format!("{NOW:013}-{}", uuid::Uuid::new_v4().hyphenated())
     }
 
+    #[cfg(unix)]
     fn judged_within(path: PathBuf, stem: String) -> Option<bool> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let kept = matches!(judge(&path, &stem, NOW), Verdict::Keep(_));
             let _ = tx.send(kept);
         });
-        rx.recv_timeout(Duration::from_secs(5)).ok()
+        rx.recv_timeout(std::time::Duration::from_secs(5)).ok()
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_fifo_swapped_in_after_listing_is_set_aside_without_blocking() {
         let dir = tempfile::tempdir().unwrap();
@@ -438,6 +459,7 @@ mod tests {
         assert_eq!(judged_within(path, stem), Some(false));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlink_swapped_in_after_listing_is_not_followed() {
         let dir = tempfile::tempdir().unwrap();
