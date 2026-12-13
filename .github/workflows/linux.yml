@@ -474,11 +474,12 @@ jobs:
           if [ -d "$flatpak_repo" ]; then
             (
               started=$SECONDS rc=0
-              {
+              (
+                set -euo pipefail
                 timeout -k 1m 20m python3 scripts/linux/linux_formats.py bundle-flatpak --cpu "$CPU" --repo "$flatpak_repo" --destination "$flatpak_pkg"
                 flatpak info --file-metadata "$flatpak_pkg" >/dev/null
                 (cd "$(dirname "$flatpak_pkg")" && sha256sum "$(basename "$flatpak_pkg")" > "$(basename "$flatpak_pkg").sha256")
-              } >"$logs/flatpak-bundle.log" 2>&1 || rc=$?
+              ) >"$logs/flatpak-bundle.log" 2>&1 || rc=$?
               echo "$((SECONDS - started)) $rc" >"$logs/flatpak-bundle.time"
               exit "$rc"
             ) &
@@ -509,7 +510,8 @@ jobs:
           export ARDIA_PREFETCHED_IMAGES="${prefetched[*]}"
           (
             started=$SECONDS rc=0
-            {
+            (
+              set -euo pipefail
               sha=$(sha256sum "$tar_pkg" | cut -d" " -f1)
               python3 -I scripts/linux/linux_formats.py flathub --cpu "$CPU" --version "$VERSION" --sha256 "$sha" --out "$RUNNER_TEMP/flathub" --screenshots-ref "$GITHUB_SHA"
               for attempt in 1 2 3; do
@@ -518,9 +520,11 @@ jobs:
                 [ "$attempt" = 3 ] && { echo "::error::could not pull $FLATHUB_LINT"; exit 1; }
                 sleep $((attempt * 10))
               done
-              timeout -k 30s 15m docker run --rm -v "$RUNNER_TEMP/flathub:/flathub:ro" "$FLATHUB_LINT" manifest /flathub/dev.ardia.Ardia.json
-              timeout -k 30s 15m docker run --rm -v "$RUNNER_TEMP/flathub:/flathub:ro" --entrypoint appstreamcli "$FLATHUB_LINT" validate --no-net --explain /flathub/dev.ardia.Ardia.metainfo.xml
-            } >"$logs/flathub-lint.log" 2>&1 || rc=$?
+              manifest_rc=0 appstream_rc=0
+              timeout -k 30s 15m docker run --rm -v "$RUNNER_TEMP/flathub:/flathub:ro" "$FLATHUB_LINT" manifest /flathub/dev.ardia.Ardia.json || manifest_rc=$?
+              timeout -k 30s 15m docker run --rm -v "$RUNNER_TEMP/flathub:/flathub:ro" --entrypoint appstreamcli "$FLATHUB_LINT" validate --no-net --explain /flathub/dev.ardia.Ardia.metainfo.xml || appstream_rc=$?
+              [ "$manifest_rc" = 0 ] && [ "$appstream_rc" = 0 ]
+            ) >"$logs/flathub-lint.log" 2>&1 || rc=$?
             echo "$((SECONDS - started)) $rc" >"$logs/flathub-lint.time"
             exit "$rc"
           ) &

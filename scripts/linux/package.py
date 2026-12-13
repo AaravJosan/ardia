@@ -295,8 +295,18 @@ def stage_runtime(output, app_lib, root, content_blocker=None, version=None, cli
 
 def pack_staged(root, destination, version=None, deb=None, appimage=None, rpm=None, flatpak=None, xz_level=None, fast=False, flatpak_repo=None, cpu=runtime_files.TARGET_CPU):
     cpu = runtime_files.check_cpu(cpu)
+    for binary in (root / 'lib/ardia' / BROWSER_NAME, root / 'lib/ardia' / APP_LIBRARY_NAME):
+        if binary.is_file():
+            machine = runtime_files.elf_machine(binary)
+            if machine is not None and machine != runtime_files.ELF_MACHINES[cpu]:
+                raise ValueError(f'{binary} is not an ELF for {cpu}')
+    staged_version_file = root / 'lib/ardia/VERSION'
     if version is not None:
         check_version(version)
+        if staged_version_file.is_file():
+            staged_version = staged_version_file.read_text().strip()
+            if staged_version != version:
+                raise ValueError(f'staged tree holds VERSION {staged_version}, not {version}')
     if deb is not None:
         if version is None:
             raise ValueError('a package with a .deb needs --version')

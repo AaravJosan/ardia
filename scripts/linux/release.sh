@@ -300,7 +300,14 @@ flatpak_built=1
 flatpak_pid=""
 if command -v flatpak >/dev/null && command -v flatpak-builder >/dev/null; then
   if [ -n "$defer_flatpak_repo" ]; then
-    rm -rf "$defer_flatpak_repo"
+    if [ -e "$defer_flatpak_repo" ]; then
+      [ -d "$defer_flatpak_repo" ] || die "--defer-flatpak-bundle $defer_flatpak_repo is not a directory"
+      if [ -n "$(ls -A "$defer_flatpak_repo")" ]; then
+        [ -f "$defer_flatpak_repo/config" ] && [ -d "$defer_flatpak_repo/objects" ] \
+          || die "--defer-flatpak-bundle $defer_flatpak_repo is neither empty nor a Flatpak OSTree repository"
+      fi
+      rm -rf "$defer_flatpak_repo"
+    fi
     start_bg "$out/flatpak-build.log" timeout -k 1m 20m python3 scripts/linux/linux_formats.py from-dir --cpu "$cpu" --dir "$stage_root" --version "$version" --flatpak-repo "$defer_flatpak_repo"
   else
     start_bg "$out/flatpak-build.log" timeout -k 1m 20m python3 scripts/linux/linux_formats.py from-dir --cpu "$cpu" --dir "$stage_root" --version "$version" --flatpak "$out/$flatpak_name"

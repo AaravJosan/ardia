@@ -118,9 +118,11 @@ else
     fetch_items+=("$base_build"$'\t'"$base_url"$'\t'"$base_length"$'\t'"$base_signature"$'\t'"$base_name")
   done <<<"$base_lines"
   fetch_pids=()
+  fetch_idx=0
   for item in ${fetch_items[@]+"${fetch_items[@]}"}; do
     IFS=$'\t' read -r base_build base_url base_length base_signature base_name <<<"$item"
-    staging="$updates.fetch/$base_build"
+    fetch_idx=$((fetch_idx + 1))
+    staging="$updates.fetch/$fetch_idx"
     mkdir -p "$staging"
     (
       base_zip="$staging/$base_name"
@@ -159,9 +161,11 @@ else
   for pid in ${fetch_pids[@]+"${fetch_pids[@]}"}; do
     wait "$pid" || true
   done
+  fetch_idx=0
   for item in ${fetch_items[@]+"${fetch_items[@]}"}; do
     IFS=$'\t' read -r base_build base_url base_length base_signature base_name <<<"$item"
-    staging="$updates.fetch/$base_build"
+    fetch_idx=$((fetch_idx + 1))
+    staging="$updates.fetch/$fetch_idx"
     status="$(cat "$staging/.status" 2>/dev/null || echo download)"
     case "$status" in
       ok)

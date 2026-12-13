@@ -293,6 +293,10 @@ class LinuxGpuiPackageTests(unittest.TestCase):
             self.assertIn('ardia/lib/ardia/ardia', names)
             self.assertIn('ardia/lib/ardia/libardia_app.so', names)
             self.assertIn('ardia/lib/ardia/VERSION', names)
+            with self.assertRaisesRegex(ValueError, 'is not an ELF for arm64'):
+                package.pack_staged(staged, root / 'wrong-cpu.tar.xz', version='0.3.0', fast=True, cpu='arm64')
+            with self.assertRaisesRegex(ValueError, 'staged tree holds VERSION 0.3.0, not 0.4.0'):
+                package.pack_staged(staged, root / 'wrong-ver.tar.xz', version='0.4.0', fast=True)
 
 
 if __name__ == '__main__':

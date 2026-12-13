@@ -309,22 +309,27 @@ start_bg "$symbols_log" "$root/scripts/lib/pack-symbols.sh" --app "$app" "$archi
 symbols_pid="$bg_pid"
 prefetch_dir="$work/delta-prefetch"
 prefetch_pid=""
-if [ "${APPCAST_DELTAS:-3}" != 0 ] && [ -s "$base_feed" ]; then
+prefetch_started="$SECONDS"
+prefetch_budget="${APPCAST_DELTA_FETCH_SECONDS:-180}"
+prefetch_min="${APPCAST_DELTA_FETCH_MIN_SECONDS:-30}"
+if [ "${APPCAST_DELTAS:-3}" != 0 ] && [ -s "$base_feed" ] \
+  && [[ "$prefetch_budget" =~ ^[0-9]+$ ]] && [[ "$prefetch_min" =~ ^[0-9]+$ ]] \
+  && [ "$((10#$prefetch_budget))" -gt 0 ] && [ "$((10#$prefetch_budget))" -ge "$((10#$prefetch_min))" ]; then
   mkdir -p "$prefetch_dir"
   prefetch_log="$work/prefetch.log"
   start_bg "$prefetch_log" bash -euo pipefail -c '
-    base_feed="$1" version="$2" count="$3" out="$4" appcast_py="$5"
+    base_feed="$1" version="$2" count="$3" out="$4" appcast_py="$5" max_time="$6"
     lines="$(python3 -I "$appcast_py" delta-bases "$base_feed" "$version" "$count" 2>/dev/null || true)"
     pids=()
     while read -r build url _ _; do
       [ -n "$build" ] || continue
       name="${url##*/}"
       mkdir -p "$out/$build"
-      (curl -fsSL --retry 3 --connect-timeout 20 --max-time 600 -o "$out/$build/$name.part" "$url" && mv "$out/$build/$name.part" "$out/$build/$name") &
+      (curl -fsSL --retry 3 --connect-timeout 20 --max-time "$max_time" -o "$out/$build/$name.part" "$url" && mv "$out/$build/$name.part" "$out/$build/$name") &
       pids+=("$!")
     done <<<"$lines"
     for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid" || true; done
-  ' _ "$base_feed" "$version" "${APPCAST_DELTAS:-3}" "$prefetch_dir" "$root/.claude/skills/release/scripts/appcast.py"
+  ' _ "$base_feed" "$version" "${APPCAST_DELTAS:-3}" "$prefetch_dir" "$root/.claude/skills/release/scripts/appcast.py" "$((10#$prefetch_budget))"
   prefetch_pid="$bg_pid"
 fi
 [ "$phase" = sign ] || "$stages/launch-check.sh" "$app"
@@ -364,6 +369,12 @@ if [ "${RELEASE_SKIP_DMG:-0}" != 1 ]; then
   dmg_pid="$bg_pid"
 fi
 
+if [ -n "$prefetch_pid" ] && [[ "$prefetch_budget" =~ ^[0-9]+$ ]]; then
+  prefetch_elapsed=$((SECONDS - prefetch_started))
+  remaining_fetch=$((10#$prefetch_budget - prefetch_elapsed))
+  [ "$remaining_fetch" -gt 0 ] || remaining_fetch=0
+  export APPCAST_DELTA_FETCH_SECONDS="$remaining_fetch"
+fi
 APPCAST_PREFETCH_DIR="$prefetch_dir" SPARKLE_BIN="$sparkle" SPARKLE_KEY_FILE="$sparkle_key_file" "$stages/appcast.sh" "$dist" "$version" "$headline" "$notes_body" "$base_feed" ${phased:+"$phased"} \
   || die "building appcast and Sparkle deltas failed (above)"
 if [ -n "$dmg_pid" ]; then

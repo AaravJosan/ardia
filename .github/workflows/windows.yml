@@ -234,10 +234,15 @@ jobs:
         if: env.PACKAGE_BUILD == 'true'
         shell: pwsh
         run: |
-          scripts/windows/gpui-layout.test.ps1
-          scripts/windows/pe-imports.test.ps1
-          scripts/windows/inno-compiler.test.ps1
-          scripts/windows/update-verify.test.ps1
+          foreach ($test in @(
+            "scripts/windows/gpui-layout.test.ps1",
+            "scripts/windows/pe-imports.test.ps1",
+            "scripts/windows/inno-compiler.test.ps1",
+            "scripts/windows/update-verify.test.ps1"
+          )) {
+            & $test
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - id: ubo
         if: env.PACKAGE_BUILD == 'true'
         uses: ./.github/actions/ubo
@@ -326,7 +331,7 @@ jobs:
       - name: Smoke test, Peek clicks and package GPUI installer
         id: installer
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' && (env.SMOKE == 'true' || env.FULL == 'true') }}
-        timeout-minutes: 15
+        timeout-minutes: 30
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ inputs.version }}

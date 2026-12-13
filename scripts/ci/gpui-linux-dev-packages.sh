@@ -28,8 +28,11 @@ if ! sudo apt-get "${options[@]}" install -y -qq --no-install-recommends --downl
   if [ -r /etc/apt/sources.list.d/ubuntu.sources ]; then
     sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
   fi
-  sudo apt-get "${options[@]}" "${sources[@]}" update -qq
-  sudo apt-get "${options[@]}" install -y -qq --no-install-recommends --download-only "${libraries[@]}"
+  sudo apt-get "${options[@]}" "${sources[@]}" update -qq || true
+  if ! sudo apt-get "${options[@]}" install -y --no-install-recommends --download-only "${libraries[@]}"; then
+    sudo apt-get "${options[@]}" update
+    sudo apt-get "${options[@]}" install -y --no-install-recommends --download-only "${libraries[@]}"
+  fi
 fi
 cached=("$archives"/*.deb)
 if (( ${#cached[@]} )); then

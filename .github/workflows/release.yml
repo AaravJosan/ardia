@@ -629,8 +629,9 @@ jobs:
         env:
           DIST: ${{ steps.paths.outputs.dist }}
         run: |
-          ditto -x -k "$DIST/Ardia-$VERSION.zip" "$DIST"
-          [ -d "$DIST/Ardia.app" ] || { echo "::error::Ardia-$VERSION.zip held no Ardia.app"; exit 1; }
+          mkdir -p "$DIST/export"
+          ditto -x -k "$DIST/Ardia-$VERSION.zip" "$DIST/export"
+          [ -d "$DIST/export/Ardia.app" ] || { echo "::error::Ardia-$VERSION.zip held no Ardia.app"; exit 1; }
       - name: Signing
         env:
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
