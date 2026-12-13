@@ -151,6 +151,24 @@ impl LittleArdiaWindowView {
                 })
             }),
             cx.subscribe_in(&panel.input, window, Self::on_panel_input),
+            cx.subscribe_in(
+                &panel.input,
+                window,
+                |this, _, _: &crate::omnibox::IndexReady, window, cx| {
+                    let keyword = this.panel.waiting_for_keyword();
+                    let Some(keys) = this.panel.resume_index(&this.state, &this.window_id, cx)
+                    else {
+                        return;
+                    };
+                    if keyword {
+                        this.request_providers(window, cx);
+                    }
+                    for key in keys {
+                        this.handle_panel_msg(crate::omnibox::PanelMsg::Key(key), window, cx);
+                    }
+                    cx.notify();
+                },
+            ),
             cx.subscribe_in(&little_find.input, window, Self::on_find_input),
             cx.subscribe_in(&little_find.replace, window, Self::on_replace_input),
             cx.observe_window_appearance(window, |this, window, cx| {
@@ -361,6 +379,7 @@ impl LittleArdiaWindowView {
         let style =
             crate::omnibox::view::field_style(&self.look, crate::omnibox::Variant::Dropdown);
         let state = Arc::clone(&self.state);
+        self.panel.warm_index(&state, &self.window_id, cx);
         self.panel.prepare_variant(
             &state,
             crate::omnibox::Variant::Dropdown,
@@ -568,6 +587,33 @@ impl LittleArdiaWindowView {
         self.sync(Topics::ALL, window, cx);
     }
 
+    fn request_providers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let host = Arc::clone(&self.host);
+        let profile =
+            crate::omnibox::provider_queries::window_profile(&self.state, &self.window_id);
+        crate::omnibox::provider_queries::query_providers(
+            &host,
+            profile,
+            &mut self.panel,
+            window,
+            cx,
+            |this: &mut Self, answer, window, cx| {
+                let state = Arc::clone(&this.state);
+                let chosen = this.panel.take_provider_rows(
+                    answer,
+                    &state,
+                    &this.window_id,
+                    ardia_state::store::now_ms(),
+                    cx,
+                );
+                if let Some(outcome) = chosen {
+                    this.run_panel_outcome(outcome, window, cx);
+                }
+                cx.notify();
+            },
+        );
+    }
+
     fn on_panel_input(
         &mut self,
         _: &Entity<TextInput>,
@@ -590,30 +636,7 @@ impl LittleArdiaWindowView {
                     ardia_state::store::now_ms(),
                     cx,
                 );
-                let host = Arc::clone(&self.host);
-                let profile =
-                    crate::omnibox::provider_queries::window_profile(&state, &self.window_id);
-                crate::omnibox::provider_queries::query_providers(
-                    &host,
-                    profile,
-                    &mut self.panel,
-                    window,
-                    cx,
-                    |this: &mut Self, answer, window, cx| {
-                        let state = Arc::clone(&this.state);
-                        let chosen = this.panel.take_provider_rows(
-                            answer,
-                            &state,
-                            &this.window_id,
-                            ardia_state::store::now_ms(),
-                            cx,
-                        );
-                        if let Some(outcome) = chosen {
-                            this.run_panel_outcome(outcome, window, cx);
-                        }
-                        cx.notify();
-                    },
-                );
+                self.request_providers(window, cx);
                 cx.notify();
             }
             InputEvent::Submit(SubmitKind::Plain | SubmitKind::Alternate | SubmitKind::Shift) => {
@@ -668,6 +691,11 @@ impl LittleArdiaWindowView {
         let state = Arc::clone(&self.state);
         let engine = state.default_search_engine();
         let now = ardia_state::store::now_ms();
+        if let PanelMsg::Key(key) = &msg
+            && self.panel.queue_key(*key)
+        {
+            return;
+        }
         let last = self.panel.result.items.len().saturating_sub(1);
         let outcome = match msg {
             PanelMsg::Key(PanelKey::PageUp) => {

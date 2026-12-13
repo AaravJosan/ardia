@@ -81,6 +81,7 @@ pub struct SplitEmptyPane {
     pub focused: bool,
     pub text: String,
     _input: Subscription,
+    _index: Subscription,
 }
 
 impl SplitEmptyPane {
@@ -262,6 +263,32 @@ impl BrowserWindowView {
                     cx.subscribe_in(&panel.input, window, move |this, _, event, window, cx| {
                         this.on_split_empty_input(tab.clone(), event, window, cx)
                     });
+                let tab = id.clone();
+                let index = cx.subscribe_in(
+                    &panel.input,
+                    window,
+                    move |this, _, _: &crate::omnibox::IndexReady, window, cx| {
+                        let Some(pane) = this.split_empty.panes.get_mut(&tab) else {
+                            return;
+                        };
+                        let Some(keys) = pane.panel.resume_index(&this.state, &this.window_id, cx)
+                        else {
+                            return;
+                        };
+                        for key in keys {
+                            match key {
+                                crate::omnibox::PanelKey::Enter { .. } => {
+                                    this.split_empty_go(&tab, window, cx)
+                                }
+                                crate::omnibox::PanelKey::Previous => {
+                                    this.split_empty_move(&tab, -1)
+                                }
+                                _ => this.split_empty_move(&tab, 1),
+                            }
+                        }
+                        cx.notify();
+                    },
+                );
                 if !focused && let Some(before) = before {
                     window.focus(&before, cx);
                 }
@@ -275,6 +302,7 @@ impl BrowserWindowView {
                         focused,
                         text: String::new(),
                         _input: sub,
+                        _index: index,
                     },
                 );
                 continue;
@@ -450,6 +478,27 @@ impl BrowserWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        use crate::omnibox::PanelKey;
+        let key = match event {
+            InputEvent::Up => Some(PanelKey::Previous),
+            InputEvent::Down | InputEvent::Tab => Some(PanelKey::Next),
+            InputEvent::Submit(_) => Some(PanelKey::Enter {
+                meta: false,
+                alt: false,
+                shift: false,
+                ctrl: false,
+            }),
+            _ => None,
+        };
+        if let Some(key) = key
+            && self
+                .split_empty
+                .panes
+                .get_mut(&tab)
+                .is_some_and(|pane| pane.panel.queue_key(key))
+        {
+            return;
+        }
         match event {
             InputEvent::Changed { deleting } => {
                 let state = std::sync::Arc::clone(&self.state);
@@ -542,6 +591,7 @@ impl BrowserWindowView {
                 pane.selected = None;
                 pane.picked = None;
                 pane.text.clear();
+                pane.panel.reset_typed();
                 pane.panel.input.update(cx, |input, cx| {
                     input.set_text("", false, cx);
                     input.set_placeholder(SEARCH_PLACEHOLDER, cx);

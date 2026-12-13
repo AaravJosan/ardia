@@ -390,6 +390,7 @@ impl BrowserWindowView {
                 })
             }),
             cx.subscribe_in(&panel.input, window, Self::on_panel_input),
+            cx.subscribe_in(&panel.input, window, Self::on_index_ready),
             cx.subscribe_in(&find_input, window, Self::on_find_input),
             cx.subscribe_in(&replace_input, window, Self::on_replace_input),
             cx.subscribe_in(&rename_input, window, Self::on_rename_input),
@@ -602,6 +603,8 @@ impl BrowserWindowView {
             _host: host_link,
             _subscriptions: subscriptions,
         };
+        view.panel
+            .warm_active_index(&view.state, &view.window_id, cx);
         view.sync_shortcuts(cx);
         view.sync_app_appearance(cx);
         view.sync_key_appearance(window, cx);
@@ -999,6 +1002,14 @@ impl BrowserWindowView {
             changed && !library_only && crate::window::panes::page_details_only(&self.state, &next);
         let shown_before = changed.then(|| self.shown_page_ids());
         self.state = next;
+        if changed
+            && topics.intersects(
+                Topics::HISTORY | Topics::BOOKMARKS | Topics::TYPED_REDIRECTS | Topics::WINDOWS,
+            )
+        {
+            self.panel
+                .warm_active_index(&self.state, &self.window_id, cx);
+        }
         self.applied_revision = self.applied_revision.max(revision);
         self.forget_viewport_focus_if_active_changed();
         if changed {
@@ -2320,8 +2331,8 @@ impl BrowserWindowView {
             window,
             cx,
         );
+        self.panel.warm_index(&state, &self.window_id, cx);
         if self.panel.idle() {
-            self.panel.warm_index(&state, &self.window_id, cx);
             self.panel.refresh(
                 &state,
                 &self.window_id,

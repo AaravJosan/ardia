@@ -2,6 +2,7 @@ pub mod chosen;
 pub mod frame;
 pub mod hero;
 mod index;
+pub(crate) use index::IndexReady;
 pub mod key_loss;
 pub mod labels;
 pub mod motion;
@@ -262,6 +263,7 @@ pub struct CommandPanel {
     split_from: bool,
     hero_saved: HashMap<TabId, String>,
     index: Option<IndexCache>,
+    pending_index: Option<index::PendingIndex>,
     hosts: Option<HostsCache>,
     actions: Arc<Vec<CommandAction>>,
     open: bool,
@@ -504,6 +506,7 @@ impl CommandPanel {
             split_from: false,
             hero_saved: HashMap::new(),
             index: None,
+            pending_index: None,
             hosts: None,
             actions: Arc::new(Vec::new()),
             open: false,
@@ -586,6 +589,7 @@ impl CommandPanel {
     }
 
     fn reset_bar(&mut self) {
+        self.pending_index = None;
         self.typed.clear();
         self.edited = false;
         self.completion.clear();
@@ -809,6 +813,28 @@ impl CommandPanel {
         hosts
     }
 
+    fn space_scope(
+        &mut self,
+        keyword: &str,
+        state: &BrowserState,
+        window: &WindowId,
+        indexed: &IndexedState,
+    ) -> Option<SearchScope> {
+        let engines = state.search_engines();
+        let hosts = self.known_hosts(state, window, indexed);
+        let keywords = keyword_providers(&self.providers);
+        keyword_scope(
+            keyword,
+            &ScopeSources {
+                engines: &engines,
+                custom_sites: &state.settings.custom_site_searches,
+                hosts: &hosts,
+                providers: &keywords,
+                hosts_sorted: true,
+            },
+        )
+    }
+
     pub fn refresh(
         &mut self,
         state: &BrowserState,
@@ -821,29 +847,33 @@ impl CommandPanel {
         let before = self.typed.clone();
         let next = self.input.read(cx).typed().to_owned();
         self.shown_rows_key = None;
+        let keyword = self
+            .pending_index
+            .take()
+            .and_then(|pending| pending.keyword)
+            .filter(|keyword| next.starts_with(&keyword.from))
+            .or_else(|| keyword_by_space(&before, &next));
         if self.scope.is_none()
             && self.keyword_scopes
-            && let Some(by_space) = keyword_by_space(&before, &next)
+            && let Some(by_space) = keyword
         {
-            let indexed = self.index(state, window);
-            let engines = state.search_engines();
-            let hosts = self.known_hosts(state, window, &indexed);
-            let keywords = keyword_providers(&self.providers);
-            let sources = ScopeSources {
-                engines: &engines,
-                custom_sites: &state.settings.custom_site_searches,
-                hosts: &hosts,
-                providers: &keywords,
-                hosts_sorted: true,
+            let Some(indexed) = self.prepare_suggestions(state, window, true, cx) else {
+                self.prevent_inline = deleting || inserted_many(&before, &next);
+                self.typed = next;
+                self.edited = true;
+                self.defer_rows();
+                self.pending_index.get_or_insert_default().keyword = Some(by_space);
+                return;
             };
-            if let Some(scope) = keyword_scope(&by_space.keyword, &sources) {
+            if let Some(scope) = self.space_scope(&by_space.keyword, state, window, &indexed) {
                 self.scope = Some(scope);
                 self.scope_from = by_space.from;
-                self.typed.clear();
+                self.typed = next[self.scope_from.len()..].to_owned();
                 self.forget_remote();
                 self.edited = true;
-                self.input
-                    .update(cx, |input, cx| input.set_text("", false, cx));
+                self.input.update(cx, |input, cx| {
+                    input.set_text(self.typed.clone(), false, cx)
+                });
                 self.rebuild(state, window, true, now, cx);
                 return;
             }
@@ -873,8 +903,19 @@ impl CommandPanel {
         cx: &mut gpui::App,
     ) {
         self.prevent_inline = prevent_inline;
+        if self.pending_index.is_some() {
+            return;
+        }
         self.refresh_plugin_actions(cx);
-        let indexed = self.queries_index().then(|| self.index(state, window));
+        let indexed = if self.queries_index() {
+            let Some(indexed) = self.prepare_suggestions(state, window, true, cx) else {
+                self.defer_rows();
+                return;
+            };
+            Some(indexed)
+        } else {
+            None
+        };
         let result = match &indexed {
             Some(indexed) => self.suggest(state, window, prevent_inline, now, &indexed.index),
             None if self.idle() => open_tab_start(state, window),
@@ -1103,6 +1144,13 @@ impl CommandPanel {
     }
 
     pub fn move_by(&mut self, delta: i32, cx: &mut gpui::App) {
+        if self.queue_key(if delta < 0 {
+            PanelKey::Previous
+        } else {
+            PanelKey::Next
+        }) {
+            return;
+        }
         self.step(delta);
         self.apply_field(cx);
         self.release_rows_after_key(cx);
@@ -1122,6 +1170,9 @@ impl CommandPanel {
     ) {
         if shift {
             self.move_by(-1, cx);
+            return;
+        }
+        if self.queue_key(PanelKey::Tab) {
             return;
         }
         let key = site_search_key(
@@ -1360,6 +1411,14 @@ impl CommandPanel {
         engine: &SearchEngine,
         cx: &mut gpui::App,
     ) -> Outcome {
+        if self.queue_key(PanelKey::Enter {
+            meta: disposition == Disposition::NewTab,
+            alt: disposition == Disposition::Split,
+            shift: disposition == Disposition::NewWindow,
+            ctrl: false,
+        }) {
+            return Outcome::Stay;
+        }
         let index = (!self.result.items.is_empty()).then(|| self.selected_index());
         self.choose(index, disposition, engine, cx)
     }
@@ -1417,10 +1476,12 @@ impl CommandPanel {
         cx: &mut gpui::App,
     ) {
         self.release_rows(cx);
+        self.shown_rows_key = None;
         let keep = self.selected;
-        self.index = None;
         self.rebuild(state, window, true, now, cx);
-        if let Some(at) = keep {
+        if let Some(pending) = &mut self.pending_index {
+            pending.selection = keep;
+        } else if let Some(at) = keep {
             self.select(at, cx);
         }
     }
@@ -1472,7 +1533,10 @@ impl CommandPanel {
     pub fn provider_requests(&self) -> Vec<(String, String, ProviderQuery)> {
         let query = self.typed.trim();
         let scoped = self.scope.as_ref().is_some_and(|s| s.provider_id.is_some());
-        if (!scoped && query.is_empty()) || query.chars().count() > PROVIDER_MAX_QUERY {
+        if self.waiting_for_keyword()
+            || (!scoped && query.is_empty())
+            || query.chars().count() > PROVIDER_MAX_QUERY
+        {
             return Vec::new();
         }
         self.provider_targets()
@@ -1611,7 +1675,8 @@ impl CommandPanel {
                     | ardia_state::omnibox::site_search::ScopeKind::Provider
             )
         ) || self.in_custom_site_scope();
-        if !state.settings.search_suggestions
+        if self.waiting_for_keyword()
+            || !state.settings.search_suggestions
             || profile.is_incognito()
             || query.is_empty()
             || self.idle()
@@ -2769,7 +2834,7 @@ mod tests {
         .unwrap();
 
         let mut panel = cx.update(CommandPanel::new);
-        let indexed = panel.index(&s, &win_p1);
+        let indexed = cx.update(|cx| panel.prepare_suggestions(&s, &win_p1, true, cx).unwrap());
         let h1 = panel.known_hosts(&s, &win_p1, &indexed);
         let h1_hit = panel.known_hosts(&s, &win_p1, &indexed);
         assert!(Arc::ptr_eq(&h1, &h1_hit));

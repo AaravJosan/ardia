@@ -121,6 +121,7 @@ impl BrowserWindowView {
             .is_some_and(|w| w.kind == WindowKind::Incognito);
         let style = field_style(&self.look, Variant::Hero);
         let state = std::sync::Arc::clone(&self.state);
+        self.panel.warm_index(&state, &self.window_id, cx);
         self.panel.open_hero(&state, &tab, style, window, cx);
         let opened = ardia_telemetry::ids::now_ms();
         ardia_telemetry::journeys::bar_committed(tab.as_str(), opened);
@@ -169,14 +170,7 @@ impl BrowserWindowView {
                 }
                 self.panel
                     .refresh(&state, &self.window_id, *deleting, Self::now(), cx);
-                if let Some(tab) = &hero
-                    && !self.panel.result.items.is_empty()
-                {
-                    ardia_telemetry::journeys::suggestions(
-                        tab.as_str(),
-                        ardia_telemetry::ids::now_ms(),
-                    );
-                }
+                self.track_suggestions();
                 self.request_remote(window, cx);
                 self.request_providers(window, cx);
                 Outcome::Stay
@@ -213,12 +207,48 @@ impl BrowserWindowView {
         cx.notify();
     }
 
+    fn track_suggestions(&self) {
+        if self.panel.is_hero()
+            && let Some(tab) = &self.panel.hero_tab
+            && !self.panel.result.items.is_empty()
+        {
+            ardia_telemetry::journeys::suggestions(tab.as_str(), ardia_telemetry::ids::now_ms());
+        }
+    }
+
+    pub(crate) fn on_index_ready(
+        &mut self,
+        _: &gpui::Entity<super::TextInput>,
+        _: &super::IndexReady,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keyword = self.panel.waiting_for_keyword();
+        let Some(keys) = self.panel.resume_index(&self.state, &self.window_id, cx) else {
+            return;
+        };
+        self.track_suggestions();
+        if keyword {
+            self.request_remote(window, cx);
+            self.request_providers(window, cx);
+        }
+        for key in keys {
+            self.panel_msg(PanelMsg::Key(key), window, cx);
+        }
+        cx.notify();
+    }
+
     pub(crate) fn panel_msg(&mut self, msg: PanelMsg, window: &mut Window, cx: &mut Context<Self>) {
         if !self.panel.is_open() {
             return;
         }
         let state = std::sync::Arc::clone(&self.state);
         let engine = state.default_search_engine();
+        if let PanelMsg::Key(key) = &msg
+            && self.panel.queue_key(*key)
+        {
+            return;
+        }
         let last = self.panel.result.items.len().saturating_sub(1);
         let outcome = match msg {
             PanelMsg::Key(PanelKey::PageUp) => {

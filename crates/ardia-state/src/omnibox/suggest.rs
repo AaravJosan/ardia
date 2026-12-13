@@ -1,6 +1,8 @@
 mod groups;
 pub use groups::matching_groups;
 mod history;
+mod matches;
+use matches::{MatchFilter, QueryFilter};
 mod indexed_url;
 use indexed_url::{IndexedUrl, clip, words_of};
 use memchr::memmem::Finder;
@@ -321,6 +323,7 @@ impl Candidate {
 #[derive(Clone, Debug, Default)]
 pub struct SuggestionIndex {
     pages: Vec<Candidate>,
+    filters: Vec<MatchFilter>,
     by_key: HashMap<String, usize>,
     visits_at: HashMap<String, SavedRow>,
     marks_at: HashMap<String, SavedRow>,
@@ -396,6 +399,7 @@ impl SuggestionIndex {
                 index.pages.push(c);
             }
         }
+        index.filters = index.pages.iter().map(MatchFilter::new).collect();
         index
     }
 
@@ -563,11 +567,19 @@ impl Query {
         s
     }
 
-    fn score_word(&self, c: &Candidate) -> f64 {
-        let (si, ti) = (
-            self.q_finder.find(c.shown.lower.as_bytes()),
-            self.q_finder.find(c.title_lower.as_bytes()),
-        );
+    fn score_word(&self, c: &Candidate, url: bool, title: bool) -> f64 {
+        let si = if !url {
+            None
+        } else if c.shown.lower.as_bytes().starts_with(self.q_finder.needle()) {
+            Some(0)
+        } else {
+            self.q_finder.find(c.shown.lower.as_bytes())
+        };
+        let ti = if title {
+            self.q_finder.find(c.title_lower.as_bytes())
+        } else {
+            None
+        };
         if si.is_none() && ti.is_none() {
             return 0.0;
         }
@@ -589,7 +601,7 @@ impl Query {
 
     fn score(&self, c: &Candidate) -> f64 {
         if self.tokens.len() == 1 {
-            self.score_word(c)
+            self.score_word(c, true, true)
         } else {
             self.score_words(c)
         }
@@ -971,17 +983,24 @@ pub fn build_suggestions(
     let has_renamed = !renamed_keys.is_empty();
     let mut page_tab_cursor = 0usize;
     let page_tabs_len = page_tabs.len();
-    for (page_idx, listed, c) in index
-        .pages
+    let filter = QueryFilter::new(&parsed);
+    for (page_idx, listed, c, m) in index
+        .filters
         .iter()
         .enumerate()
-        .map(|(i, c)| (i, true, c))
-        .chain(extra.iter().map(|c| (usize::MAX, false, c)))
+        .filter_map(|(i, bits)| {
+            let score = filter.score(bits, &parsed, &index.pages[i]);
+            (score > 0.0).then(|| (i, true, &index.pages[i], score))
+        })
+        .chain(
+            extra
+                .iter()
+                .map(|c| (usize::MAX, false, c, parsed.score(c))),
+        )
     {
         if listed && has_renamed && renamed_keys.contains(c.key.as_str()) {
             continue;
         }
-        let m = parsed.score(c);
         if m <= 0.0 {
             continue;
         }
@@ -1052,7 +1071,7 @@ pub fn build_suggestions(
                         segment.pick_cut = cut.is_some();
                     }
                 }
-            } else if inline_match(c, &q) && inline.as_ref().is_none_or(|i| s > i.s) {
+            } else if inline.as_ref().is_none_or(|i| s > i.s) && inline_match(c, &q) {
                 inline = Some(ranked());
             }
         }
