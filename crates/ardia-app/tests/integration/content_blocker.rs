@@ -524,6 +524,19 @@ fn a_stale_hidden_blocker_window_recovers_on_try_again() {
     engine
         .close_window(window)
         .expect("engine drops the hidden window before events are pumped");
+    engine.set_evaluator(|_, code| {
+        if !code.contains("chrome-extension://") {
+            return Ok(None);
+        }
+        if code.contains("fetch('/assets/assets.json')") {
+            return Ok(Some(json!({"value": {
+                "lists": [{"id": "easylist", "title": "EasyList Refreshed", "group": "ads", "enabled": true, "filters": 25}],
+                "networkFilters": 25, "cosmeticFilters": 4, "enabled": true,
+                "allowedHosts": []
+            }})));
+        }
+        Ok(Some(json!({"value": Value::Null})))
+    });
 
     app.refresh_content_blocker();
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -540,9 +553,14 @@ fn a_stale_hidden_blocker_window_recovers_on_try_again() {
             })
             .count();
         if windows >= 2
-            && app
-                .content_blocker()
-                .is_some_and(|view| view.stats.ready && view.stats.error.is_none())
+            && app.content_blocker().is_some_and(|view| {
+                view.stats.ready
+                    && view.stats.error.is_none()
+                    && view
+                        .lists
+                        .first()
+                        .is_some_and(|list| list.title == "EasyList Refreshed")
+            })
         {
             break;
         }
@@ -555,6 +573,7 @@ fn a_stale_hidden_blocker_window_recovers_on_try_again() {
     }
     let view = app.content_blocker().expect("recovered state");
     assert!(view.stats.ready && view.stats.error.is_none(), "{view:?}");
+    assert_eq!(view.lists[0].title, "EasyList Refreshed");
 }
 
 #[test]
