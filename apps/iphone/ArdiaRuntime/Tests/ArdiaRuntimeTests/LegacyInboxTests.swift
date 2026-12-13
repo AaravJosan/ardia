@@ -174,7 +174,8 @@ struct LegacyInboxTests {
     await again.close()
   }
 
-  @Test func completedLedgerUpgradesOnlyTheOriginalRemoval() async throws {
+  @Test(arguments: [false, true])
+  func completedLedgerUpgradesOnlyTheOriginalRemoval(replaced: Bool) async throws {
     let file = scratch.paths.legacyPhoneInbox
     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(Self.replayJSON.utf8).write(to: file)
@@ -183,15 +184,24 @@ struct LegacyInboxTests {
     let old = InboxLedger.removal(removal.legacyIdentity)
     let ledger = InboxLedger(handled: [old], finishedDigest: inbox.digest)
     #expect(ledger.save(to: scratch.paths.inboxLedger))
+    if replaced {
+      let next = Self.replayJSON.replacingOccurrences(of: #""id":1"#, with: #""id":2"#)
+      try Data(next.utf8).write(to: file)
+    }
+    try scratch.writeLegacy(
+      Scratch.expoSchema(version: 4) + [
+        "INSERT INTO visits (url, title, visitedAt, transition) VALUES ('https://gone.example/', 'Revisit', \(Date().unixMilliseconds), 'typed')"
+      ])
     let (runtime, _) = await scratch.openRuntime()
+    let library = LiveLibrarySource(runtime: runtime, downloadsDirectory: nil, actions: .none)
+    #expect(try await library.history(query: "").map(\.url) == ["https://gone.example/"])
     let sync = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
     await sync.start()
     let upgraded = InboxLedger.load(scratch.paths.inboxLedger)
     #expect(!upgraded.contains(old))
-    #expect(upgraded.contains(InboxLedger.removal(removal.identity)))
-    var later = removal
-    later.entryId += 1
-    #expect(!upgraded.contains(InboxLedger.removal(later.identity)))
+    let current = try #require(LegacyPhoneInbox.read(file)?.removals.first)
+    #expect(upgraded.contains(InboxLedger.removal(current.identity)))
+    #expect(try await library.history(query: "").isEmpty == replaced)
     await runtime.close()
   }
 
