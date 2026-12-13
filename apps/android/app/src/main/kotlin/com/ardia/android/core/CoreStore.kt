@@ -3,6 +3,7 @@ package com.ardia.android.core
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,7 +73,7 @@ class CoreStore private constructor(
     fun start() {
         configureSearch()
         if (listening != null) return
-        listening = scope.launch {
+        listening = scope.launch(Dispatchers.Main, CoroutineStart.UNDISPATCHED) {
             val events = core.events()
             while (true) {
                 val event = runCatching { events.next() }.getOrNull() ?: break
