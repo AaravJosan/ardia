@@ -996,11 +996,11 @@ fn suggest(
             .then(|| {
                 segment_folder.map(|c| c.url.to_string()).or_else(|| {
                     let picked_origin = i.c.origin.as_deref()?;
-                    let folder_path = url.strip_suffix('/')?.strip_prefix(picked_origin)?;
+                    let path = url.strip_suffix('/')?.strip_prefix(picked_origin)?;
                     std::iter::once(picked_origin)
                         .chain(segment_origins.iter().copied())
-                        .find_map(|origin| {
-                            let folder = format!("{origin}{folder_path}");
+                        .flat_map(|origin| ["", "/"].map(|end| format!("{origin}{path}{end}")))
+                        .find_map(|folder| {
                             let row = index.visits_at.get(folder.as_str());
                             row.or_else(|| index.marks_at.get(folder.as_str()))
                         })
@@ -2235,6 +2235,17 @@ mod tests {
         );
         assert_eq!(result.completion, "cs/");
         assert_eq!(first_url(&result), Some("https://www.example.com/docs"));
+        let result = suggest_from(
+            "example.com/do",
+            vec![
+                saved("https://example.com/docs/#overview", "Overview", None),
+                saved("https://example.com/docs/intro", "Intro", None),
+                saved("http://www.example.com/docs#overview", "Overview", None),
+                saved("https://example.com/docs/", "Docs", None),
+            ],
+            vec![saved("http://www.example.com/docs", "Docs", None)],
+        );
+        assert_eq!(first_url(&result), Some("https://example.com/docs/"));
     }
 
     #[test]
