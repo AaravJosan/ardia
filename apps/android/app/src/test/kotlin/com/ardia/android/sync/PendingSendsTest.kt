@@ -51,4 +51,26 @@ class PendingSendsTest {
         assertFalse(SendWait.settled(SyncState(health = SyncHealth.Ok(1), cycling = true)))
         assertFalse(SendWait.settled(SyncState(health = SyncHealth.Connecting)))
     }
+
+    @Test
+    fun retriesYoungSendsOnceTheyAgeAndFailedOnesWhileHealthy() {
+        val young = PendingSend("young", "https://example.com", "", "mac", at = 10_000, window = null)
+        val old = PendingSend("old", "https://example.org", "", "mac", at = 0, window = null)
+        val now = 15_000L
+        assertEquals(10_000 + PendingSends.WAIT_MILLIS, SendWait.nextAttemptAt(listOf(young), now))
+        assertEquals(now + PendingSends.RETRY_MILLIS, SendWait.nextAttemptAt(listOf(old.copy(at = -PendingSends.WAIT_MILLIS)), now))
+        assertEquals(10_000 + PendingSends.WAIT_MILLIS, SendWait.nextAttemptAt(listOf(old.copy(at = -PendingSends.WAIT_MILLIS), young), now))
+        assertEquals(null, SendWait.nextAttemptAt(emptyList(), now))
+        assertEquals(null, SendWait.nextAttemptAt(listOf(old.copy(at = now - PendingSends.MAXIMUM_AGE_MILLIS - 1)), now))
+    }
+
+    @Test
+    fun keepsAnExplicitSpaceAndFallsBackOnlyForSendsWithoutOne() {
+        val spaces = listOf("work", "home")
+        assertEquals(listOf("home"), SendWait.candidateSpaces("home", "work", spaces, settled = false))
+        assertEquals(listOf("home"), SendWait.candidateSpaces("home", "work", spaces, settled = true))
+        assertEquals(emptyList<String>(), SendWait.candidateSpaces("gone", "work", spaces, settled = true))
+        assertEquals(emptyList<String>(), SendWait.candidateSpaces(null, "work", spaces, settled = false))
+        assertEquals(listOf("home", "work"), SendWait.candidateSpaces(null, "home", spaces, settled = true))
+    }
 }

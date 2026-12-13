@@ -1,5 +1,7 @@
 package com.ardia.android.system
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -24,7 +26,6 @@ import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
@@ -51,6 +52,8 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.ardia.appmodel.SystemLink
+import com.ardia.browser.android.system.MacTabsWidgetReceiver
+import com.ardia.browser.android.system.SearchWidgetReceiver
 import com.ardia.android.R
 import com.ardia.design.Monogram
 import com.ardia.design.ProfileLook
@@ -59,12 +62,15 @@ import com.ardia.design.Radius
 object ArdiaWidgets {
     internal val REVISION = longPreferencesKey("ardia.widget.revision")
 
-    suspend fun refreshSearch(context: Context) = refresh(context, SearchWidget(), SearchWidget::class.java)
+    suspend fun refreshSearch(context: Context) = refresh(context, SearchWidget(), SearchWidgetReceiver::class.java)
 
-    suspend fun refreshMacTabs(context: Context) = refresh(context, MacTabsWidget(), MacTabsWidget::class.java)
+    suspend fun refreshMacTabs(context: Context) = refresh(context, MacTabsWidget(), MacTabsWidgetReceiver::class.java)
 
-    private suspend fun refresh(context: Context, widget: GlanceAppWidget, kind: Class<out GlanceAppWidget>) {
-        val ids = runCatching { GlanceAppWidgetManager(context).getGlanceIds(kind) }.getOrDefault(emptyList())
+    private suspend fun refresh(context: Context, widget: GlanceAppWidget, receiver: Class<*>) {
+        val ids = runCatching {
+            val glance = GlanceAppWidgetManager(context)
+            AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, receiver)).map(glance::getGlanceIdBy)
+        }.getOrDefault(emptyList())
         for (id in ids) {
             runCatching {
                 updateAppWidgetState(context, id) { it[REVISION] = (it[REVISION] ?: 0L) + 1L }
@@ -331,12 +337,4 @@ private fun MacTabsEmpty(title: Int, message: Int, icon: Int, large: Boolean, co
         Text(context.getString(title), style = TextStyle(color = ArdiaWidgets.both(colors) { it.label }, fontSize = 17.sp, fontWeight = FontWeight.Bold))
         Text(context.getString(message), maxLines = if (large) 4 else 2, style = TextStyle(color = ArdiaWidgets.both(colors) { it.secondaryLabel }, fontSize = 15.sp))
     }
-}
-
-class SearchWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = SearchWidget()
-}
-
-class MacTabsWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = MacTabsWidget()
 }

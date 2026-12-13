@@ -32,9 +32,3 @@ abstract class ArdiaTileService(private val link: SystemLink, private val counte
         if (isLocked) unlockAndRun(open) else open()
     }
 }
-
-class SearchTileService : ArdiaTileService(SystemLink.Search(null), Counted.SearchTileTaps, 41)
-
-class VoiceSearchTileService : ArdiaTileService(SystemLink.VoiceSearch, Counted.VoiceTileTaps, 42)
-
-class IncognitoTileService : ArdiaTileService(SystemLink.Incognito, Counted.IncognitoTileTaps, 43)

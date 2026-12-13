@@ -5,7 +5,9 @@ import com.ardia.android.system.SystemSnapshots
 import com.ardia.android.telemetry.Counted
 import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.mobile.SyncView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -18,11 +20,16 @@ object SendWait {
     enum class Next { Send, Wait, GiveUp }
 
     fun destination(view: SyncView, deviceId: String, spaceId: String?, settled: Boolean): Pair<String, String>? {
-        val requested = view.profiles.firstOrNull { it.syncId == spaceId }
-        val fallback = if (settled) listOfNotNull(view.profiles.firstOrNull { it.isDefault }) + view.profiles else emptyList()
-        return (listOfNotNull(requested) + fallback).firstNotNullOfOrNull { profile ->
-            SystemSnapshots.receivers(view, profile.syncId).firstOrNull { it.id == deviceId }?.let { it.id to profile.syncId }
+        val spaces = candidateSpaces(spaceId, view.profiles.firstOrNull { it.isDefault }?.syncId, view.profiles.map { it.syncId }, settled)
+        return spaces.firstNotNullOfOrNull { space ->
+            SystemSnapshots.receivers(view, space).firstOrNull { it.id == deviceId }?.let { it.id to space }
         }
+    }
+
+    fun candidateSpaces(spaceId: String?, defaultSpaceId: String?, spaceIds: List<String>, settled: Boolean): List<String> = when {
+        spaceId != null -> listOf(spaceId).filter { it in spaceIds }
+        settled -> (listOfNotNull(defaultSpaceId) + spaceIds).distinct()
+        else -> emptyList()
     }
 
     fun next(isEnabled: Boolean, canSend: Boolean, settled: Boolean, deviceKnown: Boolean): Next = when {
@@ -37,15 +44,21 @@ object SendWait {
     fun expired(item: PendingSend, now: Long): Boolean = now - item.at > PendingSends.MAXIMUM_AGE_MILLIS
 
     fun resumable(item: PendingSend, now: Long): Boolean = now - item.at >= PendingSends.WAIT_MILLIS
+
+    fun nextAttemptAt(items: List<PendingSend>, now: Long): Long? = items
+        .filterNot { expired(it, now) }
+        .minOfOrNull { if (resumable(it, now)) now + PendingSends.RETRY_MILLIS else it.at + PendingSends.WAIT_MILLIS }
 }
 
 object PendingSends {
     const val WAIT_MILLIS = 20_000L
     const val MAXIMUM_AGE_MILLIS = 24L * 60 * 60 * 1000
+    const val RETRY_MILLIS = 60_000L
     private const val POLL_MILLIS = 250L
     private const val PREFERENCES = "ardia-share-sends"
     private const val KEY = "pending"
     private val resuming = Mutex()
+    private val sending = mutableSetOf<String>()
 
     private fun preferences(context: Context) = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
@@ -94,7 +107,22 @@ object PendingSends {
         save(context, pending(context).filter { it.key != key })
     }
 
+    private fun claim(key: String): Boolean = synchronized(sending) { sending.add(key) }
+
+    private fun release(key: String) = synchronized(sending) { sending.remove(key) }
+
+    private fun inFlight(key: String): Boolean = synchronized(sending) { key in sending }
+
     suspend fun send(context: Context, sync: AndroidSync, item: PendingSend): Boolean {
+        if (!claim(item.key)) return false
+        try {
+            return attempt(context, sync, item)
+        } finally {
+            release(item.key)
+        }
+    }
+
+    private suspend fun attempt(context: Context, sync: AndroidSync, item: PendingSend): Boolean {
         sync.start()
         val destination = withTimeoutOrNull(WAIT_MILLIS) {
             while (true) {
@@ -111,6 +139,7 @@ object PendingSends {
             null
         } ?: return false
         val (device, space) = destination
+        if (SendWait.expired(item, System.currentTimeMillis())) return false
         val sent = sync.send(item.url, item.title, device, space, item.key)
         if (sent) {
             remove(context, item.key)
@@ -119,9 +148,32 @@ object PendingSends {
         return sent
     }
 
-    suspend fun resume(context: Context, sync: AndroidSync, now: Long = System.currentTimeMillis()) = resuming.withLock {
-        for (item in pending(context).filter { SendWait.resumable(it, now) }) {
-            if (!send(context, sync, item) && SendWait.expired(item, now)) remove(context, item.key)
+    private suspend fun resume(context: Context, sync: AndroidSync) = resuming.withLock {
+        for (item in pending(context)) {
+            val now = System.currentTimeMillis()
+            if (inFlight(item.key) || !SendWait.resumable(item, now)) continue
+            if (!SendWait.expired(item, now)) send(context, sync, item)
+        }
+    }
+
+    suspend fun keepResuming(context: Context, sync: AndroidSync) {
+        while (true) {
+            sync.state.first { it.health is SyncHealth.Ok }
+            try {
+                resume(context, sync)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                delay(RETRY_MILLIS)
+                continue
+            }
+            val now = System.currentTimeMillis()
+            val items = pending(context)
+            for (item in items) {
+                if (SendWait.expired(item, now) && !inFlight(item.key)) remove(context, item.key)
+            }
+            val next = SendWait.nextAttemptAt(items, now)
+            if (next != null) delay((next - now).coerceIn(POLL_MILLIS, RETRY_MILLIS)) else sync.state.first { it.health !is SyncHealth.Ok }
         }
     }
 }

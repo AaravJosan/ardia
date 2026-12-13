@@ -125,7 +125,8 @@ internal fun GeneralPane(browser: Browser, open: (SettingsPane) -> Unit) {
     }
     val clearsOnExit = settingFlag(browser, SettingKey.CLEAR_DATA_ON_EXIT, false)
     val settings by browser.store.settingValues.collectAsState()
-    val appLinks = remember(settings) { AppLinks.choice(browser.store) }
+    val explicitSettings by browser.store.explicitSettings.collectAsState()
+    val appLinks = AppLinks.choice(settings, explicitSettings)
     if (roles != null && !isDefault) {
         SettingsGroup(header = "Default browser") {
             SettingsNavRow("Default browser", detail = "Make Ardia your default browser.") {

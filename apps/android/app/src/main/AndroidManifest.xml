@@ -96,7 +96,7 @@
             </intent-filter>
         </activity>
         <service
-            android:name=".system.SearchTileService"
+            android:name="com.ardia.browser.android.system.SearchTileService"
             android:exported="true"
             android:icon="@drawable/ic_shortcut_search"
             android:label="@string/tile_search"
@@ -112,7 +112,7 @@
                 android:value="false" />
         </service>
         <service
-            android:name=".system.VoiceSearchTileService"
+            android:name="com.ardia.browser.android.system.VoiceSearchTileService"
             android:exported="true"
             android:icon="@drawable/ic_shortcut_voice"
             android:label="@string/tile_voice_search"
@@ -128,7 +128,7 @@
                 android:value="false" />
         </service>
         <service
-            android:name=".system.IncognitoTileService"
+            android:name="com.ardia.browser.android.system.IncognitoTileService"
             android:exported="true"
             android:icon="@drawable/ic_shortcut_incognito"
             android:label="@string/tile_incognito"
@@ -144,7 +144,7 @@
                 android:value="false" />
         </service>
         <receiver
-            android:name=".system.SearchWidgetReceiver"
+            android:name="com.ardia.browser.android.system.SearchWidgetReceiver"
             android:exported="true"
             android:label="@string/widget_search">
             <intent-filter>
@@ -155,7 +155,7 @@
                 android:resource="@xml/search_widget_info" />
         </receiver>
         <receiver
-            android:name=".system.MacTabsWidgetReceiver"
+            android:name="com.ardia.browser.android.system.MacTabsWidgetReceiver"
             android:enabled="@bool/ardia_sync_offered"
             android:exported="true"
             android:label="@string/widget_mac_tabs_name">
