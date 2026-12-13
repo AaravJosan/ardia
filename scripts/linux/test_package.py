@@ -276,6 +276,24 @@ class LinuxGpuiPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'needs --version'):
                 package.package(engine, app_lib, root / 'other.tar.xz', flatpak_repo=root / 'other-repo')
 
+    def test_stage_only_and_from_stage_pack_the_staged_runtime_tree(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            engine = make_fake_engine(root / 'engine')
+            app_lib = root / 'libardia_app_host.so'
+            app_lib.write_bytes(elf_fixture.elf_needing('GLIBC_2.2.5', 'GLIBC_2.28'))
+            staged = package.stage_runtime(engine, app_lib, root / 'staged/ardia', version='0.3.0')
+            self.assertTrue((staged / 'lib/ardia/ardia').is_file())
+            self.assertEqual((staged / 'lib/ardia/VERSION').read_text(), '0.3.0\n')
+            destination = root / 'Ardia-0.3.0-linux-x64.tar.xz'
+            package.pack_staged(staged, destination, version='0.3.0', fast=True)
+            self.assertTrue(destination.is_file())
+            with tarfile.open(destination, 'r:xz') as archive:
+                names = set(archive.getnames())
+            self.assertIn('ardia/lib/ardia/ardia', names)
+            self.assertIn('ardia/lib/ardia/libardia_app.so', names)
+            self.assertIn('ardia/lib/ardia/VERSION', names)
+
 
 if __name__ == '__main__':
     unittest.main()
