@@ -139,7 +139,7 @@ class SyncService(
     override val usesGoogleDrive: Boolean get() = meta.folder is SyncFolderLocation.Drive
     override val usesRelay: Boolean get() = meta.folder is SyncFolderLocation.Relay
     override val skippedOversized: Map<String, Int>
-        get() = if (isEnabled && usesGoogleDrive) meta.skippedOversized else emptyMap()
+        get() = if (isEnabled && (usesGoogleDrive || usesRelay)) meta.skippedOversized else emptyMap()
     override val isRunning: Boolean get() = engine != null
     override val hasUnsentChanges: Boolean get() = localDirty.get()
     override val wantsBackgroundRefresh: Boolean get() = isEnabled || meta.retiringDeviceId != null
@@ -171,7 +171,7 @@ class SyncService(
         val begun = runCatching { logins.transition() }.getOrDefault(0L)
         meta = files.loadMeta()
         folderName = meta.folder?.name
-        if (meta.retiringDeviceId != null) finishPendingRetire(giveUp = false)
+        if (meta.retiringDeviceId != null) finishPendingRetire()
         if (meta.outOfSync) {
             isEnabled = false
             phase = SyncPhase.Reset
@@ -195,6 +195,10 @@ class SyncService(
         val material = keyMaterial(secret, location)
         if (material == null) {
             requireRepair()
+            return
+        }
+        if (location is SyncFolderLocation.Relay && (meta.relayNeedsRecovery || keyStore.load(relayKeyAccount(deviceId))?.size != RELAY_SEED_BYTES)) {
+            phase = SyncPhase.Locked
             return
         }
         val grant = resolveGrant(location, deviceId, material)
@@ -271,13 +275,18 @@ class SyncService(
 
     private fun recoverRelay(url: String, entropy: ByteArray, seen: Long): ConnectResult {
         val root = SyncKeys.relaySyncRoot(entropy)
-        val deviceId = SyncKeys.newFileId()
+        val identity = pendingRelayIdentity(SyncKeys(root).chainTag)
+        if (identity == null) {
+            entropy.fill(0)
+            return ConnectResult.KeyStoreFailed
+        }
+        val (deviceId, seed) = identity
         val enrolled = try {
-            enrollRelay(url, deviceId, root, entropy)
+            enrollRelay(url, deviceId, root, seed, entropy)
         } finally {
             entropy.fill(0)
         }
-        val (grant, seed) = enrolled ?: return ConnectResult.FolderUnavailable
+        val grant = enrolled ?: return ConnectResult.FolderUnavailable
         when (SyncEngine.check(root, grant.storage)) {
             FolderCheck.MATCHES -> Unit
             FolderCheck.MISMATCH -> return ConnectResult.Mismatch
@@ -285,6 +294,28 @@ class SyncService(
             FolderCheck.UNAVAILABLE -> return ConnectResult.FolderUnavailable
         }
         return activate(deviceId, root, grant, seed, null, seen)
+    }
+
+    private fun pendingRelayIdentity(chainTag: String): Pair<String, ByteArray>? {
+        val pending = meta.pendingRelay
+        if (pending != null && pending.chainTag == chainTag) {
+            val seed = keyStore.load(relayKeyAccount(pending.deviceId))
+            if (seed != null && seed.size == RELAY_SEED_BYTES) return pending.deviceId to seed
+        }
+        val deviceId = SyncKeys.newFileId()
+        val seed = RelayEd25519.generateSeed()
+        if (!keyStore.save(seed, relayKeyAccount(deviceId))) return null
+        if (!savedMeta(meta.copy(pendingRelay = PendingRelayEnrollment(deviceId, chainTag)))) {
+            keyStore.delete(relayKeyAccount(deviceId))
+            return null
+        }
+        pending?.let { forgetPendingRelaySeed(it.deviceId) }
+        return deviceId to seed
+    }
+
+    private fun forgetPendingRelaySeed(pendingId: String) {
+        if (pendingId == meta.deviceId || pendingId == meta.retiringDeviceId || pendingId == meta.pendingRelay?.deviceId) return
+        keyStore.delete(relayKeyAccount(pendingId))
     }
 
     @Synchronized
@@ -308,19 +339,25 @@ class SyncService(
         if (relay != (pendingRelaySeed != null) || (relay && reuse != null)) return ConnectResult.KeyStoreFailed
         val secret = SyncKeyRecord.encode(material, relay)
         val previousLocation = meta.folder
+        val stalePending = meta.pendingRelay?.deviceId
+        val seedIsPending = stalePending == deviceId
         if (!folders.keep(grant.location)) return ConnectResult.FolderUnavailable
         val begun = endLoginConnection(after = seen) ?: return ConnectResult.Busy.also {
             folders.release(grant.location, keeping = previousLocation)
         }
-        val abandoned = finishPendingRetire(giveUp = true)
+        finishPendingRetire()
+        val abandoned = meta.retiringDeviceId
         stopRelayStream()
         engine?.retire()
         engine = null
-        val savedRelay = pendingRelaySeed?.let { keyStore.save(it, relayKeyAccount(deviceId)) } ?: true
-        if (!keyStore.save(secret, deviceId) || !savedRelay) {
-            keyStore.delete(deviceId)
-            keyStore.delete(relayKeyAccount(deviceId))
+        fun undo() {
+            if (reuse == null) keyStore.delete(deviceId)
+            if (!seedIsPending) keyStore.delete(relayKeyAccount(deviceId))
             folders.release(grant.location, keeping = previousLocation)
+        }
+        val savedRelay = if (pendingRelaySeed == null || seedIsPending) true else keyStore.save(pendingRelaySeed, relayKeyAccount(deviceId))
+        if (!savedRelay || !keyStore.save(secret, deviceId)) {
+            undo()
             return ConnectResult.KeyStoreFailed
         }
         val replaced = if (reuse == null) meta.deviceId else null
@@ -328,19 +365,29 @@ class SyncService(
             try {
                 SyncEngine.prepareFresh(directory, deviceId, listOfNotNull(abandoned, replaced))
             } catch (error: Exception) {
-                keyStore.delete(deviceId)
-                keyStore.delete(relayKeyAccount(deviceId))
-                folders.release(grant.location, keeping = previousLocation)
+                undo()
                 return ConnectResult.KeyStoreFailed
             }
         }
         val base = if (reuse == null) meta.copy(setupAt = now(), lastSyncedAt = null, visitsSyncedThrough = null, chainSeen = false, skippedOversized = emptyMap()) else meta
-        if (!savedMeta(base.copy(deviceId = deviceId, folder = grant.location, enabled = true, outOfSync = false, chainSeen = grant.location is SyncFolderLocation.Drive || grant.location is SyncFolderLocation.Relay || base.chainSeen))) {
-            if (reuse == null) {
-                keyStore.delete(deviceId)
-                keyStore.delete(relayKeyAccount(deviceId))
-            }
-            folders.release(grant.location, keeping = previousLocation)
+        val next = base.copy(
+            deviceId = deviceId,
+            folder = grant.location,
+            enabled = true,
+            outOfSync = false,
+            chainSeen = grant.location is SyncFolderLocation.Drive || grant.location is SyncFolderLocation.Relay || base.chainSeen,
+            retiringDeviceId = null,
+            pendingRelay = null,
+            relayNeedsRecovery = false,
+        )
+        val made = openEngine(deviceId, material, grant.storage, next.chainSeen, grant.location)
+        if (made == null) {
+            undo()
+            return ConnectResult.FolderUnavailable
+        }
+        if (!savedMeta(next)) {
+            made.retire()
+            undo()
             return ConnectResult.KeyStoreFailed
         }
         if (reuse == null) {
@@ -352,11 +399,16 @@ class SyncService(
             snapshot = SyncSnapshot.empty
             viewIsCurrent = false
         }
+        abandoned?.takeIf { it != deviceId }?.let {
+            keyStore.delete(it)
+            keyStore.delete(relayKeyAccount(it))
+        }
+        stalePending?.takeIf { it != deviceId }?.let(::forgetPendingRelaySeed)
         previousLocation?.let { folders.release(it, keeping = grant.location) }
         folderName = grant.location.name
         missingSince = null
         viewIsCurrent = false
-        makeEngine(deviceId, material, grant.storage) ?: return ConnectResult.Connected
+        engine = made
         startLoginConnection(deviceId, begun)
         isEnabled = true
         phase = SyncPhase.Starting
@@ -415,6 +467,14 @@ class SyncService(
         val previous = meta.folder
         val current = engine
         val previousStorage = current?.storage
+        val opened = if (current == null) {
+            openEngine(deviceId, entropy, grant.storage, grant.location is SyncFolderLocation.Drive, grant.location) ?: run {
+                folders.release(grant.location, keeping = previous)
+                return ConnectResult.FolderUnavailable
+            }
+        } else {
+            null
+        }
         if (current != null) {
             try {
                 current.changeStorage(grant.storage, folderIdentity(grant.location))
@@ -425,6 +485,7 @@ class SyncService(
             }
         }
         if (!savedMeta(meta.copy(folder = grant.location, chainSeen = grant.location is SyncFolderLocation.Drive))) {
+            opened?.retire()
             if (current != null && previousStorage != null) runCatching { current.changeStorage(previousStorage, folderIdentity(previous)) }
             folders.release(grant.location, keeping = previous)
             return ConnectResult.KeyStoreFailed
@@ -432,7 +493,7 @@ class SyncService(
         previous?.let { folders.release(it, keeping = grant.location) }
         folderName = grant.location.name
         missingSince = null
-        if (current == null && makeEngine(deviceId, entropy, grant.storage) == null) return ConnectResult.Connected
+        if (opened != null) engine = opened
         phase = SyncPhase.Starting
         return ConnectResult.Connected
     }
@@ -446,7 +507,7 @@ class SyncService(
             keyStore.delete(it)
             keyStore.delete(relayKeyAccount(it))
         }
-        updateMeta { it.copy(deviceId = null, enabled = false, outOfSync = false, lastSyncedAt = null, visitsSyncedThrough = null, skippedOversized = emptyMap()) }
+        updateMeta { it.copy(deviceId = null, enabled = false, outOfSync = false, lastSyncedAt = null, visitsSyncedThrough = null, skippedOversized = emptyMap(), relayNeedsRecovery = false) }
         lastSynced = null
         isEnabled = false
         phase = SyncPhase.Off
@@ -461,7 +522,7 @@ class SyncService(
     @Synchronized
     override fun becameActive() {
         foreground = true
-        if (meta.retiringDeviceId != null) finishPendingRetire(giveUp = false)
+        if (meta.retiringDeviceId != null) finishPendingRetire()
         if (phase == SyncPhase.Locked || (meta.enabled && !meta.outOfSync && engine == null && phase != SyncPhase.NeedsFolderAccess)) start()
         if (isEnabled && engine != null) startRelayStream()
     }
@@ -518,7 +579,11 @@ class SyncService(
                 restoreDirty(dirty)
             } catch (error: SyncError.StateUnreadable) {
                 restoreDirty(dirty)
-                if (startOver(current, begun)) again = true
+                if (meta.folder is SyncFolderLocation.Relay) {
+                    askForRecoveryKit(current)
+                } else if (startOver(current, begun)) {
+                    again = true
+                }
             } catch (error: SyncError.StateUnavailable) {
                 restoreDirty(dirty)
                 phase = SyncPhase.Stalled(UNAVAILABLE_MESSAGE)
@@ -626,9 +691,7 @@ class SyncService(
                     try {
                         landed = current.stop(local)
                     } catch (error: SyncError.StateUnreadable) {
-                        current.forget()
-                        deviceId?.let(::retireAsGhost)
-                        landed = true
+                        landed = retireUnreadable(current, deviceId)
                     } catch (error: Exception) {
                         current.retire()
                     }
@@ -644,9 +707,9 @@ class SyncService(
                     keyStore.delete(it)
                     keyStore.delete(relayKeyAccount(it))
                 }
-                updateMeta { it.copy(enabled = false, deviceId = null, lastSyncedAt = null, outOfSync = false, visitsSyncedThrough = null, skippedOversized = emptyMap(), folder = it.folder.takeUnless { driveLocation != null }) }
+                updateMeta { it.copy(enabled = false, deviceId = null, lastSyncedAt = null, outOfSync = false, visitsSyncedThrough = null, skippedOversized = emptyMap(), relayNeedsRecovery = false, folder = it.folder.takeUnless { driveLocation != null }) }
             } else {
-                updateMeta { it.copy(retiringDeviceId = deviceId, enabled = false, deviceId = null, lastSyncedAt = null, outOfSync = false, visitsSyncedThrough = null) }
+                updateMeta { it.copy(retiringDeviceId = deviceId, enabled = false, deviceId = null, lastSyncedAt = null, outOfSync = false, visitsSyncedThrough = null, relayNeedsRecovery = false) }
             }
             snapshot = SyncSnapshot.empty
             lastSynced = null
@@ -689,20 +752,18 @@ class SyncService(
     private fun relayGrant(client: RelaySyncClient): SyncFolderGrant =
         SyncFolderGrant(RelaySyncStorage(client), SyncFolderLocation.Relay(url = client.relayUrl))
 
-    private fun enrollRelay(url: String, deviceId: String, root: ByteArray, entropy: ByteArray): Pair<SyncFolderGrant, ByteArray>? {
-        val seed = RelayEd25519.generateSeed()
+    private fun enrollRelay(url: String, deviceId: String, root: ByteArray, seed: ByteArray, entropy: ByteArray): SyncFolderGrant? {
         val client = relayClient(url, deviceId, root, seed) ?: return null
         val recoverySeed = RelayEd25519.deriveRecoverySeed(entropy)
         try {
             client.ensureEnrolled(recoverySeed)
         } catch (_: RelayChainMissing) {
         } catch (_: Exception) {
-            seed.fill(0)
             return null
         } finally {
             recoverySeed.fill(0)
         }
-        return relayGrant(client) to seed
+        return relayGrant(client)
     }
 
     private fun openRelay(url: String, deviceId: String, root: ByteArray): SyncFolderGrant? {
@@ -742,11 +803,20 @@ class SyncService(
         null -> null
     }
 
-    private fun makeEngine(deviceId: String, entropy: ByteArray, storage: SyncStorage): RunningSync? = try {
-        engines.open(directory, deviceId, entropy, storage, meta.chainSeen, now, folderIdentity(meta.folder)).also { engine = it }
+    private fun openEngine(deviceId: String, material: ByteArray, storage: SyncStorage, chainSeen: Boolean, location: SyncFolderLocation?): RunningSync? = try {
+        engines.open(directory, deviceId, material, storage, chainSeen, now, folderIdentity(location))
     } catch (error: Exception) {
-        phase = SyncPhase.Stalled(STALLED_MESSAGE)
         null
+    }
+
+    private fun makeEngine(deviceId: String, entropy: ByteArray, storage: SyncStorage): RunningSync? {
+        val made = openEngine(deviceId, entropy, storage, meta.chainSeen, meta.folder)
+        if (made == null) {
+            phase = SyncPhase.Stalled(STALLED_MESSAGE)
+            return null
+        }
+        engine = made
+        return made
     }
 
     private fun apply(outcome: CycleOutcome, current: RunningSync, startedWith: LoginConnection?) {
@@ -774,7 +844,7 @@ class SyncService(
             }
             CycleOutcome.Status.OK -> {
                 missingSince = null
-                if (outcome.oversized > 0) countDriveOversized(outcome.oversized)
+                if (outcome.oversized > 0 && usesGoogleDrive) countDriveOversized(outcome.oversized)
                 outcome.snapshot?.let { fresh -> if (!fresh.sameAs(snapshot)) snapshot = fresh }
                 viewIsCurrent = viewIsCurrentAfter(outcome.snapshot, viewIsCurrent, startedWith == loginConnection)
                 mirrorLogins(current)
@@ -837,6 +907,16 @@ class SyncService(
         return made
     }
 
+    private fun askForRecoveryKit(broken: RunningSync) {
+        if (engine !== broken) return
+        stopRelayStream()
+        broken.retire()
+        engine = null
+        missingSince = null
+        updateMeta { it.copy(relayNeedsRecovery = true) }
+        phase = SyncPhase.Locked
+    }
+
     private fun resetFromElsewhere(current: RunningSync) {
         endLoginConnection()
         updateMeta { it.copy(outOfSync = true) }
@@ -846,6 +926,17 @@ class SyncService(
         snapshot = SyncSnapshot.empty
         isEnabled = false
         phase = SyncPhase.Reset
+    }
+
+    private fun retireUnreadable(broken: RunningSync, deviceId: String?): Boolean {
+        if (meta.folder is SyncFolderLocation.Relay && deviceId != null) {
+            broken.retire()
+            runCatching { SyncEngine.prepareFresh(directory, deviceId, emptyList()) }
+            return false
+        }
+        broken.forget()
+        deviceId?.let(::retireAsGhost)
+        return true
     }
 
     private fun retireAsGhost(oldId: String) {
@@ -867,8 +958,8 @@ class SyncService(
         ghost.forget()
     }
 
-    private fun finishPendingRetire(giveUp: Boolean): String? {
-        val deviceId = meta.retiringDeviceId ?: return null
+    private fun finishPendingRetire() {
+        val deviceId = meta.retiringDeviceId ?: return
         var landed = false
         val location = meta.folder
         val entropy = if (location == null) null else keyStore.load(deviceId)?.let { keyMaterial(it, location) }
@@ -879,9 +970,7 @@ class SyncService(
                 try {
                     landed = retiring.stop(LocalBrowsing(meta.deviceName, null, null))
                 } catch (error: SyncError.StateUnreadable) {
-                    retiring.forget()
-                    retireAsGhost(deviceId)
-                    landed = true
+                    landed = retireUnreadable(retiring, deviceId)
                 } catch (error: Exception) {
                     retiring.retire()
                 }
@@ -889,12 +978,11 @@ class SyncService(
         } else {
             landed = entropy == null
         }
-        if (!(landed || giveUp) || meta.retiringDeviceId != deviceId) return null
+        if (!landed || meta.retiringDeviceId != deviceId) return
         keyStore.delete(deviceId)
         keyStore.delete(relayKeyAccount(deviceId))
         files.removeSyncData()
         updateMeta { it.copy(retiringDeviceId = null) }
-        return if (landed) null else deviceId
     }
 
     private fun gatherLocal(time: Long, generation: Int): LocalBrowsing {

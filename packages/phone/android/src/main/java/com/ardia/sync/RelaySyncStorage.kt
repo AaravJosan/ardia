@@ -22,7 +22,9 @@ internal class RelaySyncStorage(
 
     override fun cancelAll() = relay.cancel()
 
-    override fun names(path: List<String>): List<String>? = when (path.size) {
+    override fun names(path: List<String>): List<String>? = reaching { listing(path) }
+
+    private fun listing(path: List<String>): List<String>? = when (path.size) {
         0 -> try {
             relay.hello()
             chainOk = true
@@ -87,23 +89,32 @@ internal class RelaySyncStorage(
         val fileName = path[2]
         scopeCache[scopeTag]?.get(fileName)?.let { return it }
         val fileId = fileName.removeSuffix(".nns")
-        return relay.getBlob(scopeTag, fileId)
+        return reaching { relay.getBlob(scopeTag, fileId) }
     }
 
     override fun write(path: List<String>, bytes: ByteArray) {
         if (path.size != 3 || path[0] != relay.chainTag) throw IOException("Invalid relay path.")
         val scopeTag = path[1]
         val fileId = path[2].removeSuffix(".nns")
-        relay.push(scopeTag, fileId, bytes)
+        reaching { relay.push(scopeTag, fileId, bytes) }
     }
 
     override fun remove(path: List<String>): Boolean {
         if (path.size != 3 || path[0] != relay.chainTag) return false
         val scopeTag = path[1]
         val fileId = path[2].removeSuffix(".nns")
-        relay.removeFiles(scopeTag, listOf(fileId))
+        reaching { relay.removeFiles(scopeTag, listOf(fileId)) }
         return true
     }
 
     override fun ageMillis(path: List<String>): Long? = 0L
+
+    private inline fun <T> reaching(call: () -> T): T = try {
+        call()
+    } catch (missing: RelayChainMissing) {
+        throw missing
+    } catch (problem: SyncStorageUnavailable) {
+        timedOut = true
+        throw problem
+    }
 }

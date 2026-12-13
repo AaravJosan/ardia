@@ -80,10 +80,25 @@ final class SyncHost {
     var result: Result<T, Error>?
   }
 
-  private func runRelay<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
+  final class RelayDeadline: @unchecked Sendable {
+    private let lock = NSLock()
+    private var deadline: DispatchTime
+
+    init(now: DispatchTime = .now()) {
+      deadline = now + 20
+    }
+
+    func advance(now: DispatchTime = .now()) {
+      lock.withLock { deadline = now + 20 }
+    }
+
+    var limit: DispatchTime { lock.withLock { deadline } }
+  }
+
+  private func runRelay<T: Sendable>(deadline: RelayDeadline = RelayDeadline(), _ work: @escaping @Sendable () async throws -> T) throws -> T {
     let semaphore = DispatchSemaphore(value: 0)
     let box = ResultBox<T>()
-    Task.detached {
+    let task = Task.detached {
       do {
         box.result = .success(try await work())
       } catch {
@@ -91,7 +106,13 @@ final class SyncHost {
       }
       semaphore.signal()
     }
-    if semaphore.wait(timeout: .now() + 20) == .timedOut {
+    while semaphore.wait(timeout: deadline.limit) == .timedOut {
+      if coordination.isCancelled {
+        task.cancel()
+        throw CancellationError()
+      }
+      if DispatchTime.now() < deadline.limit { continue }
+      task.cancel()
       timedOut = true
       throw SyncCoordination.TimedOut()
     }
@@ -172,7 +193,14 @@ final class SyncHost {
     if let relay {
       let scopeTag = try keys.scopeTag(scope)
       let skip = Set(known)
-      let pulled = try runRelay { try await relay.pull(scopeTag: scopeTag, skipIDs: skip) }
+      let deadline = RelayDeadline()
+      let coordination = self.coordination
+      let pulled = try runRelay(deadline: deadline) {
+        try await relay.pull(scopeTag: scopeTag, skipIDs: skip) {
+          if coordination.isCancelled { throw CancellationError() }
+          deadline.advance()
+        }
+      }
       var files: [Listing.File] = []
       var damaged: [Listing.Damaged] = []
       for item in pulled.items {

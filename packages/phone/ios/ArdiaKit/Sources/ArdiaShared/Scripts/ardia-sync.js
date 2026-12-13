@@ -1992,6 +1992,7 @@ const { recoverRemovedOutgoing } = __require("packages/sync/src/outgoing.ts");
 const { syncScope, visible } = __require("packages/sync/src/scope.ts");
 const { emptyScope } = __require("packages/sync/src/scopeState.ts");
 const { bookmarksAdapter, deviceAdapter, deviceTabsAdapter, historyAdapter, historyExpired, HISTORY_WINDOW_MS, isWebUrl, sendsAdapter, sendDeadline } = __require("packages/sync/src/companion/adapters.ts");
+const { oversizedByKind } = __require("packages/sync/src/companion/oversized.ts");
 const { fromLegacyUrl } = __require("packages/sync/src/companion/legacy.ts");
 const { pruneQueuedLogins, queuedLogins } = __require("packages/sync/src/companion/saves.ts");
 const { buildView, dataOwner, defaultProfileId, liveProfiles } = __require("packages/sync/src/companion/view.ts");
@@ -2031,27 +2032,6 @@ const { forgetOldSends, noteRecoveredSends } = __require("packages/sync/src/comp
 const APP = "app";
 const GHOST_MS = 30 * 86_400_000;
 
-const oversizedKinds = new Map([
-  ["tabs", "tab list"],
-  ["h", "history item"],
-  ["bm", "bookmark"],
-  ["send", "sent tab"],
-  ["dev", "device"],
-]);
-
-function oversizedByKind(scopes                            )                         {
-  const counts                         = {};
-  for (const scope of scopes) {
-    if (!scope) continue;
-    for (const [key, stamp] of Object.entries(scope.skippedOversized ?? {})) {
-      if (scope.records[key]?.h !== stamp) continue;
-      const kind = oversizedKinds.get(key.slice(0, key.indexOf(":"))) ?? "item";
-      counts[kind] = (counts[kind] ?? 0) + 1;
-    }
-  }
-  return counts;
-}
-
 function removalsOf(c                )            {
   const fallback = defaultProfileId(liveProfiles(c.scopes[APP]));
   return Object.entries(c.removals ?? {})
@@ -2064,6 +2044,7 @@ const dueOf = (c                ) => [...new Set(Object.values(c.due ?? {}).flat
 const profileScope = (syncId        ) => `p:${syncId}`;
 const historyScope = (syncId        ) => `p:${syncId}:h`;
 const isHistoryScope = (scope        ) => scope.endsWith(":h");
+const owesOutgoing = (state            ) => state.outbox.length > 0 || !!state.journal?.length;
 
 const transport            = {
   read: readCarrier,
@@ -2109,6 +2090,7 @@ async function runCompanionCycle(input            )                       {
   let pending = 0;
   let oversized = 0;
   let recovered = false;
+  let drained = false;
   const checkpointOutgoing = input.drivePayloadBytes === undefined ? undefined : () => {
     c.clock = clock.last;
     if (!save(true)) throw new Error("couldn't checkpoint the Google Drive sync journal");
@@ -2143,6 +2125,15 @@ async function runCompanionCycle(input            )                       {
   pruneQueuedLogins(c, app, now());
   if (retiring) {
     for (const scope of Object.keys(c.scopes).filter((s) => s.startsWith("p:") && !isHistoryScope(s))) await run(scope, [deviceTabsAdapter(device, input.name, [], true, ghosts), queuedLogins(c, scope)], true);
+    for (const scope of Object.keys(c.scopes).filter(isHistoryScope)) {
+      const state = c.scopes[scope] ;
+      if (!owesOutgoing(state)) continue;
+      const result = await syncScope({ scope, state, transport, adapters: [], clock, device, now, options: scopeOptions(scope, true, driveOptions) });
+      changed += result.changed;
+      pending += result.pending;
+      drained = true;
+      if (owesOutgoing(state)) throw new Error("[sync] history is still waiting to send");
+    }
   } else {
     const profiles = liveProfiles(app);
     const ids = new Set(profiles.keys());
@@ -2283,7 +2274,7 @@ async function runCompanionCycle(input            )                       {
     pending,
     ...(oversized ? { oversized } : {}),
     ...(skippedOversized && Object.keys(skippedOversized).length ? { skippedOversized } : {}),
-    saved: save(recovered || published > 0 || changed > 0),
+    saved: save(recovered || drained || published > 0 || changed > 0),
   };
   if (!retiring) {
     const view = buildView(c.scopes, device);
@@ -2700,6 +2691,32 @@ function bookmarksAdapter(ctx                 )          {
     },
     apply: () => true,
   };
+}
+
+});
+__define("packages/sync/src/companion/oversized.ts", function (exports, __require) {
+  __export(exports, "oversizedByKind", () => oversizedByKind);
+                                                   
+
+const oversizedKinds = new Map([
+  ["tabs", "tab list"],
+  ["h", "history item"],
+  ["bm", "bookmark"],
+  ["send", "sent tab"],
+  ["dev", "device"],
+]);
+
+function oversizedByKind(scopes                            )                         {
+  const counts                         = {};
+  for (const scope of scopes) {
+    if (!scope) continue;
+    for (const [key, stamp] of Object.entries(scope.skippedOversized ?? {})) {
+      if (scope.records[key]?.h !== stamp) continue;
+      const kind = oversizedKinds.get(key.slice(0, key.indexOf(":"))) ?? "item";
+      counts[kind] = (counts[kind] ?? 0) + 1;
+    }
+  }
+  return counts;
 }
 
 });

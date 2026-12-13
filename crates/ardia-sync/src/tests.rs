@@ -1531,6 +1531,79 @@ fn a_relay_outage_keeps_profile_edits_and_never_reads_the_address_as_a_folder() 
 
 #[cfg(unix)]
 #[test]
+fn retiring_a_relay_profile_sends_its_queued_history_before_forgetting_the_scope() {
+    use super::rebase_tests::{create_profile, del_profile};
+    use super::relay::stub::{Reply, StubRelay};
+    let hung: Arc<parking_lot::Mutex<Option<String>>> = Arc::default();
+    let hanging = hung.clone();
+    let stub = StubRelay::scripted(move |seen| {
+        let tag = hanging.lock().clone()?;
+        let ops = format!("/scopes/{tag}/ops");
+        (seen.method == "POST" && seen.path.ends_with(&ops)).then_some(Reply::Hang)
+    });
+    let location = ardia_state::sync_api::relay_location(&stub.url);
+    let (a, _) = relay_mac("MacBook Pro");
+    let work = create_profile(&a.store, "Work");
+    a.engine.turn_on(&location).unwrap();
+    a.cycles(2);
+    let work_sync = a.engine.doc.lock().profiles[work.as_str()].sync_id.clone();
+    let h_scope = super::history_scope(&work_sync);
+    let h_tag = a.engine.keys().keys().unwrap().scope_tag(&h_scope);
+    let h_posts = || stub.seen("POST", &format!("/scopes/{h_tag}/ops")).len();
+    let owes = |m: &Mac| {
+        m.engine
+            .inner
+            .lock()
+            .scopes
+            .get(&h_scope)
+            .is_some_and(super::owes_outgoing)
+    };
+    let retiring = |m: &Mac| {
+        m.engine
+            .doc
+            .lock()
+            .profiles
+            .get(work.as_str())
+            .is_some_and(|link| link.extra.get("retire") == Some(&Value::Bool(true)))
+    };
+
+    *hung.lock() = Some(h_tag.clone());
+    let now = ardia_state::store::now_ms();
+    a.store
+        .dispatch(Action::ReplaceHistory {
+            profile: work.clone(),
+            entries: vec![ardia_state::history::HistoryEntry {
+                url: "https://ardia.dev/retired-history".into(),
+                title: "Retired History".into(),
+                favicon: None,
+                visits: 1,
+                last_visit: now,
+                visit_times: vec![now],
+            }],
+        })
+        .unwrap();
+    a.cycles(1);
+    assert!(owes(&a));
+
+    assert!(a.engine.stop_checked(false).is_err());
+    assert!(a.engine.enabled());
+    assert!(owes(&a));
+    del_profile(&a.store, &work);
+    a.cycles(1);
+    assert!(retiring(&a));
+    assert!(owes(&a));
+
+    *hung.lock() = None;
+    let before = h_posts();
+    a.cycles(1);
+    assert!(h_posts() > before);
+    assert!(a.engine.doc.lock().profiles.get(work.as_str()).is_none());
+    assert!(!a.engine.inner.lock().scopes.contains_key(&h_scope));
+    a.engine.stop(false);
+}
+
+#[cfg(unix)]
+#[test]
 fn stopping_relay_sync_drops_its_stream_and_keys_and_queues_no_chain_delete() {
     use super::relay::stub::StubRelay;
     let stub = StubRelay::start();

@@ -112,12 +112,13 @@ class RelayKeySeparationTest {
     }
 
     @Test
-    fun aRelayDeviceWithoutItsSigningSeedIsNotReenrolled() {
+    fun aRelayDeviceWithoutItsSigningSeedAsksForItsRecoveryKit() {
         val id = enabled(relay, SyncKeyRecord.encodeRelayRoot(root), seed = null)
         val service = service()
         service.start()
         assertFalse(service.isRunning)
-        assertEquals(SyncPhase.NeedsFolderAccess, service.phase)
+        assertEquals(SyncPhase.Locked, service.phase)
+        assertArrayEquals(SyncKeyRecord.encodeRelayRoot(root), keys.load(id))
         assertNull(keys.load("relay-ed25519:$id"))
         assertTrue(engines.material.isEmpty())
     }

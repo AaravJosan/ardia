@@ -219,7 +219,8 @@ internal class RelaySyncClient(
     fun getBlob(scopeTag: String, fileId: String): ByteArray {
         val path = "/v1/chains/$chainTag/scopes/$scopeTag/blobs/$fileId"
         val (status, body) = signedRequest("GET", path, "", ByteArray(0))
-        if (status !in 200..299) throw IOException("Relay blob fetch failed ($status).")
+        if (status == 404) throw IOException("Relay blob fetch failed ($status).")
+        if (status !in 200..299) throw SyncStorageUnavailable("Relay blob fetch failed ($status).")
         return body
     }
 
@@ -322,6 +323,7 @@ internal class RelaySyncClient(
 
     companion object {
         const val DEFAULT_URL = "https://sync.ardia.dev"
+        const val MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
 
         private val PLAIN_HTTP_HOSTS = setOf("127.0.0.1", "localhost", "10.0.2.2")
 

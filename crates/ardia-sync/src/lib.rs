@@ -95,6 +95,10 @@ pub fn history_scope(sync_id: &str) -> String {
     format!("p:{sync_id}:h")
 }
 
+fn owes_outgoing(state: &ardia_state::sync_engine::scope::ScopeState) -> bool {
+    !state.outbox.is_empty() || state.journal.as_ref().is_some_and(|j| !j.is_empty())
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EngineStatus {
     pub state: SyncState,
@@ -2097,6 +2101,17 @@ impl SyncEngine {
                     pending += inner.scopes.get(&h_scope).map_or(0, |s| s.pending);
                 }
             }
+            if split_history && retire {
+                let h_scope = history_scope(&link.sync_id);
+                if inner.scopes.get(&h_scope).is_some_and(owes_outgoing) {
+                    self.sync_one(&mut inner, &h_scope, vault, device, &mut [], Some(&view))?;
+                    pending += inner.scopes.get(&h_scope).map_or(0, |s| s.pending);
+                    if inner.scopes.get(&h_scope).is_some_and(owes_outgoing) {
+                        pending += 1;
+                        continue;
+                    }
+                }
+            }
             if retire {
                 let mut doc = inner.doc.lock();
                 if let Some(link) = doc.profiles.get_mut(&profile_id) {
@@ -2544,6 +2559,15 @@ impl SyncEngine {
             .map(str::to_owned);
         if self.status().state != SyncState::Locked {
             self.run_cycle_now(true, false);
+            if shown.as_deref().and_then(relay_url).is_some()
+                && self.inner.lock().scopes.iter().any(|(scope, state)| {
+                    scope.starts_with("p:") && scope.ends_with(":h") && owes_outgoing(state)
+                })
+            {
+                self.stopping.store(false, Ordering::Release);
+                self.schedule(Duration::from_millis(AFTER_EDIT_MS));
+                return Err("History changes are still waiting to sync. Reconnect and try turning sync off again.".into());
+            }
         }
         #[cfg(test)]
         let hook = self.hooks.lock().retired.take();

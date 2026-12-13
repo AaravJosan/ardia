@@ -18,6 +18,7 @@ import {
   type LocalVisit,
   type SendRecord,
 } from "./adapters.ts";
+import { oversizedByKind } from "./oversized.ts";
 import { fromLegacyUrl } from "./legacy.ts";
 import { pruneQueuedLogins, queuedLogins } from "./saves.ts";
 import { buildView, dataOwner, defaultProfileId, liveProfiles, type View } from "./view.ts";
@@ -57,27 +58,6 @@ type CycleOutput = {
 const APP = "app";
 const GHOST_MS = 30 * 86_400_000;
 
-const oversizedKinds = new Map([
-  ["tabs", "tab list"],
-  ["h", "history item"],
-  ["bm", "bookmark"],
-  ["send", "sent tab"],
-  ["dev", "device"],
-]);
-
-function oversizedByKind(scopes: (ScopeState | undefined)[]): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const scope of scopes) {
-    if (!scope) continue;
-    for (const [key, stamp] of Object.entries(scope.skippedOversized ?? {})) {
-      if (scope.records[key]?.h !== stamp) continue;
-      const kind = oversizedKinds.get(key.slice(0, key.indexOf(":"))) ?? "item";
-      counts[kind] = (counts[kind] ?? 0) + 1;
-    }
-  }
-  return counts;
-}
-
 function removalsOf(c: CompanionState): Removal[] {
   const fallback = defaultProfileId(liveProfiles(c.scopes[APP]));
   return Object.entries(c.removals ?? {})
@@ -90,6 +70,7 @@ const dueOf = (c: CompanionState) => [...new Set(Object.values(c.due ?? {}).flat
 const profileScope = (syncId: string) => `p:${syncId}`;
 const historyScope = (syncId: string) => `p:${syncId}:h`;
 const isHistoryScope = (scope: string) => scope.endsWith(":h");
+const owesOutgoing = (state: ScopeState) => state.outbox.length > 0 || !!state.journal?.length;
 
 const transport: Transport = {
   read: readCarrier,
@@ -135,6 +116,7 @@ export async function runCompanionCycle(input: CycleInput): Promise<CycleOutput>
   let pending = 0;
   let oversized = 0;
   let recovered = false;
+  let drained = false;
   const checkpointOutgoing = input.drivePayloadBytes === undefined ? undefined : () => {
     c.clock = clock.last;
     if (!save(true)) throw new Error("couldn't checkpoint the Google Drive sync journal");
@@ -169,6 +151,15 @@ export async function runCompanionCycle(input: CycleInput): Promise<CycleOutput>
   pruneQueuedLogins(c, app, now());
   if (retiring) {
     for (const scope of Object.keys(c.scopes).filter((s) => s.startsWith("p:") && !isHistoryScope(s))) await run(scope, [deviceTabsAdapter(device, input.name, [], true, ghosts), queuedLogins(c, scope)], true);
+    for (const scope of Object.keys(c.scopes).filter(isHistoryScope)) {
+      const state = c.scopes[scope]!;
+      if (!owesOutgoing(state)) continue;
+      const result = await syncScope({ scope, state, transport, adapters: [], clock, device, now, options: scopeOptions(scope, true, driveOptions) });
+      changed += result.changed;
+      pending += result.pending;
+      drained = true;
+      if (owesOutgoing(state)) throw new Error("[sync] history is still waiting to send");
+    }
   } else {
     const profiles = liveProfiles(app);
     const ids = new Set(profiles.keys());
@@ -309,7 +300,7 @@ export async function runCompanionCycle(input: CycleInput): Promise<CycleOutput>
     pending,
     ...(oversized ? { oversized } : {}),
     ...(skippedOversized && Object.keys(skippedOversized).length ? { skippedOversized } : {}),
-    saved: save(recovered || published > 0 || changed > 0),
+    saved: save(recovered || drained || published > 0 || changed > 0),
   };
   if (!retiring) {
     const view = buildView(c.scopes, device);

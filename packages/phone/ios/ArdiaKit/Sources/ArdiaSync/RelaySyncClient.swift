@@ -204,19 +204,29 @@ public final class RelaySyncClient: @unchecked Sendable {
   }
 
   public func pull(scopeTag: String, skipIDs: Set<String> = []) async throws -> PullResult {
+    try await pull(scopeTag: scopeTag, skipIDs: skipIDs, progress: {})
+  }
+
+  func pull(scopeTag: String, skipIDs: Set<String>, progress: @Sendable () throws -> Void) async throws -> PullResult {
     var since: Int64 = 0
     var epoch = lock.withLock { logEpoch }
     var items: [PulledItem] = []
     var present: [String] = []
     let path = "/v1/chains/\(chainTag)/scopes/\(scopeTag)/ops"
 
+    var restarted = false
     while true {
+      try Task.checkCancellation()
+      let previous = since
       let query = epoch.map { "since=\(since)&epoch=\($0)&limit=200" } ?? "since=\(since)&limit=200"
       let (status, data, retry) = try await signedRequest(method: "GET", path: path, query: query, body: Data())
+      try progress()
       if !(200...299).contains(status) {
         let err = classifyError(status: status, data: data, retryAfter: retry)
         switch err {
         case .epochChanged(let next):
+          guard !restarted else { throw err }
+          restarted = true
           lock.withLock {
             logEpoch = next
             scopeCursors.removeValue(forKey: scopeTag)
@@ -227,10 +237,12 @@ public final class RelaySyncClient: @unchecked Sendable {
           present.removeAll()
           continue
         case .catchUpRequired(let floorSeq, let snapID):
+          guard floorSeq > since else { throw err }
           if let snapID {
             present.append(snapID)
             if !skipIDs.contains(snapID) {
               let bytes = try await getBlob(scopeTag: scopeTag, fileID: snapID)
+              try progress()
               items.append(PulledItem(fileID: snapID, data: bytes))
             }
           }
@@ -250,6 +262,7 @@ public final class RelaySyncClient: @unchecked Sendable {
         present.append(snapID)
         if !skipIDs.contains(snapID), !items.contains(where: { $0.fileID == snapID }) {
           let bytes = try await getBlob(scopeTag: scopeTag, fileID: snapID)
+          try progress()
           items.append(PulledItem(fileID: snapID, data: bytes))
         }
       }
@@ -269,6 +282,7 @@ public final class RelaySyncClient: @unchecked Sendable {
             bytes = decoded
           } else {
             bytes = try await getBlob(scopeTag: scopeTag, fileID: fid)
+            try progress()
           }
           items.append(PulledItem(fileID: fid, data: bytes))
         }
@@ -276,6 +290,7 @@ public final class RelaySyncClient: @unchecked Sendable {
       let headSeq = (json["head_seq"] as? NSNumber)?.int64Value ?? since
       lock.withLock { scopeCursors[scopeTag] = max(headSeq, since) }
       if !(json["has_more"] as? Bool ?? false) { break }
+      guard since > previous else { throw RelaySyncError.invalidResponse }
     }
     return PullResult(items: items, present: present)
   }
