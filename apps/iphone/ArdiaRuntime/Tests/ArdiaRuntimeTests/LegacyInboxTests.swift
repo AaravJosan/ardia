@@ -43,7 +43,7 @@ struct LegacyInboxTests {
   @Test(arguments: [
     "",
     "not json",
-    String(LegacyInboxTests.inboxJSON.dropLast(9)),
+    #"{"v":2,"entries":["#,
     #"{"v":3,"applied":[],"readUpTo":0,"entries":[]}"#,
     #"{"applied":[],"readUpTo":0,"entries":[]}"#,
     #"{"v":2,"applied":[],"readUpTo":0}"#,
@@ -120,6 +120,30 @@ struct LegacyInboxTests {
     #expect(!sync.isHeldByLegacyInbox)
     #expect(InboxLedger.load(scratch.paths.inboxLedger).finishedDigest == LegacyPhoneInbox.read(file)?.digest)
     #expect(InboxLedger.load(scratch.paths.inboxLedger).finishedDigest != nil)
+    await runtime.close()
+  }
+
+  @Test func aPendingStopWaitsForTheInboxAndPreservesTheJournal() async throws {
+    let file = scratch.paths.legacyPhoneInbox
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("[".utf8).write(to: file)
+    let (runtime, report) = await scratch.openRuntime()
+    #expect(report.phase == .open)
+    let directory = scratch.paths.sync
+    let stopped = SyncPairing(
+      deviceId: try syncNewDeviceId(), deviceName: "iPhone", folderBookmark: Data([0]), folderName: "Test", folderIdentity: "test")
+    try SyncStopping.record(stopped, directory: directory)
+    let store = ProtectedLocalStore(directory: directory)
+    let journal = Data([1, 2, 3])
+    try store.write(file: .journal, bytes: journal)
+    let sync = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
+    #expect(await sync.cycleNow() == false)
+    #expect(sync.isHeldByLegacyInbox)
+    try Data("[]".utf8).write(to: file)
+    #expect(await sync.cycleNow() == false)
+    #expect(!sync.isHeldByLegacyInbox)
+    #expect(SyncStopping.load(directory: directory)?.pending == stopped)
+    #expect(try store.read(file: .journal) == journal)
     await runtime.close()
   }
 

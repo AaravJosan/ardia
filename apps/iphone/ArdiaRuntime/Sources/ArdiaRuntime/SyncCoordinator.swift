@@ -52,7 +52,6 @@ public final class SyncCoordinator {
   @ObservationIgnored private var retiring: Task<Void, Never>?
   @ObservationIgnored private var legacyInboxReplay: Task<LegacyInboxReplay, Never>?
   @ObservationIgnored private var legacyInboxFinished = false
-  @ObservationIgnored private var stopHeldByLegacyInbox = false
   @ObservationIgnored public var onViewChanged: ((SyncView?) -> Void)?
   @ObservationIgnored public var onReceivedTabs: (([ReceivedTabNotice]) -> Void)?
 
@@ -215,11 +214,7 @@ public final class SyncCoordinator {
   }
 
   private func retireAfterLegacyInbox() async {
-    guard await legacyInboxAllowsSync() else {
-      stopHeldByLegacyInbox = true
-      return
-    }
-    stopHeldByLegacyInbox = false
+    guard await legacyInboxAllowsSync() else { return }
     guard pairing == nil, let stopped = SyncStopping.load(directory: paths.sync)?.pending else { return }
     await retire(stopped)
   }
@@ -317,7 +312,11 @@ public final class SyncCoordinator {
   @discardableResult
   public func cycleNow(deadline: Duration? = nil) async -> Bool {
     guard session != nil else {
-      if stopHeldByLegacyInbox { await retirePending() } else { await replayLegacyInbox() }
+      if pairing == nil, SyncStopping.load(directory: paths.sync)?.pending != nil {
+        await retirePending()
+      } else {
+        await replayLegacyInbox()
+      }
       return false
     }
     if let running = cycleTask {
@@ -741,8 +740,6 @@ public final class SyncCoordinator {
       if await legacyInboxAllowsSync() {
         let local = await LocalBrowsingBuilder.build(client: client, deviceName: deviceName, fetchedDue: [])
         landed = (try? await session.stop(local)) == true
-      } else {
-        stopHeldByLegacyInbox = true
       }
       if !landed { try? await session.retire() }
     }
