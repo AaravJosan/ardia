@@ -4,8 +4,9 @@ import Foundation
 
 struct RelayPairing: Sendable {
   let client: RelaySyncClient
-  let cdk: Data
-  static let recordPrefix = Data("CDK1".utf8)
+  let root: Data
+  static let recordPrefix = Data("CDK2".utf8)
+  static let pairingKeyInfo = Data("ardia-sync-pair-cdk/v2".utf8)
 
   private struct Slot: Decodable {
     let slotId: String
@@ -39,7 +40,7 @@ struct RelayPairing: Sendable {
     let shared = try exchange.sharedSecretFromKeyAgreement(with: opener)
     guard shared.withUnsafeBytes({ $0.contains { $0 != 0 } }) else { throw RelaySyncError.invalidResponse }
     let salt = Data((normalized + slot.slotId).utf8) + opener.rawRepresentation + exchange.publicKey.rawRepresentation
-    let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: salt, sharedInfo: Data("ardia-sync-pair-cdk/v1".utf8), outputByteCount: 32)
+    let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: salt, sharedInfo: pairingKeyInfo, outputByteCount: 32)
     let expiry = Date(timeIntervalSince1970: Double(slot.expiresAtMs) / 1000)
     let deadline = ContinuousClock.now + .seconds(max(0, min(180, expiry.timeIntervalSinceNow)))
     while ContinuousClock.now < deadline {
@@ -57,11 +58,11 @@ struct RelayPairing: Sendable {
             let device = String(data: plain.dropFirst(32), encoding: .utf8),
             SyncFolderAccess.isChainTag(device)
       else { throw RelaySyncError.invalidResponse }
-      let cdk = Data(plain.prefix(32))
-      guard SyncKeys(entropy: cdk).chainTag == chain else { throw RelaySyncError.invalidResponse }
+      let root = Data(plain.prefix(32))
+      guard SyncKeys(entropy: root).chainTag == chain else { throw RelaySyncError.invalidResponse }
       let client = try RelaySyncClient(baseURL: url, chainTag: chain, deviceID: device, privateKeyData: signing.rawRepresentation, session: session)
       _ = try await client.hello()
-      return RelayPairing(client: client, cdk: cdk)
+      return RelayPairing(client: client, root: root)
     }
     throw RelaySyncError.unavailable
   }

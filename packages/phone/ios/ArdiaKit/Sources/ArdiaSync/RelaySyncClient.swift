@@ -95,11 +95,20 @@ public final class RelaySyncClient: @unchecked Sendable {
     SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
   }
 
-  public static func deriveRecoverySeed(entropy: Data) -> Data {
+  public static func deriveRecoverySeed(phraseEntropy: Data) -> Data {
+    derivePhraseKey(phraseEntropy, info: "relay-recovery-ed25519")
+  }
+
+  public static func deriveRelaySyncRoot(phraseEntropy: Data) -> Data {
+    derivePhraseKey(phraseEntropy, info: "relay-sync-root/v2")
+  }
+
+  private static func derivePhraseKey(_ phraseEntropy: Data, info: String) -> Data {
+    precondition(phraseEntropy.count == 32, "phrase entropy must be 32 bytes")
     let key = HKDF<SHA256>.deriveKey(
-      inputKeyMaterial: SymmetricKey(data: entropy),
+      inputKeyMaterial: SymmetricKey(data: phraseEntropy),
       salt: Data(LegacyName.syncSalt.utf8),
-      info: Data("relay-recovery-ed25519".utf8),
+      info: Data(info.utf8),
       outputByteCount: 32
     )
     return key.withUnsafeBytes { Data($0) }

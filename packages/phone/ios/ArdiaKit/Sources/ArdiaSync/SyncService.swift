@@ -234,7 +234,11 @@ public final class SyncService {
     case .offline: return "Offline"
     case .needsFolderAccess: return "Choose your sync folder again to keep syncing."
     case .locked: return "Enter your recovery phrase to keep syncing on this iPhone."
-    case .reset: return Self.resetMessage
+    case .reset:
+      if meta.folder?.isRelay == true {
+        return "Set up Ardia Sync on your computer with a new Recovery Kit, then pair this iPhone again."
+      }
+      return Self.resetMessage
     }
   }
 
@@ -466,12 +470,24 @@ public final class SyncService {
       return nil
     }
     set(\.isEnabled, true)
-    guard let entropy = syncKey(for: deviceId) else {
+    let secret = keyStore.load(account: deviceId)
+    if location.isRelay, let secret, Self.storedSyncKey(secret, relay: true) == nil {
+      meta.outOfSync = true
+      saveMeta()
+      set(\.isEnabled, false)
+      set(\.phase, .reset)
+      return nil
+    }
+    guard let secret, let entropy = Self.storedSyncKey(secret, relay: location.isRelay) else {
       set(\.phase, .locked)
       return nil
     }
     if let relayURL = location.relayURL {
-      guard let client = makeRelayClient(url: relayURL, deviceId: deviceId, entropy: entropy) else {
+      guard let seed = relaySigningSeed(for: deviceId) else {
+        set(\.phase, .locked)
+        return nil
+      }
+      guard let client = makeRelayClient(url: relayURL, deviceId: deviceId, root: entropy, seed: seed) else {
         set(\.phase, .stalled(Self.stalledMessage))
         return nil
       }
@@ -489,32 +505,44 @@ public final class SyncService {
   }
 
   private func syncKey(for deviceId: String) -> Data? {
-    guard let secret = keyStore.load(account: deviceId) else { return nil }
-    if secret.count == 32 { return secret }
-    guard meta.folder?.relayURL != nil, secret.count == RelayPairing.recordPrefix.count + 32,
+    guard let location = meta.folder, let secret = keyStore.load(account: deviceId) else { return nil }
+    return Self.storedSyncKey(secret, relay: location.isRelay)
+  }
+
+  nonisolated static func storedSyncKey(_ secret: Data, relay: Bool) -> Data? {
+    guard relay else { return secret.count == 32 ? secret : nil }
+    guard secret.count == RelayPairing.recordPrefix.count + 32,
           secret.starts(with: RelayPairing.recordPrefix)
     else { return nil }
     return Data(secret.suffix(32))
+  }
+
+  nonisolated static func relayRecord(root: Data) -> Data {
+    RelayPairing.recordPrefix + root
   }
 
   private static func relayDeviceKeyAccount(_ deviceId: String) -> String {
     "relay-ed25519:\(deviceId)"
   }
 
-  private func makeRelayClient(url: String, deviceId: String, entropy: Data) -> RelaySyncClient? {
-    let keys = SyncKeys(entropy: entropy)
-    let savedSeed = keyStore.load(account: Self.relayDeviceKeyAccount(deviceId))
-    guard let client = try? RelaySyncClient(
+  private func relaySigningSeed(for deviceId: String) -> Data? {
+    guard let seed = keyStore.load(account: Self.relayDeviceKeyAccount(deviceId)), seed.count == 32 else { return nil }
+    return seed
+  }
+
+  private func holdsUsableKeys(_ deviceId: String) -> Bool {
+    guard syncKey(for: deviceId) != nil else { return false }
+    return meta.folder?.isRelay != true || relaySigningSeed(for: deviceId) != nil
+  }
+
+  private func makeRelayClient(url: String, deviceId: String, root: Data, seed: Data) -> RelaySyncClient? {
+    try? RelaySyncClient(
       baseURL: url,
-      chainTag: keys.chainTag,
+      chainTag: SyncKeys(entropy: root).chainTag,
       deviceID: deviceId,
-      privateKeyData: savedSeed,
+      privateKeyData: seed,
       session: relaySession
-    ) else { return nil }
-    if savedSeed == nil {
-      guard keyStore.save(client.privateKeyData, account: Self.relayDeviceKeyAccount(deviceId)) else { return nil }
-    }
-    return client
+    )
   }
 
   public func cancelPairingJoin() {
@@ -535,7 +563,7 @@ public final class SyncService {
       guard let self, self.pairingJoin == join, !self.meta.enabled, !self.stopping else { return .busy }
       self.started = true
       if !self.backgrounded { self.foreground = true }
-      return await self.activateRelay(client: pairing.client, url: url, entropy: pairing.cdk, reuse: nil, join: join)
+      return await self.activateRelay(client: pairing.client, url: url, root: pairing.root, reuse: nil, join: join)
     }.value
     guard result == .connected else { throw RelaySyncError.unavailable }
   }
@@ -553,27 +581,29 @@ public final class SyncService {
     guard RelaySyncClient.isAllowedURL(url) else { return .folderUnavailable }
     started = true
     if !backgrounded { foreground = true }
-    let entropy: Data
+    var phraseEntropy: Data
     do {
-      entropy = try RecoveryPhrase.entropy(from: phrase)
+      phraseEntropy = try RecoveryPhrase.entropy(from: phrase)
     } catch let failure as RecoveryPhrase.Problem {
       return .invalidPhrase(Self.message(for: failure))
     } catch {
       return .invalidPhrase(Self.message(for: .checksum))
     }
+    defer { VaultSecrets.wipe(&phraseEntropy) }
+    let root = RelaySyncClient.deriveRelaySyncRoot(phraseEntropy: phraseEntropy)
     let generation = engineGeneration
-    let reuse = phase == .locked ? meta.deviceId.flatMap { id in Self.opensState(files, entropy: entropy) ? id : nil } : nil
+    let reusable = phase == .locked && meta.folder?.isRelay == true
+    let reuse = reusable ? meta.deviceId.flatMap { id in Self.opensState(files, entropy: root) ? id : nil } : nil
     let deviceId = reuse ?? SyncKeys.newFileId()
-    let keys = SyncKeys(entropy: entropy)
-    let existingSeed = reuse.flatMap { keyStore.load(account: Self.relayDeviceKeyAccount($0)) }
+    let existingSeed = reuse.flatMap { relaySigningSeed(for: $0) }
     guard let client = try? RelaySyncClient(
       baseURL: url,
-      chainTag: keys.chainTag,
+      chainTag: SyncKeys(entropy: root).chainTag,
       deviceID: deviceId,
       privateKeyData: existingSeed,
       session: relaySession
     ) else { return .folderUnavailable }
-    let check = await SyncEngine.checkRelay(entropy: entropy, client: client)
+    let check = await SyncEngine.checkRelay(phraseEntropy: phraseEntropy, client: client)
     guard unchanged(since: generation) else { return .busy }
     switch check {
     case .matches: break
@@ -581,10 +611,10 @@ public final class SyncService {
     case .noSyncData: return .noSyncData
     case .unavailable: return .folderUnavailable
     }
-    return await activateRelay(client: client, url: url, entropy: entropy, reuse: reuse, join: nil)
+    return await activateRelay(client: client, url: url, root: root, reuse: reuse, join: nil)
   }
 
-  private func activateRelay(client: RelaySyncClient, url: String, entropy: Data, reuse: String?, join: Task<RelayPairing, Error>?) async -> ConnectResult {
+  private func activateRelay(client: RelaySyncClient, url: String, root: Data, reuse: String?, join: Task<RelayPairing, Error>?) async -> ConnectResult {
     let generation = engineGeneration
     let deviceId = client.deviceID
     _ = await dropLoginsConnection()
@@ -601,8 +631,7 @@ public final class SyncService {
       guard stillOwned else { return .busy }
     }
     if let join, pairingJoin != join { return .busy }
-    let secret = join == nil ? entropy : RelayPairing.recordPrefix + entropy
-    guard keyStore.save(secret, account: deviceId),
+    guard keyStore.save(Self.relayRecord(root: root), account: deviceId),
           keyStore.save(client.privateKeyData, account: Self.relayDeviceKeyAccount(deviceId))
     else {
       keyStore.delete(account: deviceId)
@@ -628,7 +657,7 @@ public final class SyncService {
     meta.enabled = true
     meta.outOfSync = false
     meta.chainSeen = true
-    guard let engine = makeRelayEngine(deviceId: deviceId, entropy: entropy, relay: client),
+    guard let engine = makeRelayEngine(deviceId: deviceId, entropy: root, relay: client),
           (try? files.saveMeta(meta)) != nil else {
       self.engine?.disown()
       self.engine = nil
@@ -727,7 +756,8 @@ public final class SyncService {
       await afterEngineRetired?()
       guard stillOwned else { return .busy }
     }
-    let reuse = phase == .locked ? meta.deviceId.flatMap { id in Self.opensState(files, entropy: entropy) ? id : nil } : nil
+    let reusable = phase == .locked && meta.folder.map { !$0.isRelay } == true
+    let reuse = reusable ? meta.deviceId.flatMap { id in Self.opensState(files, entropy: entropy) ? id : nil } : nil
     let deviceId = reuse ?? SyncKeys.newFileId()
     guard keyStore.save(entropy, account: deviceId) else { return .keychainFailed }
     if reuse == nil {
@@ -775,7 +805,7 @@ public final class SyncService {
 
   private func changeFolderNow(_ folder: URL) async -> ConnectResult {
     guard !stopping else { return .busy }
-    guard meta.enabled, let deviceId = meta.deviceId, let entropy = keyStore.load(account: deviceId), entropy.count == 32 else { return .keychainFailed }
+    guard meta.enabled, meta.folder?.isRelay == false, let deviceId = meta.deviceId, let entropy = syncKey(for: deviceId) else { return .keychainFailed }
     let generation = engineGeneration
     guard let prepared = await checkFolder(folder, entropy: entropy) else { return .folderUnavailable }
     guard unchanged(since: generation) else { return .busy }
@@ -844,7 +874,10 @@ public final class SyncService {
     _ = await dropLoginsConnection()
     defer { settleIfStillOwned() }
     guard stillOwned, phase == .reset else { return }
-    if let deviceId = meta.deviceId { keyStore.delete(account: deviceId) }
+    if let deviceId = meta.deviceId {
+      keyStore.delete(account: deviceId)
+      if meta.folder?.isRelay == true { keyStore.delete(account: Self.relayDeviceKeyAccount(deviceId)) }
+    }
     meta.deviceId = nil
     meta.enabled = false
     meta.outOfSync = false
@@ -1038,7 +1071,7 @@ public final class SyncService {
           await engine.retire()
         }
       }
-    } else if deviceId == nil || keyStore.load(account: deviceId!) == nil {
+    } else if deviceId.map({ holdsUsableKeys($0) }) != true {
       files.removeSyncData()
       landed = true
     }
@@ -1438,8 +1471,8 @@ public final class SyncService {
   private func startOver(_ broken: SyncEngine) async {
     let generation = engineGeneration
     guard !stopping, self.engine === broken else { return }
-    guard self.engine === broken, let oldId = meta.deviceId, let entropy = keyStore.load(account: oldId), entropy.count == 32,
-          let location = meta.folder, case .resolved(let grant, _) = SyncFolderAccess.resolve(location)
+    guard self.engine === broken, let oldId = meta.deviceId, let location = meta.folder, !location.isRelay,
+          let entropy = syncKey(for: oldId), case .resolved(let grant, _) = SyncFolderAccess.resolve(location)
     else {
       set(\.phase, .stalled(Self.stalledMessage))
       return
@@ -1506,7 +1539,7 @@ public final class SyncService {
   }
 
   private func retireAsGhost(_ oldId: String) async {
-    guard let entropy = keyStore.load(account: oldId), entropy.count == 32, let location = meta.folder,
+    guard let location = meta.folder, !location.isRelay, let entropy = syncKey(for: oldId),
           case .resolved(let grant, _) = SyncFolderAccess.resolve(location)
     else { return }
     let temporary = SyncKeys.newFileId()
@@ -1523,7 +1556,9 @@ public final class SyncService {
   private func retirementEngine(deviceId: String) -> SyncEngine? {
     guard let entropy = syncKey(for: deviceId), let location = meta.folder else { return nil }
     if let url = location.relayURL {
-      guard let client = makeRelayClient(url: url, deviceId: deviceId, entropy: entropy) else { return nil }
+      guard let seed = relaySigningSeed(for: deviceId),
+            let client = makeRelayClient(url: url, deviceId: deviceId, root: entropy, seed: seed)
+      else { return nil }
       return try? SyncEngine(directory: files.directory, deviceId: deviceId, entropy: entropy, relay: client, chainSeen: meta.chainSeen, coordinationTimeout: coordinationTimeout, coordinationSchedule: coordinationSchedule, lease: SyncLease.current, now: now)
     }
     guard case .resolved(let grant, _) = SyncFolderAccess.resolve(location) else { return nil }
@@ -1550,7 +1585,7 @@ public final class SyncService {
         await engine.retire()
       }
     } else {
-      landed = keyStore.load(account: deviceId) == nil
+      landed = !holdsUsableKeys(deviceId)
     }
     guard stillOwned, landed || giveUp, meta.retiringDeviceId == deviceId, generation.map(unchanged(since:)) ?? true else { return nil }
     keyStore.delete(account: deviceId)

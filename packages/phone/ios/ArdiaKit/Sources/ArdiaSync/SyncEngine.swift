@@ -155,13 +155,13 @@ public actor SyncEngine {
     return names.contains(where: SyncFolderAccess.isChainTag) ? .mismatch : .noSyncData
   }
 
-  public static func checkRelay(entropy: Data, client: RelaySyncClient) async -> FolderCheck {
+  public static func checkRelay(phraseEntropy: Data, client: RelaySyncClient) async -> FolderCheck {
     do {
       _ = try await client.hello()
       return .matches
     } catch RelaySyncError.unauthorized {
       do {
-        try await client.recover(recoverySeed: RelaySyncClient.deriveRecoverySeed(entropy: entropy))
+        try await client.recover(recoverySeed: RelaySyncClient.deriveRecoverySeed(phraseEntropy: phraseEntropy))
         _ = try await client.hello()
         return .matches
       } catch RelaySyncError.chainMissing {

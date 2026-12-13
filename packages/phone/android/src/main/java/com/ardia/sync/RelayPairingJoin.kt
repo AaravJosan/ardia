@@ -81,7 +81,7 @@ internal class RelayPairingJoin(baseUrl: String = RelaySyncClient.DEFAULT_URL) {
     private fun openBundle(bundle: ByteArray, shared: ByteArray, salt: ByteArray, binding: String): ByteArray {
         val key = try {
             require(shared.any { it != 0.toByte() })
-            Hkdf.computeHkdf("HmacSHA256", shared, salt, "ardia-sync-pair-cdk/v1".toByteArray(), 32)
+            Hkdf.computeHkdf("HmacSHA256", shared, salt, PAIRING_INFO.toByteArray(), 32)
         } finally {
             shared.fill(0)
         }
@@ -132,6 +132,8 @@ internal class RelayPairingJoin(baseUrl: String = RelaySyncClient.DEFAULT_URL) {
     class Expired : Exception()
 
     companion object {
+        const val PAIRING_INFO = "ardia-sync-pair-cdk/v2"
+
         private val http = OkHttpClient.Builder()
             .callTimeout(15, TimeUnit.SECONDS)
             .followRedirects(false)
