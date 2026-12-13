@@ -248,9 +248,9 @@ def main():
     failed = False
     for label, actual, wanted, passed in results:
         if passed:
-            print(f"ok: {label} is {actual}")
+            print(f"ok: {label}: {actual}")
         else:
-            print(f"FAILED: {label} is {actual if actual not in (None, '') else 'nothing'}, expected {wanted}")
+            print(f"FAILED: {label}: {actual if actual not in (None, '') else 'nothing'}, expected {wanted}")
             failed = True
     if has_updater:
         print("ok: REQUEST_INSTALL_PACKAGES asked for, for the in-app updater")
