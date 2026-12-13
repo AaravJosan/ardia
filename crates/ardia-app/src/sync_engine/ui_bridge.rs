@@ -1,51 +1,20 @@
-mod choice_writes;
-
 use std::path::Path;
 use std::sync::Arc;
 
 use ardia_state::ProfileId;
+pub use ardia_sync::choices::{ChoiceAck, SyncChoice};
+use ardia_sync::choices::{WriteChoices, write_choices_each};
 use ardia_ui::host_data::{HostTopics, SyncDevice, SyncFolderState, SyncStatus, SyncedProfile};
 use ardia_ui::sync_api::{SyncAction, SyncAnswer, SyncReply};
 
 use super::SyncEngine;
 use crate::coordinator::AppCoordinator;
-use choice_writes::write_choices_each;
 
 type Waiter = Box<dyn FnOnce(Option<Arc<SyncEngine>>) + Send>;
-
-pub struct ChoiceAck(Option<Box<dyn FnOnce(bool) + Send>>);
-
-impl ChoiceAck {
-    pub fn new(reply: impl FnOnce(bool) + Send + 'static) -> Self {
-        Self(Some(Box::new(reply)))
-    }
-
-    pub fn answer(mut self, landed: bool) {
-        if let Some(reply) = self.0.take() {
-            reply(landed);
-        }
-    }
-}
-
-impl Drop for ChoiceAck {
-    fn drop(&mut self) {
-        if let Some(reply) = self.0.take() {
-            reply(false);
-        }
-    }
-}
 
 pub struct HeldChoice {
     choice: SyncChoice,
     ack: Option<ChoiceAck>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum SyncChoice {
-    Type(String, bool),
-    Profile(ProfileId, bool),
-    OpenTabs(ProfileId, bool),
-    Stop,
 }
 
 #[derive(Default)]
@@ -200,13 +169,6 @@ struct SaveChoices {
     remaining: Vec<HeldChoice>,
 }
 
-struct WriteChoices {
-    landed: Vec<bool>,
-    ok: bool,
-    unretried_error: bool,
-    processed: usize,
-}
-
 fn save_choices_then(
     coordinator: &AppCoordinator,
     choices: Vec<HeldChoice>,
@@ -270,18 +232,6 @@ fn write_choices(
     )
 }
 
-#[cfg(all(test, not(windows)))]
-pub(super) fn write_choices_on(
-    browser: &Arc<ardia_state::BrowserStore>,
-    key_store: Arc<dyn super::keys::KeyStore>,
-    fs: Arc<dyn super::store::Durable>,
-    data_dir: &Path,
-    choices: &[SyncChoice],
-    closing: bool,
-) -> bool {
-    write_choices_each(browser, key_store, fs, data_dir, choices, closing).ok
-}
-
 fn preview_choices(coordinator: &AppCoordinator, status: &mut SyncStatus) {
     for held in &coordinator.bridge.lock().sync_init.choices {
         match &held.choice {
@@ -341,7 +291,16 @@ fn warm(coordinator: &AppCoordinator) {
         .spawn(move || {
             let _finish = finish;
             let started = std::time::Instant::now();
-            let engine = SyncEngine::new(&data_dir, scratch, store.clone(), Some(me.clone()));
+            let engine = SyncEngine::with_parts(
+                &data_dir,
+                !super::keys::uses_keychain(&data_dir, scratch),
+                store.clone(),
+                Some(me.clone()),
+                super::keys::store_for(&data_dir, scratch),
+                super::vault::ubiquity(),
+                super::device_name(),
+                super::this_device_details(crate::cli::current_app_version()),
+            );
             ardia_telemetry::counts::counting_under(consent.clone(), || engine.prepare());
             let shared =
                 crate::shared_folders::SharedFolders::new(&data_dir, scratch, store, me.clone());
@@ -577,17 +536,7 @@ fn watch_store(coordinator: &AppCoordinator, engine: &Arc<SyncEngine>) {
                     engine.host().quitting(),
                 );
                 engine.record_open_tab_closes(&closes);
-                let edit_topics = if engine.uses_relay() {
-                    Topics::BOOKMARKS
-                        | Topics::SETTINGS
-                        | Topics::PROFILES
-                        | Topics::GROUPS
-                        | Topics::TABS
-                        | Topics::PINS
-                } else {
-                    Topics::BOOKMARKS | Topics::SETTINGS | Topics::PROFILES | Topics::GROUPS
-                };
-                let edited = update.changes.topics.intersects(edit_topics);
+                let edited = update.changes.topics.intersects(engine.store_edit_topics());
                 if edited {
                     engine.note_store_edit();
                 }
@@ -694,10 +643,19 @@ pub fn action(coordinator: &AppCoordinator, action: SyncAction) -> SyncReply {
             ardia_telemetry::counts::count("sync_choices_held_for_cold_init");
         }
     }
+    let app = coordinator.weak();
     on_sync_thread(
         coordinator,
         SyncAnswer::Failed("Sync isn’t available in this build.".to_owned()),
-        move |engine| super::actions::run(engine, action),
+        move |engine| {
+            super::actions::run(
+                &super::actions::ActionContext {
+                    engine: engine.clone(),
+                    app,
+                },
+                action,
+            )
+        },
     )
 }
 
@@ -772,33 +730,51 @@ mod deferred_choice_tests {
         use ardia_state::Action;
 
         let _scope = crate::control_scope::ControlScope::isolated();
-        let mac = crate::sync_engine::tests::mac("history");
+        let data = tempfile::tempdir().unwrap();
+        let store = Arc::new(BrowserStore::in_memory(
+            BrowserState::from_session(
+                ardia_state::persistence::session::SessionData::fresh(Default::default()),
+                1_795_000_000_000,
+            ),
+            IdGen::with_launch("history"),
+        ));
+        let engine = SyncEngine::with_parts(
+            data.path(),
+            true,
+            store.clone(),
+            None,
+            Box::new(FileKeyStore::new(data.path())),
+            Arc::new(ardia_sync::vault::PlainFolders),
+            "history".into(),
+            Default::default(),
+        );
+        engine.prepare();
         let app = AppCoordinator::new(
-            mac.store.clone(),
+            store.clone(),
             Arc::new(ardia_engine::MockBrowserEngine::started()),
             crate::CoordinatorConfig::default(),
         );
-        let profile = mac.store.snapshot().last_active_profile();
+        let profile = store.snapshot().last_active_profile();
         let visit = Action::RecordVisit {
             profile: profile.clone(),
             url: "https://example.test/".into(),
             title: "Example".into(),
             favicon: None,
         };
-        mac.store.dispatch(visit.clone()).unwrap();
-        let history = || Arc::downgrade(mac.store.snapshot().history_of(&profile).unwrap());
+        store.dispatch(visit.clone()).unwrap();
+        let history = || Arc::downgrade(store.snapshot().history_of(&profile).unwrap());
         let initial = history();
-        watch_store(&app, &mac.engine);
-        mac.store.dispatch(visit).unwrap();
+        watch_store(&app, &engine);
+        store.dispatch(visit).unwrap();
         assert_eq!(initial.strong_count(), 0);
-        mac.store
+        store
             .dispatch(Action::UpdateSettings {
                 patch: ardia_state::settings::SettingsPatch::new().set("sidebarWidth", 300),
                 from_sync: false,
             })
             .unwrap();
         let history = history();
-        mac.store
+        store
             .dispatch(Action::ClearHistory {
                 profile,
                 since: None,
