@@ -1,7 +1,11 @@
 use super::*;
 
 impl AppCoordinator {
-    pub(super) fn import_chromium_windows(&self, profile: &ProfileId, tabs: &[ImportedTab]) -> usize {
+    pub(super) fn import_chromium_windows(
+        &self,
+        profile: &ProfileId,
+        tabs: &[ImportedTab],
+    ) -> usize {
         use ardia_state::{Action, model::TabPin, windows::WindowKind};
 
         let state = self.store.snapshot();
