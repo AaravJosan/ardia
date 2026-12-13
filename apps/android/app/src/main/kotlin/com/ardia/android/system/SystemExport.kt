@@ -6,6 +6,7 @@ import com.ardia.android.sync.SyncState
 import com.ardia.browser.BrowserUrl
 import com.ardia.design.FaviconPixels
 import com.ardia.design.HttpFaviconFetcher
+import com.ardia.design.ProfileLook
 import com.ardia.mobile.DeviceKind
 import com.ardia.mobile.SyncView
 import com.ardia.mobile.ViewDevice
@@ -67,18 +68,28 @@ object SystemSnapshots {
 
 class SystemSnapshotExporter(private val context: Context, private val store: SystemStore) {
     private var last: SystemSnapshot? = null
+    private var publishedLook: ProfileLook? = null
     private val failedHosts = HashSet<String>()
 
     suspend fun export(snapshot: SystemSnapshot) {
         val previous = last ?: withContext(Dispatchers.IO) { store.loadSnapshot() }
-        last = previous
-        if (snapshot == previous) return
-        val saved = withContext(Dispatchers.IO) { store.save(snapshot) }
-        if (!saved) return
-        last = snapshot
-        ArdiaWidgets.refreshMacTabs(context)
-        if (snapshot.look != previous.look) ArdiaWidgets.refreshSearch(context)
-        if (fetchFavicons(snapshot) > 0) ArdiaWidgets.refreshMacTabs(context)
+        if (last == null) {
+            last = previous
+            publishedLook = previous.look
+        }
+        val changed = snapshot != previous
+        if (!changed && snapshot.look == publishedLook) return
+        if (changed) {
+            val saved = withContext(Dispatchers.IO) { store.save(snapshot) }
+            if (!saved) return
+            last = snapshot
+            ArdiaWidgets.refreshMacTabs(context)
+        }
+        if (snapshot.look != publishedLook) {
+            ArdiaWidgets.refreshSearch(context)
+            publishedLook = snapshot.look
+        }
+        if (changed && fetchFavicons(snapshot) > 0) ArdiaWidgets.refreshMacTabs(context)
     }
 
     private suspend fun fetchFavicons(snapshot: SystemSnapshot): Int = withContext(Dispatchers.IO) {

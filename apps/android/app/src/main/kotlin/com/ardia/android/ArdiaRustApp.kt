@@ -2,6 +2,7 @@ package com.ardia.android
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
@@ -79,6 +80,11 @@ class ArdiaRustApp : Application(), SyncOwner {
                 Launch.Failed(error.message ?: error.javaClass.simpleName)
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        SystemEntryPoints.configurationChanged(this, newConfig.uiMode, scope)
     }
 
     override fun onTrimMemory(level: Int) {

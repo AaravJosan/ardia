@@ -1,5 +1,6 @@
 package com.ardia.android.system
 
+import com.ardia.android.share.SharedPage
 import com.ardia.appmodel.SystemLink
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -84,5 +85,21 @@ class IncomingLinksTest {
         assertEquals(AppLinks.IN_APP, AppLinks.choice("app", explicit = true))
         assertEquals(AppLinks.IN_ARDIA, AppLinks.choice("ardia", explicit = true))
         assertEquals(AppLinks.IN_ARDIA, AppLinks.choice(null, explicit = false))
+    }
+
+    @Test
+    fun sharedLinksPreserveBalancedParentheses() {
+        assertEquals(
+            "https://en.wikipedia.org/wiki/Function_(mathematics)",
+            SharedPage.firstLink("https://en.wikipedia.org/wiki/Function_(mathematics)"),
+        )
+        assertEquals(
+            "https://example.com",
+            SharedPage.firstLink("(https://example.com)"),
+        )
+        assertEquals(
+            "https://en.wikipedia.org/wiki/Function_(mathematics)",
+            SharedPage.firstLink("See (https://en.wikipedia.org/wiki/Function_(mathematics))."),
+        )
     }
 }

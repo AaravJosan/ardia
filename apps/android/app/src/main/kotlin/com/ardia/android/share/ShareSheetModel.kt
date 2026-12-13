@@ -22,7 +22,7 @@ data class SharedPage(val url: String?, val title: String, val text: String?) {
 
     companion object {
         private val link = Regex("(?i)\\bhttps?://[^\\s<>\"]+")
-        private const val TRAILING = ".,;:!?)]}'\""
+        private const val TRAILING = ".,;:!?'\""
 
         fun from(text: String?, subject: String?): SharedPage {
             val clean = text?.trim()?.ifEmpty { null }
@@ -33,7 +33,22 @@ data class SharedPage(val url: String?, val title: String, val text: String?) {
             return SharedPage(url, title, clean)
         }
 
-        fun firstLink(text: String): String? = link.find(text)?.value?.trimEnd { it in TRAILING }?.takeIf { it.substringAfter("://").isNotEmpty() }
+        fun firstLink(text: String): String? {
+            val found = link.find(text)?.value ?: return null
+            var end = found.length
+            while (end > 0) {
+                val last = found[end - 1]
+                val trim = when (last) {
+                    ')' -> found.substring(0, end).count { it == ')' } > found.substring(0, end).count { it == '(' }
+                    ']' -> found.substring(0, end).count { it == ']' } > found.substring(0, end).count { it == '[' }
+                    '}' -> found.substring(0, end).count { it == '}' } > found.substring(0, end).count { it == '{' }
+                    else -> last in TRAILING
+                }
+                if (!trim) break
+                end--
+            }
+            return found.substring(0, end).takeIf { it.substringAfter("://").isNotEmpty() }
+        }
     }
 }
 

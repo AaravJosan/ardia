@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_PROCESS_TEXT -> {
                 val query = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim().orEmpty()
                 if (query.isNotEmpty()) {
+                    dismissCovers(ready)
                     ready.newRegularTab()
                     ready.submit(query)
                 }
@@ -135,6 +136,7 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> view(ready, intent, signed)
             Intent.ACTION_WEB_SEARCH -> {
                 val query = intent.getStringExtra("query")?.takeIf { it.isNotBlank() } ?: return
+                dismissCovers(ready)
                 ready.setIncognito(false)
                 ready.submit(query)
             }
@@ -156,15 +158,22 @@ class MainActivity : ComponentActivity() {
             syncOffered = IncomingLinks.syncOffered(this),
             syncEnabled = app.sync.value?.state?.value?.isEnabled == true,
             incognitoShown = ready.incognito.value,
-            isOpenTab = { id -> ready.tab(id) != null },
+            isOpenTab = { id -> ready.tab(id)?.isPrivate == false },
         )
         perform(ready, IncomingLinks.actionFor(link, source, state))
+    }
+
+    private fun dismissCovers(ready: Browser) {
+        ready.closeSettings()
+        ready.closeLibrary()
+        ready.closeArchive()
     }
 
     private fun perform(ready: Browser, action: LinkAction) {
         when (action) {
             is LinkAction.OpenUrl -> {
                 val checked = runCatching { validateExternalUrl(action.url, action.source.urlSource) }.getOrNull() ?: return
+                dismissCovers(ready)
                 ready.cancelSearch()
                 if (action.source.fromAnotherApp) {
                     ready.openFromApp(checked.url)
@@ -174,16 +183,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
             is LinkAction.SearchNow -> {
+                dismissCovers(ready)
                 ready.cancelSearch()
                 ready.setIncognito(false)
                 ready.submit(action.query)
             }
             is LinkAction.Tray -> {
+                dismissCovers(ready)
                 ready.showStart()
                 ready.setIncognito(action.incognito)
                 ready.openSearch(SearchOrigin.Start, action.query)
             }
             LinkAction.Voice -> {
+                dismissCovers(ready)
                 ready.showStart()
                 ready.newRegularTab()
                 try {
@@ -194,9 +206,19 @@ class MainActivity : ComponentActivity() {
                     ready.notice("Voice search is unavailable")
                 }
             }
-            is LinkAction.ShowTab -> ready.switchToTab(action.id)
-            LinkAction.Spaces -> ready.showSyncedSpaces()
-            LinkAction.SyncSettings -> ready.openSettings()
+            is LinkAction.ShowTab -> {
+                dismissCovers(ready)
+                ready.switchToTab(action.id)
+            }
+            LinkAction.Spaces -> {
+                dismissCovers(ready)
+                ready.showSyncedSpaces()
+            }
+            LinkAction.SyncSettings -> {
+                ready.closeLibrary()
+                ready.closeArchive()
+                ready.openSettings()
+            }
             LinkAction.None -> Unit
         }
     }

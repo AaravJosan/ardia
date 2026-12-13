@@ -152,11 +152,19 @@ class AndroidSync(
 
     suspend fun start() {
         starting?.let { return it.join() }
-        val job = scope.launch { performStart() }
+        var launched: Job? = null
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                performStart()
+            } finally {
+                loadedFlow.value = true
+                if (session == null && starting === launched) starting = null
+            }
+        }
+        launched = job
         starting = job
+        job.start()
         job.join()
-        loadedFlow.value = true
-        if (session == null && starting === job) starting = null
     }
 
     suspend fun backgroundRefresh(deadlineMs: UInt): Boolean {

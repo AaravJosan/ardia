@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.ardia.android.ArdiaRustApp
 import com.ardia.android.browse.Browser
 import com.ardia.android.sync.AndroidSync
-import com.ardia.android.sync.SyncHealth
 import com.ardia.android.system.IncomingLinks
 import com.ardia.android.system.SystemSnapshots
 import com.ardia.android.telemetry.Counted
@@ -50,7 +49,7 @@ object SendToDevice {
                 return@launch
             }
             NativeTelemetry.countIn(Counted.TabsSent, window)
-            browser.notice(if (sync.state.value.health is SyncHealth.Ok) "Sent to $name" else "Queued for $name")
+            browser.notice("Queued for $name")
         }
     }
 }

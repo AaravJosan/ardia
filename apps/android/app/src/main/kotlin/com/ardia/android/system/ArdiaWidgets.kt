@@ -58,6 +58,7 @@ import com.ardia.android.R
 import com.ardia.design.Monogram
 import com.ardia.design.ProfileLook
 import com.ardia.design.Radius
+import kotlinx.coroutines.CancellationException
 
 object ArdiaWidgets {
     internal val REVISION = longPreferencesKey("ardia.widget.revision")
@@ -72,9 +73,12 @@ object ArdiaWidgets {
             AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, receiver)).map(glance::getGlanceIdBy)
         }.getOrDefault(emptyList())
         for (id in ids) {
-            runCatching {
+            try {
                 updateAppWidgetState(context, id) { it[REVISION] = (it[REVISION] ?: 0L) + 1L }
                 widget.update(context, id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
             }
         }
     }
