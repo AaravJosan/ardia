@@ -5,7 +5,7 @@ use rusqlite::{Connection, OpenFlags, params};
 
 use ardia_omnibox::safety::{LONGEST_TITLE, clamp_text, is_clean_id, is_clean_url};
 
-use super::{EXPO_SCHEMA_VERSION, ImportBatches, ImportOutcome, Phase, SHARE_KEY_PREFIX};
+use super::{ImportBatches, Phase, SHARE_KEY_PREFIX};
 use crate::history::{Transition, keeps_url};
 use crate::settings::SettingKey;
 use crate::tabs::{Tab, TabOrigin};
@@ -365,25 +365,16 @@ pub(super) fn read_batch(
     }
 }
 
-pub(super) fn open_source(path: &Path) -> Result<Connection, ImportOutcome> {
+pub(super) fn open_source(path: &Path) -> rusqlite::Result<(Connection, i64, bool)> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let conn = Connection::open_with_flags(path, flags).map_err(|_| ImportOutcome::Unreadable)?;
-    let version: i64 = conn
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .map_err(|_| ImportOutcome::Unreadable)?;
-    if version > EXPO_SCHEMA_VERSION {
-        return Err(ImportOutcome::Newer { found: version });
-    }
-    if version < 0 {
-        return Err(ImportOutcome::Unreadable);
-    }
-    let tables: i64 = conn
-        .query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0))
-        .map_err(|_| ImportOutcome::Unreadable)?;
-    if tables == 0 {
-        return Err(ImportOutcome::NothingToImport);
-    }
-    Ok(conn)
+    let conn = Connection::open_with_flags(path, flags)?;
+    let version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let empty = conn.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM sqlite_master)",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok((conn, version, empty))
 }
 
 fn is_share_id(id: &str) -> bool {

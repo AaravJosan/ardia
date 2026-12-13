@@ -331,6 +331,16 @@ fn conclude(db: &crate::db::Database, receipt: &Path, marker: &str) -> StoreResu
     Ok(())
 }
 
+fn require_fresh_import(db: &crate::db::Database) -> StoreResult<()> {
+    if db
+        .read(|conn| crate::settings::read_meta(conn, PROGRESS_MARKER))?
+        .is_some()
+    {
+        return Err(StoreError::Invalid("interrupted Expo import"));
+    }
+    Ok(())
+}
+
 fn import_copy(
     db: &crate::db::Database,
     source: &Path,
@@ -339,20 +349,24 @@ fn import_copy(
 ) -> StoreResult<ImportOutcome> {
     let receipt = scratch.join(IMPORTED_RECEIPT);
     let opened = match copy_family(source, staging)? {
-        Copied::Copy(copy) => open_source(&copy),
-        Copied::NotAFile => Err(ImportOutcome::Unreadable),
+        Copied::Copy(copy) => open_source(&copy).map_err(StoreError::from),
+        Copied::NotAFile => Err(StoreError::Corrupt),
     };
     let conn = match opened {
-        Ok(conn) => conn,
-        Err(ImportOutcome::Unreadable) => {
-            conclude(db, &receipt, "unreadable")?;
+        Ok((_, found, _)) if found > EXPO_SCHEMA_VERSION => {
+            return Ok(ImportOutcome::Newer { found });
+        }
+        Ok((_, ..=-1, _)) | Err(StoreError::Corrupt) => {
+            require_fresh_import(db)?;
             return Ok(ImportOutcome::Unreadable);
         }
-        Err(ImportOutcome::NothingToImport) => {
+        Ok((_, _, true)) => {
+            require_fresh_import(db)?;
             conclude(db, &receipt, "empty")?;
             return Ok(ImportOutcome::NothingToImport);
         }
-        Err(other) => return Ok(other),
+        Ok((conn, _, false)) => conn,
+        Err(error) => return Err(error),
     };
     let report = stream(db, &conn, IMPORT_BATCHES)?;
     write_settled_shares(scratch, &settled_shares(&conn))?;
@@ -383,6 +397,7 @@ pub fn import(
         return Ok(ImportOutcome::AlreadyImported);
     }
     if let Entry::Missing = entry(source)? {
+        require_fresh_import(db)?;
         return Ok(ImportOutcome::NothingToImport);
     }
     clear_staging(scratch);
@@ -391,6 +406,7 @@ pub fn import(
     let _ = fs::remove_dir_all(&staging);
     match outcome {
         Err(StoreError::Io(_)) if matches!(entry(source), Ok(Entry::Missing)) => {
+            require_fresh_import(db)?;
             Ok(ImportOutcome::NothingToImport)
         }
         other => other,
@@ -500,7 +516,7 @@ mod tests {
         let source = dir.path().join("browser.db");
         source_with_visits(&source, 7);
         let db = Database::open(&dir.path().join("store.sqlite"), false, Arc::new(|_| {})).unwrap();
-        let conn = open_source(&source).unwrap();
+        let (conn, _, _) = open_source(&source).unwrap();
         let small = ImportBatches { rows: 3, bytes: 1 };
         let first = read_batch(&conn, Phase::Visits, None, small).unwrap();
         assert!(!first.exhausted);
