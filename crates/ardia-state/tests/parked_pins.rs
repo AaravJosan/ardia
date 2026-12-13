@@ -616,6 +616,48 @@ fn reopening_a_window_recovers_missing_shared_apps_alongside_a_private_row() {
 }
 
 #[test]
+fn reopening_shared_apps_respects_a_synced_unpin_in_an_open_space() {
+    let mut session = session_with_parked_shared_apps();
+    session["profiles"]["other"] = json!({
+        "id": "other", "name": "Other", "color": "blue", "createdAt": 2,
+        "dataId": "default", "shareTopApps": true
+    });
+    session["profileOrder"] = json!(["default", "work", "other"]);
+    let mut w = World::from_state(hydrate_session(session));
+    let other = w
+        .act(Action::OpenWindow {
+            kind: WindowKind::Main,
+            profile: Some(ProfileId::new("other")),
+            url: None,
+            frame: None,
+        })
+        .window
+        .unwrap();
+    w.act(Action::CloseWindow {
+        window: WindowId::new("w1"),
+    });
+    let tab = w
+        .order(&other)
+        .into_iter()
+        .find(|id| w.state.tabs[id].pin == Some(TabPin::TILE))
+        .unwrap();
+    ardia_state::sync_writes::from_sync(|| {
+        w.act(Action::SetPin {
+            tab: tab.clone(),
+            pin: None,
+        })
+    });
+    assert!(w.state.tabs[&tab].pin.is_none());
+    w.act(Action::ReopenClosed { window: None });
+    assert!(
+        w.order(&other)
+            .iter()
+            .all(|id| w.state.tabs[id].pin.is_none())
+    );
+    check_invariants(&w.state);
+}
+
+#[test]
 fn a_parked_copy_does_not_replace_a_live_top_app_or_reach_an_independent_space() {
     let mut session = session_with_parked_shared_apps();
     let mut independent = session.clone();

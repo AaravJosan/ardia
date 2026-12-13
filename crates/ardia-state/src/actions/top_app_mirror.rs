@@ -384,7 +384,12 @@ impl Tx<'_> {
                 source.is_some()
                     || turned_on
                     || (!old.is_empty() && !old.contains(&i))
-                    || (recovering && members[i].window.is_some() && sigs[i].is_empty())
+                    || (recovering
+                        && sigs[i].is_empty()
+                        && members[i]
+                            .window
+                            .as_ref()
+                            .is_some_and(|w| !prev.windows.contains_key(w)))
             };
             let merged_items: Vec<Item> = if source.is_some() {
                 Vec::new()

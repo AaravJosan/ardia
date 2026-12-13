@@ -145,29 +145,33 @@ fn reopening_the_last_window_keeps_shared_top_apps_before_switching_spaces() {
         profile: work.clone(),
     });
     pin_tile(&mut w, &window, "https://mail.example/");
-    w.open_tab(&window, "https://work.example/");
-    for profile in [&personal, &work] {
-        assert_eq!(
-            profile_tiles(&w.state, &window, profile),
-            ["https://mail.example/"]
-        );
+    let tile = w.active(&window);
+    assert_eq!(w.state.tabs[&tile].pin, Some(TabPin::TILE));
+    let regular = w.open_tab(&window, "https://work.example/");
+    for tab in [regular, tile] {
+        let mut w = World::from_state(w.state.clone());
+        w.act(Action::ActivateTab { tab });
+        let active = w.active_url(&window);
+        w.act(Action::CloseWindow {
+            window: window.clone(),
+        });
+        let Value::Object(doc) = w.state.to_session_value() else {
+            panic!()
+        };
+        let (data, dropped) = session_from_doc(doc, LoadOptions::default());
+        assert_eq!(dropped, 0);
+        let mut w = World::from_state(BrowserState::from_session(data, T1));
+        let restored = w.act(Action::OpenLastWindowOrNew).window.unwrap();
+        assert_eq!(w.state.windows[&restored].profile_id, work);
+        assert_eq!(w.active_url(&restored), active);
+        for profile in [&work, &personal] {
+            assert_eq!(
+                profile_tiles(&w.state, &restored, profile),
+                ["https://mail.example/"]
+            );
+        }
+        check_invariants(&w.state);
     }
-    w.act(Action::CloseWindow { window });
-    let Value::Object(doc) = w.state.to_session_value() else {
-        panic!()
-    };
-    let (data, dropped) = session_from_doc(doc, LoadOptions::default());
-    assert_eq!(dropped, 0);
-    let mut w = World::from_state(BrowserState::from_session(data, T1));
-    let restored = w.act(Action::OpenLastWindowOrNew).window.unwrap();
-    assert_eq!(w.active_url(&restored), "https://work.example/");
-    for profile in [&work, &personal] {
-        assert_eq!(
-            profile_tiles(&w.state, &restored, profile),
-            ["https://mail.example/"]
-        );
-    }
-    check_invariants(&w.state);
 }
 
 #[test]
