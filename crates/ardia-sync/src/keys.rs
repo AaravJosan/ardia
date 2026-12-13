@@ -24,9 +24,9 @@ fn fixed(bytes: &[u8]) -> Option<Zeroizing<[u8; ENTROPY_BYTES]>> {
         .map(Zeroizing::new)
 }
 
-fn record(magic: &[u8; 4], key: &[u8; ENTROPY_BYTES]) -> Zeroizing<Vec<u8>> {
+fn record(magic: [u8; 4], key: &[u8; ENTROPY_BYTES]) -> Zeroizing<Vec<u8>> {
     let mut out = Zeroizing::new(Vec::with_capacity(magic.len() + ENTROPY_BYTES));
-    out.extend_from_slice(magic);
+    out.extend_from_slice(&magic);
     out.extend_from_slice(key);
     out
 }
@@ -56,8 +56,8 @@ impl KeySecret {
     pub fn encode(&self) -> Zeroizing<Vec<u8>> {
         match self {
             KeySecret::Folder(entropy) => Zeroizing::new(entropy.to_vec()),
-            KeySecret::RelayOwner(entropy) => record(RELAY_OWNER_RECORD_MAGIC, entropy),
-            KeySecret::RelayPaired(root) => record(RELAY_PAIRED_RECORD_MAGIC, root),
+            KeySecret::RelayOwner(entropy) => record(*RELAY_OWNER_RECORD_MAGIC, entropy),
+            KeySecret::RelayPaired(root) => record(*RELAY_PAIRED_RECORD_MAGIC, root),
         }
     }
 

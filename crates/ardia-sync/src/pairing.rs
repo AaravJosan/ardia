@@ -476,7 +476,7 @@ mod tests {
         let open = |bundle: &str, code: &str, chain: &str| {
             open_sync_root_from_opener(bundle, &joiner, &opener.public, code, "slot-1", chain)
         };
-        let bundle = seal(&*root, chain.as_str());
+        let bundle = seal(&root, chain.as_str());
         let (opened_root, opened_dev) = open(bundle.as_str(), "ab34cd", chain.as_str()).unwrap();
         assert_eq!(*opened_root, *root);
         assert_eq!(opened_dev, "dev-b");
@@ -484,7 +484,7 @@ mod tests {
         let other = SyncKeys::new(&[42u8; 32]).chain_tag().to_owned();
         assert!(
             open(
-                seal(&*root, other.as_str()).as_str(),
+                seal(&root, other.as_str()).as_str(),
                 "AB34CD",
                 other.as_str()
             )

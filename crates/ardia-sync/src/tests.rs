@@ -1599,11 +1599,11 @@ fn ardia_sync_shares_only_the_sync_root_and_signs_recovery_with_the_phrase() {
     let body: Value = serde_json::from_slice(&bootstrap[0].body).unwrap();
     assert_eq!(
         body["recovery_pub"],
-        recovery_pub(&*SyncKeys::derive_recovery_seed(&*entropy))
+        recovery_pub(&SyncKeys::derive_recovery_seed(&*entropy))
     );
     assert_ne!(
         body["recovery_pub"],
-        recovery_pub(&*SyncKeys::derive_recovery_seed(&*root))
+        recovery_pub(&SyncKeys::derive_recovery_seed(&*root))
     );
 
     let (b, _) = relay_mac("Linux Workstation");
