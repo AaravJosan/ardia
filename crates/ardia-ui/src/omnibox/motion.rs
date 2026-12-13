@@ -66,9 +66,10 @@ pub const CURRENT: Spec = Spec {
 };
 
 pub const MORPH: Spec = Spec {
-    open: Drive::timed(140),
+    open: Drive::spring(0.13),
     close: Drive::timed(100),
     from_field: true,
+    rows_in_ms: 80,
     ..CURRENT
 };
 

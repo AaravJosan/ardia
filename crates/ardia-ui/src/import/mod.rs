@@ -1324,7 +1324,7 @@ fn profiles_body(view: &ImportWindowView) -> gpui::AnyElement {
             )
             .child(
                 div()
-                    .rounded(px(10.))
+                    .rounded(px(ardia_theme::tokens::radius::chrome()))
                     .bg(p.group_box)
                     .border(px(0.5))
                     .border_color(p.group_stroke)
@@ -1349,7 +1349,7 @@ fn profiles_body(view: &ImportWindowView) -> gpui::AnyElement {
         )
         .child(
             div()
-                .rounded(px(10.))
+                .rounded(px(ardia_theme::tokens::radius::chrome()))
                 .bg(p.group_box)
                 .border(px(0.5))
                 .border_color(p.group_stroke)
