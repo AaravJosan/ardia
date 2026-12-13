@@ -255,7 +255,10 @@ pub fn edit_theme(json: String, edit: ThemeEdit, app_dark: bool) -> Option<Store
         (Some(true), Some(dark)) => *dark = edited_look(dark, &edit)?,
         _ => theme.look = edited_look(&theme.look, &edit)?,
     }
-    Some(stored(&theme, app_dark))
+    Some(stored(
+        &ProfileTheme::sanitize(&theme.to_value())?,
+        app_dark,
+    ))
 }
 
 #[uniffi::export]
@@ -467,6 +470,15 @@ mod tests {
         let start = starting_theme("#4691C3".into(), false).unwrap();
         assert_eq!((start.palette.len(), start.mode.as_str()), (2, "auto"));
         assert!(read_theme("{\"stops\":[]}".into(), false).is_none());
+    }
+
+    #[test]
+    fn an_added_stop_reads_back_unchanged() {
+        let corner = r#"{"stops":[{"color":{"r":0.9,"g":0.3,"b":0.2,"a":1},"x":1,"y":1}],"intensity":0.6,"grain":0,"texture":"grain","translucency":1,"mode":"auto"}"#;
+        let added = edit_theme(corner.into(), ThemeEdit::AddStop, false).unwrap();
+        assert_eq!(added.stops.len(), 2);
+        assert!(added.stops.iter().all(|s| (0.0..=1.0).contains(&s.y)));
+        assert_eq!(read_theme(added.json.clone(), false), Some(added));
     }
 
     #[test]
