@@ -194,6 +194,7 @@ pub enum HostCall {
     ForgetImportKeys,
     RefreshImportBrowsers,
     OpenFile(WindowId),
+    Dictate,
     Confirm {
         window: WindowId,
         question: Confirmation,
@@ -1840,6 +1841,15 @@ impl UiHost for MockUiHost {
         self.act(action);
     }
 
+    fn pop_out_top_app(&self, source: Arc<ardia_state::tabs::Tab>) {
+        let open = crate::host::top_app_popout(&source, source.url.clone());
+        if self.store.dispatch(open).is_ok_and(|out| out.tab.is_some()) {
+            self.act(Action::ReturnToPinnedUrl {
+                tab: source.id.clone(),
+            });
+        }
+    }
+
     fn send(&self, cmd: HostCommand) {
         match cmd {
             HostCommand::SleepTabsFromMenu(tabs) => self.dispatch(Action::SleepTabs { tabs }),
@@ -2544,6 +2554,10 @@ impl UiHost for MockUiHost {
         self.recorded.lock().page_favicons.get(url).cloned()
     }
 
+    fn start_dictation(&self) {
+        self.record(HostCall::Dictate);
+    }
+
     fn settings_value(
         &self,
         query: &crate::settings::data::SettingsQuery,
@@ -2837,6 +2851,17 @@ impl UiHost for MockUiHost {
 
     fn content_blocker_command(&self, command: crate::site::model::ContentBlockerCommand) {
         self.record(HostCall::ContentBlocker(command));
+    }
+
+    #[cfg(feature = "preview")]
+    fn onboarding_record(&self) -> Option<crate::host::OnboardingRecord> {
+        self.recorded.lock().calls.iter().rev().find_map(|call| {
+            if let HostCall::SaveOnboarding(record) = call {
+                Some(record.clone())
+            } else {
+                None
+            }
+        })
     }
 
     fn save_onboarding(&self, record: crate::host::OnboardingRecord) {

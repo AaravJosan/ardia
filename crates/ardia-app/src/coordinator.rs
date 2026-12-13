@@ -34,6 +34,8 @@ use crate::main_thread::MainThread;
 use crate::maps::{BiMap, ProfileMap, ProfileOwner};
 use crate::prompts::{PromptBook, RequestKind};
 
+mod top_app;
+
 pub type LocalTask = Pin<Box<dyn Future<Output = ()>>>;
 pub type Spawner = Box<dyn Fn(LocalTask)>;
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -137,6 +139,7 @@ pub enum ShellEffect {
         token: Option<String>,
     },
     OpenUtility(UtilityWindowKind),
+    OpenOnboardingPicker,
     UtilityCommand {
         kind: UtilityWindowKind,
         command: String,
@@ -4856,6 +4859,10 @@ impl UiHost for AppCoordinator {
         }
     }
 
+    fn pop_out_top_app(&self, source: Arc<ardia_state::tabs::Tab>) {
+        top_app::pop_out(self, source);
+    }
+
     fn send(&self, cmd: HostCommand) {
         match cmd {
             HostCommand::SleepTabsFromMenu(tabs) => self.sleep_tabs_from_menu(tabs),
@@ -5370,6 +5377,10 @@ impl UiHost for AppCoordinator {
 
     fn open_little_ardia_in_main(&self, window_id: WindowId) {
         self.dispatch(Action::PromoteLittleArdia { window: window_id });
+    }
+
+    fn open_onboarding_picker(&self) {
+        self.effect(ShellEffect::OpenOnboardingPicker);
     }
 
     fn open_utility_window(&self, kind: UtilityWindowKind) {

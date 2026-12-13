@@ -29,6 +29,8 @@ mod crash_tests;
 #[cfg(all(test, unix))]
 mod growth_invariants;
 #[cfg(all(test, unix))]
+mod phone_interop_tests;
+#[cfg(all(test, unix))]
 mod rebase_tests;
 #[cfg(all(test, unix))]
 mod settings_commit_tests;
@@ -116,7 +118,7 @@ struct Schedule {
     running: bool,
 }
 
-pub type StatusSink = Box<dyn Fn(&SyncEngine) + Send + Sync>;
+pub type StatusSink = Arc<dyn Fn(&SyncEngine) + Send + Sync>;
 
 type SettingEdit = Box<dyn FnOnce(&SyncEngine) -> bool + Send>;
 type SettingPreview = Box<dyn Fn(&mut summary::Published) + Send>;
@@ -163,10 +165,10 @@ pub struct SyncEngine {
 }
 
 #[cfg(test)]
-type TestHook = Box<dyn Fn() + Send + Sync>;
+type TestHook = Arc<dyn Fn() + Send + Sync>;
 
 #[cfg(test)]
-type DocHook = Box<dyn Fn(&SyncDoc) + Send + Sync>;
+type DocHook = Arc<dyn Fn(&SyncDoc) + Send + Sync>;
 
 #[cfg(test)]
 #[derive(Default)]
@@ -1042,7 +1044,8 @@ impl SyncEngine {
     }
 
     fn notify_sink(&self) {
-        if let Some(sink) = self.sink.lock().as_ref() {
+        let sink = self.sink.lock().clone();
+        if let Some(sink) = sink {
             sink(self);
         }
     }
@@ -1100,9 +1103,9 @@ impl SyncEngine {
                 }
             };
             #[cfg(test)]
-            if let Some(held) = self.hooks.lock().setting_edit_held.take() {
-                held();
-            }
+            let held = self.hooks.lock().setting_edit_held.take();
+            #[cfg(test)]
+            held.into_iter().for_each(|held| held());
             if let Some(edit) = edit {
                 let _ = edit(self);
             }
@@ -1234,9 +1237,9 @@ impl SyncEngine {
             }
             let setup = inner.writer.based_on().setup.clone();
             #[cfg(test)]
-            if let Some(began) = self.hooks.lock().cycle_began.as_ref() {
-                began(&doc);
-            }
+            let began = self.hooks.lock().cycle_began.clone();
+            #[cfg(test)]
+            began.into_iter().for_each(|began| began(&doc));
             match (doc.folder.clone(), doc.device_id.clone()) {
                 (Some(f), Some(d)) => (f, d, setup),
                 _ => return,
@@ -1247,12 +1250,9 @@ impl SyncEngine {
             return;
         };
         #[cfg(test)]
-        {
-            let hook = self.hooks.lock().vault_taken.take();
-            if let Some(hook) = hook {
-                hook();
-            }
-        }
+        let hook = self.hooks.lock().vault_taken.take();
+        #[cfg(test)]
+        hook.into_iter().for_each(|hook| hook());
         let was_offline = self.inner.lock().status.state == SyncState::Offline;
         let (chain, relay_problem) = match vault.relay_hello() {
             None => (vault.status(), None),
@@ -1694,9 +1694,9 @@ impl SyncEngine {
             links::freeze_removals(&mut meta, scopes, &state);
         }
         #[cfg(test)]
-        if let Some(hook) = self.hooks.lock().snapshot_taken.as_ref() {
-            hook();
-        }
+        let hook = self.hooks.lock().snapshot_taken.clone();
+        #[cfg(test)]
+        hook.into_iter().for_each(|hook| hook());
         let cx = self.context(&inner, device, Some(&view));
         let mut app_list = adapters::app_adapters(&cx, retiring);
         self.sync_one(
@@ -2249,9 +2249,9 @@ impl SyncEngine {
             self.run_cycle_now(true, false);
         }
         #[cfg(test)]
-        if let Some(hook) = self.hooks.lock().retired.take() {
-            hook();
-        }
+        let hook = self.hooks.lock().retired.take();
+        #[cfg(test)]
+        hook.into_iter().for_each(|hook| hook());
         let committed = {
             let mut inner = self.inner.lock();
             let Inner {
