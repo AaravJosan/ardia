@@ -35,10 +35,12 @@ pub(super) fn pop_out(app: &AppCoordinator, source: Arc<Tab>) {
             return;
         }
         let open = ardia_ui::host::top_app_popout(tile, url);
-        if passing_gate(|| app.dispatch_action(open)).is_ok_and(|out| out.tab.is_some()) {
-            app.dispatch(Action::ReturnToPinnedUrl {
-                tab: source.id.clone(),
-            });
-        }
+        passing_gate(|| {
+            if app.dispatch_action(open).is_ok_and(|out| out.tab.is_some()) {
+                app.dispatch(Action::ReturnToPinnedUrl {
+                    tab: source.id.clone(),
+                });
+            }
+        });
     });
 }

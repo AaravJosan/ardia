@@ -757,14 +757,14 @@ fn a_link_little_ardia_opens_in_place_skips_tab_opening_like_the_old_app() {
 }
 
 #[test]
-fn top_app_popout_resets_only_after_tab_opening_allows_it() {
+fn top_app_popout_asks_once_even_when_the_hook_matches_both_urls() {
     use ardia_ui::UiHost;
 
     let _scope = ControlScope::isolated();
     let f = Fixture::new("top-app-popout");
     f.hold_clock();
     let window = f.app.store().snapshot().window_order[0].clone();
-    let home = "https://example.com/home";
+    let home = "https://ask.test/home";
     let current = "https://ask.test/album";
     let tile = f
         .app
@@ -800,6 +800,7 @@ fn top_app_popout_resets_only_after_tab_opening_allows_it() {
         assert_eq!(asked["event"], "tab.opening");
         assert_eq!(asked["data"]["url"], current);
         still_away();
+        assert_eq!(f.app.store().snapshot().tabs.len(), start.tabs.len());
         crate::control_decide::answer(
             f.connection,
             &json!({"decide": asked["decide"], "answer": {"cancel": cancel}}),
@@ -818,4 +819,5 @@ fn top_app_popout_resets_only_after_tab_opening_allows_it() {
     assert_eq!(opened.url, current);
     assert!(!opened.is_pinned());
     assert_eq!(state.tabs[&tile].page.navigation(), Some(home));
+    assert_eq!(f.decides().len(), 2, "one decision per pop-out attempt");
 }
