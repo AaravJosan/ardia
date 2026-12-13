@@ -5,6 +5,12 @@ use super::pin_mirror::{
 use super::*;
 use crate::closed::{ParkedPins, ParkedTab};
 
+#[derive(Clone, Copy)]
+pub(super) enum WindowRestore {
+    Session,
+    History,
+}
+
 #[derive(Clone)]
 struct Member {
     window: Option<WindowId>,
@@ -167,23 +173,16 @@ fn parked_entries(old: &[ParkedTab], tiles: &[Item], profile: &ProfileId) -> Vec
 }
 
 impl Tx<'_> {
-    pub(super) fn settle_pins(
-        &mut self,
-        prev: &BrowserState,
-        moved: &HashSet<TabId>,
-        recover: bool,
-    ) {
+    pub(super) fn settle_pins(&mut self, prev: &BrowserState, moved: &HashSet<TabId>) {
         let restored = self.restore_shared_top_apps(prev);
         self.settle_pin_homes(prev);
         let authored = self.s.clone();
         self.mirror_pins(prev, moved);
-        self.mirror_top_apps(prev, &authored, &restored, recover);
+        self.mirror_top_apps(prev, &authored, &restored);
     }
 
     fn restore_shared_top_apps(&mut self, prev: &BrowserState) -> Vec<ProfileId> {
-        if self.s.persisted.parked_pins.is_empty()
-            || Arc::ptr_eq(&prev.window_order, &self.s.window_order)
-        {
+        if self.window_restore.is_none() || self.s.persisted.parked_pins.is_empty() {
             return Vec::new();
         }
         let mut restored = Vec::new();
@@ -259,7 +258,6 @@ impl Tx<'_> {
         prev: &BrowserState,
         authored: &BrowserState,
         restored: &[ProfileId],
-        recover: bool,
     ) {
         let key = circles_key(self.s);
         let merged_before = self.s.persisted.top_apps_merged.clone();
@@ -393,12 +391,19 @@ impl Tx<'_> {
                     .or_else(|| edits.next())
             };
             let source = edit.as_ref().map(|(i, _, _)| *i);
-            let restoring = circle.iter().any(|p| restored.contains(p));
+            let restore = self
+                .window_restore
+                .filter(|_| circle.iter().any(|p| restored.contains(p)));
             let receives = |i: usize| {
                 source.is_some()
                     || turned_on
-                    || (!restoring && !old.is_empty() && !old.contains(&i))
-                    || (restoring && recover && members[i].window.is_some() && sigs[i].is_empty())
+                    || match restore {
+                        Some(WindowRestore::Session) => {
+                            members[i].window.is_some() && sigs[i].is_empty()
+                        }
+                        Some(WindowRestore::History) => false,
+                        None => !old.is_empty() && !old.contains(&i),
+                    }
             };
             let merged_items: Vec<Item> = if source.is_some() {
                 Vec::new()

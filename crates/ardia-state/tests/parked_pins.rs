@@ -616,14 +616,8 @@ fn reopening_a_window_recovers_missing_shared_apps_alongside_a_private_row() {
 }
 
 fn sync_unpin_tile(w: &mut World, profile: &ProfileId) {
-    let tab = w
-        .state
-        .tabs
-        .values()
-        .find(|t| &t.profile_id == profile && t.pin == Some(TabPin::TILE))
-        .unwrap()
-        .id
-        .clone();
+    let is_tile = |t: &&Arc<Tab>| &t.profile_id == profile && t.pin == Some(TabPin::TILE);
+    let tab = w.state.tabs.values().find(is_tile).unwrap().id.clone();
     ardia_state::sync_writes::from_sync(|| w.act(Action::SetPin { tab, pin: None }));
 }
 
@@ -696,13 +690,8 @@ fn a_parked_copy_does_not_replace_a_live_top_app_or_reach_an_independent_space()
     assert!(isolated.persisted.parked_pins.contains_key("default"));
 
     session["windows"][0]["tabIds"] = json!(["app", "active", "background"]);
-    session["tabs"].as_array_mut().unwrap().push(tab_doc(
-        "app",
-        "w1",
-        "work",
-        "current.test",
-        Some("tile"),
-    ));
+    let live = tab_doc("app", "w1", "work", "current.test", Some("tile"));
+    session["tabs"].as_array_mut().unwrap().push(live);
     let h = shared_work(session);
     assert_eq!(
         h.s().tabs["app"].pinned_url.as_deref(),
