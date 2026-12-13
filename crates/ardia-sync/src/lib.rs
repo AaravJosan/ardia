@@ -202,6 +202,14 @@ struct TestHooks {
 }
 
 const SYNC_FOLDERS_UNSUPPORTED: &str = "Sync folders need Ardia on macOS or Linux for now.";
+const RELAY_KEY_SUPERSEDED: &str = "This Ardia Sync setup is from an earlier version. Turn sync off, create a new Recovery Kit on one trusted computer, and pair your other devices again. Don't reuse your old recovery phrase.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unlock {
+    Opened,
+    Locked,
+    Superseded,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TurnOnError {
@@ -315,8 +323,13 @@ impl SyncEngine {
             .ok()
             .filter(|waiting| *waiting)
             .and_then(|_| store::migrate::legacy_doc(fs.as_ref(), data_dir))
-            .and_then(|doc| doc.device_id.filter(|_| doc.enabled))
-            .and_then(|device| outside.key_for(&device).map(|key| (device, key)));
+            .filter(|doc| doc.enabled)
+            .and_then(|doc| {
+                let device = doc.device_id.clone()?;
+                outside
+                    .key_for(&device, doc.folder.as_deref())
+                    .map(|key| (device, key))
+            });
         let key_for = |device: &str| {
             prepared_key
                 .as_ref()
@@ -716,9 +729,9 @@ impl SyncEngine {
             .keys
             .keys()
             .ok_or_else(|| "Ardia Sync is locked.".to_owned())?;
-        let cdk = self
+        let sync_root = self
             .keys
-            .cdk()
+            .relay_sync_root()
             .ok_or_else(|| "Ardia Sync key is unavailable.".to_owned())?;
         let client = self
             .relay_for(&url, &keys, &device_id)
@@ -739,8 +752,8 @@ impl SyncEngine {
                 .as_ref()
                 .filter(|a| a.slot_id == slot_id)
                 .ok_or_else(|| "Pairing session expired.".to_owned())?;
-            pairing::seal_cdk_for_joiner(
-                &cdk,
+            pairing::seal_sync_root_for_joiner(
+                &sync_root,
                 &slot.keypair,
                 &joiner_pub,
                 &slot.code,
@@ -837,7 +850,7 @@ impl SyncEngine {
             .confirm_bundle
             .as_deref()
             .ok_or_else(|| "Missing key bundle from pairing confirmation.".to_owned())?;
-        let (cdk, new_device_id, device_key_seed) = {
+        let (sync_root, new_device_id, device_key_seed) = {
             let mut pending = self.pending_join.lock();
             if session.upgrade().is_none() || self.enabled() {
                 return Err("Pairing was cancelled.".to_owned());
@@ -845,7 +858,7 @@ impl SyncEngine {
             let slot = pending
                 .take_if(|p| p.slot_id == slot_id)
                 .ok_or_else(|| "No active pairing request.".to_owned())?;
-            let (cdk, new_device_id) = pairing::open_cdk_from_opener(
+            let (sync_root, new_device_id) = pairing::open_sync_root_from_opener(
                 bundle,
                 &slot.joiner_keypair,
                 &opener_pub,
@@ -854,13 +867,13 @@ impl SyncEngine {
                 chain_tag,
             )
             .ok_or_else(|| "Could not verify the pairing key bundle.".to_owned())?;
-            (cdk, new_device_id, slot.device_key_seed)
+            (sync_root, new_device_id, slot.device_key_seed)
         };
         if session.upgrade().is_none() {
             return Err("Pairing was cancelled.".to_owned());
         }
-        let encoded_cdk = keys::encode_cdk_secret(&cdk);
-        if !self.key_store.save(&encoded_cdk, &new_device_id)
+        let encoded_root = keys::KeySecret::RelayPaired(sync_root).encode();
+        if !self.key_store.save(&encoded_root, &new_device_id)
             || !relay::Relay::save_device_key_seed(
                 self.key_store.as_ref(),
                 &new_device_id,
@@ -870,7 +883,7 @@ impl SyncEngine {
             self.forget(&new_device_id);
             return Err(SECRET_STORE.to_owned());
         }
-        self.keys.set(Some(&encoded_cdk));
+        self.keys.set(Some(&encoded_root));
         let location = relay_location(&url);
         if let Err(problem) = self.begin(&location, &new_device_id, true) {
             self.forget(&new_device_id);
@@ -1031,13 +1044,21 @@ impl SyncEngine {
         result
     }
 
-    fn unlock(&self, device: &str) -> bool {
+    fn unlock(&self, device: &str) -> Unlock {
+        let relay = self.uses_relay();
         match self.key_store.load(device) {
-            Some(secret) if keys::is_valid_key_secret(&secret) => {
+            Some(secret) if keys::is_valid_key_secret(&secret, relay) => {
                 self.keys.set(Some(&secret));
-                self.open_with_key(device)
+                if self.open_with_key(device) {
+                    Unlock::Opened
+                } else {
+                    Unlock::Locked
+                }
             }
-            _ => false,
+            Some(secret) if relay && keys::is_superseded_relay_secret(&secret) => {
+                Unlock::Superseded
+            }
+            _ => Unlock::Locked,
         }
     }
 
@@ -2290,10 +2311,11 @@ impl SyncEngine {
             .map_err(|_| TurnOnError::Unavailable)?;
         let entropy = ardia_state::sync_engine::sync_core::phrase::generate_entropy()
             .map_err(|_| TurnOnError::Unavailable)?;
-        if !self.key_store.save(&entropy[..], &device) {
+        let secret = keys::phrase_secret(&entropy, is_relay).encode();
+        if !self.key_store.save(&secret, &device) {
             return Err(TurnOnError::Keychain(SECRET_STORE.to_owned()));
         }
-        self.keys.set(Some(&entropy[..]));
+        self.keys.set(Some(&secret));
         let created = if let Some(url) = relay_url(folder) {
             self.keys
                 .keys()
@@ -2359,10 +2381,19 @@ impl SyncEngine {
                 false,
             ),
         };
+        let superseded = rejoin
+            && relay_url(&folder).is_some()
+            && self
+                .key_store
+                .load(&device)
+                .is_some_and(|stored| keys::is_superseded_relay_secret(&stored));
+        if superseded {
+            return Err(PhraseProblem::NoData);
+        }
         let entropy = phrase_entropy(text)?;
-        let keys = Arc::new(ardia_state::sync_engine::sync_core::SyncKeys::new(
-            &entropy[..],
-        ));
+        let secret = keys::phrase_secret(&entropy, relay_url(&folder).is_some());
+        let keys = Arc::new(secret.sync_keys());
+        let secret = secret.encode();
         let mut enrolled = None;
         if let Some(url) = relay_url(&folder) {
             let client = self
@@ -2416,11 +2447,11 @@ impl SyncEngine {
                 self.discard_relay_device(&device);
             }
         };
-        if !self.key_store.save(&entropy[..], &device) {
+        if !self.key_store.save(&secret, &device) {
             leave_relay();
             return Err(PhraseProblem::Keychain);
         }
-        self.keys.set(Some(&entropy[..]));
+        self.keys.set(Some(&secret));
         if rejoin {
             if !self.open_with_key(&device) {
                 self.keys.set(None);

@@ -1,5 +1,6 @@
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
+use ardia_state::sync_engine::sync_core::SyncKeys;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hkdf::Hkdf;
@@ -333,7 +334,7 @@ fn derive_pairing_key(
     salt.extend_from_slice(joiner_pub);
     let hk = Hkdf::<Sha256>::new(Some(&salt), shared);
     let mut out = Zeroizing::new([0u8; 32]);
-    let _ = hk.expand(b"ardia-sync-pair-cdk/v1", &mut *out);
+    let _ = hk.expand(b"ardia-sync-pair-cdk/v2", &mut *out);
     out
 }
 
@@ -345,8 +346,8 @@ pub fn decode_pub(encoded: &str) -> Option<[u8; 32]> {
     URL_SAFE_NO_PAD.decode(encoded).ok()?.try_into().ok()
 }
 
-pub fn seal_cdk_for_joiner(
-    cdk: &[u8; 32],
+pub fn seal_sync_root_for_joiner(
+    sync_root: &[u8; 32],
     opener: &PairingKeypair,
     joiner_pub: &[u8; 32],
     code: &str,
@@ -365,7 +366,7 @@ pub fn seal_cdk_for_joiner(
     ardia_crypto::Backend::fill_random(&mut nonce_bytes).ok()?;
     let aad = format!("{slot_id}:{chain_tag}");
     let mut plain = Zeroizing::new(Vec::with_capacity(32 + new_device_id.len()));
-    plain.extend_from_slice(cdk);
+    plain.extend_from_slice(sync_root);
     plain.extend_from_slice(new_device_id.as_bytes());
     let ct = cipher
         .encrypt(
@@ -382,7 +383,7 @@ pub fn seal_cdk_for_joiner(
     Some(URL_SAFE_NO_PAD.encode(out))
 }
 
-pub fn open_cdk_from_opener(
+pub fn open_sync_root_from_opener(
     bundle_b64: &str,
     joiner: &PairingKeypair,
     opener_pub: &[u8; 32],
@@ -415,13 +416,13 @@ pub fn open_cdk_from_opener(
     if plain.len() <= 32 {
         return None;
     }
-    let mut cdk = Zeroizing::new([0u8; 32]);
-    cdk.copy_from_slice(&plain[..32]);
+    let mut sync_root = Zeroizing::new([0u8; 32]);
+    sync_root.copy_from_slice(&plain[..32]);
     let device_id = String::from_utf8(plain[32..].to_vec()).ok()?;
-    if device_id.is_empty() {
+    if device_id.is_empty() || SyncKeys::from_relay_sync_root(&sync_root).chain_tag() != chain_tag {
         return None;
     }
-    Some((cdk, device_id))
+    Some((sync_root, device_id))
 }
 
 #[cfg(test)]
@@ -455,41 +456,61 @@ mod tests {
     }
 
     #[test]
-    fn cdk_pairing_round_trips_and_rejects_wrong_code() {
+    fn sync_root_pairing_round_trips_and_rejects_wrong_code_or_chain() {
         let opener = generate_keypair().unwrap();
         let joiner = generate_keypair().unwrap();
-        let cdk = [42u8; 32];
-        let bundle = seal_cdk_for_joiner(
-            &cdk,
-            &opener,
-            &joiner.public,
-            "AB34CD",
-            "slot-1",
-            "chain-1",
-            "dev-b",
-        )
-        .unwrap();
-        let (opened_cdk, opened_dev) = open_cdk_from_opener(
-            &bundle,
-            &joiner,
-            &opener.public,
-            "ab34cd",
-            "slot-1",
-            "chain-1",
-        )
-        .unwrap();
-        assert_eq!(*opened_cdk, cdk);
-        assert_eq!(opened_dev, "dev-b");
-        assert!(
-            open_cdk_from_opener(
-                &bundle,
-                &joiner,
-                &opener.public,
-                "WRONG1",
+        let root = SyncKeys::derive_relay_sync_root(&[42u8; 32]);
+        let chain = SyncKeys::from_relay_sync_root(&root).chain_tag().to_owned();
+        let seal = |root: &[u8; 32], chain: &str| {
+            seal_sync_root_for_joiner(
+                root,
+                &opener,
+                &joiner.public,
+                "AB34CD",
                 "slot-1",
-                "chain-1"
+                chain,
+                "dev-b",
+            )
+            .unwrap()
+        };
+        let open = |bundle: &str, code: &str, chain: &str| {
+            open_sync_root_from_opener(bundle, &joiner, &opener.public, code, "slot-1", chain)
+        };
+        let bundle = seal(&*root, chain.as_str());
+        let (opened_root, opened_dev) = open(bundle.as_str(), "ab34cd", chain.as_str()).unwrap();
+        assert_eq!(*opened_root, *root);
+        assert_eq!(opened_dev, "dev-b");
+        assert!(open(bundle.as_str(), "WRONG1", chain.as_str()).is_none());
+        let other = SyncKeys::new(&[42u8; 32]).chain_tag().to_owned();
+        assert!(
+            open(
+                seal(&*root, other.as_str()).as_str(),
+                "AB34CD",
+                other.as_str()
             )
             .is_none()
         );
+        assert!(
+            open(
+                seal(&[42u8; 32], chain.as_str()).as_str(),
+                "AB34CD",
+                chain.as_str()
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn pairing_keys_use_the_v2_label() {
+        let shared = [7u8; 32];
+        let derived = derive_pairing_key(&shared, "ab-34", "slot", &[1u8; 32], &[2u8; 32]);
+        let mut salt = b"AB34slot".to_vec();
+        salt.extend_from_slice(&[1u8; 32]);
+        salt.extend_from_slice(&[2u8; 32]);
+        let mut expected = [0u8; 32];
+        Hkdf::<Sha256>::new(Some(&salt), &shared)
+            .expand(b"ardia-sync-pair-cdk/v2", &mut expected)
+            .unwrap();
+        assert_eq!(*derived, expected);
     }
 }
