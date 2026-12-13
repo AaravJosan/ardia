@@ -7,6 +7,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parking_lot::{Condvar, Mutex};
 
+mod claim_guard;
+
+use claim_guard::ClaimGuard;
+
 pub const TIMEOUT: Duration = Duration::from_secs(90);
 pub const INSTALL_HOLD: Duration = Duration::from_secs(15);
 const STALE_AFTER: Duration = Duration::from_secs(10 * 60);
@@ -905,23 +909,6 @@ pub fn stop() {
     PREWARMER.stop();
 }
 
-#[derive(Clone, Copy, Default)]
-struct ClaimGuard<'a> {
-    epoch: Option<u64>,
-    install: Option<&'a Arc<PendingSlot>>,
-    once_per_copy: bool,
-    rerun_completed_by: Option<Instant>,
-}
-
-impl ClaimGuard<'_> {
-    fn prompt(now: Instant) -> Self {
-        Self {
-            rerun_completed_by: now.checked_sub(STALE_AFTER),
-            ..Default::default()
-        }
-    }
-}
-
 struct Claimed {
     attempt: Arc<Attempt>,
     generation: u64,
@@ -1197,15 +1184,7 @@ impl Prewarmer {
         guard: ClaimGuard<'_>,
     ) -> Option<Claimed> {
         let mut state = self.state.lock();
-        if guard.epoch.is_some_and(|epoch| epoch != state.epoch)
-            || guard.install.is_some_and(|install| !install.is_waiting())
-            || (guard.once_per_copy && state.started.contains(copy))
-            || state.install_queued_for(&copy.version)
-            || state.running.as_ref() == Some(copy)
-            || state.completed.as_ref().is_some_and(|(done, at)| {
-                done == copy && guard.rerun_completed_by.is_none_or(|by| *at > by)
-            })
-        {
+        if guard.blocks(&state, copy) {
             return None;
         }
         if guard.once_per_copy {
