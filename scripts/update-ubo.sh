@@ -31,8 +31,8 @@ fi
 if ! python3 -I -c '
 import re, sys
 key = lambda v: tuple(int(p) for p in re.split(r"[.-]", v))
-sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)
-' "$current" "$latest"; then
+sys.exit(0 if key(sys.argv[3]) >= key(sys.argv[1]) and key(sys.argv[3]) >= key(sys.argv[2]) else 1)
+' "$current" "$gpui_current" "$latest"; then
   echo "error: the latest release ($latest) is older than the pinned $current" >&2
   exit 1
 fi

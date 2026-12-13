@@ -59,7 +59,13 @@ for key, entry in assets_registry.items():
     if not isinstance(entry, dict):
         continue
     if "^cdnURLs" in entry:
-        entry["cdnURLs"] = entry.pop("^cdnURLs")
+        cdn_urls = entry.pop("^cdnURLs")
+        entry["cdnURLs"] = cdn_urls
+        urls = entry.get("contentURL", [])
+        if isinstance(urls, str):
+            urls = [urls]
+        if cdn_urls and not any(isinstance(u, str) and u.startswith(("http://", "https://")) for u in urls):
+            entry["contentURL"] = [cdn_urls[0], *urls]
     if "^patchURLs" in entry:
         entry["patchURLs"] = entry.pop("^patchURLs")
     if entry.get("parent") == "Helium filters":

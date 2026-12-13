@@ -212,14 +212,18 @@ test("patched Helium uBO strips Helium branding, restores filter updates, and av
   assert.ok(!files.assets.includes('"Helium filters"'), "assets.json renames Helium filters");
   assert.ok(!files.assets.includes('"^cdnURLs"') && !files.assets.includes('"^patchURLs"'), "assets.json restores CDN and patch update URLs");
   const registry = JSON.parse(files.assets);
-  assert.ok(Array.isArray(registry.easylist?.cdnURLs) && registry.easylist.cdnURLs.some((u) => u.startsWith("https://")));
+  for (const key of ["easylist", "easyprivacy", "ublock-filters", "ublock-badware", "ublock-privacy", "ublock-unbreak", "ublock-quick-fixes", "urlhaus-1"]) {
+    assert.ok(Array.isArray(registry[key]?.cdnURLs) && registry[key].cdnURLs.some((u) => u.startsWith("https://")), `${key} has cdnURLs`);
+    assert.ok(Array.isArray(registry[key]?.contentURL) && registry[key].contentURL.some((u) => u.startsWith("https://")), `${key} has remote contentURL for hasRemoteURL`);
+    assert.ok(registry[key].contentURL.some((u) => u.startsWith("assets/")), `${key} keeps bundled fallback`);
+  }
   assert.ok(Array.isArray(registry.easylist?.patchURLs) && registry.easylist.patchURLs.some((u) => u.startsWith("https://")));
   assert.ok(registry["plowe-0"]?.contentURL?.some((u) => u.startsWith("https://")));
   assert.ok(registry["public_suffix_list.dat"]?.contentURL?.some((u) => u.startsWith("https://")));
-  assert.equal(registry["adguard-generic"]?.off, true);
-  assert.ok(registry["adguard-generic"]?.contentURL?.some((u) => u.startsWith("https://")));
-  assert.equal(registry["adguard-cookies"]?.off, true);
-  assert.ok(registry["adguard-cookies"]?.contentURL?.some((u) => u.startsWith("https://")));
+  for (const key of ["adguard-generic", "adguard-cookies", "adguard-spyware-url", "easylist-newsletters", "easylist-notifications", "fanboy-cookiemonster", "ublock-annoyances", "ublock-cookies-easylist"]) {
+    assert.equal(registry[key]?.off, true, `${key} defaults off`);
+    assert.ok(Array.isArray(registry[key]?.contentURL) && registry[key].contentURL.some((u) => u.startsWith("https://")), `${key} has remote contentURL`);
+  }
   assert.ok(files.contentscript.includes("document.getElementsByTagName('noscript').length !== 0"), "noscript check skips IPC when no noscript tag exists");
   assert.ok(files.storage.includes("vAPI.Net.canSuspend() && µb.readyToFilter"), "startup filter load does not suspend before readyToFilter");
   assert.ok(files.storage.includes("if ( suspended ) {\n            suspended = false;\n            vAPI.net.unsuspend();\n        }"), "startup filter load only unsuspends when it suspended");
