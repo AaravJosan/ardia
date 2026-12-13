@@ -354,15 +354,11 @@ impl Tx<'_> {
         if from != *window {
             self.settle_peeks(&HashSet::from([id.clone()]));
             let gone = HashSet::from([id.clone()]);
-            if let Some(split) = self.s.split_of(id.as_str()).cloned() {
-                let rest = split.without_panes(&gone);
-                let splits = self.splits_mut();
-                if rest.pane_count() >= 2 {
-                    splits.insert(split.id.clone(), Arc::new(rest))
-                } else {
-                    splits.shift_remove(&split.id)
-                };
+            let (mut carried, dissolved) = self.detach_from_splits(&gone);
+            if let Some(origin) = carried.shift_remove(id) {
+                self.restore_origin_pin(id, &origin);
             }
+            self.restore_dissolved_origins(dissolved);
             let left = groups::leave_groups(&self.s.groups, &gone);
             self.set_groups(left);
             let source = self.require_window(&from)?;
@@ -661,28 +657,23 @@ impl Tx<'_> {
     }
 
     pub(super) fn switch_keeps_openers(&self, from: &TabId, to: &TabId) -> bool {
-        let opener = |id: &TabId| self.s.tabs.get(id).and_then(|t| t.opener_id.clone());
+        let opener = |id: &TabId| self.s.tabs.get(id).and_then(|t| t.opener_id.as_ref());
         let (a, b) = (opener(from), opener(to));
-        a == b || b.as_ref() == Some(from) || a.as_ref() == Some(to)
+        a == b || b == Some(from) || a == Some(to)
     }
 
     pub(super) fn forget_openers(&mut self, window: &WindowId, profile: &ProfileId) {
-        let Some(w) = self.s.windows.get(window) else {
+        let Some(w) = self.s.windows.get(window).cloned() else {
             return;
         };
-        let ids: Vec<TabId> = w
-            .tab_ids
-            .iter()
-            .filter(|t| {
-                self.s
-                    .tabs
-                    .get(*t)
-                    .is_some_and(|t| t.opener_id.is_some() && &t.profile_id == profile)
-            })
-            .cloned()
-            .collect();
-        for id in ids {
-            if let Some(t) = self.tab_mut_as(&id, Topics::TABS, true) {
+        for id in &w.tab_ids {
+            if self
+                .s
+                .tabs
+                .get(id)
+                .is_some_and(|t| t.opener_id.is_some() && &t.profile_id == profile)
+                && let Some(t) = self.tab_mut_as(id, Topics::TABS, true)
+            {
                 t.opener_id = None;
             }
         }
