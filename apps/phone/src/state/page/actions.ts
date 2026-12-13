@@ -25,7 +25,7 @@ import { onboardingBack } from "../onboarding/store";
 import { refreshSitePermissions } from "../settings/sitePermissions";
 import { refreshSettings } from "../settings/actions";
 import { notePageDark } from "../settings/appearance";
-import { openSettings, openSettingsPage, popSettings } from "../settings/nav";
+import { openSettings, popSettings } from "../settings/nav";
 import { pinToMac, sendTab } from "../sync/actions";
 import type { SyncedDevice } from "../../platform/sync";
 import { linkToCopy } from "./linkCopy";
@@ -61,7 +61,7 @@ const hostOf = (url: string | null) => (url ? display(url).host || null : null);
 
 type MenuOpening = { id: number; tabId: string; host: string | null; url: string; isPrivate: boolean };
 type MenuDocument = { opening: number; tabId: string; url: string };
-type AfterMenu = MenuDocument & { run: () => void; sameDocument: boolean; waitForDismissal: boolean };
+type AfterMenu = MenuDocument & { run: () => void };
 
 let openings = 0;
 let opening: MenuOpening | null = null;
@@ -238,20 +238,20 @@ export function pageMenuHidden(token: number | null = null) {
   const pending = afterMenu;
   if (!pending || pageUi().menuOpen || (token !== null && token !== pending.opening)) return;
   afterMenu = null;
-  if (opening?.id !== pending.opening || (pending.sameDocument ? !showsDocument(pending) : selectedId() !== pending.tabId)) return;
+  if (opening?.id !== pending.opening || !showsDocument(pending)) return;
   pending.run();
 }
 
 export const pageMenuHostGone = (token: number | null) => pageMenuHidden(token ?? opening?.id ?? null);
 
-export function afterPageMenu(run: () => void, { sameDocument = true, waitForDismissal = false }: { sameDocument?: boolean; waitForDismissal?: boolean } = {}) {
+export function afterPageMenu(run: () => void) {
   if (afterMenu) return;
   const document = currentDocument();
   if (!pageUi().menuOpen || !document) {
     run();
     return;
   }
-  afterMenu = { ...document, run, sameDocument, waitForDismissal };
+  afterMenu = { ...document, run };
   closePageMenu();
 }
 
@@ -273,7 +273,7 @@ export function pageMenuPresentation({ phase, token }: MenuPresentation) {
   }
   if (phase === "disappear") {
     if (isCurrentShowing(token)) markFindPhase("menuGone");
-    if (!afterMenu?.waitForDismissal) pageMenuHidden(token);
+    pageMenuHidden(token);
     return;
   }
   pageMenuHidden(token);
@@ -445,17 +445,6 @@ export function closeMenuSubpageFromNative(token: number) {
 }
 
 export const siteSettingsInMenu = (ui: { menuOpen: boolean; menuPage: string } = pageUi()) => ui.menuOpen && ui.menuPage === "siteSettings";
-
-export function openAllSiteSettings(token: number, siteOpening: number) {
-  const ui = pageUi();
-  if (opening?.id !== token || !siteSettingsInMenu(ui) || ui.siteSettingsOpening !== siteOpening) return;
-  afterPageMenu(() => openSettingsPage({ page: "siteSettings" }), { sameDocument: false, waitForDismissal: true });
-}
-
-export function openSiteSettingsPage() {
-  closePageMenu();
-  openSettingsPage({ page: "siteSettings" });
-}
 
 type SiteChange = "site_settings_zoom_changed" | "site_settings_night_shade_changed" | "site_settings_desktop_site_changed";
 

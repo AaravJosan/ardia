@@ -101,10 +101,6 @@ export function PageMenuWords({ tabId, model, onTranslate, nativeControls = fals
   const siteSettings = model.isWebPage;
   const openInApp = model.pageRows && model.offersOpenInApp;
   const defaultBrowser = model.pageRows && model.offersDefaultBrowser;
-  const tools = summarizes || sends || translates || prints || addsToHomeScreen;
-  const external = openInApp || defaultBrowser;
-  const lastGroup = siteSettings ? "site" : tools ? "tools" : external ? "external" : "page";
-  const lastBottom = (group: typeof lastGroup) => (group === lastGroup ? edges?.bottom : undefined);
   return (
     <MenuScroll scrollRef={scrollRef} showing={showing} testID="pageMenuWords" style={styles.scroll} contentContainerStyle={[styles.column, large ? styles.largeBottom : null]} bounces={false} onContentSizeChange={onContentHeight ? (width, height) => (width > pageMenuCards.padding * 2 + 1 ? onContentHeight(height) : undefined) : undefined}>
       <NavigationBar tabId={tabId} model={model} large={large} topRadius={edges?.top} />
@@ -117,32 +113,20 @@ export function PageMenuWords({ tabId, model, onTranslate, nativeControls = fals
           </View>
         ))}
       </View>
-      <Group bottomRadius={lastBottom("page")}>
+      <Group bottomRadius={edges?.bottom}>
         {offersPasswords ? <Row icon="lockFill" title="Fill Password" enabled onPress={fillCurrentPassword} /> : null}
         {blocks ? (
           <ToggleRow which="blockers" icon={model.blockersEnabled ? "handRaised" : "handRaisedSlash"} title={blockingWords.contentBlockers} value={model.blockersEnabled} enabled={model.siteSwitches} detail={model.blockedCount} systemSwitch={nativeControls} onChange={setBlockersOn} />
         ) : null}
+        {openInApp ? <Row icon="arrowUpForwardAppFill" title="Open in App" enabled onPress={openCurrentInApp} /> : null}
+        {defaultBrowser ? <Row icon="arrowUpForwardAppFill" title="Open in Default Browser" enabled onPress={openInDefaultBrowser} /> : null}
+        {summarizes ? <Row icon="sparkles" title="Summarize Page" enabled={model.summarize} onPress={summarizeCurrentPage} /> : null}
+        {sends ? <SendRow devices={devices} /> : null}
+        {translates ? <Row icon="translate" title={model.translateTitle} enabled={model.translate} onPress={onTranslate} /> : null}
+        {prints ? <Row icon="printer" title="Print" enabled={model.print} onPress={printCurrentPage} /> : null}
+        {addsToHomeScreen ? <Row icon="addToHomeScreen" title="Add to Home screen" enabled={model.addToHomeScreen} onPress={addCurrentToHomeScreen} /> : null}
+        {siteSettings ? <Row icon="gearshape" title="Site Settings" enabled pushes={nativeControls} onPress={openSiteSettings} /> : null}
       </Group>
-      {external ? (
-        <Group bottomRadius={lastBottom("external")}>
-          {openInApp ? <Row icon="arrowUpForwardAppFill" title="Open in App" enabled onPress={openCurrentInApp} /> : null}
-          {defaultBrowser ? <Row icon="arrowUpForwardAppFill" title="Open in Default Browser" enabled onPress={openInDefaultBrowser} /> : null}
-        </Group>
-      ) : null}
-      {tools ? (
-        <Group bottomRadius={lastBottom("tools")}>
-          {summarizes ? <Row icon="sparkles" title="Summarize Page" enabled={model.summarize} onPress={summarizeCurrentPage} /> : null}
-          {sends ? <SendRow devices={devices} /> : null}
-          {translates ? <Row icon="translate" title={model.translateTitle} enabled={model.translate} onPress={onTranslate} /> : null}
-          {prints ? <Row icon="printer" title="Print" enabled={model.print} onPress={printCurrentPage} /> : null}
-          {addsToHomeScreen ? <Row icon="addToHomeScreen" title="Add to Home screen" enabled={model.addToHomeScreen} onPress={addCurrentToHomeScreen} /> : null}
-        </Group>
-      ) : null}
-      {siteSettings ? (
-        <Group bottomRadius={lastBottom("site")}>
-          <Row icon="gearshape" title="Site Settings" enabled pushes={nativeControls} onPress={openSiteSettings} />
-        </Group>
-      ) : null}
     </MenuScroll>
   );
 }
@@ -239,19 +223,9 @@ function Group({ children, bottomRadius }: { children: ReactNode; bottomRadius?:
   if (!rows.length) return null;
   return (
     <View testID="pageMenuGroup" style={[styles.group, { backgroundColor: ink.cell }, bottomRadius === undefined ? null : { borderBottomLeftRadius: bottomRadius, borderBottomRightRadius: bottomRadius }]}>
-      <DividedRows rows={rows} />
+      {rows}
     </View>
   );
-}
-
-function DividedRows({ rows }: { rows: ReactNode[] }) {
-  const ink = usePageMenuInk();
-  return rows.map((row, index) => (
-    <View key={index}>
-      {index > 0 ? <View style={[styles.divider, { backgroundColor: ink.separator }]} /> : null}
-      {row}
-    </View>
-  ));
 }
 
 function RowIcon({ name, enabled }: { name: SymbolName; enabled: boolean }) {
@@ -337,7 +311,6 @@ function SystemSwitch({ title, detail, hint, value, enabled, onChange }: { title
 
 const TITLE_IN = FadeIn.duration(pageMenuMotion.titleFade).reduceMotion(ReduceMotion.Never);
 const TITLE_OUT = FadeOut.duration(pageMenuMotion.titleFade).reduceMotion(ReduceMotion.Never);
-const LABEL_START = pageMenuCards.rowInset + pageMenuCards.iconSlot + pageMenuCards.iconGap;
 
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
@@ -363,7 +336,6 @@ const styles = StyleSheet.create({
   tileLarge: { minHeight: pageMenuCards.largeTextTileHeight },
   medium: { fontWeight: "500" },
   group: { borderRadius: pageMenuCards.groupRadius, ...smoothCorners, overflow: "hidden" },
-  divider: { height: pageMenuCards.divider, marginLeft: LABEL_START },
   row: { flexDirection: "row", alignItems: "center", minHeight: pageMenuCards.rowHeight, paddingHorizontal: pageMenuCards.rowInset, gap: pageMenuCards.iconGap },
   toggleRow: { minHeight: pageMenuCards.rowHeight, paddingHorizontal: pageMenuCards.rowInset, paddingVertical: space.none, gap: pageMenuCards.iconGap },
   toggleWords: { flexDirection: "row", alignItems: "center", gap: pageMenuCards.iconGap },

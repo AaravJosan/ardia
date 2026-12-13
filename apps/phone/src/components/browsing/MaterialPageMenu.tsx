@@ -46,7 +46,7 @@ import { Favicon, iconRoles, MaterialIconButton, space, Symbol, Toggle, type Men
 import { MATERIAL_STATE } from "../ui/materialRoles";
 import { useMaterialRipple } from "../ui/MaterialSurfaces";
 import { useMaterialTheme } from "../ui/materialTheme";
-import { MATERIAL_SEGMENT_GAP, materialDuration, materialSegmentCorners, materialShape, materialSize, materialType } from "../ui/materialTokens";
+import { materialDuration, materialShape, materialSize, materialType } from "../ui/materialTokens";
 import { MenuTrigger } from "../ui/MenuTrigger";
 import { barAddress } from "./FloatingBar";
 import { AddressButton, useMenuAddress } from "./pageMenuAddress";
@@ -105,7 +105,6 @@ export function MaterialPageMenuItems({ tabId, model, onTranslate, onFind = show
   const sends = model.isWebPage && devices.length > 0;
   const prints = canPrintPages();
   const addsToHomeScreen = model.isWebPage && !tab?.isPrivate && canAddPagesToHomeScreen();
-  const tools = offersSummary || sends || model.pageRows || prints || addsToHomeScreen;
   const actions = orderedMenuActions<PageAction>(
     [
       { id: "reader", icon: "docPlaintext", title: "Reader", onPress: () => chooseMenuAction("reader", showReader) },
@@ -141,27 +140,15 @@ export function MaterialPageMenuItems({ tabId, model, onTranslate, onFind = show
               onChange={setBlockersOn}
             />
           ) : null}
+          {model.pageRows && model.offersOpenInApp ? <ListRow icon="arrowUpForwardAppFill" title="Open in App" enabled onPress={openCurrentInApp} /> : null}
+          {model.pageRows && model.offersDefaultBrowser ? <ListRow icon="safariFill" title="Open in Default Browser" enabled onPress={openInDefaultBrowser} /> : null}
+          {offersSummary ? <ListRow icon="sparkles" title="Summarize Page" enabled={model.summarize} onPress={summarizeCurrentPage} /> : null}
+          {sends ? <SendRow devices={devices} /> : null}
+          {model.pageRows ? <ListRow icon="translate" title={model.translateTitle} enabled={model.translate} onPress={onTranslate} /> : null}
+          {prints ? <ListRow icon="printer" title="Print" enabled={model.print} onPress={printCurrentPage} /> : null}
+          {addsToHomeScreen ? <ListRow icon="addToHomeScreen" title="Add to Home screen" enabled={model.addToHomeScreen} onPress={addCurrentToHomeScreen} /> : null}
+          {model.isWebPage ? <ListRow icon="gearshape" title="Site Settings" enabled onPress={openSiteSettings} /> : null}
         </Group>
-        {model.pageRows && (model.offersOpenInApp || model.offersDefaultBrowser) ? (
-          <Group>
-            {model.offersOpenInApp ? <ListRow icon="arrowUpForwardAppFill" title="Open in App" enabled onPress={openCurrentInApp} /> : null}
-            {model.offersDefaultBrowser ? <ListRow icon="safariFill" title="Open in Default Browser" enabled onPress={openInDefaultBrowser} /> : null}
-          </Group>
-        ) : null}
-        {tools ? (
-          <Group>
-            {offersSummary ? <ListRow icon="sparkles" title="Summarize Page" enabled={model.summarize} onPress={summarizeCurrentPage} /> : null}
-            {sends ? <SendRow devices={devices} /> : null}
-            {model.pageRows ? <ListRow icon="translate" title={model.translateTitle} enabled={model.translate} onPress={onTranslate} /> : null}
-            {prints ? <ListRow icon="printer" title="Print" enabled={model.print} onPress={printCurrentPage} /> : null}
-            {addsToHomeScreen ? <ListRow icon="addToHomeScreen" title="Add to Home screen" enabled={model.addToHomeScreen} onPress={addCurrentToHomeScreen} /> : null}
-          </Group>
-        ) : null}
-        {model.isWebPage ? (
-          <Group>
-            <ListRow icon="gearshape" title="Site Settings" enabled onPress={openSiteSettings} />
-          </Group>
-        ) : null}
       </Groups>
     </>
   );
@@ -288,12 +275,8 @@ function Group({ children }: { children: ReactNode }) {
   const rows = Children.toArray(children);
   if (!rows.length) return null;
   return (
-    <View testID="materialMenuGroup" style={styles.group}>
-      {rows.map((row, index) => (
-        <View key={index} testID="materialMenuSegment" style={[styles.segment, materialSegmentCorners(index, rows.length), { backgroundColor: scheme.surfaceContainerHighest }]}>
-          {row}
-        </View>
-      ))}
+    <View testID="materialMenuGroup" style={[styles.group, { backgroundColor: scheme.surfaceContainerHighest }]}>
+      {rows}
     </View>
   );
 }
@@ -379,8 +362,7 @@ const styles = StyleSheet.create({
   column: { paddingBottom: 16 },
   subpageHeader: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: materialSize.touchTarget, paddingLeft: 4, paddingRight: 16 },
   groups: { gap: 12, paddingHorizontal: 16, paddingTop: 8 },
-  group: { gap: MATERIAL_SEGMENT_GAP },
-  segment: { overflow: "hidden" },
+  group: { borderRadius: materialShape.largeIncreased, overflow: "hidden" },
   flex: { flex: 1, minWidth: 0 },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: materialSize.listItemOneLine, paddingHorizontal: 24, paddingVertical: space.s },
   nav: { flexDirection: "row", alignItems: "center", justifyContent: "space-around", paddingHorizontal: 12, minHeight: materialSize.touchTarget + 8 },
