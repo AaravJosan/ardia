@@ -481,13 +481,10 @@ impl BrowserWindowView {
                     return;
                 }
                 let shown = self.state.window(self.window_id.as_str()).cloned();
-                let kind = shown.as_ref().map_or(WindowKind::Main, |w| {
-                    if w.kind == WindowKind::Incognito {
-                        WindowKind::Incognito
-                    } else {
-                        WindowKind::Main
-                    }
-                });
+                let kind = match shown.as_ref().map(|w| w.kind) {
+                    Some(WindowKind::Incognito) => WindowKind::Incognito,
+                    _ => WindowKind::Main,
+                };
                 let profile = shown.map(|w| {
                     if w.profile_id.is_incognito() {
                         w.profile_id.incognito_original()
@@ -559,9 +556,7 @@ impl BrowserWindowView {
             }
         }
     }
-}
 
-impl BrowserWindowView {
     fn note_typed_redirect_chosen(&self, url: &str) {
         let Some(profile) = self
             .state
