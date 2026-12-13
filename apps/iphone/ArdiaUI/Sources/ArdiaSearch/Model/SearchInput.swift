@@ -42,6 +42,32 @@ nonisolated public enum SearchInput {
     return blockedSchemes.contains(scheme)
   }
 
+  public static let longestSuggestQuery = 256
+  static let privateTopLabels: Set<String> = [
+    "local", "localhost", "localdomain", "internal", "intranet", "lan", "home", "corp", "private", "arpa", "test", "invalid", "onion",
+  ]
+
+  public static func suggestable(_ text: String, isAddress: Bool) -> String? {
+    var query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if query.hasPrefix("?") { query = String(query.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines) }
+    guard !query.isEmpty, query.count <= longestSuggestQuery, !isBlocked(query), !namesBang(query) else { return nil }
+    if isAddress, !isPublicAddress(query) { return nil }
+    return query
+  }
+
+  static func namesBang(_ text: String) -> Bool {
+    text.hasPrefix("!") || text.contains(" !")
+  }
+
+  static func isPublicAddress(_ text: String) -> Bool {
+    guard !text.contains(where: { $0.isWhitespace || ":@?#=%\\[]".contains($0) }) else { return false }
+    let host = text.prefix { $0 != "/" }.lowercased()
+    let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+    guard labels.count >= 2, labels.allSatisfy({ !$0.isEmpty }), let top = labels.last else { return false }
+    guard top.contains(where: \.isLetter), !privateTopLabels.contains(String(top)) else { return false }
+    return true
+  }
+
   static func looksLikeAddress(_ text: String) -> Bool {
     text.contains("://") || (text.contains(".") && !text.contains(" "))
   }

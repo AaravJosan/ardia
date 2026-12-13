@@ -7,7 +7,6 @@ import SwiftUI
 struct BarActions {
   var openDeck: () -> Void
   var editAddress: () -> Void
-  var newTabSearch: () -> Void
   var pageMenu: () -> Void
   var expand: () -> Void
   var copyLink: () -> Void
@@ -16,7 +15,8 @@ struct BarActions {
   var reload: () -> Void
   var selectTab: (String) -> Void
   var closeTab: () -> Void
-  var newTab: (_ incognito: Bool) -> Void
+  var goBack: () -> Void
+  var goForward: () -> Void
   var openDownloads: () -> Void
   var previousTab: () -> Void
   var nextTab: () -> Void
@@ -32,13 +32,12 @@ struct PageBar: View {
   let geometry: BarGeometry
   let page: PageState
   let presentation: BarPresentation
-  let faces: [TabStackGlyph.Face]
+  let tabCount: Int
   let recentTabs: [RecentTab]
   let tint: RGBA?
   let lineColor: RGB
   let hiddenAnchor: SearchAnchorID?
   let downloads: DownloadCenter
-  let snapshots: (any TabSnapshotProviding)?
   let actions: BarActions
 
   @Environment(\.searchMorphNamespace) private var morph
@@ -53,6 +52,7 @@ struct PageBar: View {
   private var fold: CGFloat { presentation == .folded ? 1 : 0 }
   private var hidden: Bool { presentation == .hidden }
   private var incognito: Bool { page.isPrivate }
+  private var showsForward: Bool { page.canGoForward }
 
   var body: some View {
     GlassEffectContainer(spacing: GlassTokens.barMergeSpacing) {
@@ -73,6 +73,7 @@ struct PageBar: View {
     .allowsHitTesting(!hidden)
     .accessibilityHidden(hidden)
     .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: presentation)
+    .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: showsForward)
     .incognitoGlassScheme(incognito)
   }
 
@@ -86,18 +87,17 @@ struct PageBar: View {
     let slide = reduceMotion ? 0 : geometry.sideSlide * fold
     let scale = reduceMotion ? 1 : 1 - (1 - BarGeometry.foldScale) * fold
     let shown = fold < 0.5
+    let nav = geometry.navButton(forward: showsForward)
     return ZStack {
       tabsButton
         .frame(width: geometry.control, height: geometry.control)
         .materializedGlass(shown, glass, in: .circle)
         .position(x: geometry.tabsButton.midX + slide, y: geometry.tabsButton.midY)
-      plusButton
-        .handedOff(hiddenAnchor == .barPlus)
-        .frame(width: geometry.control, height: geometry.control)
-        .materializedGlass(shown, glass, in: .circle, handedOff: hiddenAnchor == .barPlus)
-        .searchAnchor(.barPlus, shape: .circle, glyph: .symbol("plus"), tint: anchorTint)
-        .modifier(MorphID(id: .barPlus, namespace: morph))
-        .position(x: geometry.plusButton.midX - slide, y: geometry.plusButton.midY)
+      navButton
+        .frame(width: nav.width, height: geometry.control)
+        .clipShape(.capsule)
+        .materializedGlass(shown, glass, in: .capsule)
+        .position(x: nav.midX - slide, y: nav.midY)
     }
     .frame(width: geometry.screen.width, height: geometry.screen.height)
     .scaleEffect(scale, anchor: UnitPoint(x: 0.5, y: geometry.centerY / max(geometry.screen.height, 1)))
@@ -108,7 +108,9 @@ struct PageBar: View {
 
   private var tabsButton: some View {
     Button(action: actions.openDeck) {
-      TabStackGlyph(faces: faces, snapshots: snapshots)
+      TabCountGlyph(count: tabCount)
+        .frame(width: geometry.control, height: geometry.control)
+        .contentShape(.rect)
         .opacity(1 - fold)
     }
     .buttonStyle(.ardiaGlyphOnGlass)
@@ -118,7 +120,7 @@ struct PageBar: View {
     .accessibilityShowsLargeContentViewer {
       Label(String(localized: "Tabs"), systemImage: "square.on.square")
     }
-    .accessibilityValue(faces.count == 1 ? String(localized: "1 tab") : String(localized: "\(faces.count) tabs"))
+    .accessibilityValue(tabCount == 1 ? String(localized: "1 tab") : String(localized: "\(tabCount) tabs"))
     .accessibilityHint(String(localized: "Touch and hold for recent tabs."))
     .accessibilityAction(named: String(localized: "Previous Tab"), actions.previousTab)
     .accessibilityAction(named: String(localized: "Next Tab"), actions.nextTab)
@@ -129,18 +131,25 @@ struct PageBar: View {
     ForEach(recentTabs) { tab in
       Button(tab.title, systemImage: tab.isPrivate ? "eyes" : "globe") { actions.selectTab(tab.id) }
     }
-    Divider()
+    if !recentTabs.isEmpty {
+      Divider()
+    }
     Button(String(localized: "Close Tab"), systemImage: "xmark", role: .destructive, action: actions.closeTab)
   }
 
   private var addressCapsule: some View {
     HStack(spacing: 0) {
       Button(action: actions.editAddress) {
-        Color.clear
-          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelSlot = $0 }
-          .padding(.leading, BarLabel.barLeading)
-          .frame(maxWidth: .infinity, minHeight: geometry.control)
-          .contentShape(.rect)
+        HStack(spacing: 0) {
+          Image(systemName: "magnifyingglass")
+            .font(.system(size: BarGlyph.search, weight: .medium))
+            .frame(width: geometry.control, height: geometry.control)
+            .opacity(1 - fold)
+          Color.clear
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelSlot = $0 }
+            .frame(maxWidth: .infinity, minHeight: geometry.control)
+        }
+        .contentShape(.rect)
       }
       .buttonStyle(.plain)
       .accessibilityLabel(String(localized: "Address"))
@@ -152,7 +161,7 @@ struct PageBar: View {
         .presentationSource(.downloads)
       Button(action: actions.pageMenu) {
         Image(systemName: "ellipsis")
-          .font(.system(size: 23.3 * 0.72, weight: .medium))
+          .font(.system(size: BarGlyph.menu, weight: .medium))
           .frame(width: geometry.control, height: geometry.control)
           .contentShape(.rect)
       }
@@ -168,11 +177,12 @@ struct PageBar: View {
 
   private var addressShape: some View {
     let pillFrame = geometry.pill(width: pillWidth)
-    let frame = fold == 1 ? pillFrame : geometry.address
+    let address = geometry.address(forward: showsForward)
+    let frame = fold == 1 ? pillFrame : address
     let height = fold == 1 ? BarGeometry.pillHeight : geometry.control
     return ZStack {
       addressCapsule
-        .frame(width: geometry.address.width, height: geometry.control)
+        .frame(width: address.width, height: geometry.control)
         .opacity(1 - fold)
         .allowsHitTesting(fold == 0)
         .accessibilityHidden(fold > 0)
@@ -230,26 +240,31 @@ struct PageBar: View {
     Button(String(localized: "Page Menu"), action: actions.pageMenu)
   }
 
-  private var plusButton: some View {
-    Button(action: actions.newTabSearch) {
-      Image(systemName: "plus")
-        .font(.system(size: 18, weight: .medium))
-        .frame(width: geometry.control, height: geometry.control)
-        .opacity(1 - fold)
+  private var navButton: some View {
+    HStack(spacing: 0) {
+      navGlyph("chevron.left", label: String(localized: "Back"), enabled: page.canGoBack, action: actions.goBack)
+      if showsForward {
+        navGlyph("chevron.right", label: String(localized: "Forward"), enabled: true, action: actions.goForward)
+          .transition(.opacity)
+      }
+    }
+    .opacity(1 - fold)
+  }
+
+  private func navGlyph(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.system(size: BarGlyph.nav, weight: .medium))
+        .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(.rect)
     }
     .buttonStyle(.ardiaGlyphOnGlass)
-    .roundMenuPreview()
-    .contextMenu {
-      if incognito {
-        Button(String(localized: "New Tab"), systemImage: "plus") { actions.newTab(false) }
-      }
-      Button(String(localized: "New Incognito Tab"), systemImage: "eyes") { actions.newTab(true) }
-    }
-    .accessibilityLabel(incognito ? String(localized: "New Incognito Tab") : String(localized: "New Tab"))
+    .disabled(!enabled)
+    .accessibilityLabel(label)
     .accessibilityShowsLargeContentViewer {
-      Label(incognito ? String(localized: "New Incognito Tab") : String(localized: "New Tab"), systemImage: "plus")
+      Label(label, systemImage: symbol)
     }
-    .accessibilityHint(String(localized: "Touch and hold for more options."))
   }
 
   private var loadingLine: some View {
@@ -260,26 +275,31 @@ struct PageBar: View {
   }
 
   @ViewBuilder
-  private func leadingMark(size: CGFloat, lockSize: CGFloat) -> some View {
+  private func leadingMark(size: CGFloat, lockSize: CGFloat, siteIcon: CGFloat) -> some View {
     if page.shownSecurity.isNotSecure {
       Image(systemName: "lock.open.fill")
         .font(.system(size: lockSize))
         .foregroundStyle(.red)
         .frame(width: lockSize + 4, height: size + 2)
+        .padding(.trailing, BarLabel.spacing)
         .accessibilityHidden(true)
     } else if !incognito {
       Favicon(image: nil, pageURL: page.url?.absoluteString, size: size)
+        .frame(width: size * siteIcon, alignment: .leading)
+        .opacity(siteIcon)
+        .padding(.trailing, BarLabel.spacing * siteIcon)
     }
   }
 
-  private func addressLabel<Host: View>(@ViewBuilder host: () -> Host) -> some View {
-    HStack(spacing: 6) {
+  private func addressLabel<Host: View>(siteIcon: CGFloat, @ViewBuilder host: () -> Host) -> some View {
+    HStack(spacing: 0) {
       if incognito {
         IncognitoEyes(size: IncognitoEyes.Size.bar)
           .foregroundStyle(.secondary)
           .frame(width: 28, height: 28)
+          .padding(.trailing, BarLabel.spacing)
       }
-      leadingMark(size: FaviconSize.bar, lockSize: 14.72)
+      leadingMark(size: FaviconSize.bar, lockSize: 14.72, siteIcon: siteIcon)
       host()
     }
     .foregroundStyle(.primary)
@@ -287,16 +307,16 @@ struct PageBar: View {
   }
 
   private var sharedLabel: some View {
-    addressLabel { HostText(host: page.barHost, font: .system(size: hostSize)) }
-      .frame(width: fold == 1 ? labelWidth : labelSlot, alignment: .leading)
+    addressLabel(siteIcon: fold) { HostText(host: page.barHost, font: .system(size: hostSize)) }
+      .frame(width: fold == 1 ? labelWidth : labelSlot, alignment: fold == 1 ? .leading : .center)
       .scaleEffect(fold == 1 ? BarLabel.pillScale : 1, anchor: .leading)
-      .padding(.leading, fold == 1 ? BarLabel.pillLeading : BarLabel.barLeading)
+      .padding(.leading, fold == 1 ? BarLabel.pillLeading : geometry.control)
       .allowsHitTesting(false)
       .accessibilityHidden(true)
   }
 
   private var measuredLabel: some View {
-    addressLabel { Text(page.barHost).font(.system(size: hostSize)).lineLimit(1) }
+    addressLabel(siteIcon: 1) { Text(page.barHost).font(.system(size: hostSize)).lineLimit(1) }
       .fixedSize()
       .hidden()
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
@@ -316,9 +336,16 @@ struct PageBar: View {
 }
 
 private enum BarLabel {
-  static let barLeading: CGFloat = 13
   static let pillLeading: CGFloat = 12
   static let pillScale: CGFloat = 13.5 / 15
+  static let spacing: CGFloat = 6
+}
+
+private enum BarGlyph {
+  static let pointPerSide: CGFloat = 0.78
+  static let nav: CGFloat = 19 * pointPerSide
+  static let search: CGFloat = 17 * pointPerSide
+  static let menu: CGFloat = 23.3 * pointPerSide
 }
 
 private struct MorphID: ViewModifier {

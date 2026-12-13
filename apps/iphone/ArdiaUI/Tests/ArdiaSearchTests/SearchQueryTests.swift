@@ -137,7 +137,7 @@ struct SearchQueryTests {
     #expect(fetcher.requests.isEmpty)
   }
 
-  @Test func `addresses and remote-off settings skip the network`() async {
+  @Test func `private addresses and remote-off settings skip the network`() async {
     let fetcher = FakeFetcher()
     let off = makeQuery(omnibox: FakeOmnibox(remote: false), fetcher: fetcher)
     off.update("swift")
@@ -145,12 +145,46 @@ struct SearchQueryTests {
     sleeper.advance()
     await settle { !off.rows.isEmpty }
     let address = makeQuery(omnibox: FakeOmnibox(remote: true), fetcher: fetcher)
-    address.update("example.com")
+    address.update("localhost:3000")
     await settle { sleeper.pending == 1 }
     sleeper.advance()
     await settle { !address.rows.isEmpty }
     for _ in 0..<100 { await Task.yield() }
+    #expect(sleeper.pending == 0)
     #expect(fetcher.requests.isEmpty)
+  }
+
+  @Test func `a public address asks for suggestions like the React app`() async throws {
+    let fetcher = FakeFetcher()
+    let query = makeQuery(omnibox: FakeOmnibox(remote: true), fetcher: fetcher)
+    query.update("example.com")
+    await settle { sleeper.pending == 1 }
+    sleeper.advance()
+    await settle { !query.rows.isEmpty && sleeper.pending == 1 }
+    sleeper.advance()
+    await settle { fetcher.requests.count == 1 }
+    let request = try #require(fetcher.requests.first)
+    #expect(request.0.absoluteString == "https://suggest.example/?q=example%2Ecom")
+  }
+
+  @Test(arguments: [
+    "localhost:3000", "http://example.com", "https://example.com/", "user@example.com", "192.168.1.1", "10.0.0.1/admin",
+    "printer.local", "router.lan", "build.internal", "example.com/reset?token=1", "example.com#secret", "example.com/a=b",
+    "intranet", "[::1]", "example..com",
+  ])
+  func `private or secret-bearing addresses never leave the device`(text: String) {
+    #expect(SearchInput.suggestable(text, isAddress: true) == nil)
+  }
+
+  @Test func `suggestion text keeps public addresses and plain searches and drops bangs`() {
+    #expect(SearchInput.suggestable("example.com", isAddress: true) == "example.com")
+    #expect(SearchInput.suggestable("github.com/apple/swift", isAddress: true) == "github.com/apple/swift")
+    #expect(SearchInput.suggestable("  swift tutorials ", isAddress: false) == "swift tutorials")
+    #expect(SearchInput.suggestable("? example.com", isAddress: false) == "example.com")
+    #expect(SearchInput.suggestable("!w swift", isAddress: false) == nil)
+    #expect(SearchInput.suggestable("swift !w", isAddress: false) == nil)
+    #expect(SearchInput.suggestable("javascript:alert(1)", isAddress: false) == nil)
+    #expect(SearchInput.suggestable(String(repeating: "a", count: SearchInput.longestSuggestQuery + 1), isAddress: false) == nil)
   }
 
   @Test func `incognito idle hides remembered searches and Mac tabs and shows the caption`() async {

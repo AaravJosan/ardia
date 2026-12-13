@@ -67,7 +67,7 @@ struct SearchTextField: UIViewRepresentable {
     field.keyboardAppearance = incognito ? .dark : .default
     field.tintColor = UIColor(accent)
     field.completionTint = UIColor(accent)
-    field.textColor = .label
+    field.textColor = UIColor(SearchInk.color(SearchInk.primary, scheme: context.environment.colorScheme, incognito: incognito))
     field.attributedPlaceholder = NSAttributedString(
       string: SearchFieldCopy.placeholder,
       attributes: [.foregroundColor: UIColor.tertiaryLabel, .font: font]
@@ -172,6 +172,20 @@ final class CompletingTextField: UITextField {
   }
 
   required init?(coder: NSCoder) { nil }
+
+  static let horizontalInset: CGFloat = 3
+
+  override func textRect(forBounds bounds: CGRect) -> CGRect {
+    super.textRect(forBounds: bounds).insetBy(dx: Self.horizontalInset, dy: 0)
+  }
+
+  override func editingRect(forBounds bounds: CGRect) -> CGRect {
+    super.editingRect(forBounds: bounds).insetBy(dx: Self.horizontalInset, dy: 0)
+  }
+
+  override func placeholderRect(forBounds bounds: CGRect) -> CGRect {
+    super.placeholderRect(forBounds: bounds).insetBy(dx: Self.horizontalInset, dy: 0)
+  }
 
   override var accessibilityValue: String? {
     get { InlineCompletion.spoken(typed: text ?? "", completion: showsCompletion ? completion : "") }

@@ -7,6 +7,7 @@ struct IncognitoToggle: View {
   let toggle: () -> Void
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorScheme) private var scheme
   @Environment(\.haptics) private var haptics
 
   var body: some View {
@@ -23,7 +24,7 @@ struct IncognitoToggle: View {
       }
       Button(action: flip) {
         IncognitoEyes(isOpen: !isOn, size: IncognitoEyes.Size.searchToggle)
-          .foregroundStyle(isOn ? .primary : .tertiary)
+          .foregroundStyle(isOn ? AnyShapeStyle(HierarchicalShapeStyle.primary) : AnyShapeStyle(SearchInk.color(SearchInk.tertiary, scheme: scheme, incognito: false)))
           .frame(width: HitTarget.minimum, height: HitTarget.minimum)
           .contentShape(.rect)
       }
@@ -38,15 +39,5 @@ struct IncognitoToggle: View {
   private func flip() {
     haptics?.play(.selection)
     toggle()
-  }
-}
-
-extension Color {
-  static var separator: Color {
-    #if canImport(UIKit)
-    Color(uiColor: .separator)
-    #else
-    Color(nsColor: .separatorColor)
-    #endif
   }
 }

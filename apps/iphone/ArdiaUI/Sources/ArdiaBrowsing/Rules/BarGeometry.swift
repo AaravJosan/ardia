@@ -46,11 +46,21 @@ nonisolated public struct BarGeometry: Hashable, Sendable {
 
   public var tabsButton: CGRect { CGRect(x: row.minX, y: row.minY, width: control, height: control) }
 
-  public var plusButton: CGRect { CGRect(x: row.maxX - control, y: row.minY, width: control, height: control) }
+  public static let navSlotMinWidth: CGFloat = 44
 
-  public var address: CGRect {
-    CGRect(x: tabsButton.maxX + gap, y: row.minY, width: max(plusButton.minX - gap - tabsButton.maxX - gap, 0), height: control)
+  public var navSlot: CGFloat { max(Self.navSlotMinWidth, control - 4) }
+
+  public func navButton(forward: Bool) -> CGRect {
+    let width = forward ? navSlot * 2 : control
+    return CGRect(x: row.maxX - width, y: row.minY, width: width, height: control)
   }
+
+  public func address(forward: Bool) -> CGRect {
+    let nav = navButton(forward: forward)
+    return CGRect(x: tabsButton.maxX + gap, y: row.minY, width: max(nav.minX - gap - tabsButton.maxX - gap, 0), height: control)
+  }
+
+  public var address: CGRect { address(forward: false) }
 
   public func pill(width contentWidth: CGFloat, shift: CGFloat = 0) -> CGRect {
     let width = min(max(contentWidth, Self.pillHeight), Self.pillMaxWidth)

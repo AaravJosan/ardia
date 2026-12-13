@@ -73,7 +73,7 @@ public struct LaunchOptions: Hashable, Sendable {
   static func searchAnchor(named name: String) -> SearchAnchorID? {
     switch name {
     case "address": .address
-    case "plus": .barPlus
+    case "plus": .address
     case "start": .startPlus
     case "deck": .deckPlus
     default: nil

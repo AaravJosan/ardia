@@ -105,13 +105,12 @@ public struct BrowsingRoot: View {
         geometry: geometry,
         page: shown.state,
         presentation: presentation,
-        faces: tabs.faces,
+        tabCount: line.count,
         recentTabs: tabs.recentTabs(excluding: core.id),
         tint: nil,
         lineColor: SpaceInk.loadingLine(for: model.spaceLook, dark: barScheme(shown.state) == .dark, incognito: page.isPrivate),
         hiddenAnchor: model.shell.search?.anchor,
         downloads: session.downloads,
-        snapshots: session.snapshots,
         actions: actions(tab: tab, core: core, line: line, index: index, geometry: geometry)
       )
       .environment(\.colorScheme, barScheme(shown.state))
@@ -198,6 +197,9 @@ public struct BrowsingRoot: View {
       let slotTab = isCurrent ? tab : session.existingTab(core.id)
       ZStack {
         PageSlot(core: core, tab: slotTab, isCurrent: isCurrent, snapshots: session.snapshots, topInset: safeTop, bottomInset: bottomInset)
+        if #unavailable(iOS 26), let slotTab {
+          PageStatusBand(page: slotTab.state, height: safeTop)
+        }
         if isCurrent, let failure = tab.state.failure {
           PageFailureView(failure: failure, isRetrying: tab.state.isRetrying, retry: { tab.reload() }, visitAnyway: { tab.visitDespiteCertificate() })
             .padding(.bottom, bottomInset)
@@ -349,7 +351,6 @@ public struct BrowsingRoot: View {
       editAddress: {
         model.send(.openSearch(SearchSession(anchor: .address, query: tab.state.url?.absoluteString ?? "", incognito: tab.isPrivate)))
       },
-      newTabSearch: { model.send(.openSearch(SearchSession(anchor: .barPlus, incognito: tab.isPrivate))) },
       pageMenu: { model.present(.pageMenu, from: .pageMenu) },
       expand: {
         pillTapped = true
@@ -368,7 +369,8 @@ public struct BrowsingRoot: View {
       reload: { tab.reload() },
       selectTab: { id in model.selectTab(id: id) },
       closeTab: { model.closeTab(id: core.id) },
-      newTab: { incognito in model.send(.openSearch(SearchSession(anchor: .barPlus, incognito: incognito))) },
+      goBack: { tab.goBack() },
+      goForward: { tab.goForward() },
       openDownloads: {
         session.downloads.markFailuresSeen()
         model.present(.library(.downloads), from: .downloads)

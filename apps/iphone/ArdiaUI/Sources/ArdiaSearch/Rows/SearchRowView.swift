@@ -4,12 +4,28 @@ import SwiftUI
 nonisolated enum RowMetrics {
   static let minHeight: CGFloat = 51
   static let spacing: CGFloat = 9
-  static let padding: CGFloat = 10
+  static let leadingInset: CGFloat = 23.5
+  static let trailingInset: CGFloat = 10
+  static let verticalInset: CGFloat = 10
   static let corner: CGFloat = 12
   static let leading: CGFloat = 20
-  static let symbolSize: CGFloat = 19
-  static let separatorInset: CGFloat = padding + leading + spacing
+  static let symbolSize: CGFloat = 19 * SymbolSlot.pointsPerSide
   static let trailingGlyph: CGFloat = 15
+}
+
+nonisolated enum SymbolSlot {
+  static let pointsPerSide: CGFloat = 0.78
+}
+
+nonisolated enum SearchInk {
+  static let primary = ColorRoles.barInk
+  static let secondary = ColorRoles.barSecondaryInk
+  static let tertiary = SchemeColor(light: RGBA(.black, alpha: 0.3), dark: RGBA(.white, alpha: 0.3))
+  static let rowIcon = ColorRoles.rowIconInk
+
+  static func color(_ role: SchemeColor, scheme: ColorScheme, incognito: Bool) -> Color {
+    role.resolved(for: incognito ? .dark : scheme).color
+  }
 }
 
 struct SearchRowActions {
@@ -62,19 +78,21 @@ struct SearchRowView: View, Equatable {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
         titleText
           .font(.body)
-          .foregroundStyle(.primary)
+          .foregroundStyle(ink(SearchInk.primary))
           .lineLimit(wraps ? 3 : 1)
         if let detail = row.detail {
           Text(detail)
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(ink(SearchInk.secondary))
             .lineLimit(wraps ? 3 : 1)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       trailing
     }
-    .padding(RowMetrics.padding)
+    .padding(.leading, RowMetrics.leadingInset)
+    .padding(.trailing, RowMetrics.trailingInset)
+    .padding(.vertical, RowMetrics.verticalInset)
     .frame(minHeight: RowMetrics.minHeight)
     .contentShape(.rect)
     .accessibilityElement(children: .combine)
@@ -86,7 +104,7 @@ struct SearchRowView: View, Equatable {
     if let symbol = row.symbol {
       Image(systemName: symbol)
         .font(.system(size: RowMetrics.symbolSize))
-        .foregroundStyle(scheme == .dark || incognito ? Color.white.opacity(0.5) : Color.black.opacity(0.42))
+        .foregroundStyle(ink(SearchInk.rowIcon))
         .accessibilityHidden(true)
     } else {
       Favicon(image: nil, pageURL: row.pageURL, size: FaviconSize.row)
@@ -117,7 +135,11 @@ struct SearchRowView: View, Equatable {
     guard let prefix = typedPrefix else { return Text(title) }
     let head = String(title.prefix(prefix))
     let tail = String(title.dropFirst(prefix))
-    return Text("\(Text(head).foregroundStyle(.secondary))\(Text(tail))")
+    return Text("\(Text(head).foregroundStyle(ink(SearchInk.secondary)))\(Text(tail))")
+  }
+
+  private func ink(_ role: SchemeColor) -> Color {
+    SearchInk.color(role, scheme: scheme, incognito: incognito)
   }
 
   private var accessibilityLabel: String {

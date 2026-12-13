@@ -223,7 +223,7 @@ public final class SearchQuery {
       let local = try await omnibox.suggest(query, options: options(preventInline: preventInline, remote: .none))
       guard current == generation, !Task.isCancelled else { return }
       publish(local, query: query, generation: current)
-      guard remoteAllowed(for: query), let request = omnibox.remoteRequest(query), let url = URL(string: request) else { return }
+      guard let suggestable = remoteText(for: query), let request = omnibox.remoteRequest(suggestable), let url = URL(string: request) else { return }
       try await sleep(SearchTiming.remoteDebounce)
       guard current == generation, !incognito else { return }
       remoteFetches += 1
@@ -240,12 +240,13 @@ public final class SearchQuery {
     }
   }
 
-  private func remoteAllowed(for query: String) -> Bool {
-    guard !incognito, omnibox.remoteSuggestionsEnabled else { return false }
+  private func remoteText(for query: String) -> String? {
+    guard !incognito, omnibox.remoteSuggestionsEnabled else { return nil }
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, trimmed.count <= 256, !SearchInput.isBlocked(trimmed) else { return false }
-    if case .url = omnibox.classify(trimmed) { return false }
-    return true
+    guard !trimmed.isEmpty else { return nil }
+    var isAddress = false
+    if case .url = omnibox.classify(trimmed) { isAddress = true }
+    return SearchInput.suggestable(trimmed, isAddress: isAddress)
   }
 
   private func options(preventInline: Bool, remote: OmniboxRemote) -> OmniboxSuggestOptions {

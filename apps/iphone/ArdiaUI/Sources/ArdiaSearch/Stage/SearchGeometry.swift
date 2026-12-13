@@ -6,10 +6,12 @@ nonisolated enum SearchGeometry {
   static let fieldMinimumHeight: CGFloat = 45
   static let fieldSideInset: CGFloat = 16
   static let fieldKeyboardGap: CGFloat = 8
-  static let fieldLeading: CGFloat = 20
+  static let fieldLeading: CGFloat = 20.5
   static let fieldTrailing: CGFloat = 8
   static let accessorySpacing: CGFloat = 8
-  static let accessoryGlyph: CGFloat = 20
+  static let accessoryGlyph: CGFloat = 20 * SymbolSlot.pointsPerSide
+  static let clearGap: CGFloat = 8
+  static let voiceLead: CGFloat = 12
   static let companionTop: CGFloat = 8
   static let rowsSide: CGFloat = 16
   static let tuckDrop: CGFloat = 36

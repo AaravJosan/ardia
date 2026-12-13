@@ -12,10 +12,20 @@ import Testing
     #expect(geometry.gap == 8)
     #expect(geometry.row == CGRect(x: 20, y: 874 - 63, width: 402 - 40, height: 48))
     #expect(geometry.tabsButton == CGRect(x: 20, y: 811, width: 48, height: 48))
-    #expect(geometry.plusButton == CGRect(x: 334, y: 811, width: 48, height: 48))
+    #expect(geometry.navButton(forward: false) == CGRect(x: 334, y: 811, width: 48, height: 48))
     #expect(geometry.address == CGRect(x: 76, y: 811, width: 250, height: 48))
     #expect(geometry.centerY == 835)
     #expect(geometry.sideSlide == 56)
+  }
+
+  @Test func `forward history widens the back button into a two slot capsule and narrows the address`() {
+    #expect(geometry.navSlot == 44)
+    #expect(geometry.navButton(forward: true) == CGRect(x: 294, y: 811, width: 88, height: 48))
+    #expect(geometry.address(forward: true) == CGRect(x: 76, y: 811, width: 210, height: 48))
+    #expect(geometry.address(forward: false) == geometry.address)
+    let largest = BarGeometry(screen: CGSize(width: 402, height: 874), fontScale: 3.1)
+    #expect(largest.navSlot == 54)
+    #expect(largest.navButton(forward: true).maxX == largest.row.maxX)
   }
 
   @Test func `accessibility text grows the bar by part of the text growth and stops at the chrome cap`() {
@@ -45,6 +55,30 @@ import Testing
     #expect(square.insets.edge == 16)
     #expect(square.address.width >= 0)
     #expect(square.row.width >= square.control * 3 + square.gap * 2)
+  }
+}
+
+@Suite struct BarTabCountTests {
+  @Test(arguments: [(0, "0"), (1, "1"), (42, "42"), (99, "99"), (100, "99+"), (1200, "99+")])
+  func `the tabs button counts up to 99 and then shows 99 plus`(count: Int, shown: String) {
+    #expect(TabCountText.shown(count) == shown)
+  }
+}
+
+@Suite struct PageStatusColorTests {
+  let theme = RGB(red: 0.1, green: 0.2, blue: 0.3)
+  let under = RGB(red: 238.0 / 255, green: 238.0 / 255, blue: 238.0 / 255)
+
+  @Test func `the status band takes the theme color, then the page background`() {
+    #expect(PageStatusColor.color(themeColor: theme, backgroundColor: under, failed: false, painted: true, fullscreen: false) == theme)
+    #expect(PageStatusColor.color(themeColor: nil, backgroundColor: under, failed: false, painted: true, fullscreen: false) == under)
+    #expect(PageStatusColor.color(themeColor: nil, backgroundColor: nil, failed: false, painted: true, fullscreen: false) == nil)
+  }
+
+  @Test func `an unpainted, failed or fullscreen page shows no status band`() {
+    #expect(PageStatusColor.color(themeColor: theme, backgroundColor: under, failed: false, painted: false, fullscreen: false) == nil)
+    #expect(PageStatusColor.color(themeColor: theme, backgroundColor: under, failed: true, painted: true, fullscreen: false) == nil)
+    #expect(PageStatusColor.color(themeColor: theme, backgroundColor: under, failed: false, painted: true, fullscreen: true) == nil)
   }
 }
 

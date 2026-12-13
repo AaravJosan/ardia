@@ -77,7 +77,7 @@ public struct BrowserKeyCommands {
     let anchor: SearchAnchorID =
       switch app.shell.surface {
       case .start: .startPlus
-      case .browsing: .barPlus
+      case .browsing: .address
       case .deck: .deckPlus
       }
     return app.searchAnchors[anchor] == nil ? nil : anchor

@@ -388,6 +388,7 @@ public final class WebTab: NSObject {
     watch(\.canGoForward) { tab, view in tab.state.canGoForward = view.canGoForward }
     watch(\.themeColor) { tab, view in tab.themeChanged(view.themeColor) }
     watch(\.underPageBackgroundColor) { tab, view in
+      view.backgroundColor = view.underPageBackgroundColor
       let rgb = Self.rgb(view.underPageBackgroundColor.resolvedColor(with: view.traitCollection))
       if tab.state.backgroundColor != rgb { tab.state.backgroundColor = rgb }
     }
