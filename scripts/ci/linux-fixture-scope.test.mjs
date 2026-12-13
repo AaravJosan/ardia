@@ -113,6 +113,8 @@ class T(unittest.TestCase):
             while "start ${peer}" not in path.read_text().splitlines():
                 self.assertLess(time.monotonic(), deadline, "waiting for ${peer}")
                 time.sleep(0.02)
+        elif os.environ.get("FIXTURE_SERIAL_PROBE") == "${name}":
+            time.sleep(1.5)
         with path.open("a") as log:
             log.write("end ${name}\\n")
 `;
@@ -141,7 +143,7 @@ class T(unittest.TestCase):
 
 test("linux-fixtures.sh runs the Chromium suite and the ardiacore-linux modules in one --jobs pool: serial at 1, overlapping at 2", (t) => {
   const run = fullRunner(t);
-  const serial = run(1);
+  const serial = run(1, { FIXTURE_SERIAL_PROBE: "chromium" });
   assert.equal(serial.status, 0, serial.stdout + serial.stderr);
   assert.ok(serial.order["module.start"] >= serial.order["chromium.end"], `--jobs 1 starts no module while the Chromium suite runs: ${JSON.stringify(serial.order)}`);
   const together = run(2, { FIXTURE_RENDEZVOUS: "1" });
