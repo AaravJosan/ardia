@@ -1,6 +1,6 @@
 use super::{
-    Candidate, Millis, PageRow, SavedRow, SuggestionIndex, log_visits, page_key, with_root_slash,
-    words_of,
+    Candidate, MatchFilter, Millis, PageRow, SavedRow, SuggestionIndex, log_visits, page_key,
+    with_root_slash, words_of,
 };
 use std::collections::{HashMap, HashSet};
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -66,6 +66,7 @@ impl IncrementalIndex {
                     .ranking
                     .by_key
                     .insert(entry.key.clone(), index.ranking.pages.len());
+                index.ranking.filters.push(MatchFilter::new(&c));
                 index.ranking.pages.push(c);
             }
             index.history.push(entry);
@@ -77,6 +78,7 @@ impl IncrementalIndex {
                     .ranking
                     .by_key
                     .insert(c.key.clone(), index.ranking.pages.len());
+                index.ranking.filters.push(MatchFilter::new(c));
                 index.ranking.pages.push(c.clone());
             }
         }
@@ -164,6 +166,7 @@ impl IncrementalIndex {
         gone.sort_unstable_by(|a, b| b.cmp(a));
         for &at in &gone {
             self.ranking.pages.remove(at);
+            self.ranking.filters.remove(at);
             if at < self.history_pages {
                 self.history_pages -= 1;
             }
@@ -222,6 +225,7 @@ impl IncrementalIndex {
     }
 
     fn place(&mut self, at: usize, key: String, c: Candidate) {
+        self.ranking.filters.insert(at, MatchFilter::new(&c));
         self.ranking.pages.insert(at, c);
         self.ranking.by_key.insert(key, at);
         self.reindex(at);
