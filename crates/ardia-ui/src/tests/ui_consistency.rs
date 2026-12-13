@@ -41,6 +41,42 @@ fn literal_rounded_violations(source: &str) -> Vec<(usize, String)> {
     hits
 }
 
+fn contains_uk_colour_word(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| {
+            matches!(
+                word.to_ascii_lowercase().as_str(),
+                "colour" | "colours" | "coloured" | "colouring"
+            )
+        })
+}
+
+fn line_has_quoted_uk_colour(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            let start = i + 1;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    if contains_uk_colour_word(&line[start..i]) {
+                        return true;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 fn uk_colour_copy_violations(rel: &str, source: &str) -> Vec<(usize, String)> {
     if rel == "settings/keyword_phrases.rs" {
         return Vec::new();
@@ -54,17 +90,25 @@ fn uk_colour_copy_violations(rel: &str, source: &str) -> Vec<(usize, String)> {
         if trimmed.starts_with(".keys(") {
             continue;
         }
-        let lower = trimmed.to_ascii_lowercase();
-        let has_uk = lower.contains("\"colour")
-            || lower.contains(" colour\"")
-            || lower.contains(" colours\"")
-            || lower.contains(" colour ")
-            || lower.contains(" colours ");
-        if has_uk && trimmed.contains('"') {
+        if line_has_quoted_uk_colour(trimmed) {
             hits.push((idx + 1, trimmed.to_owned()));
         }
     }
     hits
+}
+
+#[test]
+fn uk_colour_guard_catches_punctuation_and_inflections() {
+    let sample = r#"
+        let a = "The tab takes on the container colour.";
+        let b = "A coloured line marks the tab.";
+        let c = "Custom tab names, colours, spaces";
+        .keys("theme colour coloured")
+        let d = count("hover_sidebar_theme_colours");
+        let e = "A colored line marks the tab.";
+    "#;
+    let hits = uk_colour_copy_violations("settings/panes.rs", sample);
+    assert_eq!(hits.len(), 3, "unexpected hits: {hits:?}");
 }
 
 #[test]

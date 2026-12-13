@@ -1804,8 +1804,8 @@ fn tab_strip_mode(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
 }
 
 pub const CONTAINER_INDICATORS: [(&str, &str, &str); 3] = [
-    ("tint", "Tint", "The tab takes on the container colour."),
-    ("lines", "Lines", "A coloured line marks the tab."),
+    ("tint", "Tint", "The tab takes on the container color."),
+    ("lines", "Lines", "A colored line marks the tab."),
     ("glossy", "Glossy", "A color sheen fades down the tab."),
 ];
 
