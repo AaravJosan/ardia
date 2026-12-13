@@ -2,6 +2,7 @@ pub mod chosen;
 pub mod frame;
 pub mod held_rows;
 pub mod hero;
+mod index;
 pub mod key_loss;
 pub mod labels;
 pub mod motion;
@@ -12,7 +13,7 @@ mod selection;
 pub mod view;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 use ardia_state::bookmarks::BookmarkTree;
 use ardia_state::commands::{COMMANDS, Command};
@@ -55,7 +56,7 @@ pub const PROVIDER_MAX_QUERY: usize = 512;
 struct IndexKey {
     profile: ardia_state::ProfileId,
     data_store: String,
-    history: Option<Weak<History>>,
+    history: Option<Arc<History>>,
     bookmarks: Option<Weak<BookmarkTree>>,
     redirects: Option<Weak<TypedRedirects>>,
 }
@@ -79,23 +80,21 @@ impl IndexKey {
         IndexKey {
             profile,
             data_store,
-            history: history.map(Arc::downgrade),
+            history: history.cloned(),
             bookmarks: bookmarks.map(Arc::downgrade),
             redirects: redirects.map(Arc::downgrade),
         }
     }
 
-    fn matches(
+    fn same_inputs(
         &self,
         profile: &ardia_state::ProfileId,
         data_store: &str,
-        history: Option<&Arc<History>>,
         bookmarks: Option<&Arc<BookmarkTree>>,
         redirects: Option<&Arc<TypedRedirects>>,
     ) -> bool {
         self.profile == *profile
             && self.data_store == data_store
-            && same_weak(&self.history, history)
             && same_weak(&self.bookmarks, bookmarks)
             && same_weak(&self.redirects, redirects)
     }
@@ -201,7 +200,7 @@ struct IndexedState {
 
 struct IndexCache {
     key: IndexKey,
-    data: IndexedState,
+    data: Arc<OnceLock<IndexedState>>,
 }
 
 struct HostsCache {
@@ -756,31 +755,6 @@ impl CommandPanel {
             .unwrap_or_else(|| state.last_active_profile())
     }
 
-    fn index(&mut self, state: &BrowserState, window: &WindowId) -> IndexedState {
-        let profile = Self::profile_of(state, window);
-        let data_store = state.engine_profile(&profile);
-        let history = state.suggestion_history(&profile);
-        let bookmarks = state.suggestion_bookmarks(&profile);
-        let redirects =
-            (!state.suggestion_redirects(&profile).is_empty()).then_some(&state.typed_redirects);
-        if let Some(cached) = &self.index
-            && cached
-                .key
-                .matches(&profile, &data_store, history, bookmarks, redirects)
-        {
-            return cached.data.clone();
-        }
-        let index = Arc::new(state.suggestion_index(&profile));
-        let hosts = sorted_index_hosts(&index);
-        let data = IndexedState { index, hosts };
-        self.index = Some(IndexCache {
-            key: IndexKey::of(profile, data_store, history, bookmarks, redirects),
-            data: data.clone(),
-        });
-        self.hosts = None;
-        data
-    }
-
     fn known_hosts(
         &mut self,
         state: &BrowserState,
@@ -835,11 +809,11 @@ impl CommandPanel {
         let before = self.typed.clone();
         let next = self.input.read(cx).typed().to_owned();
         self.shown_rows_key = None;
-        let indexed = self.index(state, window);
         if self.scope.is_none()
             && self.keyword_scopes
             && let Some(by_space) = keyword_by_space(&before, &next)
         {
+            let indexed = self.index(state, window);
             let engines = state.search_engines();
             let hosts = self.known_hosts(state, window, &indexed);
             let keywords = keyword_providers(&self.providers);
@@ -858,7 +832,7 @@ impl CommandPanel {
                 self.edited = true;
                 self.input
                     .update(cx, |input, cx| input.set_text("", false, cx));
-                self.rebuild(state, window, true, now, &indexed, cx);
+                self.rebuild(state, window, true, now, cx);
                 return;
             }
         }
@@ -871,7 +845,11 @@ impl CommandPanel {
             self.forget_remote();
         }
         let prevent = edit.deleting || inserted_many(&before, &self.typed, edit.inserted);
-        self.rebuild(state, window, prevent, now, &indexed, cx);
+        self.rebuild(state, window, prevent, now, cx);
+    }
+
+    fn queries_index(&self) -> bool {
+        self.scope.is_some() || !self.typed.trim().is_empty()
     }
 
     fn rebuild(
@@ -880,22 +858,25 @@ impl CommandPanel {
         window: &WindowId,
         prevent_inline: bool,
         now: i64,
-        indexed: &IndexedState,
         cx: &mut gpui::App,
     ) {
         self.prevent_inline = prevent_inline;
         self.refresh_plugin_actions(cx);
-        let result = if self.idle() {
-            open_tab_start(state, window)
-        } else {
-            self.suggest(state, window, prevent_inline, now, &indexed.index)
+        let indexed = self.queries_index().then(|| self.index(state, window));
+        let result = match &indexed {
+            Some(indexed) => self.suggest(state, window, prevent_inline, now, &indexed.index),
+            None if self.idle() => open_tab_start(state, window),
+            None => SuggestionResult::default(),
         };
         let completion = if prevent_inline || self.scope.is_some() {
             String::new()
         } else {
             result.completion.clone()
         };
-        let offered = if self.scope.is_none() && self.edited {
+        let offered = if let Some(indexed) = &indexed
+            && self.scope.is_none()
+            && self.edited
+        {
             let engines = state.search_engines();
             let hosts = self.known_hosts(state, window, indexed);
             let keywords = keyword_providers(&self.providers);
@@ -1028,9 +1009,6 @@ impl CommandPanel {
         now: i64,
         index: &SuggestionIndex,
     ) -> SuggestionResult {
-        if self.scope.is_none() && self.typed.trim().is_empty() {
-            return SuggestionResult::default();
-        }
         let profile = Self::profile_of(state, window);
         let tabs: Vec<OpenTabRow<'_>> = state
             .tabs
@@ -1154,8 +1132,7 @@ impl CommandPanel {
             Some(SiteSearchKey::Accept { text }) => {
                 self.typed = text;
                 self.completion.clear();
-                let indexed = self.index(state, window);
-                self.rebuild(state, window, true, now, &indexed, cx);
+                self.rebuild(state, window, true, now, cx);
             }
             Some(SiteSearchKey::Leave { .. }) | None => self.move_by(1, cx),
         }
@@ -1178,8 +1155,7 @@ impl CommandPanel {
         self.edited = true;
         self.input
             .update(cx, |input, cx| input.set_text("", false, cx));
-        let indexed = self.index(state, window);
-        self.rebuild(state, window, true, now, &indexed, cx);
+        self.rebuild(state, window, true, now, cx);
     }
 
     pub fn leave_scope(
@@ -1200,8 +1176,7 @@ impl CommandPanel {
         let typed = self.typed.clone();
         self.input
             .update(cx, |input, cx| input.set_text(typed, false, cx));
-        let indexed = self.index(state, window);
-        self.rebuild(state, window, true, now, &indexed, cx);
+        self.rebuild(state, window, true, now, cx);
     }
 
     pub fn backspace_out_of_scope(
@@ -1253,8 +1228,7 @@ impl CommandPanel {
         if !self.completion.is_empty() {
             self.completion.clear();
             self.release_rows(cx);
-            let indexed = self.index(state, window);
-            self.rebuild(state, window, true, now, &indexed, cx);
+            self.rebuild(state, window, true, now, cx);
             return Outcome::Stay;
         }
         self.reset_bar();
@@ -1435,8 +1409,7 @@ impl CommandPanel {
         self.release_rows(cx);
         let keep = self.selected;
         self.index = None;
-        let indexed = self.index(state, window);
-        self.rebuild(state, window, true, now, &indexed, cx);
+        self.rebuild(state, window, true, now, cx);
         if let Some(at) = keep {
             self.select(at, cx);
         }
@@ -1560,8 +1533,7 @@ impl CommandPanel {
         self.provider_rows
             .insert(id.to_owned(), (query.to_owned(), rows));
         let held = held_key(&self.result.items, self.selected_index(), &self.typed);
-        let indexed = self.index(state, window);
-        self.rebuild(state, window, self.prevent_inline, now, &indexed, cx);
+        self.rebuild(state, window, self.prevent_inline, now, cx);
         self.follow_held(held, cx);
         self.provider_enter_outcome(state, cx)
     }
@@ -1722,8 +1694,7 @@ impl CommandPanel {
         cx: &mut gpui::App,
     ) {
         let held = held_key(&self.result.items, self.selected_index(), &self.typed);
-        let indexed = self.index(state, window);
-        self.rebuild(state, window, self.prevent_inline, now, &indexed, cx);
+        self.rebuild(state, window, self.prevent_inline, now, cx);
         self.follow_held(held, cx);
     }
 
