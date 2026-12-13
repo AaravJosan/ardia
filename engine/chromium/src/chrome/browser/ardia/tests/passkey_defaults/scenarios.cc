@@ -102,6 +102,7 @@ int main() {
   drive_available = true;
   assert(!PrefDefault());
   assert(dispatched == 3);
+  started.acquire();
   CompleteQuery();
 
   device_answer = true;
@@ -122,6 +123,7 @@ int main() {
   device_answer = false;
   assert(PrefDefault());
   assert(dispatched == 4 && live_queries == 1);
+  started.acquire();
   CompleteQuery();
   std::puts("passkey defaults passed");
 }
