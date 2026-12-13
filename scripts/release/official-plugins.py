@@ -246,11 +246,10 @@ def download(source, out=None, cancel=None, proxies=None):
             try:
                 with opener.open(source, timeout=120) as response:
                     expected = response.headers.get("Content-Length")
-                    encoded = response.headers.get("Content-Encoding")
                     if expected is not None and expected.isdigit() and int(expected) > LIMIT:
                         raise PinError(f"{source} is over {LIMIT} bytes")
                     digest, total = stream_to_digest(response, source, out, cancel)
-                    if expected is not None and not encoded and expected.isdigit() and total != int(expected):
+                    if expected is not None and expected.isdigit() and total != int(expected):
                         if out is not None:
                             Path(out).unlink(missing_ok=True)
                         raise http.client.IncompleteRead(b"", int(expected) - total)
@@ -508,6 +507,7 @@ def write_pin(name, version, origin=None, path=PIN, write_installer=None, jobs=D
         for key in ("linux-x64", "linux-x64-standalone"):
             if key in artifacts:
                 candidates.setdefault(key.replace("x64", "arm64"), {"file": artifacts[key]["file"].replace("linux-x64", "linux-arm64")})
+    pin_path = Path(path)
     installer_target = None
     if write_installer is not None:
         if "installer" not in candidates:
@@ -515,6 +515,11 @@ def write_pin(name, version, origin=None, path=PIN, write_installer=None, jobs=D
         installer_target = Path(write_installer)
         if installer_target.exists() and installer_target.is_dir():
             fail(f"--write-installer target is a directory: {installer_target}")
+        same_target = installer_target.resolve() == pin_path.resolve()
+        if not same_target and installer_target.exists() and pin_path.exists():
+            same_target = os.path.samefile(installer_target, pin_path)
+        if same_target:
+            fail(f"--write-installer cannot target the pin file: {installer_target}")
     plan = []
     for key, artifact in candidates.items():
         filename = re.sub(r"\d+\.\d+\.\d+(-[a-z]+\.\d+)?", version, artifact["file"], count=1) if key != "installer" else artifact["file"]
@@ -522,6 +527,9 @@ def write_pin(name, version, origin=None, path=PIN, write_installer=None, jobs=D
         plan.append((key, filename, source, key in artifacts))
     proxies = urllib.request.getproxies() if any(is_remote_url(source) and not is_loopback_http(source) for _, _, source, _ in plan) else {}
     staged_installer = None
+    installer_backup = None
+    installer_committed = False
+    had_prior_installer = False
     staged_pin = None
     cancel = threading.Event()
     try:
@@ -575,7 +583,6 @@ def write_pin(name, version, origin=None, path=PIN, write_installer=None, jobs=D
             updated["file"] = filename
             updated["sha256"] = results[key]
             artifacts[key] = updated
-        pin_path = Path(path)
         pin_mode = stat.S_IMODE(pin_path.stat().st_mode) if pin_path.exists() else 0o644
         fd, staged_pin_name = tempfile.mkstemp(dir=str(pin_path.parent), prefix=f".{pin_path.name}.", suffix=".partial")
         os.close(fd)
@@ -586,13 +593,33 @@ def write_pin(name, version, origin=None, path=PIN, write_installer=None, jobs=D
             if sha256_of(staged_installer) != results["installer"]:
                 fail("installer digest mismatch before commit")
             os.chmod(staged_installer, 0o755)
+            if installer_target.exists():
+                had_prior_installer = True
+                prior_mode = stat.S_IMODE(installer_target.stat().st_mode)
+                fd, backup_name = tempfile.mkstemp(dir=str(installer_target.parent), prefix=f".{installer_target.name}.", suffix=".backup")
+                os.close(fd)
+                installer_backup = Path(backup_name)
+                installer_backup.write_bytes(installer_target.read_bytes())
+                os.chmod(installer_backup, prior_mode)
             os.replace(staged_installer, installer_target)
             staged_installer = None
-        os.replace(staged_pin, pin_path)
-        staged_pin = None
+            installer_committed = True
+        try:
+            os.replace(staged_pin, pin_path)
+            staged_pin = None
+        except BaseException:
+            if installer_committed:
+                if had_prior_installer and installer_backup is not None and installer_backup.exists():
+                    os.replace(installer_backup, installer_target)
+                    installer_backup = None
+                elif not had_prior_installer:
+                    installer_target.unlink(missing_ok=True)
+            raise
     finally:
         if staged_installer is not None:
             staged_installer.unlink(missing_ok=True)
+        if installer_backup is not None:
+            installer_backup.unlink(missing_ok=True)
         if staged_pin is not None:
             staged_pin.unlink(missing_ok=True)
     print(f"pinned {name} {version}")
