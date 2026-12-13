@@ -60,7 +60,9 @@ jobs:
   publish:
     permissions:
       contents: write
-    concurrency: arch-repo
+    concurrency:
+      group: arch-repo
+      queue: max
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'ardia-browser/ardia'
     environment: engine-publish
     runs-on: ubuntu-24.04
