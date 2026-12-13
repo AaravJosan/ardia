@@ -49,6 +49,8 @@ public final class SyncCoordinator {
   @ObservationIgnored private var fetchedDue: [String] = []
   @ObservationIgnored private var events: Task<Void, Never>?
   @ObservationIgnored private var retiring: Task<Void, Never>?
+  @ObservationIgnored private var legacyInboxReplay: Task<LegacyInboxReplay, Never>?
+  @ObservationIgnored private var legacyInboxFinished = false
   @ObservationIgnored public var onViewChanged: ((SyncView?) -> Void)?
   @ObservationIgnored public var onReceivedTabs: (([ReceivedTabNotice]) -> Void)?
 
@@ -88,6 +90,7 @@ public final class SyncCoordinator {
         self.handle(event)
       }
     }
+    await replayLegacyInbox()
     guard let pairing = loadPairing() else {
       Task { await self.retirePending() }
       return
@@ -301,7 +304,10 @@ public final class SyncCoordinator {
 
   @discardableResult
   public func cycleNow(deadline: Duration? = nil) async -> Bool {
-    guard session != nil else { return false }
+    guard session != nil else {
+      await replayLegacyInbox()
+      return false
+    }
     if let running = cycleTask {
       cycleAgain = true
       await running.value
@@ -325,8 +331,9 @@ public final class SyncCoordinator {
     guard let session, let client = runtime.client else { return }
     isCycling = true
     defer { isCycling = false }
+    let removalsReplayed = await replayLegacyInbox()
     let due = fetchedDue
-    let local = await LocalBrowsingBuilder.build(client: client, deviceName: deviceName, fetchedDue: due)
+    let local = await LocalBrowsingBuilder.build(client: client, deviceName: deviceName, fetchedDue: due, includesVisits: removalsReplayed)
     do {
       let cycle = try await session.cycle(local, deadline: deadline)
       fetchedDue = cycle.visitsDue
@@ -346,9 +353,8 @@ public final class SyncCoordinator {
       case .unavailable: health = .offline
       }
       if legacySettled {
-        var notices = await open(received: cycle.received, session: session, client: client)
+        let notices = await open(received: cycle.received, session: session, client: client)
         await remove(cycle.historyRemoved, session: session, client: client)
-        notices += await importLegacyInbox(client: client)
         if !notices.isEmpty { onReceivedTabs?(notices) }
       }
     } catch {
@@ -463,9 +469,36 @@ public final class SyncCoordinator {
     }
   }
 
-  private func importLegacyInbox(client: CoreClient) async -> [ReceivedTabNotice] {
+  private enum LegacyInboxReplay {
+    case finished
+    case removalsDone
+    case removalsPending
+
+    var removalsDone: Bool { self != .removalsPending }
+  }
+
+  @discardableResult
+  func replayLegacyInbox() async -> Bool {
+    if legacyInboxFinished { return true }
+    if let legacyInboxReplay { return await legacyInboxReplay.value.removalsDone }
+    let task = Task { await self.performLegacyInboxReplay() }
+    legacyInboxReplay = task
+    let outcome = await task.value
+    legacyInboxReplay = nil
+    if outcome == .finished { legacyInboxFinished = true }
+    return outcome.removalsDone
+  }
+
+  private func performLegacyInboxReplay() async -> LegacyInboxReplay {
+    let file = paths.legacyPhoneInbox
+    guard DurableFile.exists(file) else { return .finished }
+    guard let inbox = LegacyPhoneInbox.read(file) else {
+      Self.log.error("sync.legacy-inbox.unreadable")
+      return .removalsPending
+    }
     var ledger = InboxLedger.load(paths.inboxLedger)
-    guard let inbox = LegacyPhoneInbox.read(paths.legacyPhoneInbox), ledger.finishedDigest != inbox.digest else { return [] }
+    guard ledger.finishedDigest != inbox.digest else { return .finished }
+    guard legacySettled, let client = runtime.client else { return .removalsPending }
     var held = Set(client.tabs.snapshot().open.compactMap(\.receivedKey))
     var handled: [String] = []
     var opened: [String] = []
@@ -491,23 +524,31 @@ public final class SyncCoordinator {
     if !opened.isEmpty {
       do {
         try await client.checkpoint()
+        handled += opened
       } catch {
         Self.log.error("sync.legacy-inbox.commit \(String(describing: CoreMapping.error(error)), privacy: .public)")
-        return notices
-      }
-      handled += opened
-    }
-    for removal in inbox.removals where !ledger.contains(InboxLedger.removal(removal.identity)) {
-      if await deleteHistory(urls: removal.urls, profileSyncId: removal.profileSyncId, includesUnassigned: removal.includesUnassigned, client: client) {
-        handled.append(InboxLedger.removal(removal.identity))
-      } else {
         complete = false
       }
     }
+    var removalsDone = true
+    var removed = 0
+    for removal in inbox.removals where !ledger.contains(InboxLedger.removal(removal.identity)) {
+      if await deleteHistory(urls: removal.urls, profileSyncId: removal.profileSyncId, includesUnassigned: removal.includesUnassigned, client: client) {
+        handled.append(InboxLedger.removal(removal.identity))
+        removed += 1
+      } else {
+        removalsDone = false
+      }
+    }
     ledger.remember(handled)
-    if complete { ledger.finishedDigest = inbox.digest }
-    if !ledger.save(to: paths.inboxLedger) { Self.log.error("sync.legacy-inbox.ledger") }
-    return notices
+    if complete && removalsDone { ledger.finishedDigest = inbox.digest }
+    let saved = ledger.save(to: paths.inboxLedger)
+    if !saved { Self.log.error("sync.legacy-inbox.ledger") }
+    Self.log.info(
+      "sync.legacy-inbox.replay opened=\(notices.count, privacy: .public) removed=\(removed, privacy: .public) pending=\(!(complete && removalsDone), privacy: .public)")
+    if !notices.isEmpty { onReceivedTabs?(notices) }
+    guard removalsDone else { return .removalsPending }
+    return complete && saved ? .finished : .removalsDone
   }
 
   private func apply(view: SyncView, syncedAtMs: Int64?) {
@@ -672,7 +713,8 @@ public final class SyncCoordinator {
     foregroundTimer?.cancel()
     var landed = false
     if let session, let client = runtime.client {
-      let local = await LocalBrowsingBuilder.build(client: client, deviceName: deviceName, fetchedDue: [])
+      let removalsReplayed = await replayLegacyInbox()
+      let local = await LocalBrowsingBuilder.build(client: client, deviceName: deviceName, fetchedDue: [], includesVisits: removalsReplayed)
       landed = (try? await session.stop(local)) == true
       if !landed { try? await session.retire() }
     }
@@ -710,7 +752,7 @@ nonisolated enum LocalBrowsingBuilder {
   static let visitLimit = 5000
 
   @concurrent
-  static func build(client: CoreClient, deviceName: String, fetchedDue: [String], now: Date = .now) async -> LocalBrowsing {
+  static func build(client: CoreClient, deviceName: String, fetchedDue: [String], includesVisits: Bool = true, now: Date = .now) async -> LocalBrowsing {
     let open = client.tabs.snapshot().open
     let tabs =
       open
@@ -718,7 +760,8 @@ nonisolated enum LocalBrowsingBuilder {
       .sorted { $0.lastActiveMs > $1.lastActiveMs }
       .prefix(tabLimit)
       .map { LocalTabRecord(url: $0.url, title: $0.title, lastActiveMs: $0.lastActiveMs, profileSyncId: $0.spaceId) }
-    let visits = await recentVisits(client: client, since: now.unixMilliseconds - visitWindowMs)
+    var visits: [LocalVisitRecord]?
+    if includesVisits { visits = await recentVisits(client: client, since: now.unixMilliseconds - visitWindowMs) }
     return LocalBrowsing(deviceName: deviceName, tabs: Array(tabs), visits: visits, fetchedDue: fetchedDue)
   }
 

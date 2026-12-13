@@ -1,4 +1,7 @@
+import ArdiaCoreKit
+import ArdiaLibrary
 import ArdiaShell
+import ArdiaSystem
 import Foundation
 import Testing
 @testable import ArdiaRuntime
@@ -50,6 +53,65 @@ struct LegacyInboxTests {
     #expect(!loaded.contains(InboxLedger.tab("k0")))
     #expect(loaded.contains(InboxLedger.tab("k\(InboxLedger.memory + 4)")))
     #expect(loaded.finishedDigest == "abc")
+  }
+
+  static let replayJSON = """
+    {"v":2,"readUpTo":1,"applied":[],"entries":[\
+    {"id":1,"received":[{"key":"k1","url":"https://one.example/a","title":"One","fromDevice":"Mac","fromDeviceId":"m1","sentAt":2,"profileSyncId":""}],\
+    "removals":[{"profileSyncId":null,"urls":["https://gone.example/"],"includesUnassigned":false}]}]}
+    """
+
+  final class NoticeLog {
+    var batches: [[ReceivedTabNotice]] = []
+  }
+
+  @Test func oversizedInboxWithholdsVisitsUntilRemovalsCanReplay() async throws {
+    let file = scratch.paths.legacyPhoneInbox
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let inbox = Data(Self.replayJSON.utf8)
+    try (inbox + Data(repeating: 0x20, count: LegacyPhoneInbox.largestFile)).write(to: file)
+    try scratch.writeLegacy(Scratch.expoSchema(version: 4))
+    let (runtime, report) = await scratch.openRuntime()
+    #expect(report.phase == .open)
+    let sync = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
+    #expect(await sync.replayLegacyInbox() == false)
+    #expect(InboxLedger.load(scratch.paths.inboxLedger).finishedDigest == nil)
+    try inbox.write(to: file)
+    #expect(await sync.replayLegacyInbox())
+    #expect(InboxLedger.load(scratch.paths.inboxLedger).finishedDigest == LegacyPhoneInbox.read(file)?.digest)
+    await runtime.close()
+  }
+
+  @Test func anUnpairedPhoneReplaysTheExpoInboxOnceAfterTheBrowsingImport() async throws {
+    let recent = Date().unixMilliseconds - 60_000
+    try scratch.writeLegacy(
+      Scratch.expoSchema(version: 4) + [
+        "INSERT INTO visits (url, title, visitedAt, transition) VALUES ('https://gone.example/', 'Gone', \(recent), 'typed')",
+        "INSERT INTO visits (url, title, visitedAt, transition) VALUES ('https://kept.example/', 'Kept', \(recent + 1), 'typed')",
+      ])
+    let file = scratch.paths.legacyPhoneInbox
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(Self.replayJSON.utf8).write(to: file)
+    let (runtime, report) = await scratch.openRuntime()
+    #expect(report.phase == .open)
+    let log = NoticeLog()
+
+    let sync = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
+    sync.onReceivedTabs = { log.batches.append($0) }
+    await sync.start()
+    #expect(!sync.isEnabled)
+    #expect(await sync.cycleNow() == false)
+
+    let relaunched = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
+    relaunched.onReceivedTabs = { log.batches.append($0) }
+    await relaunched.start()
+
+    #expect(log.batches.map { $0.map(\.title) } == [["One"]])
+    #expect(runtime.tabsSnapshot().tabs.count { $0.url.hasPrefix("https://one.example/") } == 1)
+    let library = LiveLibrarySource(runtime: runtime, downloadsDirectory: nil, actions: .none)
+    #expect(try await library.history(query: "").map(\.url) == ["https://kept.example/"])
+    #expect(InboxLedger.load(scratch.paths.inboxLedger).finishedDigest == LegacyPhoneInbox.read(file)?.digest)
+    await runtime.close()
   }
 
   func writeShare(_ id: UUID, _ body: String, in system: URL) throws {
