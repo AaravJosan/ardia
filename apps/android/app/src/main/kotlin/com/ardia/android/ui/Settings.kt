@@ -172,7 +172,7 @@ private fun RootTile(entry: RootEntry) {
 private data class SyncLine(val text: String, val isWarning: Boolean)
 
 private fun syncLine(state: SyncState, now: Long): SyncLine = when (state.health) {
-    SyncHealth.Off -> SyncLine("Every tab, anywhere.", false)
+    SyncHealth.Off -> if (state.legacySyncProblem != null) SyncLine("Sync Paused", true) else SyncLine("Every tab, anywhere.", false)
     SyncHealth.FolderProblem -> SyncLine(syncProblemTitle(state), true)
     SyncHealth.NeedsReset -> SyncLine("Out of Sync", true)
     SyncHealth.ChainMissing -> SyncLine(syncStatusWords(state, now), true)
