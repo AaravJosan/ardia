@@ -3,7 +3,10 @@ package com.ardia.android.ui
 import com.ardia.android.theme.SeededSchemes
 import com.ardia.android.theme.ThemeChoice
 import com.ardia.android.theme.isDark
+import com.ardia.android.theme.materialYouOn
 import com.ardia.android.theme.usesWallpaper
+import com.ardia.mobile.SettingKey
+import com.ardia.mobile.SettingValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -62,6 +65,16 @@ class DeckGeometryTest {
         assertFalse(TabGridGeometry.swipeCloses(120f, -250f, 160f))
         assertEquals(1f, TabGridGeometry.swipeFade(0f, 160f), 0.001f)
         assertEquals(0.35f, TabGridGeometry.swipeFade(-400f, 160f), 0.001f)
+    }
+
+    @Test
+    fun gridWaitsForClassicLikeExposAndroidRule() {
+        val classic = SettingValue.Text("classic")
+        assertTrue(materialYouOn(emptyMap()))
+        assertTrue(materialYouOn(mapOf(SettingKey.INTERFACE_STYLE to SettingValue.Text("glass"))))
+        assertFalse(materialYouOn(mapOf(SettingKey.INTERFACE_STYLE to classic)))
+        assertFalse(materialYouOn(mapOf(SettingKey.INTERFACE_STYLE to classic, SettingKey.MATERIAL_YOU to SettingValue.Bool(false))))
+        assertTrue(materialYouOn(mapOf(SettingKey.INTERFACE_STYLE to classic, SettingKey.MATERIAL_YOU to SettingValue.Bool(true))))
     }
 
     @Test

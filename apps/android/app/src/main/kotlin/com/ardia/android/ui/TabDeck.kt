@@ -85,6 +85,7 @@ import com.ardia.android.browse.Browser
 import com.ardia.android.browse.LibrarySection
 import com.ardia.android.browse.parseTone
 import com.ardia.android.theme.MaterialType
+import com.ardia.android.theme.materialYouOn
 import com.ardia.design.ArdiaSymbols
 import com.ardia.mobile.SettingKey
 import com.ardia.mobile.SettingValue
@@ -201,7 +202,7 @@ fun TabDeck(browser: Browser) {
     val incognito by browser.incognito.collectAsState()
     val snapshot by browser.snapshot.collectAsState()
     val values by browser.store.settingValues.collectAsState()
-    val grid = (values[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true
+    val grid = (values[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true && !materialYouOn(values)
     val pictureRevision by browser.pictures.revision.collectAsState()
     var query by remember(incognito) { mutableStateOf("") }
     val all = remember(snapshot, incognito) { browser.visibleTabs(incognito) }
