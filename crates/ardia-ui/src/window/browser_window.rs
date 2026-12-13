@@ -2288,6 +2288,7 @@ impl BrowserWindowView {
             state: request,
         });
         self.prepare_panel(initial, target, placement, window, cx);
+        self.peek_focus = self.shown_peek_focus();
         self.on_store(Topics::CHROME, window, cx);
     }
 
@@ -3748,12 +3749,14 @@ impl BrowserWindowView {
         .any(|handle| handle.is_focused(window))
     }
 
-    fn restore_focus_after_peek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = self
-            .state
+    fn shown_peek_focus(&self) -> Option<(TabId, TabId)> {
+        self.state
             .shown_peek(self.window_id.as_str())
-            .map(|peek| (peek.tab_id.clone(), peek.source_tab_id.clone()));
-        let previous = std::mem::replace(&mut self.peek_focus, shown);
+            .map(|peek| (peek.tab_id.clone(), peek.source_tab_id.clone()))
+    }
+
+    fn restore_focus_after_peek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let previous = std::mem::replace(&mut self.peek_focus, self.shown_peek_focus());
         if previous != self.peek_focus
             && self.panel.is_open()
             && !self.panel.is_hero()
