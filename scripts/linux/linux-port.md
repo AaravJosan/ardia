@@ -1289,6 +1289,7 @@ caller: sync keys, sealing and opening files and passwords, and the recovery phr
     install's steps and Later. Arch gets View Update Instructions. Other packages get Open Release Page.
     - Arch opens the [pacman guide](https://ardia.dev/docs/linux#arch-linux). Both repository and manual
       `ardia-bin` installs have the same marker, so the guide covers setup, system updates and manual builds.
+      On aarch64 the alert points straight to manual builds because the repositories serve only x86_64.
     - `.rpm`: for a stable release, `sudo dnf upgrade ardia` when `/etc/yum.repos.d/ardia.repo` has the repository
       enabled and `sudo zypper update ardia` when `/etc/zypp/repos.d/ardia.repo` does (the `.rpm` installs both; enabled
       means an `[ardia]` section whose `enabled` isn't `0`, `false`, `no` or `off`), each named only for its own file and only where that command is installed (`/usr/bin/dnf`, `/usr/bin/zypper`);

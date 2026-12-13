@@ -9,7 +9,10 @@ pub const MAX_MARKER_BYTES: usize = 64;
 pub const MAX_KIND_LINE: usize = 64;
 pub const RELEASES_PAGE: &str = "https://github.com/ardia-browser/ardia/releases";
 pub const OPEN_RELEASE_PAGE: &str = "Open Release Page";
-pub const ARCH_INSTRUCTIONS: &str = "https://ardia.dev/docs/linux#arch-linux";
+pub(crate) const ARCH_INSTRUCTIONS: &str = match CPU {
+    UpdateCpu::X64 => "https://ardia.dev/docs/linux#arch-linux",
+    UpdateCpu::Arm64 => "https://ardia.dev/docs/linux#manual-arch-installs",
+};
 pub const LATER: &str = "Later";
 
 pub(crate) const CPU: UpdateCpu = if cfg!(target_arch = "aarch64") {
@@ -62,6 +65,9 @@ impl PackageManager {
 
     fn steps(self, nightly: bool, repositories: RpmRepositories) -> &'static str {
         match self {
+            PackageManager::Pacman if CPU == UpdateCpu::Arm64 => {
+                "On Arch Linux ARM, update ardia-bin manually with makepkg. Ardia's pacman repository is for x86-64."
+            }
             PackageManager::Pacman => {
                 "Update Ardia through pacman. If you haven't added Ardia's repository, see how to set it up or update manually."
             }
@@ -344,10 +350,18 @@ mod tests {
             let notice = managed(PackageManager::Pacman, RpmRepositories::NONE, version);
             assert!(notice.message.contains("pacman"));
             assert!(!notice.message.contains("AUR"));
-            assert_eq!(
-                notice.action().url,
-                "https://ardia.dev/docs/linux#arch-linux"
-            );
+            if cfg!(target_arch = "aarch64") {
+                assert!(notice.message.contains("makepkg"));
+                assert_eq!(
+                    notice.action().url,
+                    "https://ardia.dev/docs/linux#manual-arch-installs"
+                );
+            } else {
+                assert_eq!(
+                    notice.action().url,
+                    "https://ardia.dev/docs/linux#arch-linux"
+                );
+            }
             let alert = notice.alert();
             assert_eq!(alert.buttons[0].label.as_ref(), "View Update Instructions");
             assert_eq!(alert.buttons[1].label.as_ref(), LATER);
