@@ -6,6 +6,9 @@ import android.util.Log
 import com.ardia.android.core.CoreStore
 import com.ardia.android.filtering.AndroidBlocking
 import com.ardia.android.reading.Reading
+import com.ardia.android.telemetry.Counted
+import com.ardia.android.telemetry.CountedOutcomes
+import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.browser.DevelopmentWebViewEngine
 import com.ardia.browser.Page
 import com.ardia.browser.PageEvent
@@ -111,6 +114,53 @@ class Browser(
     private var searchSerial = 0L
     private var openedFromApp: String? = null
 
+    @Volatile
+    private var summaryCountWindow: Long? = null
+
+    @Volatile
+    private var researchCountWindow: Long? = null
+
+    init {
+        reading.report = ::countReading
+    }
+
+    private fun countReading(name: String, fields: Map<String, Any?>) {
+        val isPrivate = fields["isPrivate"] != false
+        val outcome = fields["outcome"] as? String ?: ""
+        val fellBack = fields["chatGPTFellBack"] == true
+        val missing = CountedOutcomes.geminiNanoMissing(fields["geminiNanoMissing"] as? String)
+        when (name) {
+            "page.summaryOpened" -> {
+                val opened = if (isPrivate) null else NativeTelemetry.window()
+                summaryCountWindow = opened
+                CountedOutcomes.pageSummaryOpened(fields["trigger"] as? String ?: "")?.let { NativeTelemetry.countIn(it, opened) }
+            }
+            "page.summarySettled" -> {
+                if (isPrivate) return
+                val counted = CountedOutcomes.pageSummarySettled(outcome, fellBack)
+                if (counted.isEmpty()) return
+                (counted + listOfNotNull(missing)).forEach { NativeTelemetry.countIn(it, summaryCountWindow) }
+            }
+            "browseForMe.opened" -> {
+                val opened = if (isPrivate) null else NativeTelemetry.window()
+                researchCountWindow = opened
+                NativeTelemetry.countIn(Counted.BrowseForMeOpened, opened)
+            }
+            "browseForMe.settled" -> {
+                if (isPrivate) return
+                val counted = CountedOutcomes.browseForMeSettled(outcome, fellBack)
+                if (counted.isEmpty()) return
+                (counted + listOfNotNull(missing)).forEach { NativeTelemetry.countIn(it, researchCountWindow) }
+            }
+            "talkToMe.count" -> {
+                val count = fields["count"] as? String ?: return
+                val aboutAnswer = count != "voice_downloads" && count != "download_failed"
+                if (aboutAnswer && reading.research.value?.isPrivate != false) return
+                CountedOutcomes.talkToMe(count)?.let { NativeTelemetry.countIn(it, NativeTelemetry.window()) }
+            }
+        }
+    }
+
     fun start() {
         engine.onPrivateBrowsingEnded = {
             blocking.endPrivateBrowsing()
@@ -203,6 +253,20 @@ class Browser(
         engine.show(null)
     }
 
+    private val spacesRequested = MutableStateFlow(false)
+    val syncedSpacesRequested = spacesRequested.asStateFlow()
+
+    fun showSyncedSpaces() {
+        cancelSearch()
+        setIncognito(false)
+        showStart()
+        spacesRequested.value = true
+    }
+
+    fun consumeSpacesRequest() {
+        spacesRequested.value = false
+    }
+
     fun showStart() {
         closeTransient()
         surfaceState.value = Surface.Start
@@ -279,6 +343,7 @@ class Browser(
     }
 
     fun go(url: String, origin: TabOrigin = TabOrigin.TYPED) {
+        if (origin == TabOrigin.SEARCH) NativeTelemetry.countPublic(Counted.Searches, incognitoState.value)
         val session = searchState.value
         val edits = session?.editsTabId?.let(::tab)
         searchState.value = null
@@ -312,6 +377,7 @@ class Browser(
         )
         val change = store.apply(TabAction.Open(request)) ?: return null
         val opened = change.opened ?: return null
+        NativeTelemetry.countPublic(Counted.TabsOpened, isPrivate)
         val kind = if (origin == TabOrigin.LINK) VisitKind.Link else VisitKind.Typed
         val page = engine.open(opened.id, PageSetup.fresh(url, kind, isPrivate = isPrivate))
         watch(page)
@@ -471,6 +537,7 @@ class Browser(
     }
 
     fun startFind() {
+        NativeTelemetry.countPublic(Counted.FindOpenedBar, selectedTab.value?.isPrivate != false)
         pageMenuState.value = false
         findState.value = true
     }
@@ -485,6 +552,7 @@ class Browser(
     }
 
     fun openLibrary(section: LibrarySection) {
+        if (libraryState.value == null) NativeTelemetry.countPublic(Counted.LibraryOpened, incognitoState.value)
         pageMenuState.value = false
         libraryState.value = section
     }
@@ -541,6 +609,7 @@ class Browser(
 
     suspend fun clearOnLeaving() {
         if (!store.flag(SettingKey.CLEAR_DATA_ON_EXIT)) return
+        NativeTelemetry.count(Counted.DataClearedOnLeaving)
         reading.closeResearch()
         reading.closeReader()
         reading.closeSummary()

@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.util.Patterns
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -27,6 +28,16 @@ class MainActivity : ComponentActivity() {
     private var browser: Browser? = null
     private var pendingIntent: Intent? = null
     private var choosing: PageRequest? = null
+
+    private var listening = false
+
+    private val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        listening = false
+        if (result.resultCode == RESULT_OK) {
+            val words = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!words.isNullOrBlank()) browser?.submit(words)
+        }
+    }
 
     private val chooseFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val request = choosing ?: return@registerForActivityResult
@@ -97,7 +108,35 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         val ready = browser ?: return
+        if (intent.component?.className == "com.ardia.browser.android.system.ShortcutActivity") {
+            ready.showStart()
+            when (intent.dataString) {
+                "ardia://search" -> ready.newRegularTab()
+                "ardia://incognito" -> ready.newIncognitoTab()
+                "ardia://mac-tabs" -> ready.showSyncedSpaces()
+                "ardia://voice" -> {
+                    ready.newRegularTab()
+                    try {
+                        listening = true
+                        voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        })
+                    } catch (_: ActivityNotFoundException) {
+                        listening = false
+                        ready.notice("Voice search is unavailable")
+                    }
+                }
+            }
+            return
+        }
         when (intent.action) {
+            Intent.ACTION_PROCESS_TEXT -> {
+                val query = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim().orEmpty()
+                if (query.isNotEmpty()) {
+                    ready.newRegularTab()
+                    ready.submit(query)
+                }
+            }
             Intent.ACTION_VIEW -> {
                 val text = intent.dataString ?: return
                 val checked = runCatching { validateExternalUrl(text, UrlSource.DEFAULT_BROWSER) }.getOrNull() ?: return
@@ -144,7 +183,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         browser?.let { ready ->
             ready.engine.hostStopped()
-            if (!isChangingConfigurations) app.scope.launch { ready.clearOnLeaving() }
+            if (!isChangingConfigurations && choosing == null && !listening) app.scope.launch { ready.clearOnLeaving() }
         }
         super.onStop()
     }
