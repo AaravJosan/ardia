@@ -55,6 +55,13 @@ pub struct ShortcutBind {
 }
 
 pub enum UiOp {
+    ActionHook {
+        owner: String,
+        event: String,
+        binding: Option<(String, bool)>,
+        live: Live,
+        reply: Responder,
+    },
     Dock(Box<DockMount>, Option<Responder>),
     Slot(Box<SlotMount>, Option<Responder>),
     Unmount {
@@ -192,6 +199,20 @@ impl UiState {
 
     pub fn apply(&mut self, op: UiOp, cx: &mut App) {
         match op {
+            UiOp::ActionHook {
+                owner,
+                event,
+                binding,
+                live,
+                reply,
+            } => {
+                let result = if alive(&live) {
+                    ardia_ui::plugins::hooks::set(&owner, &event, binding, cx).map(Value::Bool)
+                } else {
+                    Err(super::host::STOPPED.into())
+                };
+                answer(Some(reply), result);
+            }
             UiOp::Dock(mount, reply) if !alive(&mount.view.live) => {
                 answer(reply, Err(super::host::STOPPED.into()));
             }
@@ -377,6 +398,7 @@ impl UiState {
     }
 
     pub fn release(&mut self, owner: &str, cx: &mut App) -> usize {
+        ardia_ui::plugins::hooks::release(owner, cx);
         super::image_loader::release_owner_assets(owner, cx);
         let mut released = cx
             .default_global::<PluginCommandRegistry>()

@@ -2296,3 +2296,50 @@ set("catalog",catalog);
     assert!(entries.contains(&json!({"slot":"window.root","keyed":false,"layout":"layers"})));
     assert!(world.sink.take().iter().any(|op|matches!(op,UiOp::Slot(mount,_) if mount.key.as_deref()==Some("reading") && mount.slot==ardia_ui::chrome_slots::SlotId::SidebarGroupRow)));
 }
+
+#[test]
+fn action_discovery_and_replacement_use_the_owning_declared_command() {
+    let world = World::new();
+    let mut plugin = manifest("reader", json!({"chrome":true,"uiOverrides":true}));
+    plugin["contributes"] = json!({"commands":[{"id":"reader.refresh","title":"Refresh"}]});
+    world.plugin(
+        "reader",
+        plugin,
+        &[(
+            "main.ts",
+            r#"
+import { actions, bindAction } from "ardia/chrome";
+import { set } from "ardia/storage";
+bindAction("drop.group","reader.refresh","replace");
+bindAction("drop.group","reader.missing","replace").catch(()=>set("discovered",actions()));
+"#,
+        )],
+    );
+    world.approve("reader");
+    let events = world.wait_for_storage("reader", "discovered");
+    let events = events.as_array().unwrap();
+    assert!(events.contains(&json!("drop.group")));
+    assert!(!events.contains(&json!(ardia_state::commands::Command::Quit.id())));
+    let bindings = world
+        .sink
+        .take()
+        .into_iter()
+        .filter_map(|op| match op {
+            UiOp::ActionHook {
+                owner,
+                event,
+                binding,
+                ..
+            } => Some((owner, event, binding)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        bindings,
+        vec![(
+            "plugin:reader".into(),
+            "drop.group".into(),
+            Some(("reader.refresh".into(), true))
+        )]
+    );
+}

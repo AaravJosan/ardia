@@ -64,7 +64,28 @@ slots! {
     MenusGroup = "menus.group",
     MenusPage = "menus.page",
     MenusToolbar = "menus.toolbar",
+    PageRoot = "page.root",
+    BookmarksRoot = "bookmarks.root",
+    DownloadsRoot = "downloads.root",
+    HistoryRoot = "history.root",
+    SettingsRoot = "settings.root",
+    SettingsSection = "settings.section",
+    OnboardingRoot = "onboarding.root",
+    TabSwitcherRoot = "tabSwitcher.root",
+    TabHoverCard = "tab.hoverCard",
+    BookmarksBar = "bookmarks.bar",
+    DownloadsPopover = "downloads.popover",
+    ProfileSwitcher = "profile.switcher",
+    ToastRoot = "toast.root",
+    FindBar = "find.bar",
+    PeekRoot = "peek.root",
+    MenusApp = "menus.app",
+    SidebarLayout = "sidebar.layout",
+    ComponentButton = "component.button",
 }
+
+#[path = "chrome_slot_inspection.rs"]
+pub mod inspection;
 
 #[path = "chrome_slot_layout.rs"]
 mod layout;
@@ -672,7 +693,7 @@ pub fn recover(cx: &mut App) -> bool {
     let busy = cx
         .try_global::<Registry>()
         .is_some_and(|registry| SlotId::ALL.iter().any(|slot| registry.table.active(*slot)));
-    if !busy {
+    if !busy && !crate::plugins::hooks::active(cx) {
         return false;
     }
     latch(cx);
@@ -704,6 +725,7 @@ fn tell_safe_mode(on: bool, cx: &mut App) {
 }
 
 fn latch(cx: &mut App) {
+    inspection::reset(cx);
     edit(cx, SlotTable::latch);
     crate::keybindings::plugins::cancel_pending(cx);
 }
@@ -909,11 +931,12 @@ fn with_table<R>(read: impl FnOnce(&SlotTable) -> R) -> Option<R> {
 }
 
 pub fn any() -> bool {
-    with_table(|table| {
-        table.entries.iter().any(|entries| !entries.is_empty())
-            || table.panels.iter().any(|panels| !panels.is_empty())
-    })
-    .unwrap_or(false)
+    inspection::is_open()
+        || with_table(|table| {
+            table.entries.iter().any(|entries| !entries.is_empty())
+                || table.panels.iter().any(|panels| !panels.is_empty())
+        })
+        .unwrap_or(false)
 }
 
 pub fn active(slot: SlotId) -> bool {
@@ -1056,6 +1079,21 @@ pub fn compose(
 pub type Cover<'a> = &'a dyn Fn(AnyElement) -> AnyElement;
 
 pub fn compose_covered(
+    slot: SlotId,
+    window: &str,
+    key: Option<&str>,
+    default: impl FnOnce() -> AnyElement,
+    cover: Option<Cover<'_>>,
+) -> AnyElement {
+    inspection::track(
+        slot,
+        window,
+        key,
+        compose_inner(slot, window, key, default, cover),
+    )
+}
+
+fn compose_inner(
     slot: SlotId,
     window: &str,
     key: Option<&str>,

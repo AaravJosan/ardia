@@ -496,6 +496,11 @@ pub fn parse(text: &str) -> Result<ManifestV3, Vec<String>> {
     };
     let docks = read_docks(contributes, &mut problems);
     let slots = read_slots(contributes, &mut problems);
+    for slot in &slots {
+        if let Err(error) = check_page(&id, slot.slot, slot.mode, slot.key.as_deref()) {
+            problems.push(error.into());
+        }
+    }
     let shortcuts = read_shortcuts(contributes, &mut problems);
     let commands = read_commands(contributes, &mut problems);
     let contributions = contributions::read(contributes, &mut problems);
@@ -583,4 +588,24 @@ pub(super) fn slot_key(
         }
         Some(_) => Err("key requires an item slot and a 1 to 256 byte identifier"),
     }
+}
+
+pub(super) fn check_page(
+    id: &str,
+    slot: SlotId,
+    mode: Composition,
+    key: Option<&str>,
+) -> Result<(), &'static str> {
+    if slot == SlotId::PageRoot
+        && (mode != Composition::Replace
+            || !key.is_some_and(|key| {
+                ardia_state::plugin_pages::valid_key(key)
+                    && key.split_once('/').is_some_and(|(owner, _)| owner == id)
+            }))
+    {
+        return Err(
+            "page.root requires replace mode and a key of the form own-plugin-id/page-name",
+        );
+    }
+    Ok(())
 }

@@ -1519,7 +1519,7 @@ function composedSlots(declared, code) {
   if (composesDock) for (const slot of declared.filter((name) => /^Dock[A-Z]/.test(name))) composed.add(slot);
   const routes = bodies.find(({ name }) => name === "menu_slot");
   const placesMenu = bodies.some(({ body }) => /target\.and_then\(menu_slot\)/.test(body) && /\bcompose\(slot,/.test(body));
-  if (routes && placesMenu) for (const slot of matches(routes.body, /SlotId::(Menus\w+)/g)) composed.add(slot);
+  if (routes && placesMenu) for (const slot of matches(routes.body, /SlotId::(Menus\w+|ProfileSwitcher)/g)) composed.add(slot);
   return composed;
 }
 

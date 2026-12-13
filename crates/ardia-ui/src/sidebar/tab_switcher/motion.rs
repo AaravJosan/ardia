@@ -68,7 +68,9 @@ impl Spring {
             return !self.is_settled();
         }
         let clamped_dt = f64::from(dt.min(MAX_FRAME_DT));
-        let omega = std::f64::consts::TAU / f64::from(response);
+        let omega =
+            std::f64::consts::TAU / ardia_theme::plugin_style::response(f64::from(response));
+        let damping = ardia_theme::plugin_style::damping(f64::from(damping)) as f32;
         if (damping - 1.0).abs() <= 1e-4 {
             let e = (-omega * clamped_dt).exp();
             let x0 = self.value - self.target;

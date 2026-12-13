@@ -32,6 +32,8 @@ use serde_json::json;
 mod common;
 #[path = "chrome_extensibility/sidebar.rs"]
 mod sidebar_slots;
+#[path = "chrome_extensibility/surfaces.rs"]
+mod surface_slots;
 
 use common::{Opened, handle_of, owner_of};
 
@@ -3421,3 +3423,6 @@ fn a_footer_view_cannot_paint_outside_the_footer_while_the_profile_name_still_ca
     cx.update(|cx| assert!(mount.dispose(cx)));
     opened.settle(cx);
 }
+
+#[path = "chrome_extensibility/customization.rs"]
+mod customization;

@@ -59,7 +59,7 @@ fn safe_mode_latches_all_slots_so_late_registrations_stay_hidden_until_exit(
         assert!(!enter_safe_mode(cx), "a second request is a no-op");
         assert!(
             SlotId::ALL.iter().all(|slot| is_muted(*slot, cx)),
-            "all 35 slots and the four docks latch"
+            "all slots and the four docks latch"
         );
         assert!(!contributed(SlotId::ContentOverlay));
 

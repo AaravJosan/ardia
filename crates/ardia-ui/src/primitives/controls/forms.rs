@@ -18,7 +18,7 @@ use crate::primitives::icons::{Icon, icon};
 use crate::primitives::tokens::press_scale;
 use crate::primitives::tokens::{
     Curve, DISABLED_OPACITY, SNAPPY, SpringPair, THICK_HAIRLINE, Tween, capsule, duration,
-    hover_fade, line_height, radius, space, swatch, type_size,
+    hover_fade, line_height, radius, space, spacing, swatch, type_size,
 };
 
 use super::*;
@@ -710,7 +710,7 @@ impl RenderOnce for Segmented {
                                     .items_center()
                                     .justify_center()
                                     .when(image, |this| this.w(px(seg::IMAGE_WIDTH)))
-                                    .when(!image, |this| this.px(px(space::M)))
+                                    .when(!image, |this| this.px(px(spacing(space::M))))
                                     .when(fill && !image, |this| this.flex_1())
                                     .when(on && thumb.is_none(), |this| {
                                         this.rounded(px(thumb_radius)).bg(p.form_accent)
@@ -980,7 +980,7 @@ impl RenderOnce for Checkbox {
         })
         .flex()
         .items_center()
-        .gap(px(space::M))
+        .gap(px(spacing(space::M)))
         .text_size(px(type_size::body()))
         .text_color(p.text)
         .when(self.disabled, |this| {
@@ -1425,10 +1425,10 @@ impl RenderOnce for PopUp {
         let fitted = plain_width_of_widest(&self.widest_of, window);
         base.max_w(px(m::PLAIN_MAX_WIDTH))
             .when_some(fitted, |this, width| this.min_w(px(width)))
-            .pl(px(space::S))
-            .pr(px(space::XXS))
+            .pl(px(spacing(space::S)))
+            .pr(px(spacing(space::XXS)))
             .justify_end()
-            .gap(px(space::XS))
+            .gap(px(spacing(space::XS)))
             .child(div().flex_shrink(1.).min_w_0().truncate().child(self.title))
             .child(
                 div()
@@ -1473,9 +1473,8 @@ fn plain_width_of_widest(choices: &[SharedString], window: &mut Window) -> Optio
             crate::scale::points(shaped.width).ceil()
         })
         .reduce(f32::max)?;
-    Some(
-        (widest + space::S + space::XS + m::PLAIN_GLYPH_BOX.0 + space::XXS).min(m::PLAIN_MAX_WIDTH),
-    )
+    let insets = spacing(space::S + space::XS + space::XXS);
+    Some((widest + insets + m::PLAIN_GLYPH_BOX.0).min(m::PLAIN_MAX_WIDTH))
 }
 
 impl PopUp {
@@ -1509,9 +1508,9 @@ impl PopUp {
             .flex()
             .flex_row()
             .items_center()
-            .pl(px(space::M))
-            .pr(px(space::XS))
-            .gap(px(space::S))
+            .pl(px(spacing(space::M)))
+            .pr(px(spacing(space::XS)))
+            .gap(px(spacing(space::S)))
             .bg(fill)
             .border(px(THICK_HAIRLINE))
             .border_color(p.control_border)
@@ -1584,7 +1583,7 @@ pub fn field_box(p: &Palette) -> gpui::Div {
 pub fn text_field_box(p: &Palette, invalid: bool) -> gpui::Div {
     div()
         .h(px(field_metrics::TEXT_HEIGHT))
-        .px(px(space::M))
+        .px(px(spacing(space::M)))
         .rounded(px(radius::control()))
         .bg(p.field)
         .border(px(THICK_HAIRLINE))
@@ -1602,7 +1601,7 @@ pub fn text_field_box(p: &Palette, invalid: bool) -> gpui::Div {
 pub fn multiline_field_box(p: &Palette, invalid: bool) -> gpui::Div {
     text_field_box(p, invalid)
         .h(px(field_metrics::MULTILINE_HEIGHT))
-        .py(px(space::M))
+        .py(px(spacing(space::M)))
         .items_start()
         .line_height(px(line_height::PROSE_BODY))
 }

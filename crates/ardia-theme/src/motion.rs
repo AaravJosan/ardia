@@ -156,7 +156,7 @@ impl Spring {
     }
 
     pub fn angular_frequency(&self) -> f64 {
-        TAU / self.response.max(1e-6)
+        TAU / crate::plugin_style::response(self.response).max(1e-6)
     }
 
     pub fn stiffness(&self) -> f64 {
@@ -164,7 +164,8 @@ impl Spring {
     }
 
     pub fn damping(&self) -> f64 {
-        4.0 * std::f64::consts::PI * self.damping_ratio / self.response.max(1e-6)
+        4.0 * std::f64::consts::PI * crate::plugin_style::damping(self.damping_ratio)
+            / crate::plugin_style::response(self.response).max(1e-6)
     }
 
     pub fn value(&self, seconds: f64, initial_velocity: f64) -> f64 {
@@ -172,7 +173,7 @@ impl Spring {
             return 0.0;
         }
         let w = self.angular_frequency();
-        let z = self.damping_ratio.max(0.0);
+        let z = crate::plugin_style::damping(self.damping_ratio).max(0.0);
         let v0 = initial_velocity;
         if (z - 1.0).abs() < 1e-9 {
             return 1.0 + (-1.0 + (v0 - w) * seconds) * (-w * seconds).exp();
@@ -212,7 +213,7 @@ impl Spring {
             return SAMPLE_TIMES[MAX_STEPS - 1] + STEP;
         }
         const FAST_EPSILON_FLOOR: f64 = 1e-12;
-        let z = self.damping_ratio.max(0.0);
+        let z = crate::plugin_style::damping(self.damping_ratio).max(0.0);
         let w = self.angular_frequency();
         let upper_step = if epsilon >= FAST_EPSILON_FLOOR && z > 0.0 && z < 1.0 {
             let amp = 1.0 / (1.0 - z * z).sqrt();

@@ -74,7 +74,7 @@ use crate::sidebar::scroll_edge::{
 use crate::window::chrome::Chrome;
 use crate::window::layout::{ARC_FIELD_GAP, ARC_FIELD_ROW, Rect};
 pub use slots::sidebar_body;
-use slots::{header, rows, tile_grid};
+use slots::{rows, tile_grid};
 
 pub use crate::sidebar::footer::{
     FOOTER_BOTTOM_GAP, SWITCHER_ICON, SWITCHER_ICON_CELL, SwitcherLevels, switcher_band_top,
@@ -2086,62 +2086,6 @@ fn stray_gestures(window_key: String, swipe: SwipeHandler) -> AnyElement {
             )
             .size_full(),
         )
-        .into_any_element()
-}
-
-fn native_sidebar_body(c: &Chrome) -> AnyElement {
-    let now = crate::sidebar::motion_clock::now();
-    let arc = c.layout.sidebar_field;
-    let index = paging_index(c);
-    let window_key = c.window.id.as_str().to_owned();
-    let (position, pager_moving) = with_pager(&window_key, |pager| {
-        let position = pager.sync(&c.window.profile_id, index, now);
-        (position, pager.animating())
-    });
-    let field = if arc {
-        ARC_FIELD_ROW + ARC_FIELD_GAP
-    } else {
-        0.0
-    };
-    let page_height = (c.layout.height - c.layout.header - field - footer_height(c)).max(0.0);
-    let frames = Frames::for_motion(pager_moving, footer_moving(&window_key, now));
-    let swipe: SwipeHandler = std::rc::Rc::new(swipe_handler(c, c.layout.sidebar_width));
-    let surface = c;
-    let ink = c.ink();
-    let c = &ink;
-    mouse_buttons::switch_profiles(div().id("sidebar-body"), c)
-        .size_full()
-        .flex()
-        .flex_col()
-        .px(px(sidebar::INSET))
-        .text_color(c.p.text)
-        .on_scroll({
-            let swipe = swipe.clone();
-            move |event, window, cx| swipe(event, window, cx)
-        })
-        .can_drop({
-            let key = window_key.clone();
-            move |_, _, _| drag::live_drag(&key).is_some()
-        })
-        .on_drop({
-            let drops = drag::DropContext::new(c);
-            move |dropped: &crate::window::chrome::TabDrag, window, cx| {
-                drops.drop(dropped, window, cx)
-            }
-        })
-        .child(list_motion::pass_probe(&window_key))
-        .child(stray_gestures(window_key, swipe))
-        .child(header(c))
-        .when(arc, |this| this.child(address_field(c)))
-        .child(pages(c, position, index, page_height))
-        .children(footer(c, position))
-        .child(frames)
-        .child(folders::folder_panel(
-            surface,
-            &surface.sections.tiles,
-            surface.layout.first_row_top,
-        ))
-        .children(drag::pin_slot_overlay(surface))
         .into_any_element()
 }
 

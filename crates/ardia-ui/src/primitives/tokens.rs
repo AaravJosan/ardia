@@ -4,6 +4,7 @@ use crate::scale::px;
 use ardia_theme::motion::{CubicBezier, Spring};
 use gpui::{BoxShadow, Hsla, black, point};
 
+pub use ardia_theme::plugin_style::spacing;
 pub use ardia_theme::tokens::{
     DISABLED_OPACITY, ShadowLevel, capsule, concentric, hairline, radius, shadow, sheet_width,
     space, swatch, toast_layout,
@@ -232,7 +233,7 @@ impl Tween {
         self.from = self.value(now);
         self.to = to;
         self.started = Some(now);
-        self.duration = duration;
+        self.duration = ardia_theme::plugin_style::transition(duration);
         self.curve = curve;
     }
 

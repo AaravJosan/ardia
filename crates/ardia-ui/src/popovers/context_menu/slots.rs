@@ -6,6 +6,8 @@ use gpui::{Context, Window};
 
 pub(super) fn menu_slot(target: &MenuTarget) -> Option<(SlotId, Option<&str>)> {
     Some(match target {
+        MenuTarget::App => (SlotId::MenusApp, None),
+        MenuTarget::Profile | MenuTarget::LittleProfile => (SlotId::ProfileSwitcher, None),
         MenuTarget::Tab(id) => (SlotId::MenusTab, Some(id.as_str())),
         MenuTarget::Group(id) | MenuTarget::StripFolder(id) => {
             (SlotId::MenusGroup, Some(id.as_str()))

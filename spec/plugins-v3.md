@@ -171,7 +171,7 @@ is the shape `restoreLayout` takes, and it needs only `tabs`.
 
 ## Customizing browser chrome
 
-A desktop plugin can compose any of the 35 slots below. Call `slots()` from `ardia/chrome` to
+A desktop plugin can compose any of the 53 slots below. Call `slots()` from `ardia/chrome` to
 discover the slot names, whether each accepts a `key`, and how siblings are laid out (`row`,
 `column`, or `layers`). Check for the function before using it on older builds. Older hosts
 accepted some slot names without drawing them.
@@ -224,6 +224,58 @@ contribution, muting the slot or entering Safe Mode restores the underlying view
 | `menus.toolbar` | — | Reload, address, pane, downloads button, extension overflow and split menus. |
 | `menus.page` | Tab ID | The browser engine's page menu offers **Plugin actions…** to open the contributed panel for the active tab. Engine menu items stay intact. |
 | `dock.left`, `dock.right`, `dock.top`, `dock.bottom` | — | Dock rails on each window edge. |
+| `sidebar.layout` | — | Native sidebar contents inside the existing drag and scroll container. |
+| `component.button` | Kind and element ID | Shared buttons inside the sidebar, tab strip, toolbar, bookmarks bar and Find. |
+| `page.root` | Required owner and page name | A plugin-owned internal address. |
+| `history.root`, `bookmarks.root`, `downloads.root` | Tab ID | Manager pages. |
+| `settings.root`, `settings.section` | Pane name | Eligible pane body or an extra section. |
+| `onboarding.root` | — | Question area on customization steps. |
+| `tabSwitcher.root`, `downloads.popover`, `toast.root` | — | Switcher, downloads panel and notifications when visible. |
+| `tab.hoverCard`, `find.bar`, `peek.root` | Tab ID | Hover preview, find controls and Peek. |
+| `menus.app`, `profile.switcher`, `bookmarks.bar` | — | In-window app menu, profile menus and bookmarks bar. |
+
+See [plugin pages](plugin-pages.md) for route ownership and eligible settings and onboarding
+panes. See [theme tokens](plugin-tokens.md) for type, spacing, layout, icons and motion.
+
+### Layout and inspection
+
+A replacement for `sidebar.layout` can place each native region once, in any order, using
+`<NativeSlot name="sidebar.pages" />`, `sidebar.header`, `sidebar.field` and `sidebar.footer`.
+The field exists only in layouts with a sidebar address field. The pages region retains native
+pinning, groups and scrolling. Give it room to flex.
+
+Open Plugin Inspector, choose **Pick UI**, then click a rendered slot in a regular window.
+The inspector shows the slot and its exact key when present. Use **Dim** to preview the
+selection and **Done** to clear it. Muting a slot affects all instances. For shared buttons,
+use the reported key including its kind (`icon/`, `text/`, `pill/`, `stepper/`, `close/`
+or `push/`). Repeated IDs share a key. Wrap with `<NativeSlot />` to keep the stock action.
+
+Use `<TabThumbnail tabId={id} />` with an explicit size to show a cached image without
+moving a live viewport. It uses the TabViewport grant and stays empty for unavailable images,
+other windows, other profiles and private windows.
+
+### Action hooks
+
+Call `actions()` from `ardia/chrome` to discover command IDs, page history gestures
+(`swipe.back`, `swipe.forward`, `swipe.history`) and sidebar drops (`drop.tab`,
+`drop.group`, `drop.split`, `drop.pin`, `drop.folder`). Declare `chrome` and the
+target plugin command. A replacement also requires UI Overrides.
+
+```ts
+import { bindAction } from "ardia/chrome"
+
+export async function watchGroups() {
+  await bindAction("drop.group", "reading.refresh", "observe")
+  return () => bindAction("drop.group", null)
+}
+```
+
+Observers receive a command invocation with no drag data or page content. The newest
+available replacement wins and consumes the native action when dispatched. Plugin code
+runs asynchronously. Removing the binding, disabling the plugin or entering Safe Mode
+restores native handling. Settings, plugin management, Plugin Inspector and Quit are reserved.
+Hooks apply to commands routed through the browser window, committed page gestures and
+sidebar drops. OS menus and system gestures remain under platform control.
 
 ## Runtime, timers, media and widgets
 
@@ -361,7 +413,7 @@ Safe Mode restores stock chrome and pauses every manifest 3 plugin. It turns on 
   while plugin chrome is showing;
 - the Plugin Inspector.
 
-Safe Mode is a sticky latch: all 35 slots and every dock are muted, plugin shortcuts pass through,
+Safe Mode is a sticky latch: all 53 slots and every dock are muted, plugin shortcuts pass through,
 running plugins are stopped, and enable and reload refuse, so no timer, callback or event can bring
 plugin chrome or `window.root` back. Extensions the plugins installed are turned off in every loaded
 profile (and in a profile that loads later) but never uninstalled, so their storage survives; Ardia

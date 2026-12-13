@@ -4,7 +4,10 @@ use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
 type Seen = Rc<RefCell<HashSet<(SlotId, Option<String>)>>>;
 
-fn trace(cx: &mut TestAppContext, slots: &[SlotId]) -> (Seen, Vec<chrome_slots::SlotHandle>) {
+pub(super) fn trace(
+    cx: &mut TestAppContext,
+    slots: &[SlotId],
+) -> (Seen, Vec<chrome_slots::SlotHandle>) {
     let seen = Seen::default();
     let handles = cx.update(|cx| {
         slots

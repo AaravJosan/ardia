@@ -4,7 +4,17 @@ impl SlotId {
     pub const fn accepts_key(self) -> bool {
         matches!(
             self,
-            Self::SidebarPinned
+            Self::PageRoot
+                | Self::BookmarksRoot
+                | Self::DownloadsRoot
+                | Self::HistoryRoot
+                | Self::SettingsRoot
+                | Self::SettingsSection
+                | Self::TabHoverCard
+                | Self::FindBar
+                | Self::PeekRoot
+                | Self::ComponentButton
+                | Self::SidebarPinned
                 | Self::SidebarTabs
                 | Self::SidebarTabRow
                 | Self::SidebarGroupRow
@@ -31,7 +41,9 @@ impl SlotId {
     pub const fn horizontal(self) -> bool {
         matches!(
             self,
-            SlotId::SidebarGroupRow
+            SlotId::ComponentButton
+                | SlotId::BookmarksBar
+                | SlotId::SidebarGroupRow
                 | SlotId::TabStripTab
                 | SlotId::OmniboxInput
                 | SlotId::OmniboxResultRow
@@ -54,7 +66,17 @@ impl SlotId {
     pub const fn layered(self) -> bool {
         matches!(
             self,
-            SlotId::WindowRoot
+            SlotId::PageRoot
+                | SlotId::BookmarksRoot
+                | SlotId::DownloadsRoot
+                | SlotId::HistoryRoot
+                | SlotId::SettingsRoot
+                | SlotId::OnboardingRoot
+                | SlotId::TabSwitcherRoot
+                | SlotId::ToastRoot
+                | SlotId::PeekRoot
+                | SlotId::SidebarLayout
+                | SlotId::WindowRoot
                 | SlotId::ContentOverlay
                 | SlotId::ContentRoot
                 | SlotId::ContentSplitDivider
