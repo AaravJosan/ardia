@@ -26,10 +26,22 @@ archived tabs, tab state, history and supported preferences. It also carries ove
 and copies tab pictures. A newer schema stops the upgrade. An interrupted import needs its source
 to finish. A corrupt source can be retried after repair.
 
-The native app keeps pending Expo sync changes in the previous store. It pauses new pairing when it
-detects an existing Expo pairing, saved sync data or unreadable sync settings. Browsing still works.
-Keep a separate copy of the original profile for recovery. Rollback is unsupported. The two databases
-diverge after import, and both apps can modify the same WebView cookies and site storage.
+If Expo runs again, the next native launch checks the database and its journals for changes.
+It recovers newer tabs, their saved state, visits and supported settings that still match the
+previous import in the native app. It keeps native edits and ignores changes to older Expo tabs.
+Recovery uses creation times and visit IDs, so a clock change or a restored older tab can leave
+records behind. Native changes never flow back to Expo. Both apps can change WebView cookies and
+site storage. Keep a separate copy of the original profile. A downgrade is not a supported backup.
+
+A readable Expo pairing carries over its device ID, folder or Drive account, encrypted state and
+pending journal. The native app keeps the original files and folder grants. If the two copies
+diverge, the inbox has unapplied work or a safe handoff cannot be verified, sync pauses. The
+browser remains usable. A lost key can require pairing again, which cannot recover unsent edits.
+Use a disposable pairing to test this. Check the device list and pending changes after a restart.
+
+With usage sharing enabled on a store release, compare `legacy_sync_migrated` with
+`legacy_sync_held`, `legacy_sync_lost` and `legacy_sync_retiring` in the daily counts.
+These count migration outcomes and retries, so they do not measure unique phones.
 
 ## Optional features
 

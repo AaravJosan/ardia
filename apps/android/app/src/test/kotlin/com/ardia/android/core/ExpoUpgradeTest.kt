@@ -204,6 +204,9 @@ class ExpoUpgradeTest {
         assertTrue(receipt.isFile)
         File(into, "a.jpg").delete()
         assertEquals(0, carry.run(listOf("a.jpg")))
+        File(from, "later.jpg").writeBytes(byteArrayOf(6))
+        assertEquals(1, carry.run(listOf("a.jpg", "later.jpg")))
+        assertArrayEquals(byteArrayOf(6), File(into, "later.jpg").readBytes())
         assertFalse(File(into, "a.jpg").exists())
     }
 }

@@ -28,7 +28,7 @@ data class SyncPairing(
             treeUri = location.place.treeUri,
             subfolder = location.place.subfolder,
             folderName = location.place.name,
-            folderIdentity = location.identity,
+            folderIdentity = folderIdentity.takeIf { sameFolderAs(location.place) && it.isNotEmpty() } ?: location.identity,
             driveAccount = null,
         )
         is SyncLocation.Drive -> copy(
@@ -39,6 +39,9 @@ data class SyncPairing(
             driveAccount = location.account,
         )
     }
+
+    private fun sameFolderAs(place: SyncFolderPlace): Boolean =
+        driveAccount == null && treeUri.isNotEmpty() && treeUri == place.treeUri && subfolder == place.subfolder
 
     fun toJson(): JSONObject = JSONObject()
         .put("version", VERSION)

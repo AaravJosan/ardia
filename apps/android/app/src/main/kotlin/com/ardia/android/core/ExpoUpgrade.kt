@@ -163,11 +163,13 @@ class ExpoBlockingCarry(
 
 class ExpoPictureCarry(private val from: File, private val into: File, private val receipt: File) {
     fun run(snapshotFiles: List<String>): Int {
-        if (receipt.isFile) return 0
+        val previous = if (receipt.isFile) receipt.readLines() else emptyList()
+        val names = snapshotFiles.map { File(it).name }.filter(::plainName).toSet()
+        val seen = previous.toSet()
         var carried = 0
         if (ExpoFiles.isRealDirectory(from)) {
             if (!into.isDirectory && !into.mkdirs()) throw IOException("couldn’t make the pictures folder")
-            for (name in snapshotFiles.map { File(it).name }.filter(::plainName).distinct()) {
+            for (name in names - seen) {
                 val source = File(from, name)
                 val target = File(into, name)
                 if (target.exists() || !Files.isRegularFile(source.toPath(), LinkOption.NOFOLLOW_LINKS)) continue
@@ -177,7 +179,7 @@ class ExpoPictureCarry(private val from: File, private val into: File, private v
                 carried++
             }
         }
-        writeDurably(receipt, "carried")
+        if (!receipt.exists() || !seen.containsAll(names)) writeDurably(receipt, (seen + names).joinToString("\n"))
         return carried
     }
 

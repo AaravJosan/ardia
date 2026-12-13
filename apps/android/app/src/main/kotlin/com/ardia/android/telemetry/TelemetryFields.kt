@@ -36,6 +36,9 @@ data class DeviceFacts(val appVersion: String, val osVersion: String, val enviro
 enum class Counted(val wire: String) {
     TabsOpened("tabs_opened"),
     FaviconsSkipped("favicons_skipped"),
+    LegacySyncMigrated("legacy_sync_migrated"),
+    LegacySyncLost("legacy_sync_lost"),
+    LegacySyncRetiring("legacy_sync_retiring"),
     LegacySyncHeld("legacy_sync_held"),
     Searches("searches"),
     LibraryOpened("library_opened"),

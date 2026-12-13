@@ -40,8 +40,8 @@ object TelemetryWords {
                     listOf("usage_counts", "tabs_opened", "favicons_skipped", "searches", "library_opened", "settings_panes_opened", "find_opened_bar"),
                 ),
                 SentItem(
-                    "How often Ardia kept sync off to protect data from a previous version. No folder names or account details",
-                    listOf("legacy_sync_held"),
+                    "How often Ardia carried over sync, paused it, needed a new pairing or continued stopping sync after an upgrade. No folder names or account details",
+                    listOf("legacy_sync_migrated", "legacy_sync_held", "legacy_sync_lost", "legacy_sync_retiring"),
                 ),
                 SentItem(
                     "In the same daily counts: how many downloads were saved, how many stopped partway, and how many you cancelled. Counts only, never the file, its name or the site, and never from a private tab",

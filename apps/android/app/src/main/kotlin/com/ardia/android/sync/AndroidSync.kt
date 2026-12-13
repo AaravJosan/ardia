@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import com.ardia.android.core.CoreStore
+import com.ardia.android.core.ExpoDatabase
 import com.ardia.android.telemetry.Counted
 import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.mobile.CachedSyncView
@@ -108,6 +109,14 @@ class AndroidSync(
     private val pairingStore = SyncPairingStore(directory)
     private val vault = SyncKeyVault(File(directory, "keys"))
     private val drive = DriveAuthorization.forApp(app)
+    private val expoMigration = ExpoSyncMigration(
+        noBackup = app.noBackupFilesDir,
+        directory = directory,
+        stateDirectory = stateDirectory,
+        keys = vault::adoptExpo,
+        records = NativeSyncRecords(),
+        isDriveAccount = { DriveAuthorization.isAccount(it) },
+    )
     private val defaultName = SyncPairing.cleanDeviceName(defaultDeviceName).ifEmpty { "Android" }
 
     private val stateFlow = MutableStateFlow(SyncState())
@@ -404,23 +413,26 @@ class AndroidSync(
 
     private suspend fun performStart() {
         listen()
-        val pairing = io { loadPairing() }
-        if (pairing == null) {
-            val previousApp = io { previousApp() }
-            if (previousApp.blocksPairing) NativeTelemetry.count(Counted.LegacySyncHeld)
-            stateFlow.update {
-                it.copy(
-                    health = SyncHealth.Off,
-                    pairing = null,
-                    legacySyncProblem = LegacyExpoSync.problem(previousApp),
-                )
+        val loaded = io { loadPairing() }
+        val previousApp = io { previousApp() }
+        val pairing = loaded ?: when (val outcome = io { expoMigration.run(previousApp, expoBrowsing(), defaultName) }) {
+            is ExpoSyncOutcome.Migrated -> {
+                NativeTelemetry.count(Counted.LegacySyncMigrated)
+                outcome.pairing
             }
-            if (previousApp == LegacyExpoSync.Absent && io { !pairingStore.file.exists() }) disconnectLogins()
-            retirePending()
-            SyncJobs.update(app, wanted = io { wantsBackground() }, flush = false)
-            return
+            else -> {
+                showUnpaired(previousApp, outcome)
+                return
+            }
         }
-        stateFlow.update { it.copy(pairing = pairing, health = SyncHealth.Connecting) }
+        if (loaded != null) {
+            io { expoMigration.guard(pairing, previousApp) }?.let { problem ->
+                NativeTelemetry.count(Counted.LegacySyncHeld)
+                stateFlow.update { it.copy(pairing = null, health = SyncHealth.Off, legacySyncProblem = problem) }
+                return
+            }
+        }
+        stateFlow.update { it.copy(pairing = pairing, health = SyncHealth.Connecting, legacySyncProblem = null) }
         SyncJobs.update(app, wanted = true, flush = false)
         when (val key = io { vault.read(pairing.deviceId) }) {
             is SyncKeyRead.Found -> {
@@ -439,6 +451,46 @@ class AndroidSync(
             SyncKeyRead.Unavailable -> stateFlow.update { it.copy(health = SyncHealth.Offline) }
             SyncKeyRead.Missing, SyncKeyRead.Damaged -> showHealth(SyncHealth.NeedsReset)
         }
+    }
+
+    private suspend fun showUnpaired(previousApp: LegacyExpoSync, outcome: ExpoSyncOutcome) {
+        val held = (outcome as? ExpoSyncOutcome.Held)?.problem
+        when (outcome) {
+            is ExpoSyncOutcome.Held -> NativeTelemetry.count(Counted.LegacySyncHeld)
+            is ExpoSyncOutcome.Lost -> NativeTelemetry.count(Counted.LegacySyncLost)
+            is ExpoSyncOutcome.Retiring -> NativeTelemetry.count(Counted.LegacySyncRetiring)
+            else -> Unit
+        }
+        stateFlow.update {
+            it.copy(
+                health = SyncHealth.Off,
+                pairing = null,
+                legacySyncProblem = held,
+                problem = (outcome as? ExpoSyncOutcome.Lost)?.problem ?: it.problem,
+            )
+        }
+        if (previousApp == LegacyExpoSync.Absent && io { !pairingStore.file.exists() }) disconnectLogins()
+        if (held == null) retirePending()
+        SyncJobs.update(app, wanted = io { wantsBackground() }, flush = false)
+    }
+
+    private fun expoBrowsing(): ExpoBrowsingImport = when (store.expoUpgrade.database) {
+        is ExpoDatabase.Imported, ExpoDatabase.AlreadyImported -> ExpoBrowsingImport.READY
+        ExpoDatabase.OlderAppPending -> ExpoBrowsingImport.PENDING
+        ExpoDatabase.Unreadable -> ExpoBrowsingImport.FAILED
+        ExpoDatabase.NoExpoData -> ExpoBrowsingImport.MISSING
+    }
+
+    private inner class NativeSyncRecords : ExpoSyncRecords {
+        override fun hasPairing(): Boolean = pairingStore.file.exists()
+
+        override fun savePairing(pairing: SyncPairing): Boolean = pairingStore.save(pairing)
+
+        override fun stoppingDeviceId(): String? = SyncStopping.load(directory)?.pending?.deviceId
+
+        override fun recordStopping(pairing: SyncPairing): Boolean = SyncStopping.record(pairing, directory)
+
+        override fun ghost(deviceIds: List<String>): Boolean = SyncStopping.ghost(deviceIds, directory)
     }
 
     private fun loadPairing(): SyncPairing? {
@@ -755,6 +807,7 @@ class AndroidSync(
             return fail(problem)
         }
         retirePending()
+        stateFlow.value.legacySyncProblem?.let { discard(location); return fail(it) }
         val previous = stateFlow.value.pairing
         val localState = stateStore() ?: return fail("Ardia couldn’t finish connecting. Try again.")
         val paired = io {
@@ -832,6 +885,10 @@ class AndroidSync(
         retiring?.let { return it.join() }
         if (stateFlow.value.pairing != null) return
         val stopped = io { SyncStopping.load(directory)?.pending } ?: return
+        io { expoMigration.guard(stopped, previousApp(), retiring = true) }?.let { problem ->
+            stateFlow.update { it.copy(legacySyncProblem = problem) }
+            return
+        }
         val job = scope.launch { retire(stopped) }
         retiring = job
         job.join()
@@ -973,7 +1030,8 @@ class AndroidSync(
 
     private fun previousApp(): LegacyExpoSync = LegacyExpoSync.read(app.noBackupFilesDir)
 
-    private suspend fun previousAppRefusal(): String? = LegacyExpoSync.problem(io { previousApp() })
+    private suspend fun previousAppRefusal(): String? =
+        stateFlow.value.legacySyncProblem ?: io { expoMigration.refusal(previousApp()) }
 
     private fun release(treeUri: String) {
         if (treeUri.isEmpty() || pairingStore.load()?.treeUri == treeUri) return
