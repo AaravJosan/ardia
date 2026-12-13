@@ -379,17 +379,14 @@ impl Tx<'_> {
                     .or_else(|| edits.next())
             };
             let source = edit.as_ref().map(|(i, _, _)| *i);
-            let recovering = circle.iter().any(|p| restored.contains(p));
+            let recovering = prev.windows.is_empty()
+                && self.out.reopened.is_none()
+                && circle.iter().any(|p| restored.contains(p));
             let receives = |i: usize| {
                 source.is_some()
                     || turned_on
                     || (!old.is_empty() && !old.contains(&i))
-                    || (recovering
-                        && sigs[i].is_empty()
-                        && members[i]
-                            .window
-                            .as_ref()
-                            .is_some_and(|w| !prev.windows.contains_key(w)))
+                    || (recovering && members[i].window.is_some() && sigs[i].is_empty())
             };
             let merged_items: Vec<Item> = if source.is_some() {
                 Vec::new()

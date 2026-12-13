@@ -615,6 +615,40 @@ fn reopening_a_window_recovers_missing_shared_apps_alongside_a_private_row() {
     h.check();
 }
 
+fn sync_unpin_tile(w: &mut World, profile: &ProfileId) {
+    let tab = w
+        .state
+        .tabs
+        .values()
+        .find(|t| &t.profile_id == profile && t.pin == Some(TabPin::TILE))
+        .unwrap()
+        .id
+        .clone();
+    ardia_state::sync_writes::from_sync(|| w.act(Action::SetPin { tab, pin: None }));
+}
+
+#[test]
+fn undo_close_preserves_a_synced_unpin_beside_a_private_row() {
+    let mut w = World::from_state(hydrate_session(session_with_parked_shared_apps()));
+    let window = WindowId::new("w1");
+    let tab = w.open_tab(&window, &url("local.test"));
+    w.act(Action::SetPin {
+        tab,
+        pin: Some(TabPin::Row),
+    });
+    let work = ProfileId::new("work");
+    sync_unpin_tile(&mut w, &work);
+    w.act(Action::CloseWindow { window });
+    let win = w.act(Action::ReopenClosed { window: None }).window.unwrap();
+    let h = Harness { w, win, work };
+    assert_eq!(h.pinned_hosts(&h.work, None), ["local.test"]);
+    assert_eq!(
+        h.pinned_hosts(&ProfileId::default_profile(), Some(TabPin::TILE)),
+        ["mail.test"]
+    );
+    h.check();
+}
+
 #[test]
 fn reopening_shared_apps_respects_a_synced_unpin_in_an_open_space() {
     let mut session = session_with_parked_shared_apps();
@@ -636,18 +670,7 @@ fn reopening_shared_apps_respects_a_synced_unpin_in_an_open_space() {
     w.act(Action::CloseWindow {
         window: WindowId::new("w1"),
     });
-    let tab = w
-        .order(&other)
-        .into_iter()
-        .find(|id| w.state.tabs[id].pin == Some(TabPin::TILE))
-        .unwrap();
-    ardia_state::sync_writes::from_sync(|| {
-        w.act(Action::SetPin {
-            tab: tab.clone(),
-            pin: None,
-        })
-    });
-    assert!(w.state.tabs[&tab].pin.is_none());
+    sync_unpin_tile(&mut w, &ProfileId::new("other"));
     w.act(Action::ReopenClosed { window: None });
     assert!(
         w.order(&other)
@@ -679,7 +702,20 @@ fn a_parked_copy_does_not_replace_a_live_top_app_or_reach_an_independent_space()
         loaded.tabs["app"].pinned_url.as_deref(),
         Some("https://current.test/")
     );
-    check_invariants(&loaded);
+    let h = Harness {
+        w: World::from_state(loaded),
+        win: WindowId::new("w1"),
+        work: ProfileId::new("work"),
+    };
+    assert_eq!(
+        h.pinned_hosts(&h.work, Some(TabPin::TILE)),
+        ["current.test"]
+    );
+    assert_eq!(
+        h.pinned_hosts(&ProfileId::default_profile(), Some(TabPin::TILE)),
+        ["mail.test"]
+    );
+    h.check();
 }
 
 #[test]
