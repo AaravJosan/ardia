@@ -111,7 +111,10 @@ fun SyncSettingsPage(sync: AndroidSync) {
         null
     }
     LaunchedEffect(Unit) { sync.start() }
-    if (state.pairing == null) {
+    val legacySyncProblem = state.legacySyncProblem
+    if (state.pairing == null && legacySyncProblem != null) {
+        Explain(legacySyncProblem)
+    } else if (state.pairing == null) {
         SetupSteps(sync, state, choose = { picker.launch(null) }, useDrive = useDrive)
     } else {
         PairedPage(sync, state, choose = { picker.launch(null) }, useDrive = useDrive)

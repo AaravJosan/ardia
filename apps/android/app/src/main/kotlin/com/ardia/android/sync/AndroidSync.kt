@@ -86,6 +86,7 @@ data class SyncState(
     val connecting: Boolean = false,
     val phraseAdded: Boolean = false,
     val problem: String? = null,
+    val legacySyncProblem: String? = null,
     val lastSyncedAtMs: Long? = null,
 ) {
     val isEnabled: Boolean get() = pairing != null
@@ -411,7 +412,7 @@ class AndroidSync(
                 it.copy(
                     health = SyncHealth.Off,
                     pairing = null,
-                    problem = LegacyExpoSync.problem(previousApp) ?: it.problem,
+                    legacySyncProblem = LegacyExpoSync.problem(previousApp),
                 )
             }
             if (previousApp == LegacyExpoSync.Absent && io { !pairingStore.file.exists() }) disconnectLogins()
