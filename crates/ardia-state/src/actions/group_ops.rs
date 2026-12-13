@@ -753,6 +753,9 @@ impl Tx<'_> {
         let g = self
             .group_mut(&group)
             .ok_or_else(|| ActionError::NoGroup(group.to_string()))?;
+        if let Some(id) = patch.chromium_group_id {
+            g.set_chromium_group_id(id);
+        }
         if let Some(name) = patch.name {
             g.name = name.trim().to_owned();
         }

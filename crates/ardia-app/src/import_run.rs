@@ -3311,6 +3311,48 @@ mod tests {
     }
 
     #[test]
+    fn chrome_reimport_extends_the_same_group_in_its_original_window() {
+        let app = coordinator(|_| {});
+        let read = |count| ReadProfile {
+            tabs: Some(Ok((0..count)
+                .map(|index| ImportedTab {
+                    url: format!("https://example.com/{index}"),
+                    group_id: Some(if index == 0 { "a" } else { "b" }.into()),
+                    window_index: if index == 0 { 0 } else { 1 },
+                    ..ImportedTab::default()
+                })
+                .collect())),
+            tab_groups: ["a", "b"]
+                .map(|id| ImportedTabGroup {
+                    id: id.into(),
+                    title: "Work".into(),
+                    color: "blue".into(),
+                    collapsed: false,
+                })
+                .into(),
+            ..ReadProfile::default()
+        };
+        apply(&app, chrome_plan(&["tabs"]), vec![read(2)]);
+        let before = app.store().snapshot();
+        let original = before
+            .groups
+            .values()
+            .find(|g| before.tabs[&g.tab_ids[0]].url.ends_with("/1"))
+            .unwrap();
+        for _ in 0..2 {
+            apply(&app, chrome_plan(&["tabs"]), vec![read(3)]);
+            let state = app.store().snapshot();
+            assert_eq!(state.groups.len(), 2);
+            assert_eq!(state.window_order.len(), 2);
+            let group = &state.groups[&original.id];
+            assert_eq!(group.window_id, original.window_id);
+            assert_eq!(group.tab_ids.len(), 2);
+            assert_eq!(group.tab_ids[0], original.tab_ids[0]);
+            assert_eq!(state.tabs[&group.tab_ids[1]].url, "https://example.com/2");
+        }
+    }
+
+    #[test]
     fn chrome_groups_keep_loose_tabs_in_place_and_do_not_merge_by_name() {
         let app = coordinator(|_| {});
         let tabs = [None, Some("a"), Some("a"), None, Some("b"), None]
