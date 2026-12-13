@@ -517,6 +517,10 @@ public final class SyncCoordinator {
       return .removalsPending
     }
     var ledger = InboxLedger.load(paths.inboxLedger)
+    if ledger.migrateRemovals(inbox), !ledger.save(to: paths.inboxLedger) {
+      Self.log.error("sync.legacy-inbox.ledger")
+      return .removalsPending
+    }
     guard ledger.finishedDigest != inbox.digest else { return .finished }
     guard legacySettled, let client = runtime.client else { return .removalsPending }
     var held = Set(client.tabs.snapshot().open.compactMap(\.receivedKey))
