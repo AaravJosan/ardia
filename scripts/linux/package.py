@@ -303,10 +303,11 @@ def pack_staged(root, destination, version=None, deb=None, appimage=None, rpm=No
     staged_version_file = root / 'lib/ardia/VERSION'
     if version is not None:
         check_version(version)
-        if staged_version_file.is_file():
-            staged_version = staged_version_file.read_text().strip()
-            if staged_version != version:
-                raise ValueError(f'staged tree holds VERSION {staged_version}, not {version}')
+        if not staged_version_file.is_file():
+            raise ValueError(f'staged tree has no lib/ardia/VERSION, cannot pack as {version}')
+        staged_version = staged_version_file.read_text().strip()
+        if staged_version != version:
+            raise ValueError(f'staged tree holds VERSION {staged_version}, not {version}')
     if deb is not None:
         if version is None:
             raise ValueError('a package with a .deb needs --version')

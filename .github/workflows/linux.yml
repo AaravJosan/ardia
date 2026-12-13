@@ -474,12 +474,11 @@ jobs:
           if [ -d "$flatpak_repo" ]; then
             (
               started=$SECONDS rc=0
-              (
-                set -euo pipefail
-                timeout -k 1m 20m python3 scripts/linux/linux_formats.py bundle-flatpak --cpu "$CPU" --repo "$flatpak_repo" --destination "$flatpak_pkg"
-                flatpak info --file-metadata "$flatpak_pkg" >/dev/null
-                (cd "$(dirname "$flatpak_pkg")" && sha256sum "$(basename "$flatpak_pkg")" > "$(basename "$flatpak_pkg").sha256")
-              ) >"$logs/flatpak-bundle.log" 2>&1 || rc=$?
+              {
+                timeout -k 1m 20m python3 scripts/linux/linux_formats.py bundle-flatpak --cpu "$CPU" --repo "$flatpak_repo" --destination "$flatpak_pkg" \
+                  && flatpak info --file-metadata "$flatpak_pkg" >/dev/null \
+                  && (cd "$(dirname "$flatpak_pkg")" && sha256sum "$(basename "$flatpak_pkg")" > "$(basename "$flatpak_pkg").sha256")
+              } >"$logs/flatpak-bundle.log" 2>&1 || rc=$?
               echo "$((SECONDS - started)) $rc" >"$logs/flatpak-bundle.time"
               exit "$rc"
             ) &
@@ -511,9 +510,8 @@ jobs:
           (
             started=$SECONDS rc=0
             (
-              set -euo pipefail
-              sha=$(sha256sum "$tar_pkg" | cut -d" " -f1)
-              python3 -I scripts/linux/linux_formats.py flathub --cpu "$CPU" --version "$VERSION" --sha256 "$sha" --out "$RUNNER_TEMP/flathub" --screenshots-ref "$GITHUB_SHA"
+              sha=$(sha256sum "$tar_pkg" | cut -d" " -f1) || exit 1
+              python3 -I scripts/linux/linux_formats.py flathub --cpu "$CPU" --version "$VERSION" --sha256 "$sha" --out "$RUNNER_TEMP/flathub" --screenshots-ref "$GITHUB_SHA" || exit 1
               for attempt in 1 2 3; do
                 docker image inspect "$FLATHUB_LINT" >/dev/null 2>&1 && break
                 timeout 240 docker pull -q "$FLATHUB_LINT" >/dev/null && break

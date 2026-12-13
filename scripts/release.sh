@@ -325,7 +325,7 @@ if [ "${APPCAST_DELTAS:-3}" != 0 ] && [ -s "$base_feed" ] \
       [ -n "$build" ] || continue
       name="${url##*/}"
       mkdir -p "$out/$build"
-      (curl -fsSL --retry 3 --connect-timeout 20 --max-time "$max_time" -o "$out/$build/$name.part" "$url" && mv "$out/$build/$name.part" "$out/$build/$name") &
+      (curl -fsSL --connect-timeout 20 --max-time "$max_time" -o "$out/$build/$name.part" "$url" && mv "$out/$build/$name.part" "$out/$build/$name") &
       pids+=("$!")
     done <<<"$lines"
     for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid" || true; done

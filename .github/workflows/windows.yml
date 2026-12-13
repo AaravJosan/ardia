@@ -240,6 +240,7 @@ jobs:
             "scripts/windows/inno-compiler.test.ps1",
             "scripts/windows/update-verify.test.ps1"
           )) {
+            $global:LASTEXITCODE = 0
             & $test
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
@@ -519,6 +520,7 @@ jobs:
             Write-Host "Installing MSVC ARM64 cross-build tools and redist into $vs"
             & $installer modify --installPath $vs --add Microsoft.VisualStudio.Component.VC.Tools.ARM64 --add Microsoft.VisualStudio.Component.VC.Redist.14.Latest --quiet --norestart --wait
             if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { throw "vs_installer exited with $LASTEXITCODE" }
+            $global:LASTEXITCODE = 0
           }
       - name: Build ArdiaApp.dll, update verifier and fetch engine
         id: build
