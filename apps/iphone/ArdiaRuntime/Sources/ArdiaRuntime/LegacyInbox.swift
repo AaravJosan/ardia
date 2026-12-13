@@ -109,6 +109,8 @@ nonisolated struct LegacyRemoval: Hashable, Sendable {
   var urls: [String]
   var includesUnassigned: Bool
 
+  var receipt: String { SHA256.hash(data: Data(identity.utf8)).hexText }
+
   var identity: String {
     let digest = SHA256.hash(data: Data(urls.sorted().joined(separator: "\n").utf8)).hexText
     let scope = profileSyncId.map { "space:" + $0 } ?? "everywhere"

@@ -52,7 +52,6 @@ public final class SyncCoordinator {
   @ObservationIgnored private var retiring: Task<Void, Never>?
   @ObservationIgnored private var legacyInboxReplay: Task<LegacyInboxReplay, Never>?
   @ObservationIgnored private var legacyInboxFinished = false
-  @ObservationIgnored private var pendingLegacyReceipts: InboxLedger?
   @ObservationIgnored public var onViewChanged: ((SyncView?) -> Void)?
   @ObservationIgnored public var onReceivedTabs: (([ReceivedTabNotice]) -> Void)?
 
@@ -518,17 +517,6 @@ public final class SyncCoordinator {
       return .removalsPending
     }
     var ledger = InboxLedger.load(paths.inboxLedger)
-    let retryFile = paths.sync.appending(path: "legacy-inbox-receipts.json")
-    if pendingLegacyReceipts != nil || DurableFile.exists(retryFile) {
-      let receipts = pendingLegacyReceipts ?? InboxLedger.load(retryFile)
-      ledger.remember(receipts.handled)
-      if let digest = receipts.finishedDigest { ledger.finishedDigest = digest }
-      guard ledger.save(to: paths.inboxLedger) else {
-        return receipts.finishedDigest == inbox.digest ? .removalsDone : .removalsPending
-      }
-      pendingLegacyReceipts = nil
-      try? FileManager.default.removeItem(at: retryFile)
-    }
     guard ledger.finishedDigest != inbox.digest else { return .finished }
     guard legacySettled, let client = runtime.client else { return .removalsPending }
     var held = Set(client.tabs.snapshot().open.compactMap(\.receivedKey))
@@ -565,22 +553,21 @@ public final class SyncCoordinator {
     var removalsDone = true
     var removed = 0
     for removal in inbox.removals where !ledger.contains(InboxLedger.removal(removal.identity)) {
-      if await deleteHistory(urls: removal.urls, profileSyncId: removal.profileSyncId, includesUnassigned: removal.includesUnassigned, client: client) {
+      do {
+        _ = try await client.history.applyLegacyRemoval(
+          urls: removal.urls, profileSyncId: removal.profileSyncId,
+          includesUnassigned: removal.includesUnassigned, receipt: removal.receipt)
         handled.append(InboxLedger.removal(removal.identity))
         removed += 1
-      } else {
+      } catch {
+        Self.log.error("sync.legacy-inbox.removal \(String(describing: CoreMapping.error(folding: error)), privacy: .public)")
         removalsDone = false
       }
     }
     ledger.remember(handled)
     if complete && removalsDone { ledger.finishedDigest = inbox.digest }
     let saved = ledger.save(to: paths.inboxLedger)
-    if !saved {
-      let receipts = InboxLedger(handled: handled, finishedDigest: complete && removalsDone ? inbox.digest : nil)
-      pendingLegacyReceipts = receipts
-      let backedUp = receipts.save(to: retryFile)
-      Self.log.error("sync.legacy-inbox.ledger backedUp=\(backedUp, privacy: .public)")
-    }
+    if !saved { Self.log.error("sync.legacy-inbox.ledger") }
     Self.log.info(
       "sync.legacy-inbox.replay opened=\(notices.count, privacy: .public) removed=\(removed, privacy: .public) pending=\(!(complete && removalsDone && saved), privacy: .public)")
     if !notices.isEmpty { onReceivedTabs?(notices) }
