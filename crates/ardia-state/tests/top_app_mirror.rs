@@ -134,6 +134,43 @@ fn share_top_apps(w: &mut World) {
 }
 
 #[test]
+fn reopening_the_last_window_keeps_shared_top_apps_before_switching_spaces() {
+    let (mut w, work) = with_work_profile();
+    let personal = w.default_profile();
+    let window = w.open();
+    w.open_tab(&window, "https://personal.example/");
+    share_top_apps(&mut w);
+    w.act(Action::SwitchProfile {
+        window: window.clone(),
+        profile: work.clone(),
+    });
+    pin_tile(&mut w, &window, "https://mail.example/");
+    w.open_tab(&window, "https://work.example/");
+    for profile in [&personal, &work] {
+        assert_eq!(
+            profile_tiles(&w.state, &window, profile),
+            ["https://mail.example/"]
+        );
+    }
+    w.act(Action::CloseWindow { window });
+    let Value::Object(doc) = w.state.to_session_value() else {
+        panic!()
+    };
+    let (data, dropped) = session_from_doc(doc, LoadOptions::default());
+    assert_eq!(dropped, 0);
+    let mut w = World::from_state(BrowserState::from_session(data, T1));
+    let restored = w.act(Action::OpenLastWindowOrNew).window.unwrap();
+    assert_eq!(w.active_url(&restored), "https://work.example/");
+    for profile in [&work, &personal] {
+        assert_eq!(
+            profile_tiles(&w.state, &restored, profile),
+            ["https://mail.example/"]
+        );
+    }
+    check_invariants(&w.state);
+}
+
+#[test]
 fn profiles_sharing_top_apps_copy_tiles_to_each_other() {
     let (mut w, work_profile) = with_work_profile();
     let home = w.open();

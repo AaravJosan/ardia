@@ -1006,10 +1006,14 @@ impl BrowserState {
                 tx.adopt_parked_pins(window, profile);
             }
         }
+        let restored: Vec<_> = active_windows
+            .iter()
+            .flat_map(|(window, _)| tx.restore_shared_top_apps(window))
+            .collect();
         tx.settle_pin_homes(&empty);
         let authored_pins = tx.s.clone();
         tx.mirror_pins(&empty, &HashSet::new());
-        tx.mirror_top_apps(&empty, &authored_pins);
+        tx.mirror_top_apps(&empty, &authored_pins, &restored);
         match tx.s.settings.on_launch() {
             OnLaunch::KeepTabsUnloaded => tx.show_fresh_tabs_at_load(),
             OnLaunch::KeepWindowsAndTabs | OnLaunch::StartFresh => tx.activate_shown_at_load(),
@@ -1102,7 +1106,7 @@ impl BrowserState {
         tx.settle_pin_homes(prev);
         let authored_pins = tx.s.clone();
         tx.mirror_pins(prev, moved);
-        tx.mirror_top_apps(prev, &authored_pins);
+        tx.mirror_top_apps(prev, &authored_pins, &[]);
         tx.pages_into_splits(prev);
         tx.mirror_tabs(prev);
         tx.unshare_tabs(prev);

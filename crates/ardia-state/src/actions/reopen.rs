@@ -727,6 +727,7 @@ impl Tx<'_> {
             self.splits_mut().insert(view.id.clone(), Arc::new(view));
         }
         self.adopt_parked_pins(&id, &profile_id);
+        self.restore_shared_top_apps(&id);
         self.reorder_window(&id);
         let w = self.s.windows[&id].clone();
         let pin = entry.active_pin.as_ref().and_then(|key| {

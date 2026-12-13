@@ -167,6 +167,35 @@ fn parked_entries(old: &[ParkedTab], tiles: &[Item], profile: &ProfileId) -> Vec
 }
 
 impl Tx<'_> {
+    pub(super) fn restore_shared_top_apps(&mut self, window: &WindowId) -> Vec<ProfileId> {
+        if self.s.persisted.parked_pins.is_empty() {
+            return Vec::new();
+        }
+        let w = Arc::clone(&self.s.windows[window]);
+        let represented = profiles_of(self.s, &w);
+        let mut restored = Vec::new();
+        for profile in top_app_circles(self.s).into_iter().flatten() {
+            if !represented.contains(&profile)
+                || !self
+                    .s
+                    .persisted
+                    .parked_pins
+                    .get(&profile)
+                    .is_some_and(|pins| pins.tabs.iter().any(is_parked_tile))
+            {
+                continue;
+            }
+            self.adopt_parked_pins(window, &profile);
+            if !w.active_tab_ids.contains_key(&profile)
+                && let Some(restored_window) = self.window_mut(window)
+            {
+                restored_window.active_tab_ids.shift_remove(&profile);
+            }
+            restored.push(profile);
+        }
+        restored
+    }
+
     fn park_tiles(&mut self, profile: &ProfileId, tiles: &[Item]) {
         let park = self
             .s
@@ -204,7 +233,12 @@ impl Tx<'_> {
         }
     }
 
-    pub(crate) fn mirror_top_apps(&mut self, prev: &BrowserState, authored: &BrowserState) {
+    pub(crate) fn mirror_top_apps(
+        &mut self,
+        prev: &BrowserState,
+        authored: &BrowserState,
+        restored: &[ProfileId],
+    ) {
         let key = circles_key(self.s);
         let merged_before = self.s.persisted.top_apps_merged.clone();
         let recorded = key != merged_before;
@@ -337,8 +371,13 @@ impl Tx<'_> {
                     .or_else(|| edits.next())
             };
             let source = edit.as_ref().map(|(i, _, _)| *i);
-            let receives =
-                |i: usize| source.is_some() || turned_on || (!old.is_empty() && !old.contains(&i));
+            let recovering = circle.iter().any(|p| restored.contains(p));
+            let receives = |i: usize| {
+                source.is_some()
+                    || turned_on
+                    || (!old.is_empty() && !old.contains(&i))
+                    || (recovering && members[i].window.is_some() && sigs[i].is_empty())
+            };
             let merged_items: Vec<Item> = if source.is_some() {
                 Vec::new()
             } else {
