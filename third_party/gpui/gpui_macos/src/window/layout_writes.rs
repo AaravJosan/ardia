@@ -41,6 +41,7 @@ const MAX_WINDOWS_TO_SCAN: usize = 16;
 const MAX_VIEWS_PER_WINDOW: usize = 512;
 
 thread_local! {
+    static ACTIVE_WINDOW: Cell<Option<usize>> = const { Cell::new(None) };
     static LAYOUT_WINDOW: Cell<Option<usize>> = const { Cell::new(None) };
     static EXCEPTION_OBSERVER: Cell<Option<fn(&str)>> = const { Cell::new(None) };
     static LEDGER: RefCell<Ledger> = RefCell::new(Ledger::default());
@@ -119,19 +120,32 @@ pub(super) fn layout_subtree(view: &NSView, layers: &[&NSView]) {
     }
 }
 
-pub(super) fn enter_window_layout(window: usize) -> CallbackGuard {
+pub(super) fn with_window_layout(window: usize, layout: impl FnOnce()) {
+    struct EnclosingWindow(Option<usize>);
+
+    impl Drop for EnclosingWindow {
+        fn drop(&mut self) {
+            ACTIVE_WINDOW.set(self.0);
+        }
+    }
+
+    let _guard = enter_layout_callback();
+    let enclosing = EnclosingWindow(ACTIVE_WINDOW.replace(Some(window)));
     LAYOUT_WINDOW.set(Some(window));
-    enter_layout_callback()
+    layout();
+    LAYOUT_WINDOW.set(enclosing.0.or(Some(window)));
 }
 
 pub(super) extern "C-unwind" fn window_layout(this: &AnyObject, _: Sel) {
-    let _guard = enter_window_layout(ptr::from_ref(this) as usize);
-    unsafe { msg_send![super(this, class!(NSWindow)), layoutIfNeeded] }
+    with_window_layout(ptr::from_ref(this) as usize, || unsafe {
+        msg_send![super(this, class!(NSWindow)), layoutIfNeeded]
+    });
 }
 
 pub(super) extern "C-unwind" fn panel_layout(this: &AnyObject, _: Sel) {
-    let _guard = enter_window_layout(ptr::from_ref(this) as usize);
-    unsafe { msg_send![super(this, class!(NSPanel)), layoutIfNeeded] }
+    with_window_layout(ptr::from_ref(this) as usize, || unsafe {
+        msg_send![super(this, class!(NSPanel)), layoutIfNeeded]
+    });
 }
 
 pub fn observe_layout_exceptions(observer: Option<fn(&str)>) {
@@ -457,6 +471,27 @@ fn install_exception_hook() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_nested_window_yields_the_crash_note_back_to_the_outer_window() {
+        with_window_layout(7, || {
+            with_window_layout(8, || assert_eq!(LAYOUT_WINDOW.get(), Some(8)));
+            assert_eq!(LAYOUT_WINDOW.get(), Some(7));
+        });
+        assert_eq!(LAYOUT_WINDOW.get(), Some(7));
+        assert!(ACTIVE_WINDOW.get().is_none());
+    }
+
+    #[test]
+    fn unwinding_preserves_the_throwing_window_for_report_exception() {
+        let result = std::panic::catch_unwind(|| {
+            with_window_layout(7, || with_window_layout(8, || panic!("layout")));
+        });
+        assert!(result.is_err());
+        assert_eq!(LAYOUT_WINDOW.get(), Some(8));
+        assert!(ACTIVE_WINDOW.get().is_none());
+        assert!(!in_layout_or_display_callback());
+    }
 
     #[test]
     fn deferred_work_waits_for_the_outermost_callback_even_if_another_pass_starts() {

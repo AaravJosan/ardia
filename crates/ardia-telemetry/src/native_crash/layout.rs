@@ -163,6 +163,7 @@ pub fn save_layout_exception(line: &str) {
     });
     crate::counted(Some(&consent), || {
         client.write_under_profile(|| {
+            let _exclusive = client.layout_note_lock.lock();
             let _ = crate::store::write_atomic(
                 &client.data_dir().join(LAYOUT_NOTE_FILE),
                 note.to_string().as_bytes(),
@@ -203,17 +204,18 @@ pub(super) fn restore_layout_exception(
 }
 
 pub(super) fn restore(client: &Client, reports: &mut [Report], consent: Option<&Consent>) {
-    let path = client.data_dir().join(LAYOUT_NOTE_FILE);
-    if let Some(note) = crate::store::read_json(&path)
-        && consent.is_none_or(|consent| {
-            note["epoch"].as_str() != Some(consent.epoch())
-                || reports
-                    .iter_mut()
-                    .any(|report| restore_layout_exception(report, &note, consent))
-        })
-    {
-        client.write_under_profile(|| {
+    client.write_under_profile(|| {
+        let _exclusive = client.layout_note_lock.lock();
+        let path = client.data_dir().join(LAYOUT_NOTE_FILE);
+        if let Some(note) = crate::store::read_json(&path)
+            && consent.is_none_or(|consent| {
+                note["epoch"].as_str() != Some(consent.epoch())
+                    || reports
+                        .iter_mut()
+                        .any(|report| restore_layout_exception(report, &note, consent))
+            })
+        {
             let _ = std::fs::remove_file(path);
-        });
-    }
+        }
+    });
 }
