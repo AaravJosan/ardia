@@ -24,6 +24,6 @@ cd apps/android
 ./gradlew :app:assembleDebug -Pardia.core.abis=arm64-v8a,x86_64
 ```
 
-Build output goes to `/tmp/ardia-8706/android-build` (override with `-PardiaBuildRoot=<dir>`). The first build runs
+Use `-PardiaBuildRoot=<absolute-directory>` to redirect build output. The first build runs
 `scripts/mobile/build-android-core.sh` for each ABI, which takes several minutes; later builds skip it when the Rust
 inputs are unchanged. Release builds are signed with the debug key and are for side-loading only.

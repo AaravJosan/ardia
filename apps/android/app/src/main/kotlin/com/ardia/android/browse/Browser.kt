@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.util.Log
 import com.ardia.android.core.CoreStore
+import com.ardia.android.filtering.AndroidBlocking
 import com.ardia.android.reading.Reading
 import com.ardia.browser.DevelopmentWebViewEngine
 import com.ardia.browser.Page
@@ -94,6 +95,8 @@ class Browser(
 
     val reading: Reading = Reading.live(context, engine, scope) { url, isPrivate -> openTab(url, TabOrigin.LINK, isPrivate) }
 
+    val blocking: AndroidBlocking = AndroidBlocking(context, store, scope).also { it.attach(engine) }
+
     val snapshot: StateFlow<TabsSnapshot> get() = store.snapshot
 
     val selectedTab: StateFlow<Tab?> = store.snapshot
@@ -110,6 +113,7 @@ class Browser(
 
     fun start() {
         engine.onPrivateBrowsingEnded = {
+            blocking.endPrivateBrowsing()
             reading.privateBrowsingEnded()
             scope.launch { store.apply(TabAction.CloseAllPrivate) }
         }

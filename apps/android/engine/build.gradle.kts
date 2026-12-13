@@ -1,9 +1,12 @@
+import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
+
 plugins {
     id("com.android.library")
 }
 
 val phoneNative = projectDir.resolve("../../../packages/phone")
 val phoneMain = phoneNative.resolve("android/src/main")
+val phoneScriptlets = phoneNative.resolve("ios/ArdiaKit/Sources/ArdiaBrowser/Blocking/Scriptlets")
 
 abstract class SharePageEngine : DefaultTask() {
     @get:InputDirectory
@@ -20,15 +23,22 @@ abstract class SharePageEngine : DefaultTask() {
     fun share() {
         files.sync {
             from(source) {
-                include("browser/**", "browsing/**", "phone/PageGestures.kt", "phone/MotionPlan.kt")
+                include(
+                    "com/ardia/browser/**",
+                    "com/ardia/browsing/**",
+                    "com/ardia/blocking/**",
+                    "com/ardia/phone/PageGestures.kt",
+                    "com/ardia/phone/MotionPlan.kt",
+                    "com/google/re2j/**",
+                )
             }
-            into(destination.dir("com/ardia"))
+            into(destination)
         }
     }
 }
 
 val sharePageEngine = tasks.register<SharePageEngine>("sharePageEngine") {
-    source.set(phoneMain.resolve("java/com/ardia"))
+    source.set(phoneMain.resolve("java"))
     destination.set(layout.buildDirectory.dir("shared/java"))
 }
 
@@ -44,6 +54,8 @@ android {
             res.directories.add(phoneMain.resolve("res").path)
             assets.directories.add(phoneMain.resolve("assets").path)
             assets.directories.add(phoneNative.resolve("ios/ArdiaKit/Sources/ArdiaShared/Scripts/PageMedia").path)
+            resources.directories.add(phoneMain.resolve("resources").path)
+            resources.directories.add(phoneScriptlets.path)
         }
     }
     compileOptions {
@@ -73,4 +85,7 @@ dependencies {
     implementation("androidx.browser:browser:1.10.0")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     compileOnly("com.google.guava:guava:33.3.1-android")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("com.google.re2j:re2j:1.8")
+    add("kotlinCompilerPluginClasspath", "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:${project.getKotlinPluginVersion()}")
 }

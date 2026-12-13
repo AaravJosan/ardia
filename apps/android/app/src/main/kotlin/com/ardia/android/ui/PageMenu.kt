@@ -78,6 +78,7 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
     val scope = rememberCoroutineScope()
     val state = page?.state?.collectAsState()?.value ?: PageState(url = tab.url, title = tab.title)
     val url = state.url ?: tab.url
+    val blocking by browser.blocking.overview.collectAsState()
     val dismiss: (() -> Unit) -> Unit = { then ->
         scope.launch { sheet.hide() }.invokeOnCompletion {
             browser.closePageMenu()
@@ -136,6 +137,14 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
             MenuGroup {
                 MenuRow(ArdiaSymbols.plus, if (tab.isPrivate) "New Incognito Tab" else "New Tab") { dismiss(browser::newTab) }
                 if (!tab.isPrivate) MenuRow(ArdiaSymbols.eyes, "New Incognito Tab") { dismiss(browser::newIncognitoTab) }
+                if (blocking.isEnabled && page != null && com.ardia.browser.BrowserUrl.isWeb(url)) {
+                    MenuSwitchRow(ArdiaSymbols.handRaisedFill, "Content Blockers", browser.blocking.blockersEnabled(url, tab.isPrivate)) { enabled ->
+                        browser.blocking.setBlockersEnabled(url, enabled, tab.isPrivate)?.let { message ->
+                            feedback = message
+                            page.reload()
+                        }
+                    }
+                }
                 MenuSwitchRow(ArdiaSymbols.laptopcomputer, "Desktop Site", state.isDesktopSite) { page?.setDesktopSite(it) }
                 ZoomRow(state.pageZoom, onOut = { page?.zoomOut() }, onIn = { page?.zoomIn() }, onReset = { page?.setPageZoom(1.0) })
                 MenuRow(ArdiaSymbols.arrowUpForwardAppFill, "Open in App") { dismiss { browser.openExternally(url) } }

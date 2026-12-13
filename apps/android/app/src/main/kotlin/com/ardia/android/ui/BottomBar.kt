@@ -353,29 +353,6 @@ fun FoldingPageBar(
 }
 
 @Composable
-fun StartBar(incognito: Boolean, hasTabs: Boolean, onSearch: () -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    BarSurface(modifier, plain = !hasTabs) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(Bar.field)
-                .clip(CircleShape)
-                .background(scheme.surfaceContainerHigh)
-                .combinedClickableCompat(onClick = onSearch)
-                .semantics { contentDescription = if (incognito) "New Incognito Tab" else "New Tab" }
-                .padding(start = 12.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Symbol(ArdiaSymbols.magnifyingglass, tint = scheme.onSurfaceVariant)
-            Text("Search or type address", style = MaterialType.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1)
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
 fun DeckBar(
     incognito: Boolean,
     query: String,

@@ -7,11 +7,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
@@ -127,7 +129,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
             else -> scheme.surface
         }
         SystemBarInk(lightIcons = under?.let { it.luminance() < 0.5f } ?: dark)
-        Box(Modifier.fillMaxSize().background(scheme.surface)) {
+        Box(Modifier.fillMaxSize().background(scheme.surface).then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)) {
             AnimatedContent(
                 targetState = surface,
                 transitionSpec = { fadeIn(tween(150, easing = EmphasizedDecelerate)) togetherWith fadeOut(tween(100, easing = EmphasizedAccelerate)) },
@@ -158,8 +160,14 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
         Box(Modifier.fillMaxSize()) {
             Overlay(visible = archive) { ArchiveScreen(browser) }
             Overlay(visible = library != null) { library?.let { LibraryScreen(browser, it) } }
-            Overlay(visible = settingsOpen) { SettingsScreen(browser) }
-            AnimatedVisibility(visible = !onboarded, enter = fadeIn(), exit = fadeOut(tween(250))) { Onboarding(browser) }
+            AnimatedVisibility(visible = settingsOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)).windowInsetsPadding(WindowInsets.statusBars)) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp))) {
+                        SettingsScreen(browser)
+                    }
+                }
+            }
+            NativeOnboarding(browser, visible = !onboarded)
         }
     }
 }
@@ -183,24 +191,5 @@ private fun SystemBarInk(lightIcons: Boolean) {
         val controller = WindowCompat.getInsetsController(window, view)
         controller.isAppearanceLightStatusBars = !lightIcons
         controller.isAppearanceLightNavigationBars = !lightIcons
-    }
-}
-
-@Composable
-private fun Onboarding(browser: Browser) {
-    val scheme = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize().background(scheme.surface)) {
-        AnimatedVisibility(visible = true, enter = slideInVertically { it / 8 } + fadeIn(), exit = slideOutVertically() + fadeOut()) {
-            Column(
-                Modifier.fillMaxSize().padding(horizontal = 32.dp).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
-            ) {
-                ArdiaLogoMark(Modifier.size(120.dp))
-                Text("Welcome to Ardia", style = MaterialType.headlineMedium, color = scheme.onSurface, textAlign = TextAlign.Center)
-                Text("A calm browser that keeps your tabs tidy. Swipe the bar to switch tabs, swipe up for all of them.", style = MaterialType.bodyLarge, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                Button(onClick = { browser.store.setFlag(SettingKey.FINISHED_ONBOARDING, true) }) { Text("Get Started") }
-            }
-        }
     }
 }

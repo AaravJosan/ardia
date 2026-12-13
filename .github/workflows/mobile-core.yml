@@ -148,6 +148,8 @@ jobs:
           set -o pipefail
           device="$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')"
           xcodebuild test -scheme ArdiaMobileCore -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/dd" | tail -40
+          cd ../../apps/iphone/ArdiaRuntime
+          xcodebuild test -scheme ArdiaRuntime -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/runtime" | tail -40
       - name: Test the iPhone UI and build the app
         run: |
           swift test --package-path apps/iphone/ArdiaUI
@@ -174,4 +176,4 @@ jobs:
           rustup toolchain install
       - name: Build the app and test the bindings
         working-directory: apps/android
-        run: ./gradlew --no-daemon --max-workers=2 -PardiaBuildRoot="$RUNNER_TEMP/android" :app:assembleDebug :ardia-mobile:testDebugUnitTest
+        run: ./gradlew --no-daemon --max-workers=2 -PardiaBuildRoot="$RUNNER_TEMP/android" :app:assembleDebug :app:testDebugUnitTest :ardia-mobile:testDebugUnitTest
