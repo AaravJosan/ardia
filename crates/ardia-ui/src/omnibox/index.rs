@@ -1,5 +1,5 @@
 use super::PanelKey;
-use super::{CommandPanel, IndexCache, IndexKey, IndexedState, sorted_index_hosts};
+use super::{CommandPanel, HostsCache, IndexCache, IndexKey, IndexedState, sorted_index_hosts};
 use ardia_state::history::History;
 use ardia_state::{BrowserState, WindowId};
 use std::sync::{Arc, OnceLock};
@@ -48,6 +48,55 @@ impl IndexedState {
 }
 
 impl CommandPanel {
+    pub(super) fn profile_of(state: &BrowserState, window: &WindowId) -> ardia_state::ProfileId {
+        state
+            .window(window.as_str())
+            .map(|w| w.profile_id.clone())
+            .unwrap_or_else(|| state.last_active_profile())
+    }
+
+    pub(super) fn known_hosts(
+        &mut self,
+        state: &BrowserState,
+        window: &WindowId,
+        indexed: &IndexedState,
+    ) -> Arc<[String]> {
+        let profile = Self::profile_of(state, window);
+        if let Some(cached) = &self.hosts
+            && cached.profile == profile
+            && std::ptr::eq(cached.index.as_ptr(), Arc::as_ptr(&indexed.index))
+            && std::ptr::eq(cached.tabs.as_ptr(), Arc::as_ptr(&state.tabs))
+        {
+            return Arc::clone(&cached.hosts);
+        }
+        let mut extra: Vec<String> = Vec::new();
+        for tab in state.tabs.values() {
+            if tab.profile_id == profile && !tab.url.is_empty() {
+                let host = ardia_state::omnibox::url::host_of(&tab.url);
+                if !host.is_empty() && indexed.hosts.binary_search(&host).is_err() {
+                    extra.push(host);
+                }
+            }
+        }
+        let hosts: Arc<[String]> = if extra.is_empty() {
+            Arc::clone(&indexed.hosts)
+        } else {
+            let mut merged = Vec::with_capacity(indexed.hosts.len() + extra.len());
+            merged.extend(indexed.hosts.iter().cloned());
+            merged.extend(extra);
+            merged.sort_unstable();
+            merged.dedup();
+            Arc::from(merged)
+        };
+        self.hosts = Some(HostsCache {
+            index: Arc::downgrade(&indexed.index),
+            tabs: Arc::downgrade(&state.tabs),
+            profile,
+            hosts: Arc::clone(&hosts),
+        });
+        hosts
+    }
+
     fn prepare_index(
         &mut self,
         state: &BrowserState,

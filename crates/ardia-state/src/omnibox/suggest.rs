@@ -568,38 +568,6 @@ impl Query {
         s
     }
 
-    fn score_word(&self, c: &Candidate, url: bool, title: bool) -> f64 {
-        let si = if !url {
-            None
-        } else if c.shown.lower.as_bytes().starts_with(self.q_finder.needle()) {
-            Some(0)
-        } else {
-            self.q_finder.find(c.shown.lower.as_bytes())
-        };
-        let ti = if title {
-            self.q_finder.find(c.title_lower.as_bytes())
-        } else {
-            None
-        };
-        if si.is_none() && ti.is_none() {
-            return 0.0;
-        }
-        let long = self.q_at_least_2_chars;
-        let mut s = match si {
-            Some(0) => 100.0,
-            Some(_) if self.at_segment_start(&c.shown.lower) => 60.0,
-            Some(_) if long => 30.0,
-            _ => 0.0,
-        };
-        match ti {
-            Some(0) => s += 40.0,
-            Some(_) if long => s += 20.0,
-            _ if !long && self.word && has(&c.title_words, &self.spaced_q) => s += 20.0,
-            _ => {}
-        }
-        s
-    }
-
     fn score(&self, c: &Candidate) -> f64 {
         if self.tokens.len() == 1 {
             self.score_word(c, true, true)

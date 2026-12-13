@@ -265,6 +265,7 @@ pub struct CommandPanel {
     index: Option<IndexCache>,
     pending_index: Option<index::PendingIndex>,
     hosts: Option<HostsCache>,
+    action_window: Option<WindowId>,
     actions: Arc<Vec<CommandAction>>,
     open: bool,
     shown_rows_key: Option<String>,
@@ -404,30 +405,23 @@ fn command_actions(
 }
 
 impl CommandPanel {
-    fn refresh_plugin_actions(&mut self, cx: &gpui::App) {
+    fn refresh_actions(&mut self, state: &BrowserState, cx: &gpui::App) {
+        if self.actions.is_empty() {
+            self.actions = Arc::new(command_actions(
+                state,
+                self.action_window.as_ref().map(|id| id.as_str()),
+                self.incognito,
+            ));
+        }
         let fresh = crate::plugins::commands::actions(self.incognito, cx);
         let is_plugin = |action: &&CommandAction| crate::plugins::commands::is_action(&action.id);
         if self.actions.iter().filter(is_plugin).eq(fresh.iter()) {
             return;
         }
-        let mut all: Vec<CommandAction> = self
-            .actions
-            .iter()
-            .filter(|action| !is_plugin(action))
-            .cloned()
-            .collect();
-        all.extend(fresh);
-        self.actions = Arc::new(all);
+        let actions = Arc::make_mut(&mut self.actions);
+        actions.retain(|action| !is_plugin(&action));
+        actions.extend(fresh);
     }
-}
-
-fn with_plugin_commands(
-    mut actions: Vec<CommandAction>,
-    incognito: bool,
-    cx: &gpui::App,
-) -> Vec<CommandAction> {
-    actions.extend(crate::plugins::commands::actions(incognito, cx));
-    actions
 }
 
 pub fn placeholder(scope: Option<&SearchScope>, incognito: bool) -> String {
@@ -505,7 +499,8 @@ impl CommandPanel {
             index: None,
             pending_index: None,
             hosts: None,
-            actions: Arc::new(Vec::new()),
+            action_window: None,
+            actions: Arc::default(),
             open: false,
             shown_rows_key: None,
             waiting_rows: None,
@@ -676,15 +671,8 @@ impl CommandPanel {
         self.initial_text = text.to_owned();
         self.typed = text.to_owned();
         self.hero_tab = None;
-        self.actions = Arc::new(with_plugin_commands(
-            command_actions(
-                state,
-                state.focus_order.first().map(|w| w.as_str()),
-                self.incognito,
-            ),
-            self.incognito,
-            cx,
-        ));
+        self.action_window = state.focus_order.first().cloned();
+        self.actions = Arc::default();
         let incognito = self.incognito;
         self.input.update(cx, |input, cx| {
             input.set_style(style, cx);
@@ -713,15 +701,8 @@ impl CommandPanel {
         self.typed = saved.clone();
         self.edited = !saved.is_empty();
         self.hero_tab = Some(tab.clone());
-        self.actions = Arc::new(with_plugin_commands(
-            command_actions(
-                state,
-                state.tab(tab.as_str()).map(|t| t.window_id.as_str()),
-                incognito,
-            ),
-            incognito,
-            cx,
-        ));
+        self.action_window = state.tab(tab.as_str()).map(|t| t.window_id.clone());
+        self.actions = Arc::default();
         self.input.update(cx, |input, cx| {
             input.set_style(style, cx);
             input.set_placeholder(placeholder(None, incognito), cx);
@@ -759,55 +740,6 @@ impl CommandPanel {
     pub fn close_hero(&mut self, cx: &gpui::App) {
         self.save_hero(cx);
         self.close();
-    }
-
-    fn profile_of(state: &BrowserState, window: &WindowId) -> ardia_state::ProfileId {
-        state
-            .window(window.as_str())
-            .map(|w| w.profile_id.clone())
-            .unwrap_or_else(|| state.last_active_profile())
-    }
-
-    fn known_hosts(
-        &mut self,
-        state: &BrowserState,
-        window: &WindowId,
-        indexed: &IndexedState,
-    ) -> Arc<[String]> {
-        let profile = Self::profile_of(state, window);
-        if let Some(cached) = &self.hosts
-            && cached.profile == profile
-            && std::ptr::eq(cached.index.as_ptr(), Arc::as_ptr(&indexed.index))
-            && std::ptr::eq(cached.tabs.as_ptr(), Arc::as_ptr(&state.tabs))
-        {
-            return Arc::clone(&cached.hosts);
-        }
-        let mut extra: Vec<String> = Vec::new();
-        for tab in state.tabs.values() {
-            if tab.profile_id == profile && !tab.url.is_empty() {
-                let host = ardia_state::omnibox::url::host_of(&tab.url);
-                if !host.is_empty() && indexed.hosts.binary_search(&host).is_err() {
-                    extra.push(host);
-                }
-            }
-        }
-        let hosts: Arc<[String]> = if extra.is_empty() {
-            Arc::clone(&indexed.hosts)
-        } else {
-            let mut merged = Vec::with_capacity(indexed.hosts.len() + extra.len());
-            merged.extend(indexed.hosts.iter().cloned());
-            merged.extend(extra);
-            merged.sort_unstable();
-            merged.dedup();
-            Arc::from(merged)
-        };
-        self.hosts = Some(HostsCache {
-            index: Arc::downgrade(&indexed.index),
-            tabs: Arc::downgrade(&state.tabs),
-            profile,
-            hosts: Arc::clone(&hosts),
-        });
-        hosts
     }
 
     fn space_scope(
@@ -903,12 +835,12 @@ impl CommandPanel {
         if self.pending_index.is_some() {
             return;
         }
-        self.refresh_plugin_actions(cx);
         let indexed = if self.queries_index() {
             let Some(indexed) = self.prepare_suggestions(state, window, true, cx) else {
                 self.defer_rows();
                 return;
             };
+            self.refresh_actions(state, cx);
             Some(indexed)
         } else {
             None
@@ -1082,7 +1014,8 @@ impl CommandPanel {
             .as_ref()
             .and_then(|scope| scope.engine_id.as_ref())
             .and_then(|id| state.search_engines().into_iter().find(|e| &e.id == id));
-        let bangs = Bangs::bundled().with_custom(&state.settings.custom_search_engines);
+        let bangs = Bangs::bundled_for(&self.typed)
+            .map(|bangs| bangs.with_custom(&state.settings.custom_search_engines));
         let active = state.shown_page(window.as_str());
         let current_tab: Option<&TabId> = active.map(|t| &t.id).filter(|_| self.new_tab.is_none());
         let mut options = SuggestOptions::new(&default_engine, now);
@@ -1093,7 +1026,7 @@ impl CommandPanel {
         options.current_tab = current_tab;
         options.current_url = current_tab.and(active.map(|t| t.url.as_str()));
         options.prevent_inline = prevent_inline;
-        options.bangs = Some(&bangs);
+        options.bangs = bangs.as_ref();
         options.switch_to_open_tab = true;
         options.scope = self.scope.as_ref();
         let sections = self.provider_sections();
@@ -1497,7 +1430,10 @@ impl CommandPanel {
                 None => Vec::new(),
             };
         }
-        if query.is_empty() || query.starts_with('?') || Bangs::bundled().find(query).is_some() {
+        if query.is_empty()
+            || query.starts_with('?')
+            || Bangs::bundled_for(query).is_some_and(|bangs| bangs.find(query).is_some())
+        {
             return Vec::new();
         }
         self.providers
@@ -1688,8 +1624,12 @@ impl CommandPanel {
         {
             return None;
         }
-        let bangs = Bangs::bundled().with_custom(&state.settings.custom_search_engines);
-        if bangs.find(query).is_some() {
+        if let Some(bangs) = Bangs::bundled_for(query)
+            && bangs
+                .with_custom(&state.settings.custom_search_engines)
+                .find(query)
+                .is_some()
+        {
             return None;
         }
         let engine = self
@@ -2218,6 +2158,24 @@ mod tests {
         let once = |url: &str| urls.iter().filter(|u| *u == url).count() == 1;
         assert!(once("https://one.com"), "{urls:?}");
         assert!(!urls.contains(&"https://two.com".to_owned()), "{urls:?}");
+    }
+
+    #[gpui::test]
+    fn opening_an_empty_bar_defers_commands_until_typing(cx: &mut gpui::TestAppContext) {
+        use crate::tests::support::{Browser, setting};
+
+        let browser = Browser::open(cx);
+        setting(&browser, cx, "newTabOpens", "commandBar");
+        browser.keys(cx, "cmd-t");
+        browser.view(cx, |view| {
+            assert!(view.panel().idle());
+            assert!(view.panel().actions.is_empty());
+        });
+        browser.typed(cx, "New Tab");
+        assert!(browser.view(cx, |view| matches!(
+            view.panel().chosen(),
+            Some(Suggestion::Action { id, .. }) if id == "newTab"
+        )));
     }
 
     #[test]

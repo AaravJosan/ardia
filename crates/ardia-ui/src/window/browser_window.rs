@@ -2275,6 +2275,8 @@ impl BrowserWindowView {
             }
             _ => NewTabTarget::List,
         });
+        let keep_sidebar =
+            new_tab && !self.sidebar_field && !self.panel.is_open() && self.ui.menu.is_none();
         self.ui.menu = None;
         if !self.panel.is_open() {
             let label = match (&target, &placement) {
@@ -2300,7 +2302,16 @@ impl BrowserWindowView {
         });
         self.prepare_panel(initial, target, placement, window, cx);
         self.peek_focus = self.shown_peek_focus();
-        self.on_store(Topics::CHROME, window, cx);
+        let (revision, next) = self.host.store().current();
+        let quiet = keep_sidebar
+            && revision == self.applied_revision + 1
+            && next
+                .window(self.window_id.as_str())
+                .is_some_and(|w| w.chrome.command_bar.open);
+        if !quiet {
+            cx.notify();
+        }
+        self.apply_store(next, revision, Topics::CHROME, quiet, window, cx);
     }
 
     fn prepare_panel(
@@ -2347,7 +2358,6 @@ impl BrowserWindowView {
                 cx,
             );
         }
-        cx.notify();
     }
 
     pub(crate) fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2497,6 +2507,15 @@ impl BrowserWindowView {
         cx: &mut Context<Self>,
     ) {
         self.panel_input(event, window, cx);
+        if matches!(event, InputEvent::Changed { .. })
+            && self.panel.is_open()
+            && self.panel.variant == crate::omnibox::frame::Variant::Floating
+            && !self.sidebar_field
+        {
+            self.card_pane.redraw_keeping_parts(cx);
+        } else {
+            cx.notify();
+        }
     }
 
     fn find_state(&self) -> Option<(TabId, FindState)> {
