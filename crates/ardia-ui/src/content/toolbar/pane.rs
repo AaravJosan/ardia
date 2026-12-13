@@ -186,6 +186,53 @@ pub struct PaneControlLook {
     pub badges: PaneBadges,
 }
 
+fn toolbar_menu(c: &Chrome, tab: &Tab, folded: bool, popups: Option<bool>) -> MenuTarget {
+    MenuTarget::PaneToolbar(PaneMenu {
+        tab: tab.id.clone(),
+        window: c.window.id.clone(),
+        split: c.state.split_of(tab.id.as_str()).map(|s| s.id.clone()),
+        active: c.is_active(&tab.id),
+        history: folded
+            .then(|| crate::content::nav_buttons::history_of(c.state, tab, c.host.as_ref())),
+        loading: (folded && super::reload_enabled(tab)).then_some(tab.live.loading),
+        site_controls: !tab.shows_new_tab(),
+        popups: popups
+            .unwrap_or_else(|| !crate::site::render::site_page_of(c, tab).popups.is_empty()),
+    })
+}
+
+pub(super) fn navigation_button(
+    bar: &Bar,
+    tab: &Tab,
+    left: f32,
+    popups: Option<bool>,
+) -> AnyElement {
+    let row = bar.row;
+    let menu = toolbar_menu(bar.c, tab, true, popups);
+    let emit = bar.c.emit.clone();
+    div()
+        .absolute()
+        .left(px(left))
+        .top(px(row.center - row.button / 2.0))
+        .child(
+            IconButton::new("toolbar-navigation", Icon::Ellipsis, bar.c.p)
+                .selector("toolbar-navigation")
+                .square(row.button, row.button_radius)
+                .glyph(toolbar::GLYPH)
+                .color(bar.ink.icon)
+                .fills(bar.ink.hover, bar.ink.pressed)
+                .tooltip("Navigation", bar.c.p)
+                .on_click(move |event, window, cx| {
+                    emit.send(
+                        Msg::Menu(Some((menu.clone(), event.position()))),
+                        window,
+                        cx,
+                    )
+                }),
+        )
+        .into_any_element()
+}
+
 pub fn pane_controls(
     c: &Chrome,
     tab: &Tab,
@@ -216,19 +263,7 @@ pub fn pane_controls(
     let glyph_size = toolbar::GLYPH.min(look.square);
     let split_emit = c.emit.clone();
     let menu = if folded || look.overflow.site_controls {
-        MenuTarget::PaneToolbar(PaneMenu {
-            tab: tab.id.clone(),
-            window: c.window.id.clone(),
-            active: c.is_active(&tab.id),
-            history: folded
-                .then(|| crate::content::nav_buttons::history_of(c.state, tab, c.host.as_ref())),
-            loading: (folded && super::reload_enabled(tab)).then_some(tab.live.loading),
-            site_controls: !tab.shows_new_tab(),
-            popups: look
-                .overflow
-                .popups
-                .unwrap_or_else(|| !crate::site::render::site_page_of(c, tab).popups.is_empty()),
-        })
+        toolbar_menu(c, tab, folded, look.overflow.popups)
     } else {
         MenuTarget::SplitPane(tab.id.clone())
     };

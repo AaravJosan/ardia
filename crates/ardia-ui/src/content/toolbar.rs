@@ -1499,7 +1499,7 @@ fn trailing_row(
 }
 
 pub struct ToolbarPlan {
-    folded: bool,
+    navigation_left: Option<f32>,
     pub items: TrailingItems,
     pub trailing: Trailing,
     pub field_left: f32,
@@ -1515,7 +1515,7 @@ pub fn plan(
     actions: usize,
 ) -> ToolbarPlan {
     let mut field_left = breadcrumb_x(sidebar_toggle) - FIELD_TEXT_LEFT;
-    let mut folded = false;
+    let mut navigation_left = None;
     let alone = trailing_layout(row, 0, card_radius);
     let room = card_width - field_left - FIELD_MIN_WIDTH - alone.items_right - alone.field_right;
     let mut slots = items_fitting(row, room);
@@ -1530,16 +1530,21 @@ pub fn plan(
         };
         if end - field_left >= minimum + row.field_button {
             slots = needed;
-        } else if actions > 0 && end - toggle_end >= minimum {
-            folded = true;
-            field_left = toggle_end;
+        } else if actions > 0 && end >= minimum + row.button {
+            let left = if end - toggle_end >= minimum + row.button {
+                toggle_end
+            } else {
+                0.0
+            };
+            navigation_left = Some(left);
+            field_left = left + row.button;
             slots = needed;
         }
     }
     let items = trailing_items(casting, actions, slots);
     let trailing = trailing_layout(row, items.count(), card_radius);
     ToolbarPlan {
-        folded,
+        navigation_left,
         items,
         trailing,
         field_left,
@@ -1783,7 +1788,8 @@ fn pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed) -> AnyElement {
         shown_actions,
     );
     let mut split_room = split_trailing(row);
-    let mut folded = plan.folded;
+    let mut folded = plan.navigation_left.is_some();
+    sidebar_toggle &= plan.navigation_left != Some(0.0);
     let mut show_field = true;
     if pane.in_split {
         let minimum = badges.field_min(row);
@@ -1955,6 +1961,9 @@ fn pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed) -> AnyElement {
     }
     if let Some(shown) = tab.filter(|_| plan.items.count() > 0) {
         controls = controls.child(trailing(&bar, shown, actions, plan.items, plan.trailing));
+    }
+    if let (Some(shown), Some(left)) = (tab, plan.navigation_left) {
+        controls = controls.child(pane::navigation_button(&bar, shown, left, overflow.popups));
     }
     if let Some(shown) = tab.filter(|_| pane.in_split && width > 0.0) {
         if folded {

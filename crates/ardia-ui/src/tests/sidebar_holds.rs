@@ -244,6 +244,55 @@ fn narrow_toolbar_keeps_pins_clear_of_native_window_buttons(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn folded_toolbar_keeps_navigation_reachable_beside_a_pin(cx: &mut TestAppContext) {
+    use super::corner_plate_overlays::{Drawn, desktops};
+    use crate::mock::HostCall;
+    let (_, platform, buttons) = desktops()[2];
+    let _drawn = Drawn::on(platform, buttons);
+    let browser = Browser::open_with(cx, |host| host.set_extensions(vec![pinned("fixture")]));
+    let tab = browser.active();
+    browser.act(
+        cx,
+        Action::UpdatePage {
+            tab: tab.clone(),
+            update: ardia_state::PageUpdate {
+                can_go_back: Some(true),
+                can_go_forward: Some(true),
+                loading: Some(false),
+                ..Default::default()
+            },
+        },
+    );
+    super::support::apply_settings_and_redraw(
+        &browser,
+        cx,
+        ardia_state::settings::SettingsPatch::new()
+            .set("addressBar", "toolbar")
+            .set("windowButtons", "native")
+            .set("pageFrame", ardia_theme::layout::PAGE_FRAME_MAX),
+    );
+    cx.simulate_window_resize(
+        browser.handle.into(),
+        gpui::size(gpui::px(500.0), gpui::px(600.0)),
+    );
+    browser.redraw(cx);
+    let bar = browser.bounds(cx, "toolbar").expect("toolbar");
+    let corner = browser.bounds(cx, "caption-corner").expect("captions");
+    let gap = gpui::px(crate::window::caption_buttons::CORNER_GAP);
+    assert_eq!(corner.left() - gap - bar.left(), gpui::px(187.0));
+    assert!(browser.bounds(cx, "toolbar-action:fixture").is_some());
+    for (item, call) in [
+        ("menu-back", HostCall::Back(tab.clone())),
+        ("menu-forward", HostCall::Forward(tab.clone())),
+        ("menu-reload", HostCall::Reload { tab, hard: false }),
+    ] {
+        browser.click(cx, "toolbar-navigation");
+        browser.click(cx, item);
+        assert!(browser.host.calls().contains(&call), "{item}");
+    }
+}
+
+#[gpui::test]
 fn a_pin_follows_the_address_bar_and_remains_in_site_controls_in_minimalism(
     cx: &mut TestAppContext,
 ) {

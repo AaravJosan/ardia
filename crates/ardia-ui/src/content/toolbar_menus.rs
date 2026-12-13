@@ -165,6 +165,7 @@ pub fn url_bar_menu(
 pub struct PaneMenu {
     pub tab: TabId,
     pub window: ardia_state::WindowId,
+    pub split: Option<ardia_state::SplitId>,
     pub active: bool,
     pub history: Option<super::nav_buttons::History>,
     pub loading: Option<bool>,
@@ -184,8 +185,8 @@ impl PaneMenu {
     ) -> Option<(&'a ardia_state::tabs::Tab, bool)> {
         let tab = state.tab(self.tab.as_str())?;
         let active = state.active_tab(self.window.as_str())?;
-        state.split_of(self.tab.as_str())?;
-        if tab.window_id != self.window
+        if state.split_of(self.tab.as_str()).map(|split| &split.id) != self.split.as_ref()
+            || tab.window_id != self.window
             || self.active != (active.id == self.tab)
             || self.site_controls == tab.shows_new_tab()
         {
