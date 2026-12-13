@@ -12,7 +12,7 @@ fn install(cx: &mut TestAppContext, slot: SlotId, mode: Composition) -> SlotHand
             Contribution::new("panes", slot, mode, move |ctx, inner| {
                 let label = format!("{}:{}", ctx.slot.as_str(), ctx.key.unwrap_or_default());
                 div()
-                    .debug_selector(move || label.clone())
+                    .debug_selector(move || label)
                     .w_full()
                     .when(slot.layered(), |d| d.h_full())
                     .when(!slot.layered(), |d| d.h(px(14.0)))
