@@ -92,7 +92,7 @@ class NowPlaying(
     }
 
     private fun command(media: PageMediaSessionItem, name: String, seconds: Double? = null): Boolean =
-        engine.mediaCommand(media.pageId, name, seconds, media.playback.takeIf { it > 0 }, media.frame.ifEmpty { null })
+        engine.mediaCommand(media.pageId, name, seconds, media.playback.takeIf { it > 0 && name != "play" && name != "pause" }, media.frame.ifEmpty { null })
 
     private fun count(media: PageMediaSessionItem, field: Counted) = NativeTelemetry.countPublic(field, media.isPrivate)
 
