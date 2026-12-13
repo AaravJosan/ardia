@@ -49,6 +49,7 @@ import com.ardia.android.ArdiaRustApp
 import com.ardia.android.Launch
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.Surface
+import com.ardia.android.media.MiniPlayerCover
 import com.ardia.android.reading.ReadingOverlays
 import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.android.theme.ArdiaRustTheme
@@ -114,6 +115,12 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
     val onboarded = (values[SettingKey.FINISHED_ONBOARDING] as? SettingValue.Bool)?.v1 ?: false
     val request = page?.request?.collectAsState()?.value
     val pageTone = page?.state?.collectAsState()?.value?.let { it.themeColor ?: it.backgroundColor }
+    val fullscreen = page?.fullscreen?.collectAsState()?.value != null
+    val pill by browser.pillPlace.collectAsState()
+    val summary by browser.reading.summary.collectAsState()
+    val reader by browser.reading.reader.collectAsState()
+    val research by browser.reading.research.collectAsState()
+    val browsing = surface == Surface.Browsing
     val privateContext = when (surface) {
         Surface.Browsing -> selected?.isPrivate == true
         else -> incognito
@@ -156,9 +163,24 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
             linkMenu?.let { LinkMenuSheet(browser, it) }
             if (request != null && surface == Surface.Browsing) PageRequestDialog(request, chooseFiles)
             ReadingOverlays(browser.reading, page, browsing = surface == Surface.Browsing)
+            val cover = MiniPlayerCover(
+                searching = search != null,
+                pageMenu = pageMenu,
+                linkMenu = linkMenu != null,
+                library = library != null,
+                archive = archive,
+                settings = settingsOpen,
+                onboarding = !onboarded,
+                reading = browsing && (summary?.let { it.pageId == page?.id } == true || reader?.let { it.pageId == page?.id } == true) || research != null,
+                pageRequest = request != null && browsing,
+                fullscreen = fullscreen && browsing,
+            )
+            val miniPlayer = miniPlayerView(browser, privateContext, cover)
+            val folded = browsing && pill.folded
+            MiniPlayerHost(browser, miniPlayer, surface, privateContext, folded, pill.pillWidthPx)
             SnackbarHost(
                 snackbar,
-                modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = Bar.height + Bar.inset * 2),
+                modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = Bar.height + Bar.inset * 2 + miniPlayerRoom(miniPlayer, folded && pill.pillWidthPx > 0)),
             ) { Snackbar(it) }
         }
     }

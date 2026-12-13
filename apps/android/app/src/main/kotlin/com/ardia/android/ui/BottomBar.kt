@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ardia.design.ArdiaSymbols
@@ -321,6 +322,7 @@ fun FoldingPageBar(
     bar: @Composable (Modifier) -> Unit,
     onExpand: () -> Unit,
     onMenu: () -> Unit,
+    onPillWidth: (Int) -> Unit = {},
 ) {
     val fold by animateFloatAsState(if (collapsed) 1f else 0f, tween(300, easing = Emphasized), label = "fold")
     Box(contentAlignment = Alignment.BottomCenter) {
@@ -340,7 +342,7 @@ fun FoldingPageBar(
                 model,
                 onExpand,
                 onMenu,
-                Modifier.graphicsLayer {
+                Modifier.onSizeChanged { onPillWidth(it.width) }.graphicsLayer {
                     val scale = 1f / Bar.PILL_SCALE + (1f - 1f / Bar.PILL_SCALE) * fold
                     scaleX = scale
                     scaleY = scale

@@ -85,6 +85,10 @@ enum class Counted(val wire: String) {
     PasswordsUpdated("passwords_updated"),
     PasswordsSaveNever("passwords_save_never"),
     PasswordsSaveFailed("passwords_save_failed"),
+    MiniPlayerShown("mini_player_shown"),
+    MiniPlayerReturned("mini_player_returned"),
+    MiniPlayerClosed("mini_player_closed"),
+    MiniPlayerControlsUsed("mini_player_controls_used"),
     ;
 
     companion object {

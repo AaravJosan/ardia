@@ -75,6 +75,10 @@ object TelemetryWords {
                     "In the same daily counts: how often Ardia offered to save or update a password after you signed in, how often you saved a new one, updated one or chose Never for that site, and how often a save couldn’t be written to sync. Counts only, never which site, username or password",
                     listOf("passwords_save_offered", "passwords_saved", "passwords_updated", "passwords_save_never", "passwords_save_failed"),
                 ),
+                SentItem(
+                    "In the same daily counts: how often the mini player appeared for something playing in another tab, how often you tapped it to go back, closed it or used its play, pause and skip buttons. Counts only, never which page or what was playing, and never from a private tab",
+                    listOf("mini_player_shown", "mini_player_returned", "mini_player_closed", "mini_player_controls_used"),
+                ),
             ),
         ),
         SentSection(

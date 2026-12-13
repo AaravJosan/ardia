@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ardia.android.browse.Browser
+import com.ardia.android.browse.PillPlace
 import com.ardia.android.reading.PinchPageHost
 import com.ardia.android.theme.MaterialType
 import com.ardia.browser.Page
@@ -145,6 +147,9 @@ fun BrowsingBar(browser: Browser, page: Page?) {
     val scrolled = page?.scrollRevision?.collectAsState()?.value ?: 0L
     var expandedAt by remember(tab.id) { mutableStateOf(-1L) }
     val collapsed = collapses && !finding && state.scrollDirection == ScrollDirection.Down && !state.isScrolledToTop && expandedAt != scrolled
+    var pillWidth by remember { mutableStateOf(0) }
+    LaunchedEffect(collapsed, pillWidth) { browser.notePillPlace(PillPlace(collapsed, pillWidth)) }
+    DisposableEffect(browser) { onDispose { browser.notePillPlace(PillPlace()) } }
     val recent = line.filter { it.id != tab.id }.sortedByDescending { it.lastActiveMs }.take(5).map { it.id to it.title.ifBlank { shownHost(it.url) } }
     Box(Modifier.fillMaxSize()) {
         BarPlace {
@@ -173,6 +178,7 @@ fun BrowsingBar(browser: Browser, page: Page?) {
                     },
                     onExpand = { expandedAt = scrolled },
                     onMenu = browser::openPageMenu,
+                    onPillWidth = { pillWidth = it },
                 )
             }
         }

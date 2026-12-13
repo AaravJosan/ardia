@@ -43,8 +43,8 @@ import com.ardia.android.theme.SeededSchemes
 import com.ardia.android.theme.ThemeChoice
 import com.ardia.android.theme.usesWallpaper
 import com.ardia.android.telemetry.UsageSharingRows
-import com.ardia.browser.PageMediaSettings
-import com.ardia.browser.PageMediaSettingsStore
+import com.ardia.android.media.MediaPreferences
+import com.ardia.android.media.NowPlaying
 import com.ardia.design.ArdiaLogoMark
 import com.ardia.design.ArdiaSymbols
 import com.ardia.mobile.SettingKey
@@ -70,7 +70,7 @@ private val swipeChoices = listOf(
     "disabled" to "Off",
 )
 
-private val skipChoices = listOf(10, 15, 30).map { it to "$it seconds" }
+private val skipChoices = MediaPreferences.SKIP_CHOICES.map { it to "$it seconds" }
 
 private val colorNames = listOf("plum", "blue", "purple", "pink", "red", "orange", "yellow", "green", "neutral")
 
@@ -79,6 +79,10 @@ private val schemeChoices = listOf("system" to "System", "light" to "Light", "da
 private object PictureInPictureWords {
     const val keepsPlaying = "Keep playing in the background"
     const val keepsPlayingFooter = "Videos and music keep playing when you switch tabs or leave Ardia."
+    const val miniPlayer = "Mini player"
+    const val miniPlayerFooter = "Shows what’s playing on other tabs. Tap it to go back."
+    const val everySpace = "Show in every space"
+    const val everySpaceFooter = "Not only in the space that’s playing."
     const val skipLength = "Skip length"
     const val skipLengthFooter = "How far the skip buttons move."
 }
@@ -175,17 +179,21 @@ private fun exportOpenTabs(context: Context, browser: Browser) {
 
 @Composable
 internal fun PictureInPicturePane(browser: Browser) {
-    val context = LocalContext.current
-    var media by remember { mutableStateOf(PageMediaSettingsStore(context.applicationContext).current) }
-    val apply: (PageMediaSettings) -> Unit = { next ->
-        browser.engine.setMediaSettings(next)
-        media = next
-    }
+    val media by browser.media.preferences.collectAsState()
+    val snapshot by browser.snapshot.collectAsState()
     SettingsGroup(footer = PictureInPictureWords.keepsPlayingFooter) {
-        SettingsToggleRow(PictureInPictureWords.keepsPlaying, media.keepsPlaying) { apply(media.copy(keepsPlaying = it)) }
+        SettingsToggleRow(PictureInPictureWords.keepsPlaying, media.keepsPlaying) { browser.media.setKeepsPlaying(it) }
+    }
+    SettingsGroup(footer = PictureInPictureWords.miniPlayerFooter) {
+        SettingsToggleRow(PictureInPictureWords.miniPlayer, media.miniPlayer) { browser.media.setMiniPlayer(it) }
+    }
+    if (media.miniPlayer && NowPlaying.spacesSplit(snapshot.spaces)) {
+        SettingsGroup(footer = PictureInPictureWords.everySpaceFooter) {
+            SettingsToggleRow(PictureInPictureWords.everySpace, media.miniPlayerEverySpace) { browser.media.setMiniPlayerEverySpace(it) }
+        }
     }
     SettingsGroup(footer = PictureInPictureWords.skipLengthFooter) {
-        SettingsPickerRow(PictureInPictureWords.skipLength, skipChoices, media.skipSeconds) { apply(media.copy(skipSeconds = it)) }
+        SettingsPickerRow(PictureInPictureWords.skipLength, skipChoices, media.skipSeconds) { browser.media.setSkipSeconds(it) }
     }
 }
 

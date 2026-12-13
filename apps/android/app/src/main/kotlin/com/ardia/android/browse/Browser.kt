@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.util.Log
 import com.ardia.android.core.CoreStore
 import com.ardia.android.filtering.AndroidBlocking
+import com.ardia.android.media.MediaCenter
 import com.ardia.android.reading.Reading
 import com.ardia.android.telemetry.Counted
 import com.ardia.android.telemetry.CountedOutcomes
@@ -51,6 +52,8 @@ data class SearchSession(val origin: SearchOrigin, val text: String, val editsTa
 enum class LibrarySection { History, Bookmarks, Downloads }
 
 data class LinkMenu(val tabId: String, val target: PressTarget)
+
+data class PillPlace(val folded: Boolean = false, val pillWidthPx: Int = 0)
 
 class Browser(
     private val context: Context,
@@ -99,6 +102,15 @@ class Browser(
     val reading: Reading = Reading.live(context, engine, scope) { url, isPrivate -> openTab(url, TabOrigin.LINK, isPrivate) }
 
     val blocking: AndroidBlocking = AndroidBlocking(context, store, scope).also { it.attach(engine) }
+
+    val media: MediaCenter = MediaCenter(context, store, engine, scope)
+
+    private val pillPlaceState = MutableStateFlow(PillPlace())
+    val pillPlace: StateFlow<PillPlace> = pillPlaceState.asStateFlow()
+
+    fun notePillPlace(place: PillPlace) {
+        pillPlaceState.value = place
+    }
 
     val snapshot: StateFlow<TabsSnapshot> get() = store.snapshot
 
@@ -162,6 +174,7 @@ class Browser(
     }
 
     fun start() {
+        media.start()
         engine.onPrivateBrowsingEnded = {
             blocking.endPrivateBrowsing()
             reading.privateBrowsingEnded()
