@@ -13,7 +13,7 @@ pub(super) fn header(c: &Chrome) -> AnyElement {
     })
 }
 
-pub(super) fn page_is_custom(c: &Chrome) -> bool {
+pub(super) fn page_requires_live_render(window: &str) -> bool {
     [
         SlotId::SidebarTabRow,
         SlotId::SidebarGroupRow,
@@ -22,7 +22,7 @@ pub(super) fn page_is_custom(c: &Chrome) -> bool {
         SlotId::ComponentButton,
     ]
     .into_iter()
-    .any(|slot| shown_in(slot, c.window.id.as_str()))
+    .any(|slot| crate::chrome_slots::inspection::inspecting(slot) || shown_in(slot, window))
 }
 
 pub(super) fn has_pinned(c: &Chrome, profile: &ProfileId) -> bool {
@@ -182,4 +182,22 @@ pub(super) fn can_anchor_pins(c: &Chrome, first: &ProfileId, second: &ProfileId)
         && ardia_state::pin_share::top_apps_shared(c.state, first, second)
         && !has_pinned(c, first)
         && !has_pinned(c, second)
+}
+
+#[gpui::test]
+fn picking_requires_live_sidebar_rows_without_plugins(cx: &mut gpui::TestAppContext) {
+    use crate::chrome_slots::inspection;
+    cx.update(|cx| {
+        assert!(!page_requires_live_render("window"));
+        inspection::change(
+            inspection::Inspection {
+                picking: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        assert!(page_requires_live_render("window"));
+        inspection::reset(cx);
+        assert!(!page_requires_live_render("window"));
+    });
 }

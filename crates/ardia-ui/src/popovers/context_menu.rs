@@ -1096,6 +1096,7 @@ struct PendingHover {
 
 struct MenuKeys {
     focus: gpui::FocusHandle,
+    stock: gpui::FocusHandle,
     path: Vec<usize>,
     focused: bool,
     blur: Option<gpui::Subscription>,
@@ -1503,6 +1504,7 @@ impl RenderOnce for MenuList {
             cx,
             |_, cx| MenuKeys {
                 focus: cx.focus_handle(),
+                stock: cx.focus_handle(),
                 path: Vec::new(),
                 focused: false,
                 blur: None,
@@ -1521,7 +1523,7 @@ impl RenderOnce for MenuList {
         if self.takes_focus {
             slots::focus_menu(&keys, &self.emit, window, cx);
         }
-        let mounted = std::rc::Rc::new(std::cell::Cell::new(true));
+        let composed = self.placement.is_some();
         let (focus, highlight) = {
             let keys = keys.read(cx);
             (
@@ -1530,7 +1532,6 @@ impl RenderOnce for MenuList {
             )
         };
         let on_key = {
-            let mounted = mounted.clone();
             let entries = std::rc::Rc::clone(&self.entries);
             let open = open.clone();
             let keys = keys.clone();
@@ -1544,7 +1545,7 @@ impl RenderOnce for MenuList {
                     emit.send(Msg::Menu(None), window, cx);
                     return;
                 }
-                if !mounted.get() {
+                if composed && !slots::stock_owns_keys(keys.read(cx), window, cx) {
                     if event.keystroke.key == "escape" {
                         cx.stop_propagation();
                         emit.send(Msg::Menu(None), window, cx);
@@ -1675,7 +1676,7 @@ impl RenderOnce for MenuList {
             )));
         }
         if let Some((owner, target)) = &self.placement {
-            root = slots::compose_menu(Some(target), owner.as_str(), root, mounted.clone());
+            root = slots::compose_menu(Some(target), owner.as_str(), root, &keys.read(cx).stock);
         }
         root.track_focus(&focus)
             .on_key_down(on_key)
@@ -1684,7 +1685,7 @@ impl RenderOnce for MenuList {
                 let open = ctx.open;
                 let keys = keys.clone();
                 move |_: &crate::keybindings::Dismiss, window, cx| {
-                    if !mounted.get() {
+                    if composed && !slots::stock_owns_keys(keys.read(cx), window, cx) {
                         cx.propagate();
                         return;
                     }
@@ -2774,6 +2775,68 @@ mod menu_window_tests {
         assert!(!root_focused(&browser, cx));
         focus_root(&browser, cx);
         assert!(menu_open(&browser, cx).is_none());
+    }
+
+    #[gpui::test]
+    fn composing_app_menu_keeps_navigation_in_the_focused_subtree(cx: &mut TestAppContext) {
+        use crate::chrome_slots::{self, Composition, Contribution, SlotId};
+        let browser = Browser::open(cx);
+        for mode in [Composition::Append, Composition::Prepend] {
+            focus_root(&browser, cx);
+            let plugin = cx.update(|cx| cx.focus_handle());
+            let field = plugin.clone();
+            let handle = cx.update(|cx| {
+                chrome_slots::register(
+                    Contribution::new("menu", SlotId::MenusApp, mode, move |_, _| {
+                        div()
+                            .id("plugin-field")
+                            .track_focus(&field)
+                            .debug_selector(|| "plugin-field".to_string())
+                            .w(px(160.))
+                            .h(px(24.))
+                            .child("Plugin field")
+                            .into_any_element()
+                    }),
+                    cx,
+                )
+            });
+            open_app_menu(&browser, cx);
+            browser.click(cx, "plugin-field");
+            assert_eq!(
+                menu_open(&browser, cx),
+                Some(MenuTarget::App),
+                "{mode:?} click fell through the menu"
+            );
+            assert!(
+                browser
+                    .handle
+                    .update(cx, |_, window, _| plugin.is_focused(window))
+                    .unwrap(),
+                "{mode:?} did not focus the plugin"
+            );
+            for key in ["down", "enter"] {
+                browser.keys(cx, key);
+                assert!(
+                    browser
+                        .handle
+                        .update(cx, |_, window, _| plugin.is_focused(window))
+                        .unwrap(),
+                    "{mode:?} lost focus on {key}"
+                );
+                assert_eq!(menu_open(&browser, cx), Some(MenuTarget::App));
+            }
+            browser.keys(cx, "escape");
+            browser.redraw(cx);
+            cx.run_until_parked();
+            assert!(menu_open(&browser, cx).is_none());
+            assert!(root_focused(&browser, cx));
+            open_app_menu(&browser, cx);
+            browser.host.take_calls();
+            browser.keys(cx, "up");
+            browser.keys(cx, "enter");
+            assert!(quit_and_settings(&browser).0 > 0);
+            cx.update(|cx| assert!(handle.dispose(cx)));
+        }
     }
 
     #[gpui::test]

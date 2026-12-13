@@ -51,7 +51,8 @@ impl BrowserWindowView {
 use super::{Chrome, MENU_MARGIN, MenuEntry, MenuList};
 use crate::scale::px;
 use gpui::{
-    AnyElement, IntoElement, ParentElement, Pixels, Point, SharedString, anchored, deferred,
+    AnyElement, InteractiveElement, IntoElement, ParentElement, Pixels, Point, SharedString,
+    anchored, deferred,
 };
 
 pub(super) fn placed_menu(
@@ -70,7 +71,12 @@ pub(super) fn placed_menu(
         emit: c.emit.clone(),
         takes_focus,
         placement: target
-            .filter(|target| menu_slot(target).is_some())
+            .filter(|target| {
+                menu_slot(target).is_some_and(|(slot, key)| {
+                    shown_for(slot, c.window.id.as_str(), key)
+                        || crate::chrome_slots::inspection::inspecting(slot)
+                })
+            })
             .map(|target| (c.window.id.clone(), target.clone())),
     };
     deferred(
@@ -87,18 +93,23 @@ pub(super) fn compose_menu(
     target: Option<&MenuTarget>,
     window: &str,
     stock: gpui::Div,
-    mounted: std::rc::Rc<std::cell::Cell<bool>>,
+    focus: &gpui::FocusHandle,
 ) -> gpui::Div {
     let Some((slot, key)) = target.and_then(menu_slot) else {
         return stock;
     };
-    if !shown_for(slot, window, key) && !crate::chrome_slots::inspection::inspecting(slot) {
-        return stock;
-    }
-    mounted.set(false);
-    gpui::div().child(crate::chrome_slots::compose(slot, window, key, || {
-        crate::chrome_slots::tracked(stock.into_any_element(), mounted)
-    }))
+    gpui::div()
+        .occlude()
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .child(crate::chrome_slots::compose(slot, window, key, || {
+            stock.track_focus(focus).into_any_element()
+        }))
+}
+
+pub(super) fn stock_owns_keys(keys: &super::MenuKeys, window: &Window, cx: &gpui::App) -> bool {
+    keys.stock.is_rendered(window)
+        && (keys.focus.is_focused(window) || keys.stock.contains_focused(window, cx))
 }
 
 pub(super) fn focus_menu(

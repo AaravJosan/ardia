@@ -1709,7 +1709,7 @@ fn pages(c: &Chrome, position: f32, index: Option<usize>, page_height: f32) -> A
             page_active(c, &profile)
         };
         let can_snapshot = sliding
-            && !slots::page_is_custom(c)
+            && !slots::page_requires_live_render(c.window.id.as_str())
             && !c.ui.a11y_active
             && c.ui.rename.is_none()
             && !handle.has_pending_scroll()

@@ -127,35 +127,37 @@ fn plugin_result_replacement_keeps_the_native_popup_and_input(cx: &mut TestAppCo
     assert!(browser.bounds(cx, "custom-result").is_none());
 }
 
+fn leading_action(key: String, cx: &mut TestAppContext) -> chrome_slots::SlotHandle {
+    cx.update(|cx| {
+        chrome_slots::register(
+            Contribution::new(
+                "leading-action",
+                SlotId::ToolbarLeading,
+                Composition::Append,
+                |_, _| {
+                    div()
+                        .debug_selector(|| "extra-action".to_owned())
+                        .size(gpui::px(28.))
+                        .flex_none()
+                        .into_any_element()
+                },
+            )
+            .for_key(key),
+            cx,
+        )
+    })
+}
+
 #[gpui::test]
 fn inline_leading_button_reserves_space_only_for_the_selected_tab(cx: &mut TestAppContext) {
     let browser = open(cx);
     browser.settle(cx);
     let original = browser.bounds(cx, "url-field").expect("native address");
-    let register = |key: String, cx: &mut TestAppContext| {
-        cx.update(|cx| {
-            chrome_slots::register(
-                Contribution::new(
-                    "leading-action",
-                    SlotId::ToolbarLeading,
-                    Composition::Append,
-                    |_, _| {
-                        div()
-                            .debug_selector(|| "extra-action".to_owned())
-                            .size(gpui::px(20.))
-                            .into_any_element()
-                    },
-                )
-                .for_key(key),
-                cx,
-            )
-        })
-    };
-    let other = register("other-tab".to_owned(), cx);
+    let other = leading_action("other-tab".to_owned(), cx);
     browser.settle(cx);
     assert_eq!(browser.bounds(cx, "url-field"), Some(original));
     assert!(browser.bounds(cx, "extra-action").is_none());
-    let own = register(browser.active().to_string(), cx);
+    let own = leading_action(browser.active().to_string(), cx);
     browser.settle(cx);
     let action = browser.bounds(cx, "extra-action").expect("plugin button");
     let address = browser.bounds(cx, "url-field").expect("native address");
@@ -250,8 +252,79 @@ fn a_custom_field_without_a_native_slot_still_accepts_typing_and_escape(cx: &mut
 }
 
 #[gpui::test]
-fn plugin_only_trailing_actions_share_a_bounded_scroll_area(cx: &mut TestAppContext) {
+fn split_leading_control_leaves_the_address_and_pane_buttons_clear(cx: &mut TestAppContext) {
     let browser = open(cx);
+    let first = browser.active();
+    let second = browser.new_tab(cx, "https://example.org/");
+    browser.act(
+        cx,
+        ardia_state::Action::SplitTabs {
+            tabs: vec![first, second.clone()],
+            orientation: ardia_state::model::Orientation::Horizontal,
+        },
+    );
+    let _mark = cx.update(|cx| {
+        chrome_slots::register(
+            Contribution::new(
+                "mark",
+                SlotId::ToolbarOmnibox,
+                Composition::Wrap,
+                |_, native| {
+                    div()
+                        .size_full()
+                        .debug_selector(|| "second-address".into())
+                        .child(native.unwrap())
+                        .into_any_element()
+                },
+            )
+            .for_key(second.to_string()),
+            cx,
+        )
+    });
+    browser.settle(cx);
+    let before = browser.bounds(cx, "second-address").unwrap();
+    let _leading = leading_action(second.to_string(), cx);
+    browser.settle(cx);
+    let after = browser.bounds(cx, "second-address").unwrap();
+    let button = browser.bounds(cx, "extra-action").unwrap();
+    assert!(button.right() <= after.origin.x);
+    assert!(after.origin.x > before.origin.x);
+    assert_eq!(after.right(), before.right());
+}
+
+fn swipe(browser: &Opened, cx: &mut TestAppContext, at: gpui::Point<gpui::Pixels>) {
+    let mut visual = browser.visual(cx);
+    visual.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    for phase in [
+        gpui::TouchPhase::Started,
+        gpui::TouchPhase::Moved,
+        gpui::TouchPhase::Moved,
+    ] {
+        visual.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(-20.), gpui::px(0.))),
+            touch_phase: phase,
+            ..Default::default()
+        });
+    }
+    visual.run_until_parked();
+}
+
+#[gpui::test]
+fn crowded_trailing_actions_scroll_without_swiping_tabs_or_covering_leading_controls(
+    cx: &mut TestAppContext,
+) {
+    let browser = open(cx);
+    browser.new_tab(cx, "https://example.org/");
+    let order = ardia_ui::sidebar::model::sections(&browser.state(), browser.window.as_str())
+        .ordered_tabs();
+    browser.act(
+        cx,
+        ardia_state::Action::ActivateTab {
+            tab: order[0].clone(),
+        },
+    );
+    let _leading = leading_action(order[0].to_string(), cx);
     let _actions = cx.update(|cx| {
         (0..28)
             .map(|index| {
@@ -285,6 +358,14 @@ fn plugin_only_trailing_actions_share_a_bounded_scroll_area(cx: &mut TestAppCont
     assert!(scroll.size.width >= first.size.width);
     assert!(first.right() <= scroll.right());
     assert!(scroll.size.width < 28. * first.size.width);
+    let leading = browser.bounds(cx, "extra-action").unwrap();
+    assert!(leading.right() <= field.origin.x);
+    swipe(&browser, cx, scroll.center());
+    browser.settle(cx);
+    assert_eq!(browser.active(), order[0]);
+    assert!(browser.bounds(cx, "tool-0").unwrap().origin.x < first.origin.x);
+    swipe(&browser, cx, field.center());
+    assert_eq!(browser.active(), order[1]);
 }
 
 #[gpui::test]

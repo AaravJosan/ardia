@@ -34,6 +34,7 @@ impl Harness {
 
 #[test]
 fn the_page_menu_names_and_searches_with_the_default_engine() {
+    let _scope = ardia_app::control_scope::ControlScope::isolated();
     let h = harness();
     let page = h.open_active("https://page.example/");
     let engine_tab = h.app.engine_tab(&page).expect("the page is in the engine");
@@ -100,6 +101,7 @@ fn page_plugin_actions_are_available_only_in_windows_that_can_show_them(
     use ardia_ui::chrome_slots::{self, Composition, Contribution, SlotId};
     use gpui::IntoElement;
 
+    let _scope = ardia_app::control_scope::ControlScope::isolated();
     let h = harness();
     let url = "https://page.example/";
     let main = h.open_active(url);

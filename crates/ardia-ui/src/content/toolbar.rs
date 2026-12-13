@@ -28,7 +28,7 @@ mod pane;
 mod trailing;
 
 use crate::chrome_slots::{self, SlotId};
-use trailing::{slot_needed, trailing, trailing_row};
+use trailing::{leading_width, slot_needed, trailing, trailing_row};
 
 use pane::pane_buttons;
 pub use pane::{
@@ -1408,6 +1408,7 @@ pub fn sidebar_field_accessories(
 }
 
 pub struct ToolbarPlan {
+    leading_extra: f32,
     toggle_end: f32,
     navigation_left: Option<f32>,
     pub items: TrailingItems,
@@ -1437,6 +1438,7 @@ pub fn plan(
     let items = trailing_items(casting, actions, slots);
     let trailing = trailing_layout(row, items.count(), card_radius);
     let mut plan = ToolbarPlan {
+        leading_extra: 0.,
         toggle_end: if sidebar_toggle {
             toolbar::ICON_CENTERS[0] + row.button / 2.0
         } else {
@@ -1717,28 +1719,29 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
         shown_actions,
     );
     let window_id = c.window.id.as_str();
-    let leading_extra = if pane.in_split {
-        0.
-    } else {
-        plan.reserve_plugins(c, tab)
-    };
+    if !pane.in_split {
+        plan.reserve_plugins(c, tab);
+    }
     let mut split_room = split_trailing(row);
     let mut folded = plan.navigation_left.is_some();
     sidebar_toggle &= plan.navigation_left != Some(0.0);
     let mut show_field = true;
     if pane.in_split {
         let minimum = badges.field_min(row);
-        folded = width < plan.field_left + minimum + row.field_button + split_room.field_right;
+        let leading = leading_width(c, tab);
+        folded =
+            width < plan.field_left + leading + minimum + row.field_button + split_room.field_right;
         if folded {
             split_room.buttons_right = split_room
                 .buttons_right
                 .min((width - row.button).max(0.0) / 2.0);
             split_room.field_right = row.button + split_room.buttons_right;
             let toggle_end = toolbar::ICON_CENTERS[0] + row.button / 2.0;
-            sidebar_toggle &= width >= toggle_end + minimum + split_room.field_right;
+            sidebar_toggle &= width >= toggle_end + leading + minimum + split_room.field_right;
             plan.field_left = if sidebar_toggle { toggle_end } else { 0.0 };
         }
         plan.field_width = (width - plan.field_left - split_room.field_right).max(0.0);
+        plan.reserve_leading(leading, minimum);
         show_field = plan.field_width >= minimum;
         if !show_field {
             crate::window::hover_hold::retain_toolbar_fields(c.window.id.as_str(), |id| {
@@ -1874,37 +1877,7 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
         });
         controls.children(reload)
     };
-    controls = if slot_needed(
-        SlotId::ToolbarLeading,
-        window_id,
-        tab.map(|t| t.id.as_str()),
-    ) {
-        controls.child(
-            div()
-                .absolute()
-                .left_0()
-                .top_0()
-                .h_full()
-                .w(px(plan.field_left))
-                .child(chrome_slots::compose(
-                    SlotId::ToolbarLeading,
-                    window_id,
-                    tab.map(|t| t.id.as_str()),
-                    || {
-                        navigation(
-                            div()
-                                .relative()
-                                .flex_none()
-                                .w(px((plan.field_left - leading_extra).max(0.)))
-                                .h_full(),
-                        )
-                        .into_any_element()
-                    },
-                )),
-        )
-    } else {
-        navigation(controls)
-    };
+    controls = trailing::leading(c, tab, &plan, controls, navigation);
     if show_field
         && (tab.is_none() || is_new_tab_page(tab))
         && shows_incognito_badge(c, pane.owns_incognito)

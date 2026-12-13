@@ -21,10 +21,26 @@ pub(super) fn slot_needed(slot: SlotId, window: &str, key: Option<&str>) -> bool
                 || chrome_slots::inspection::inspecting(SlotId::ComponentButton)))
 }
 
+pub(super) fn leading_width(c: &Chrome, tab: Option<&Tab>) -> f32 {
+    let count = chrome_slots::inline_count(
+        SlotId::ToolbarLeading,
+        c.window.id.as_str(),
+        tab.map(|t| t.id.as_str()),
+    );
+    let row = toolbar::row(c.state.settings.compact_toolbar);
+    count as f32 * (row.button + toolbar::ITEM_GAP)
+}
+
 impl ToolbarPlan {
-    pub(crate) fn reserve_plugins(&mut self, c: &Chrome, tab: Option<&Tab>) -> f32 {
+    pub(super) fn reserve_leading(&mut self, requested: f32, minimum: f32) {
+        self.leading_extra = requested.min((self.field_width - minimum).max(0.));
+        self.field_left += self.leading_extra;
+        self.field_width -= self.leading_extra;
+    }
+
+    pub(crate) fn reserve_plugins(&mut self, c: &Chrome, tab: Option<&Tab>) {
         if !chrome_slots::any() {
-            return 0.;
+            return;
         }
         let window = c.window.id.as_str();
         let key = tab.map(|t| t.id.as_str());
@@ -34,6 +50,7 @@ impl ToolbarPlan {
             .unwrap_or_default()
             .field_min(row)
             + row.field_button;
+        let leading = leading_width(c, tab);
         let inline = |slot| chrome_slots::inline_count(slot, window, key);
         if tab.is_some() {
             let mut extra = inline(SlotId::ToolbarExtensions) + inline(SlotId::ToolbarTrailing);
@@ -45,16 +62,12 @@ impl ToolbarPlan {
             {
                 extra = 1;
             }
-            self.reserve_trailing(row, c.layout.frame.radius, minimum, extra);
+            let end = self.field_left + self.field_width + self.trailing.field_right;
+            let first = trailing_layout(row, self.items.count() + 1, c.layout.frame.radius);
+            let budget = leading.min((end - row.button - first.field_right - minimum).max(0.));
+            self.reserve_trailing(row, c.layout.frame.radius, minimum + budget, extra);
         }
-        let leading = inline(SlotId::ToolbarLeading) as f32 * (row.button + toolbar::ITEM_GAP);
-        if self.navigation_left.is_none() && self.field_width >= minimum + leading {
-            self.field_left += leading;
-            self.field_width -= leading;
-            leading
-        } else {
-            0.
-        }
+        self.reserve_leading(leading, minimum);
     }
 
     fn reserve_trailing(
@@ -93,6 +106,50 @@ impl ToolbarPlan {
     }
 }
 
+pub(super) fn leading(
+    c: &Chrome,
+    tab: Option<&Tab>,
+    plan: &ToolbarPlan,
+    controls: gpui::Div,
+    navigation: impl FnOnce(gpui::Div) -> gpui::Div,
+) -> gpui::Div {
+    let window_id = c.window.id.as_str();
+    if slot_needed(
+        SlotId::ToolbarLeading,
+        window_id,
+        tab.map(|t| t.id.as_str()),
+    ) {
+        controls.child(
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .h_full()
+                .w(px(plan.field_left))
+                .when(leading_width(c, tab) > plan.leading_extra, |this| {
+                    this.overflow_hidden()
+                })
+                .child(chrome_slots::compose(
+                    SlotId::ToolbarLeading,
+                    window_id,
+                    tab.map(|t| t.id.as_str()),
+                    || {
+                        navigation(
+                            div()
+                                .relative()
+                                .flex_none()
+                                .w(px((plan.field_left - plan.leading_extra).max(0.)))
+                                .h_full(),
+                        )
+                        .into_any_element()
+                    },
+                )),
+        )
+    } else {
+        navigation(controls)
+    }
+}
+
 pub(super) fn trailing(
     bar: &Bar,
     tab: &Tab,
@@ -119,6 +176,7 @@ pub(super) fn trailing(
         .debug_selector(|| "plugin-toolbar-scroll".into())
         .flex()
         .overflow_x_scroll()
+        .on_scroll(|_, _, cx| cx.stop_propagation())
         .w(px(layout.items_width))
         .absolute()
         .right(px(layout.items_right))
