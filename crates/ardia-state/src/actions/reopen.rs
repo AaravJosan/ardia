@@ -650,6 +650,7 @@ impl Tx<'_> {
         Arc::make_mut(&mut self.s.focus_order).insert(0, id.clone());
         self.note_window(&id, Topics::WINDOWS | Topics::FOCUS);
         let mut groups = (*self.s.groups).clone();
+        let mut restore_token = TabGroup::chromium_id_restorer(&groups, &entry.extra);
         let mut renamed: Vec<(GroupId, GroupId)> = Vec::new();
         for g in &entry.groups {
             let members: Vec<TabId> = g
@@ -671,7 +672,7 @@ impl Tx<'_> {
             group.name = g.name.clone();
             group.icon = g.icon.clone();
             group.color = g.color;
-            group.restore_chromium_id(&entry.extra, &g.id);
+            restore_token(&mut group, &g.id);
             group.collapsed = g.collapsed;
             renamed.push((g.id.clone(), gid.clone()));
             groups.insert(gid, Arc::new(group));

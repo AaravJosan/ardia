@@ -41,13 +41,29 @@ impl TabGroup {
         extra
     }
 
-    pub(crate) fn restore_chromium_id(&mut self, extra: &Fields, original: &GroupId) {
-        if let Some(token) = extra
+    pub(crate) fn chromium_id_restorer<'a>(
+        groups: &groups::Groups,
+        extra: &'a Fields,
+    ) -> impl FnMut(&mut TabGroup, &GroupId) + 'a {
+        let saved = extra
             .get(CLOSED_CHROMIUM_IDS)
-            .and_then(|tokens| tokens.get(original.as_str()))
-            .and_then(|token| token.as_str())
-        {
-            self.set_chromium_group_id(token.to_owned());
+            .and_then(|ids| ids.as_object());
+        let mut claimed = HashSet::new();
+        if saved.is_some() {
+            for group in groups.values() {
+                if let Some(token) = group.chromium_group_id() {
+                    claimed.insert((group.profile_id.clone(), token.to_owned()));
+                }
+            }
+        }
+        move |group, original| {
+            if let Some(token) = saved
+                .and_then(|ids| ids.get(original.as_str()))
+                .and_then(|id| id.as_str())
+                && claimed.insert((group.profile_id.clone(), token.to_owned()))
+            {
+                group.set_chromium_group_id(token.to_owned());
+            }
         }
     }
 

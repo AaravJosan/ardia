@@ -393,3 +393,39 @@ fn chromium_group_tokens_survive_closing_and_reopening_a_group_or_window() {
         check_invariants(&w.state);
     }
 }
+
+#[test]
+fn reopening_an_older_copy_keeps_the_live_chromium_group_as_import_target() {
+    for close_window in [false, true] {
+        let mut w = World::new();
+        let other = w.open();
+        let win = w.open();
+        let imported = |w: &mut World, window: &ardia_state::WindowId, name: &str| {
+            let tab = w.open_tab(window, "a.test");
+            let id = group(w, &[&tab], name);
+            w.act(Action::UpdateGroup {
+                group: id.clone(),
+                patch: ardia_state::GroupPatch {
+                    chromium_group_id: Some("source".into()),
+                    ..Default::default()
+                },
+            });
+            id
+        };
+        let original = imported(&mut w, &win, "Original");
+        if close_window {
+            w.act(Action::CloseWindow { window: win });
+        } else {
+            w.act(Action::CloseGroup { group: original });
+        }
+        let live = imported(&mut w, &other, "Live");
+        w.act(Action::ReopenClosed {
+            window: Some(other),
+        });
+        assert_eq!(w.state.groups[&live].chromium_group_id(), Some("source"));
+        let restored = &w.state.groups[&named(&w, "Original")];
+        assert_eq!(restored.tab_ids.len(), 1);
+        assert_eq!(restored.chromium_group_id(), None);
+        check_invariants(&w.state);
+    }
+}

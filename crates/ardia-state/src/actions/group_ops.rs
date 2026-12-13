@@ -447,10 +447,8 @@ impl Tx<'_> {
             .is_some_and(|w| w.kind == WindowKind::Incognito);
         if !private && tabs.iter().any(|t| !t.url.is_empty()) {
             let descendants = groups::descendants(&self.s.groups, g.id.as_str());
-            let extra = TabGroup::closed_chromium_ids(
-                &self.s.groups,
-                std::iter::once(&g.id).chain(&descendants),
-            );
+            let subtree = std::iter::once(&g.id).chain(&descendants);
+            let extra = TabGroup::closed_chromium_ids(&self.s.groups, subtree);
             let nested = descendants
                 .iter()
                 .filter_map(|id| self.s.groups.get(id))
@@ -625,6 +623,7 @@ impl Tx<'_> {
                 .zip(made.iter().cloned()),
         );
         let mut groups = (*self.s.groups).clone();
+        let mut restore_token = TabGroup::chromium_id_restorer(&groups, &entry.extra);
         let gid = TabGroup::reopened_id(&groups, &entry.group.id, self.ids);
         let parent = entry.group.parent_id.clone().filter(|p| {
             groups
@@ -641,7 +640,7 @@ impl Tx<'_> {
         root.name = entry.group.name.clone();
         root.icon = entry.group.icon.clone();
         root.color = entry.group.color;
-        root.restore_chromium_id(&entry.extra, &entry.group.id);
+        restore_token(&mut root, &entry.group.id);
         let pinned = parent
             .as_ref()
             .and_then(|p| groups.get(p))
@@ -696,7 +695,7 @@ impl Tx<'_> {
             child.name = n.name.clone();
             child.icon = n.icon.clone();
             child.color = n.color;
-            child.restore_chromium_id(&entry.extra, &n.id);
+            restore_token(&mut child, &n.id);
             child.collapsed = n.collapsed;
             child.pinned = pinned;
             child.parent_id = Some(parent);
