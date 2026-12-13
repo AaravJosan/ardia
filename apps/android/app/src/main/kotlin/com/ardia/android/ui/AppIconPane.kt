@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +46,9 @@ import com.ardia.android.telemetry.Counted
 import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.android.theme.LocalAppDark
 import com.ardia.phone.AppIconAlias
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -96,6 +97,8 @@ internal val LocalSettingsPush = compositionLocalOf<(SettingsPane) -> Unit> { {}
 
 private val iconChoices = Mutex()
 
+private val iconSaves = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
 private class IconChoices(val offered: List<AppIconAlias>, val current: String)
 
 private suspend fun loadChoices(context: Context): IconChoices = withContext(Dispatchers.IO) {
@@ -119,7 +122,6 @@ internal fun AppIconGroup() {
 @Composable
 internal fun AppIconPane(browser: Browser) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var choices by remember { mutableStateOf<IconChoices?>(null) }
     var picked by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) { choices = loadChoices(context) }
@@ -130,7 +132,7 @@ internal fun AppIconPane(browser: Browser) {
     val choose: (String) -> Unit = { id ->
         if (id != shown.current) {
             choices = IconChoices(shown.offered, id)
-            scope.launch {
+            iconSaves.launch {
                 val chosen = iconChoices.withLock { withContext(Dispatchers.IO) { AppIcons.want(context, id) } }
                 if (chosen) {
                     NativeTelemetry.count(Counted.AppIconsChanged)

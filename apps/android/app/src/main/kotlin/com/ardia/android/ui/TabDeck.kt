@@ -334,7 +334,8 @@ private fun TabGrid(browser: Browser, tabs: List<Tab>, g: TabGridGeometry, selec
     val state = rememberLazyGridState(initialFirstVisibleItemIndex = g.rowStart(focus))
     LaunchedEffect(state) {
         val viewport = snapshotFlow { state.layoutInfo.viewportSize.height }.first { it > 0 }
-        state.scrollBy(-(viewport - with(density) { g.rowHeight.dp.toPx() }) / 2f)
+        val placed = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focus } ?: return@LaunchedEffect
+        state.scrollBy(placed.offset.y - (viewport - with(density) { g.rowHeight.dp.toPx() }) / 2f)
     }
     val fade = with(density) { TabGridGeometry.TOP_FADE.dp.toPx() }
     LazyVerticalGrid(
@@ -388,7 +389,7 @@ private fun GridTile(browser: Browser, tab: Tab, g: TabGridGeometry, selected: B
                 translationX = swipe.value
                 alpha = TabGridGeometry.swipeFade(swipe.value / density, g.columnWidth)
             }
-            .pointerInput(tab.id) {
+            .pointerInput(tab.id, g) {
                 val tracker = VelocityTracker()
                 var travelled = 0f
                 detectHorizontalDragGestures(
