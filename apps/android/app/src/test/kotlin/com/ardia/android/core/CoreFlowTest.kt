@@ -1,6 +1,8 @@
 package com.ardia.android.core
 
+import com.ardia.android.theme.SyncedLook
 import com.ardia.android.theme.appearanceOf
+import com.ardia.android.theme.appliedDark
 import com.ardia.android.theme.materialYouOn
 import com.ardia.android.theme.ownThemeAt
 import com.ardia.android.ui.InterfaceStyleChange
@@ -146,6 +148,12 @@ class CoreFlowTest {
         val material = appearanceOf(values + (SettingKey.MATERIAL_YOU to second.get(SettingKey.MATERIAL_YOU)))
         assertTrue(material.material)
         assertNull(material.ownThemeAt(appDark = false))
+        val forcedDark = checkNotNull(editTheme(edited.json, ThemeEdit.Mode("dark"), false))
+        val custom = reopened.copy(color = "custom", customTheme = forcedDark.json, scheme = "light")
+        assertTrue(custom.appliedDark(synced = null, systemDark = false))
+        val following = reopened.copy(color = null, scheme = "matchMac")
+        assertTrue(following.appliedDark(SyncedLook(space = null, macAppearance = "dark"), systemDark = false))
+        assertEquals(false, following.appliedDark(synced = null, systemDark = false))
     }
 
     @Test

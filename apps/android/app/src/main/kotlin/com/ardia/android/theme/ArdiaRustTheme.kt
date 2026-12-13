@@ -27,7 +27,9 @@ import com.ardia.design.ProfileLook
 import com.ardia.mobile.SettingKey
 import com.ardia.mobile.SettingValue
 import com.ardia.mobile.StoredTheme
+import com.ardia.mobile.ViewProfile
 import com.ardia.mobile.ownTheme
+import com.ardia.mobile.spaceTheme
 
 @Immutable
 data class ThemeChoice(
@@ -60,18 +62,35 @@ fun appearanceOf(values: Map<SettingKey, SettingValue>): ThemeChoice {
     )
 }
 
+@Immutable
+data class SyncedLook(val space: ViewProfile?, val macAppearance: String?)
+
 fun ThemeChoice.ownThemeAt(appDark: Boolean): StoredTheme? = ownTheme(color, customTheme, presetThemes, material, appDark)
 
-fun lookOf(choice: ThemeChoice, own: StoredTheme?): ProfileLook =
-    own?.let { ProfileLook.of(it.accent, it.palette, it.darkPalette) } ?: ProfileLook.forApp(choice.color, syncEnabled = false)
+fun SyncedLook.themeAt(appDark: Boolean): StoredTheme? = space?.theme?.let { spaceTheme(it, appDark) }
+
+fun ThemeChoice.themeAt(appDark: Boolean, synced: SyncedLook?): StoredTheme? =
+    if (color != null) ownThemeAt(appDark) else synced?.themeAt(appDark)
+
+fun ThemeChoice.appliedDark(synced: SyncedLook?, systemDark: Boolean): Boolean {
+    val chosen = when (scheme) {
+        "light" -> false
+        "dark" -> true
+        "matchMac" -> mapOf("light" to false, "dark" to true)[synced?.macAppearance]
+        else -> null
+    }
+    if (chosen != null) return themeAt(chosen, synced)?.shownDark ?: chosen
+    val light = themeAt(false, synced)?.shownDark
+    return if (light != null && light == themeAt(true, synced)?.shownDark) light else systemDark
+}
+
+fun lookOf(choice: ThemeChoice, theme: StoredTheme?, synced: SyncedLook? = null): ProfileLook {
+    theme?.let { return ProfileLook.of(it.accent, it.palette, it.darkPalette) }
+    val space = synced?.space?.takeIf { choice.color == null } ?: return ProfileLook.forApp(choice.color, syncEnabled = false)
+    return ProfileLook.forApp(null, syncEnabled = true, profileColor = space.color, profileThemeColors = space.theme?.colors.orEmpty(), profileDarkThemeColors = space.theme?.darkColors)
+}
 
 fun ThemeChoice.usesWallpaper(): Boolean = wallpaperColors ?: (color == null || color !in SeededSchemes.all || color == FALLBACK_SEED)
-
-fun ThemeChoice.isDark(system: Boolean): Boolean = when (scheme) {
-    "light" -> false
-    "dark" -> true
-    else -> system
-}
 
 private fun Map<String, Long>.role(name: String, fallback: Color): Color = get(name)?.let { Color(it) } ?: fallback
 
@@ -265,15 +284,18 @@ val LocalMaterialDesign = staticCompositionLocalOf { true }
 
 val LocalBarLook = staticCompositionLocalOf { BarLook() }
 
-val LocalThemeBackdrop = staticCompositionLocalOf<List<Color>?> { null }
+val LocalShownTheme = staticCompositionLocalOf<StoredTheme?> { null }
+
+val LocalSyncedLook = staticCompositionLocalOf<SyncedLook?> { null }
 
 @Composable
-fun ArdiaRustTheme(choice: ThemeChoice, incognito: Boolean = false, pageTone: Int? = null, content: @Composable () -> Unit) {
+fun ArdiaRustTheme(choice: ThemeChoice, synced: SyncedLook? = null, incognito: Boolean = false, pageTone: Int? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val requested = choice.isDark(isSystemInDarkTheme())
-    val own = remember(choice, requested) { choice.ownThemeAt(requested) }
-    val dark = incognito || (own?.shownDark ?: requested)
-    val look = remember(choice, own) { lookOf(choice, own) }
+    val system = isSystemInDarkTheme()
+    val applied = remember(choice, synced, system) { choice.appliedDark(synced, system) }
+    val own = remember(choice, synced, applied) { choice.themeAt(applied, synced) }
+    val dark = incognito || applied
+    val look = remember(choice, own, synced) { lookOf(choice, own, synced) }
     val base = if (choice.material) schemeFor(context, choice, dark) else classicScheme(accentOf(own, look, dark), look, dark)
     val scheme = if (incognito) base.incognito() else base
     val bar = barLookOf(choice, own, look, dark, incognito, pageTone)
@@ -283,7 +305,8 @@ fun ArdiaRustTheme(choice: ThemeChoice, incognito: Boolean = false, pageTone: In
         LocalProfileLook provides look,
         LocalMaterialDesign provides choice.material,
         LocalBarLook provides bar,
-        LocalThemeBackdrop provides own?.backdrop?.mapNotNull { LookRgb.parse(it)?.color }?.takeIf { it.size >= 2 },
+        LocalShownTheme provides own,
+        LocalSyncedLook provides synced,
     ) {
         MaterialTheme(colorScheme = scheme, typography = MaterialType.typography, content = content)
     }

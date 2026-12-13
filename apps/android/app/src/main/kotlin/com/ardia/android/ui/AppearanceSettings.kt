@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -54,7 +53,8 @@ import com.ardia.android.theme.ThemeChoice
 import com.ardia.android.theme.accentOf
 import com.ardia.android.theme.classicScheme
 import com.ardia.android.theme.lookOf
-import com.ardia.android.theme.ownThemeAt
+import com.ardia.android.theme.LocalSyncedLook
+import com.ardia.android.theme.themeAt
 import com.ardia.android.theme.schemeFor
 import com.ardia.android.theme.usesWallpaper
 import com.ardia.design.ArdiaSymbols
@@ -140,6 +140,11 @@ internal fun selectedSwatch(choice: ThemeChoice, look: ProfileLook, editedPreset
     else -> look.preset?.key?.takeIf { it !in editedPresets }
 }
 
+internal fun stopMatchingMac(browser: Browser, look: ProfileLook, macTheme: StoredTheme?) {
+    if (macTheme != null) browser.store.setText(SettingKey.CUSTOM_THEME, macTheme.json)
+    browser.store.setText(SettingKey.COLOR, if (macTheme != null) CUSTOM_CHOICE else look.preset?.key ?: "plum")
+}
+
 internal fun editedChoice(color: String?, look: ProfileLook): String = color ?: look.preset?.key ?: CUSTOM_CHOICE
 
 private fun swatchHex(look: ProfileLook): String = look.swatchColor.let { LookRgb(it.red.toDouble(), it.green.toDouble(), it.blue.toDouble()).hexString }
@@ -174,8 +179,9 @@ private fun InterfaceSpecimen(id: String, label: String, choice: ThemeChoice, se
     val context = LocalContext.current
     val dark = LocalAppDark.current
     val requested = choice.copy(material = id == "material")
-    val own = remember(requested, dark) { requested.ownThemeAt(dark) }
-    val look = remember(requested, own) { lookOf(requested, own) }
+    val synced = LocalSyncedLook.current
+    val own = remember(requested, synced, dark) { requested.themeAt(dark, synced) }
+    val look = remember(requested, own, synced) { lookOf(requested, own, synced) }
     val scheme = if (requested.material) schemeFor(context, requested, dark) else classicScheme(accentOf(own, look, dark), look, dark)
     val backdrop = if (requested.material) listOf(scheme.surface, scheme.surfaceContainerLow) else look.windowTint(dark)
     Column(
@@ -225,8 +231,9 @@ internal fun ColorGroup(browser: Browser, choice: ThemeChoice, syncEnabled: Bool
     val dark = LocalAppDark.current
     val wallpaper = choice.material && choice.usesWallpaper()
     val customAvailable = !choice.material
-    val own = remember(choice, dark) { choice.ownThemeAt(dark) }
-    val look = remember(choice, own) { lookOf(choice, own) }
+    val synced = LocalSyncedLook.current
+    val own = remember(choice, synced, dark) { choice.themeAt(dark, synced) }
+    val look = remember(choice, own, synced) { lookOf(choice, own, synced) }
     val edited = remember(choice.presetThemes, dark) { presetColors.associateWith { presetTheme(choice.presetThemes, it, dark) }.filterValues { it != null }.mapValues { it.value!! } }
     val saved = remember(choice.customTheme, dark) { choice.customTheme?.let { readTheme(it, dark) } }
     val selected = selectedSwatch(choice, look, edited.keys)
@@ -267,7 +274,7 @@ internal fun ColorGroup(browser: Browser, choice: ThemeChoice, syncEnabled: Bool
         }
         if (syncEnabled) {
             SettingsToggleRow(AppearanceWords.matchMyMac, choice.color == null) { on ->
-                if (on) browser.store.set(SettingKey.COLOR, SettingValue.Unset) else browser.store.setText(SettingKey.COLOR, look.preset?.key ?: "plum")
+                if (on) browser.store.set(SettingKey.COLOR, SettingValue.Unset) else stopMatchingMac(browser, look, own)
             }
         }
     }
@@ -395,8 +402,9 @@ private fun percentage(value: Double) = "${(value * 100).roundToInt()}%"
 internal fun ThemePane(browser: Browser, choice: ThemeChoice, syncEnabled: Boolean) {
     val ink = LocalSettingsInk.current
     val dark = LocalAppDark.current
-    val own = remember(choice, dark) { choice.ownThemeAt(dark) }
-    val look = remember(choice, own) { lookOf(choice, own) }
+    val synced = LocalSyncedLook.current
+    val own = remember(choice, synced, dark) { choice.themeAt(dark, synced) }
+    val look = remember(choice, own, synced) { lookOf(choice, own, synced) }
     val locked = syncEnabled && choice.color == null
     val target = if (locked) null else editedChoice(choice.color, look)
     val starting = remember(look, dark) { startingTheme(swatchHex(look), dark) }
@@ -422,7 +430,9 @@ internal fun ThemePane(browser: Browser, choice: ThemeChoice, syncEnabled: Boole
     }
     if (locked) {
         SettingsGroup {
-            SettingsButtonRow(AppearanceWords.stopMatching) { browser.store.setText(SettingKey.COLOR, look.preset?.key ?: "plum") }
+            SettingsButtonRow(AppearanceWords.stopMatching) {
+                if (own != null && choice.customTheme != null) browser.store.setText(SettingKey.COLOR, CUSTOM_CHOICE) else stopMatchingMac(browser, look, own)
+            }
         }
     }
     Column(Modifier.alpha(if (locked) 0.38f else 1f), verticalArrangement = Arrangement.spacedBy(SettingsLayout.groupGap)) {
@@ -472,18 +482,7 @@ internal fun ThemePane(browser: Browser, choice: ThemeChoice, syncEnabled: Boole
 
 @Composable
 private fun ThemePreview(theme: StoredTheme) {
-    val colors = theme.backdrop.mapNotNull { LookRgb.parse(it)?.color }.ifEmpty { listOf(Color.Gray, Color.Gray) }
-    val angle = theme.angle
-    Box(
-        Modifier.fillMaxWidth().padding(12.dp).height(120.dp).clip(RoundedCornerShape(14.dp)).drawWithCache {
-            val radians = Math.toRadians(angle)
-            val direction = Offset(sin(radians).toFloat(), -cos(radians).toFloat())
-            val half = (kotlin.math.abs(size.width * direction.x) + kotlin.math.abs(size.height * direction.y)) / 2f
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val brush = Brush.linearGradient(colors, start = center - direction * half, end = center + direction * half)
-            onDrawBehind { drawRect(brush) }
-        }.semantics { contentDescription = "Theme Preview" },
-    )
+    ThemeDrawingBackdrop(theme, Modifier.fillMaxWidth().padding(12.dp).height(120.dp).clip(RoundedCornerShape(14.dp)))
 }
 
 @Composable

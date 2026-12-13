@@ -73,16 +73,19 @@ import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.Browser
 import com.ardia.android.theme.LocalAppDark
 import com.ardia.android.theme.LocalMaterialDesign
-import com.ardia.android.theme.LocalThemeBackdrop
+import com.ardia.android.theme.LocalShownTheme
 import com.ardia.design.ArdiaSymbols
 import com.ardia.design.LocalProfileLook
+import com.ardia.design.LookRgb
 import com.ardia.design.LocalReduceMotion
 import com.ardia.design.ProfileLook
 import com.ardia.design.SwiftEasing
 import com.ardia.mobile.SettingKey
 import com.ardia.mobile.SettingValue
+import com.ardia.mobile.StoredTheme
 import com.ardia.mobile.TabSpaces
 import com.ardia.mobile.ViewProfile
+import com.ardia.mobile.spaceTheme
 import kotlinx.coroutines.launch
 
 private data class StartLeading(val glyph: ImageVector, val label: String, val onPress: () -> Unit)
@@ -102,11 +105,19 @@ fun StartScreen(browser: Browser) {
     val dark = LocalAppDark.current
     val scheme = MaterialTheme.colorScheme
     val material = LocalMaterialDesign.current
-    val themeBackdrop = LocalThemeBackdrop.current?.takeIf { !incognito }
-    val gradientOf = { look: ProfileLook ->
+    val shownTheme = LocalShownTheme.current
+    val spaceThemes = remember(spaces, dark) { spaces.associate { space -> space.syncId to space.theme?.let { spaceTheme(it, dark) } } }
+    val themeOf = { space: ViewProfile? ->
+        when {
+            material || incognito -> null
+            colorChoice != null || space == null -> shownTheme
+            else -> spaceThemes[space.syncId]
+        }
+    }
+    val gradientOf = { look: ProfileLook, theme: StoredTheme? ->
         when {
             material -> listOf(scheme.surface, if (incognito) scheme.surface else scheme.surfaceContainerLow)
-            themeBackdrop != null -> themeBackdrop
+            theme != null -> theme.backdrop.mapNotNull { LookRgb.parse(it)?.color }.let { if (it.size == 1) it + it else it }.ifEmpty { startGradient(look, dark, incognito) }
             else -> startGradient(look, dark, incognito)
         }
     }
@@ -138,12 +149,12 @@ fun StartScreen(browser: Browser) {
         val barTop = maxHeight - barCenter - StartLayout.control / 2
         val paged = spaces.size > 1
         val pager = rememberPagerState(initialPage = spaces.indexOfFirst { it.syncId == shownSpace?.syncId }.coerceAtLeast(0)) { spaces.size }
-        val currentLook = if (paged) lookOf(spaces.getOrNull(pager.currentPage)) else lookOf(shownSpace)
-        val stops = gradientOf(currentLook)
+        val currentSpace = if (paged) spaces.getOrNull(pager.currentPage) else shownSpace
+        val stops = gradientOf(lookOf(currentSpace), themeOf(currentSpace))
         if (paged) {
-            SpacePager(browser, spaces, shownSpace, pager, searching) { gradientOf(lookOf(it)) }
+            SpacePager(browser, spaces, shownSpace, pager, searching, themeOf) { gradientOf(lookOf(it), themeOf(it)) }
         } else {
-            StartBackdrop(stops, Modifier.fillMaxSize())
+            StartBackdrop(stops, themeOf(currentSpace), Modifier.fillMaxSize())
         }
         Box(
             Modifier
@@ -203,6 +214,7 @@ private fun SpacePager(
     shownSpace: ViewProfile?,
     pager: PagerState,
     searching: Boolean,
+    themeOf: (ViewProfile) -> StoredTheme?,
     gradientOf: (ViewProfile) -> List<Color>,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -244,12 +256,16 @@ private fun SpacePager(
         userScrollEnabled = !searching,
         beyondViewportPageCount = 1,
     ) { page ->
-        StartBackdrop(gradientOf(spaces[page]), Modifier.fillMaxSize())
+        StartBackdrop(gradientOf(spaces[page]), themeOf(spaces[page]), Modifier.fillMaxSize())
     }
 }
 
 @Composable
-private fun StartBackdrop(stops: List<Color>, modifier: Modifier) {
+private fun StartBackdrop(stops: List<Color>, theme: StoredTheme?, modifier: Modifier) {
+    if (theme != null) {
+        ThemeDrawingBackdrop(theme, modifier)
+        return
+    }
     Box(
         modifier.drawWithCache {
             val brush = startGradientBrush(stops, size)
