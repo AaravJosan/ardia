@@ -1413,6 +1413,11 @@ impl AppCoordinator {
     }
 
     pub(crate) fn retire_control_programs(&self) {
+        if !self.bridge.lock().activities.is_empty() {
+            self.bridge.lock().activities = Default::default();
+            self.signal
+                .emit(ardia_ui::host_data::HostTopics::GROUP_ACTIVITY);
+        }
         self.clear_file_arms();
         self.end_all_handoffs();
         let gate = self.control_gate();

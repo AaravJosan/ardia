@@ -523,6 +523,7 @@ const TAB_ONLY: &[Param] = &[param("tab", Ty::Text)];
 const WINDOW_ONLY: &[Param] = &[param("window", Ty::Text)];
 
 pub const TAB_METHOD_NAMES: &[&str] = &[
+    "groups.activity",
     "tabs.list",
     "tabs.hold",
     "tabs.consoleDelta",
@@ -641,6 +642,17 @@ impl AppCoordinator {
         params: &Value,
     ) -> Result<Value, ControlError> {
         let (takes, required): (&[Param], &[&str]) = match method {
+            "groups.activity" => (
+                &[
+                    param("group", Ty::Text),
+                    param("session", Ty::Session),
+                    param("op", Ty::Text),
+                    param("plan", Ty::Text),
+                    param("tab", Ty::Text),
+                    param("action", Ty::Text),
+                ],
+                &["group", "session", "op"],
+            ),
             "tabs.list" => (
                 &[param("window", Ty::Text), param("profile", Ty::Text)],
                 &[],
@@ -679,6 +691,9 @@ impl AppCoordinator {
         };
         if let Some(problem) = schema_problem(method, params, takes, required) {
             return Err(problem);
+        }
+        if method == "groups.activity" {
+            return self.control_activity(params);
         }
         let state = self.store().snapshot();
         let text = |key: &str| params.get(key).and_then(Value::as_str);
