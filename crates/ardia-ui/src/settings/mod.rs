@@ -17,6 +17,7 @@ pub mod profiles;
 pub mod rows;
 mod search_field;
 pub mod section_telemetry;
+pub(crate) mod shortcut_rows;
 mod slots;
 pub mod strip_mode_previews;
 pub mod subpages;
@@ -106,6 +107,10 @@ fn listed_shortcut(state: &ardia_state::BrowserState, id: &str) -> Option<(Share
                     SharedString::new_static(spec.command.id()),
                     !spec.keys.is_empty(),
                 )
+            })
+            .or_else(|| {
+                shortcut_rows::listed_variant(id)
+                    .map(|variant| (SharedString::from(id.to_owned()), !variant.keys.is_empty()))
             })
             .or_else(|| {
                 let at = keybindings::profile_shortcut_index(state, id)?;

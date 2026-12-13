@@ -265,6 +265,92 @@ fn the_settings_search_finds_a_command_by_a_combo_typed_in_words(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn select_tab_one_to_eight_are_listed_with_their_keys_and_found_by_them(cx: &mut TestAppContext) {
+    use ardia_state::shortcuts::Platform;
+
+    let handle = settings(cx);
+    click(cx, handle, "settings-pane:Shortcuts");
+    let platform = Platform::current();
+    let rows = handle
+        .read_with(cx, |view, _| {
+            let map = view.state.shortcut_map(platform);
+            crate::settings::panes::shortcut_entries(view)
+                .into_iter()
+                .filter(|row| row.id.starts_with("selectTab"))
+                .map(|row| {
+                    let keys = map
+                        .primary(&row.id)
+                        .map(|combo| combo.format(platform))
+                        .unwrap_or_default();
+                    (row.id.to_string(), row.title.to_string(), row.shown, keys)
+                })
+                .collect::<Vec<_>>()
+        })
+        .expect("open");
+    let ids: Vec<&str> = rows.iter().map(|(id, ..)| id.as_str()).collect();
+    let expected: Vec<String> = (1..=8).map(|n| format!("selectTab:{n}")).collect();
+    assert_eq!(ids, expected);
+    for (n, (_, title, shown, keys)) in (1..=8).zip(&rows) {
+        assert_eq!(title, &format!("Select Tab {n}"));
+        assert!(!keys.is_empty(), "Select Tab {n} has a default key");
+        assert_eq!(shown, keys);
+    }
+
+    click(cx, handle, "shortcuts-search");
+    for query in ["cmd+1", "cmd 1", "⌘1"] {
+        search(cx, handle, query);
+        assert_eq!(listed(cx, handle), ["selectTab:1"], "{query}");
+    }
+    for (query, expected) in [("cmd+1", "selectTab:1"), ("⌘8", "selectTab:8")] {
+        let hits = handle
+            .update(cx, |view, _, _| {
+                view.query = query.into();
+                crate::settings::panes::key_hits(view)
+                    .into_iter()
+                    .map(|hit| hit.id.to_string())
+                    .collect::<Vec<_>>()
+            })
+            .expect("open");
+        assert_eq!(hits, [expected], "{query}");
+    }
+
+    search(cx, handle, "select tab 2");
+    assert_eq!(listed(cx, handle), ["selectTab:2"]);
+    click(cx, handle, "shortcut:selectTab:2");
+    cx.simulate_keystrokes(handle.into(), &crate::tests::support::chord("cmd-shift-k"));
+    cx.run_until_parked();
+    handle
+        .read_with(cx, |view, _| {
+            assert_eq!(
+                view.state
+                    .shortcut_map(platform)
+                    .primary("selectTab:2")
+                    .copied(),
+                ardia_state::shortcuts::Shortcut::parse_glyphs("⇧⌘K")
+            );
+        })
+        .expect("open");
+
+    crate::tests::support::send_settings_command(cx, handle, "settings:clearShortcut:selectTab:3");
+    handle
+        .read_with(cx, |view, _| {
+            assert!(
+                view.state
+                    .shortcut_map(platform)
+                    .primary("selectTab:3")
+                    .is_none()
+            );
+            assert!(
+                view.state
+                    .shortcut_map(platform)
+                    .primary("selectTab:4")
+                    .is_some()
+            );
+        })
+        .expect("open");
+}
+
+#[gpui::test]
 fn words_that_name_a_bare_key_still_search_command_names(cx: &mut TestAppContext) {
     let sharing = crate::tests::sharing::on("shortcut-bare-key-words");
     let handle = settings(cx);

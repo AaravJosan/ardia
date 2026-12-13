@@ -248,7 +248,7 @@
     "crates/ardia-ui/src/settings/general_subpages.rs": 1526,
     "crates/ardia-ui/src/settings/mini_window.rs": 680,
     "crates/ardia-ui/src/settings/mod.rs": 2854,
-    "crates/ardia-ui/src/settings/panes.rs": 4197,
+    "crates/ardia-ui/src/settings/panes.rs": 4145,
     "crates/ardia-ui/src/settings/profiles.rs": 1226,
     "crates/ardia-ui/src/settings/rows.rs": 1493,
     "crates/ardia-ui/src/settings/subpages.rs": 4081,
