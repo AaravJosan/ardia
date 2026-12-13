@@ -1030,6 +1030,71 @@ class WebUIProcessPolicyTests(unittest.TestCase):
             with self.subTest(host=host.name):
                 self.compile_and_run(HOST_HARNESS.replace('@HOST@', host_recovery_source(host)), '-Wno-unused-parameter')
 
+    @unittest.skipUnless(shutil.which(os.environ.get('CXX', 'c++')), 'no C++ compiler')
+    def test_private_release_requires_the_complete_issued_name(self):
+        header = (DESKTOP / 'ac_desktop_profile_ops.h').read_text()
+        source = (DESKTOP / 'ac_desktop_profile_ops.cc').read_text()
+        fields = header[header.index('  uint64_t next_token_'):header.index('  bool resume_posted_')]
+        parser = source[source.index('std::optional<uint64_t> IssuedPrivateToken'):]
+        parser = parser[:parser.index('\n}') + 2]
+        issue = source[source.index('std::string DesktopPrivateSessions::IssueName'):
+                       source.index('bool DesktopPrivateSessions::IsEnding')]
+        release = source[source.index('void DesktopPrivateSessions::Release'):]
+        release = release[:release.index(' else if (close_unowned_bare && at == 0 && !matched)')]
+        self.compile_and_run(r"""
+#include <cassert>
+#include <charconv>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+namespace base {
+std::string NumberToString(uint64_t value) { return std::to_string(value); }
+bool StringToUint64(std::string_view text, uint64_t* value) {
+  auto end = text.data() + text.size();
+  auto result = std::from_chars(text.data(), end, *value);
+  return result.ec == std::errc() && result.ptr == end;
+}
+}
+using ProfileDirectoryFn = int;
+struct Waiting { std::string name; };
+struct Session {
+  std::set<std::string> names;
+  std::vector<Waiting> waiting;
+  bool ending = false;
+};
+struct DesktopPrivateSessions {
+  std::string IssueName(std::string_view);
+  bool IsReleased(std::string_view) const;
+  void Release(const std::string&, bool, ProfileDirectoryFn);
+  void End(Session* session) { session->ending = true; }
+""" + fields + '};\n' + parser + issue + release + r"""
+  (void)matched;
+  (void)directory;
+}
+int main() {
+  for (bool bare : {false, true}) {
+    DesktopPrivateSessions profiles;
+    Session session;
+    profiles.sessions_.insert(&session);
+    auto name = profiles.IssueName("");
+    auto other = profiles.IssueName("Work");
+    session.names.insert(name);
+    profiles.Release(name + "Work", bare, 0);
+    assert(!profiles.IsReleased(name));
+    assert(profiles.IsReleased(name + "Work"));
+    assert(!session.ending && session.names.contains(name));
+    profiles.Release(name, bare, 0);
+    assert(profiles.IsReleased(name));
+    assert(session.ending && session.names.empty());
+    assert(!profiles.IsReleased(other));
+  }
+}
+""")
+
     def compile_and_run(self, program, *flags):
         compiler = os.environ.get('CXX', 'c++')
         with tempfile.TemporaryDirectory(prefix='ardia-desktop-webui-process-') as scratch:

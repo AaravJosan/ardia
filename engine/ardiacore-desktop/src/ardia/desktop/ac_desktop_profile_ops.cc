@@ -586,14 +586,16 @@ void DesktopPrivateSessions::SetHooks(DesktopPrivateSessionHooks hooks) {
 
 std::string DesktopPrivateSessions::IssueName(std::string_view profile) {
   const uint64_t token = next_token_++;
-  active_tokens_.insert(token);
-  return "private-" + base::NumberToString(token) + "@" + std::string(profile);
+  std::string name =
+      "private-" + base::NumberToString(token) + "@" + std::string(profile);
+  active_names_.insert(name);
+  return name;
 }
 
 bool DesktopPrivateSessions::IsReleased(std::string_view name) const {
   if (std::optional<uint64_t> token = IssuedPrivateToken(name);
       token && *token < next_token_) {
-    return !active_tokens_.contains(*token);
+    return !active_names_.contains(name);
   }
   return released_.contains(std::string(name));
 }
@@ -659,7 +661,9 @@ void DesktopPrivateSessions::Release(const std::string& name,
   }
   if (std::optional<uint64_t> token = IssuedPrivateToken(name);
       token && *token < next_token_) {
-    active_tokens_.erase(*token);
+    if (!active_names_.erase(name)) {
+      return;
+    }
   } else if (!close_unowned_bare || at > 0) {
     released_.insert(name);
   }

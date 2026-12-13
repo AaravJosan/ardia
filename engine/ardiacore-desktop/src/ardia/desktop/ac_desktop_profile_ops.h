@@ -2,6 +2,7 @@
 #define ARDIA_DESKTOP_AC_DESKTOP_PROFILE_OPS_H_
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -149,7 +150,7 @@ class DesktopPrivateSessions {
   static void Refuse(std::vector<Waiting> waiting);
 
   uint64_t next_token_ = 1;
-  std::set<uint64_t> active_tokens_;
+  std::set<std::string, std::less<>> active_names_;
   std::set<Session*> sessions_;
   std::set<std::string> released_;
   std::vector<Waiting> resuming_;
