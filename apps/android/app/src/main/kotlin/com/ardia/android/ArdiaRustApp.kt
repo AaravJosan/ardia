@@ -12,6 +12,8 @@ import com.ardia.android.core.CoreStore
 import com.ardia.android.sync.AndroidSync
 import com.ardia.android.sync.SyncOwner
 import com.ardia.android.sync.SyncProcessWatch
+import com.ardia.android.system.AppLinkPreferences
+import com.ardia.android.system.SystemEntryPoints
 import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.browser.DevelopmentWebViewEngine
 import kotlinx.coroutines.CoroutineScope
@@ -53,7 +55,7 @@ class ArdiaRustApp : Application(), SyncOwner {
             launchState.value = try {
                 val store = CoreStore.open(this@ArdiaRustApp, scope)
                 store.start()
-                val engine = DevelopmentWebViewEngine(this@ArdiaRustApp)
+                val engine = DevelopmentWebViewEngine(this@ArdiaRustApp, AppLinkPreferences(store))
                 val downloads = DownloadCenter(this@ArdiaRustApp, store, { engine }, scope)
                 val browser = Browser(this@ArdiaRustApp, store, engine, downloads, TabPictures(this@ArdiaRustApp), scope)
                 engine.warmUp()
@@ -66,6 +68,7 @@ class ArdiaRustApp : Application(), SyncOwner {
                 val sync = AndroidSync(this@ArdiaRustApp, store, scope, deviceName)
                 syncState.value = sync
                 SyncProcessWatch(sync).attach()
+                SystemEntryPoints.watch(this@ArdiaRustApp, store, sync, scope)
                 scope.launch {
                     sync.received.collect { notices -> browser.notice(if (notices.size == 1) "Tab from ${notices[0].device}" else "${notices.size} tabs from your devices") }
                 }
