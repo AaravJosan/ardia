@@ -43,6 +43,8 @@ import com.ardia.android.system.AppLinks
 import com.ardia.android.theme.SeededSchemes
 import com.ardia.android.theme.ThemeChoice
 import com.ardia.android.theme.usesWallpaper
+import com.ardia.android.telemetry.Counted
+import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.android.telemetry.UsageSharingRows
 import com.ardia.android.media.isSplit
 import com.ardia.design.ArdiaLogoMark
@@ -166,6 +168,17 @@ internal fun GeneralPane(browser: Browser, open: (SettingsPane) -> Unit) {
 internal fun TabsPane(browser: Browser) {
     val context = LocalContext.current
     val interval = settingText(browser, SettingKey.AUTO_ARCHIVE_INTERVAL, "day")
+    val grid = settingFlag(browser, SettingKey.DECK_GRID, false)
+    val showGrid: (Boolean) -> Unit = { next ->
+        if (next != grid) {
+            browser.store.setFlag(SettingKey.DECK_GRID, next)
+            if (next) NativeTelemetry.countPublic(Counted.DeckGridShown, browser.incognito.value)
+        }
+    }
+    SettingsGroup(header = "Tab view", footer = "How your open tabs are laid out. Swipe up on the bottom bar to see them.") {
+        SettingsCheckRow("Stack", !grid, divider = true) { showGrid(false) }
+        SettingsCheckRow("Grid", grid) { showGrid(true) }
+    }
     SettingsGroup(header = "Clean up", footer = "Moves tabs you haven't used in this long to the Archive.") {
         SettingsPickerRow("Archive inactive tabs", archiveChoices, interval) {
             browser.store.setText(SettingKey.AUTO_ARCHIVE_INTERVAL, it)
@@ -416,6 +429,7 @@ internal fun AppearancePane(browser: Browser) {
             SettingsCheckRow(title, scheme == id, divider = index < schemeChoices.lastIndex) { browser.store.setText(SettingKey.SCHEME_CHOICE, id) }
         }
     }
+    AppIconGroup()
 }
 
 private enum class ClearRange(val title: String, val phrase: String) {
