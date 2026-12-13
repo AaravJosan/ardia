@@ -133,10 +133,7 @@ fn narrow_sidebar_keeps_pinned_extensions_reachable(cx: &mut TestAppContext) {
     assert!(browser.bounds(cx, "menu-extension:second").is_some());
 }
 
-#[gpui::test]
-fn narrow_toolbar_keeps_page_controls_inside_the_field_beside_a_pin(cx: &mut TestAppContext) {
-    use super::support::setting;
-    let browser = Browser::open_with(cx, |host| host.set_extensions(vec![pinned("fixture")]));
+fn reader_and_zoom(browser: &Browser, cx: &mut TestAppContext) {
     let tab = browser.active();
     browser.host.set_reader(
         tab.clone(),
@@ -145,22 +142,16 @@ fn narrow_toolbar_keeps_page_controls_inside_the_field_beside_a_pin(cx: &mut Tes
             active: false,
         },
     );
-    browser.act(
-        cx,
-        Action::SetZoom {
-            tab: tab.clone(),
-            zoom: 1.25,
-        },
-    );
-    setting(&browser, cx, "addressBar", "toolbar");
-    setting(&browser, cx, "addressBarButtons", "always");
+    browser.act(cx, Action::SetZoom { tab, zoom: 1.25 });
+}
+
+#[gpui::test]
+fn narrow_toolbar_keeps_page_controls_inside_the_field_beside_a_pin(cx: &mut TestAppContext) {
+    use super::support::setting;
+    let browser = pinned_toolbar(cx, ardia_theme::layout::MIN_WINDOW_WIDTH);
     setting(&browser, cx, "windowButtons", "hidden");
-    setting(
-        &browser,
-        cx,
-        "pageFrame",
-        ardia_theme::layout::PAGE_FRAME_MAX,
-    );
+    reader_and_zoom(&browser, cx);
+    let tab = browser.active();
     for (extra, last) in [
         (3.0, "url-zoom"),
         (0.0, "url-zoom"),
@@ -168,17 +159,7 @@ fn narrow_toolbar_keeps_page_controls_inside_the_field_beside_a_pin(cx: &mut Tes
         (54.0, "url-popups"),
     ] {
         if last == "url-popups" {
-            browser.host.set_site_page(
-                tab.clone(),
-                Some(crate::site::SitePage {
-                    popups: vec![crate::site::model::BlockedPopupItem {
-                        id: "p1".into(),
-                        url: "https://popup.example/".into(),
-                        origin: "https://x.example".into(),
-                    }],
-                    ..Default::default()
-                }),
-            );
+            super::split_pane_handle::block_popup(&browser, &tab);
         }
         VisualTestContext::from_window(browser.handle.into(), cx).simulate_resize(gpui::size(
             gpui::px(ardia_theme::layout::MIN_WINDOW_WIDTH + extra),
@@ -204,6 +185,31 @@ fn narrow_toolbar_keeps_page_controls_inside_the_field_beside_a_pin(cx: &mut Tes
     }
 }
 
+fn pinned_toolbar(cx: &mut TestAppContext, width: f32) -> Browser {
+    let browser = Browser::open_with(cx, |host| host.set_extensions(vec![pinned("fixture")]));
+    super::support::apply_settings_and_redraw(
+        &browser,
+        cx,
+        ardia_state::settings::SettingsPatch::new()
+            .set("addressBar", "toolbar")
+            .set("addressBarButtons", "always")
+            .set("windowButtons", "native")
+            .set("pageFrame", ardia_theme::layout::PAGE_FRAME_MAX),
+    );
+    cx.simulate_window_resize(
+        browser.handle.into(),
+        gpui::size(gpui::px(width), gpui::px(600.0)),
+    );
+    browser.redraw(cx);
+    browser
+}
+
+fn toolbar_room(browser: &Browser, cx: &mut TestAppContext) -> gpui::Pixels {
+    let bar = browser.bounds(cx, "toolbar").expect("toolbar");
+    let corner = browser.bounds(cx, "caption-corner").expect("captions");
+    corner.left() - gpui::px(crate::window::caption_buttons::CORNER_GAP) - bar.left()
+}
+
 #[gpui::test]
 fn narrow_toolbar_keeps_pins_clear_of_native_window_buttons(cx: &mut TestAppContext) {
     use super::corner_plate_overlays::{Drawn, desktops};
@@ -213,23 +219,7 @@ fn narrow_toolbar_keeps_pins_clear_of_native_window_buttons(cx: &mut TestAppCont
         .chain([("macOS", Platform::Mac, None)])
     {
         let _drawn = Drawn::on(platform, buttons);
-        let browser = Browser::open_with(cx, |host| host.set_extensions(vec![pinned("fixture")]));
-        super::support::apply_settings_and_redraw(
-            &browser,
-            cx,
-            ardia_state::settings::SettingsPatch::new()
-                .set("addressBar", "toolbar")
-                .set("windowButtons", "native")
-                .set("pageFrame", ardia_theme::layout::PAGE_FRAME_MAX),
-        );
-        cx.simulate_window_resize(
-            browser.handle.into(),
-            gpui::size(
-                gpui::px(ardia_theme::layout::MIN_WINDOW_WIDTH),
-                gpui::px(600.0),
-            ),
-        );
-        browser.redraw(cx);
+        let browser = pinned_toolbar(cx, ardia_theme::layout::MIN_WINDOW_WIDTH);
         let pin = browser.bounds(cx, "toolbar-action:fixture").expect(case);
         let field = browser.bounds(cx, "url-field").expect(case);
         let toggle = browser.bounds(cx, "toolbar-sidebar").expect(case);
@@ -244,12 +234,52 @@ fn narrow_toolbar_keeps_pins_clear_of_native_window_buttons(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn narrow_toolbar_keeps_blocked_popups_reachable_beside_a_pin(cx: &mut TestAppContext) {
+    use super::corner_plate_overlays::{Drawn, desktops};
+    use crate::mock::HostCall;
+    use crate::site::model::{PopupsAnswer, SiteAnswer};
+    let (_, platform, buttons) = desktops()[1];
+    let _drawn = Drawn::on(platform, buttons);
+    for (window, room) in [(596.0, 250.0), (500.0, 154.0)] {
+        let browser = pinned_toolbar(cx, window);
+        let tab = browser.active();
+        super::split_pane_handle::block_popup(&browser, &tab);
+        if room == 154.0 {
+            reader_and_zoom(&browser, cx);
+        }
+        browser.redraw(cx);
+        assert_eq!(toolbar_room(&browser, cx), gpui::px(room));
+        assert!(browser.bounds(cx, "toolbar-action:fixture").is_some());
+        assert!(browser.bounds(cx, "toolbar-sidebar").is_some());
+        if room == 250.0 {
+            browser.click(cx, "url-popups");
+        } else {
+            browser.click(cx, "toolbar-navigation");
+            for item in [
+                "menu-siteControls",
+                "menu-zoom",
+                "menu-toggleReader",
+                "menu-openSplitPane",
+            ] {
+                assert!(browser.bounds(cx, item).is_some(), "{item}");
+            }
+            browser.click(cx, "menu-popups");
+        }
+        browser.click(cx, "popups-once");
+        assert!(browser.host.calls().contains(&HostCall::SiteAnswer(
+            tab,
+            SiteAnswer::Popups(PopupsAnswer::OnlyOnce)
+        )));
+    }
+}
+
+#[gpui::test]
 fn folded_toolbar_keeps_navigation_reachable_beside_a_pin(cx: &mut TestAppContext) {
     use super::corner_plate_overlays::{Drawn, desktops};
     use crate::mock::HostCall;
     let (_, platform, buttons) = desktops()[2];
     let _drawn = Drawn::on(platform, buttons);
-    let browser = Browser::open_with(cx, |host| host.set_extensions(vec![pinned("fixture")]));
+    let browser = pinned_toolbar(cx, 500.0);
     let tab = browser.active();
     browser.act(
         cx,
@@ -263,23 +293,8 @@ fn folded_toolbar_keeps_navigation_reachable_beside_a_pin(cx: &mut TestAppContex
             },
         },
     );
-    super::support::apply_settings_and_redraw(
-        &browser,
-        cx,
-        ardia_state::settings::SettingsPatch::new()
-            .set("addressBar", "toolbar")
-            .set("windowButtons", "native")
-            .set("pageFrame", ardia_theme::layout::PAGE_FRAME_MAX),
-    );
-    cx.simulate_window_resize(
-        browser.handle.into(),
-        gpui::size(gpui::px(500.0), gpui::px(600.0)),
-    );
     browser.redraw(cx);
-    let bar = browser.bounds(cx, "toolbar").expect("toolbar");
-    let corner = browser.bounds(cx, "caption-corner").expect("captions");
-    let gap = gpui::px(crate::window::caption_buttons::CORNER_GAP);
-    assert_eq!(corner.left() - gap - bar.left(), gpui::px(187.0));
+    assert_eq!(toolbar_room(&browser, cx), gpui::px(187.0));
     assert!(browser.bounds(cx, "toolbar-action:fixture").is_some());
     for (item, call) in [
         ("menu-back", HostCall::Back(tab.clone())),
