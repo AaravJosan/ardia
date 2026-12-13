@@ -345,12 +345,9 @@ pub struct Swapped {
 }
 
 pub fn swap_pin_page(s: &BrowserState, id: &TabId) -> Option<Swapped> {
-    let mut next = s.clone();
-    let holder = swap_pin_page_in(&mut next, id)?;
-    Some(Swapped {
-        state: next,
-        holder,
-    })
+    let mut state = s.clone();
+    let holder = swap_pin_page_in(&mut state, id)?;
+    Some(Swapped { state, holder })
 }
 
 fn swap_pin_page_in(next: &mut BrowserState, id: &TabId) -> Option<TabId> {
