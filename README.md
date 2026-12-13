@@ -91,8 +91,14 @@ Not WebKit. Not Electron. Every window is Chrome’s own, so sites, extensions a
 
 <p align="center">
   It’s 156 MB and one drag into Applications.<br>
-  Not on a Mac? Watch › Custom › Releases up top and GitHub tells you when it is.
+  Find builds for other platforms on the <a href="https://ardia.dev/downloads/">downloads page</a>.
 </p>
+
+## Install on Linux
+
+On [Arch Linux and Omarchy](https://ardia.dev/docs/linux#arch-linux) (x86-64), add Ardia's signed Stable or Nightly
+repository to get `ardia-bin` with your system updates. See the [Linux install guide](https://ardia.dev/docs/linux)
+for Debian, Ubuntu, Fedora, openSUSE, Flatpak, AppImage and the tarball.
 
 ---
 
@@ -118,12 +124,6 @@ packages/
   core-rs/            The Rust cores (sync, import, updates) the Mac app and the phone link
 ```
 
-
-## Install on Linux
-
-On [Arch Linux and Omarchy](https://ardia.dev/docs/linux#arch-linux), add Ardia's signed Stable or Nightly
-repository to get `ardia-bin` with your system updates. See the [Linux install guide](https://ardia.dev/docs/linux)
-for Debian, Ubuntu, Fedora, openSUSE, Flatpak, AppImage and the tarball.
 
 ## Run it
 

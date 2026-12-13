@@ -9,11 +9,13 @@ order: 3
 ---
 # Install on Linux
 
-These instructions are for x86-64 PCs running Wayland or X11. Choose one installation method.
+Ardia runs on Wayland and X11. The examples below use x86-64 packages. Choose one installation method.
 
 ## Arch Linux
 
-On Arch and Omarchy, use Ardia's signed pacman repository to get `ardia-bin` with your system updates. You don't need an AUR helper.
+On **x86-64** Arch and Omarchy, use Ardia's signed pacman repository to get `ardia-bin` with your system updates. You don't need an AUR helper.
+
+On **ARM64** (`aarch64`), skip repository setup and follow [Manual Arch installs](#manual-arch-installs). The repositories only serve `x86_64`.
 
 **Already have Ardia?** Check who owns the browser and which repositories pacman uses.
 
@@ -24,7 +26,7 @@ pacman-conf --repo-list
 
 - If `ardia-bin` owns the browser and you see `ardia` or `ardia-nightly`, skip to [Update Ardia](#update-ardia).
 - If you installed `ardia-bin` with `makepkg -si` and neither repository is listed, you can add the repository below and keep your installed package.
-- If you ran the tarball's `install.sh`, keep using Ardia's built-in updater. The files overlap with the pacman package. Don't install over them or force an overwrite.
+- If no package owns an existing `/usr/bin/ardia`, stop here. The tarball's `install.sh` puts files in the same locations as the pacman package. Keep using its built-in updater and avoid forcing an overwrite.
 
 ### Verify the signing key
 
@@ -78,10 +80,16 @@ On **Arch Linux**, upgrade your system and install Ardia together.
 sudo pacman -Syu --needed ardia-bin
 ```
 
-On **Omarchy**, update through Omarchy first. Once the update succeeds, install the package.
+On **Omarchy**, update through Omarchy first.
 
 ```bash
-omarchy update && sudo pacman -S --needed ardia-bin
+omarchy update
+```
+
+After the update finishes and you've completed any reboot, install Ardia.
+
+```bash
+sudo pacman -S --needed ardia-bin
 ```
 
 Run `pacman -Si ardia-bin` and check that **Repository** shows the channel you selected.
@@ -89,6 +97,8 @@ Run `pacman -Si ardia-bin` and check that **Repository** shows the channel you s
 ### Update Ardia
 
 Run `sudo pacman -Syu` on Arch Linux or `omarchy update` on Omarchy. Restart Ardia after the upgrade. If pacman doesn't offer the version in the notification, check that the repository matches your channel and that the package has been published.
+
+Omarchy can replace `/etc/pacman.conf` when you change channel or region, or run `omarchy refresh pacman`. Check `pacman-conf --repo-list` afterward. If the Ardia repository is missing, [add its section again](#choose-a-channel). Omarchy's `pre-refresh-pacman` hook can also restore custom repositories.
 
 ### Uninstall Ardia
 
@@ -100,7 +110,9 @@ sudo pacman-key --delete A7B4D2851BB44561DD10C03B484742F0A39B0332
 
 ### Manual Arch installs
 
-If you prefer to manage each update yourself, download `ardia-bin-<version>.src.tar.gz` from [GitHub Releases](https://github.com/ardia-browser/ardia/releases). Unpack it, open the `ardia-bin` directory and run `makepkg -si` as your regular user. Repeat with each new release.
+For ARM64 or manual updates, download `ardia-bin-<version>.src.tar.gz` from [GitHub Releases](https://github.com/ardia-browser/ardia/releases). If the release offers a separate `ardia-bin-<version>-arm64.src.tar.gz`, choose that file on ARM64.
+
+Unpack the archive and open the `ardia-bin` directory. Check that `PKGBUILD` lists your architecture in `arch`. With `base-devel` installed, run `makepkg -si` as your regular user. Repeat with each new release.
 
 ## Debian and Ubuntu
 
@@ -152,7 +164,7 @@ flatpak install --user ./Ardia-<version>-linux-x64.flatpak
 
 ## AppImage and tarball
 
-For a portable copy, make the AppImage executable with `chmod +x` and run it. Ubuntu 24.04 and later restrict the user namespaces it needs, so use the `.deb` there.
+For a portable copy, download the [AppImage from GitHub Releases](https://github.com/ardia-browser/ardia/releases), make it executable with `chmod +x` and run it. Ubuntu 24.04 and later restrict the user namespaces it needs, so use the `.deb` there.
 
 For a system-wide install from the [tarball](https://ardia.dev/downloads/), replace `<version>` with the downloaded version.
 
