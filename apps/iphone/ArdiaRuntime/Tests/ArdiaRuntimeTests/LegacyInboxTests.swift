@@ -123,6 +123,40 @@ struct LegacyInboxTests {
     await runtime.close()
   }
 
+  @Test func retryingALedgerWriteKeepsLaterVisits() async throws {
+    let url = "https://gone.example/"
+    let now = Date().unixMilliseconds
+    try scratch.writeLegacy(
+      Scratch.expoSchema(version: 4) + [
+        "INSERT INTO visits (url, title, visitedAt, transition) VALUES ('https://gone.example/', 'Old', \(now - 60_000), 'typed')"
+      ])
+    let file = scratch.paths.legacyPhoneInbox
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(Self.replayJSON.utf8).write(to: file)
+    let (runtime, report) = await scratch.openRuntime()
+    #expect(report.phase == .open)
+    let ledger = scratch.paths.inboxLedger
+    try FileManager.default.createDirectory(at: ledger, withIntermediateDirectories: true)
+    let sync = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
+    let library = LiveLibrarySource(runtime: runtime, downloadsDirectory: nil, actions: .none)
+    #expect(try await library.history(query: "").map(\.url) == [url])
+    await sync.start()
+    #expect(try await library.history(query: "").isEmpty)
+    let tab = try #require(runtime.tabsSnapshot().tabs.first)
+    _ = try await runtime.commitNavigation(
+      CoreNavigationCommit(
+        tabId: tab.id, navigationId: 1, url: url, title: "Later", faviconUrl: nil, transition: .link,
+        canGoBack: false, canGoForward: false, committedMs: now))
+    #expect(await sync.cycleNow() == false)
+    #expect(try await library.history(query: "").map(\.url) == [url])
+    try FileManager.default.removeItem(at: ledger)
+    let relaunched = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
+    await relaunched.start()
+    #expect(InboxLedger.load(ledger).finishedDigest == LegacyPhoneInbox.read(file)?.digest)
+    #expect(try await library.history(query: "").map(\.url) == [url])
+    await runtime.close()
+  }
+
   @Test func aPendingStopWaitsForTheInboxAndPreservesTheJournal() async throws {
     let file = scratch.paths.legacyPhoneInbox
     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
