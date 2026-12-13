@@ -633,9 +633,7 @@ mod tests {
             &web_app_dir("Default", "_crx_2"),
         );
         let stamp = std::fs::metadata(first.path()).unwrap().modified().unwrap();
-        std::fs::File::options()
-            .write(true)
-            .open(second.path())
+        std::fs::File::open(second.path())
             .unwrap()
             .set_modified(stamp)
             .unwrap();
