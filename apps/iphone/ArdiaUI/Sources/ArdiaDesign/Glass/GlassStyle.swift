@@ -61,7 +61,7 @@ extension EnvironmentValues {
 public enum GlassTokens {
   public static let barMergeSpacing: CGFloat = 12
   public static let deckHeaderSpacing: CGFloat = 8
-  public static let incognitoClearTint = RGBA(red: 28, green: 29, blue: 34, alpha: 0.6)
+  public static let incognitoClearTint = RGBA(red: 28, green: 29, blue: 34, alpha: 0.719)
 
   public static func glass(
     clarity: GlassClarity = .standard,
