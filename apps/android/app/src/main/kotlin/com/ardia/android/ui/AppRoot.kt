@@ -55,6 +55,7 @@ import com.ardia.android.theme.ArdiaRustTheme
 import com.ardia.android.theme.LocalAppDark
 import com.ardia.android.theme.MaterialType
 import com.ardia.android.theme.ThemeChoice
+import com.ardia.android.theme.appearanceOf
 import com.ardia.browser.PageRequest
 import com.ardia.design.ArdiaLogoMark
 import com.ardia.mobile.SettingKey
@@ -90,11 +91,7 @@ private fun OpenFailed(reason: String, retry: () -> Unit) {
 @Composable
 private fun themeChoice(browser: Browser): ThemeChoice {
     val values by browser.store.settingValues.collectAsState()
-    return ThemeChoice(
-        color = (values[SettingKey.COLOR] as? SettingValue.Text)?.v1,
-        wallpaperColors = (values[SettingKey.DYNAMIC_COLORS] as? SettingValue.Bool)?.v1,
-        scheme = (values[SettingKey.SCHEME_CHOICE] as? SettingValue.Text)?.v1 ?: "matchMac",
-    )
+    return remember(values) { appearanceOf(values) }
 }
 
 @Composable
@@ -130,7 +127,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
     }
     LaunchedEffect(browser) { browser.notices.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(browser) { browser.downloads.finished.collect { snackbar.showSnackbar("Downloaded $it") } }
-    ArdiaRustTheme(choice, incognito = privateContext) {
+    ArdiaRustTheme(choice, incognito = privateContext, pageTone = pageTone.takeIf { surface == Surface.Browsing }) {
         val scheme = MaterialTheme.colorScheme
         val dark = LocalAppDark.current
         val covered = settingsOpen || library != null || archive || !onboarded
