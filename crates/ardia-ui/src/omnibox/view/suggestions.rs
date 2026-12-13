@@ -22,7 +22,8 @@ pub(super) fn suggestion_list(
     let live = crate::omnibox::motion::live();
     let shown = panel.result.items.len();
     let window = c.window.id.as_str();
-    let custom = chrome_slots::shown_in(SlotId::OmniboxResultRow, window);
+    let custom = chrome_slots::shown_in(SlotId::OmniboxResultRow, window)
+        || chrome_slots::inspection::inspecting(SlotId::OmniboxResultRow);
     let rows_in = look.as_ref().and_then(|l| l.rows_in);
     let height = look.as_ref().map_or_else(
         || list_height(c, variant, shown).min(list_room(c, variant)),

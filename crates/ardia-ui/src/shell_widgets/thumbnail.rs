@@ -59,6 +59,27 @@ fn cached_picture(id: &str, window: &Window, app: &App) -> Option<Arc<gpui::Rend
     view.host.tab_picture(&tab.id)
 }
 
+fn thumbnail_corners(
+    style: Option<&CompiledStyle>,
+    radius: Option<f64>,
+    rem: Pixels,
+) -> gpui::Corners<Pixels> {
+    let (Some(style), None) = (style, radius) else {
+        return gpui::Corners::all(px(finite(radius, 0., 64., 0.)));
+    };
+    let base = &style.base;
+    let edges = &base.border_widths;
+    let corners = &base.corner_radii;
+    let length = |length: Option<gpui::AbsoluteLength>| length.unwrap_or_default().to_pixels(rem);
+    let inner = |outer, a, b| (length(outer) - length(a).max(length(b))).max(px(0.));
+    gpui::Corners {
+        top_left: inner(corners.top_left, edges.top, edges.left),
+        top_right: inner(corners.top_right, edges.top, edges.right),
+        bottom_left: inner(corners.bottom_left, edges.bottom, edges.left),
+        bottom_right: inner(corners.bottom_right, edges.bottom, edges.right),
+    }
+}
+
 impl NativeWidget for TabThumbnailWidget {
     fn props_type(&self) -> &str {
         "{ tabId: string; radius?: number }"
@@ -75,7 +96,7 @@ impl NativeWidget for TabThumbnailWidget {
             .prop_str("tabId")
             .filter(|tab| self.0 && !tab.is_empty() && tab.len() <= 256)
             .and_then(|id| cached_picture(id, window, app));
-        let radius = finite(cx.prop_f64("radius"), 0.0, 64.0, 0.0);
+        let corners = thumbnail_corners(cx.style, cx.prop_f64("radius"), window.rem_size());
         styled(div().relative().overflow_hidden(), cx.style)
             .when_some(picture, |element, picture| {
                 element.debug_selector(|| "tab-thumbnail".into()).child(
@@ -83,10 +104,39 @@ impl NativeWidget for TabThumbnailWidget {
                         .absolute()
                         .inset_0()
                         .size_full()
-                        .rounded(px(radius))
+                        .rounded_tl(corners.top_left)
+                        .rounded_tr(corners.top_right)
+                        .rounded_bl(corners.bottom_left)
+                        .rounded_br(corners.bottom_right)
                         .object_fit(gpui::ObjectFit::Cover),
                 )
             })
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thumbnail_inherits_inner_corners_unless_radius_is_explicit() {
+        let style = ardia_shell::style::compile(
+            "rounded-lg rounded-tl-sm border-2 border-l-4",
+            &ardia_shell::ThemePalette::dark(),
+        );
+        let corners = thumbnail_corners(Some(&style), None, px(16.));
+        assert_eq!(corners.top_left, px(0.));
+        assert_eq!(corners.top_right, px(6.));
+        assert_eq!(corners.bottom_left, px(4.));
+        assert_eq!(corners.bottom_right, px(6.));
+        assert_eq!(
+            thumbnail_corners(Some(&style), Some(0.), px(16.)),
+            gpui::Corners::all(px(0.))
+        );
+        assert_eq!(
+            thumbnail_corners(Some(&style), Some(5.), px(16.)),
+            gpui::Corners::all(px(5.))
+        );
     }
 }

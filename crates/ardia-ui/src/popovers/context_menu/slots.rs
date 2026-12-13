@@ -62,21 +62,16 @@ pub(super) fn placed_menu(
     takes_focus: bool,
     target: Option<&MenuTarget>,
 ) -> AnyElement {
-    let stock = || {
-        MenuList {
-            at,
-            id,
-            entries,
-            p: *c.p,
-            emit: c.emit.clone(),
-            takes_focus,
-        }
-        .into_any_element()
-    };
-    let body = if let Some((slot, key)) = target.and_then(menu_slot) {
-        crate::chrome_slots::compose(slot, c.window.id.as_str(), key, stock)
-    } else {
-        stock()
+    let body = MenuList {
+        at,
+        id,
+        entries,
+        p: *c.p,
+        emit: c.emit.clone(),
+        takes_focus,
+        placement: target
+            .filter(|target| menu_slot(target).is_some())
+            .map(|target| (c.window.id.clone(), target.clone())),
     };
     deferred(
         anchored()
@@ -86,4 +81,50 @@ pub(super) fn placed_menu(
     )
     .with_priority(3)
     .into_any_element()
+}
+
+pub(super) fn compose_menu(
+    target: Option<&MenuTarget>,
+    window: &str,
+    stock: gpui::Div,
+    mounted: std::rc::Rc<std::cell::Cell<bool>>,
+) -> gpui::Div {
+    let Some((slot, key)) = target.and_then(menu_slot) else {
+        return stock;
+    };
+    if !shown_for(slot, window, key) && !crate::chrome_slots::inspection::inspecting(slot) {
+        return stock;
+    }
+    mounted.set(false);
+    gpui::div().child(crate::chrome_slots::compose(slot, window, key, || {
+        crate::chrome_slots::tracked(stock.into_any_element(), mounted)
+    }))
+}
+
+pub(super) fn focus_menu(
+    keys: &gpui::Entity<super::MenuKeys>,
+    emit: &crate::msg::Emit,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    if !keys.read(cx).focused {
+        let restore = window.focused(cx);
+        let focus = keys.read(cx).focus.clone();
+        let watched = focus.clone();
+        let emit = emit.clone();
+        let blur = window.on_focus_out(&focus, cx, move |_, window, cx| {
+            if watched.is_rendered(window) && !watched.contains_focused(window, cx) {
+                emit.send(Msg::Menu(None), window, cx);
+            }
+        });
+        keys.update(cx, |keys, _| {
+            keys.focused = true;
+            keys.blur = Some(blur);
+        });
+        let window_id = window.window_handle().window_id();
+        super::FOCUS_BACK.with_borrow_mut(|back| {
+            back.insert(window_id, (focus.clone(), restore));
+        });
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
+    }
 }

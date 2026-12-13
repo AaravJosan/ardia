@@ -987,6 +987,7 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
     };
     crate::chrome_surfaces::downloads(
         c,
+        shown.held,
         panel,
         [
             header.into_any_element(),

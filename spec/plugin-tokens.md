@@ -23,7 +23,7 @@ export function reset() {
 }
 ```
 
-The active host selects the most specific matching site rule for each plugin. The result affects browser chrome globally while that host is active. Web content keeps its own CSS. Use `mode` to restrict a rule to `light` or `dark`. The default is `any`.
+The active host selects one matching site rule for each plugin. A literal host wins over a wildcard. Among matching rules of the same kind, the longest name wins. The result affects browser chrome globally while that host is active. Web content keeps its own CSS. Use `mode` to restrict a rule to `light` or `dark`. The default is `any`.
 
 The browser layers each plugin’s matching declarations in order, then its matching site rule. Later values replace individual fields, including nested size and radius names. Arrays such as `layout.hide` replace the whole list. A runtime `apply` replaces that plugin’s base declarations. Use `apply(null)` to remove its base, `applyForSite(host, null)` to remove one site rule, or `clear()` to remove both. Disabling the plugin removes its overrides and reveals the latest underlying settings.
 
@@ -41,6 +41,6 @@ The browser layers each plugin’s matching declarations in order, then its matc
 | `icons` | Map SF Symbol names to replacement names using lowercase letters, digits and dots. |
 | `motion.durationScale` | 0–3 times the duration of newly targeted shared tweens. Zero makes those transitions immediate. |
 | `motion.responseScale` | 0.5–2 times the response time of shared springs, Peek and the tab switcher. Lower values respond faster. |
-| `motion.dampingScale` | 0.75–1.5 times the damping ratio of shared springs and the tab switcher. Higher values reduce oscillation. |
+| `motion.dampingScale` | 0.75–1.5 times the damping ratio of shared springs and the tab switcher. Higher values reduce oscillation. Tab-switcher focus stops at the target even if damping is low or the selection changes mid-flight. |
 
-Each multiplier defaults to 1. The motion controls leave input timeouts and existing reduced-motion decisions alone. Invalid values reject the rule before it changes the running theme.
+Selection thumbs, button presses and swipe overlays retain the response and damping from the start of each transition. Each multiplier defaults to 1. The motion controls leave input timeouts and existing reduced-motion decisions alone. Invalid values reject the rule before it changes the running theme.

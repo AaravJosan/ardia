@@ -488,7 +488,7 @@ fn bind_key(
         .map_err(|error| error.to_string())
 }
 
-pub type CommandFired = Arc<dyn Fn(&str, &str) + Send + Sync>;
+pub type CommandFired = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
 pub fn install(
     cx: &mut App,

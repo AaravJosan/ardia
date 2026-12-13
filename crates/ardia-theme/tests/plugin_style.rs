@@ -25,6 +25,9 @@ fn global_tokens_compose_and_clear_to_the_latest_user_theme() {
     let mut base = parse_look("base", spec.as_object().unwrap(), &mut problems).unwrap();
     assert!(problems.is_empty());
     set_active_look(Some(base.clone()));
+    let initial_curve = Spring::SNAPPY.snapshot();
+    let initial_value = initial_curve.value(0.1, 0.);
+    let initial_settle = initial_curve.settling_time(0.001);
     let native_frequency = Spring::SNAPPY.angular_frequency();
     let native_damping = Spring::SNAPPY.damping();
     let duration = Duration::from_millis(160);
@@ -42,6 +45,11 @@ fn global_tokens_compose_and_clear_to_the_latest_user_theme() {
     })));
     assert!(set_overlay(Some(combined.clone())));
     assert!(!set_overlay(Some(combined)));
+    assert_eq!(initial_curve.value(0.1, 0.), initial_value);
+    assert_eq!(initial_curve.settling_time(0.001), initial_settle);
+    let next_curve = Spring::SNAPPY.snapshot();
+    assert_ne!(next_curve.value(0.1, 0.), initial_value);
+    assert_ne!(next_curve.settling_time(0.001), initial_settle);
     let look = theme_look::active_look().unwrap();
     assert_eq!(look.family.as_deref(), Some("Avenir"));
     assert_eq!(look.mono, "Monaco");

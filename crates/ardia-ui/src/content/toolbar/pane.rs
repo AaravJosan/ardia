@@ -180,7 +180,10 @@ impl ToolbarPlan {
         {
             return;
         }
-        let end = self.field_left + self.field_width;
+        self.fold_navigation(row, minimum, self.field_left + self.field_width);
+    }
+
+    pub(super) fn fold_navigation(&mut self, row: &toolbar::ToolbarRow, minimum: f32, end: f32) {
         let left = if end - self.toggle_end >= minimum + row.button {
             self.toggle_end
         } else {

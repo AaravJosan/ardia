@@ -56,10 +56,14 @@ impl AppCoordinator {
             })
             .into_iter()
             .collect();
-        if let Some(window) = self.window_of(&tab)
+        let state = self.store().snapshot();
+        if let Some(window) = state
+            .tab(tab.as_str())
+            .and_then(|tab| state.windows.get(&tab.window_id))
+            && window.kind != ardia_state::windows::WindowKind::LittleArdia
             && ardia_ui::chrome_slots::shown_for(
                 ardia_ui::chrome_slots::SlotId::MenusPage,
-                window.as_str(),
+                window.id.as_str(),
                 Some(tab.as_str()),
             )
         {

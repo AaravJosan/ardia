@@ -213,7 +213,7 @@ contribution, muting the slot or entering Safe Mode restores the underlying view
 | `sidebar.tabRow`, `sidebar.groupRow` | Tab ID or group ID | Tab row or group header. Replacing a header preserves its member tabs. |
 | `tabStrip.root`, `tabStrip.leading`, `tabStrip.trailing` | — | Horizontal strip or one button-sized area at either end. System caption controls remain separate. |
 | `tabStrip.tab` | Tab ID | Tab face, including pinned tabs and split members. |
-| `toolbar.root`, `toolbar.leading`, `toolbar.omnibox`, `toolbar.trailing`, `toolbar.extensions` | Tab ID when present | Toolbar, navigation, displayed address, trailing actions or extensions. Trailing controls use the nonsplit toolbar. |
+| `toolbar.root`, `toolbar.leading`, `toolbar.omnibox`, `toolbar.trailing`, `toolbar.extensions` | Tab ID when present | Toolbar, navigation, displayed address, trailing actions or extensions. Trailing controls use the nonsplit toolbar and scroll horizontally when space is limited. |
 | `omnibox.popup`, `omnibox.input` | — | Command panel and editable field. Native focus and keyboard handling stay with Ardia. |
 | `omnibox.resultRow` | Zero-based decimal position | One suggestion row. The key carries no search text. |
 | `content.root`, `content.overlay` | Tab ID | Individual pane or whole page overlay for the active tab. |
@@ -222,7 +222,7 @@ contribution, muting the slot or entering Safe Mode restores the underlying view
 | `newTab.root` | Tab ID | Built-in new tab page. |
 | `menus.tab`, `menus.group` | Tab ID or group ID | Matching context menus use the composable in-window menu. Other items keep native menus. |
 | `menus.toolbar` | — | Reload, address, pane, downloads button, extension overflow and split menus. |
-| `menus.page` | Tab ID | The browser engine's page menu offers **Plugin actions…** to open the contributed panel for the active tab. Engine menu items stay intact. |
+| `menus.page` | Tab ID | The browser engine's page menu offers **Plugin actions…** to open the contributed panel for the active tab. Engine menu items stay intact. Little Ardia omits this action. |
 | `dock.left`, `dock.right`, `dock.top`, `dock.bottom` | — | Dock rails on each window edge. |
 | `sidebar.layout` | — | Native sidebar contents inside the existing drag and scroll container. |
 | `component.button` | Kind and element ID | Shared buttons inside the sidebar, tab strip, toolbar, bookmarks bar and Find. |
@@ -233,6 +233,8 @@ contribution, muting the slot or entering Safe Mode restores the underlying view
 | `tabSwitcher.root`, `downloads.popover`, `toast.root` | — | Switcher, downloads panel and notifications when visible. |
 | `tab.hoverCard`, `find.bar`, `peek.root` | Tab ID | Hover preview, find controls and Peek. |
 | `menus.app`, `profile.switcher`, `bookmarks.bar` | — | In-window app menu, profile menus and bookmarks bar. |
+
+While a visible download awaits approval, Ardia renders the native Downloads page and popover so Keep and Discard remain accessible.
 
 See [plugin pages](plugin-pages.md) for route ownership and eligible settings and onboarding
 panes. See [theme tokens](plugin-tokens.md) for type, spacing, layout, icons and motion.
@@ -271,9 +273,9 @@ export async function watchGroups() {
 ```
 
 Observers receive a command invocation with no drag data or page content. The newest
-available replacement wins and consumes the native action when dispatched. Plugin code
+available replacement wins. The native action runs if every replacement rejects delivery. Plugin code
 runs asynchronously. Removing the binding, disabling the plugin or entering Safe Mode
-restores native handling. Settings, plugin management, Plugin Inspector and Quit are reserved.
+restores native handling. Settings and its destinations, plugin management, Plugin Inspector and Quit are reserved.
 Hooks apply to commands routed through the browser window, committed page gestures and
 sidebar drops. OS menus and system gestures remain under platform control.
 

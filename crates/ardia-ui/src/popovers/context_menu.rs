@@ -1485,6 +1485,7 @@ struct MenuList {
     p: Palette,
     emit: Emit,
     takes_focus: bool,
+    placement: Option<(ardia_state::WindowId, MenuTarget)>,
 }
 
 #[derive(Default)]
@@ -1517,26 +1518,10 @@ impl RenderOnce for MenuList {
         if !scrolls_match(&keys.read(cx).scrolls, &path) {
             keys.update(cx, |keys, _| sync_scrolls(&mut keys.scrolls, &path));
         }
-        if self.takes_focus && !keys.read(cx).focused {
-            let restore = window.focused(cx);
-            let focus = keys.read(cx).focus.clone();
-            let watched = focus.clone();
-            let emit = self.emit.clone();
-            let blur = window.on_focus_out(&focus, cx, move |_, window, cx| {
-                if watched.is_rendered(window) && !watched.contains_focused(window, cx) {
-                    emit.send(Msg::Menu(None), window, cx);
-                }
-            });
-            keys.update(cx, |keys, _| {
-                keys.focused = true;
-                keys.blur = Some(blur);
-            });
-            let window_id = window.window_handle().window_id();
-            FOCUS_BACK.with_borrow_mut(|back| {
-                back.insert(window_id, (focus.clone(), restore));
-            });
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        if self.takes_focus {
+            slots::focus_menu(&keys, &self.emit, window, cx);
         }
+        let mounted = std::rc::Rc::new(std::cell::Cell::new(true));
         let (focus, highlight) = {
             let keys = keys.read(cx);
             (
@@ -1545,6 +1530,7 @@ impl RenderOnce for MenuList {
             )
         };
         let on_key = {
+            let mounted = mounted.clone();
             let entries = std::rc::Rc::clone(&self.entries);
             let open = open.clone();
             let keys = keys.clone();
@@ -1556,6 +1542,13 @@ impl RenderOnce for MenuList {
                 {
                     cx.stop_propagation();
                     emit.send(Msg::Menu(None), window, cx);
+                    return;
+                }
+                if !mounted.get() {
+                    if event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        emit.send(Msg::Menu(None), window, cx);
+                    }
                     return;
                 }
                 let path = synced_path(&entries, &keys.read(cx).path, &open.read(cx).0);
@@ -1667,24 +1660,6 @@ impl RenderOnce for MenuList {
                     });
                 }
             })
-            .track_focus(&focus)
-            .on_key_down(on_key)
-            .on_action({
-                let entries = std::rc::Rc::clone(&self.entries);
-                let open = ctx.open.clone();
-                let keys = keys.clone();
-                move |_: &crate::keybindings::Dismiss, window, cx| {
-                    let path = synced_path(&entries, &keys.read(cx).path, &open.read(cx).0);
-                    let open_rows = open_indices(&entries, &open.read(cx).0);
-                    match menu_key_open(&entries, &path, &open_rows, "escape") {
-                        MenuKeyOutcome::Moved(next) => {
-                            move_keyboard(&entries, &open, &keys, next, window, cx)
-                        }
-                        _ => cx.propagate(),
-                    }
-                }
-            })
-            .on_modifiers_changed(|_, window, _| window.refresh())
             .child(level(&ctx, &self.entries, 0, "context-menu", false));
         for (depth, (_, sub)) in subs.iter().enumerate() {
             let (Some(&left), Some(&top)) = (lefts.get(depth), tops.get(depth)) else {
@@ -1699,7 +1674,31 @@ impl RenderOnce for MenuList {
                 back,
             )));
         }
-        root
+        if let Some((owner, target)) = &self.placement {
+            root = slots::compose_menu(Some(target), owner.as_str(), root, mounted.clone());
+        }
+        root.track_focus(&focus)
+            .on_key_down(on_key)
+            .on_action({
+                let entries = std::rc::Rc::clone(&self.entries);
+                let open = ctx.open;
+                let keys = keys.clone();
+                move |_: &crate::keybindings::Dismiss, window, cx| {
+                    if !mounted.get() {
+                        cx.propagate();
+                        return;
+                    }
+                    let path = synced_path(&entries, &keys.read(cx).path, &open.read(cx).0);
+                    let open_rows = open_indices(&entries, &open.read(cx).0);
+                    match menu_key_open(&entries, &path, &open_rows, "escape") {
+                        MenuKeyOutcome::Moved(next) => {
+                            move_keyboard(&entries, &open, &keys, next, window, cx)
+                        }
+                        _ => cx.propagate(),
+                    }
+                }
+            })
+            .on_modifiers_changed(|_, window, _| window.refresh())
     }
 }
 
@@ -2775,6 +2774,38 @@ mod menu_window_tests {
         assert!(!root_focused(&browser, cx));
         focus_root(&browser, cx);
         assert!(menu_open(&browser, cx).is_none());
+    }
+
+    #[gpui::test]
+    fn replacement_app_menu_takes_focus_without_running_invisible_items(cx: &mut TestAppContext) {
+        let browser = Browser::open(cx);
+        focus_root(&browser, cx);
+        let _handle = cx.update(|cx| {
+            crate::chrome_slots::register(
+                crate::chrome_slots::Contribution::new(
+                    "menu",
+                    crate::chrome_slots::SlotId::MenusApp,
+                    crate::chrome_slots::Composition::Replace,
+                    |_, _| div().child("Replacement").into_any_element(),
+                ),
+                cx,
+            )
+        });
+        for key in ["tab", "escape"] {
+            open_app_menu(&browser, cx);
+            assert!(!root_focused(&browser, cx));
+            assert!(browser.bounds(cx, "context-menu").is_none());
+            browser.host.take_calls();
+            browser.keys(cx, "up");
+            browser.keys(cx, "enter");
+            assert_eq!(quit_and_settings(&browser), (0, 0));
+            assert_eq!(menu_open(&browser, cx), Some(MenuTarget::App));
+            browser.keys(cx, key);
+            browser.redraw(cx);
+            cx.run_until_parked();
+            assert!(menu_open(&browser, cx).is_none());
+            assert!(root_focused(&browser, cx));
+        }
     }
 
     #[gpui::test]

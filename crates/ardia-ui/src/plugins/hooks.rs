@@ -20,13 +20,8 @@ pub fn supported(event: &str) -> bool {
     GESTURES.contains(&event)
         || Command::parse_id(event).is_some_and(|(command, arg)| {
             arg.is_none()
-                && !matches!(
-                    command,
-                    Command::ManagePlugins
-                        | Command::PluginInspector
-                        | Command::OpenSettings
-                        | Command::Quit
-                )
+                && crate::settings::SettingsDestination::from_command(command, None, None).is_none()
+                && !matches!(command, Command::PluginInspector | Command::Quit)
         })
 }
 
@@ -145,10 +140,21 @@ mod tests {
                 Some(Rc::new(move |who, id, _| {
                     assert_eq!((who, id), ("plugin:test", "handle"));
                     calls.set(calls.get() + 1);
+                    true
                 })),
                 cx,
             );
-            assert!(set(owner, Command::Quit.id(), Some(("handle".into(), true)), cx).is_err());
+            for command in [
+                Command::Quit,
+                Command::ManagePlugins,
+                Command::ManageExtensions,
+                Command::KeyboardShortcuts,
+                Command::Autofill,
+                Command::OpenSettings,
+                Command::PluginInspector,
+            ] {
+                assert!(set(owner, command.id(), Some(("handle".into(), true)), cx).is_err());
+            }
             set(owner, event, Some(("handle".into(), true)), cx).unwrap();
             assert!(!dispatch(event, "main", cx));
             cx.default_global::<PluginCommandRegistry>()

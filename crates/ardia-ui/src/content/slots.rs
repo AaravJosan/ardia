@@ -40,14 +40,15 @@ pub(super) fn divider_mark(
     };
     let slot = SlotId::ContentSplitDivider;
     let window = c.window.id.as_str();
-    if !chrome_slots::active(slot) {
+    let inspect = chrome_slots::inspection::inspecting(slot);
+    if !inspect && !chrome_slots::active(slot) {
         return stock();
     }
     let id = match divider.kind {
         DividerKind::Root(i) => format!("{split}:{i}"),
         DividerKind::Stack => format!("{split}:stack"),
     };
-    if !chrome_slots::shown_for(slot, window, Some(&id)) {
+    if !inspect && !chrome_slots::shown_for(slot, window, Some(&id)) {
         return stock();
     }
     chrome_slots::compose(SlotId::ContentSplitDivider, window, Some(&id), || {

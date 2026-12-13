@@ -28,7 +28,7 @@ mod pane;
 mod trailing;
 
 use crate::chrome_slots::{self, SlotId};
-use trailing::{trailing, trailing_row};
+use trailing::{slot_needed, trailing, trailing_row};
 
 use pane::pane_buttons;
 pub use pane::{
@@ -990,7 +990,7 @@ fn address(
     } else {
         field_text(c, ink, tab, hovered)
     };
-    let custom = chrome_slots::shown_for(
+    let custom = slot_needed(
         SlotId::ToolbarOmnibox,
         c.window.id.as_str(),
         Some(tab.id.as_str()),
@@ -1659,7 +1659,7 @@ fn pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed) -> AnyElement {
     let window = c.window.id.as_str();
     let left = pane.left;
     let key = pane.tab.map(|t| t.id.as_str());
-    if !chrome_slots::shown_for(SlotId::ToolbarRoot, window, key) {
+    if !slot_needed(SlotId::ToolbarRoot, window, key) {
         return stock_pane_bar(c, pane, feed, left);
     }
     div()
@@ -1874,7 +1874,7 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
         });
         controls.children(reload)
     };
-    controls = if chrome_slots::shown_for(
+    controls = if slot_needed(
         SlotId::ToolbarLeading,
         window_id,
         tab.map(|t| t.id.as_str()),

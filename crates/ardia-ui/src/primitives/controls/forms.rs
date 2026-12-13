@@ -541,8 +541,8 @@ impl SegmentedMotion {
         if selected == self.shown {
             return;
         }
-        let from = if self.thumb.running(now, SNAPPY) {
-            Some(self.thumb.value(now, SNAPPY))
+        let from = if self.thumb.running(now) {
+            Some(self.thumb.value(now))
         } else {
             self.slot(self.shown)
         };
@@ -621,10 +621,7 @@ impl RenderOnce for Segmented {
         let (slots, row_left, thumb) = state.update(cx, |motion, _| {
             motion.slots.borrow_mut().resize(count, None);
             motion.sync(selected, now, reduce);
-            let thumb = motion
-                .thumb
-                .running(now, SNAPPY)
-                .then(|| motion.thumb.value(now, SNAPPY));
+            let thumb = motion.thumb.running(now).then(|| motion.thumb.value(now));
             (Rc::clone(&motion.slots), Rc::clone(&motion.row_left), thumb)
         });
         if thumb.is_some() {

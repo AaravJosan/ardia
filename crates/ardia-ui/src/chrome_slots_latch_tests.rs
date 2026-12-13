@@ -129,6 +129,7 @@ fn plugin_shortcuts_never_fire_while_safe_mode_is_latched(cx: &mut TestAppContex
         set_command_sink(
             Some(Rc::new(move |_: &str, _: &str, _: &mut App| {
                 *counter.borrow_mut() += 1;
+                true
             })),
             cx,
         );

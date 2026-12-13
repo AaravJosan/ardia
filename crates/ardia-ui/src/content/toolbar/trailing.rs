@@ -13,6 +13,14 @@ use ardia_state::windows::Popover;
 use ardia_theme::layout::toolbar;
 use gpui::{AnyElement, MouseButton, div, prelude::*};
 
+pub(super) fn slot_needed(slot: SlotId, window: &str, key: Option<&str>) -> bool {
+    chrome_slots::shown_for(slot, window, key)
+        || chrome_slots::inspection::inspecting(slot)
+        || (slot == SlotId::ToolbarRoot
+            && (chrome_slots::shown_in(SlotId::ComponentButton, window)
+                || chrome_slots::inspection::inspecting(SlotId::ComponentButton)))
+}
+
 impl ToolbarPlan {
     pub(crate) fn reserve_plugins(&mut self, c: &Chrome, tab: Option<&Tab>) -> f32 {
         if !chrome_slots::any() {
@@ -27,14 +35,6 @@ impl ToolbarPlan {
             .field_min(row)
             + row.field_button;
         let inline = |slot| chrome_slots::inline_count(slot, window, key);
-        let leading = inline(SlotId::ToolbarLeading) as f32 * (row.button + toolbar::ITEM_GAP);
-        let reserved = if self.navigation_left.is_none() && self.field_width >= minimum + leading {
-            self.field_left += leading;
-            self.field_width -= leading;
-            leading
-        } else {
-            0.
-        };
         if tab.is_some() {
             let mut extra = inline(SlotId::ToolbarExtensions) + inline(SlotId::ToolbarTrailing);
             if extra == 0
@@ -45,16 +45,51 @@ impl ToolbarPlan {
             {
                 extra = 1;
             }
-            if extra > 0 {
-                let next = trailing_layout(row, self.items.count() + extra, c.layout.frame.radius);
-                let delta = next.field_right - self.trailing.field_right;
-                if self.field_width >= minimum + delta {
-                    self.field_width -= delta;
-                    self.trailing = next;
-                }
-            }
+            self.reserve_trailing(row, c.layout.frame.radius, minimum, extra);
         }
-        reserved
+        let leading = inline(SlotId::ToolbarLeading) as f32 * (row.button + toolbar::ITEM_GAP);
+        if self.navigation_left.is_none() && self.field_width >= minimum + leading {
+            self.field_left += leading;
+            self.field_width -= leading;
+            leading
+        } else {
+            0.
+        }
+    }
+
+    fn reserve_trailing(
+        &mut self,
+        row: &toolbar::ToolbarRow,
+        radius: f32,
+        minimum: f32,
+        extra: usize,
+    ) {
+        if extra == 0 {
+            return;
+        }
+        let count = self.items.count();
+        let end = self.field_left + self.field_width + self.trailing.field_right;
+        let full = trailing_layout(row, count + extra, radius);
+        let single = trailing_layout(row, count + 1, radius);
+        if end - self.field_left - single.field_right < minimum
+            && self.navigation_left.is_none()
+            && end >= single.field_right + minimum + row.button
+        {
+            self.fold_navigation(row, minimum, end - single.field_right);
+        }
+        let room = end - self.field_left - minimum;
+        if room >= full.field_right {
+            self.trailing = full;
+        } else if room >= single.field_right {
+            let pitch = row.extension_button + toolbar::ITEM_GAP;
+            let more = ((room - single.field_right) / pitch).floor() as usize;
+            self.trailing = trailing_layout(row, count + 1 + more, radius);
+        } else if count == 0 && end >= minimum + row.button + single.field_right {
+            self.navigation_left = Some(0.);
+            self.field_left = row.button;
+            self.trailing = single;
+        }
+        self.field_width = (end - self.field_left - self.trailing.field_right).max(0.);
     }
 }
 
@@ -69,7 +104,10 @@ pub(super) fn trailing(
     let controls = trailing_row(bar, tab, actions, items, "toolbar-trailing");
     let window = bar.c.window.id.as_str();
     let top = px(row.center - row.extension_button / 2.0);
-    if !chrome_slots::shown_for(SlotId::ToolbarTrailing, window, Some(tab.id.as_str())) {
+    let key = Some(tab.id.as_str());
+    if !slot_needed(SlotId::ToolbarTrailing, window, key)
+        && !chrome_slots::shown_for(SlotId::ToolbarExtensions, window, key)
+    {
         return controls
             .absolute()
             .right(px(layout.items_right))
@@ -77,16 +115,21 @@ pub(super) fn trailing(
             .into_any_element();
     }
     div()
+        .id("plugin-toolbar-scroll")
+        .debug_selector(|| "plugin-toolbar-scroll".into())
+        .flex()
+        .overflow_x_scroll()
+        .w(px(layout.items_width))
         .absolute()
         .right(px(layout.items_right))
         .top(top)
         .h(px(row.extension_button))
-        .child(chrome_slots::compose(
+        .child(div().flex_none().child(chrome_slots::compose(
             SlotId::ToolbarTrailing,
             window,
             Some(tab.id.as_str()),
             || controls.into_any_element(),
-        ))
+        )))
         .into_any_element()
 }
 
@@ -153,7 +196,7 @@ pub(super) fn trailing_row(
             let append = |el| extension_actions(el, bar, tab, actions, items);
             let window = c.window.id.as_str();
             let key = Some(tab.id.as_str());
-            if id == "toolbar-trailing" && chrome_slots::shown_for(SlotId::ToolbarExtensions, window, key) {
+            if id == "toolbar-trailing" && slot_needed(SlotId::ToolbarExtensions, window, key) {
                 target.child(chrome_slots::compose(SlotId::ToolbarExtensions, window, key, || {
                     let inner = div()
                         .id("toolbar-extension-actions")

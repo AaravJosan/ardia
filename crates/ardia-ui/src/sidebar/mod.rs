@@ -1646,7 +1646,7 @@ fn anchored_top_apps(c: &Chrome, slots: &[Option<usize>], page_height: f32) -> O
     let current = &c.window.profile_id;
     let order = &c.state.profile_order;
     let (first, second) = (&order[*first], &order[*second]);
-    if !pinned_shown() || !ardia_state::pin_share::top_apps_shared(c.state, first, second) {
+    if !slots::can_anchor_pins(c, first, second) {
         return None;
     }
     let fits = |profile: &ProfileId| {

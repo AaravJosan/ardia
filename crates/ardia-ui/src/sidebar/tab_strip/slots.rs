@@ -10,7 +10,9 @@ pub(super) fn tab_chip_tucked(
     let slot = SlotId::TabStripTab;
     let window = c.window.id.as_str();
     let stock = || native_tab_chip(c, tab, width, tuck);
-    if !shown_for(slot, window, Some(tab.id.as_str())) {
+    if !crate::chrome_slots::inspection::inspecting(SlotId::TabStripTab)
+        && !shown_for(slot, window, Some(tab.id.as_str()))
+    {
         return stock();
     }
     div()
@@ -23,7 +25,9 @@ pub(super) fn tab_chip_tucked(
 
 pub(super) fn split_part(c: &Chrome, id: &TabId, part: AnyElement) -> AnyElement {
     let window = c.window.id.as_str();
-    if !shown_for(SlotId::TabStripTab, window, Some(id.as_str())) {
+    if !crate::chrome_slots::inspection::inspecting(SlotId::TabStripTab)
+        && !shown_for(SlotId::TabStripTab, window, Some(id.as_str()))
+    {
         return part;
     }
     div()

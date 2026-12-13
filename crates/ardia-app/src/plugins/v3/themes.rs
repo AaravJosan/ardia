@@ -348,7 +348,7 @@ impl PluginThemes {
             self.sites
                 .iter()
                 .filter(|(site, _, overlay)| site_matches(site, host) && overlay.applies(dark))
-                .max_by_key(|(site, _, _)| site.len())
+                .max_by_key(|(site, _, _)| (!site.starts_with("*."), site.len()))
                 .map(|(_, _, overlay)| overlay)
         });
         out.extend(site);

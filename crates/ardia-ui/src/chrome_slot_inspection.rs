@@ -68,6 +68,7 @@ pub(super) fn track(
             | SlotId::ToolbarRoot
             | SlotId::ToolbarLeading
             | SlotId::ToolbarTrailing
+            | SlotId::ToolbarExtensions
             | SlotId::ToolbarOmnibox
             | SlotId::BookmarksBar
             | SlotId::FindBar
@@ -131,7 +132,7 @@ impl Drop for Restore {
 
 impl Element for Probe {
     type RequestLayoutState = ();
-    type PrepaintState = ();
+    type PrepaintState = Option<(Option<gpui::HitboxLayer>, gpui::HitboxLayer)>;
     fn request_layout(
         &mut self,
         _: Option<&GlobalElementId>,
@@ -151,8 +152,12 @@ impl Element for Probe {
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) {
+    ) -> Self::PrepaintState {
+        let pick = picking() && !private_window(&self.selection.window);
+        let stack =
+            (pick && self.selection.slot == SlotId::ToastRoot).then(|| window.hitbox_layer());
         self.child.prepaint(window, cx);
+        pick.then(|| (stack, window.hitbox_layer()))
     }
     fn paint(
         &mut self,
@@ -160,7 +165,7 @@ impl Element for Probe {
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
-        _: &mut (),
+        layer: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -181,14 +186,16 @@ impl Element for Probe {
                 gpui::BorderStyle::default(),
             ));
         }
-        if pick && !private_window(&self.selection.window) {
+        if pick && let Some((stack, layer)) = layer.take() {
             let selection = self.selection.clone();
             let bounds = bounds.intersect(&window.content_mask().bounds);
-            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture
                     && event.button == MouseButton::Left
-                    && bounds.contains(&event.position)
+                    && (bounds.contains(&event.position)
+                        || stack.is_some_and(|start| !start.is_hovered_at(event.position, window)))
                     && picking()
+                    && layer.is_hovered_at(event.position, window)
                 {
                     cx.stop_propagation();
                     change(

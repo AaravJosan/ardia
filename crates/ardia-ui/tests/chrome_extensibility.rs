@@ -1200,7 +1200,8 @@ fn a_plugin_chord_reaches_its_plugin_while_a_native_page_holds_keyboard_focus(
         ardia_ui::keybindings::plugins::set_command_sink(
             Some(std::rc::Rc::new(
                 move |owner: &str, command: &str, _: &mut gpui::App| {
-                    seen.lock().push((owner.to_owned(), command.to_owned()))
+                    seen.lock().push((owner.to_owned(), command.to_owned()));
+                    true
                 },
             )),
             cx,
@@ -1279,7 +1280,8 @@ fn a_key_after_a_finished_plugin_prefix_stays_with_the_focused_page(cx: &mut Tes
         ardia_ui::keybindings::plugins::set_command_sink(
             Some(std::rc::Rc::new(
                 move |_: &str, command: &str, _: &mut gpui::App| {
-                    seen.lock().push(command.to_owned())
+                    seen.lock().push(command.to_owned());
+                    true
                 },
             )),
             cx,

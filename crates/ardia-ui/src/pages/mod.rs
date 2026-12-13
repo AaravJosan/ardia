@@ -224,6 +224,9 @@ pub fn internal_page(
                 bookmarks::BookmarksPage::new(c, tab, query).into_any_element()
             })
         }
+        InternalPage::Downloads if downloads::shown_downloads(c.state, &c.window.id).held => {
+            downloads::DownloadsPage::new(c, tab).into_any_element()
+        }
         InternalPage::Downloads => chrome_slots::compose(SlotId::DownloadsRoot, window, id, || {
             downloads::DownloadsPage::new(c, tab).into_any_element()
         }),

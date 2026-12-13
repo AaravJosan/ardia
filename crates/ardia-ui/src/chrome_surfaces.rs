@@ -73,9 +73,15 @@ pub(crate) fn peek(
     ))
 }
 
-pub(crate) fn downloads(c: &Chrome, panel: PagePanel, children: [AnyElement; 4]) -> AnyElement {
+pub(crate) fn downloads(
+    c: &Chrome,
+    held: bool,
+    panel: PagePanel,
+    children: [AnyElement; 4],
+) -> AnyElement {
     let window = c.window.id.as_str();
-    if !inspecting(SlotId::DownloadsPopover) && !shown_in(SlotId::DownloadsPopover, window) {
+    if held || !inspecting(SlotId::DownloadsPopover) && !shown_in(SlotId::DownloadsPopover, window)
+    {
         return panel.children(children).into_any_element();
     }
     panel

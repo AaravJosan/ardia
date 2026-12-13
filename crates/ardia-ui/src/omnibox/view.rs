@@ -1,7 +1,8 @@
 mod layout;
+mod slots;
 mod suggestions;
 
-use crate::chrome_slots::{self, SlotId};
+use crate::chrome_slots;
 use suggestions::suggestion_list;
 
 use layout::{Footer, fit_toolbar, snap};
@@ -920,22 +921,23 @@ fn site_controls_button(c: &Chrome) -> AnyElement {
         .into_any_element()
 }
 
-fn body(c: &Chrome, variant: Variant, panel: Option<&CommandPanel>, width: f32) -> gpui::Div {
+fn body(
+    c: &Chrome,
+    variant: Variant,
+    command: Option<(&CommandPanel, AnyElement)>,
+    width: f32,
+) -> gpui::Div {
+    let panel = command.as_ref().map(|(panel, _)| *panel);
     let compact = c.state.settings.compact_toolbar;
     let hero = variant.hero();
     let dropdown = variant == Variant::Dropdown;
-    let field = match panel {
-        Some(panel) => div()
+    let field = match command {
+        Some((_, input)) => div()
             .debug_selector(|| "command-field".into())
             .flex_1()
             .min_w_0()
             .mt(px(field_lift(variant)))
-            .child(chrome_slots::compose(
-                SlotId::OmniboxInput,
-                c.window.id.as_str(),
-                None,
-                || panel.input.clone().into_any_element(),
-            ))
+            .child(input)
             .into_any_element(),
         None => static_field(c, variant),
     };
@@ -1127,12 +1129,7 @@ pub fn command_panel(c: &Chrome, panel: &CommandPanel) -> AnyElement {
                 .when_some(panel.scope.as_ref(), |this, scope| {
                     this.child(scope_pulse(c, scope, radius))
                 })
-                .child(chrome_slots::compose(
-                    SlotId::OmniboxPopup,
-                    c.window.id.as_str(),
-                    None,
-                    || body(c, variant, Some(panel), frame.width).into_any_element(),
-                )),
+                .child(slots::popup(c, variant, panel, frame.width, live)),
         )
         .children(menu)
         .into_any_element()

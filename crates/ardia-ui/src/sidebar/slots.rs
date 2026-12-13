@@ -176,3 +176,10 @@ fn native_sidebar_body(c: &Chrome) -> AnyElement {
         .children(drag::pin_slot_overlay(surface))
         .into_any_element()
 }
+
+pub(super) fn can_anchor_pins(c: &Chrome, first: &ProfileId, second: &ProfileId) -> bool {
+    pinned_shown()
+        && ardia_state::pin_share::top_apps_shared(c.state, first, second)
+        && !has_pinned(c, first)
+        && !has_pinned(c, second)
+}

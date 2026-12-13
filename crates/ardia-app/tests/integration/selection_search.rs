@@ -92,3 +92,43 @@ fn the_page_menu_names_and_searches_with_the_default_engine() {
         h.urls()
     );
 }
+
+#[gpui::test]
+fn page_plugin_actions_are_available_only_in_windows_that_can_show_them(
+    cx: &mut gpui::TestAppContext,
+) {
+    use ardia_ui::chrome_slots::{self, Composition, Contribution, SlotId};
+    use gpui::IntoElement;
+
+    let h = harness();
+    let url = "https://page.example/";
+    let main = h.open_active(url);
+    let little = h
+        .app
+        .dispatch_action(ardia_state::Action::OpenWindow {
+            kind: ardia_state::windows::WindowKind::LittleArdia,
+            profile: None,
+            url: Some(url.into()),
+            frame: None,
+        })
+        .unwrap()
+        .window
+        .unwrap();
+    h.pump();
+    let _handle = cx.update(|cx| {
+        chrome_slots::register(
+            Contribution::new("menu", SlotId::MenusPage, Composition::Append, |_, _| {
+                gpui::div().into_any_element()
+            }),
+            cx,
+        )
+    });
+    let offered = |tab| {
+        h.engine
+            .simulate_context_menu(h.live(tab), ContextMenuTarget::Page(url.into()))
+            .iter()
+            .any(|entry| entry.id == "ardia.pluginPageMenu")
+    };
+    assert!(offered(&main));
+    assert!(!offered(&h.active(&little)));
+}

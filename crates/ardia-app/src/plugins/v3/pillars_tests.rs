@@ -606,3 +606,24 @@ fn style_only_themes_follow_the_mode_and_validate_at_the_plugin_boundary() {
         assert!(parse_override(&invalid).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn literal_site_themes_beat_wildcards_in_either_order() {
+    let exact = parse_override(&json!({"spacingScale":1.1})).unwrap();
+    let wildcard = parse_override(&json!({"spacingScale":0.8})).unwrap();
+    let mut themes = PluginThemes::default();
+    themes
+        .sites
+        .push(("example.org".into(), "site".into(), exact.clone()));
+    themes
+        .sites
+        .push(("*.example.org".into(), "all".into(), wildcard.clone()));
+    for _ in 0..2 {
+        assert_eq!(themes.for_host(Some("example.org"), true), vec![&exact]);
+        assert_eq!(
+            themes.for_host(Some("docs.example.org"), true),
+            vec![&wildcard]
+        );
+        themes.sites.reverse();
+    }
+}

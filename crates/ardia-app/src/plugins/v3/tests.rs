@@ -698,7 +698,8 @@ fn bound_shortcuts_dispatch_from_live_key_input_and_release_with_the_plugin(
         set_command_sink(
             Some(std::rc::Rc::new(
                 move |owner: &str, command: &str, _: &mut gpui::App| {
-                    seen.lock().push((owner.to_owned(), command.to_owned()))
+                    seen.lock().push((owner.to_owned(), command.to_owned()));
+                    true
                 },
             )),
             cx,
