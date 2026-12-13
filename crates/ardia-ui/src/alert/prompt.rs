@@ -52,6 +52,8 @@ impl Render for WindowPrompt {
             view.read(cx).look.p
         } else if let Some(Some(view)) = window.root::<crate::import::ImportWindowView>() {
             view.read(cx).look.p
+        } else if let Some(Some(view)) = window.root::<crate::onboarding::OnboardingWindowView>() {
+            view.read(cx).look.p
         } else {
             super::default_palette(window.appearance())
         };
@@ -65,7 +67,12 @@ impl Render for WindowPrompt {
         }
         let cancel = self.actions.iter().position(gpui::PromptButton::is_cancel);
         let dismiss = cancel.or_else(|| (self.actions.len() == 1).then_some(0));
-        let stacked = self.actions.len() > 2;
+        let (width, height) = crate::scale::logical_size(window.viewport_size());
+        let available = width * 0.9;
+        let compact = height < ardia_theme::layout::LITTLE_ARDIA_MIN_SIZE[1];
+        let gap = if compact { space::XS } else { space::M };
+        let narrow = available < SheetSize::S.width();
+        let stacked = self.actions.len() > 2 || narrow;
         let order = cancel
             .into_iter()
             .chain((0..self.actions.len()).filter(|&i| Some(i) != cancel));
@@ -85,11 +92,14 @@ impl Render for WindowPrompt {
                 .child(
                     PushButton::new(("prompt-action", index), action.label().clone(), &p)
                         .kind(kind)
-                        .height(super::BUTTON_HEIGHT)
+                        .when(!compact, |button| button.height(super::BUTTON_HEIGHT))
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(PromptResponse(index)))),
                 )
         });
         let dialog = Dialog::sheet(("window-prompt", cx.entity_id()), SheetSize::S, &p)
+            .max_width(available)
+            .when(narrow, |dialog| dialog.pad(space::L))
+            .when(compact, |dialog| dialog.pad(space::S))
             .when_some(dismiss, |dialog, index| {
                 let cancel = move |_: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
                     cx.emit(PromptResponse(index));
@@ -103,7 +113,12 @@ impl Render for WindowPrompt {
                     .id("prompt-title")
                     .debug_selector(|| "prompt-title".into())
                     .w_full()
-                    .max_h(window.viewport_size().height * 0.4)
+                    .flex_none()
+                    .max_h(if compact {
+                        px(line_height::title() * 2.)
+                    } else {
+                        window.viewport_size().height * 0.4
+                    })
                     .overflow_y_scroll()
                     .whitespace_normal()
                     .child(dialog_title(self.title.clone(), None, None, &p)),
@@ -112,7 +127,7 @@ impl Render for WindowPrompt {
                 div()
                     .id("prompt-detail")
                     .debug_selector(|| "prompt-detail".into())
-                    .mt(px(space::M))
+                    .mt(px(gap))
                     .w_full()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -123,11 +138,11 @@ impl Render for WindowPrompt {
             }))
             .child(
                 div()
-                    .mt(px(space::XL))
+                    .mt(px(if compact { gap } else { space::XL }))
                     .flex()
                     .flex_none()
                     .when(stacked, |row| row.flex_col())
-                    .gap(px(space::M))
+                    .gap(px(gap))
                     .children(buttons),
             );
         div()

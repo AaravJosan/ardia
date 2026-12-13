@@ -466,6 +466,7 @@ fn linux_prompts_keep_the_callers_indices_and_actions_above_long_text(cx: &mut T
         )
     });
     visual.run_until_parked();
+    let title = visual.debug_bounds("prompt-title").expect("title");
     let detail = visual
         .debug_bounds("prompt-detail")
         .expect("scrolling detail");
@@ -473,6 +474,11 @@ fn linux_prompts_keep_the_callers_indices_and_actions_above_long_text(cx: &mut T
     let last = visual
         .debug_bounds("prompt-action-2")
         .expect("Always Allow");
+    let line = crate::scale::px(crate::primitives::tokens::line_height::title());
+    assert!(
+        title.size.height >= line && title.bottom() < detail.top(),
+        "{title:?} {line:?}"
+    );
     assert!(detail.bottom() < first.top() && first.bottom() < last.top());
     visual.update(|window, _| assert!(last.bottom() < window.viewport_size().height));
     press(cx, window, "enter");
@@ -493,4 +499,28 @@ fn linux_prompts_keep_the_callers_indices_and_actions_above_long_text(cx: &mut T
     cx.run_until_parked();
     press(cx, window, "escape");
     assert_eq!(answer.try_recv(), Ok(Some(0)));
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn enter_keeps_both_profiles_on_an_import_conflict(cx: &mut TestAppContext) {
+    cx.update(crate::alert::install_prompt_builder);
+    let browser = Browser::open(cx);
+    let window = browser.handle.into();
+    let mut visual = VisualTestContext::from_window(window, cx);
+    let mut reply = visual.update(|window, cx| {
+        crate::host::confirmation_prompt(
+            true,
+            "Import this data as a new profile to avoid data loss.",
+            "Replace this profile",
+            "Import as new profile",
+        )
+        .show(window, cx, "Import as new profile?")
+    });
+    visual.run_until_parked();
+    let new = visual.debug_bounds("prompt-action-1").expect("new");
+    let replace = visual.debug_bounds("prompt-action-0").expect("replace");
+    assert!(new.right() < replace.left() && new.top() == replace.top());
+    press(cx, window, "enter");
+    assert_eq!(reply.try_recv(), Ok(Some(1)));
 }
