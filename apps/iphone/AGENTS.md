@@ -5,9 +5,8 @@ applies (no comments in code, no attribution, issues first). `apps/phone/AGENTS.
 
 ## What this is
 
-A SwiftUI iPhone app that replaces the Expo iPhone app in `apps/phone`. It ports the latest Expo redesign as it is,
-with native components first and UIKit only where SwiftUI has no equivalent (WKWebView hosting). Android stays on
-Expo, and so does the Expo iPhone build until this app ships.
+This SwiftUI app runs alongside Expo. The native Android app in `apps/android` shares its Rust core.
+Both shipping apps still use Expo. Use UIKit for features such as WKWebView hosting that need it.
 
 Logic shared with the Mac lives in Rust and reaches Swift through UniFFI. UniFFI is pinned to `=0.33.0` and uses proc
 macros. The app links a single Rust static library: `ardia-mobile`, which also re-exports the `packages/core-rs` C
@@ -192,13 +191,8 @@ These are read only when `ArdiaTestBuild` is YES (the Debug configuration). Rele
   have not been tested on hardware. Only the simulator and unit tests cover them.
 - Whether a reinstalled Expo build reads sync state that the native app has advanced (`chainSeen`, applied ranges) is
   not tested.
-- Stop Sync in the native app deletes the shared `Ardia Sync Key` Keychain item, so a reinstalled Expo build loses its
-  pairing too.
-- `mobile-core.yml` has never run on GitHub. CI also does not build the app or run the `ArdiaUI` and `ArdiaRuntime`
-  tests yet.
+- The development app has its own Keychain access group. In a future in-place upgrade, a successful Stop Sync
+  would delete the migrated key. Check rollback with a test pairing before changing the app identity.
+- `mobile-core.yml` builds the app and runs `ArdiaUI` on macOS and `ArdiaRuntime` on an iOS simulator.
 - Intel and `x86_64` simulators are unsupported (arm64 slices only).
-- Open items from the branch review (`Low`), still unfixed:
-  - `WebTab.unload()` does not call `state.cancelRequests()`, so a pending alert or download continuation can stay
-    queued for a web view that is gone. `discard()` does cancel them.
-  - Swift keeps the recovery phrase and pending sync entropy in `String`/`Data` that is released without being wiped.
-- The rest of the review's High, Medium and Low items are fixed on this branch. Their commits explain why.
+- Swift releases the recovery phrase and pending sync entropy without wiping the underlying storage.
