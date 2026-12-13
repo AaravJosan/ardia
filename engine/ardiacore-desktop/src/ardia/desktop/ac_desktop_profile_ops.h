@@ -2,6 +2,7 @@
 #define ARDIA_DESKTOP_AC_DESKTOP_PROFILE_OPS_H_
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <set>
@@ -129,6 +130,8 @@ class DesktopPrivateSessions {
   void SetHooks(DesktopPrivateSessionHooks hooks);
   std::string IssueName(std::string_view profile);
   bool IsReleased(std::string_view name) const;
+  std::optional<std::string> NameForOffer(Profile* profile,
+                                          std::string preferred) const;
   bool IsEnding(Profile* profile) const;
   void Open(const std::string& name, Profile* original, Opened opened);
   void Release(const std::string& name,
@@ -153,7 +156,7 @@ class DesktopPrivateSessions {
   std::set<std::string, std::less<>> active_names_;
   std::set<Session*> sessions_;
   std::set<std::string> released_;
-  std::vector<Waiting> resuming_;
+  std::deque<Waiting> resuming_;
   bool resume_posted_ = false;
   DesktopPrivateSessionHooks hooks_;
   base::WeakPtrFactory<DesktopPrivateSessions> weak_factory_{this};

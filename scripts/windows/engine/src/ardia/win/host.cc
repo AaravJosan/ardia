@@ -1372,14 +1372,19 @@ void Host::NoteOpened(Browser* browser,
   if (auto found = hosted_.find(browser); found != hosted_.end()) {
     parent = found->second.parent;
   }
-  const std::string offered_profile = NameOf(browser, model, index);
+  const auto offered_profile = PrivateSessions::Get()->NameForOffer(
+      Profile::FromBrowserContext(contents->GetBrowserContext()),
+      NameOf(browser, model, index));
+  if (!offered_profile) {
+    return;
+  }
   ardia::desktop::DesktopOpenedTab opened = core_.BuildOpenedTab(
       browser, model, contents, index, foreground, ParentId(parent),
-      offered_profile);
+      *offered_profile);
   core_.NoteOffer(
       contents, ParentId(parent),
       ardiacore::TestInstance() ? kTestOfferDeadline : kOfferDeadline,
-      base::SingleThreadTaskRunner::GetCurrentDefault(), offered_profile);
+      base::SingleThreadTaskRunner::GetCurrentDefault(), *offered_profile);
   if (opened.popup || !opened.foreground || opened.foreign ||
       opened.opener_key.empty() || !OpenRequest::FromWebContents(contents)) {
     Emit("tab.opened", std::move(opened.payload));

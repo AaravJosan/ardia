@@ -3090,11 +3090,17 @@ class LinuxAppHost : public BrowserCollectionObserver,
     if (auto found = hosted_.find(browser); found != hosted_.end()) {
       parent = found->second.parent;
     }
-    const std::string offered_profile = NameOfProfile(browser, model, index);
+    const auto offered_profile =
+        ardia::desktop::DesktopPrivateSessions::Get()->NameForOffer(
+            Profile::FromBrowserContext(contents->GetBrowserContext()),
+            NameOfProfile(browser, model, index));
+    if (!offered_profile) {
+      return;
+    }
     core_.NoteOffer(contents, parent, kOfferDeadline, ui_task_runner_,
-                    offered_profile);
+                    *offered_profile);
     ardia::desktop::DesktopOpenedTab opened = core_.BuildOpenedTab(
-        browser, model, contents, index, foreground, parent, offered_profile);
+        browser, model, contents, index, foreground, parent, *offered_profile);
     Emit("tab.opened", std::move(opened.payload));
   }
 

@@ -1031,25 +1031,31 @@ class WebUIProcessPolicyTests(unittest.TestCase):
                 self.compile_and_run(HOST_HARNESS.replace('@HOST@', host_recovery_source(host)), '-Wno-unused-parameter')
 
     @unittest.skipUnless(shutil.which(os.environ.get('CXX', 'c++')), 'no C++ compiler')
-    def test_private_release_requires_the_complete_issued_name(self):
+    def test_private_release_cancels_pending_opens_and_retires_only_the_issued_name(self):
         header = (DESKTOP / 'ac_desktop_profile_ops.h').read_text()
         source = (DESKTOP / 'ac_desktop_profile_ops.cc').read_text()
-        fields = header[header.index('  uint64_t next_token_'):header.index('  bool resume_posted_')]
+        fields = header[header.index('  uint64_t next_token_'):header.index('  DesktopPrivateSessionHooks hooks_')]
         parser = source[source.index('std::optional<uint64_t> IssuedPrivateToken'):]
         parser = parser[:parser.index('\n}') + 2]
         issue = source[source.index('std::string DesktopPrivateSessions::IssueName'):
                        source.index('bool DesktopPrivateSessions::IsEnding')]
         release = source[source.index('void DesktopPrivateSessions::Release'):]
         release = release[:release.index(' else if (close_unowned_bare && at == 0 && !matched)')]
+        resume = source[source.index('void DesktopPrivateSessions::Resume()'):
+                        source.index('void DesktopPrivateSessions::Overdue(')]
+        refuse = source[source.index('void DesktopPrivateSessions::Refuse('):]
+        refuse = refuse[:refuse.index('\n}') + 2]
         self.compile_and_run(r"""
 #include <cassert>
 #include <charconv>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 namespace base {
 std::string NumberToString(uint64_t value) { return std::to_string(value); }
@@ -1060,8 +1066,19 @@ bool StringToUint64(std::string_view text, uint64_t* value) {
 }
 }
 using ProfileDirectoryFn = int;
-struct Waiting { std::string name; };
+struct Session;
+struct Profile { Session* session; };
+struct Original {
+  Profile* profile;
+  Profile* get() const { return profile; }
+};
+struct Opened {
+  std::function<void(Profile*)> callback;
+  void Run(Profile* profile) { callback(profile); }
+};
+struct Waiting { std::string name; Original original; Opened opened; };
 struct Session {
+  static Session* Of(Profile* profile) { return profile->session; }
   std::set<std::string> names;
   std::vector<Waiting> waiting;
   bool ending = false;
@@ -1069,13 +1086,61 @@ struct Session {
 struct DesktopPrivateSessions {
   std::string IssueName(std::string_view);
   bool IsReleased(std::string_view) const;
+  std::optional<std::string> NameForOffer(Profile*, std::string) const;
   void Release(const std::string&, bool, ProfileDirectoryFn);
+  void Resume();
+  static void Refuse(std::vector<Waiting>);
+  void Open(const std::string& name, Profile* profile, Opened opened) {
+    opened.Run(IsReleased(name) ? nullptr : profile);
+  }
   void End(Session* session) { session->ending = true; }
 """ + fields + '};\n' + parser + issue + release + r"""
   (void)matched;
   (void)directory;
+  Refuse(std::move(refused));
 }
+""" + resume + refuse + r"""
 int main() {
+  {
+    DesktopPrivateSessions profiles;
+    Profile profile{nullptr};
+    std::vector<int> events;
+    profiles.resuming_.push_back({"@", {&profile}, {[&](Profile* first) {
+      assert(first == &profile);
+      events.push_back(1);
+      profiles.Release("@", true, 0);
+      profiles.Open("@", &profile, {[&](Profile* later) {
+        assert(later == &profile);
+        events.push_back(3);
+      }});
+    }}});
+    profiles.resuming_.push_back({"@", {&profile}, {[&](Profile* pending) {
+      assert(!pending);
+      events.push_back(2);
+    }}});
+    profiles.resuming_.push_back({"@Work", {&profile}, {[&](Profile* other) {
+      assert(other == &profile);
+      events.push_back(4);
+    }}});
+    profiles.Resume();
+    assert((events == std::vector<int>{1, 2, 3, 4}));
+  }
+  {
+    DesktopPrivateSessions profiles;
+    Session session;
+    profiles.sessions_.insert(&session);
+    Profile private_profile{&session};
+    Profile regular{nullptr};
+    auto latest = profiles.IssueName("");
+    auto opener = profiles.IssueName("");
+    session.names = {latest, opener};
+    assert(profiles.NameForOffer(&regular, "Work") == "Work");
+    assert(profiles.NameForOffer(&private_profile, opener) == opener);
+    profiles.Release(latest, true, 0);
+    assert(profiles.NameForOffer(&private_profile, latest) == opener);
+    profiles.Release(opener, true, 0);
+    assert(!profiles.NameForOffer(&private_profile, opener));
+  }
   for (bool bare : {false, true}) {
     DesktopPrivateSessions profiles;
     Session session;

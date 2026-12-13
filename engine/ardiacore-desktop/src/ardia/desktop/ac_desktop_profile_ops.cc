@@ -600,6 +600,22 @@ bool DesktopPrivateSessions::IsReleased(std::string_view name) const {
   return released_.contains(std::string(name));
 }
 
+std::optional<std::string> DesktopPrivateSessions::NameForOffer(
+    Profile* profile,
+    std::string preferred) const {
+  Session* session = Session::Of(profile);
+  if (!session) {
+    return preferred;
+  }
+  if (session->ending || session->names.empty()) {
+    return std::nullopt;
+  }
+  if (session->names.contains(preferred)) {
+    return preferred;
+  }
+  return *session->names.begin();
+}
+
 bool DesktopPrivateSessions::IsEnding(Profile* profile) const {
   if (!profile) {
     return false;
@@ -794,9 +810,9 @@ void DesktopPrivateSessions::End(Session* session) {
 
 void DesktopPrivateSessions::Resume() {
   resume_posted_ = false;
-  std::vector<Waiting> waiting;
-  waiting.swap(resuming_);
-  for (Waiting& entry : waiting) {
+  while (!resume_posted_ && !resuming_.empty()) {
+    Waiting entry = std::move(resuming_.front());
+    resuming_.pop_front();
     Open(entry.name, entry.original.get(), std::move(entry.opened));
   }
 }
