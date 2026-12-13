@@ -648,7 +648,10 @@ first.
 
 ### 6b. The before-and-after film (every release, nightlies included)
 
-Every release film uses the shared system in `apps/videos/DESIGN.md`. Extend that system for new treatments and run
+Start every nightly and stable film from the approved launch style in [the video design guide](../../../apps/videos/DESIGN.md#approved-launch-style).
+Review the [nightly.6 reference](../../../apps/site/public/release-videos/fixes-0251n6.mp4) before planning the shot.
+Keep one real browser window in the default plum glass theme against a painted landscape. Move continuously
+between wide and detail views. Deliver a 4K60 master. Extend the shared system for new treatments and run
 `pnpm -C apps/videos typecheck`. Show the same action on the previous release and then the current one at matching
 framing. For every visual UI change show matched PNG crops side by side with prominent Before and After labels.
 Never pair videos. Use `stillAt` for the PNG capture time and `showAction` to keep an interaction before the pair.

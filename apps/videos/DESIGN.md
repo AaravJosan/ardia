@@ -1,6 +1,12 @@
 # Ardia launch films
 
-Start with a decision someone makes in Ardia. Follow it through to the result. In the winter film a reader switches to a walking guide, peeks at a lake and keeps both pages open.
+## Approved launch style
+
+Use the [nightly.6 comparison film](../site/public/release-videos/fixes-0251n6.mp4) as the visual reference for every Ardia demo, changelog and launch film. Review the tab switch at 4.8 seconds, shortcut at 6.2 seconds, hover at 7.9 seconds and still comparison at 10.2 seconds. The site copy is silent. Render the 4K60 master with sound using `pnpm -C apps/videos render:comparison`.
+
+Start with a decision someone makes in Ardia and follow it through to the result. Frame one real browser window against an oil-painted landscape. Keep the default profile’s plum glass visible. Let the camera move from a wide view into a detail and back as the light changes around it. Leave out black stages, monitor hardware, title slides and overlines.
+
+Vary the landscape, camera path and score to suit the feature. Carry forward the continuous window, glass cursor halo, soft focus glow and matched stills. Check new treatments against the reference at half size and add reusable improvements to the shared system.
 
 ## Capture
 
