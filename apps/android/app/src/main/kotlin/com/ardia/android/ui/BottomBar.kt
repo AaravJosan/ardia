@@ -347,7 +347,7 @@ fun FoldingPageBar(
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BarPill(model, onExpand, onMenu)
+                BarPill(model, onExpand, onMenu, Modifier.weight(1f, fill = false))
                 beside()
             }
         }

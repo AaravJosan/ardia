@@ -6,6 +6,7 @@ import android.util.Log
 import com.ardia.android.core.CoreStore
 import com.ardia.android.filtering.AndroidBlocking
 import com.ardia.android.media.NowPlaying
+import com.ardia.android.media.carryEngineMediaSettings
 import com.ardia.android.media.mediaSettingsOf
 import com.ardia.android.reading.Reading
 import com.ardia.android.telemetry.Counted
@@ -14,6 +15,7 @@ import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.browser.DevelopmentWebViewEngine
 import com.ardia.browser.Page
 import com.ardia.browser.PageEvent
+import com.ardia.browser.PageMediaSettingsStore
 import com.ardia.browser.PageSetup
 import com.ardia.browser.PopupRequest
 import com.ardia.browser.PressTarget
@@ -179,6 +181,7 @@ class Browser(
             scope.launch { store.apply(TabAction.CloseAllPrivate) }
         }
         engine.onPageMedia = nowPlaying::take
+        carryEngineMediaSettings(store, PageMediaSettingsStore(context).current)
         scope.launch { store.settingValues.map(::mediaSettingsOf).distinctUntilChanged().collect(engine::setMediaSettings) }
         runAutoArchive()
         val selected = store.snapshot.value.selected()

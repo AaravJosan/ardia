@@ -1,7 +1,9 @@
 package com.ardia.android.media
 
 import com.ardia.browser.PageMediaSessionItem
+import com.ardia.android.core.CoreStore
 import com.ardia.browser.PageMediaSettings
+import com.ardia.browser.PageMediaSettingsStore
 import com.ardia.mobile.SettingKey
 import com.ardia.mobile.SettingValue
 import com.ardia.mobile.TabSpaces
@@ -93,6 +95,17 @@ object MiniPlayerRules {
             if (rest.isNotEmpty()) return rest
         }
         return title
+    }
+}
+
+private val skipChoices = setOf(10, 15, 30)
+
+fun carryEngineMediaSettings(store: CoreStore, engine: PageMediaSettings) {
+    val explicit = runCatching { store.settings.all().filter { it.isExplicit }.map { it.key }.toSet() }.getOrNull() ?: return
+    if (SettingKey.KEEPS_PLAYING !in explicit && !engine.keepsPlaying) store.setFlag(SettingKey.KEEPS_PLAYING, false)
+    if (SettingKey.AUTO_PICTURE_IN_PICTURE !in explicit && !engine.automaticPictureInPicture) store.setFlag(SettingKey.AUTO_PICTURE_IN_PICTURE, false)
+    if (SettingKey.MEDIA_SKIP_SECONDS !in explicit && engine.skipSeconds != PageMediaSettingsStore.STANDARD_SKIP && engine.skipSeconds in skipChoices) {
+        store.setText(SettingKey.MEDIA_SKIP_SECONDS, engine.skipSeconds.toString())
     }
 }
 

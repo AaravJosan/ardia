@@ -134,10 +134,9 @@ fun BoxScope.MiniPlayerHost(browser: Browser, view: MiniPlayerView, surface: Bro
     LaunchedEffect(view.shows, media?.pageId, media?.startedAtWallMs) {
         if (view.shows && media != null) browser.nowPlaying.noteShown(media)
     }
-    val kept = remember { arrayOfNulls<PageMediaSessionItem>(1) }
-    if (media != null) kept[0] = media
+    val shown = rememberShownMedia(browser, media)
     AnimatedVisibility(
-        visible = view.shows && !beside,
+        visible = view.shows && !beside && shown != null,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .windowInsetsPadding(WindowInsets.navigationBars)
@@ -148,8 +147,16 @@ fun BoxScope.MiniPlayerHost(browser: Browser, view: MiniPlayerView, surface: Bro
         exit = fadeOut(tween(MiniPlayerSize.OUT_MS, easing = EmphasizedAccelerate)) + slideOutVertically(tween(MiniPlayerSize.OUT_MS, easing = EmphasizedAccelerate)) { it / 7 },
         label = "miniPlayer",
     ) {
-        kept[0]?.let { MiniPlayerCard(browser, it, view.skipSeconds) }
+        shown?.let { MiniPlayerCard(browser, it, view.skipSeconds) }
     }
+}
+
+@Composable
+private fun rememberShownMedia(browser: Browser, media: PageMediaSessionItem?): PageMediaSessionItem? {
+    val incognito by browser.incognito.collectAsState()
+    var kept by remember { mutableStateOf(media) }
+    LaunchedEffect(media) { if (media != null) kept = media }
+    return media ?: kept?.takeIf { it.isPrivate == incognito }
 }
 
 fun miniPlayerRoom(view: MiniPlayerView, surface: BrowserSurface, collapsed: Boolean): Dp =
@@ -217,15 +224,14 @@ private fun MiniPlayerCard(browser: Browser, media: PageMediaSessionItem, skipSe
 
 @Composable
 fun MiniPlayerBeside(browser: Browser, view: MiniPlayerView, visible: Boolean) {
-    val kept = remember { arrayOfNulls<PageMediaSessionItem>(1) }
-    view.media?.let { kept[0] = it }
+    val shown = rememberShownMedia(browser, view.media)
     AnimatedVisibility(
-        visible = visible && view.shows,
+        visible = visible && view.shows && shown != null,
         enter = expandHorizontally(tween(MiniPlayerSize.IN_MS, easing = EmphasizedDecelerate), expandFrom = Alignment.Start) + fadeIn(tween(MiniPlayerSize.IN_MS)),
         exit = shrinkHorizontally(tween(MiniPlayerSize.OUT_MS, easing = EmphasizedAccelerate), shrinkTowards = Alignment.Start) + fadeOut(tween(MiniPlayerSize.OUT_MS)),
         label = "miniPlayerBeside",
     ) {
-        val media = kept[0] ?: return@AnimatedVisibility
+        val media = shown ?: return@AnimatedVisibility
         val scheme = MaterialTheme.colorScheme
         val tab = browser.tab(media.pageId)
         val lines = MiniPlayerRules.lines(media, tab?.title.orEmpty(), tab?.url?.let(::shownHost).orEmpty())
