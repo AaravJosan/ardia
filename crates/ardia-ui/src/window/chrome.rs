@@ -122,7 +122,7 @@ impl<'a> Chrome<'a> {
     }
 
     pub fn tile_favicon(&self, tab: &Tab) -> Favicon {
-        let Some(face) = crate::primitives::favicon::pinned_tile_face(tab) else {
+        let Some(face) = crate::primitives::pinned_site_icons::pinned_tile_face(tab) else {
             return self.favicon(tab);
         };
         let resolved = crate::primitives::favicon::resolve_tab_favicon(

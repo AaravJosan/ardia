@@ -11,6 +11,7 @@ use crate::look::Look;
 use crate::primitives::controls::spinner;
 use crate::primitives::favicon::{Favicon, favicon_of};
 use crate::primitives::icons::{Icon, icon};
+use crate::primitives::pinned_site_icons::pinned_site_mark;
 use crate::primitives::theme_bridge::hsla;
 use crate::primitives::unread::{tile_unread, unread_count};
 use crate::scale::px;
@@ -28,7 +29,7 @@ pub(super) const SHELL_TILE_GLASS_GROUP: u64 = 0x5049_4e4e_4544;
 macro_rules! tab_face_props {
     ($($extra:literal),*) => {
         concat!(
-            "{ url?: string; title?: string; favicon?: string | null; icon?: string | null; active?: boolean; discarded?: boolean; asleep?: boolean; unloaded?: boolean; audible?: boolean; muted?: boolean; unreadCount?: number; hoverable?: boolean; width?: number",
+            "{ url?: string; title?: string; favicon?: string | null; icon?: string | null; active?: boolean; discarded?: boolean; asleep?: boolean; unloaded?: boolean; audible?: boolean; muted?: boolean; unreadCount?: number; hoverable?: boolean; width?: number; id?: string; pinKind?: \"tile\" | \"row\" | null; homeUrl?: string | null",
             $("; ", $extra,)*
             " }"
         )
@@ -38,6 +39,8 @@ macro_rules! tab_face_props {
 #[derive(Clone)]
 pub(super) struct TabFace {
     pub(super) url: SharedString,
+    pinned: SharedString,
+    pinned_mark: Option<Favicon>,
     pub(super) title: SharedString,
     pub(super) favicon: Favicon,
     custom_icon: bool,
@@ -62,8 +65,17 @@ impl TabFace {
             clip(text("title").unwrap_or("").trim(), MAX_FACE_TITLE_BYTES),
         );
         let icon = text("icon");
+        let tile = text("pinKind") == Some("tile");
+        let pinned = clip(
+            text("homeUrl").filter(|_| tile).unwrap_or(""),
+            MAX_FACE_URL_BYTES,
+        );
+        let id = text("id").map(ardia_state::TabId::new);
+        let pinned_mark = pinned_site_mark(id.as_ref(), pinned, url, text("favicon"), icon);
         TabFace {
             url: SharedString::from(url.to_owned()),
+            pinned: SharedString::from(pinned.to_owned()),
+            pinned_mark,
             favicon: favicon_of(url, text("favicon"), icon, &title),
             title: SharedString::from(title),
             custom_icon: icon.is_some_and(|icon| !icon.trim().is_empty()),
@@ -81,6 +93,14 @@ impl TabFace {
                 .and_then(|count| ardia_state::unread::unread_count(count as u64, false)),
             hoverable: flag("hoverable").unwrap_or(true),
         }
+    }
+
+    pub(super) fn tile_favicon(&self) -> &Favicon {
+        self.pinned_mark.as_ref().unwrap_or(&self.favicon)
+    }
+
+    fn tile_letter(&self) -> String {
+        tile_letters::pinned_site_letter(&self.url, &self.pinned, &self.title)
     }
 
     fn shown_unread(&self, settings: &Settings) -> Option<&Unread> {
@@ -147,7 +167,7 @@ impl NativeWidget for PinnedTileWidget {
 
     fn doc(&self) -> Option<&str> {
         Some(
-            "Draws a pinned tab tile exactly as the sidebar's pinned grid does, in the window's current theme, from plain tab data. Pass a tab from `ardia/tabs` straight in. `width` is in sidebar points and defaults to the grid's minimum tile width.",
+            "Draws a pinned tab tile exactly as the sidebar's pinned grid does, in the window's current theme, from plain tab data. Pass a tab from `ardia/tabs` straight in: a tile whose tab has left its `homeUrl` keeps that site's letter and icon, as the sidebar's tiles do. `width` is in sidebar points and defaults to the grid's minimum tile width.",
         )
     }
 
@@ -190,7 +210,7 @@ pub(super) fn tile_element(
             pinned_grid::letter_face(
                 look,
                 style.tokens,
-                tile_letters::tile_letter_of(&face.url, &face.title),
+                face.tile_letter(),
                 width,
                 face.active,
                 face.sleeping,
@@ -200,13 +220,18 @@ pub(super) fn tile_element(
                 look,
                 width,
                 pinned_grid::TileGlyph {
-                    favicon: &face.favicon,
+                    favicon: face.tile_favicon(),
                     selection,
                     custom_icon: face.custom_icon,
                     dimmed: marks.icon_dimmed(),
                     tab: None,
                 },
-                face_glyph(face, look, look.icon_points(16.), cx),
+                favicon_element(
+                    face.tile_favicon(),
+                    look.icon_points(16.),
+                    &look.p,
+                    cx.image_loader,
+                ),
                 None,
             )
         };
@@ -475,6 +500,7 @@ impl NativeWidget for StripTabWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::primitives::pinned_site_icons::pinned_tile_face;
     use serde_json::json;
 
     #[test]
@@ -498,6 +524,80 @@ mod tests {
         assert!(face.hoverable);
         assert_eq!(face.unread, Some(Unread::Count("4".to_owned())));
         assert!(matches!(face.speaker(), Some(Icon::Speaker)));
+    }
+
+    #[test]
+    fn a_pinned_tile_keeps_its_pinned_sites_letter_and_icon_while_its_tab_is_elsewhere() {
+        let notion = "https://www.notion.so/";
+        let notion_icon = "https://www.notion.so/notion.ico";
+        let google = "https://accounts.google.com/signin";
+        let google_icon = "https://accounts.google.com/google.ico";
+        let tile = |id: &str, url: &str, favicon: Option<&str>| {
+            TabFace::of(&json!({
+                "id": id,
+                "url": url,
+                "title": "Sign in - Google Accounts",
+                "favicon": favicon,
+                "pinKind": "tile",
+                "homeUrl": notion
+            }))
+        };
+        let mut drawn = ardia_state::tabs::Tab::new(
+            ardia_state::TabId::new("tile-9023"),
+            ardia_state::WindowId::from("win-1"),
+            ardia_state::ProfileId::default_profile(),
+            notion,
+            0,
+        );
+        drawn.pin = Some(ardia_state::model::TabPin::TILE);
+        drawn.pinned_url = Some(notion.to_owned());
+        drawn.favicon = Some(notion_icon.to_owned());
+        assert_eq!(pinned_tile_face(&drawn), None);
+        let remembered = favicon_of(notion, Some(notion_icon), None, "");
+
+        let home = tile("tile-9023", notion, Some(notion_icon));
+        assert_eq!(home.tile_letter(), "N");
+        assert_eq!(home.tile_favicon(), &home.favicon);
+        let away = tile("tile-9023", google, Some(google_icon));
+        assert_eq!(away.tile_letter(), "N");
+        assert_eq!(away.tile_favicon(), &remembered);
+        assert_ne!(
+            away.tile_favicon(),
+            &away.favicon,
+            "a hover card or row drawn from the same tab still shows the page it is on"
+        );
+        let loading = tile("tile-9023", notion, None);
+        assert_eq!(
+            loading.tile_favicon(),
+            &remembered,
+            "back home before its icon loads, the tile keeps the icon the sidebar remembered"
+        );
+        let unseen = tile("tile-unseen", google, Some(google_icon));
+        assert_eq!(unseen.tile_letter(), "N");
+        assert_eq!(
+            unseen.tile_favicon(),
+            &unseen.favicon,
+            "with no icon remembered, the tile shows the page's icon, as the sidebar's does"
+        );
+
+        let row = TabFace::of(&json!({
+            "url": "https://accounts.google.com/signin",
+            "title": "Sign in - Google Accounts",
+            "favicon": "https://accounts.google.com/google.ico",
+            "pinKind": "row",
+            "homeUrl": "https://www.notion.so/"
+        }));
+        assert_eq!(row.tile_letter(), "G");
+        assert_eq!(row.tile_favicon(), &row.favicon);
+        for home in [json!(null), json!(""), json!("about:blank")] {
+            let unhomed = TabFace::of(&json!({
+                "url": "https://www.notion.so/",
+                "title": "Notion",
+                "pinKind": "tile",
+                "homeUrl": home
+            }));
+            assert_eq!(unhomed.tile_letter(), "N", "{home}");
+        }
     }
 
     #[test]

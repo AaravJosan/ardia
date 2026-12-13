@@ -6,7 +6,8 @@ use gpui::{AppContext as _, InputEvent as _, TestAppContext};
 
 use super::support::Browser;
 use crate::host::UiHost as _;
-use crate::primitives::favicon::{Favicon, favicon_of, pinned_tile_face};
+use crate::primitives::favicon::{Favicon, favicon_of};
+use crate::primitives::pinned_site_icons::pinned_tile_face;
 
 #[gpui::test]
 fn a_selected_classic_tile_draws_a_one_colour_logo_white_on_its_own_colour(
