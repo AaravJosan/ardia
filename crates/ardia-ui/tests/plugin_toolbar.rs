@@ -3,6 +3,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use ardia_state::windows::WindowKind;
+use ardia_state::{Action, model::TabLayout, settings::SettingsPatch};
 use ardia_ui::chrome_slots::{self, Composition, Contribution, SlotId};
 use common::Opened;
 use gpui::{TestAppContext, div, prelude::*};
@@ -127,21 +128,20 @@ fn plugin_result_replacement_keeps_the_native_popup_and_input(cx: &mut TestAppCo
     assert!(browser.bounds(cx, "custom-result").is_none());
 }
 
-fn leading_action(key: String, cx: &mut TestAppContext) -> chrome_slots::SlotHandle {
+fn leading_action(
+    key: String,
+    mode: Composition,
+    cx: &mut TestAppContext,
+) -> chrome_slots::SlotHandle {
     cx.update(|cx| {
         chrome_slots::register(
-            Contribution::new(
-                "leading-action",
-                SlotId::ToolbarLeading,
-                Composition::Append,
-                |_, _| {
-                    div()
-                        .debug_selector(|| "extra-action".to_owned())
-                        .size(gpui::px(28.))
-                        .flex_none()
-                        .into_any_element()
-                },
-            )
+            Contribution::new("leading-action", SlotId::ToolbarLeading, mode, |_, _| {
+                div()
+                    .debug_selector(|| "extra-action".to_owned())
+                    .size(gpui::px(28.))
+                    .flex_none()
+                    .into_any_element()
+            })
             .for_key(key),
             cx,
         )
@@ -153,11 +153,11 @@ fn inline_leading_button_reserves_space_only_for_the_selected_tab(cx: &mut TestA
     let browser = open(cx);
     browser.settle(cx);
     let original = browser.bounds(cx, "url-field").expect("native address");
-    let other = leading_action("other-tab".to_owned(), cx);
+    let other = leading_action("other-tab".to_owned(), Composition::Append, cx);
     browser.settle(cx);
     assert_eq!(browser.bounds(cx, "url-field"), Some(original));
     assert!(browser.bounds(cx, "extra-action").is_none());
-    let own = leading_action(browser.active().to_string(), cx);
+    let own = leading_action(browser.active().to_string(), Composition::Append, cx);
     browser.settle(cx);
     let action = browser.bounds(cx, "extra-action").expect("plugin button");
     let address = browser.bounds(cx, "url-field").expect("native address");
@@ -251,6 +251,23 @@ fn a_custom_field_without_a_native_slot_still_accepts_typing_and_escape(cx: &mut
     );
 }
 
+fn set_toolbar(browser: &Opened, cx: &mut TestAppContext, layout: TabLayout, compact: bool) {
+    browser.act(
+        cx,
+        Action::SetTabLayout {
+            window: Some(browser.window.clone()),
+            layout,
+        },
+    );
+    browser.act(
+        cx,
+        Action::UpdateSettings {
+            from_sync: false,
+            patch: SettingsPatch::new().set("compactToolbar", compact),
+        },
+    );
+}
+
 #[gpui::test]
 fn split_leading_control_leaves_the_address_and_pane_buttons_clear(cx: &mut TestAppContext) {
     let browser = open(cx);
@@ -281,15 +298,27 @@ fn split_leading_control_leaves_the_address_and_pane_buttons_clear(cx: &mut Test
             cx,
         )
     });
-    browser.settle(cx);
-    let before = browser.bounds(cx, "second-address").unwrap();
-    let _leading = leading_action(second.to_string(), cx);
-    browser.settle(cx);
-    let after = browser.bounds(cx, "second-address").unwrap();
-    let button = browser.bounds(cx, "extra-action").unwrap();
-    assert!(button.right() <= after.origin.x);
-    assert!(after.origin.x > before.origin.x);
-    assert_eq!(after.right(), before.right());
+    for layout in [TabLayout::Sidebar, TabLayout::Top] {
+        for compact in [false, true] {
+            set_toolbar(&browser, cx, layout, compact);
+            browser.settle(cx);
+            let before = browser.bounds(cx, "second-address").unwrap();
+            for mode in [Composition::Append, Composition::Prepend] {
+                let leading = leading_action(second.to_string(), mode, cx);
+                browser.settle(cx);
+                let after = browser.bounds(cx, "second-address").unwrap();
+                let button = browser.bounds(cx, "extra-action").unwrap();
+                assert_eq!(button.size.width, gpui::px(28.));
+                assert!(
+                    button.right() <= after.origin.x,
+                    "{layout:?} {compact} {mode:?} {button:?} {after:?}"
+                );
+                assert!(after.origin.x > before.origin.x);
+                assert_eq!(after.right(), before.right());
+                cx.update(|cx| assert!(leading.dispose(cx)));
+            }
+        }
+    }
 }
 
 fn swipe(browser: &Opened, cx: &mut TestAppContext, at: gpui::Point<gpui::Pixels>) {
@@ -324,7 +353,7 @@ fn crowded_trailing_actions_scroll_without_swiping_tabs_or_covering_leading_cont
             tab: order[0].clone(),
         },
     );
-    let _leading = leading_action(order[0].to_string(), cx);
+    let _leading = leading_action(order[0].to_string(), Composition::Prepend, cx);
     let _actions = cx.update(|cx| {
         (0..28)
             .map(|index| {
@@ -350,19 +379,33 @@ fn crowded_trailing_actions_scroll_without_swiping_tabs_or_covering_leading_cont
         browser.handle.into(),
         gpui::size(gpui::px(500.), gpui::px(600.)),
     );
-    browser.settle(cx);
+    for layout in [TabLayout::Top, TabLayout::Sidebar] {
+        for compact in [true, false] {
+            set_toolbar(&browser, cx, layout, compact);
+            browser.settle(cx);
+            let scroll = browser.bounds(cx, "plugin-toolbar-scroll").unwrap();
+            let field = browser.bounds(cx, "url-field").unwrap();
+            let first = browser.bounds(cx, "tool-0").unwrap();
+            assert!(field.right() <= scroll.origin.x);
+            assert!(scroll.size.width >= first.size.width);
+            assert!(first.right() <= scroll.right());
+            assert!(scroll.size.width < 28. * first.size.width);
+            let leading = browser.bounds(cx, "extra-action").unwrap();
+            assert!(
+                leading.right() <= field.origin.x,
+                "{leading:?} {field:?} {scroll:?}"
+            );
+            if let Some(nav) = browser.bounds(cx, "toolbar-navigation") {
+                assert!(
+                    leading.right() <= nav.origin.x && nav.right() <= field.origin.x,
+                    "{leading:?} {nav:?} {field:?}"
+                );
+            }
+        }
+    }
     let scroll = browser.bounds(cx, "plugin-toolbar-scroll").unwrap();
-    let field = browser.bounds(cx, "url-field").unwrap();
     let first = browser.bounds(cx, "tool-0").unwrap();
-    assert!(field.right() <= scroll.origin.x);
-    assert!(scroll.size.width >= first.size.width);
-    assert!(first.right() <= scroll.right());
-    assert!(scroll.size.width < 28. * first.size.width);
-    let leading = browser.bounds(cx, "extra-action").unwrap();
-    assert!(
-        leading.right() <= field.origin.x,
-        "{leading:?} {field:?} {scroll:?}"
-    );
+    let field = browser.bounds(cx, "url-field").unwrap();
     swipe(&browser, cx, scroll.center());
     browser.settle(cx);
     assert_eq!(browser.active(), order[0]);

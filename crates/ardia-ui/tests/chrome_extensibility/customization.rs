@@ -37,6 +37,64 @@ fn picking_a_group_captures_its_key_without_collapsing_it(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn wrapping_and_inspecting_the_sidebar_preserve_native_regions(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let regions = |cx: &mut TestAppContext| {
+        opened.settle(cx);
+        [
+            "sidebar-header",
+            "arc-address",
+            "sidebar-pages",
+            "sidebar-footer",
+        ]
+        .map(|name| opened.bounds(cx, name))
+    };
+    for address in ["toolbar", "sidebar"] {
+        opened.act(
+            cx,
+            Action::UpdateSettings {
+                patch: SettingsPatch::new().set("addressBar", address),
+                from_sync: false,
+            },
+        );
+        let original = regions(cx);
+        assert!(original[0].is_some());
+        assert_eq!(original[1].is_some(), address == "sidebar");
+        assert!(original[2].is_some());
+        let layout = cx.update(|cx| {
+            chrome_slots::register(
+                Contribution::new(
+                    "layout",
+                    SlotId::SidebarLayout,
+                    Composition::Wrap,
+                    |_, stock| stock.unwrap(),
+                ),
+                cx,
+            )
+        });
+        assert_eq!(regions(cx), original);
+        cx.update(|cx| assert!(layout.dispose(cx)));
+        cx.update(|cx| {
+            inspection::change(
+                Inspection {
+                    picking: true,
+                    ..Default::default()
+                },
+                cx,
+            )
+        });
+        assert_eq!(regions(cx), original);
+        click(&opened, cx, "sidebar-pages");
+        assert_eq!(
+            inspection::state().selected.unwrap().slot,
+            SlotId::SidebarLayout
+        );
+        assert_eq!(regions(cx), original);
+        cx.update(inspection::reset);
+    }
+}
+
+#[gpui::test]
 fn sidebar_layout_can_move_native_pages_and_expose_button_keys(cx: &mut TestAppContext) {
     let opened = Opened::open(cx, |_| {});
     let tab = opened.active();

@@ -1875,6 +1875,9 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
             window: c.window.id.clone(),
             focus: focus.clone(),
         });
+        if let (Some(shown), Some(left)) = (tab, plan.navigation_left) {
+            controls = controls.child(pane::navigation_button(&bar, shown, left, overflow));
+        }
         controls.children(reload)
     };
     controls = trailing::leading(c, tab, &plan, controls, navigation);
@@ -1910,9 +1913,6 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
     }
     if let Some(shown) = tab.filter(|_| plan.trailing.items_width > 0.) {
         controls = controls.child(trailing(&bar, shown, actions, plan.items, plan.trailing));
-    }
-    if let (Some(shown), Some(left)) = (tab, plan.navigation_left) {
-        controls = controls.child(pane::navigation_button(&bar, shown, left, overflow));
     }
     if let Some(shown) = tab.filter(|_| pane.in_split && width > 0.0) {
         if folded {

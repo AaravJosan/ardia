@@ -89,15 +89,23 @@ pub(super) fn layout(
 ) -> AnyElement {
     use crate::chrome_slots::{Portal, native_slot};
     let window = c.window.id.as_str();
+    let bottom = footer(c, position);
+    let region = || {
+        gpui::StyleRefinement::default()
+            .relative()
+            .flex()
+            .flex_col()
+    };
+    let fixed = |name: &'static str| native_slot(Some(name.into())).styled(region().flex_none());
     let stock = || {
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(native_slot(Some("sidebar.header".into())))
-            .child(native_slot(Some("sidebar.field".into())))
-            .child(native_slot(Some("sidebar.pages".into())))
-            .child(native_slot(Some("sidebar.footer".into())))
+            .child(fixed("sidebar.header"))
+            .when(arc, |this| this.child(fixed("sidebar.field")))
+            .child(native_slot(Some("sidebar.pages".into())).styled(region().flex_1().min_h_0()))
+            .when(bottom.is_some(), |this| this.child(fixed("sidebar.footer")))
             .into_any_element()
     };
     let mut portal = Portal::new(compose(SlotId::SidebarLayout, window, None, stock))
@@ -106,7 +114,7 @@ pub(super) fn layout(
     if arc {
         portal = portal.named("sidebar.field", address_field(c));
     }
-    if let Some(bottom) = footer(c, position) {
+    if let Some(bottom) = bottom {
         portal = portal.named("sidebar.footer", bottom);
     }
     portal.into_any_element()
@@ -155,10 +163,9 @@ fn native_sidebar_body(c: &Chrome) -> AnyElement {
         .child(list_motion::pass_probe(&window_key))
         .child(stray_gestures(window_key, swipe))
         .map(|this| {
-            if crate::chrome_slots::shown_in(
-                crate::chrome_slots::SlotId::SidebarLayout,
-                c.window.id.as_str(),
-            ) {
+            if shown_in(SlotId::SidebarLayout, c.window.id.as_str())
+                || crate::chrome_slots::inspection::inspecting(SlotId::SidebarLayout)
+            {
                 this.child(slots::layout(c, position, index, page_height, arc))
             } else {
                 this.child(header(c))

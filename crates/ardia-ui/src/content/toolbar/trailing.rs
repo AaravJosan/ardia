@@ -28,7 +28,7 @@ pub(super) fn leading_width(c: &Chrome, tab: Option<&Tab>) -> f32 {
         tab.map(|t| t.id.as_str()),
     );
     let row = toolbar::row(c.state.settings.compact_toolbar);
-    count as f32 * (row.button + toolbar::ITEM_GAP)
+    count as f32 * (row.button.max(toolbar::REGULAR.extension_button) + toolbar::ITEM_GAP)
 }
 
 impl ToolbarPlan {
@@ -63,6 +63,12 @@ impl ToolbarPlan {
                 extra = 1;
             }
             self.reserve_trailing(row, c.layout.frame.radius, minimum, leading, extra);
+        }
+        if leading > 0. && self.field_width < minimum + leading {
+            let end = self.field_left + self.field_width;
+            if end >= row.button + minimum + leading {
+                self.fold_navigation(row, minimum + leading, end);
+            }
         }
         self.reserve_leading(leading, minimum);
     }
@@ -132,9 +138,7 @@ pub(super) fn leading(
                 .top_0()
                 .h_full()
                 .w(px(plan.field_left))
-                .when(leading_width(c, tab) > plan.leading_extra, |this| {
-                    this.overflow_hidden()
-                })
+                .overflow_hidden()
                 .child(chrome_slots::compose(
                     SlotId::ToolbarLeading,
                     window_id,
@@ -145,7 +149,7 @@ pub(super) fn leading(
                                 .relative()
                                 .flex_none()
                                 .w(px((plan.field_left - plan.leading_extra).max(0.)))
-                                .h_full(),
+                                .h(px(toolbar::row(c.state.settings.compact_toolbar).height)),
                         )
                         .into_any_element()
                     },
