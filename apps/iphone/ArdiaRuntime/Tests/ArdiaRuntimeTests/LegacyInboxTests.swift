@@ -174,7 +174,41 @@ struct LegacyInboxTests {
     await again.close()
   }
 
-  @Test(arguments: ["unchanged", "replacement", "metadata", "incomplete"])
+  @Test func partialRemovalLedgerResumesOnlyUnfinishedWork() async throws {
+    let file = scratch.paths.legacyPhoneInbox
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let data = Data("""
+      [{"id":1,"received":[],"removals":[{"urls":["https://gone.example/"]}]},
+       {"id":2,"received":[],"removals":[{"urls":["https://pending.example/"]}]}]
+      """.utf8)
+    try data.write(to: file)
+    let inbox = try #require(LegacyPhoneInbox.read(file))
+    let first = try #require(inbox.removals.first)
+    let old = InboxLedger.removal(first.legacyIdentity)
+    #expect(InboxLedger(handled: [old]).save(to: scratch.paths.inboxLedger))
+    let now = Date().unixMilliseconds
+    try scratch.writeLegacy(
+      Scratch.expoSchema(version: 4) + [
+        "INSERT INTO visits (url, title, visitedAt, transition) VALUES ('https://gone.example/', 'Revisit', \(now), 'typed')",
+        "INSERT INTO visits (url, title, visitedAt, transition) VALUES ('https://pending.example/', 'Old', \(now - 60000), 'typed')"
+      ])
+    let (runtime, _) = await scratch.openRuntime()
+    let library = LiveLibrarySource(runtime: runtime, downloadsDirectory: nil, actions: .none)
+    #expect(try await library.history(query: "").count == 2)
+    let sync = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone")
+    await sync.start()
+    #expect(await sync.replayLegacyInbox())
+    let upgraded = InboxLedger.load(scratch.paths.inboxLedger)
+    #expect(upgraded.finishedDigest == inbox.digest)
+    #expect(!upgraded.contains(old))
+    for removal in inbox.removals {
+      #expect(upgraded.contains(InboxLedger.removal(removal.identity)))
+    }
+    #expect(try await library.history(query: "").map(\.url) == ["https://gone.example/"])
+    await runtime.close()
+  }
+
+  @Test(arguments: ["unchanged", "replacement", "metadata"])
   func oldRemovalReceiptsRequireACompletedMatchingSnapshot(scenario: String) async throws {
     let file = scratch.paths.legacyPhoneInbox
     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -182,7 +216,7 @@ struct LegacyInboxTests {
     let inbox = try #require(LegacyPhoneInbox.read(file))
     let removal = try #require(inbox.removals.first)
     let old = InboxLedger.removal(removal.legacyIdentity)
-    let ledger = InboxLedger(handled: [old], finishedDigest: scenario == "incomplete" ? nil : inbox.digest)
+    let ledger = InboxLedger(handled: [old], finishedDigest: inbox.digest)
     #expect(ledger.save(to: scratch.paths.inboxLedger))
     if scenario == "replacement" {
       let next = Self.replayJSON.replacingOccurrences(of: #""id":1"#, with: #""id":2"#)

@@ -77,8 +77,12 @@ nonisolated struct InboxLedger: Equatable, Sendable {
   mutating func prepareRemovals(_ inbox: LegacyPhoneInbox, at file: URL) -> Bool {
     let old = Set(handled.filter { $0.hasPrefix("removal:space:") || $0.hasPrefix("removal:everywhere|") })
     guard !old.isEmpty else { return true }
-    let matches = inbox.removals.filter { old.contains(Self.removal($0.legacyIdentity)) }
-    guard matches.isEmpty || finishedDigest == inbox.digest else { return false }
+    var remaining = old
+    let matches = inbox.removals.filter { removal in
+      let key = Self.removal(removal.legacyIdentity)
+      return finishedDigest == nil ? remaining.remove(key) != nil : old.contains(key)
+    }
+    if let finishedDigest, finishedDigest != inbox.digest, !matches.isEmpty { return false }
     handled.removeAll { old.contains($0) }
     members.subtract(old)
     remember(matches.map { Self.removal($0.identity) })
