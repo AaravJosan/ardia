@@ -266,10 +266,12 @@ if (args.includes("-M")) {
 }
 if (args.at(-1) !== "-") throw new Error("missing keyboard hold");
 const released = new Promise((resolve) => process.stdin.on("end", resolve).resume());
-const text = args.at(-2).repeat(${times});
+const requested = args.at(-2);
+const text = requested.repeat(${times});
 const origin = readFileSync(${JSON.stringify(join(dir, "page-origin"))}, "utf8");
 for (let index = 0; index < text.length - ${dropTail}; index += 1) {
-  if (process.stdin.readableEnded && index >= text.length - 2) break;
+  if (index === requested.length) await released;
+  if (index < requested.length && process.stdin.readableEnded) throw new Error("keyboard released before input acknowledgement");
   await fetch(origin + "/event?type=input&value=" + encodeURIComponent(text.slice(0, index + 1)) + "&seq=" + (100 + index));
 }
 await released;
