@@ -3,7 +3,6 @@
     clippy::expect_used,
     clippy::panic,
     clippy::indexing_slicing,
-    clippy::too_many_lines,
     clippy::cast_possible_truncation
 )]
 
@@ -466,29 +465,11 @@ fn cancelling_mid_cycle_ends_offline_and_the_next_cycle_finishes() {
     );
 }
 
-#[test]
-fn a_huge_folder_is_read_in_bounded_steps_and_odd_files_are_left_alone() {
-    let (folder, entropy) = mac_world(7);
-    let keys = SyncKeys::from_entropy(&entropy).unwrap();
-    let filler = "x".repeat(3000);
-    for seq in 2..122u64 {
-        let id = format!(
-            "n{:a>25}",
-            seq.to_string()
-                .chars()
-                .map(|c| (b'a' + c.to_digit(10).unwrap() as u8) as char)
-                .collect::<String>()
-        );
-        mac_log(
-            &keys,
-            &folder,
-            "app",
-            seq,
-            &json!([{ "k": format!("zz:{seq}"), "h": format!("0muorpc00.{:04}.{MAC}", seq), "v": filler }]),
-            &id,
-        );
-    }
-    let app = format!("{}/{}", keys.chain_tag(), keys.scope_tag("app"));
+fn seed_odd_files(
+    folder: &MemoryFolder,
+    keys: &SyncKeys,
+    app: &str,
+) -> [(&'static str, Vec<u8>); 5] {
     let odd = [
         (
             "oaaaaaaaaaaaaaaaaaaaaaaaab",
@@ -557,6 +538,33 @@ fn a_huge_folder_is_read_in_bounded_steps_and_odd_files_are_left_alone() {
         false,
     );
     folder.put_placeholder(&format!("{app}/.qaaaaaaaaaaaaaaaaaaaaaaaab.nns.icloud"));
+    odd
+}
+
+#[test]
+fn a_huge_folder_is_read_in_bounded_steps_and_odd_files_are_left_alone() {
+    let (folder, entropy) = mac_world(7);
+    let keys = SyncKeys::from_entropy(&entropy).unwrap();
+    let filler = "x".repeat(3000);
+    for seq in 2..122u64 {
+        let id = format!(
+            "n{:a>25}",
+            seq.to_string()
+                .chars()
+                .map(|c| (b'a' + c.to_digit(10).unwrap() as u8) as char)
+                .collect::<String>()
+        );
+        mac_log(
+            &keys,
+            &folder,
+            "app",
+            seq,
+            &json!([{ "k": format!("zz:{seq}"), "h": format!("0muorpc00.{:04}.{MAC}", seq), "v": filler }]),
+            &id,
+        );
+    }
+    let app = format!("{}/{}", keys.chain_tag(), keys.scope_tag("app"));
+    let odd = seed_odd_files(&folder, &keys, &app);
     let store = Arc::new(MemoryStore::new());
     SyncEngine::prepare_fresh(store.as_ref(), "hugeaaaaaaaaaaaaaaaaaaaaaa", &[]).unwrap();
     let limits = Limits {
