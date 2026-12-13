@@ -2064,37 +2064,37 @@
       ]
     },
     {
-      "id": "rust-sync-adapter:ardia-mobile-sync/src/companion/adapters.rs#HistoryAdapter",
+      "id": "rust-sync-adapter:ardia-mobile-sync/src/companion/adapters/history.rs#HistoryAdapter",
       "source": "sync",
       "guard": "Port of sync-adapter:historyAdapter.ts#historyAdapter for the native iPhone: a peer's history value is read only for its visit times (kept_times keeps finite numbers, at most MAX_VISIT_TIMES) to decide whether this phone republishes its own visit, and a tombstone only removes this phone's own entry for that URL; nothing is opened on receipt",
       "checks": [
-        "crates/ardia-mobile-sync/src/companion/adapters.rs#impl Adapter for HistoryAdapter",
-        "crates/ardia-mobile-sync/src/companion/adapters.rs#fn kept_times",
+        "crates/ardia-mobile-sync/src/companion/adapters/history.rs#impl Adapter for HistoryAdapter",
+        "crates/ardia-mobile-sync/src/companion/adapters/history.rs#fn kept_times",
         "crates/ardia-mobile-sync/src/companion/adapters.rs#pub const MAX_VISIT_TIMES"
       ]
     },
     {
-      "id": "rust-sync-adapter:ardia-mobile-sync/src/companion/adapters.rs#SendsAdapter",
+      "id": "rust-sync-adapter:ardia-mobile-sync/src/companion/adapters/outbox.rs#SendsAdapter",
       "source": "sync",
       "guard": "Port of the phone's send outbox: publishes this phone's own queued sends and its apply ignores what peers wrote",
       "checks": [
-        "crates/ardia-mobile-sync/src/companion/adapters.rs#impl Adapter for SendsAdapter"
+        "crates/ardia-mobile-sync/src/companion/adapters/outbox.rs#impl Adapter for SendsAdapter"
       ]
     },
     {
-      "id": "rust-sync-adapter:ardia-mobile-sync/src/companion/adapters.rs#LoginsAdapter",
+      "id": "rust-sync-adapter:ardia-mobile-sync/src/companion/adapters/outbox.rs#LoginsAdapter",
       "source": "sync",
       "guard": "Port of the phone's login outbox: publishes this phone's own queued password changes and its apply ignores what peers wrote; incoming logins are read only through the read-only sync view",
       "checks": [
-        "crates/ardia-mobile-sync/src/companion/adapters.rs#impl Adapter for LoginsAdapter"
+        "crates/ardia-mobile-sync/src/companion/adapters/outbox.rs#impl Adapter for LoginsAdapter"
       ]
     },
     {
-      "id": "rust-sync-adapter:ardia-mobile-sync/src/companion/adapters.rs#BookmarksAdapter",
+      "id": "rust-sync-adapter:ardia-mobile-sync/src/companion/adapters/outbox.rs#BookmarksAdapter",
       "source": "sync",
       "guard": "Port of the phone's bookmark outbox: publishes this phone's own queued bookmark edits and its apply ignores what peers wrote; incoming bookmarks are read only through the read-only sync view",
       "checks": [
-        "crates/ardia-mobile-sync/src/companion/adapters.rs#impl Adapter for BookmarksAdapter"
+        "crates/ardia-mobile-sync/src/companion/adapters/outbox.rs#impl Adapter for BookmarksAdapter"
       ]
     },
     {
@@ -3636,9 +3636,9 @@
       "source": "phone-legacy",
       "guard": "The one time import copies browser.db and its -wal into a scratch folder and reads the copy, refuses a schema newer than version 2, tolerates missing tables and columns, skips rows with unclean ids or URLs, decodes page state from base64 with an 8 MiB cap, keeps only http(s) visits, accepts only known preference keys with valid values, writes everything in one transaction with a marker so it runs once, and never deletes or writes the source",
       "checks": [
-        "crates/ardia-mobile-store/src/legacy.rs#fn copy_family(",
+        "crates/ardia-mobile-store/src/legacy/files.rs#fn copy_family(",
         "crates/ardia-mobile-store/src/legacy.rs#pub const EXPO_SCHEMA_VERSION",
-        "crates/ardia-mobile-store/src/legacy.rs#fn decode_state(",
+        "crates/ardia-mobile-store/src/legacy/read.rs#fn decode_state(",
         "crates/ardia-mobile-store/tests/store.rs#fn a_corrupt_or_newer_or_missing_expo_database_is_left_alone("
       ],
       "detected": false
