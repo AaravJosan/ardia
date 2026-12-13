@@ -81,7 +81,7 @@ const cardMove = progressSpring(CARD_MOVE_RESPONSE, 1);
 
 const cardOpening: Motion = { spring: cardMove };
 
-const trayRise: Motion = { timing: { duration: 280, easing: rise } };
+const trayRise: Motion = { timing: { duration: 200, easing: rise } };
 
 export const tabsMotion = {
   openScale: cardOpening,
@@ -135,7 +135,7 @@ export const trayMotion = {
   resultsIn: 100,
   rise: trayRise,
   arrive: { ...spring(TRAY_ARRIVAL.response, TRAY_ARRIVAL.dampingFraction), overshootClamping: true },
-  dock: clampedSpring(0.28),
+  dock: clampedSpring(0.2),
   accessory: { duration: 160, easing: swapEase },
 } as const;
 
@@ -153,12 +153,9 @@ export const deckChromeMotion = { pillScale: 0.9, keyboard: 300, archiveScale: 0
 
 export const pageMenuMotion = {
   titleFade: 150,
-  rowsIn: { duration: 220, easing: pressEase, reduceMotion: ReduceMotion.Never },
-  rowsOut: { duration: 180, easing: pressEase, reduceMotion: ReduceMotion.Never },
   siteSeconds: 0.28,
   siteFadeOut: 0.1,
   siteShift: 16,
-  chevron: { duration: 200, easing: rise, reduceMotion: ReduceMotion.Never },
 } as const;
 
 export const scanMotion = { cameraStopMs: 120 } as const;
