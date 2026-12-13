@@ -62,10 +62,7 @@ impl ToolbarPlan {
             {
                 extra = 1;
             }
-            let end = self.field_left + self.field_width + self.trailing.field_right;
-            let first = trailing_layout(row, self.items.count() + 1, c.layout.frame.radius);
-            let budget = leading.min((end - row.button - first.field_right - minimum).max(0.));
-            self.reserve_trailing(row, c.layout.frame.radius, minimum + budget, extra);
+            self.reserve_trailing(row, c.layout.frame.radius, minimum, leading, extra);
         }
         self.reserve_leading(leading, minimum);
     }
@@ -75,6 +72,7 @@ impl ToolbarPlan {
         row: &toolbar::ToolbarRow,
         radius: f32,
         minimum: f32,
+        leading: f32,
         extra: usize,
     ) {
         if extra == 0 {
@@ -83,7 +81,13 @@ impl ToolbarPlan {
         let count = self.items.count();
         let end = self.field_left + self.field_width + self.trailing.field_right;
         let full = trailing_layout(row, count + extra, radius);
-        let single = trailing_layout(row, count + 1, radius);
+        let mut single = trailing_layout(row, count + 1, radius);
+        let available = end - row.button - minimum;
+        let shortage = (leading + single.field_right - available).max(0.);
+        let trim = shortage.min(single.items_right);
+        single.items_right -= trim;
+        single.field_right -= trim;
+        let minimum = minimum + leading.min((available - single.field_right).max(0.));
         if end - self.field_left - single.field_right < minimum
             && self.navigation_left.is_none()
             && end >= single.field_right + minimum + row.button
@@ -93,6 +97,8 @@ impl ToolbarPlan {
         let room = end - self.field_left - minimum;
         if room >= full.field_right {
             self.trailing = full;
+        } else if room >= single.field_right && trim > 0. {
+            self.trailing = single;
         } else if room >= single.field_right {
             let pitch = row.extension_button + toolbar::ITEM_GAP;
             let more = ((room - single.field_right) / pitch).floor() as usize;
@@ -338,4 +344,34 @@ fn extension_actions(
                     }),
             )
         })
+}
+
+#[test]
+fn narrow_toolbar_uses_outer_padding_before_clipping_a_plugin_button() {
+    let row = toolbar::row(false);
+    let minimum = PaneBadges::default().field_min(row) + row.field_button;
+    let leading = row.button + toolbar::ITEM_GAP;
+    let single = trailing_layout(row, 1, 10.);
+    let required = row.button + leading + minimum + single.field_right;
+    for width in [
+        160.,
+        required - single.items_right,
+        required,
+        required + 30.,
+    ] {
+        let mut plan = super::plan(row, width, 10., true, false, 0);
+        plan.reserve_trailing(row, 10., minimum, leading, 28);
+        plan.reserve_leading(leading, minimum);
+        assert_eq!(plan.leading_extra, leading);
+        assert!(plan.field_width >= minimum);
+        assert!(plan.trailing.items_width >= row.extension_button);
+        assert_eq!(
+            plan.trailing.items_right,
+            single.items_right - (required - width).max(0.)
+        );
+        assert_eq!(
+            plan.field_left + plan.field_width + plan.trailing.field_right,
+            width
+        );
+    }
 }
