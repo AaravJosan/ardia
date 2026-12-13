@@ -2,9 +2,9 @@ use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 
+use futures::StreamExt as _;
 use futures::future::LocalBoxFuture;
 use futures::stream::FuturesUnordered;
-use futures::{FutureExt as _, StreamExt as _};
 use serde_json::{Value, json};
 
 pub const PACK_CHARS: usize = 600;
@@ -272,7 +272,6 @@ pub async fn drain_passages<P: DrainPort + 'static>(port: Rc<P>) -> Result<bool,
     let mut backlog: VecDeque<Vec<Passage>> = VecDeque::new();
     let mut exhausted = false;
     let mut asked = false;
-    let mut started_model = false;
     let mut page_lost = false;
     let stage = |name: DrainStage| {
         if shared.borrow().failure.is_none() {
@@ -296,18 +295,11 @@ pub async fn drain_passages<P: DrainPort + 'static>(port: Rc<P>) -> Result<bool,
                 pack,
             )));
         }
-        if !started_model && !running.is_empty() {
-            started_model = true;
-            if running.len() < IN_FLIGHT && !exhausted && running.next().now_or_never().is_some() {
-                continue;
-            }
-        }
         if running.len() < IN_FLIGHT && !exhausted {
             stage(DrainStage::Collect);
             let batch = port
                 .next(if asked { PACK_CHARS } else { FIRST_PACK_CHARS })
                 .await;
-            asked = true;
             if !port.holds() {
                 return Ok(false);
             }
@@ -317,9 +309,16 @@ pub async fn drain_passages<P: DrainPort + 'static>(port: Rc<P>) -> Result<bool,
             };
             shared.borrow_mut().total = batch.total;
             exhausted = !batch.more;
+            let lead = !asked
+                && batch.more
+                && batch.passages.iter().map(size_of).sum::<usize>() < LONG_PASSAGE;
+            asked = true;
             backlog.extend(packs_of(batch.passages));
             if !backlog.is_empty() {
                 stage(DrainStage::Model);
+                if lead && let Some(pack) = backlog.pop_front() {
+                    run_pack(Rc::clone(&port), Rc::clone(&shared), pack).await;
+                }
                 continue;
             }
         }
@@ -406,7 +405,7 @@ mod tests {
         fail: bool,
         holding: Cell<bool>,
         translated: Cell<usize>,
-        translations_at_collect: RefCell<Vec<usize>>,
+        stall_first: Cell<bool>,
         release_after: Option<usize>,
         failing_applies: Cell<usize>,
         landing_timeouts: Cell<usize>,
@@ -418,9 +417,6 @@ mod tests {
         }
 
         fn next(&self, _max: usize) -> LocalBoxFuture<'static, Option<PageBatch>> {
-            self.translations_at_collect
-                .borrow_mut()
-                .push(self.translated.get());
             let batch = self
                 .batches
                 .borrow_mut()
@@ -437,11 +433,15 @@ mod tests {
             pack: Vec<Passage>,
         ) -> LocalBoxFuture<'static, Result<Vec<Translated>, String>> {
             let fail = self.fail;
+            let stall = self.stall_first.take();
             self.translated.set(self.translated.get() + 1);
             if self.release_after == Some(self.translated.get()) {
                 self.holding.set(false);
             }
             Box::pin(async move {
+                if stall {
+                    futures::future::pending::<()>().await;
+                }
                 if fail {
                     return Err("model down".to_owned());
                 }
@@ -522,11 +522,14 @@ mod tests {
     }
 
     #[test]
-    fn starts_the_first_translation_before_requesting_more_page_text() {
+    fn a_short_lead_pack_cannot_be_overtaken_by_the_rest_of_the_page() {
+        use futures::FutureExt as _;
+
         let page = page(false);
-        let done = futures::executor::block_on(drain_passages(Rc::clone(&page)));
-        assert_eq!(done, Ok(true));
-        assert_eq!(&page.translations_at_collect.borrow()[..2], &[0, 1]);
+        page.stall_first.set(true);
+        assert!(drain_passages(Rc::clone(&page)).now_or_never().is_none());
+        assert_eq!(page.translated.get(), 1);
+        assert!(page.applied.borrow().is_empty());
     }
 
     #[test]
