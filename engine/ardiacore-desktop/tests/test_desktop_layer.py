@@ -1160,6 +1160,87 @@ int main() {
 }
 """)
 
+    @unittest.skipUnless(shutil.which(os.environ.get('CXX', 'c++')), 'no C++ compiler')
+    def test_tab_offer_omits_an_opener_with_a_different_profile(self):
+        core = (DESKTOP / 'ac_desktop_host_core.cc').read_text()
+        build = core[core.index('DesktopOpenedTab DesktopHostCore::BuildOpenedTab('):]
+        select = build[build.index('  if (opener) {'):build.index('  opened.payload.Set("opener"')]
+        self.compile_and_run(r"""
+#include <cassert>
+#include <string>
+struct DesktopTabObserver {
+  std::string name;
+  const std::string& profile_name() const { return name; }
+  std::string key() const { return "source"; }
+  static DesktopTabObserver* FromWebContents(DesktopTabObserver* tab) { return tab; }
+};
+std::string Select(DesktopTabObserver* opener, [[maybe_unused]] const std::string& profile_name) {
+  struct { std::string opener_key; } opened;
+""" + select + r"""
+  return opened.opener_key;
+}
+int main() {
+  DesktopTabObserver tab{"private-1@"};
+  assert(Select(&tab, "private-1@") == "source");
+  assert(Select(&tab, "private-2@").empty());
+  assert(Select(nullptr, "private-1@").empty());
+  tab.name.clear();
+  assert(Select(&tab, "") == "source");
+}
+""")
+
+    @unittest.skipUnless(shutil.which(os.environ.get('CXX', 'c++')), 'no C++ compiler')
+    def test_delayed_offer_rechecks_the_original_tab_and_profile_before_click_attribution(self):
+        host = (WIN / 'host.cc').read_text()
+        emit = host[host.index('void Host::EmitOpened('):]
+        checks = emit[emit.index('  if (!contents)'):emit.index('  OpenRequest* request')]
+        self.compile_and_run(r"""
+#include <cassert>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+struct Profile {
+  static Profile* FromBrowserContext(Profile* profile) { return profile; }
+};
+struct TabState {
+  Profile profile;
+  Profile* GetBrowserContext() { return &profile; }
+  static int TabIdOf(TabState*) { return 7; }
+};
+struct PrivateSessions {
+  std::optional<std::string> live;
+  static PrivateSessions* Get() { static PrivateSessions sessions; return &sessions; }
+  std::optional<std::string> NameForOffer(Profile*, std::string) { return live; }
+};
+struct Core {
+  TabState* offered;
+  bool expired = false;
+  TabState* FindOfferedInOffers(std::string id) { assert(id == "offer"); return offered; }
+  void ExpireOffer(int id) { assert(id == 7); expired = true; }
+};
+std::string Text(std::string name, std::string_view key) { return key == "profile" ? name : "offer"; }
+int main() {
+  auto contents = std::make_unique<TabState>();
+  Core core_{contents.get()};
+  bool delivered = false;
+  auto retry = [&]([[maybe_unused]] int tries, [[maybe_unused]] std::string payload) {
+""" + checks + r"""
+    delivered = true;
+  };
+  PrivateSessions::Get()->live = "private-2@";
+  retry(1, "private-1@");
+  assert(!delivered && core_.expired);
+  core_.expired = false;
+  core_.offered = nullptr;
+  retry(2, "private-2@");
+  assert(!delivered && !core_.expired);
+  core_.offered = contents.get();
+  retry(3, "private-2@");
+  assert(delivered && !core_.expired);
+}
+""")
+
     def compile_and_run(self, program, *flags):
         compiler = os.environ.get('CXX', 'c++')
         with tempfile.TemporaryDirectory(prefix='ardia-desktop-webui-process-') as scratch:

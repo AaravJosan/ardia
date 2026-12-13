@@ -1401,6 +1401,17 @@ void Host::EmitOpened(base::DictValue payload,
   if (!contents) {
     return;
   }
+  if (tries > 0) {
+    if (core_.FindOfferedInOffers(Text(payload, "adopt")) != contents.get()) {
+      return;
+    }
+    const std::string name = Text(payload, "profile");
+    Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+    if (PrivateSessions::Get()->NameForOffer(profile, name) != name) {
+      core_.ExpireOffer(TabState::TabIdOf(contents.get()));
+      return;
+    }
+  }
   OpenRequest* request = OpenRequest::FromWebContents(contents.get());
   content::WebContents* opener = Find(opener_key);
   PageLinks* links = opener ? PageLinks::FromWebContents(opener) : nullptr;

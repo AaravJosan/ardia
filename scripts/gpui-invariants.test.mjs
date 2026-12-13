@@ -1599,6 +1599,7 @@ function extensionTabHomeBreaks(sources) {
   const windowsPlace = hostBody(code.windows, /\bbool Host::PlaceTab\(content::WebContents\* contents, HWND parent\) \{/);
   const windowsCreate = hostBody(code.windows, /\bvoid Host::CreateTab\(base::DictValue args, HWND parent, Reply reply\) \{/);
   const windowsAdopt = windowsCreate.slice(windowsCreate.indexOf("existing = FindOffered(adopt);"), windowsCreate.indexOf("std::string profile_name"));
+  const windowsBinding = windowsAdopt.split('result.Set("tab", TabState::TabIdOf(existing));');
   const macAdopt = hostBody(code.mac, /- \(ArdiaCoreAdoption\)adoptTab:\(ArdiaCoreTab\*\)tab \{/);
   const macCanAdopt = hostBody(code.mac, /- \(ArdiaCoreAdoption\)canAdoptTab:\(ArdiaCoreTab\*\)tab \{/);
   const macStrip = hostBody(code.macStrip, /\bvoid WindowHost::OnTabStripModelChanged\([^)]*\) \{/);
@@ -1613,7 +1614,8 @@ function extensionTabHomeBreaks(sources) {
     "windows: PlaceTab leaves a tab already in its window and profile's Browser":
       guardsBefore(windowsPlace, "true", ["current->second.parent == parent", "current->second.profile == profile"], "BrowserFor(parent, profile)"),
     "windows: an adopted offer keeps the id Chromium gave it":
-      /^existing = FindOffered\(adopt\);.*\bcore_\.SetTab\(key, existing\); .*\bif \(!PlaceTab\(existing, parent\)\).*result\.Set\("tab", TabState::TabIdOf\(existing\)\);/.test(windowsAdopt),
+      windowsBinding.length === 2 && windowsBinding[0].startsWith("existing = FindOffered(adopt);") &&
+      windowsBinding[0].includes("core_.SetTab(key, existing);") && windowsBinding[0].includes("if (!PlaceTab(existing, parent))"),
     "windows: PlaceTab never moves a tab into the Browser it lives in":
       guardsBefore(windowsPlace, "true", ["from == target"], "MoveTab(contents, from, target)"),
     "macos: adoptTab never moves a tab out of the Browser it lives in":
@@ -1632,6 +1634,8 @@ const extensionTabReverts = [
   ["linux", "linux: StaysWhereOpened keeps a tab only in a hosted Browser of its window and profile", /found->second\.parent != parent \|\|\s*/],
   ["linux", "linux: PlaceTabInParent leaves a tab already in its window and profile's Browser", /current->second\.parent == parent &&\s*\(current->second\.owner_key == key \|\| \(bound && bound->key\(\) == key\)\)/, "current->second.owner_key == key"],
   ["windows", "windows: PlaceTab leaves a tab already in its window and profile's Browser", /current->second\.parent == parent &&\s*/],
+  ["windows", "windows: an adopted offer keeps the id Chromium gave it", /core_\.SetTab\(key, existing\);/],
+  ["windows", "windows: an adopted offer keeps the id Chromium gave it", /!PlaceTab\(existing, parent\)/, "false"],
   ["windows", "windows: an adopted offer keeps the id Chromium gave it", /result\.Set\("tab", TabState::TabIdOf\(existing\)\);(\s*std::move\(reply\)\.Run\(std::move\(result\)\);\s*return;\s*\}\s*std::string profile_name)/, 'result.Set("tab", 0);$1'],
   ["windows", "windows: PlaceTab never moves a tab into the Browser it lives in", /if \(from == target\) \{\s*return true;\s*\}\s*/],
   ["mac", "macos: adoptTab never moves a tab out of the Browser it lives in", /if \(from == to\) \{\s*return ArdiaCoreAdoptionAdopted;\s*\}\s*/],
@@ -1650,6 +1654,10 @@ test("the extension tab home rule rejects every guard it targets when that guard
     assert.match(sources[os], guard, `the ${rule} guard moved; update its revert`);
     assert.deepEqual(extensionTabHomeBreaks({ ...sources, [os]: sources[os].replace(guard, replacement) }), [rule]);
   }
+  const bind = "core_.SetTab(key, existing);";
+  const afterPlacement = sources.windows.replace(bind, "").replace('result.Set("tab", TabState::TabIdOf(existing));', (result) => bind + " " + result);
+  assert.notEqual(afterPlacement, sources.windows);
+  assert.deepEqual(extensionTabHomeBreaks({ ...sources, windows: afterPlacement }), []);
   const either = sources.windows.replace(/current->second\.parent == parent &&/, "current->second.parent == parent ||");
   assert.deepEqual(extensionTabHomeBreaks({ ...sources, windows: either }), ["windows: PlaceTab leaves a tab already in its window and profile's Browser"]);
   const bothKeys = sources.linux.replace(/current->second\.owner_key == key \|\| \(bound && bound->key\(\) == key\)/, "current->second.owner_key == key && (bound && bound->key() == key)");

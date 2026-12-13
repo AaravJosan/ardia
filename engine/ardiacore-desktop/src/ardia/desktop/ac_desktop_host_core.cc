@@ -551,7 +551,8 @@ DesktopOpenedTab DesktopHostCore::BuildOpenedTab(
   }
   if (opener) {
     if (DesktopTabObserver* observer =
-            DesktopTabObserver::FromWebContents(opener)) {
+            DesktopTabObserver::FromWebContents(opener);
+        observer && observer->profile_name() == profile_name) {
       opened.opener_key = observer->key();
     }
   }

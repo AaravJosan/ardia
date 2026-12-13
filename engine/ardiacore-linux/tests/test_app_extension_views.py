@@ -27,7 +27,8 @@ class AppExtensionViewTests(unittest.TestCase):
 
     def test_a_toolbar_click_runs_reads_and_opens_through_the_app_host(self):
         tab_op = body(self.host, 'void DispatchTabOp(')
-        self.assertIn('DispatchDesktopTabOp(', tab_op)
+        self.assertRegex(tab_op, r'\bDispatchDesktopTabOp\(\s*contents,\s*StringArg\(args, "op"\),'
+                                 r'\s*args,\s*done,\s*TabCallHooks\(\)\s*\)')
         shared_op = top_body(self.tab_calls, 'bool DispatchDesktopTabOp(')
         hooks = body(self.host, 'DesktopTabCallHooks TabCallHooks(')
         for op, hook_field, helper in (
@@ -46,11 +47,13 @@ class AppExtensionViewTests(unittest.TestCase):
 
     def test_the_view_belongs_to_the_page_that_asked_for_it_in_a_split_window(self):
         hooks = body(self.host, 'DesktopTabCallHooks TabCallHooks(')
-        self.assertLess(hooks.index('ardia::LinuxExecuteExtensionAction('),
-                        hooks.index('host->NoteExtensionViewBrowser(host->BrowserOf(contents))'))
-        side_panel = hooks[hooks.index('hooks.side_panel_url'):]
-        self.assertLess(side_panel.index('ardia::LinuxExtensionSidePanelUrl('),
-                        side_panel.index('host->NoteExtensionViewBrowser(host->BrowserOf(contents))'))
+        for field, helper in (('execute_extension_action', 'LinuxExecuteExtensionAction'),
+                              ('side_panel_url', 'LinuxExtensionSidePanelUrl')):
+            with self.subTest(field=field):
+                start = hooks.index(f'hooks.{field} =')
+                hook = re.split(r'\n    (?:hooks\.|return hooks;)', hooks[start:], maxsplit=1)[0]
+                self.assertLess(hook.index(f'ardia::{helper}('),
+                                hook.index('host->NoteExtensionViewBrowser(host->BrowserOf(contents))'))
         shown = body(self.host, 'Browser* ShownBrowserIn(')
         self.assertLess(shown.index('extension_view_browsers_.find(window_handle)'),
                         shown.index('for (const auto& [browser, hosted] : hosted_)'))
