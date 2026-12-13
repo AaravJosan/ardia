@@ -154,7 +154,7 @@ internal object SettingsType {
 
 internal object SettingsLayout {
     val groupRadius = 22.dp
-    val rowMinHeight = 52.dp
+    val rowMinHeight = 50.dp
     val rowInset = 16.dp
     val labelGap = 16.dp
     val tile = 29.dp

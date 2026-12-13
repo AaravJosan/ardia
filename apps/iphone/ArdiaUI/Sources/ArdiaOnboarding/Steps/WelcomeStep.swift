@@ -18,10 +18,15 @@ struct WelcomeStep: View {
         .opacity(progress)
         .padding(.bottom, OnboardingLayout.welcomeIconBottom)
       VStack(spacing: OnboardingLayout.wordsGap) {
-        Text("Meet your new favorite browser")
-          .font(.title.bold())
-          .multilineTextAlignment(.center)
-          .onboardingHeading(isLive: isLive)
+        ViewThatFits(in: .horizontal) {
+          Text("Meet your new favorite browser").fixedSize()
+          Text("Meet your new favorite\nbrowser").fixedSize()
+          Text("Meet your new favorite browser").fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.title.bold())
+        .multilineTextAlignment(.center)
+        .accessibilityLabel("Meet your new favorite browser")
+        .onboardingHeading(isLive: isLive)
         Text("Get what you want twice as fast.")
           .font(.body)
           .foregroundStyle(OnboardingInk.subtitle.style)

@@ -25,11 +25,11 @@ public struct RootView: View {
 
   public var body: some View {
     ZStack {
-      surface
-        .accessibilityHidden(model.shell.isOnboarding)
-        .allowsHitTesting(!model.shell.isOnboarding)
-        .zIndex(0)
-      if model.shell.search != nil {
+      if !model.shell.isOnboarding {
+        surface
+          .zIndex(0)
+      }
+      if model.shell.search != nil && !model.shell.isOnboarding {
         features.search()
           .transition(.identity)
           .zIndex(1)
