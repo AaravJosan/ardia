@@ -8,8 +8,6 @@ export const SERVICES = {
   dashboard: "dashboard",
   server: "ardia-server",
   serverDb: "ardia-server-db",
-  vault: "ardia-vault",
-  vaultDb: "ardia-vault-db",
 } as const;
 
 export const POSTGRES_17_7 = "docker.io/library/postgres@sha256:bb377b7239d2774ac8cc76f481596ce96c5a6b5e9d141f6d0a0ee371a6e7c0f2";
@@ -41,8 +39,6 @@ export const SECRETS = {
   marketplaceCommunityPrivateKey: "MARKETPLACE_COMMUNITY_PRIVATE_KEY",
   marketplaceCommunityPublicKey: "MARKETPLACE_COMMUNITY_PUBLIC_KEY",
   marketplaceGithubWebhookSecret: "MARKETPLACE_GITHUB_WEBHOOK_SECRET",
-  vaultBetterAuthSecret: "VAULT_BETTER_AUTH_SECRET",
-  vaultPostgresPassword: "VAULT_POSTGRES_PASSWORD",
   vaultVerificationWebhook: "VAULT_VERIFICATION_WEBHOOK",
   vaultVerificationWebhookToken: "VAULT_VERIFICATION_WEBHOOK_TOKEN",
 } as const;

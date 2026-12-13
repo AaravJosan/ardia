@@ -6,6 +6,8 @@ import { and, eq, lt } from "drizzle-orm";
 import type { ServerConfig } from "../config.ts";
 import type { AppDatabase } from "../db/client.ts";
 import { account as accountTable, schema, session as sessionTable, user as userTable } from "../db/schema.ts";
+import { parseKdf, VERIFICATION_HOURS, type VerificationSender } from "../vault/kdf.ts";
+import { webhookSender } from "../vault/mail.ts";
 import { transferAnonOwnership } from "./anon-migration.ts";
 import { adminRole, ac, memberRole, normalizeRole, ownerRole, type AuthUser } from "./rbac.ts";
 
@@ -52,7 +54,11 @@ async function promoteVerifiedOwner(db: AppDatabase, config: ServerConfig, userI
     .where(eq(userTable.id, userId));
 }
 
-export function createAuth(db: AppDatabase, config: ServerConfig) {
+export type CreateAuthOptions = {
+  sendVerificationEmail?: VerificationSender;
+};
+
+export function createAuth(db: AppDatabase, config: ServerConfig, options: CreateAuthOptions = {}) {
   const socialProviders: Record<string, { clientId: string; clientSecret: string }> = {};
   if (config.googleClientId && config.googleClientSecret) {
     socialProviders.google = {
@@ -67,6 +73,23 @@ export function createAuth(db: AppDatabase, config: ServerConfig) {
     };
   }
 
+  const sendVerification =
+    options.sendVerificationEmail ??
+    (config.vaultVerificationWebhook
+      ? webhookSender(config.vaultVerificationWebhook, config.vaultVerificationWebhookToken)
+      : undefined);
+
+  const emailVerification = sendVerification
+    ? {
+        sendOnSignUp: true,
+        autoSignInAfterVerification: false,
+        expiresIn: 60 * 60 * VERIFICATION_HOURS,
+        sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) => {
+          await sendVerification({ email: user.email, url });
+        },
+      }
+    : undefined;
+
   return betterAuth({
     appName: "Ardia",
     database: drizzleAdapter(db, { provider: "pg", schema }),
@@ -79,6 +102,7 @@ export function createAuth(db: AppDatabase, config: ServerConfig) {
       autoSignIn: true,
       requireEmailVerification: false,
     },
+    ...(emailVerification ? { emailVerification } : {}),
     socialProviders,
     account: {
       accountLinking: {
@@ -101,6 +125,12 @@ export function createAuth(db: AppDatabase, config: ServerConfig) {
           required: false,
           input: false,
         },
+        kdf: {
+          type: "string",
+          required: false,
+          input: true,
+          returned: false,
+        },
       },
     },
     plugins: [
@@ -120,7 +150,7 @@ export function createAuth(db: AppDatabase, config: ServerConfig) {
         defaultRole: "member",
         adminRoles: ["admin", "owner"],
       }),
-      bearer(),
+      bearer({ requireSignature: false }),
     ],
     databaseHooks: {
       user: {
@@ -131,11 +161,23 @@ export function createAuth(db: AppDatabase, config: ServerConfig) {
             if (raw.isAnonymous !== true && email.endsWith(`@${ANON_EMAIL_DOMAIN}`)) {
               throw new APIError("BAD_REQUEST", { message: "This email domain is reserved" });
             }
+            let kdfValue: string | undefined;
+            if (raw.kdf !== undefined && raw.kdf !== null && raw.kdf !== "") {
+              const parsedKdf = parseKdf(raw.kdf);
+              if (!parsedKdf) {
+                throw new APIError("BAD_REQUEST", {
+                  message: "kdf must be pbkdf2-sha256 with at least 600000 iterations and a 16 to 64 byte salt",
+                });
+              }
+              kdfValue = JSON.stringify(parsedKdf);
+            }
             const role = isVerifiedOwnerEmail(raw, config) ? "owner" : "member";
             const analyticsOptIn = typeof raw.analyticsOptIn === "boolean" ? raw.analyticsOptIn : true;
             return {
               data: {
                 ...incoming,
+                ...(email ? { email } : {}),
+                ...(kdfValue !== undefined ? { kdf: kdfValue } : {}),
                 role,
                 analyticsOptIn,
               },

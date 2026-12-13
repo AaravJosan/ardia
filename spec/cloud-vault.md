@@ -1,7 +1,7 @@
 # Cloud Vault: a zero-knowledge password manager on Plugins v3
 
-Cloud Vault is an opt-in Plugins v3 plugin (`extras/plugins/cloud-vault/`) and its sync service
-(`apps/vault/`, deployed from `infra/vault/` on Hexclave). It stores logins, verification codes, cards,
+Cloud Vault is an opt-in Plugins v3 plugin (`extras/plugins/cloud-vault/`) whose sync backend and Postgres
+tables live in the unified Ardia server (`apps/server/src/vault/`, deployed from `infra/server/` on Hexclave). It stores logins, verification codes, cards,
 addresses, secure notes and passkey records, encrypts them on the device with a key derived from the master
 password, and syncs only ciphertext. This spec records what came before, the threat model, the cryptography,
 the sync protocol, the session flow, how the plugin uses Plugins v3, and the deployment.
@@ -209,7 +209,7 @@ Every item row on the server is `(user_id, item_id, kind, version, revision, del
   read a vault for an address they don't control. A user whose link expired asks for a new one from the panel
   (Resend Verification Email → `POST /api/auth/send-verification-email`), limited to 3 per address per 10 minutes
   by the service and by Better Auth's own rate limiter. Links go through
-  the `sendVerificationEmail` hook in `apps/vault/src/auth.ts`; `src/mail.ts` posts them to an HTTPS mail relay
+  the `sendVerificationEmail` hook in `apps/server/src/auth/index.ts`; `apps/server/src/vault/mail.ts` posts them to an HTTPS mail relay
   (`VAULT_VERIFICATION_WEBHOOK` with bearer `VAULT_VERIFICATION_WEBHOOK_TOKEN`). Self-hosted and test servers
   leave it off and take the key straight away.
 - **The wrapped vault key is write-once**: `PUT /api/v1/vault/key {expectedKeyVersion: 0, wrappedKey}` creates
@@ -231,7 +231,7 @@ Every item row on the server is `(user_id, item_id, kind, version, revision, del
 
 | Capability | Why |
 | --- | --- |
-| `net` | Talk to the Cloud Vault server (vault.ardia.dev or a self-hosted one) |
+| `net` | Talk to the unified Ardia server (`ardia.dev` or a self-hosted one) |
 | `secrets` | Keep the session token in the keychain |
 | `clipboard` | Copy passwords and codes, and clear them after 30 s if still there |
 | `tabs` | Know the active tab's URL to rank and gate fills |
@@ -269,44 +269,37 @@ capture checks the idle deadline too, so a vault whose companion stops ticking s
 
 ## 7. Service and deployment
 
-`apps/vault` is Elysia (typed `t.Object` schemas, extra fields refused) with Better Auth behind the five-route
-allowlist at `/api/auth/*`, served by `srvx` on Node 26 from a pinned, multi-stage Alpine image that runs as `node`.
+The Cloud Vault API (`/api/v1/prelogin` and `/api/v1/vault/*`) runs inside the unified `apps/server` Elysia
+service (typed `t.Object` schemas, extra fields refused) alongside Better Auth (`/api/auth/*`), the plugin
+marketplace, and the embedded Discord bot on Bun + Postgres.
 
-- Postgres schema: `migrations/0001_auth.sql` (Better Auth tables plus `kdf` and `rateLimit`, checked against
-  Better Auth's own schema diff in tests) and `0002_vault.sql` (`vault_keys`, `vault_cursors`, `vault_items`,
-  `vault_audit_events`, all `ON DELETE CASCADE` from `user`, with check constraints on kinds, ids, versions,
-  envelope sizes and non-null ciphertext for every row, tombstones included, a unique `(user_id, revision)`
-  index, and the write-once `kdf` trigger). Migrations run under an
-  advisory lock, so several instances can start at once.
+- Postgres schema: `apps/server/migrations/0001_initial.sql` (unified Better Auth tables including nullable
+  write-once `kdf` on `"user"`, plus `vault_keys`, `vault_cursors`, `vault_items`, `vault_audit_events`, all
+  `ON DELETE CASCADE` from `"user"`, with check constraints on kinds, ids, versions, envelope sizes and non-null
+  ciphertext for every row, tombstones included, a unique `(user_id, revision)` index, and the write-once `kdf`
+  trigger). Migrations run under an advisory lock, so several instances can start at once.
 - Every vault query is scoped by `user_id = $1` (asserted in tests). Envelopes must be base64url, version 1 and
   at least 29 bytes; wrapped keys 40–512 characters. Bodies over 2 MB get `413`; 300 requests a minute per user
   and 600 per client address get `429`, with the limiter's buckets capped. The client address is the header
   named by `VAULT_CLIENT_IP_HEADER` (`fly-client-ip` on Hexclave; otherwise only the last `x-forwarded-for` hop,
-  the one the proxy added), and it must parse as an IP. Every response is `Cache-Control: no-store`, `nosniff`, `DENY`, a `none` CSP and
-  HSTS on https. CORS answers only `VAULT_ALLOWED_ORIGINS`. Nothing logs bodies, tokens or secrets.
-- Tests run on an in-memory repository and on PGlite (real Postgres in WebAssembly), so CI needs no database.
+  the one the proxy added), and it must parse as an IP. Every `/api/v1/*` response carries `Cache-Control: no-store`,
+  `nosniff`, `DENY`, `Referrer-Policy: no-referrer`, a `none` CSP and HSTS on https. CORS answers only
+  `TRUSTED_ORIGINS`. Nothing logs bodies, tokens or secrets.
+- Tests run on PGlite (real Postgres in WebAssembly), so CI needs no external database.
 
-**Hexclave topology** (`infra/vault/hexclave.deploy.ts`, group `vault`):
+**Hexclave topology** (`infra/server/hexclave.deploy.ts`, group `server`):
 
 | Service | Type | Notes |
 | --- | --- | --- |
-| `ardia-vault` | serverless, public, port 3000, 2–4 instances | Built from `apps/vault/Dockerfile`; `PG*` env to the database, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL=https://vault.ardia.dev`, `VAULT_CLIENT_IP_HEADER=fly-client-ip`, `VAULT_REQUIRE_EMAIL_VERIFICATION=1`, `VAULT_VERIFICATION_WEBHOOK` and `VAULT_VERIFICATION_WEBHOOK_TOKEN` |
-| `ardia-vault-db` | server, private, port 5432, 10 GB volume | `postgres:17.7-alpine` pinned by digest |
+| `ardia-server` | server, private, port 3000 | Proxied by `infra/site/nginx.conf` at `https://ardia.dev/api/v1/(prelogin|vault/*)` and `/api/auth/*`; carries `PG*`, `BETTER_AUTH_SECRET`, `PUBLIC_URL=https://ardia.dev`, `VAULT_CLIENT_IP_HEADER=fly-client-ip`, `VAULT_REQUIRE_EMAIL_VERIFICATION=1`, `VAULT_VERIFICATION_WEBHOOK`, and `VAULT_VERIFICATION_WEBHOOK_TOKEN` |
+| `ardia-server-db` | server, private, port 5432, 20 GB volume | Shared `postgres:17.7-alpine` database pinned by digest |
 
-Hexclave has no managed Postgres or health-check field, so the database is a `server` service with a volume and
-the image carries a `HEALTHCHECK` on `/healthz`. Two instances give rolling deploys without downtime. Secrets
-`VAULT_BETTER_AUTH_SECRET`, `VAULT_POSTGRES_PASSWORD`, `VAULT_VERIFICATION_WEBHOOK` and
-`VAULT_VERIFICATION_WEBHOOK_TOKEN` must exist in the Hexclave project before the first `infra/vault/deploy.sh`;
-the deploy workflow does not deploy this service, so going live stays a deliberate step.
-
-Production always requires email verification: `ardia-vault` sets `VAULT_REQUIRE_EMAIL_VERIFICATION=1` and reads
+Production requires email verification: `ardia-server` sets `VAULT_REQUIRE_EMAIL_VERIFICATION=1` and reads
 the mail relay from the `VAULT_VERIFICATION_WEBHOOK` (an HTTPS endpoint) and `VAULT_VERIFICATION_WEBHOOK_TOKEN`
-(32+ characters) secrets. Run the SMTP relay as a private Hexclave service (or use the mail provider's HTTPS send
-API) that accepts `POST {to, subject, text}` with that bearer token and holds the SMTP credentials itself. The
-deploy fails closed twice: Hexclave refuses to deploy while a `secret()` has no value, and the service refuses to
-start with verification on and no webhook, so links can't silently go nowhere and nobody can claim an address
-they don't control. `infra/vault/test/deploy.test.mjs` (run by `deploy.sh build` and CI) feeds the deploy file's
-environment through the service's own `readConfig`.
+(32+ characters) secrets. The deploy fails closed twice: Hexclave refuses to deploy while a `secret()` has no value,
+and `loadConfig` refuses to start with verification on and no webhook, so links can't silently go nowhere and nobody
+can claim an address they don't control. `apps/server/test/vault.test.ts` feeds `infra/server/hexclave.deploy.ts`'s
+environment through `loadConfig`.
 
 ## 8. Not yet
 

@@ -20,7 +20,7 @@ async function main() {
 
   const auth = createAuth(dbHandle.db, config);
   const bot = createEmbeddedBotController(config);
-  const app = createServerApp({ db: dbHandle.db, auth, config, bot });
+  const app = createServerApp({ db: dbHandle.db, sql: dbHandle.sql, auth, config, bot });
 
   app.listen({ hostname: config.host, port: config.port });
   console.log(

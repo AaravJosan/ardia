@@ -16,7 +16,7 @@ import { LockedError, RollbackError, STATE_KEY, Vault } from "./vault.ts";
 import type { Storage } from "./vault.ts";
 
 export const SETTINGS_KEY = "settings";
-export const DEFAULT_SERVER = "https://vault.ardia.dev";
+export const DEFAULT_SERVER = "https://ardia.dev";
 export const CLIPBOARD_CLEAR_MS = 30_000;
 export const DEFAULT_IDLE_MINUTES = 15;
 export const SYNC_EVERY_MS = 60_000;

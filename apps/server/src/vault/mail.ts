@@ -1,4 +1,4 @@
-import type { VerificationMessage, VerificationSender } from "./auth.ts";
+import type { VerificationMessage, VerificationSender } from "./kdf.ts";
 
 export const MAIL_TIMEOUT_MS = 10_000;
 
@@ -6,7 +6,9 @@ export function verificationText(message: VerificationMessage): string {
   return `Open this link to confirm the email address for your Ardia Cloud Vault:\n\n${message.url}\n\nThe link works for 24 hours. If you didn't create a vault, ignore this email.`;
 }
 
-export function webhookSender(url: string, token: string, fetcher: typeof fetch = fetch): VerificationSender {
+export type MailFetcher = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+export function webhookSender(url: string, token: string, fetcher: MailFetcher = fetch): VerificationSender {
   return async (message) => {
     const response = await fetcher(url, {
       method: "POST",

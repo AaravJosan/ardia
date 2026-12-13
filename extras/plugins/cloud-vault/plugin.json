@@ -6,7 +6,7 @@
   "description": "An end-to-end encrypted password manager. Logins, codes, cards and notes are encrypted on this Mac with your master password before they sync; the server only ever stores ciphertext. Fills only the active tab's own site.",
   "main": "src/main.ts",
   "capabilities": {
-    "net": ["vault.ardia.dev", "a self-hosted Cloud Vault server you choose"],
+    "net": ["ardia.dev", "a self-hosted Cloud Vault server you choose"],
     "secrets": true,
     "clipboard": true,
     "tabs": true,

@@ -11,6 +11,11 @@ export function createPlatformRoutes(deps: { config: ServerConfig; bot: BotContr
       service: "ardia-server",
       bot: bot.status(),
     }))
+    .get("/healthz", () => ({
+      ok: true,
+      service: "ardia-server",
+      bot: bot.status(),
+    }))
     .all("/admin", ({ set }) => {
       if (config.dashboardPublicUrl) {
         return Response.redirect(`${config.dashboardPublicUrl}/`, 302);

@@ -1,7 +1,7 @@
 # Cloud Vault
 
 A manifest 3 Ardia plugin: an end-to-end encrypted password manager that syncs through the
-[Cloud Vault service](../../../apps/vault/README.md). The design, threat model and protocol are in
+unified Ardia server ([`apps/server`](../../../apps/server/src/vault/routes.ts)). The design, threat model and protocol are in
 [`spec/cloud-vault.md`](../../../spec/cloud-vault.md).
 
 - **Zero knowledge.** Your master password stretches (PBKDF2-SHA256, 600,000 rounds) into a master key on this
@@ -55,7 +55,7 @@ Unlocking needs the master password, so it happens in the panel.
 
 Copy this folder to `~/.config/ardia/plugins/cloud-vault`, then turn it on in
 Settings › Plugins › Plugin Access after reviewing what it asks for. To use your own server, run
-[`apps/vault`](../../../apps/vault/README.md) and enter its address on the sign-in screen.
+[`apps/server`](../../../apps/server/src/index.ts) and enter its address on the sign-in screen.
 
 ## Test
 

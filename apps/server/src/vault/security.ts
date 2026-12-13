@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
-import type { ServerRequest } from "srvx";
+
+export type RequestWithIp = Request & { ip?: string };
 
 export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 export const MAX_INFLIGHT_BODY_BYTES = 16 * 1024 * 1024;
@@ -82,7 +83,7 @@ export class BodyBudget {
   }
 }
 
-export const SECURITY_HEADERS: Record<string, string> = {
+export const VAULT_SECURITY_HEADERS: Record<string, string> = {
   "cache-control": "no-store",
   pragma: "no-cache",
   "x-content-type-options": "nosniff",
@@ -130,7 +131,7 @@ export class RateLimiter {
   }
 }
 
-export function clientIp(request: ServerRequest, trustedHeader?: string): string | null {
+export function clientIp(request: RequestWithIp, trustedHeader?: string | null): string | null {
   const socket = request.ip && isIP(request.ip) ? request.ip : null;
   if (!trustedHeader) return socket;
   const hops = (request.headers.get(trustedHeader) ?? "").split(",").map((hop) => hop.trim()).filter(Boolean);
@@ -149,26 +150,10 @@ export function json(status: number, body: unknown, headers: Record<string, stri
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 }
 
-export function corsHeaders(origin: string | null, allowed: Set<string>): Record<string, string> | null {
-  if (!origin || !allowed.has(origin)) return null;
-  return {
-    "access-control-allow-origin": origin,
-    "access-control-allow-credentials": "true",
-    "access-control-allow-headers": "authorization, content-type",
-    "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "access-control-expose-headers": "set-auth-token",
-    "access-control-max-age": "600",
-    vary: "Origin",
-  };
-}
-
-export function secured(response: Response, extra: Record<string, string> | null, https: boolean): Response {
+export function securedVaultResponse(response: Response, https: boolean): Response {
   const headers = new Headers(response.headers);
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+  for (const [name, value] of Object.entries(VAULT_SECURITY_HEADERS)) headers.set(name, value);
   if (https) headers.set("strict-transport-security", "max-age=63072000; includeSubDomains");
-  headers.delete("access-control-allow-origin");
-  headers.delete("access-control-allow-credentials");
-  if (extra) for (const [name, value] of Object.entries(extra)) headers.set(name, value);
   headers.delete("x-powered-by");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

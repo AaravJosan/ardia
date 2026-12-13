@@ -1,10 +1,12 @@
 import {
   bigint,
+  bigserial,
   boolean,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -24,6 +26,7 @@ export const user = pgTable("user", {
   analyticsOptIn: boolean("analytics_opt_in").notNull().default(true),
   legacyInstallId: text("legacy_install_id").unique(),
   migratedFromLegacyAt: timestamp("migrated_from_legacy_at", { withTimezone: true }),
+  kdf: text("kdf"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -243,6 +246,57 @@ export const auditLog = pgTable(
   (table) => [index("audit_log_created_at_idx").on(table.createdAt)],
 );
 
+export const vaultKeys = pgTable("vault_keys", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  keyVersion: integer("key_version").notNull(),
+  wrappedKey: text("wrapped_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const vaultCursors = pgTable("vault_cursors", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  revision: bigint("revision", { mode: "number" }).notNull().default(0),
+});
+
+export const vaultItems = pgTable(
+  "vault_items",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    itemId: text("item_id").notNull(),
+    kind: text("kind").notNull(),
+    version: integer("version").notNull(),
+    revision: bigint("revision", { mode: "number" }).notNull(),
+    deleted: boolean("deleted").notNull().default(false),
+    data: text("data").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.itemId] }),
+    uniqueIndex("vault_items_user_revision_idx").on(table.userId, table.revision),
+  ],
+);
+
+export const vaultAuditEvents = pgTable(
+  "vault_audit_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    itemCount: integer("item_count").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("vault_audit_events_user_idx").on(table.userId, table.id)],
+);
+
 export const schema = {
   user,
   anonInstallLinks,
@@ -255,4 +309,8 @@ export const schema = {
   pluginRevocations,
   catalogSnapshots,
   auditLog,
+  vaultKeys,
+  vaultCursors,
+  vaultItems,
+  vaultAuditEvents,
 };

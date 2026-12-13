@@ -1,7 +1,26 @@
-import { transaction } from "./db.ts";
-import type { Row, SqlClient, SqlPool } from "./db.ts";
-import { ENVELOPE_OVERHEAD_BYTES, MAX_AUDIT_EVENTS, MAX_RESPONSE_BYTES, checkChanges, conflicted, iso, judge, overQuota, storedKind } from "./repository.ts";
-import type { Applied, AuditEvent, Change, Envelope, KeyRecord, KeyWrite, Kind, Page, VaultRepository } from "./repository.ts";
+import type { SqlRunner } from "../db/client.ts";
+import {
+  ENVELOPE_OVERHEAD_BYTES,
+  MAX_AUDIT_EVENTS,
+  MAX_RESPONSE_BYTES,
+  checkChanges,
+  conflicted,
+  iso,
+  judge,
+  overQuota,
+  storedKind,
+  type Applied,
+  type AuditEvent,
+  type Change,
+  type Envelope,
+  type KeyRecord,
+  type KeyWrite,
+  type Kind,
+  type Page,
+  type VaultRepository,
+} from "./repository.ts";
+
+type Row = Record<string, unknown>;
 
 const ITEM_COLUMNS = "item_id, kind, version, revision, deleted, data, updated_at";
 
@@ -32,79 +51,80 @@ function keyOf(row: Row | undefined): KeyRecord | null {
   return row ? { keyVersion: Number(row.key_version), wrappedKey: String(row.wrapped_key) } : null;
 }
 
-const RECLAIM_UNVERIFIED = `DELETE FROM "user" WHERE "email" = $1 AND NOT "emailVerified" AND "createdAt" <= $2
-  AND NOT EXISTS (SELECT 1 FROM vault_keys WHERE vault_keys.user_id = "user"."id") RETURNING "id"`;
+const RECLAIM_UNVERIFIED = `DELETE FROM "user" WHERE "email" = $1 AND NOT "email_verified" AND NOT "is_anonymous" AND "role" = 'member' AND "created_at" <= $2
+  AND NOT EXISTS (SELECT 1 FROM vault_keys WHERE vault_keys.user_id = "user"."id")
+  AND NOT EXISTS (SELECT 1 FROM plugins WHERE plugins.owner_user_id = "user"."id") RETURNING "id"`;
 
 const PRUNE_AUDIT = `DELETE FROM vault_audit_events WHERE user_id = $1 AND id <= (
   SELECT id FROM vault_audit_events WHERE user_id = $1 ORDER BY id DESC OFFSET $2 LIMIT 1
 )`;
 
-async function audit(client: SqlClient | SqlPool, userId: string, event: AuditEvent, itemCount: number): Promise<void> {
-  await client.query("INSERT INTO vault_audit_events (user_id, event, item_count) VALUES ($1, $2, $3)", [userId, event, itemCount]);
-  await client.query(PRUNE_AUDIT, [userId, MAX_AUDIT_EVENTS]);
+async function audit(sql: SqlRunner, userId: string, event: AuditEvent, itemCount: number): Promise<void> {
+  await sql.query("INSERT INTO vault_audit_events (user_id, event, item_count) VALUES ($1, $2, $3)", [userId, event, itemCount]);
+  await sql.query(PRUNE_AUDIT, [userId, MAX_AUDIT_EVENTS]);
 }
 
-export class PostgresRepository implements VaultRepository {
-  pool: SqlPool;
+export class PostgresVaultRepository implements VaultRepository {
+  sql: SqlRunner;
 
-  constructor(pool: SqlPool) {
-    this.pool = pool;
+  constructor(sql: SqlRunner) {
+    this.sql = sql;
   }
 
   async kdfForEmail(email: string): Promise<string | null> {
-    const result = await this.pool.query<{ kdf: string }>('SELECT "kdf" FROM "user" WHERE "email" = $1', [email]);
+    const result = await this.sql.query<{ kdf: string | null }>('SELECT "kdf" FROM "user" WHERE "email" = $1', [email]);
     return result.rows[0]?.kdf ?? null;
   }
 
   async reclaimUnverified(email: string, olderThan: Date): Promise<boolean> {
-    return transaction(this.pool, async (client) => {
-      const result = await client.query(RECLAIM_UNVERIFIED, [email, olderThan]);
+    return this.sql.transaction(async (tx) => {
+      const result = await tx.query(RECLAIM_UNVERIFIED, [email, olderThan]);
       if (result.rows.length === 0) return false;
-      await client.query('DELETE FROM "verification" WHERE "identifier" = $1', [email]);
+      await tx.query('DELETE FROM "verification" WHERE "identifier" = $1', [email]);
       return true;
     });
   }
 
   async getKey(userId: string): Promise<KeyRecord | null> {
-    const result = await this.pool.query("SELECT key_version, wrapped_key FROM vault_keys WHERE user_id = $1", [userId]);
+    const result = await this.sql.query("SELECT key_version, wrapped_key FROM vault_keys WHERE user_id = $1", [userId]);
     return keyOf(result.rows[0]);
   }
 
   async createKey(userId: string, wrappedKey: string): Promise<KeyWrite> {
-    return transaction(this.pool, async (client) => {
-      const inserted = await client.query(
+    return this.sql.transaction(async (tx) => {
+      const inserted = await tx.query(
         "INSERT INTO vault_keys (user_id, key_version, wrapped_key) VALUES ($1, 1, $2) ON CONFLICT (user_id) DO NOTHING RETURNING key_version",
         [userId, wrappedKey],
       );
       if (inserted.rows.length === 0) {
-        const winner = await client.query("SELECT key_version, wrapped_key FROM vault_keys WHERE user_id = $1", [userId]);
+        const winner = await tx.query("SELECT key_version, wrapped_key FROM vault_keys WHERE user_id = $1", [userId]);
         return { ok: false, current: keyOf(winner.rows[0]) };
       }
-      await audit(client, userId, "key.created", 0);
+      await audit(tx, userId, "key.created", 0);
       return { ok: true, keyVersion: 1 };
     });
   }
 
   async listItems(userId: string, since: number, limit: number, budget = MAX_RESPONSE_BYTES): Promise<Page> {
-    const result = await this.pool.query(BUDGETED_PAGE, [userId, since, limit + 1, ENVELOPE_OVERHEAD_BYTES, limit, budget]);
+    const result = await this.sql.query(BUDGETED_PAGE, [userId, since, limit + 1, ENVELOPE_OVERHEAD_BYTES, limit, budget]);
     const items = result.rows.filter((row) => row.item_id !== null && row.item_id !== undefined).map(envelopeOf);
     return { items, nextRevision: items.length ? items[items.length - 1].revision : since, hasMore: result.rows.length > items.length };
   }
 
   async applyChanges(userId: string, changes: Change[]): Promise<Applied> {
     checkChanges(changes);
-    return transaction(this.pool, async (client): Promise<Applied> => {
-      await client.query("INSERT INTO vault_cursors (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", [userId]);
-      const cursor = await client.query("SELECT revision FROM vault_cursors WHERE user_id = $1 FOR UPDATE", [userId]);
+    return this.sql.transaction(async (tx): Promise<Applied> => {
+      await tx.query("INSERT INTO vault_cursors (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", [userId]);
+      const cursor = await tx.query("SELECT revision FROM vault_cursors WHERE user_id = $1 FOR UPDATE", [userId]);
       let revision = Number(cursor.rows[0]?.revision ?? 0);
-      const found = await client.query(
+      const found = await tx.query(
         `SELECT ${ITEM_COLUMNS} FROM vault_items WHERE user_id = $1 AND item_id = ANY($2::text[]) FOR UPDATE`,
         [userId, changes.map((change) => change.id)],
       );
       const existing = new Map(found.rows.map((row) => [String(row.item_id), envelopeOf(row)]));
       const { conflicts, missing } = judge(changes, existing);
       if (conflicts.length || missing.length) return conflicted(conflicts, missing);
-      const usage = await client.query<{ live: string | number; bytes: string | number }>(
+      const usage = await tx.query<{ live: string | number; bytes: string | number }>(
         "SELECT count(*) FILTER (WHERE NOT deleted) AS live, coalesce(sum(length(data)), 0) AS bytes FROM vault_items WHERE user_id = $1",
         [userId],
       );
@@ -113,7 +133,7 @@ export class PostgresRepository implements VaultRepository {
       const applied: Envelope[] = [];
       for (const change of changes) {
         revision += 1;
-        const written = await client.query(
+        const written = await tx.query(
           `INSERT INTO vault_items (user_id, item_id, kind, version, revision, deleted, data, updated_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, now())
            ON CONFLICT (user_id, item_id) DO UPDATE SET kind = EXCLUDED.kind, version = EXCLUDED.version,
@@ -123,13 +143,13 @@ export class PostgresRepository implements VaultRepository {
         );
         applied.push(envelopeOf(written.rows[0]));
       }
-      await client.query("UPDATE vault_cursors SET revision = $2 WHERE user_id = $1", [userId, revision]);
-      await audit(client, userId, "items.synced", applied.length);
+      await tx.query("UPDATE vault_cursors SET revision = $2 WHERE user_id = $1", [userId, revision]);
+      await audit(tx, userId, "items.synced", applied.length);
       return { ok: true, applied };
     });
   }
 
   async audit(userId: string, event: AuditEvent, itemCount: number): Promise<void> {
-    await audit(this.pool, userId, event, itemCount);
+    await audit(this.sql, userId, event, itemCount);
   }
 }

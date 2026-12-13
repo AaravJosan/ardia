@@ -20,6 +20,16 @@ import {
 import type { ServerConfig } from "../config.ts";
 import type { AppDatabase } from "../db/client.ts";
 import { anonInstallLinks, auditLog, user as userTable } from "../db/schema.ts";
+import { UNVERIFIED_RECLAIM_MS, validVaultSignUpEmail } from "../vault/kdf.ts";
+import type { VaultRepository } from "../vault/repository.ts";
+import { BodyBudget, RateLimiter, bounded, clientIp, forwardedHeaders, json, type RequestWithIp } from "../vault/security.ts";
+
+const RESEND_PATH = "/api/auth/send-verification-email";
+const SIGN_UP_PATH = "/api/auth/sign-up/email";
+export const RESENDS_PER_WINDOW = 3;
+export const RESEND_WINDOW_MS = 10 * 60_000;
+export const SIGN_UPS_PER_WINDOW = 5;
+export const SIGN_UP_WINDOW_MS = 60 * 60_000;
 
 const updateRoleSchema = z.object({
   role: z.enum(["owner", "admin", "member"]),
@@ -94,9 +104,65 @@ function constantTimeEquals(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
-export function createAuthRoutes(deps: { db: AppDatabase; auth: AppAuth; config: ServerConfig }) {
-  const { db, auth, config } = deps;
-  const allowAnonMigration = createFixedWindowLimiter(MIGRATE_ANON_WINDOW_MS, MIGRATE_ANON_MAX_PER_WINDOW);
+export function createAuthRoutes(deps: {
+  db: AppDatabase;
+  auth: AppAuth;
+  config: ServerConfig;
+  vaultRepo?: VaultRepository;
+  now?: () => number;
+  bodyReadTimeoutMs?: number;
+}) {
+  const { db, auth, config, vaultRepo } = deps;
+  const now = deps.now ?? Date.now;
+  const allowAnonMigration = createFixedWindowLimiter(MIGRATE_ANON_WINDOW_MS, MIGRATE_ANON_MAX_PER_WINDOW, now);
+  const resends = new RateLimiter(RESENDS_PER_WINDOW, RESEND_WINDOW_MS, now);
+  const signUps = new RateLimiter(SIGN_UPS_PER_WINDOW, SIGN_UP_WINDOW_MS, now);
+  const authBodyBudget = new BodyBudget();
+
+  const handleBetterAuth = async (request: RequestWithIp): Promise<Response> => {
+    const pathname = new URL(request.url).pathname;
+    const ip = clientIp(request, config.vaultClientIpHeader) ?? (clientAddress(request) !== "unknown" ? clientAddress(request) : null);
+    if (request.method === "POST" && pathname === RESEND_PATH) {
+      const resend = resends.take(ip ?? "unknown");
+      if (!resend.ok) {
+        return json(429, { error: "too many requests" }, { "retry-after": String(resend.retryAfter) });
+      }
+    }
+    let checked: Awaited<ReturnType<typeof bounded>>;
+    try {
+      checked = await bounded(request, forwardedHeaders(request.headers, ip), {
+        budget: authBodyBudget,
+        client: ip ?? "unknown",
+        timeoutMs: deps.bodyReadTimeoutMs,
+      });
+    } catch {
+      return json(400, { error: "the request body was interrupted" });
+    }
+    if (!checked.ok) {
+      return checked.status === 413
+        ? json(413, { error: "the request is too large" })
+        : checked.status === 408
+          ? json(408, { error: "the request took too long" })
+          : checked.status === 429
+            ? json(429, { error: "too many concurrent requests" }, { "retry-after": "1" })
+            : json(503, { error: "the server is busy" }, { "retry-after": "1" });
+    }
+    try {
+      if (config.vaultRequireEmailVerification && vaultRepo && request.method === "POST" && pathname === SIGN_UP_PATH) {
+        const email = await validVaultSignUpEmail(checked.request);
+        if (email) {
+          const signUpLimit = signUps.take(ip ?? "unknown");
+          if (!signUpLimit.ok) {
+            return json(429, { error: "too many requests" }, { "retry-after": String(signUpLimit.retryAfter) });
+          }
+          await vaultRepo.reclaimUnverified(email, new Date(now() - UNVERIFIED_RECLAIM_MS));
+        }
+      }
+      return await auth.handler(checked.request);
+    } finally {
+      checked.release();
+    }
+  };
 
   return new Elysia({ name: "auth-routes" })
     .post("/api/auth/migrate-anon", async ({ body, request, set }) => {
@@ -300,8 +366,8 @@ export function createAuthRoutes(deps: { db: AppDatabase; auth: AppAuth; config:
         { status: 201, headers: responseHeaders },
       );
     })
-    .all("/api/auth", ({ request }) => auth.handler(request))
-    .all("/api/auth/*", ({ request }) => auth.handler(request))
+    .all("/api/auth", ({ request }) => handleBetterAuth(request as RequestWithIp))
+    .all("/api/auth/*", ({ request }) => handleBetterAuth(request as RequestWithIp))
     .get("/api/me", async ({ request }) => {
       const actor = await getSessionUser(auth, request.headers);
       const linkedInstallIds = actor ? await listLinkedInstallIds(db, actor.id) : [];

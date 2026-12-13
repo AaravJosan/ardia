@@ -28,6 +28,10 @@ export type ServerConfig = {
   authCookieDomain: string | null;
   discordBotEnabled: boolean;
   allowInsecureTestUrls: boolean;
+  vaultClientIpHeader: string | null;
+  vaultRequireEmailVerification: boolean;
+  vaultVerificationWebhook: string | null;
+  vaultVerificationWebhookToken: string;
 };
 
 function ephemeralEd25519(keyId: string): KeyMaterial {
@@ -129,6 +133,24 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
+  const vaultClientIpHeader = env.VAULT_CLIENT_IP_HEADER?.trim().toLowerCase() || null;
+  if (vaultClientIpHeader !== null && !/^[a-z0-9-]{1,64}$/.test(vaultClientIpHeader)) {
+    throw new Error("VAULT_CLIENT_IP_HEADER must be a header name like fly-client-ip");
+  }
+  const vaultRequireEmailVerification = ["1", "true"].includes(
+    (env.VAULT_REQUIRE_EMAIL_VERIFICATION ?? "").trim().toLowerCase(),
+  );
+  const vaultVerificationWebhook = env.VAULT_VERIFICATION_WEBHOOK?.trim() || null;
+  if (vaultVerificationWebhook && !/^https:\/\/[^\s]+$/.test(vaultVerificationWebhook)) {
+    throw new Error("VAULT_VERIFICATION_WEBHOOK must be an https URL");
+  }
+  const vaultVerificationWebhookToken = env.VAULT_VERIFICATION_WEBHOOK_TOKEN?.trim() ?? "";
+  if (vaultVerificationWebhook && vaultVerificationWebhookToken.length < 32) {
+    throw new Error("VAULT_VERIFICATION_WEBHOOK_TOKEN must be at least 32 characters");
+  }
+  if (vaultRequireEmailVerification && !vaultVerificationWebhook) {
+    throw new Error("VAULT_REQUIRE_EMAIL_VERIFICATION needs VAULT_VERIFICATION_WEBHOOK to send the links");
+  }
 
   return {
     port: Number.isFinite(port) && port >= 0 ? port : 3000,
@@ -152,5 +174,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     authCookieDomain: env.AUTH_COOKIE_DOMAIN?.trim() || null,
     discordBotEnabled: Boolean(env.DISCORD_BOT_TOKEN?.trim()) && env.DISCORD_BOT_DISABLED !== "1",
     allowInsecureTestUrls: env.MARKETPLACE_ALLOW_INSECURE_TEST_URLS === "1",
+    vaultClientIpHeader,
+    vaultRequireEmailVerification,
+    vaultVerificationWebhook,
+    vaultVerificationWebhookToken,
   };
 }

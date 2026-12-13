@@ -48,6 +48,10 @@ export const deploy = ({ secret, service }: any) => ({
         MODEL_ID: "gpt-6-luna",
         OTEL_SERVICE_NAME: "ardia-discord-bot",
         COLLECTOR_HOST: service(SERVICES.collector).hostname(),
+        VAULT_CLIENT_IP_HEADER: "fly-client-ip",
+        VAULT_REQUIRE_EMAIL_VERIFICATION: "1",
+        VAULT_VERIFICATION_WEBHOOK: secret(SECRETS.vaultVerificationWebhook),
+        VAULT_VERIFICATION_WEBHOOK_TOKEN: secret(SECRETS.vaultVerificationWebhookToken),
       },
     },
 

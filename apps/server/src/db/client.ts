@@ -12,6 +12,7 @@ export type SqlRunner = {
     params?: unknown[],
   ): Promise<{ rows: R[] }>;
   dedicated?<T>(work: (runner: SqlRunner) => Promise<T>): Promise<T>;
+  transaction<T>(work: (runner: SqlRunner) => Promise<T>): Promise<T>;
 };
 
 export type DatabaseHandle = {
@@ -43,17 +44,21 @@ export function createPostgresDatabase(connectionString: string, max = 10): Data
     },
     async dedicated<T>(work: (runner: SqlRunner) => Promise<T>): Promise<T> {
       const client = await pool.connect();
+      const bound: SqlRunner = {
+        async exec(statement: string) {
+          await client.query(statement);
+        },
+        async query<R extends Record<string, unknown>>(statement: string, params?: unknown[]) {
+          const result = await client.query<R>(statement, params);
+          return { rows: result.rows };
+        },
+        async transaction<U>(nested: (runner: SqlRunner) => Promise<U>): Promise<U> {
+          return nested(bound);
+        },
+      };
       try {
         await client.query("SET statement_timeout = 0");
-        return await work({
-          async exec(statement: string) {
-            await client.query(statement);
-          },
-          async query<R extends Record<string, unknown>>(statement: string, params?: unknown[]) {
-            const result = await client.query<R>(statement, params);
-            return { rows: result.rows };
-          },
-        });
+        return await work(bound);
       } finally {
         let broken = false;
         try {
@@ -63,6 +68,32 @@ export function createPostgresDatabase(connectionString: string, max = 10): Data
         } finally {
           client.release(broken);
         }
+      }
+    },
+    async transaction<T>(work: (runner: SqlRunner) => Promise<T>): Promise<T> {
+      const client = await pool.connect();
+      const bound: SqlRunner = {
+        async exec(statement: string) {
+          await client.query(statement);
+        },
+        async query<R extends Record<string, unknown>>(statement: string, params?: unknown[]) {
+          const result = await client.query<R>(statement, params);
+          return { rows: result.rows };
+        },
+        async transaction<U>(nested: (runner: SqlRunner) => Promise<U>): Promise<U> {
+          return nested(bound);
+        },
+      };
+      try {
+        await client.query("BEGIN");
+        const result = await work(bound);
+        await client.query("COMMIT");
+        return result;
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
       }
     },
   };
@@ -87,6 +118,23 @@ export async function createPgliteDatabase(dataDir?: string): Promise<DatabaseHa
     async query<R extends Record<string, unknown>>(statement: string, params?: unknown[]) {
       const result = await client.query<R>(statement, params);
       return { rows: result.rows };
+    },
+    async transaction<T>(work: (runner: SqlRunner) => Promise<T>): Promise<T> {
+      return client.transaction(async (tx) => {
+        const bound: SqlRunner = {
+          async exec(statement: string) {
+            await tx.exec(statement);
+          },
+          async query<R extends Record<string, unknown>>(statement: string, params?: unknown[]) {
+            const result = await tx.query<R>(statement, params);
+            return { rows: result.rows };
+          },
+          async transaction<U>(nested: (runner: SqlRunner) => Promise<U>): Promise<U> {
+            return nested(bound);
+          },
+        };
+        return work(bound);
+      });
     },
   };
   return {
