@@ -3756,7 +3756,8 @@ impl BrowserWindowView {
     }
 
     fn restore_focus_after_peek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let previous = std::mem::replace(&mut self.peek_focus, self.shown_peek_focus());
+        let shown = self.shown_peek_focus();
+        let previous = std::mem::replace(&mut self.peek_focus, shown);
         if previous != self.peek_focus
             && self.panel.is_open()
             && !self.panel.is_hero()
