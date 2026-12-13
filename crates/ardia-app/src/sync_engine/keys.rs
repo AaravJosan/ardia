@@ -724,7 +724,7 @@ mod tests {
         assert!(state.keys().is_none());
     }
 
-    fn record_of(magic: &[u8; 4], key: [u8; 32]) -> Vec<u8> {
+    fn record_of(magic: [u8; 4], key: [u8; 32]) -> Vec<u8> {
         [&magic[..], &key[..]].concat()
     }
 
@@ -732,7 +732,7 @@ mod tests {
     fn a_relay_owner_keeps_its_phrase_and_derives_the_root_for_data() {
         let entropy = [3u8; 32];
         let owner = phrase_secret(&entropy, true).encode();
-        assert_eq!(owner.as_slice(), record_of(b"RCV2", entropy).as_slice());
+        assert_eq!(owner.as_slice(), record_of(*b"RCV2", entropy).as_slice());
         let state = KeyState::default();
         state.set(Some(&owner));
         let root = SyncKeys::derive_relay_sync_root(&entropy);
@@ -755,7 +755,7 @@ mod tests {
         let entropy = [3u8; 32];
         let root = SyncKeys::derive_relay_sync_root(&entropy);
         let paired = KeySecret::RelayPaired(Zeroizing::new(*root)).encode();
-        assert_eq!(paired.as_slice(), record_of(b"CDK2", *root).as_slice());
+        assert_eq!(paired.as_slice(), record_of(*b"CDK2", *root).as_slice());
         assert!(!paired.windows(32).any(|window| window == entropy));
         let state = KeyState::default();
         state.set(Some(&paired));
@@ -775,9 +775,9 @@ mod tests {
     #[test]
     fn relay_sync_refuses_earlier_secrets_and_folders_keep_the_raw_phrase() {
         let entropy = [5u8; 32];
-        let owner = record_of(b"RCV2", entropy);
-        let paired = record_of(b"CDK2", entropy);
-        let earlier_paired = record_of(b"CDK1", entropy);
+        let owner = record_of(*b"RCV2", entropy);
+        let paired = record_of(*b"CDK2", entropy);
+        let earlier_paired = record_of(*b"CDK1", entropy);
         assert!(is_valid_key_secret(&owner, true));
         assert!(is_valid_key_secret(&paired, true));
         assert!(!is_valid_key_secret(&entropy, true));
