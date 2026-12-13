@@ -3749,7 +3749,7 @@ impl BrowserWindowView {
         .any(|handle| handle.is_focused(window))
     }
 
-    fn shown_peek_focus(&self) -> Option<(TabId, TabId)> {
+    fn shown_peek_focus(&self) -> Option<(TabId, Option<TabId>)> {
         self.state
             .shown_peek(self.window_id.as_str())
             .map(|peek| (peek.tab_id.clone(), peek.source_tab_id.clone()))
