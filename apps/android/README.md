@@ -43,6 +43,14 @@ With usage sharing enabled on a store release, compare `legacy_sync_migrated` wi
 `legacy_sync_held`, `legacy_sync_lost` and `legacy_sync_retiring` in the daily counts.
 These count migration outcomes and retries, so they do not measure unique phones.
 
+## Appearance
+
+Appearance offers Glass, Classic and Material 3. Without a saved `settings.materialYou` the app uses Material 3,
+so an Expo upgrade that never changed Expo's default Glass lands on Material 3. A saved choice, interface style,
+colors and themes carry over. Glass and Classic restyle the
+bar (Clarity, Bar Tint, Match Bar to Page), the deck backdrop and the New Tab menu tint, and allow custom and
+edited preset themes. Themes share the Mac's JSON; texture and noise are saved but not drawn.
+
 ## Optional features
 
 - Pair by scanning a Mac code or entering a recovery phrase. Select a sync folder or configure Drive with

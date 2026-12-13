@@ -1,4 +1,5 @@
 import ArdiaCoreKit
+import ArdiaDesign
 import ArdiaSettings
 import ArdiaShell
 import Foundation
@@ -14,11 +15,12 @@ public struct SettingsHooks {
   public var exportTabs: () -> Void
   public var nightShadeChanged: () -> Void
   public var setNotifications: (NotificationKind, Bool) -> Void
+  public var lookChanged: (SpaceLook?) -> Void
 
   public init(
     refreshBlocking: @escaping () -> Void = {}, openPage: @escaping (String) -> Void = { _ in }, neverSavedCount: @escaping () -> Int = { 0 },
     clearNeverSaved: @escaping () -> Void = {}, exportTabs: @escaping () -> Void = {}, nightShadeChanged: @escaping () -> Void = {},
-    setNotifications: @escaping (NotificationKind, Bool) -> Void = { _, _ in }
+    setNotifications: @escaping (NotificationKind, Bool) -> Void = { _, _ in }, lookChanged: @escaping (SpaceLook?) -> Void = { _ in }
   ) {
     self.refreshBlocking = refreshBlocking
     self.openPage = openPage
@@ -27,6 +29,7 @@ public struct SettingsHooks {
     self.exportTabs = exportTabs
     self.nightShadeChanged = nightShadeChanged
     self.setNotifications = setNotifications
+    self.lookChanged = lookChanged
   }
 }
 
@@ -86,6 +89,15 @@ public final class LiveSettings: SettingsServices {
     var next: [SettingsKey: SettingsValue] = [:]
     for (key, core) in keys { next[key] = SettingsBridge.appValue(settings.get(key: core), for: key) }
     if next != values { values = next }
+    hooks.lookChanged(chosenLook)
+  }
+
+  var chosenLook: SpaceLook? {
+    func text(_ key: SettingsKey) -> String? {
+      if case .text(let raw) = value(key) { return raw }
+      return nil
+    }
+    return ChosenLook.resolve(color: text(.color), customTheme: text(.customTheme), presetThemes: text(.presetThemes))
   }
 
   public func value(_ key: SettingsKey) -> SettingsValue {
@@ -106,6 +118,7 @@ public final class LiveSettings: SettingsServices {
     case .searchEngine, .searchSuggestions: runtime.configureOmnibox(client, customEngines: runtime.syncView?.search?.customEngines ?? [])
     case .blockingAds, .blockingTrackers, .blockingCookieBanners: hooks.refreshBlocking()
     case .nightShade: hooks.nightShadeChanged()
+    case .color, .customTheme, .presetThemes: hooks.lookChanged(chosenLook)
     default: break
     }
   }

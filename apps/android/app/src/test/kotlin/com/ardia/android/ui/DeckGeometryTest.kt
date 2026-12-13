@@ -1,9 +1,9 @@
 package com.ardia.android.ui
 
+import com.ardia.android.theme.Appearance
 import com.ardia.android.theme.SeededSchemes
 import com.ardia.android.theme.ThemeChoice
 import com.ardia.android.theme.isDark
-import com.ardia.android.theme.usesWallpaper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -50,12 +50,12 @@ class DeckGeometryTest {
 
     @Test
     fun wallpaperColorsFollowThePhonesRule() {
-        assertTrue(ThemeChoice(color = null, wallpaperColors = null, scheme = "matchMac").usesWallpaper())
-        assertFalse(ThemeChoice(color = "blue", wallpaperColors = null, scheme = "system").usesWallpaper())
-        assertTrue(ThemeChoice(color = "blue", wallpaperColors = true, scheme = "system").usesWallpaper())
-        assertFalse(ThemeChoice(color = null, wallpaperColors = false, scheme = "system").usesWallpaper())
-        assertTrue(ThemeChoice(null, null, "dark").isDark(system = false))
-        assertFalse(ThemeChoice(null, null, "light").isDark(system = true))
-        assertTrue(ThemeChoice(null, null, "matchMac").isDark(system = true))
+        assertTrue(Appearance(color = null, wallpaperColors = null, scheme = "matchMac").usesWallpaper)
+        assertFalse(Appearance(color = "blue", wallpaperColors = null, scheme = "system").usesWallpaper)
+        assertTrue(Appearance(color = "blue", wallpaperColors = true, scheme = "system").usesWallpaper)
+        assertFalse(Appearance(color = null, wallpaperColors = false, scheme = "system").usesWallpaper)
+        assertTrue(ThemeChoice(Appearance(scheme = "dark")).isDark(system = false))
+        assertFalse(ThemeChoice(Appearance(scheme = "light")).isDark(system = true))
+        assertTrue(ThemeChoice(Appearance(scheme = "matchMac")).isDark(system = true))
     }
 }

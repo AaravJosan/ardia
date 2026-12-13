@@ -6,6 +6,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -70,7 +77,11 @@ import androidx.compose.ui.zIndex
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.LibrarySection
 import com.ardia.android.browse.parseTone
+import com.ardia.android.theme.InterfaceChoice
+import com.ardia.android.theme.LocalAppDark
+import com.ardia.android.theme.LocalAppearance
 import com.ardia.android.theme.MaterialType
+import com.ardia.design.LocalProfileLook
 import com.ardia.design.ArdiaSymbols
 import com.ardia.mobile.Tab
 import kotlinx.coroutines.launch
@@ -140,7 +151,11 @@ fun TabDeck(browser: Browser) {
     val density = LocalDensity.current
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val appearance = LocalAppearance.current
+    val look = LocalProfileLook.current
+    val dark = LocalAppDark.current
     Box(Modifier.fillMaxSize().background(scheme.surface)) {
+        if (!incognito && appearance.style != InterfaceChoice.Material) DeckBackdrop(look, dark)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val width = with(density) { maxWidth.toPx() }
             val height = with(density) { maxHeight.toPx() }
@@ -154,6 +169,8 @@ fun TabDeck(browser: Browser) {
                     onArchive = browser::openArchive,
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
                 )
+            } else if (appearance.deckGrid) {
+                DeckGrid(browser, tabs, snapshot.selectedId, pictureRevision, top = status + Bar.topAppBar + 8.dp, bottom = navigation + Bar.inset + Bar.height + 16.dp)
             } else {
                 DeckCards(browser, tabs, geometry, snapshot.selectedId, pictureRevision)
             }
@@ -332,6 +349,80 @@ private fun DeckCard(
                 } else {
                     TabFace(tab, title, tone)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckGrid(browser: Browser, tabs: List<Tab>, selectedId: String?, pictureRevision: Long, top: Dp, bottom: Dp) {
+    val haptics = LocalHapticFeedback.current
+    val start = tabs.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+    val state = rememberLazyGridState(initialFirstVisibleItemIndex = start)
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(150.dp),
+        state = state,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top, bottom = bottom),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        items(tabs, key = { it.id }) { tab ->
+            DeckGridTile(browser, tab, selected = tab.id == selectedId, pictureRevision = pictureRevision, onOpen = { browser.showTab(tab.id) }) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                browser.closeTab(tab.id)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckGridTile(browser: Browser, tab: Tab, selected: Boolean, pictureRevision: Long, onOpen: () -> Unit, onClose: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    var picture by remember(tab.id) { mutableStateOf<ImageBitmap?>(browser.pictures.cached(tab.id)) }
+    LaunchedEffect(tab.snapshotFile, pictureRevision) {
+        picture = browser.pictures.load(tab.id, tab.snapshotFile) ?: picture
+    }
+    val title = tab.title.ifBlank { shownHost(tab.url).ifBlank { "Untitled Tab" } }
+    val tone = parseTone(tab.themeColor)?.let { Color(it) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f)
+                .graphicsLayer {
+                    shadowElevation = 6.dp.toPx()
+                    this.shape = shape
+                    clip = true
+                }
+                .background(tone ?: scheme.surfaceContainerLow)
+                .then(if (selected) Modifier.border(2.dp, scheme.primary, shape) else Modifier)
+                .semantics {
+                    contentDescription = "$title, ${shownHost(tab.url)}"
+                    onClick(label = "Open") { onOpen(); true }
+                }
+                .pointerInput(tab.id) { detectTapGestures(onTap = { onOpen() }) },
+        ) {
+            val shown = picture
+            if (shown != null) {
+                Image(bitmap = shown, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+            } else {
+                TabFace(tab, title, tone)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Favicon(tab.faviconUrl, tab.url, 14.dp)
+            Text(title, modifier = Modifier.weight(1f), style = MaterialType.labelMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(
+                Modifier
+                    .size(Bar.touchTarget)
+                    .clip(CircleShape)
+                    .pointerInput(tab.id) { detectTapGestures(onTap = { onClose() }) }
+                    .semantics { contentDescription = "Close Tab" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Symbol(ArdiaSymbols.xmark, size = 14.dp, tint = scheme.onSurfaceVariant)
             }
         }
     }

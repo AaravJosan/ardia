@@ -54,6 +54,7 @@ import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.android.theme.ArdiaRustTheme
 import com.ardia.android.theme.LocalAppDark
 import com.ardia.android.theme.MaterialType
+import com.ardia.android.theme.Appearance
 import com.ardia.android.theme.ThemeChoice
 import com.ardia.browser.PageRequest
 import com.ardia.design.ArdiaLogoMark
@@ -64,8 +65,8 @@ import com.ardia.mobile.SettingValue
 fun AppRoot(app: ArdiaRustApp, chooseFiles: (PageRequest) -> Unit) {
     val launch by app.launch.collectAsState()
     when (val state = launch) {
-        Launch.Opening -> ArdiaRustTheme(ThemeChoice(null, null, "system")) { Opening() }
-        is Launch.Failed -> ArdiaRustTheme(ThemeChoice(null, null, "system")) { OpenFailed(state.reason, app::open) }
+        Launch.Opening -> ArdiaRustTheme(ThemeChoice(Appearance(scheme = "system"))) { Opening() }
+        is Launch.Failed -> ArdiaRustTheme(ThemeChoice(Appearance(scheme = "system"))) { OpenFailed(state.reason, app::open) }
         is Launch.Ready -> BrowserRoot(state.browser, chooseFiles)
     }
 }
@@ -90,11 +91,7 @@ private fun OpenFailed(reason: String, retry: () -> Unit) {
 @Composable
 private fun themeChoice(browser: Browser): ThemeChoice {
     val values by browser.store.settingValues.collectAsState()
-    return ThemeChoice(
-        color = (values[SettingKey.COLOR] as? SettingValue.Text)?.v1,
-        wallpaperColors = (values[SettingKey.DYNAMIC_COLORS] as? SettingValue.Bool)?.v1,
-        scheme = (values[SettingKey.SCHEME_CHOICE] as? SettingValue.Text)?.v1 ?: "matchMac",
-    )
+    return remember(values) { ThemeChoice(Appearance.of(values)) }
 }
 
 @Composable

@@ -107,6 +107,7 @@ struct SettingsPageView: View {
     case .searchEngine: SearchEnginePage(services: services)
     case .experimental: ExperimentalPage(services: services)
     case .appearance: AppearancePage(services: services)
+    case .theme: ThemeEditorPage(services: services)
     case .appIcon: AppIconPage(services: services)
     case .siteSettings: SiteSettingsRootPage(services: services)
     case .filterLists: FilterListsPage(services: services)

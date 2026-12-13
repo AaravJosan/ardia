@@ -126,6 +126,7 @@ fun barModel(browser: Browser, state: PageState, tabUrl: String, tabFavicon: Str
         canGoForward = state.canGoForward,
         progress = state.progress,
         loading = state.isLoading,
+        tone = state.themeColor ?: state.backgroundColor,
     )
 }
 

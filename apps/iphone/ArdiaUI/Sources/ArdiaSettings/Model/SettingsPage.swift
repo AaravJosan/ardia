@@ -8,6 +8,7 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
   case searchEngine
   case experimental
   case appearance
+  case theme
   case appIcon
   case siteSettings
   case filterLists
@@ -34,6 +35,7 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     case "searchEngine": self = .searchEngine
     case "experimental": self = .experimental
     case "appearance": self = .appearance
+    case "theme": self = .theme
     case "appIcon": self = .appIcon
     case "siteSettings": self = .siteSettings
     case "filterLists": self = .filterLists
@@ -62,6 +64,7 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     case .searchEngine: String(localized: "Search Engine")
     case .experimental: String(localized: "Experimental")
     case .appearance: String(localized: "Appearance")
+    case .theme: String(localized: "Theme")
     case .appIcon: String(localized: "App Icon")
     case .siteSettings: String(localized: "Site Settings")
     case .filterLists: String(localized: "Filter Lists")

@@ -90,7 +90,8 @@ nonisolated struct DeckBackdropPalette: Hashable, Sendable {
 
   init(look: SpaceLook, dark: Bool) {
     let window = SpaceInk.windowTintStops(for: look, dark: dark)
-    base = [0, 0.5, 1, 0.9, 0.35, 0.65].map { window.0.mixed(with: window.1, amount: $0).snapped }
+    let plainBase = [0, 0.5, 1, 0.9, 0.35, 0.65].map { window.0.mixed(with: window.1, amount: $0).snapped }
+    let themeStops = look.theme?.shown(appDark: dark).palette ?? []
     let hue = HSL(look.swatch).hue
     let grey = look.isNeutral
     func toned(_ shift: Double, _ saturation: Double, _ lightness: Double) -> RGB {
@@ -98,9 +99,17 @@ nonisolated struct DeckBackdropPalette: Hashable, Sendable {
       if shifted < 0 { shifted += 1 }
       return HSL(hue: shifted, saturation: grey ? 0.04 : saturation, lightness: lightness).rgb.snapped
     }
-    blobs = dark
+    let plainBlobs = dark
       ? [toned(0, 0.38, 0.32), toned(0.05, 0.32, 0.27), toned(-0.06, 0.42, 0.26)]
       : [toned(0, 0.66, 0.86), toned(0.05, 0.84, 0.9), toned(-0.06, 0.7, 0.88)]
+    guard !themeStops.isEmpty else {
+      base = plainBase
+      blobs = plainBlobs
+      return
+    }
+    let baseShare = dark ? 0.18 : 0.1
+    base = plainBase.enumerated().map { index, stop in stop.mixed(with: themeStops[index % themeStops.count], amount: baseShare).snapped }
+    blobs = plainBlobs.enumerated().map { index, blob in blob.mixed(with: themeStops[index % themeStops.count], amount: 0.2).snapped }
   }
 }
 #endif

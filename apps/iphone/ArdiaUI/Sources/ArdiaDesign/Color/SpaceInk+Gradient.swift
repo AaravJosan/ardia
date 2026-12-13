@@ -24,11 +24,21 @@ nonisolated extension SpaceInk {
   public static func startGradient(for look: SpaceLook, dark: Bool, incognito: Bool) -> [RGB] {
     if incognito { return IncognitoColors.startGradient.map(\.rgb) }
     let hue = HSL(look.swatch).hue
-    return (dark ? startStopsDark : startStopsLight).map { stop in
+    let plain = (dark ? startStopsDark : startStopsLight).map { stop in
       var shifted = (hue + stop.hueShift).truncatingRemainder(dividingBy: 1)
       if shifted < 0 { shifted += 1 }
       let saturation = look.isNeutral ? neutralStartSaturation : stop.saturation
       return HSL(hue: shifted, saturation: saturation, lightness: stop.lightness).rgb.snapped
+    }
+    guard let theme = look.theme?.shown(appDark: dark) else { return plain }
+    return themeGradient(theme, over: plain)
+  }
+
+  static func themeGradient(_ theme: ThemeLook, over plain: [RGB]) -> [RGB] {
+    let alpha = theme.layerAlpha
+    let samples = [0.0, 0.5, 1.0]
+    return zip(samples, plain).map { position, under in
+      under.mixed(with: theme.area(x: position, y: position, width: 1, height: 1), amount: alpha).snapped
     }
   }
 

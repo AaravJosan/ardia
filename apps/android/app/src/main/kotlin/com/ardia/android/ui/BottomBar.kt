@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +57,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -62,10 +67,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ardia.design.ArdiaSymbols
+import com.ardia.android.theme.BarTintChoice
+import com.ardia.android.theme.InterfaceChoice
+import com.ardia.android.theme.LocalAppDark
+import com.ardia.android.theme.LocalAppearance
 import com.ardia.android.theme.MaterialType
+import com.ardia.design.LocalProfileLook
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -90,20 +101,56 @@ fun BoxScope.BarPlace(modifier: Modifier = Modifier, content: @Composable BoxSco
     )
 }
 
+@Immutable
+data class BarChrome(val fill: Color, val elevation: Dp, val rim: Color?, val scheme: ColorScheme, val plusTint: Color?)
+
 @Composable
-fun BarSurface(modifier: Modifier = Modifier, plain: Boolean = false, content: @Composable RowScope.() -> Unit) {
-    Surface(
-        modifier = modifier.fillMaxWidth().height(Bar.height),
-        shape = CircleShape,
-        color = if (plain) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
-        shadowElevation = if (plain) 0.dp else 3.dp,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxHeight().padding(horizontal = Bar.pad),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Bar.gap),
-            content = content,
-        )
+fun barChrome(tone: Color? = null): BarChrome {
+    val scheme = MaterialTheme.colorScheme
+    val appearance = LocalAppearance.current
+    val look = LocalProfileLook.current
+    val dark = LocalAppDark.current
+    val style = appearance.style
+    val plusTint = if (appearance.barTint == BarTintChoice.Plus && style != InterfaceChoice.Material && !look.isNeutral) look.swatchColor else null
+    if (style == InterfaceChoice.Material) return BarChrome(scheme.surfaceContainer, 3.dp, null, scheme, null)
+    val matched = tone?.takeIf { appearance.barMatchesPage }
+    val neutral = when {
+        matched != null -> matched
+        style == InterfaceChoice.Classic -> if (dark) Color(0xFF2C2C2E) else Color(0xFFF7F7F7)
+        else -> if (dark) Color(0xFF1C1C1E) else Color.White
+    }
+    val base = if (appearance.barTint == BarTintChoice.Bar && !look.isNeutral) lerp(neutral, look.swatchColor, 0.18f) else neutral
+    val inkLight = base.luminance() < 0.5f
+    val ink = if (inkLight) Color.White else Color.Black
+    val fill = if (style == InterfaceChoice.Glass) base.copy(alpha = (0.94f - 0.5f * appearance.clarity.toFloat()).coerceIn(0.4f, 0.94f)) else base
+    val barScheme = scheme.copy(
+        surfaceContainer = base,
+        surfaceContainerHigh = lerp(base, ink, 0.08f),
+        onSurface = ink,
+        onSurfaceVariant = ink.copy(alpha = 0.72f),
+    )
+    val rim = if (style == InterfaceChoice.Glass) ink.copy(alpha = 0.12f) else if (inkLight) null else Color.Black.copy(alpha = 0.06f)
+    return BarChrome(fill, if (style == InterfaceChoice.Glass) 2.dp else 1.dp, rim, barScheme, plusTint)
+}
+
+@Composable
+fun BarSurface(modifier: Modifier = Modifier, plain: Boolean = false, tone: Color? = null, content: @Composable RowScope.() -> Unit) {
+    val chrome = barChrome(tone)
+    MaterialTheme(colorScheme = chrome.scheme, typography = MaterialTheme.typography) {
+        Surface(
+            modifier = modifier.fillMaxWidth().height(Bar.height),
+            shape = CircleShape,
+            color = if (plain) Color.Transparent else chrome.fill,
+            shadowElevation = if (plain) 0.dp else chrome.elevation,
+            border = if (plain) null else chrome.rim?.let { BorderStroke(1.dp, it) },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxHeight().padding(horizontal = Bar.pad),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Bar.gap),
+                content = content,
+            )
+        }
     }
 }
 
@@ -125,6 +172,7 @@ data class PageBarModel(
     val canGoForward: Boolean,
     val progress: Float,
     val loading: Boolean,
+    val tone: Int? = null,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -145,7 +193,6 @@ fun PageBar(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val drag = remember { Animatable(0f) }
@@ -153,6 +200,7 @@ fun PageBar(
     val swipeAt = with(density) { 72.dp.toPx() }
     val upAt = with(density) { 36.dp.toPx() }
     BarSurface(
+        tone = model.tone?.let { Color(it) },
         modifier = modifier.pointerInput(Unit) {
             var travelled = 0f
             detectVerticalDragGestures(
@@ -162,6 +210,7 @@ fun PageBar(
             )
         },
     ) {
+        val scheme = MaterialTheme.colorScheme
         Box {
             Box(
                 modifier = Modifier
@@ -281,30 +330,33 @@ fun AddressGlyph(model: PageBarModel, size: androidx.compose.ui.unit.Dp = Bar.fi
 
 @Composable
 fun BarPill(model: PageBarModel, onExpand: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
+    val chrome = barChrome(model.tone?.let { Color(it) })
+    val scheme = chrome.scheme
     val haptics = LocalHapticFeedback.current
-    Surface(
-        modifier = modifier.height(Bar.pillHeight).widthIn(max = Bar.pillMaxWidth),
-        shape = CircleShape,
-        color = scheme.surfaceContainer,
-        shadowElevation = 3.dp,
-    ) {
-        Box(
-            Modifier
-                .combinedClickableCompat(onClick = onExpand, onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onMenu()
-                })
-                .semantics { contentDescription = "Show Toolbar, ${model.host}" },
+    MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography) {
+        Surface(
+            modifier = modifier.height(Bar.pillHeight).widthIn(max = Bar.pillMaxWidth),
+            shape = CircleShape,
+            color = chrome.fill,
+            shadowElevation = 3.dp,
         ) {
-            LoadWash(model.progress, model.loading, Modifier.matchParentSize())
-            Row(
-                modifier = Modifier.fillMaxHeight().padding(horizontal = Bar.pillSideInset),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Box(
+                Modifier
+                    .combinedClickableCompat(onClick = onExpand, onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onMenu()
+                    })
+                    .semantics { contentDescription = "Show Toolbar, ${model.host}" },
             ) {
-                AddressGlyph(model, Bar.pillIcon)
-                Text(model.host, style = MaterialType.labelLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                LoadWash(model.progress, model.loading, Modifier.matchParentSize())
+                Row(
+                    modifier = Modifier.fillMaxHeight().padding(horizontal = Bar.pillSideInset),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AddressGlyph(model, Bar.pillIcon)
+                    Text(model.host, style = MaterialType.labelLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -367,11 +419,11 @@ fun DeckBar(
     onCloseAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     var incognitoMenu by remember { mutableStateOf(false) }
     var plusMenu by remember { mutableStateOf(false) }
     BarSurface(modifier) {
+        val scheme = MaterialTheme.colorScheme
         Box {
             Box(
                 Modifier
@@ -434,7 +486,7 @@ fun DeckBar(
                     .semantics { contentDescription = if (incognito) "New Incognito Tab" else "New Tab" },
                 contentAlignment = Alignment.Center,
             ) {
-                Symbol(ArdiaSymbols.plus, tint = scheme.onSurfaceVariant)
+                Symbol(ArdiaSymbols.plus, tint = barChrome().plusTint ?: MaterialTheme.colorScheme.onSurfaceVariant)
             }
             DropdownMenu(expanded = plusMenu, onDismissRequest = { plusMenu = false }, shape = RoundedCornerShape(16.dp)) {
                 if (incognito) {

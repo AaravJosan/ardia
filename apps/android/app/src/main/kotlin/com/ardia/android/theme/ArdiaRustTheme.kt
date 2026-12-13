@@ -13,6 +13,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -24,17 +25,30 @@ import com.ardia.design.LocalProfileLook
 import com.ardia.design.ProfileLook
 
 @Immutable
-data class ThemeChoice(val color: String?, val wallpaperColors: Boolean?, val scheme: String)
+data class ThemeChoice(val appearance: Appearance)
 
 const val FALLBACK_SEED = "ardia"
 
-fun ThemeChoice.usesWallpaper(): Boolean = wallpaperColors ?: (color == null || color !in SeededSchemes.all || color == FALLBACK_SEED)
-
-fun ThemeChoice.isDark(system: Boolean): Boolean = when (scheme) {
-    "light" -> false
-    "dark" -> true
-    else -> system
+fun ThemeChoice.isDark(system: Boolean): Boolean {
+    val chosen = when (appearance.scheme) {
+        "light" -> false
+        "dark" -> true
+        else -> system
+    }
+    return appearance.ownTheme?.isDark(chosen) ?: chosen
 }
+
+fun nearestSeed(color: ThemeColor): String {
+    val (hue, saturation) = Hsl.of(color)
+    if (saturation < 0.12) return ProfileLook.Preset.Neutral.key
+    return ProfileLook.Preset.entries.filter { it != ProfileLook.Preset.Neutral }.minBy { preset ->
+        val presetHue = Hsl.of(ProfileTheme.hexColor(preset.swatchHex)).first
+        val distance = kotlin.math.abs(presetHue - hue)
+        minOf(distance, 1 - distance)
+    }.key
+}
+
+fun ThemeChoice.seedKey(): String = appearance.preset?.key ?: appearance.ownTheme?.let { nearestSeed(it.accent) } ?: "plum"
 
 private fun Map<String, Long>.role(name: String, fallback: Color): Color = get(name)?.let { Color(it) } ?: fallback
 
@@ -81,12 +95,12 @@ private fun seeded(roles: Map<String, Long>, dark: Boolean): ColorScheme {
 }
 
 fun schemeFor(context: Context, choice: ThemeChoice, dark: Boolean): ColorScheme {
-    if (choice.usesWallpaper()) {
+    if (choice.appearance.usesWallpaper) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         val fallback = SeededSchemes.all.getValue(FALLBACK_SEED)
         return seeded(if (dark) fallback.dark else fallback.light, dark)
     }
-    val preset = SeededSchemes.all[choice.color] ?: SeededSchemes.all.getValue("plum")
+    val preset = SeededSchemes.all[choice.seedKey()] ?: SeededSchemes.all.getValue("plum")
     return seeded(if (dark) preset.dark else preset.light, dark)
 }
 
@@ -137,14 +151,16 @@ object MaterialType {
 
 val LocalAppDark = staticCompositionLocalOf { false }
 
+val LocalAppearance = staticCompositionLocalOf { Appearance() }
+
 @Composable
 fun ArdiaRustTheme(choice: ThemeChoice, incognito: Boolean = false, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dark = incognito || choice.isDark(isSystemInDarkTheme())
     val base = schemeFor(context, choice, dark)
     val scheme = if (incognito) base.incognito() else base
-    val look = ProfileLook.forApp(choice.color, syncEnabled = false)
-    CompositionLocalProvider(LocalAppDark provides dark, LocalArdiaDarkTheme provides dark, LocalProfileLook provides look) {
+    val look = remember(choice.appearance) { choice.appearance.look() }
+    CompositionLocalProvider(LocalAppDark provides dark, LocalArdiaDarkTheme provides dark, LocalProfileLook provides look, LocalAppearance provides if (incognito) choice.appearance.copy(barTint = BarTintChoice.None) else choice.appearance) {
         MaterialTheme(colorScheme = scheme, typography = MaterialType.typography, content = content)
     }
 }

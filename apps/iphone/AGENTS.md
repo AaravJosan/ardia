@@ -165,6 +165,10 @@ UI
 - The search morph is the system Liquid Glass morph (`glassEffectID` in a `GlassEffectContainer`). The UIKit
   SearchStage animation was not ported.
 - Glass Clarity is Frosted or Clear (`Glass.regular`, `Glass.clear`). There is no slider.
+- The Appearance color decides the look: a preset, an edited preset (`settings.presetThemes`) or Custom
+  (`settings.customTheme`) sets `AppModel.chosenLook`, and an unset color follows the current Space (Match My Mac).
+  Themes share the Mac's JSON (`ProfileTheme`). The deck, start page and bar tint draw a theme's colors, direction and
+  intensity; texture and noise are saved but not drawn.
 - The paste row detects clipboard patterns without reading them and reads only on tap, so no paste banner appears.
 - Archive Inactive Tabs defaults to Never.
 

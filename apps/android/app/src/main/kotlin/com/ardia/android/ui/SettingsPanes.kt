@@ -39,9 +39,6 @@ import com.ardia.android.filtering.BlockingOverview
 import com.ardia.blocking.BlockingCategory
 import com.ardia.android.reading.ModelReadiness
 import com.ardia.android.reading.SummaryWriterChoice
-import com.ardia.android.theme.SeededSchemes
-import com.ardia.android.theme.ThemeChoice
-import com.ardia.android.theme.usesWallpaper
 import com.ardia.android.telemetry.UsageSharingRows
 import com.ardia.browser.PageMediaSettings
 import com.ardia.browser.PageMediaSettingsStore
@@ -71,10 +68,6 @@ private val swipeChoices = listOf(
 )
 
 private val skipChoices = listOf(10, 15, 30).map { it to "$it seconds" }
-
-private val colorNames = listOf("plum", "blue", "purple", "pink", "red", "orange", "yellow", "green", "neutral")
-
-private val schemeChoices = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
 
 private object PictureInPictureWords {
     const val keepsPlaying = "Keep playing in the background"
@@ -149,6 +142,11 @@ internal fun GeneralPane(browser: Browser, open: (SettingsPane) -> Unit) {
 internal fun TabsPane(browser: Browser) {
     val context = LocalContext.current
     val interval = settingText(browser, SettingKey.AUTO_ARCHIVE_INTERVAL, "day")
+    val grid = settingFlag(browser, SettingKey.DECK_GRID, false)
+    SettingsGroup(header = "Tab view") {
+        SettingsCheckRow("Stack", !grid, divider = true) { browser.store.setFlag(SettingKey.DECK_GRID, false) }
+        SettingsCheckRow("Grid", grid) { browser.store.setFlag(SettingKey.DECK_GRID, true) }
+    }
     SettingsGroup(header = "Clean up", footer = "Moves tabs you haven't used in this long to the Archive.") {
         SettingsPickerRow("Archive inactive tabs", archiveChoices, interval) {
             browser.store.setText(SettingKey.AUTO_ARCHIVE_INTERVAL, it)
@@ -348,44 +346,6 @@ internal fun PinchToSummarizePane(browser: Browser) {
 private fun readinessNote(name: String, readiness: ModelReadiness?): String? = when (readiness) {
     is ModelReadiness.Missing -> if (readiness.isDownloading) "$name is downloading. Until then, you’ll see the page’s key lines." else "${readiness.reason}. You’ll see the page’s key lines instead."
     else -> null
-}
-
-@Composable
-internal fun AppearancePane(browser: Browser) {
-    val values by browser.store.settingValues.collectAsState()
-    val choice = ThemeChoice(
-        color = (values[SettingKey.COLOR] as? SettingValue.Text)?.v1,
-        wallpaperColors = (values[SettingKey.DYNAMIC_COLORS] as? SettingValue.Bool)?.v1,
-        scheme = (values[SettingKey.SCHEME_CHOICE] as? SettingValue.Text)?.v1 ?: "matchMac",
-    )
-    val wallpaper = choice.usesWallpaper()
-    val offersWallpaper = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    SettingsGroup(header = "Color", footer = if (wallpaper) "Uses your device wallpaper colors." else null) {
-        if (offersWallpaper) {
-            SettingsToggleRow("Dynamic Colors", wallpaper, divider = !wallpaper) { on ->
-                browser.store.setFlag(SettingKey.DYNAMIC_COLORS, on)
-                if (!on && choice.color !in colorNames) browser.store.setText(SettingKey.COLOR, "plum")
-            }
-        }
-        if (!wallpaper) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                colorNames.forEach { name ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        ColorSwatch(Color(SeededSchemes.all[name]?.seed ?: 0xFF888888), name.replaceFirstChar { it.uppercase() }, choice.color == name) {
-                            browser.store.setText(SettingKey.COLOR, name)
-                            browser.store.setFlag(SettingKey.DYNAMIC_COLORS, false)
-                        }
-                    }
-                }
-            }
-        }
-    }
-    val scheme = if (choice.scheme == "matchMac") "system" else choice.scheme
-    SettingsGroup(header = "Light or dark", footer = "System follows this device.") {
-        schemeChoices.forEachIndexed { index, (id, title) ->
-            SettingsCheckRow(title, scheme == id, divider = index < schemeChoices.lastIndex) { browser.store.setText(SettingKey.SCHEME_CHOICE, id) }
-        }
-    }
 }
 
 private enum class ClearRange(val title: String, val phrase: String) {

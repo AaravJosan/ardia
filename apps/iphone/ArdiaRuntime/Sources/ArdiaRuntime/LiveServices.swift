@@ -141,8 +141,13 @@ public final class LiveServices {
         Self.share(text: model.tabs.tabs.filter { !$0.isPrivate && $0.hasPage }.map(\.url).joined(separator: "\n"))
       },
       nightShadeChanged: { [weak nightShade] in nightShade?.applyAll() },
-      setNotifications: { [weak notifications] kind, on in notifications?.set(kind, on: on) }
+      setNotifications: { [weak notifications] kind, on in notifications?.set(kind, on: on) },
+      lookChanged: { [weak model] look in
+        guard let model, model.chosenLook != look else { return }
+        model.chosenLook = look
+      }
     )
+    model?.chosenLook = settings.chosenLook
     sync.onViewChanged = { [weak self] view in
       self?.writeWidgets(view)
       if self?.model?.shell.surface == .deck { self?.deck?.deck.refresh() }

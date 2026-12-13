@@ -114,7 +114,7 @@ fun StartScreen(browser: Browser) {
         animationSpec = if (reduceMotion) tween(StartLayout.REDUCED_MS, easing = SwiftEasing.easeOut) else tween(StartLayout.RISE_MS, easing = Emphasized),
         label = "startShown",
     )
-    val lookOf = { space: ViewProfile? -> space?.let { spaceLook(colorChoice, it) } ?: appLook }
+    val lookOf = { space: ViewProfile? -> space?.takeIf { colorChoice == null }?.let { spaceLook(null, it) } ?: appLook }
     val leading = when {
         hasTabs -> StartLeading(StartGlyphs.tabs, "Tabs", browser::showDeck)
         syncState?.isEnabled == true -> StartLeading(StartGlyphs.laptop, "Spaces") { spacesOpen = true }

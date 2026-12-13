@@ -1,5 +1,9 @@
 package com.ardia.android.ui
 
+import androidx.compose.ui.graphics.lerp
+import com.ardia.design.LocalProfileLook
+import com.ardia.android.theme.LocalAppearance
+import com.ardia.android.theme.InterfaceChoice
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -95,6 +99,10 @@ fun SearchSheet(browser: Browser, session: SearchSession) {
     val incognito by browser.incognito.collectAsState()
     val selected by browser.selectedTab.collectAsState()
     val keyboard = LocalSoftwareKeyboardController.current
+    val appearance = LocalAppearance.current
+    val look = LocalProfileLook.current
+    val tintsSheet = appearance.tintsNewTabMenu && appearance.style != InterfaceChoice.Material && session.editsTabId == null && !incognito && !look.isNeutral
+    val sheetColor = if (tintsSheet) lerp(scheme.surfaceContainerLow, look.swatchColor, 0.14f) else scheme.surfaceContainerLow
     var typed by remember(session.serial) { mutableStateOf(session.text) }
     var completion by remember(session.serial) { mutableStateOf("") }
     var preventInline by remember(session.serial) { mutableStateOf(false) }
@@ -152,7 +160,7 @@ fun SearchSheet(browser: Browser, session: SearchSession) {
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                     .windowInsetsPadding(WindowInsets.statusBars),
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = scheme.surfaceContainerLow,
+                color = sheetColor,
             ) {
                 Column(Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
                     Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp, bottom = 8.dp).size(32.dp, 4.dp).clip(CircleShape).background(scheme.onSurfaceVariant.copy(alpha = 0.4f)))

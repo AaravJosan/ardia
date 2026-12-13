@@ -19,7 +19,12 @@ public final class AppModel {
   public var searchAnchors: [SearchAnchorID: ResolvedSearchAnchor] = [:]
   public var toastAnchor: ToastAnchor = .none
   public var isMiniPlayerShowing = false
-  public var spaceLook: SpaceLook = .defaultLook
+  public var syncedLook: SpaceLook = .defaultLook
+  public var chosenLook: SpaceLook?
+  public var spaceLook: SpaceLook {
+    get { chosenLook ?? syncedLook }
+    set { syncedLook = newValue }
+  }
   public var isIncognito = false
   public var isSearchClosing = false
   public var onboardingStep: Int?
