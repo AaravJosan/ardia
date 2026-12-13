@@ -601,6 +601,21 @@ fn shared_top_apps_are_visible_before_visiting_a_restored_background_space() {
 }
 
 #[test]
+fn reopening_a_window_recovers_missing_shared_apps_alongside_a_private_row() {
+    let mut w = World::from_state(hydrate_session(session_with_parked_shared_apps()));
+    w.act(Action::CloseWindow {
+        window: WindowId::new("w1"),
+    });
+    let work = ProfileId::new("work");
+    park_for(&mut w, &work, &[row("local", "local.test")], &[], &[]);
+    let win = w.act(Action::OpenLastWindowOrNew).window.unwrap();
+    let h = Harness { w, win, work };
+    assert!(h.has_pin(TabPin::Row, "local.test"));
+    assert!(h.has_pin(TabPin::TILE, "mail.test"));
+    h.check();
+}
+
+#[test]
 fn a_parked_copy_does_not_replace_a_live_top_app_or_reach_an_independent_space() {
     let mut session = session_with_parked_shared_apps();
     let mut independent = session.clone();

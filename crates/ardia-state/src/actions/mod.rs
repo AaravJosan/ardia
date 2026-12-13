@@ -421,6 +421,14 @@ impl<'a> Tx<'a> {
         }
     }
 
+    fn settle_pins(&mut self, prev: &BrowserState, moved: &HashSet<TabId>) {
+        let restored = self.restore_shared_top_apps(prev);
+        self.settle_pin_homes(prev);
+        let authored = self.s.clone();
+        self.mirror_pins(prev, moved);
+        self.mirror_top_apps(prev, &authored, &restored);
+    }
+
     fn settle_windows(&mut self) {
         let touched: Vec<WindowId> = self
             .out
@@ -1006,14 +1014,7 @@ impl BrowserState {
                 tx.adopt_parked_pins(window, profile);
             }
         }
-        let restored: Vec<_> = active_windows
-            .iter()
-            .flat_map(|(window, _)| tx.restore_shared_top_apps(window))
-            .collect();
-        tx.settle_pin_homes(&empty);
-        let authored_pins = tx.s.clone();
-        tx.mirror_pins(&empty, &HashSet::new());
-        tx.mirror_top_apps(&empty, &authored_pins, &restored);
+        tx.settle_pins(&empty, &HashSet::new());
         match tx.s.settings.on_launch() {
             OnLaunch::KeepTabsUnloaded => tx.show_fresh_tabs_at_load(),
             OnLaunch::KeepWindowsAndTabs | OnLaunch::StartFresh => tx.activate_shown_at_load(),
@@ -1103,10 +1104,7 @@ impl BrowserState {
         tx.out = before;
         tx.settle_groups();
         tx.settle_windows();
-        tx.settle_pin_homes(prev);
-        let authored_pins = tx.s.clone();
-        tx.mirror_pins(prev, moved);
-        tx.mirror_top_apps(prev, &authored_pins, &[]);
+        tx.settle_pins(prev, moved);
         tx.pages_into_splits(prev);
         tx.mirror_tabs(prev);
         tx.unshare_tabs(prev);

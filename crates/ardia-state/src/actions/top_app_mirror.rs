@@ -167,31 +167,39 @@ fn parked_entries(old: &[ParkedTab], tiles: &[Item], profile: &ProfileId) -> Vec
 }
 
 impl Tx<'_> {
-    pub(super) fn restore_shared_top_apps(&mut self, window: &WindowId) -> Vec<ProfileId> {
-        if self.s.persisted.parked_pins.is_empty() {
+    pub(super) fn restore_shared_top_apps(&mut self, prev: &BrowserState) -> Vec<ProfileId> {
+        if self.s.persisted.parked_pins.is_empty()
+            || Arc::ptr_eq(&prev.window_order, &self.s.window_order)
+        {
             return Vec::new();
         }
-        let w = Arc::clone(&self.s.windows[window]);
-        let represented = profiles_of(self.s, &w);
         let mut restored = Vec::new();
-        for profile in top_app_circles(self.s).into_iter().flatten() {
-            if !represented.contains(&profile)
-                || !self
-                    .s
-                    .persisted
-                    .parked_pins
-                    .get(&profile)
-                    .is_some_and(|pins| pins.tabs.iter().any(is_parked_tile))
-            {
+        let sharing = top_app_circles(self.s);
+        let order = Arc::clone(&self.s.window_order);
+        for window in order.iter().filter(|id| !prev.windows.contains_key(*id)) {
+            let Some(w) = regular(self.s.windows.get(window)).cloned() else {
                 continue;
-            }
-            self.adopt_parked_pins(window, &profile);
-            if !w.active_tab_ids.contains_key(&profile)
-                && let Some(restored_window) = self.window_mut(window)
+            };
+            let represented = profiles_of(self.s, &w);
+            for profile in sharing
+                .iter()
+                .flatten()
+                .filter(|p| represented.contains(*p))
             {
-                restored_window.active_tab_ids.shift_remove(&profile);
+                let Some(pins) = self.s.persisted.parked_pins.get(profile) else {
+                    continue;
+                };
+                if !pins.tabs.iter().any(is_parked_tile) {
+                    continue;
+                }
+                self.adopt_parked_pins(window, profile);
+                if !w.active_tab_ids.contains_key(profile)
+                    && let Some(restored_window) = self.window_mut(window)
+                {
+                    restored_window.active_tab_ids.shift_remove(profile);
+                }
+                restored.push(profile.clone());
             }
-            restored.push(profile);
         }
         restored
     }
