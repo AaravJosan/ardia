@@ -823,7 +823,7 @@ struct FrameCallbacks<T> {
     pending: Option<T>,
     delayed: Option<T>,
     requested: Option<Instant>,
-    timer: Weak<()>,
+    timer: Weak<Instant>,
 }
 
 impl<T> Default for FrameCallbacks<T> {
@@ -838,17 +838,21 @@ impl<T> Default for FrameCallbacks<T> {
 }
 
 impl<T: PartialEq> FrameCallbacks<T> {
-    fn demand(&mut self, now: Instant, timeout: Duration) -> Option<(Duration, Rc<()>)> {
+    fn demand(&mut self, now: Instant, timeout: Duration) -> Option<(Duration, Rc<Instant>)> {
         if self.delayed.is_some() || self.pending.is_none() {
             return None;
         }
         let deadline = *self.requested.get_or_insert(now) + timeout;
-        if self.timer.strong_count() != 0 {
+        if self.timer.upgrade().is_some_and(|armed| *armed <= deadline) {
             return None;
         }
-        let timer = Rc::new(());
+        let timer = Rc::new(deadline);
         self.timer = Rc::downgrade(&timer);
         Some((deadline.saturating_duration_since(now), timer))
+    }
+
+    fn should_wake(&self, timer: &Rc<Instant>) -> bool {
+        self.requested.is_some() && self.timer.ptr_eq(&Rc::downgrade(timer))
     }
 
     fn recover(&mut self, now: Instant, timeout: Option<Duration>) -> bool {
@@ -937,6 +941,21 @@ mod frame_callback_tests {
         drop(refused);
         assert_eq!(callbacks.demand(wake, TIMEOUT).unwrap().0, remaining);
         assert!(callbacks.recover(wake + half, Some(TIMEOUT)));
+    }
+
+    #[test]
+    fn focus_replaces_a_later_wake_without_restarting_the_wait() {
+        let now = Instant::now();
+        let mut callbacks = pending();
+        let (_, inactive) = callbacks
+            .demand(now, super::INACTIVE_FRAME_CALLBACK_TIMEOUT)
+            .unwrap();
+        let (remaining, focused) = callbacks.demand(now + TIMEOUT / 2, TIMEOUT).unwrap();
+        assert_eq!(remaining, TIMEOUT / 2);
+        assert!(!callbacks.should_wake(&inactive));
+        assert!(callbacks.should_wake(&focused));
+        assert!(callbacks.recover(now + TIMEOUT, Some(TIMEOUT)));
+        assert!(!callbacks.should_wake(&focused));
     }
 
     #[test]
@@ -1425,9 +1444,8 @@ impl WaylandWindowStatePtr {
         host.post_task(
             delay,
             Box::new(move || {
-                drop(timer);
                 if let Some(callbacks) = callbacks.upgrade()
-                    && callbacks.borrow().requested.is_some()
+                    && callbacks.borrow().should_wake(&timer)
                 {
                     ping.ping();
                 }
@@ -2078,6 +2096,9 @@ impl WaylandWindowStatePtr {
     pub fn set_focused(&self, focus: bool) {
         crate::fast::popup_host::wayland::activated(self, focus);
         self.state.borrow_mut().active = focus;
+        if focus && self.frame_callbacks.borrow().requested.is_some() {
+            self.arm_frame_timeout();
+        }
         let callback = self.callbacks.borrow_mut().active_status_change.take();
         if let Some(mut fun) = callback {
             fun(focus);
