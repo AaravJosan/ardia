@@ -193,16 +193,28 @@ pub fn merge_site_cookies(
     to: PageEngine,
     webkit_drops_count: impl Fn(&str) -> bool,
 ) -> Merged<PageCookie> {
-    merge_into(
+    let dest = cookie_map(dest, now_seconds);
+    let mut merged = merge_into(
         &cookie_map(source, now_seconds),
-        &cookie_map(dest, now_seconds),
+        &dest,
         base,
         cookie_fingerprint,
         |source, dest| source_wins.decides(source, dest),
         |source| source_wins.overrides(source),
         |key| to == PageEngine::Webkit || webkit_drops_count(key),
         |key| to == PageEngine::Chromium || webkit_drops_count(key),
-    )
+    );
+    if to == PageEngine::Chromium {
+        merged.put.retain(|(key, source)| {
+            dest.get(key).is_none_or(|dest| {
+                source.value != dest.value
+                    || (!source.session
+                        && source.expires > 0.0
+                        && (dest.session || source.expires > dest.expires))
+            })
+        });
+    }
+    merged
 }
 
 pub fn cookie_reaches_host(domain: &str, host: &str) -> bool {
@@ -865,13 +877,14 @@ pub async fn with_deadline<T: 'static>(
 struct Book {
     ledger: Option<Ledger>,
     path: Option<PathBuf>,
-    domains: HashMap<String, String>,
     save_pending: bool,
     clears: HashMap<String, u64>,
     clearing: HashMap<String, usize>,
     writing: HashMap<String, usize>,
 }
 
+static DOMAINS: std::sync::LazyLock<Mutex<HashMap<String, String>>> =
+    std::sync::LazyLock::new(Mutex::default);
 static BOOK: Mutex<Option<Book>> = Mutex::new(None);
 
 fn with_book<T>(run: impl FnOnce(&mut Book) -> T) -> T {
@@ -1096,19 +1109,20 @@ pub fn resolve_domains_with_engine(
     let mut resolved = HashMap::new();
     let mut missing = Vec::new();
     let mut seen = HashSet::new();
-    with_book(|book| {
+    {
+        let domains = DOMAINS.lock();
         for host in hosts {
             let bare = bare_domain(&host);
             if bare.is_empty() || !seen.insert(bare.clone()) {
                 continue;
             }
-            if let Some(site) = book.domains.get(&bare) {
+            if let Some(site) = domains.get(&bare) {
                 resolved.insert(bare, site.clone());
             } else {
                 missing.push(bare);
             }
         }
-    });
+    }
     if missing.is_empty() {
         return futures::future::ready(resolved).boxed_local();
     }
@@ -1257,11 +1271,11 @@ pub fn save_soon() {
 
 pub fn site_of_host(host: &str) -> String {
     let bare = bare_domain(host);
-    with_book(|book| book.domains.get(&bare).cloned()).unwrap_or(bare)
+    DOMAINS.lock().get(&bare).cloned().unwrap_or(bare)
 }
 
 pub fn knows_host(host: &str) -> bool {
-    with_book(|book| book.domains.contains_key(&bare_domain(host)))
+    DOMAINS.lock().contains_key(&bare_domain(host))
 }
 
 pub fn remember_domain(host: &str, domain: &str) {
@@ -1271,14 +1285,13 @@ pub fn remember_domain(host: &str, domain: &str) {
     {
         return;
     }
-    with_book(|book| {
-        if book.domains.len() >= 4000
-            && let Some(first) = book.domains.keys().next().cloned()
-        {
-            book.domains.remove(&first);
-        }
-        book.domains.insert(bare, site);
-    });
+    let mut domains = DOMAINS.lock();
+    if domains.len() >= 4000
+        && let Some(first) = domains.keys().next().cloned()
+    {
+        domains.remove(&first);
+    }
+    domains.insert(bare, site);
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1308,36 +1321,5 @@ pub async fn finish_webkit_read<F: Future<Output = Option<StorageItems>>>(
     Some(WebKitRead { cookies, storage })
 }
 
-pub type MutationSubmitted = Rc<dyn Fn()>;
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct WebKitWritten {
-    pub cookies: u64,
-    pub removed: u64,
-    pub storage: u64,
-    pub storage_origins: HashSet<String>,
-}
-
-#[cfg(any(target_os = "macos", test, feature = "test-hooks"))]
-pub async fn write_webkit_storage<F: Future<Output = u64>>(
-    mut result: WebKitWritten,
-    storage: BTreeMap<String, StorageChange>,
-    still: impl Fn() -> bool,
-    mut write: impl FnMut(&str, &StorageChange) -> F,
-) -> WebKitWritten {
-    for (origin, change) in storage {
-        if !still() {
-            break;
-        }
-        let wanted = (change.set.len() + change.remove.len()) as u64;
-        if wanted == 0 {
-            continue;
-        }
-        let written = write(&origin, &change).await;
-        result.storage += written;
-        if written >= wanted {
-            result.storage_origins.insert(origin);
-        }
-    }
-    result
-}
+mod writes;
+pub use writes::*;
