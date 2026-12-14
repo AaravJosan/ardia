@@ -10,7 +10,8 @@ pub const INSTANCE_ENV: &str = "ARDIA_INSTANCE";
 pub const TAB_FREEZING_ENV: &str = "ARDIA_TAB_FREEZING";
 pub const TAB_FREEZING: &str = "InfiniteTabsFreezing";
 
-const DISABLED_FEATURES: &str = "MacAppCodeSignClone,DevToolsAcceptDebuggingConnections,AutofillAiWalletPrivatePasses,SettingsGlowupJourneys,AsyncLiveResize";
+pub const FROZEN_TAB_MEMORY_POLL: &str = "MemoryMeasurementInFreezingPolicy";
+const DISABLED_FEATURES: &str = "MacAppCodeSignClone,DevToolsAcceptDebuggingConnections,AutofillAiWalletPrivatePasses,SettingsGlowupJourneys,AsyncLiveResize,MemoryMeasurementInFreezingPolicy";
 const ENABLED_FEATURES: &str = "WebContentsDiscard,BrowserInitiatedAutomaticPictureInPicture,MacOcclusionForceShutoff,V8ConcurrentSparkplug,V8ConcurrentSparkplugHighPriorityThreads,V8ConcurrentMaglevHighPriorityThreads,V8ConcurrentMarkingHighPriorityThreads,\
 ImprovedStartupBestEffortDelay:StartupDelayStopOnLoadingTimedOut/true,CPUMeasurementInFreezingPolicy:freezing_visible_protection_time/0s";
 pub const UNFOCUSED_FULL_SCREEN_REFUSAL: &str = "SuppressFullscreenFromUnfocusedView";
@@ -852,6 +853,36 @@ mod tests {
             };
             assert_eq!(dirs, expected, "scratch {scratch}: {args:?}");
         }
+    }
+
+    #[test]
+    fn the_frozen_tab_memory_poll_stays_off_unless_a_forwarded_switch_turns_it_on() {
+        for tab_freezing in [true, false] {
+            let mut options = LaunchOptions::new("/tmp/x");
+            options.tab_freezing = tab_freezing;
+            let args = options.to_args();
+            assert!(
+                disabled_features(&args).contains(&FROZEN_TAB_MEMORY_POLL.to_owned()),
+                "{args:?}"
+            );
+            assert!(
+                !enabled_features(&args)
+                    .iter()
+                    .any(|entry| feature_name(entry) == FROZEN_TAB_MEMORY_POLL),
+                "{args:?}"
+            );
+        }
+        let mut asked = hidden_test_launch();
+        asked.passthrough = strings(&[&format!("--enable-features={FROZEN_TAB_MEMORY_POLL}")]);
+        let args = asked.to_args();
+        assert!(
+            enabled_features(&args).contains(&FROZEN_TAB_MEMORY_POLL.to_owned()),
+            "{args:?}"
+        );
+        assert!(
+            !disabled_features(&args).contains(&FROZEN_TAB_MEMORY_POLL.to_owned()),
+            "{args:?}"
+        );
     }
 
     #[test]
