@@ -211,6 +211,33 @@ mod tests {
 
     proptest! {
         #[test]
+        fn score_bounds_preserve_dense_matches_and_completions(
+            visits in prop::collection::vec((0u32..100, 0i64..60, any::<bool>()), 12..80),
+            limit in 1usize..8,
+            prevent_inline in any::<bool>(),
+        ) {
+            let urls: Vec<_> = (0..visits.len()).map(|i| format!("https://site{i}.test/a")).collect();
+            let rows = visits.iter().enumerate().map(|(i, &(visits, age, _))| PageRow {
+                title: if i % 2 == 0 { "Site" } else { "A site" },
+                visits,
+                last_visit: (61 - age) * 86_400_000,
+                ..row(&urls[i])
+            });
+            let marks = rows.clone().enumerate().filter_map(|(i, row)| visits[i].2.then_some(row));
+            let index = SuggestionIndex::build(rows, marks);
+            let mut full = index.clone();
+            full.filters.max_boost.fill(u16::MAX);
+            let engines = built_in_engines();
+            let mut options = SuggestOptions::new(&engines[0], 61 * 86_400_000);
+            options.limit = limit;
+            options.prevent_inline = prevent_inline;
+            options.current_url = Some(&urls[1]);
+            for q in ["s", "si", "site", "a s", "site1.test/"] {
+                prop_assert_eq!(build_suggestions(q, &index, &[], &options), build_suggestions(q, &full, &[], &options));
+            }
+        }
+
+        #[test]
         fn history_deltas_match_rebuilds(
             changes in prop::collection::vec((0usize..6, any::<bool>()), 1..24)
         ) {

@@ -852,6 +852,7 @@ pub fn build_suggestions(
     let mut segments: HashMap<&str, Segment<'_>> = HashMap::new();
     let mut segment_counted_pages: HashSet<&str> = HashSet::new();
     let mut order = 0usize;
+    let mut score_floor = f64::NEG_INFINITY;
     let has_renamed = !renamed_keys.is_empty();
     let filter = QueryFilter::new(&parsed);
     let hits = index
@@ -866,6 +867,9 @@ pub fn build_suggestions(
                 .map(|c| (usize::MAX, false, c, parsed.score(c))),
         )
     {
+        if listed && m + f64::from(index.filters.max_boost[page_idx]) < score_floor {
+            continue;
+        }
         if listed && has_renamed && renamed_keys.contains(c.key.as_ref()) {
             continue;
         }
@@ -971,6 +975,19 @@ pub fn build_suggestions(
                         s,
                     },
                     order,
+                };
+            }
+            if !by_segment
+                && page_tabs.is_empty()
+                && ranked_heap.len() == keep
+                && let Some(worst) = ranked_heap.peek()
+            {
+                score_floor = if completes {
+                    inline
+                        .as_ref()
+                        .map_or(f64::NEG_INFINITY, |i| i.s.min(worst.ranked.s))
+                } else {
+                    worst.ranked.s
                 };
             }
         } else {

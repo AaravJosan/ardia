@@ -1,4 +1,4 @@
-use super::{Candidate, Query, has};
+use super::{BOOKMARK_BONUS, Candidate, Query, has};
 
 impl Query {
     pub(super) fn score_word(&self, c: &Candidate, url: bool, title: bool) -> f64 {
@@ -44,6 +44,7 @@ pub(super) struct Planes {
     title_words: Box<[Vec<u64>; 68]>,
     first_url: Vec<u8>,
     first_title: Vec<u8>,
+    pub(super) max_boost: Vec<u16>,
 }
 
 impl Default for Planes {
@@ -57,6 +58,7 @@ impl Default for Planes {
             title_words: Box::new(std::array::from_fn(|_| Vec::new())),
             first_url: Vec::new(),
             first_title: Vec::new(),
+            max_boost: Vec::new(),
         }
     }
 }
@@ -88,13 +90,23 @@ impl Planes {
     pub(super) fn set(&mut self, at: usize, c: &Candidate, append: bool) {
         let word = at / 64;
         let bit = 1u64 << (at % 64);
+        let boost = c.visit_score.ceil() as u16
+            + if c.bookmarked {
+                BOOKMARK_BONUS as u16
+            } else {
+                0
+            };
         if !append {
+            self.max_boost[at] = boost;
             for plane in self.all() {
                 plane[word] &= !bit;
             }
-        } else if at.is_multiple_of(64) {
-            for plane in self.all() {
-                plane.push(0);
+        } else {
+            self.max_boost.push(boost);
+            if at.is_multiple_of(64) {
+                for plane in self.all() {
+                    plane.push(0);
+                }
             }
         }
         let url = c.shown.lower.as_bytes();
@@ -153,6 +165,7 @@ impl Planes {
     pub(super) fn pop(&mut self, at: usize) {
         self.first_url.pop();
         self.first_title.pop();
+        self.max_boost.pop();
         for plane in self.all() {
             if at.is_multiple_of(64) {
                 plane.pop();
