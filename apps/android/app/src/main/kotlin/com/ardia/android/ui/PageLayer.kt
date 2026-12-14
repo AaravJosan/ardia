@@ -70,6 +70,7 @@ import com.ardia.mobile.scrollTrackerInitial
 import com.ardia.mobile.scrollTrackerMoveAnchor
 import com.ardia.mobile.scrollTrackerOffer
 import com.ardia.mobile.scrollTrackerReset
+import com.ardia.mobile.scrollTrackerResized
 import com.ardia.mobile.scrollTrackerSnapTo
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -265,10 +266,20 @@ class ScrollFoldTracker(thresholdDp: Double = 24.0, resizeSettleMs: Long = 1_000
     private var state: ScrollTrackerState = scrollTrackerInitial(thresholdDp, resizeSettleMs)
     private var lastOffset = Double.NaN
     private var lastTimeMs = Long.MIN_VALUE
+    private var lastViewportHeight: Double? = null
     private var awaitingPostNavigationScroll = false
 
     val direction: MobileScrollDirection
         get() = state.direction
+
+    fun noteViewportHeight(viewportHeightDp: Double, nowMs: Long) {
+        if (viewportHeightDp <= 0.0) return
+        val prev = lastViewportHeight
+        if (prev != null && abs(viewportHeightDp - prev) > 0.5) {
+            state = scrollTrackerResized(state, nowMs)
+        }
+        lastViewportHeight = viewportHeightDp
+    }
 
     fun offer(
         offsetDp: Double,
@@ -277,6 +288,7 @@ class ScrollFoldTracker(thresholdDp: Double = 24.0, resizeSettleMs: Long = 1_000
         contentHeightDp: Double = 0.0,
         viewportHeightDp: Double = 0.0,
     ): MobileScrollDirection {
+        noteViewportHeight(viewportHeightDp, nowMs)
         val velocity = if (lastOffset.isFinite() && lastTimeMs != Long.MIN_VALUE) {
             val dtMs = nowMs - lastTimeMs
             if (dtMs in 1..250) (offsetDp - lastOffset) * 1000.0 / dtMs.toDouble() else 0.0
@@ -290,7 +302,7 @@ class ScrollFoldTracker(thresholdDp: Double = 24.0, resizeSettleMs: Long = 1_000
             ScrollOfferInput(
                 offset = offsetDp,
                 contentHeight = contentHeightDp,
-                viewportHeight = viewportHeightDp,
+                viewportHeight = if (contentHeightDp > 0.0) viewportHeightDp else 0.0,
                 velocity = velocity,
                 atEnd = atEnd,
                 unfoldAtEnd = true,
@@ -305,20 +317,22 @@ class ScrollFoldTracker(thresholdDp: Double = 24.0, resizeSettleMs: Long = 1_000
         atEnd: Boolean,
         engineDirection: MobileScrollDirection,
         nowMs: Long,
+        viewportHeightDp: Double = 0.0,
     ): MobileScrollDirection {
+        noteViewportHeight(viewportHeightDp, nowMs)
         if (awaitingPostNavigationScroll && offsetDp > state.threshold && engineDirection == MobileScrollDirection.UP) {
             snapTo(offsetDp)
             return MobileScrollDirection.UP
         }
         if (lastOffset.isFinite() && abs(offsetDp - lastOffset) < 0.01) {
-            if (engineDirection == MobileScrollDirection.UP) {
+            if (atEnd || engineDirection == MobileScrollDirection.UP) {
                 snapTo(offsetDp)
-            } else {
-                state = state.copy(direction = MobileScrollDirection.DOWN, anchor = offsetDp)
-                lastOffset = offsetDp
-                lastTimeMs = Long.MIN_VALUE
+                return MobileScrollDirection.UP
             }
-            return engineDirection
+            state = state.copy(direction = MobileScrollDirection.DOWN, anchor = offsetDp)
+            lastOffset = offsetDp
+            lastTimeMs = Long.MIN_VALUE
+            return MobileScrollDirection.DOWN
         }
         awaitingPostNavigationScroll = false
         return offer(offsetDp = offsetDp, atEnd = atEnd, nowMs = nowMs)
@@ -340,6 +354,7 @@ class ScrollFoldTracker(thresholdDp: Double = 24.0, resizeSettleMs: Long = 1_000
         state = scrollTrackerReset(state)
         lastOffset = Double.NaN
         lastTimeMs = Long.MIN_VALUE
+        lastViewportHeight = null
         awaitingPostNavigationScroll = true
     }
 }
@@ -396,7 +411,10 @@ fun BrowsingBar(browser: Browser, page: Page?, miniPlayer: MiniPlayerView, pager
     LaunchedEffect(tab.id, scrolled, webView) {
         val web = webView ?: return@LaunchedEffect
         val offsetDp = web.scrollY.toDouble() / density.toDouble()
+        val viewportHeightDp = web.height.toDouble() / density.toDouble()
+        val nowMs = SystemClock.uptimeMillis()
         if (scrolled == observedScroll) {
+            scrollTracker.noteViewportHeight(viewportHeightDp, nowMs)
             scrollTracker.moveAnchor(offsetDp)
             return@LaunchedEffect
         }
@@ -406,7 +424,8 @@ fun BrowsingBar(browser: Browser, page: Page?, miniPlayer: MiniPlayerView, pager
             offsetDp = offsetDp,
             atEnd = !web.canScrollVertically(1),
             engineDirection = engineDirection,
-            nowMs = SystemClock.uptimeMillis(),
+            nowMs = nowMs,
+            viewportHeightDp = viewportHeightDp,
         )
     }
     val scrollDirection = if (trackingRoot) trackedDirection else engineDirection
