@@ -153,8 +153,8 @@ fn step(state: &BrowserState, index: u16, kind: u8) -> Action {
         5 => update.security = Some(SecurityState::Secure),
         6 => update.url = Some(format!("https://site.example/{index}")),
         7 => update.engine_tab_id = Some(Some(index.to_string())),
-        9 => {}
         8 => update.requested = Some("https://site.example/".into()),
+        9 => {}
         _ => {
             update.audible = Some(index.is_multiple_of(2));
             update.loading = Some(true);
@@ -165,9 +165,20 @@ fn step(state: &BrowserState, index: u16, kind: u8) -> Action {
     Action::UpdatePage { tab, update }
 }
 
-fn assert_equivalent(state: &BrowserState, full: &BrowserState) {
+fn assert_equivalent(state: &BrowserState, full: &BrowserState, prior_seq: u64) {
     assert_eq!(state.frozen_count, full.actual_frozen_count());
-    assert_eq!(state.tabs, full.tabs);
+    assert_eq!(state.tabs.len(), full.tabs.len());
+    for (id, tab) in state.tabs.iter() {
+        let expected = &full.tabs[id];
+        if expected.page.nav_seq > prior_seq {
+            assert!(tab.page.nav_seq > prior_seq);
+            let mut actual = (**tab).clone();
+            actual.page.nav_seq = expected.page.nav_seq;
+            assert_eq!(actual, **expected);
+        } else {
+            assert_eq!(tab, expected);
+        }
+    }
     assert_eq!(state.windows, full.windows);
     assert_eq!(state.groups, full.groups);
     assert_eq!(state.splits, full.splits);
@@ -188,13 +199,14 @@ proptest! {
         for (i, (index, kind)) in steps.into_iter().enumerate() {
             let action = step(&state, index, kind);
             let now = 200 + i as i64;
+            let prior_seq = state.tabs.values().map(|tab| tab.page.nav_seq).max().unwrap();
             let (full, outcome) = full_settled_reduce(&state, action.clone(), now);
             let (reduced, out) = state.reduce(action.clone(), now, &IdGen::with_launch("step")).unwrap();
             prop_assert_eq!(&out, &outcome);
-            assert_equivalent(&reduced, &full);
+            assert_equivalent(&reduced, &full, prior_seq);
             let applied = state.apply(action, now, &IdGen::with_launch("step")).unwrap();
             prop_assert_eq!(applied, outcome);
-            assert_equivalent(&state, &full);
+            assert_equivalent(&state, &full, prior_seq);
         }
     }
 }

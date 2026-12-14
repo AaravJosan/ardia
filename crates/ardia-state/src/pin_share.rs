@@ -592,12 +592,12 @@ pub fn settle_shared_pins(next: &BrowserState, prev: &BrowserState) -> Option<Br
     let owned = one_owner_per_pin(next, prev, rejoined);
     let s = owned.as_ref().unwrap_or(next);
     let frozen = frozen_ids(s);
-    if frozen.is_empty() {
+    let mut edited = s.frozen_count != frozen.len();
+    if frozen.is_empty() && !edited {
         return owned;
     }
     let mut out = s.clone();
     out.frozen_count = frozen.len();
-    let mut edited = false;
     for id in &frozen {
         let Some(t) = s.tabs.get(id).cloned() else {
             continue;
