@@ -93,12 +93,13 @@ nonisolated public enum ElementZapScript {
         el.style.setProperty('display', 'none', 'important');
         el.setAttribute(MARK, '1');
       };
+      const unmark = (el) => {
+        const saved = state.saved.get(el);
+        if (saved && saved[0]) { el.style.setProperty('display', saved[0], saved[1]); } else { el.style.removeProperty('display'); }
+        el.removeAttribute(MARK);
+      };
       const unmarkAll = () => {
-        for (const el of document.querySelectorAll('[' + MARK + ']')) {
-          const saved = state.saved.get(el);
-          if (saved && saved[0]) { el.style.setProperty('display', saved[0], saved[1]); } else { el.style.removeProperty('display'); }
-          el.removeAttribute(MARK);
-        }
+        for (const el of document.querySelectorAll('[' + MARK + ']')) { unmark(el); }
       };
       const fadeOut = (el) => {
         if (el.hasAttribute(FADING)) { return; }
@@ -120,9 +121,14 @@ nonisolated public enum ElementZapScript {
       };
       const enforce = () => {
         state.queued = false;
+        const matched = new Set();
         for (const selector of state.selectors) {
-          for (const el of all(selector)) { mark(el); }
+          for (const el of all(selector)) { matched.add(el); }
         }
+        for (const el of document.querySelectorAll('[' + MARK + ']')) {
+          if (!matched.has(el)) { unmark(el); }
+        }
+        for (const el of matched) { mark(el); }
       };
       const watch = (on) => {
         if (!on) {

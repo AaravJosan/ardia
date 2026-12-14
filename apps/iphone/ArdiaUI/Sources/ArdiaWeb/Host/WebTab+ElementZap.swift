@@ -64,13 +64,14 @@ extension WebTab {
     guard let host = zapHost, let selector = state.zap?.undo() else { return }
     state.hiddenSelectors.removeAll { $0 == selector }
     zapEdits &+= 1
+    let edit = zapEdits
     runZap(.restore, selector: selector)
     runZap(.highlight, selector: "")
     _ = session?.haptics?.play(.selection)
     guard !isPrivate else { return }
     writeHiddenElements { [weak self] store in
       guard !(await store.unhide(selector, on: host)) else { return }
-      self?.restoreFailed([selector], on: host)
+      self?.restoreFailed([selector], on: host, edit: edit)
     }
   }
 
@@ -87,12 +88,13 @@ extension WebTab {
     state.hiddenSelectorsHost = host
     state.zap?.forgetUndo()
     zapEdits &+= 1
+    let edit = zapEdits
     runZap(.apply)
     if !shown.isEmpty { _ = session?.haptics?.play(.success) }
     guard !isPrivate else { return }
     writeHiddenElements { [weak self] store in
       guard !(await store.unhideAll(on: host)) else { return }
-      self?.restoreFailed(shown, on: host)
+      self?.restoreFailed(shown, on: host, edit: edit)
     }
   }
 
@@ -105,7 +107,8 @@ extension WebTab {
     }
   }
 
-  private func restoreFailed(_ selectors: [String], on host: String) {
+  private func restoreFailed(_ selectors: [String], on host: String, edit: Int) {
+    guard zapEdits == edit else { return }
     session?.model?.toasts.show(
       Toast(key: "show-hidden-failed", title: String(localized: "Ardia couldn’t show hidden items again."), tone: .warning, outcome: .error))
     guard zapHost == host, state.hiddenSelectorsHost == host else { return }
@@ -151,8 +154,7 @@ extension WebTab {
       guard let loaded else { return }
       let saved = ElementZapSelector.sanitized(all: loaded)
       let merged = self.isPrivate ? ElementZapSelector.sanitized(all: saved + self.state.hiddenSelectors) : saved
-      guard merged != self.state.hiddenSelectors else { return }
-      self.state.hiddenSelectors = merged
+      if merged != self.state.hiddenSelectors { self.state.hiddenSelectors = merged }
       self.runZap(.apply, selectors: merged)
     }
   }
