@@ -70,7 +70,9 @@ import com.ardia.mobile.scrollTrackerInitial
 import com.ardia.mobile.scrollTrackerMoveAnchor
 import com.ardia.mobile.scrollTrackerOffer
 import com.ardia.mobile.scrollTrackerReset
+import com.ardia.mobile.scrollTrackerSnapTo
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 @Composable
 fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlayerView) {
@@ -263,6 +265,7 @@ class ScrollFoldTracker(thresholdDp: Double = 24.0, resizeSettleMs: Long = 1_000
     private var state: ScrollTrackerState = scrollTrackerInitial(thresholdDp, resizeSettleMs)
     private var lastOffset = Double.NaN
     private var lastTimeMs = Long.MIN_VALUE
+    private var awaitingPostNavigationScroll = false
 
     val direction: MobileScrollDirection
         get() = state.direction
@@ -297,6 +300,30 @@ class ScrollFoldTracker(thresholdDp: Double = 24.0, resizeSettleMs: Long = 1_000
         return state.direction
     }
 
+    fun sample(
+        offsetDp: Double,
+        atEnd: Boolean,
+        engineDirection: MobileScrollDirection,
+        nowMs: Long,
+    ): MobileScrollDirection {
+        if (awaitingPostNavigationScroll && offsetDp > state.threshold && engineDirection == MobileScrollDirection.UP) {
+            snapTo(offsetDp)
+            return MobileScrollDirection.UP
+        }
+        if (lastOffset.isFinite() && abs(offsetDp - lastOffset) < 0.01) {
+            if (engineDirection == MobileScrollDirection.UP) snapTo(offsetDp) else lastTimeMs = Long.MIN_VALUE
+            return engineDirection
+        }
+        awaitingPostNavigationScroll = false
+        return offer(offsetDp = offsetDp, atEnd = atEnd, nowMs = nowMs)
+    }
+
+    fun snapTo(offsetDp: Double) {
+        state = scrollTrackerSnapTo(state, offsetDp)
+        lastOffset = offsetDp
+        lastTimeMs = Long.MIN_VALUE
+    }
+
     fun moveAnchor(offsetDp: Double) {
         state = scrollTrackerMoveAnchor(state, offsetDp)
         lastOffset = offsetDp
@@ -307,6 +334,7 @@ class ScrollFoldTracker(thresholdDp: Double = 24.0, resizeSettleMs: Long = 1_000
         state = scrollTrackerReset(state)
         lastOffset = Double.NaN
         lastTimeMs = Long.MIN_VALUE
+        awaitingPostNavigationScroll = true
     }
 }
 
@@ -351,9 +379,8 @@ fun BrowsingBar(browser: Browser, page: Page?, miniPlayer: MiniPlayerView, pager
     var expandedAt by remember(tab.id) { mutableStateOf(-1L) }
     val scrollTracker = remember(tab.id) { ScrollFoldTracker() }
     var observedScroll by remember(tab.id) { mutableStateOf(scrolled) }
-    var trackedDirection by remember(tab.id) {
-        mutableStateOf(if (state.scrollDirection == ScrollDirection.Down) MobileScrollDirection.DOWN else MobileScrollDirection.UP)
-    }
+    val engineDirection = if (state.scrollDirection == ScrollDirection.Down) MobileScrollDirection.DOWN else MobileScrollDirection.UP
+    var trackedDirection by remember(tab.id) { mutableStateOf(engineDirection) }
     var trackingRoot by remember(tab.id) { mutableStateOf(false) }
     LaunchedEffect(tab.id, state.navigationGeneration) {
         scrollTracker.reset()
@@ -369,19 +396,14 @@ fun BrowsingBar(browser: Browser, page: Page?, miniPlayer: MiniPlayerView, pager
         }
         observedScroll = scrolled
         trackingRoot = true
-        trackedDirection = scrollTracker.offer(
+        trackedDirection = scrollTracker.sample(
             offsetDp = offsetDp,
             atEnd = !web.canScrollVertically(1),
+            engineDirection = engineDirection,
             nowMs = SystemClock.uptimeMillis(),
         )
     }
-    val scrollDirection = if (trackingRoot) {
-        trackedDirection
-    } else if (state.scrollDirection == ScrollDirection.Down) {
-        MobileScrollDirection.DOWN
-    } else {
-        MobileScrollDirection.UP
-    }
+    val scrollDirection = if (trackingRoot) trackedDirection else engineDirection
     val presentation = browsingBarPresentation(
         collapses = collapses,
         scrollDirection = scrollDirection,

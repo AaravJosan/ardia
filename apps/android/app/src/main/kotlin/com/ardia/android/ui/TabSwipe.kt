@@ -364,6 +364,10 @@ fun Modifier.tabSwipeGesture(
                         if (intent == BarGestureKind.PAGER) pager.cancelDrag()
                         break
                     }
+                    if (change.isConsumed) {
+                        if (intent == BarGestureKind.PAGER) pager.cancelDrag()
+                        break
+                    }
                     if (!change.pressed) {
                         when (intent) {
                             BarGestureKind.PAGER -> {
@@ -383,10 +387,6 @@ fun Modifier.tabSwipeGesture(
                             }
                             BarGestureKind.NONE -> {}
                         }
-                        break
-                    }
-                    if (change.isConsumed) {
-                        if (intent == BarGestureKind.PAGER) pager.cancelDrag()
                         break
                     }
                     val delta = change.positionChange()

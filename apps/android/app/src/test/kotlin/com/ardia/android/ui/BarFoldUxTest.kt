@@ -42,6 +42,18 @@ class BarFoldUxTest {
     }
 
     @Test
+    fun scrollFoldTrackerPreservesInnerScrollAndHistoryRestoration() {
+        val tracker = ScrollFoldTracker()
+        assertEquals(MobileScrollDirection.DOWN, tracker.sample(offsetDp = 100.0, atEnd = false, engineDirection = MobileScrollDirection.DOWN, nowMs = 100L))
+        assertEquals(MobileScrollDirection.UP, tracker.sample(offsetDp = 100.0, atEnd = false, engineDirection = MobileScrollDirection.UP, nowMs = 200L))
+        assertEquals(MobileScrollDirection.DOWN, tracker.sample(offsetDp = 100.0, atEnd = false, engineDirection = MobileScrollDirection.DOWN, nowMs = 300L))
+
+        tracker.reset()
+        assertEquals(MobileScrollDirection.UP, tracker.sample(offsetDp = 500.0, atEnd = false, engineDirection = MobileScrollDirection.UP, nowMs = 400L))
+        assertEquals(MobileScrollDirection.DOWN, tracker.sample(offsetDp = 540.0, atEnd = false, engineDirection = MobileScrollDirection.DOWN, nowMs = 600L))
+    }
+
+    @Test
     fun barGestureIntentArbitratesPagerAndDeckPull() {
         assertEquals(BarGestureKind.PAGER, barGestureIntent(24.0, -6.0, pullEnabled = true, pagerEnabled = true))
         assertEquals(BarGestureKind.DECK_PULL, barGestureIntent(6.0, -24.0, pullEnabled = true, pagerEnabled = true))
