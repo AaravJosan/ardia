@@ -53,9 +53,15 @@ void EveryFirstPageStartsInItsContainer() {
                contents->GetSiteInstance()->created_for()),
            scenario,
            "its site instance is made for a URL that gives it a site");
-    Expect(contents->GetController().loaded.size() == 1 &&
-               contents->GetController().loaded[0] == first,
-           scenario, "it still loads the page it was asked for");
+    if (first.IsAboutBlank()) {
+      Expect(contents->GetController().loaded.empty(), scenario,
+             "it stays on its initial empty document, so about:blank never "
+             "commits in a site instance that reports the default partition");
+    } else {
+      Expect(contents->GetController().loaded.size() == 1 &&
+                 contents->GetController().loaded[0] == first,
+             scenario, "it still loads the page it was asked for");
+    }
   }
 }
 
