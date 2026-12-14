@@ -454,6 +454,30 @@ static void ReturnToTabAfterEntryWhileAway(NSString *kind, BOOL autoOn, NSString
   TakeCalls();
 }
 
+static void UnansweredRequestInSightThenAutomaticPip(NSString *kind) {
+  NSWindow *browser = Window(NSWindow.class, NSMakeRect(0, 0, 800, 600));
+  gMeetWindow = browser;
+  ArdiaCoreTab *tab = MeetTabIn(browser);
+  ardia_pip::NoteAutoPictureInPicture(YES);
+  UserIn(YES, browser, YES);
+  ardia_pip::NoteHostShown(tab, YES);
+  ACPiPStamp *stamp = ardia_pip::BeginPictureInPictureRequest(tab);
+  ardia_pip::EndPictureInPictureRequest(tab, stamp, YES);
+  ardia_pip::NoteHostShown(tab, NO);
+  NSWindow *pip = PipWindowOf(kind);
+  ardia_pip::TabChangedPictureInPicture(tab, @{@"active" : @YES, @"kind" : kind, @"auto" : @YES});
+  TakeCalls();
+  ardia_pip::NoteHostShown(tab, YES);
+  printf("%-8s request=unanswered-in-sight\n", kind.UTF8String);
+  Expect([TakeCalls() isEqual:@[ @"shown", @"exit" ]],
+         "a request the page left unanswered on a visible tab does not keep a later automatic PiP open on return");
+  ardia_pip::TabChangedPictureInPicture(tab, @{@"active" : @NO, @"kind" : kind, @"closedBy" : @"app"});
+  [[ArdiaPiPController forWindow:pip] detach];
+  [gShownWindows removeObject:browser];
+  [gShownWindows removeObject:pip];
+  TakeCalls();
+}
+
 int main() {
   @autoreleasepool {
     gEmitted = [NSMutableArray array];
@@ -481,6 +505,7 @@ int main() {
                                      "PiP the app asked for stays open on return when the page opens it after the request window");
       ReturnToTabAfterEntryWhileAway(kind, YES, @"failed", YES,
                                      "a request the page turned down does not keep a later automatic PiP open on return");
+      UnansweredRequestInSightThenAutomaticPip(kind);
     }
     VideoControlsDuringHide();
     printf("%d failed\n", gFailures);

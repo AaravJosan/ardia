@@ -127,6 +127,8 @@ extern "C" void ardia_bridge_set_consent_epoch(const char *epoch) {
   BOOL _mountWaitOver;
   BOOL _openedByUser;
   BOOL _appAsked;
+  BOOL _appAskedOnShownTab;
+  BOOL _toldChromeShown;
   BOOL _hiddenWithAutoOn;
   NSUInteger _sightTurn;
   NSUInteger _mountTurn;
@@ -232,18 +234,20 @@ extern "C" void ardia_bridge_set_consent_epoch(const char *epoch) {
 - (void)setInPictureInPicture:(BOOL)active {
   if (active != _inPictureInPicture) _pictureInPictureSession++;
   if (active && !_inPictureInPicture) _openedByUser = self.seenNow || _appAsked || !_hiddenWithAutoOn;
-  if (active) _appAsked = NO;
+  if (active) [self noteAppAsked:NO];
   if (!active || _requestStamp) _keyBeforeHide = nil;
   _inPictureInPicture = active;
 }
 
 - (void)noteAppAsked:(BOOL)asked {
   _appAsked = asked;
+  _appAskedOnShownTab = asked && _toldChromeShown;
 }
 
 - (void)tellChromeShown:(BOOL)shown {
   _hiddenWithAutoOn = !shown && gAutoPictureInPicture;
-  if (shown) _appAsked = NO;
+  if (shown || _appAskedOnShownTab) [self noteAppAsked:NO];
+  _toldChromeShown = shown;
   [self.tab noteShownByHost:shown];
 }
 
