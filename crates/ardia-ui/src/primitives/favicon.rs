@@ -165,7 +165,12 @@ impl<K: Eq + Hash + Clone, V> BoundedLru<K, V> {
     }
 }
 
+mod pinned_site_icons;
+pub(crate) use pinned_site_icons::pinned_site_mark;
+pub use pinned_site_icons::{PinnedFace, pinned_tile_face};
+
 mod data_uri;
+mod svg_variables;
 pub use data_uri::{
     cached_data_theme, cached_data_uri, decode_data_uri, prime_data_uri, start_data_uri_decoder,
 };
@@ -416,16 +421,12 @@ fn flat_svg_tree(bytes: &[u8]) -> Option<usvg::Tree> {
         return None;
     }
     let text = std::str::from_utf8(bytes).ok()?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let document = usvg::roxmltree::Document::parse_with_options(
-        text,
-        usvg::roxmltree::ParsingOptions {
-            allow_dtd: false,
-            nodes_limit: MAX_SVG_NODES,
-            ..usvg::roxmltree::ParsingOptions::default()
-        },
-    )
-    .ok()?;
+    let document = svg_variables::parse(text.strip_prefix('\u{feff}').unwrap_or(text))?;
+    let resolved = svg_variables::resolve_fallbacks(&document);
+    let document = resolved
+        .as_deref()
+        .and_then(svg_variables::parse)
+        .unwrap_or(document);
     let mut elements: u32 = 0;
     let mut stops: u32 = 0;
     for node in document.descendants().filter(|node| node.is_element()) {
@@ -644,107 +645,6 @@ pub(crate) fn tab_favicon_with_pending(tab: &ardia_state::tabs::Tab) -> (Favicon
         memo.borrow_mut().insert_sized(tab.id.clone(), entry, bytes);
     });
     (shown, false)
-}
-
-#[derive(Clone)]
-struct PinnedSiteIcon {
-    host: String,
-    icon: Option<String>,
-    left_on: Option<String>,
-}
-
-thread_local! {
-    static PINNED_SITE_ICONS: RefCell<BoundedLru<ardia_state::TabId, PinnedSiteIcon>> =
-        RefCell::new(BoundedLru::with_max_bytes(
-            MAX_TAB_FAVICONS,
-            MAX_TAB_FAVICONS_BYTES,
-        ));
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct PinnedFace {
-    pub favicon: Favicon,
-    pub page: String,
-    pub icon: String,
-}
-
-fn known_pinned_site_icon(tab: &ardia_state::TabId, host: &str) -> Option<PinnedSiteIcon> {
-    PINNED_SITE_ICONS.with(|memo| {
-        let mut memo = memo.borrow_mut();
-        let known = memo.get(tab).cloned()?;
-        if known.host == host {
-            return Some(known);
-        }
-        memo.remove(tab);
-        None
-    })
-}
-
-fn keep_pinned_site_icon(tab: &ardia_state::TabId, known: PinnedSiteIcon) {
-    let bytes = std::mem::size_of::<PinnedSiteIcon>()
-        + tab.as_str().len()
-        + known.host.len()
-        + known.icon.as_ref().map_or(0, String::len)
-        + known.left_on.as_ref().map_or(0, String::len);
-    PINNED_SITE_ICONS.with(|memo| {
-        memo.borrow_mut().insert_sized(tab.clone(), known, bytes);
-    });
-}
-
-pub fn pinned_tile_face(tab: &ardia_state::tabs::Tab) -> Option<PinnedFace> {
-    if !tab
-        .pin
-        .as_ref()
-        .is_some_and(ardia_state::model::TabPin::is_tile)
-    {
-        return None;
-    }
-    let pinned = tab.pinned_url.as_deref().filter(|url| !url.is_empty())?;
-    let home = ardia_state::omnibox::url::host_of(pinned);
-    if home.is_empty() || tab.url.is_empty() {
-        return None;
-    }
-    let shown = tab
-        .favicon
-        .as_deref()
-        .map(str::trim)
-        .filter(|icon| !icon.is_empty());
-    let known = known_pinned_site_icon(&tab.id, &home);
-    let face = |icon: String| PinnedFace {
-        favicon: favicon_of(pinned, Some(&icon), tab.custom_icon.as_deref(), ""),
-        page: pinned.to_owned(),
-        icon,
-    };
-    if ardia_state::omnibox::url::host_of(&tab.url) != home {
-        let fresh = known.is_none();
-        let mut known = known.unwrap_or(PinnedSiteIcon {
-            host: home,
-            icon: None,
-            left_on: None,
-        });
-        if fresh || known.left_on.as_deref() != shown {
-            known.left_on = shown.map(str::to_owned);
-            keep_pinned_site_icon(&tab.id, known.clone());
-            if known.icon.is_some() && shown.is_some() && known.icon.as_deref() != shown {
-                ardia_telemetry::counts::count("top_app_pinned_icons_kept");
-            }
-        }
-        return known.icon.map(face);
-    }
-    let Some(icon) = shown else {
-        return known?.icon.map(face);
-    };
-    if known.is_none_or(|known| known.icon.as_deref() != Some(icon) || known.left_on.is_some()) {
-        keep_pinned_site_icon(
-            &tab.id,
-            PinnedSiteIcon {
-                host: home,
-                icon: Some(icon.to_owned()),
-                left_on: None,
-            },
-        );
-    }
-    None
 }
 
 fn fallback_favicon(site: Option<SiteIcon>, letter: Option<char>) -> Favicon {
@@ -1241,6 +1141,65 @@ mod tests {
         let plain = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><defs><linearGradient id='g'><stop offset='0' stop-color='#e33'/><stop offset='1' stop-color='#a11'/></linearGradient></defs><g transform='translate(1 1)'><rect width='14' height='14' rx='3' fill='url(#g)' fill-opacity='0.9' stroke='#e33' stroke-width='1'/></g></svg>";
         let image = decode_data_uri(&svg_uri(plain)).expect("a plain svg");
         assert_eq!(shown_side(&image), (DATA_URI_SIDE, DATA_URI_SIDE));
+    }
+
+    const CONSOLE_ICON: &str = "data:image/svg+xml;charset=UTF-8;base64,PHN2ZyBkYXRhLWljb24tbmFtZT0ibG9nc1NlY3Rpb25JY29uIiB2aWV3Qm94PSIwIDAgMzIgMzIiIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxwYXRoIGZpbGw9InZhcigtLWNtLXN5cy1jb2xvci1sb2dvLWJsdWUtZGVlcC10b25lLCAjMzM2N2Q2KSIgZD0iTTUgMThoNy40Njd2LTJINXptMCAxMGg3LjQ2N3YtMkg1eiI+PC9wYXRoPjxwYXRoIGZpbGw9InZhcigtLWNtLXN5cy1jb2xvci1sb2dvLWJsdWUtZGVlcC10b25lLCAjMzM2N2Q2KSIgZD0iTTUgMjdoMlY5LjYzMkg1eiI+PC9wYXRoPjxwYXRoIGZpbGw9InZhcigtLWNtLXN5cy1jb2xvci1sb2dvLWJsdWUtbWVkaXVtLXRvbmUsICM1Yzg1ZGUpIiBkPSJNMTIgMTBoMThWNEgxMnptMCAxMGgxOHYtNkgxMnptMCAxMGgxOHYtNkgxMnoiPjwvcGF0aD48cGF0aCBmaWxsPSJ2YXIoLS1jbS1zeXMtY29sb3ItbG9nby1ibHVlLXNvZnQtdG9uZSwgIzg1YTRlNikiIGQ9Ik0yIDExaDhWM0gyeiI+PC9wYXRoPjwvc3ZnPg==";
+
+    fn drawn_pixel(svg: &str) -> [u8; 4] {
+        let raster = svg_raster(svg.as_bytes(), 16).unwrap_or_else(|| panic!("{svg}"));
+        raster.get_pixel(8, 8).0
+    }
+
+    fn square(attributes: &str) -> String {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path {attributes} d='M0 0h16v16H0z'/></svg>"
+        )
+    }
+
+    #[test]
+    fn a_google_console_icon_keeps_the_colors_behind_its_css_variables() {
+        let image = decode_data_uri(CONSOLE_ICON).expect("the icon");
+        let shown = rgba_from_render_image(&image).expect("rendered pixels");
+        let at = |x: u32, y: u32| shown.get_pixel(x * 8 + 4, y * 8 + 4).0;
+        assert_eq!(at(6, 16), [0x33, 0x67, 0xd6, 255]);
+        assert_eq!(at(20, 7), [0x5c, 0x85, 0xde, 255]);
+        assert_eq!(at(5, 6), [0x85, 0xa4, 0xe6, 255]);
+    }
+
+    #[test]
+    fn a_fallback_that_closes_cdata_keeps_the_original_icon() {
+        let svg = square("fill='#00f'").replace(
+            "<path",
+            "<style><![CDATA[:root{--unused:[[]]var(--x,>);}]]></style><path",
+        );
+        assert_eq!(drawn_pixel(&svg), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn css_variables_in_an_svg_take_their_fallback() {
+        let red = [255, 0, 0, 255];
+        for attributes in [
+            "fill='var(--a, #f00)'",
+            "fill='var(--a,#f00)'",
+            "fill='var(--💙, #f00)'",
+            "fill='var( --a , rgb(255, 0, 0) )'",
+            "fill='var(--a, var(--b, #f00))'",
+            "style='fill: var(--a, #f00)'",
+            "fill='none' stroke='var(--a, #f00)' stroke-width='var(--w, 32)'",
+            "fill='VAR(--a, #f00)'",
+        ] {
+            assert_eq!(drawn_pixel(&square(attributes)), red, "{attributes}");
+        }
+        let styled = square("class='a'").replace(
+            "<path",
+            "<style>.a{fill:var(--a, #f00);stroke:var(--b, none)}</style><path",
+        );
+        assert_eq!(drawn_pixel(&styled), red);
+        let gradient = square("fill='var(--a, url(\"#g\"))'").replace(
+            "<path",
+            "<linearGradient id='g'><stop stop-color='var(--b, #f00)'/><stop offset='1' stop-color='#f00'/></linearGradient><path",
+        );
+        assert_eq!(drawn_pixel(&gradient), red);
     }
 
     #[test]
