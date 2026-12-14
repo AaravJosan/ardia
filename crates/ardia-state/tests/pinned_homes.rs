@@ -105,6 +105,8 @@ fn unpinning_a_pinned_group_tab_that_has_no_pin_of_its_own_keeps_its_home_in_eve
         .find(|t| w.state.tabs[*t].pin_key() == w.state.tabs[&a].pin_key())
         .cloned()
         .expect("the pinned group is in the new window too");
+    assert_eq!(w.state.tabs[&copy].pin, None);
+    assert_eq!(w.state.tabs[&copy].pinned_url, home);
     w.act(Action::SetPin {
         tab: copy.clone(),
         pin: None,
@@ -116,6 +118,13 @@ fn unpinning_a_pinned_group_tab_that_has_no_pin_of_its_own_keeps_its_home_in_eve
             "{tab} stays in the pinned group"
         );
     }
+    go(&mut w, &a, "https://a.com/notes");
+    w.act(Action::SetPin {
+        tab: a.clone(),
+        pin: None,
+    });
+    w.act(Action::ReturnToPinnedUrl { tab: a.clone() });
+    assert_eq!(w.state.tabs[&a].url, "https://a.com/");
     check_invariants(&w.state);
 }
 
