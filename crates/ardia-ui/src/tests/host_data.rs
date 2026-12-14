@@ -76,9 +76,35 @@ fn sink(id: &str, modes: i32) -> CastDevice {
 }
 
 #[gpui::test]
+fn new_tab_extension_buttons_and_menu_rows_run_on_the_blank_tab(cx: &mut TestAppContext) {
+    let browser = Browser::open_with(cx, |host| {
+        host.set_extensions(vec![
+            extension("a", "Alpha", true),
+            extension("b", "Bravo", false),
+        ]);
+        host.dispatch(Action::UpdateSettings {
+            patch: SettingsPatch::new()
+                .set("addressBar", "sidebar")
+                .set("addressBarButtons", "always"),
+            from_sync: false,
+        });
+    });
+    let tab = browser.new_tab(cx, "");
+    browser.click(cx, "toolbar-action:a");
+    menu(&browser, cx, MenuTarget::Extensions);
+    browser.click(cx, "menu-extension:b");
+    for id in ["a", "b"] {
+        assert!(browser.host.calls().contains(&HostCall::Extension {
+            tab: tab.clone(),
+            extension: id.into(),
+        }));
+    }
+}
+
+#[gpui::test]
 fn the_extensions_menu_shows_logos_and_keeps_extension_order(cx: &mut TestAppContext) {
     let logo = |color: &str| {
-        crate::primitives::favicon::decode_data_uri(&format!(
+        crate::primitives::favicon::encoded_data_uri(&format!(
             "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><circle cx='4' cy='4' r='4' fill='{color}'/></svg>"
         )).expect("extension icon")
     };
@@ -89,10 +115,17 @@ fn the_extensions_menu_shows_logos_and_keeps_extension_order(cx: &mut TestAppCon
         bravo.icon = Some(blue.clone());
         let mut alpha = extension("a", "Alpha", true);
         alpha.icon = Some(red.clone());
-        host.set_extensions(vec![bravo, alpha, extension("c", "Charlie", true)]);
+        host.set_extensions(vec![
+            bravo,
+            alpha,
+            extension("c", "Charlie", true),
+            extension("d", "Delta", true),
+            extension("e", "Echo", true),
+        ]);
         host.dispatch(Action::UpdateSettings {
             patch: SettingsPatch::new()
                 .set("addressBar", "sidebar")
+                .set("sidebarWidth", 188)
                 .set("addressBarButtons", "always"),
             from_sync: false,
         });

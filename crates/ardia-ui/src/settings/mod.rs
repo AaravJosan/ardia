@@ -1,6 +1,7 @@
 pub mod automations;
 pub mod containers;
 pub mod data;
+mod delete_profile;
 pub mod destination;
 pub mod engines;
 pub mod extras;
@@ -16,6 +17,7 @@ pub mod profiles;
 pub mod rows;
 mod search_field;
 pub mod section_telemetry;
+mod slots;
 pub mod strip_mode_previews;
 pub mod subpages;
 pub mod sync_sheets;
@@ -176,6 +178,7 @@ pub fn shortcut_of_on(
     ))
 }
 
+pub use delete_profile::delete_profile_question;
 pub use destination::{SettingsDestination, request};
 
 pub fn request_pane(pane: Pane, cx: &mut App) {
@@ -244,6 +247,7 @@ pub struct SettingsWindowView {
     keyword_settle: Option<gpui::Task<()>>,
     search_empty_noted: bool,
     blocker_outage_noted: bool,
+    last_blocker: Option<crate::site::model::ContentBlockerView>,
     pub(crate) rename_input: Entity<TextInput>,
     pub(crate) rename_sheet: Option<ardia_state::ProfileId>,
     pub(crate) container_name: Entity<TextInput>,
@@ -398,13 +402,18 @@ impl SettingsWindowView {
         );
         let host_link = HostLink::new(
             host.host_signal(),
-            HostTopics::SYNC | HostTopics::PLUGINS | HostTopics::PEOPLE | HostTopics::UPDATES,
+            HostTopics::SYNC
+                | HostTopics::PLUGINS
+                | HostTopics::PEOPLE
+                | HostTopics::UPDATES
+                | HostTopics::SITE,
             window,
             cx,
             Self::on_host_data,
         );
         host.sync_command(crate::host::SyncCommand::Refresh);
         let sync_status = host.sync_status();
+        let last_blocker = host.content_blocker();
         let mut view = SettingsWindowView {
             emit: Emit::new(cx.weak_entity(), Self::handle),
             asked_decorations: crate::window::client_frame::wanted_decorations(
@@ -446,6 +455,7 @@ impl SettingsWindowView {
             keyword_settle: None,
             search_empty_noted: false,
             blocker_outage_noted: false,
+            last_blocker,
             rename_input,
             rename_sheet: None,
             container_name,
@@ -921,7 +931,16 @@ impl SettingsWindowView {
         }
     }
 
-    fn on_host_data(&mut self, _: HostTopics, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_host_data(&mut self, topics: HostTopics, window: &mut Window, cx: &mut Context<Self>) {
+        let blocker = self.host.content_blocker();
+        let blocker_changed = blocker != self.last_blocker;
+        self.last_blocker = blocker;
+        if topics == HostTopics::SITE {
+            if blocker_changed {
+                cx.notify();
+            }
+            return;
+        }
         if self.look.refresh(&self.state, "", window.appearance()) {
             self.sync_input_styles(cx);
             self.backdrop.aim(
@@ -2650,6 +2669,7 @@ impl SettingsWindowView {
 
 impl Render for SettingsWindowView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::chrome_slots::sync_thread(cx);
         self.sections.track(self.pane);
         self.report_pane(window.is_window_active());
         crate::profiled::profiled_root(
@@ -2751,25 +2771,7 @@ impl SettingsWindowView {
                     .flex_col()
                     .bg(panes::window_fill(p.dark))
                     .child(self.toolbar())
-                    .child(
-                        div()
-                            .id("settings-content")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.scroll)
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .children(blocks.into_iter().map(|block| {
-                                div()
-                                    .w_full()
-                                    .max_w(px(panes::COLUMN_MAX_WIDTH))
-                                    .px(px(panes::COLUMN_PAD_X))
-                                    .child(block.element)
-                            }))
-                            .child(div().flex_none().h(px(panes::PANE_BOTTOM))),
-                    ),
+                    .child(self.pane_content(blocks)),
             )
             .when_some(self.clean_up_sheet, |this, (unit, invalid)| {
                 this.child(panes::clean_up_sheet(self, unit, invalid))
@@ -2833,17 +2835,6 @@ pub fn sidebar_material(spec: gpui::BackdropLayerSpec) -> gpui::BackdropLayerSpe
         base_tint: clear,
         grain_intensity: 0.0,
         ..spec
-    }
-}
-
-pub fn delete_profile_question(name: &str) -> crate::host::Confirmation {
-    crate::host::Confirmation {
-        title: format!("Delete \u{201c}{name}\u{201d}?"),
-        message:
-            "All data associated with this Profile will be removed. This action cannot be undone."
-                .to_owned(),
-        confirm: "Delete Profile".to_owned(),
-        destructive: true,
     }
 }
 

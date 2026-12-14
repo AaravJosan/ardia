@@ -90,6 +90,14 @@ mod macos {
         unsafe {
             let _: () = msg_send![app, setDelegate: &*host_delegate];
         }
+        if std::env::args().any(|arg| arg == "--cv-display-link") {
+            cv_display_link_fallback_renders_and_handles_occlusion();
+            return;
+        }
+        if std::env::args().any(|arg| arg == "--display-link-close") {
+            hosted_window_will_close_stops_display_link_immediately();
+            return;
+        }
         if std::env::args().any(|arg| arg == "--layout-cycle") {
             layout_cycle::run();
             a11y_window_teardown_preserves_kvo_observers();
@@ -134,6 +142,7 @@ mod macos {
             }
             return;
         }
+        layout_observation_hooks_appkits_crash_handler();
         attached_launch_leaves_the_host_application_alone(app, &host_delegate);
         a11y_window_teardown_preserves_kvo_observers();
         layout_cycle::run();
@@ -159,6 +168,14 @@ mod macos {
         a_hosted_window_updates_its_backdrop_on_fullscreen_notifications();
         a_full_screen_page_moved_to_another_window_moves_its_placeholder_registration();
         hosted_window_can_be_replaced_at_once();
+        hosted_window_will_close_stops_display_link_immediately();
+        let fallback = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--cv-display-link")
+            .env("ARDIA_GPUI_METAL_DISPLAY_LINK", "0")
+            .env_remove("ARDIA_FRAME_TAP")
+            .status()
+            .expect("the CVDisplayLink check runs");
+        assert!(fallback.success());
         own_window_tears_down_with_its_glass();
         own_window_presents_material_changes_with_the_transaction();
         own_window_presents_native_view_motion_with_the_transaction();
@@ -689,7 +706,6 @@ mod macos {
         let attachment =
             unsafe { window.attach_native_view(page_id, NonNull::from(&*page).cast::<c_void>()) }
                 .expect("native views attach to hosted windows");
-        window.set_native_view_corner_radius(page_id, px(40.).into());
         window.on_hit_test_native_view(Box::new(move |_| Some(page_id)));
 
         let groups = window.liquid_glass_available();
@@ -710,29 +726,41 @@ mod macos {
             window.draw(&scene);
         };
 
-        draw(true);
-        let expected = if groups {
-            vec![
-                "GPUIBackdropBlurView",
+        let mut bare = Scene::default();
+        bare.insert_primitive(page_view(0, points(0., 0., 800., 600.)));
+        bare.finish();
+        window.set_native_view_corner_radius(page_id, px(0.).into());
+        window.draw(&bare);
+        assert_eq!(
+            shown_classes(content_view),
+            [
                 "GPUIBackdropHostView",
+                "GPUIView",
+                "GPUINativeViewContainer"
+            ]
+        );
+        window.set_native_view_corner_radius(page_id, px(40.).into());
+        draw(true);
+        let mut expected = vec!["GPUIBackdropBlurView"; 4];
+        expected.push("GPUIBackdropHostView");
+        if groups {
+            expected.extend([
                 "GPUILiquidGlassView",
                 "GPUINativeViewContainer",
                 "GPUILiquidGlassView",
                 "GPUILiquidGlassGroupView",
                 "GPUIView",
-            ]
+            ]);
         } else {
-            vec![
-                "GPUIBackdropBlurView",
-                "GPUIBackdropHostView",
+            expected.extend([
                 "GPUILiquidGlassVibrancyView",
                 "GPUINativeViewContainer",
                 "GPUILiquidGlassVibrancyView",
                 "GPUILiquidGlassVibrancyView",
                 "GPUILiquidGlassVibrancyView",
                 "GPUIView",
-            ]
-        };
+            ]);
+        }
         assert_eq!(shown_classes(content_view), expected);
 
         let glass_views = subviews(content_view)
@@ -2454,6 +2482,79 @@ mod macos {
         opaque.as_bool()
     }
 
+    thread_local! {
+        static HOST_VISIBLE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    fn display_link_host() -> Retained<AnyObject> {
+        extern "C" fn occlusion_state(_: &AnyObject, _: Sel) -> usize {
+            usize::from(HOST_VISIBLE.get()) << 1
+        }
+        static CLASS: OnceLock<&AnyClass> = OnceLock::new();
+        host_window(CLASS.get_or_init(|| {
+            let mut builder = ClassBuilder::new(c"GPUIDisplayLinkHost", class!(NSWindow)).unwrap();
+            unsafe {
+                builder.add_method(
+                    sel!(occlusionState),
+                    occlusion_state as extern "C" fn(_, Sel) -> usize,
+                );
+            }
+            builder.register()
+        }))
+    }
+
+    fn set_host_visible(host: &AnyObject, visible: bool) {
+        HOST_VISIBLE.set(visible);
+        unsafe {
+            let name = ns_string(c"NSWindowDidChangeOcclusionStateNotification");
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let _: () = msg_send![center, postNotificationName: &*name, object: host];
+        }
+    }
+
+    fn hosted_window_will_close_stops_display_link_immediately() {
+        let platform = MacPlatform::new_attached();
+        let host = display_link_host();
+        let (window, _) = open_hosted(&platform, 110, &host, None);
+        set_host_visible(&host, true);
+        assert_eq!(window.debug_state()["frame_source"]["attached"], true);
+        let _: () = unsafe { msg_send![&*host, close] };
+        let state = window.debug_state();
+        assert_eq!(state["frame_source"]["attached"], false, "{state}");
+        assert_eq!(state["renderer"]["display_link_attached"], false);
+    }
+
+    fn cv_display_link_fallback_renders_and_handles_occlusion() {
+        let platform = MacPlatform::new_attached();
+        let host = display_link_host();
+        let (window, _) = open_hosted(&platform, 111, &host, None);
+        let window: Rc<dyn PlatformWindow> = window.into();
+        assert_eq!(
+            window.debug_state()["frame_source"]["kind"],
+            "CVDisplayLink"
+        );
+        let mut scene = Scene::default();
+        scene.insert_primitive(solid_quad(scaled(0., 0., 200., 200.), gpui::red()));
+        scene.finish();
+        let (draws, mut drew) = counter();
+        let weak = Rc::downgrade(&window);
+        window.on_request_frame(Box::new(move |_| {
+            if let Some(window) = weak.upgrade()
+                && window.draw(&scene)
+            {
+                drew();
+            }
+        }));
+        for _ in 0..2 {
+            let before = draws.get();
+            set_host_visible(&host, true);
+            assert_eq!(window.debug_state()["frame_source"]["attached"], true);
+            assert!(run_main_queue_until(|| draws.get() >= before + 2));
+            set_host_visible(&host, false);
+            assert_eq!(window.debug_state()["frame_source"]["attached"], false);
+        }
+    }
+
     fn hosted_window_can_be_replaced_at_once() {
         let platform = MacPlatform::new_attached();
         let host_window = host_window(class!(NSWindow));
@@ -3792,6 +3893,29 @@ mod macos {
         }
     }
 
+    fn layout_observation_hooks_appkits_crash_handler() {
+        if let Some(method) = class!(NSApplication).class_method(sel!(_crashOnException:)) {
+            let original = method.implementation();
+            gpui_macos::observe_layout_exceptions(Some(|_| {}));
+            gpui_macos::observe_layout_exceptions(None);
+            assert!(!std::ptr::fn_addr_eq(original, method.implementation()));
+        }
+    }
+
+    fn assert_glass_content_inherits_appearance(view: *mut AnyObject) {
+        let adaptive: isize = unsafe { msg_send![view, _adaptiveAppearance] };
+        assert_eq!(adaptive, 1);
+        let mut descendants = subviews(view);
+        while let Some(child) = descendants.pop() {
+            if class_name(child).contains("ContentHolderView") {
+                assert_eq!(pinned_appearance(child), None);
+                return;
+            }
+            descendants.extend(subviews(child));
+        }
+        panic!("missing glass content holder");
+    }
+
     fn classic_window_glass_pins_its_window_side_until_the_next_frame() {
         let platform = MacPlatform::new_attached();
         let handle = WindowHandle::<Blank>::new(WindowId::from(95)).into();
@@ -3823,19 +3947,29 @@ mod macos {
                 run_main_queue(0.02);
             }
             assert_eq!(pending(), 0, "the frame and its layout are presented");
+            if window.liquid_glass_available() {
+                let _: () = unsafe { msg_send![ns_window, layoutIfNeeded] };
+                let glass = subviews(content_view)
+                    .into_iter()
+                    .find(|view| class_name(*view) == "GPUILiquidGlassView")
+                    .unwrap();
+                assert_glass_content_inherits_appearance(glass);
+            }
             pinned()
         };
-        let dark = Some("NSAppearanceNameDarkAqua".to_string());
-        let light = Some("NSAppearanceNameAqua".to_string());
+        let dark = [Some("NSAppearanceNameDarkAqua".to_string())];
+        let light = [Some("NSAppearanceNameAqua".to_string())];
 
-        assert_eq!(draw(), [dark.clone()], "glass in a dark window pins dark");
+        assert_eq!(draw(), dark, "glass in a dark window pins dark");
         set_window_appearance(ns_window, c"NSAppearanceNameAqua");
         assert_eq!(
             pinned(),
-            [dark],
+            dark,
             "AppKit's switch leaves pinned glass alone until GPUI draws"
         );
-        assert_eq!(draw(), [light], "the next frame pins the new side");
+        assert_eq!(draw(), light, "the next frame pins the new side");
+        set_window_appearance(ns_window, c"NSAppearanceNameDarkAqua");
+        assert_eq!(draw(), dark, "glass pins dark again");
         drop(window);
         run_main_queue(0.2);
     }
