@@ -5392,7 +5392,7 @@ impl UiHost for AppCoordinator {
         self.dispatch(Action::CloseWindow { window: window_id });
     }
 
-    fn favicon_image(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::Image>> {
+    fn favicon_image(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::RenderImage>> {
         AppCoordinator::favicon_image(self, profile, url)
     }
 
@@ -5906,7 +5906,7 @@ impl UiHost for AppCoordinator {
         reply
     }
 
-    fn page_favicon(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::Image>> {
+    fn page_favicon(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::RenderImage>> {
         AppCoordinator::page_favicon(self, profile, url)
     }
 

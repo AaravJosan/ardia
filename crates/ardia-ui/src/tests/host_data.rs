@@ -78,7 +78,7 @@ fn sink(id: &str, modes: i32) -> CastDevice {
 #[gpui::test]
 fn the_extensions_menu_shows_logos_and_keeps_extension_order(cx: &mut TestAppContext) {
     let logo = |color: &str| {
-        crate::primitives::favicon::decode_data_uri(&format!(
+        crate::primitives::favicon::encoded_data_uri(&format!(
             "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><circle cx='4' cy='4' r='4' fill='{color}'/></svg>"
         )).expect("extension icon")
     };

@@ -533,7 +533,7 @@ pub trait UiHost: Send + Sync + 'static {
     }
 
     fn haptic_alignment(&self) {}
-    fn favicon_image(&self, profile: &ProfileId, url: &str) -> Option<Arc<Image>> {
+    fn favicon_image(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::RenderImage>> {
         let _ = (profile, url);
         None
     }
@@ -766,7 +766,7 @@ pub trait UiHost: Send + Sync + 'static {
         reply
     }
 
-    fn page_favicon(&self, profile: &ProfileId, url: &str) -> Option<Arc<Image>> {
+    fn page_favicon(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::RenderImage>> {
         let _ = (profile, url);
         None
     }
