@@ -223,8 +223,10 @@ scoped_refptr<content::SiteInstance> ContainerSiteInstance(
   if (!config) {
     return nullptr;
   }
-  return content::SiteInstance::CreateForFixedStoragePartition(profile, url,
-                                                               *config);
+  return content::SiteInstance::CreateForFixedStoragePartition(
+      profile,
+      content::SiteInstance::ShouldAssignSiteForURL(url) ? url : GURL(),
+      *config);
 }
 
 std::unique_ptr<content::WebContents> NewContainerContents(
