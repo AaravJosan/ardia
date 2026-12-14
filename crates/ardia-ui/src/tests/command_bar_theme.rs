@@ -230,8 +230,8 @@ fn marker_contrasts_with_the_composited_selection(cx: &mut TestAppContext) {
     };
     for (light, dark) in [("#FFFFFF", "#000000"), ("#00000020", "#FFFFFFE0")] {
         let text = serde_json::json!({
-            "light": {"commandBarSelected": light, "panel": "#FFFFFF"},
-            "dark": {"commandBarSelected": dark, "panel": "#000000"}
+            "light": {"commandBarSelected": light, "ntpBarSolid": "#FFFFFF"},
+            "dark": {"commandBarSelected": dark, "ntpBarSolid": "#000000"}
         });
         let file = parse_theme_file("selection.json", &text.to_string());
         assert!(file.problems.is_empty(), "{:?}", file.problems);
