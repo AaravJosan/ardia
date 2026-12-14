@@ -1,3 +1,5 @@
+pub mod pointer;
+
 use ardia_ui::sidebar::edge_peek::{ScreenEdge, SidebarEdgeWatch};
 
 pub const REACH: f64 = 24.0;
@@ -218,10 +220,6 @@ pub fn root_point(x: f64, y: f64, frame: Frame) -> [f32; 2] {
     [(x - frame.min_x) as f32, (frame.max_y - y) as f32]
 }
 
-pub fn menu_bar_between(screen: Frame, visible: Frame) -> f64 {
-    (screen.max_y - visible.max_y).max(0.0)
-}
-
 pub trait Probe {
     fn ours_at(&self, x: f64, y: f64) -> bool;
     fn passed_overlay(&self) -> bool;
@@ -377,7 +375,7 @@ mod mac {
         !app.is_null() && unsafe { msg_send![app, isActive] }
     }
 
-    fn window_with_number(number: isize) -> Option<Retained<AnyObject>> {
+    pub(super) fn window_with_number(number: isize) -> Option<Retained<AnyObject>> {
         let app = app();
         if app.is_null() || number <= 0 {
             return None;
@@ -385,7 +383,7 @@ mod mac {
         unsafe { msg_send![app, windowWithWindowNumber: number] }
     }
 
-    fn frame_of(rect: NSRect) -> Frame {
+    pub(super) fn frame_of(rect: NSRect) -> Frame {
         Frame {
             min_x: rect.origin.x,
             min_y: rect.origin.y,
@@ -394,7 +392,7 @@ mod mac {
         }
     }
 
-    fn window_frame(window: &AnyObject) -> Frame {
+    pub(super) fn window_frame(window: &AnyObject) -> Frame {
         frame_of(unsafe { msg_send![window, frame] })
     }
 
@@ -403,17 +401,7 @@ mod mac {
         screen.map(|screen| frame_of(unsafe { msg_send![&*screen, frame] }))
     }
 
-    fn screen_menu_bar(window: &AnyObject) -> f64 {
-        let screen: Option<Retained<AnyObject>> = unsafe { msg_send![window, screen] };
-        screen.map_or(0.0, |screen| {
-            menu_bar_between(
-                frame_of(unsafe { msg_send![&*screen, frame] }),
-                frame_of(unsafe { msg_send![&*screen, visibleFrame] }),
-            )
-        })
-    }
-
-    fn shown(window: &AnyObject) -> bool {
+    pub(super) fn shown(window: &AnyObject) -> bool {
         let visible: bool = unsafe { msg_send![window, isVisible] };
         let mini: bool = unsafe { msg_send![window, isMiniaturized] };
         visible && !mini
@@ -1146,7 +1134,7 @@ mod mac {
         }
     }
 
-    fn window_number(window: &gpui::Window) -> Option<isize> {
+    pub(super) fn window_number(window: &gpui::Window) -> Option<isize> {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let handle = HasWindowHandle::window_handle(window).ok()?;
         let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
@@ -1158,21 +1146,6 @@ mod mac {
             return None;
         }
         Some(unsafe { msg_send![ns_window, windowNumber] })
-    }
-
-    pub fn pointer_in_window(window: &gpui::Window) -> Option<[f32; 2]> {
-        let ns_window = window_with_number(window_number(window)?)?;
-        if !shown(&ns_window) {
-            return None;
-        }
-        let point: NSPoint = unsafe { msg_send![class!(NSEvent), mouseLocation] };
-        Some(root_point(point.x, point.y, window_frame(&ns_window)))
-    }
-
-    pub fn menu_bar_height(window: &gpui::Window) -> f32 {
-        window_number(window)
-            .and_then(window_with_number)
-            .map_or(0.0, |ns_window| screen_menu_bar(&ns_window) as f32)
     }
 
     pub fn watch(
@@ -1223,17 +1196,7 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{menu_bar_height, pointer_in_window, watch};
-
-#[cfg(not(target_os = "macos"))]
-pub fn pointer_in_window(_window: &gpui::Window) -> Option<[f32; 2]> {
-    None
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn menu_bar_height(_window: &gpui::Window) -> f32 {
-    0.0
-}
+pub use mac::watch;
 
 #[cfg(not(target_os = "macos"))]
 pub fn watch(
@@ -1544,21 +1507,6 @@ mod tests {
     fn points_go_to_the_ui_from_the_window_top_left() {
         let frame = placed(200.0, 3.0).frame;
         assert_eq!(root_point(190.0, 700.0, frame), [-10.0, 100.0]);
-    }
-
-    #[test]
-    fn the_menu_bar_is_what_the_visible_frame_leaves_at_the_top_of_the_screen() {
-        let under_notch_bar = Frame {
-            max_y: SCREEN.max_y - 37.0,
-            ..SCREEN
-        };
-        assert_eq!(menu_bar_between(SCREEN, under_notch_bar), 37.0);
-        assert_eq!(menu_bar_between(SCREEN, SCREEN), 0.0);
-        let past_the_screen = Frame {
-            max_y: SCREEN.max_y + 5.0,
-            ..SCREEN
-        };
-        assert_eq!(menu_bar_between(SCREEN, past_the_screen), 0.0);
     }
 
     #[test]

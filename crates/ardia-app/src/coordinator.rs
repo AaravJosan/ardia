@@ -5950,12 +5950,12 @@ impl UiHost for AppCoordinator {
     }
 
     fn pointer_in_window(&self, window: &gpui::Window) -> Option<gpui::Point<gpui::Pixels>> {
-        let [x, y] = crate::sidebar_edge::pointer_in_window(window)?;
+        let [x, y] = crate::sidebar_edge::pointer::pointer_in_window(window)?;
         Some(gpui::point(gpui::px(x), gpui::px(y)))
     }
 
     fn menu_bar_height(&self, window: &gpui::Window) -> gpui::Pixels {
-        gpui::px(crate::sidebar_edge::menu_bar_height(window))
+        gpui::px(crate::sidebar_edge::pointer::menu_bar_height(window))
     }
 
     fn shows_mini_player(&self, tab_id: &TabId) -> bool {
