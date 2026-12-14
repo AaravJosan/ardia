@@ -2093,7 +2093,7 @@
       "guard": "Port of sync-adapter:adapters.ts#deviceTabsAdapter for the native iPhone: publishes at most MAX_DEVICE_TABS of this phone's own http(s) tabs and its apply ignores what peers wrote; peer tab lists are read only through the read-only sync view",
       "checks": [
         "crates/ardia-mobile-sync/src/companion/adapters.rs#impl Adapter for DeviceTabsAdapter",
-        "crates/ardia-mobile-sync/src/companion/adapters.rs#pub const MAX_DEVICE_TABS"
+        "crates/ardia-sync-protocol/src/tabs.rs#pub const MAX_DEVICE_TABS"
       ]
     },
     {
@@ -2103,7 +2103,7 @@
       "checks": [
         "crates/ardia-mobile-sync/src/companion/adapters/history.rs#impl Adapter for HistoryAdapter",
         "crates/ardia-mobile-sync/src/companion/adapters/history.rs#fn kept_times",
-        "crates/ardia-mobile-sync/src/companion/adapters.rs#pub const MAX_VISIT_TIMES"
+        "crates/ardia-sync-protocol/src/history.rs#pub const MAX_VISIT_TIMES"
       ]
     },
     {
