@@ -578,6 +578,7 @@ impl BrowserStore {
         topics: Topics,
         stamp: UpdateStamp,
     ) {
+        self.note_pin_inputs(current, &next);
         let next = Arc::new(next);
         *current = Arc::clone(&next);
         self.committed(&next);
@@ -1072,6 +1073,25 @@ mod fence_tests {
             .lock()
             .insert(key, (reached_tx, resume_rx));
         (reached_rx, resume_tx)
+    }
+
+    #[test]
+    fn only_published_history_invalidates_pin_recovery() {
+        let state =
+            BrowserState::from_session(session::SessionData::fresh(LoadOptions::default()), 1);
+        let profile = state.profile_order[0].clone();
+        let engine = state.engine_profile(&profile);
+        let store = BrowserStore::in_memory(state, IdGen::with_launch("history-pins"));
+        let revision = || store.shared.pin_revision.load(Ordering::Relaxed);
+        let before = revision();
+        let mut history = crate::history::History::default();
+        history.record_visit("https://pin.example/", "Home", None, 42);
+        let replace =
+            || store.replace_history_if_current(&profile, &engine, None, Arc::new(history.clone()));
+        assert_eq!(replace(), ReplaceLibraryOutcome::Applied);
+        assert_eq!(revision(), before + 1);
+        assert_eq!(replace(), ReplaceLibraryOutcome::Stale);
+        assert_eq!(revision(), before + 1);
     }
 
     #[test]

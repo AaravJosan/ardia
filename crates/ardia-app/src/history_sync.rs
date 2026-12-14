@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use ardia_engine::{EngineError, EngineResult, ServiceEvent, Services};
 use ardia_state::actions::Action;
@@ -203,6 +204,16 @@ fn merge_delta(
         let merged = if let Some(existing) = history.get(&entry.url) {
             let mut merged = existing.clone();
             merge_history_entry(&mut merged, entry.clone());
+            if entry.last_visit == existing.last_visit
+                && let Some(base) = expected.and_then(|history| history.get(&entry.url))
+            {
+                if entry.title != base.title {
+                    merged.title.clone_from(&entry.title);
+                }
+                if entry.favicon != base.favicon {
+                    merged.favicon.clone_from(&entry.favicon);
+                }
+            }
             merged
         } else {
             entry.clone()
@@ -232,6 +243,12 @@ async fn history_worker<T: Send + 'static>(
     receive.await.map_err(|_| EngineError::Cancelled)
 }
 
+pub(crate) enum HistoryLoadState {
+    Pending(Arc<()>),
+    Ready,
+    RetryAt(Instant),
+}
+
 struct HistoryLoad {
     profile: ProfileId,
     engine: String,
@@ -240,14 +257,64 @@ struct HistoryLoad {
 }
 
 impl HistoryLoad {
+    fn begin(app: &AppCoordinator, state: &BrowserState, profile: &ProfileId) -> Option<Self> {
+        let mut bridge = app.bridge.lock();
+        match bridge.history_loaded.get(profile) {
+            None => {}
+            Some(HistoryLoadState::RetryAt(at)) if app.clock_now() >= *at => {}
+            Some(_) => return None,
+        }
+        let ticket = Arc::new(());
+        bridge
+            .history_loaded
+            .insert(profile.clone(), HistoryLoadState::Pending(ticket.clone()));
+        Some(Self {
+            profile: profile.clone(),
+            engine: state.engine_profile(profile),
+            generation: bridge.profile_generation(profile),
+            ticket,
+        })
+    }
+
+    fn owns_ticket(&self, bridge: &crate::coordinator::Bridge) -> bool {
+        matches!(bridge.history_loaded.get(&self.profile),
+            Some(HistoryLoadState::Pending(ticket)) if Arc::ptr_eq(ticket, &self.ticket))
+    }
+
     fn current(&self, app: &AppCoordinator) -> bool {
         let bridge = app.bridge.lock();
         !app.is_shutting_down()
             && bridge.profile_generation(&self.profile) == self.generation
-            && bridge
-                .history_loaded
-                .get(&self.profile)
-                .is_some_and(|ticket| Arc::ptr_eq(ticket, &self.ticket))
+            && self.owns_ticket(&bridge)
+    }
+
+    fn finish(&self, app: &AppCoordinator, result: EngineResult<ReplaceLibraryOutcome>) {
+        let mut bridge = app.bridge.lock();
+        if !self.owns_ticket(&bridge) {
+            return;
+        }
+        match result {
+            Ok(ReplaceLibraryOutcome::Applied) => {
+                bridge
+                    .history_loaded
+                    .insert(self.profile.clone(), HistoryLoadState::Ready);
+            }
+            Err(problem) => {
+                let retry = app.clock_now() + Duration::from_secs(5);
+                bridge
+                    .history_loaded
+                    .insert(self.profile.clone(), HistoryLoadState::RetryAt(retry));
+                drop(bridge);
+                log::warn!("{}'s history couldn't be read: {problem}", self.profile);
+            }
+            Ok(outcome) => {
+                bridge.history_loaded.remove(&self.profile);
+                drop(bridge);
+                if outcome == ReplaceLibraryOutcome::Stale {
+                    app.wake();
+                }
+            }
+        }
     }
 
     async fn apply(
@@ -255,12 +322,12 @@ impl HistoryLoad {
         app: &AppCoordinator,
         prepare: impl FnOnce(Option<&History>) -> EngineResult<Arc<History>> + Send + 'static,
         mut expected: Option<Arc<History>>,
-    ) -> EngineResult<()> {
+    ) -> EngineResult<ReplaceLibraryOutcome> {
         let base = expected.clone();
         let mut built = history_worker(app, move || prepare(base.as_deref())).await??;
         for attempt in 0..=1 {
             if !self.current(app) {
-                return Ok(());
+                return Ok(ReplaceLibraryOutcome::MissingProfile);
             }
             let outcome = app.store.replace_history_if_current(
                 &self.profile,
@@ -269,7 +336,7 @@ impl HistoryLoad {
                 Arc::clone(&built),
             );
             if outcome != ReplaceLibraryOutcome::Stale {
-                return Ok(());
+                return Ok(outcome);
             }
             let current = app.store.snapshot().history.get(&self.engine).cloned();
             if attempt == 1 || current.is_none() {
@@ -286,11 +353,7 @@ impl HistoryLoad {
             };
             built = rebased;
         }
-        if self.current(app) {
-            app.bridge.lock().history_loaded.remove(&self.profile);
-            app.wake();
-        }
-        Ok(())
+        Ok(ReplaceLibraryOutcome::Stale)
     }
 }
 
@@ -301,26 +364,14 @@ impl AppCoordinator {
             if profile.is_incognito() || self.engine_profile(profile).is_none() {
                 continue;
             }
-            let ticket = {
-                let mut bridge = self.bridge.lock();
-                let std::collections::hash_map::Entry::Vacant(slot) =
-                    bridge.history_loaded.entry(profile.clone())
-                else {
-                    continue;
-                };
-                Arc::clone(slot.insert(Arc::new(())))
+            let Some(load) = HistoryLoad::begin(self, &state, profile) else {
+                continue;
             };
             let (Some(engine), Some(profile_dir)) =
                 (self.engine(), self.service_profile_dir(profile))
             else {
-                self.bridge.lock().history_loaded.remove(profile);
+                load.finish(self, Ok(ReplaceLibraryOutcome::MissingProfile));
                 continue;
-            };
-            let load = HistoryLoad {
-                profile: profile.clone(),
-                engine: state.engine_profile(profile),
-                generation: self.bridge.lock().profile_generation(profile),
-                ticket,
             };
             let expected = state.history_of(profile).cloned();
             let watch = Services::new(engine.as_ref(), &profile_dir)
@@ -330,7 +381,6 @@ impl AppCoordinator {
                 .history()
                 .query_raw(MAX_ENTRIES as u32, MAX_VISIT_TIMES as u32);
             let me = self.weak();
-            let profile = profile.clone();
             self.spawn(async move {
                 let _ = watch.await;
                 let answer = query.await;
@@ -347,9 +397,7 @@ impl AppCoordinator {
                     }
                     Err(problem) => Err(problem),
                 };
-                if let Err(problem) = result {
-                    log::warn!("{profile}'s history couldn't be read: {problem}");
-                }
+                load.finish(&me, result);
             });
         }
     }
@@ -393,8 +441,8 @@ impl AppCoordinator {
                 })
                 .unwrap_or_default();
             if !urls.is_empty() {
-                self.bridge.lock().history_loaded.retain(|profile, ticket| {
-                    !owners.contains(profile) || Arc::strong_count(ticket) == 1
+                self.bridge.lock().history_loaded.retain(|profile, state| {
+                    !owners.contains(profile) || !matches!(state, HistoryLoadState::Pending(_))
                 });
                 for profile in &distinct_owners {
                     self.dispatch_quietly(Action::RemoveHistoryPages {
@@ -410,6 +458,8 @@ impl AppCoordinator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ardia_sync::host::MainThread;
+    use futures::executor::block_on;
     use serde_json::json;
 
     #[test]
@@ -486,12 +536,10 @@ mod tests {
         assert!(matches!(decode_history("{"), Err(EngineError::BadReply(_))));
     }
 
-    #[test]
-    fn a_visit_during_load_is_rebased_without_crossing_profiles() {
+    fn history_app() -> (Arc<AppCoordinator>, ProfileId, ProfileId) {
         use ardia_state::persistence::session::SessionData;
         use ardia_state::profiles::Profile;
         use ardia_state::{BrowserStore, ids::IdGen};
-        use futures::executor::block_on;
 
         let mut state = BrowserState::from_session(SessionData::fresh(Default::default()), 0);
         let first = state.profile_order[0].clone();
@@ -511,24 +559,61 @@ mod tests {
             IdGen::with_launch("history-cas"),
         ));
         let app = AppCoordinator::new(
-            store.clone(),
+            store,
             Arc::new(ardia_engine::MockBrowserEngine::started()),
             Default::default(),
         );
         app.attach_spawner(|_| unreachable!());
-        let load = |profile: &ProfileId| {
-            let ticket = Arc::new(());
-            let mut bridge = app.bridge.lock();
-            bridge
-                .history_loaded
-                .insert(profile.clone(), ticket.clone());
-            HistoryLoad {
-                profile: profile.clone(),
-                engine: store.snapshot().engine_profile(profile),
-                generation: bridge.profile_generation(profile),
-                ticket,
-            }
-        };
+        (app, first, other)
+    }
+
+    #[test]
+    fn failed_preparation_releases_only_its_own_ticket_for_retry() {
+        let (app, profile, _) = history_app();
+        let now = Instant::now();
+        app.set_clock(move || now);
+        let begin = || HistoryLoad::begin(&app, &app.store.snapshot(), &profile);
+        let load = begin().unwrap();
+        let failed = block_on(load.apply(&app, |_| build_history(b"{".to_vec(), None), None));
+        assert!(matches!(failed, Err(EngineError::BadReply(_))));
+        load.finish(&app, failed);
+        assert!(!app.history_ready(&profile));
+        assert!(!load.current(&app));
+        assert!(begin().is_none());
+        app.set_clock(move || now + Duration::from_secs(5));
+        let retry = begin().unwrap();
+        load.finish(&app, Err(EngineError::Cancelled));
+        assert!(retry.current(&app));
+        let published = block_on(retry.apply(&app, |_| Ok(Arc::default()), None));
+        retry.finish(&app, published);
+        assert!(app.history_ready(&profile));
+        assert!(begin().is_none());
+    }
+
+    #[test]
+    fn metadata_updated_during_load_survives_a_timestamp_tie() {
+        let url = "https://a.example/";
+        let mut base = History::default();
+        base.record_visit(url, "Old", Some("old.png"), 20);
+        let mut current = base.clone();
+        assert!(current.update_visit_metadata(url, "New", Some("new.png")));
+        let raw = json!({"entries":[{"u":url, "t":"Engine", "v":[10]}]})
+            .to_string()
+            .into_bytes();
+        let built = build_history(raw, Some(&base)).unwrap();
+        let rebased = merge_delta(built, Some(&base), &current).unwrap();
+        let entry = rebased.get(url).unwrap();
+        assert_eq!(entry.title, "New");
+        assert_eq!(entry.favicon.as_deref(), Some("new.png"));
+        assert_eq!(entry.visit_times, [10, 20]);
+        assert_eq!(entry.last_visit, 20);
+    }
+
+    #[test]
+    fn a_visit_during_load_is_rebased_without_crossing_profiles() {
+        let (app, first, other) = history_app();
+        let store = app.store();
+        let load = |profile| HistoryLoad::begin(&app, &store.snapshot(), profile).unwrap();
         let initial = load(&first);
         let second = load(&other);
         let expected = store.snapshot().history_of(&first).cloned();
@@ -557,7 +642,9 @@ mod tests {
                     20,
                 )
                 .unwrap();
-            second
+            assert!(!app.history_ready(&first));
+            assert!(HistoryLoad::begin(&app, &store.snapshot(), &first).is_none());
+            let result = second
                 .apply(
                     &app,
                     |base| {
@@ -570,12 +657,15 @@ mod tests {
                     },
                     None,
                 )
-                .await
-                .unwrap();
+                .await;
+            second.finish(&app, result);
+            assert!(app.history_ready(&other));
+            assert!(!app.history_ready(&first));
             resume.send(()).unwrap();
         };
         let (applied, ()) = block_on(async { futures::join!(pending, visit) });
-        applied.unwrap();
+        initial.finish(&app, applied);
+        assert!(app.history_ready(&first));
         let state = store.snapshot();
         let personal = state.history_of(&first).unwrap();
         assert_eq!(personal.len(), 2);
@@ -586,8 +676,12 @@ mod tests {
         assert_eq!(work.len(), 1);
         assert!(work.get("https://work.example/").is_some());
         let before = store.revision();
-        let _replacement = load(&first);
-        block_on(initial.apply(&app, |_| Ok(Arc::default()), Some(personal.clone()))).unwrap();
+        app.bridge.lock().history_loaded.remove(&first);
+        let replacement = load(&first);
+        let stale = block_on(initial.apply(&app, |_| Ok(Arc::default()), Some(personal.clone())));
+        initial.finish(&app, stale);
+        assert!(replacement.current(&app));
+        assert!(!app.history_ready(&first));
         assert_eq!(store.revision(), before);
     }
 
