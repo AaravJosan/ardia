@@ -47,10 +47,11 @@ class BarFoldUxTest {
         assertEquals(MobileScrollDirection.DOWN, tracker.sample(offsetDp = 100.0, atEnd = false, engineDirection = MobileScrollDirection.DOWN, nowMs = 100L))
         assertEquals(MobileScrollDirection.UP, tracker.sample(offsetDp = 100.0, atEnd = false, engineDirection = MobileScrollDirection.UP, nowMs = 200L))
         assertEquals(MobileScrollDirection.DOWN, tracker.sample(offsetDp = 100.0, atEnd = false, engineDirection = MobileScrollDirection.DOWN, nowMs = 300L))
+        assertEquals(MobileScrollDirection.DOWN, tracker.sample(offsetDp = 110.0, atEnd = false, engineDirection = MobileScrollDirection.DOWN, nowMs = 400L))
 
         tracker.reset()
-        assertEquals(MobileScrollDirection.UP, tracker.sample(offsetDp = 500.0, atEnd = false, engineDirection = MobileScrollDirection.UP, nowMs = 400L))
-        assertEquals(MobileScrollDirection.DOWN, tracker.sample(offsetDp = 540.0, atEnd = false, engineDirection = MobileScrollDirection.DOWN, nowMs = 600L))
+        assertEquals(MobileScrollDirection.UP, tracker.sample(offsetDp = 500.0, atEnd = false, engineDirection = MobileScrollDirection.UP, nowMs = 500L))
+        assertEquals(MobileScrollDirection.DOWN, tracker.sample(offsetDp = 540.0, atEnd = false, engineDirection = MobileScrollDirection.DOWN, nowMs = 700L))
     }
 
     @Test

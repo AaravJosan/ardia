@@ -311,7 +311,13 @@ class ScrollFoldTracker(thresholdDp: Double = 24.0, resizeSettleMs: Long = 1_000
             return MobileScrollDirection.UP
         }
         if (lastOffset.isFinite() && abs(offsetDp - lastOffset) < 0.01) {
-            if (engineDirection == MobileScrollDirection.UP) snapTo(offsetDp) else lastTimeMs = Long.MIN_VALUE
+            if (engineDirection == MobileScrollDirection.UP) {
+                snapTo(offsetDp)
+            } else {
+                state = state.copy(direction = MobileScrollDirection.DOWN, anchor = offsetDp)
+                lastOffset = offsetDp
+                lastTimeMs = Long.MIN_VALUE
+            }
             return engineDirection
         }
         awaitingPostNavigationScroll = false
