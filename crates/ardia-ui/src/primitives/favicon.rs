@@ -353,7 +353,12 @@ pub fn favicon_from_rgba(raster: image::RgbaImage) -> Arc<RenderImage> {
 }
 
 pub fn favicon_tone(image: &RenderImage) -> Option<ardia_theme::FaviconTone> {
-    favicon_tones().lock().get(&image.id).copied().flatten()
+    if let Some(tone) = favicon_tones().lock().get(&image.id).copied() {
+        return tone;
+    }
+    let tone = tone_of_raster(&rgba_from_render_image(image)?);
+    favicon_tones().lock().insert(image.id, tone);
+    tone
 }
 
 pub fn rgba_from_render_image(image: &RenderImage) -> Option<image::RgbaImage> {
@@ -600,6 +605,10 @@ thread_local! {
 }
 
 pub fn tab_favicon_of(tab: &ardia_state::tabs::Tab) -> Favicon {
+    tab_favicon_with_pending(tab).0
+}
+
+pub(crate) fn tab_favicon_with_pending(tab: &ardia_state::tabs::Tab) -> (Favicon, bool) {
     let favicon = tab.favicon.as_deref();
     let custom_icon = tab.custom_icon.as_deref();
     let hit = TAB_FAVICONS.with(|memo| {
@@ -613,7 +622,7 @@ pub fn tab_favicon_of(tab: &ardia_state::tabs::Tab) -> Favicon {
             .map(|memo| memo.shown.clone())
     });
     if let Some(shown) = hit {
-        return shown;
+        return (shown, false);
     }
     let mut pending = false;
     let shown = lookup_favicon(&tab.url, favicon, custom_icon, |uri| {
@@ -622,7 +631,7 @@ pub fn tab_favicon_of(tab: &ardia_state::tabs::Tab) -> Favicon {
         result.flatten()
     });
     if pending {
-        return shown;
+        return (shown, true);
     }
     let entry = TabFaviconMemo {
         url: tab.url.clone(),
@@ -634,7 +643,7 @@ pub fn tab_favicon_of(tab: &ardia_state::tabs::Tab) -> Favicon {
     TAB_FAVICONS.with(|memo| {
         memo.borrow_mut().insert_sized(tab.id.clone(), entry, bytes);
     });
-    shown
+    (shown, false)
 }
 
 #[derive(Clone)]
@@ -990,6 +999,16 @@ mod tests {
     use super::*;
 
     const DOT: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+    #[test]
+    fn an_evicted_tone_is_restored_from_the_live_frame() {
+        let raster = image::RgbaImage::from_pixel(8, 8, image::Rgba([69, 13, 4, 255]));
+        let expected = tone_of_raster(&raster).unwrap();
+        let image = favicon_from_rgba(raster);
+        favicon_tones().lock().remove(&image.id);
+        assert_eq!(favicon_tone(&image), Some(expected));
+        assert_eq!(favicon_tones().lock().get(&image.id), Some(&Some(expected)));
+    }
 
     #[test]
     fn an_inline_icon_reaches_the_ui_as_a_bounded_frame() {
