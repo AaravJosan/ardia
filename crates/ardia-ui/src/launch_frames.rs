@@ -6,6 +6,12 @@ use gpui::Window;
 pub const USABLE_GAP: Duration = Duration::from_millis(50);
 pub const USABLE_GIVE_UP: Duration = Duration::from_secs(30);
 
+static ON_USABLE: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+pub fn on_usable(callback: fn()) {
+    let _ = ON_USABLE.set(callback);
+}
+
 static WATCHING: AtomicBool = AtomicBool::new(false);
 static CONTENT_AT: AtomicI64 = AtomicI64::new(0);
 static USABLE_AT: AtomicI64 = AtomicI64::new(0);
@@ -29,9 +35,13 @@ pub fn note_content(at: i64) -> bool {
 }
 
 pub fn note_usable(at: i64) -> bool {
-    USABLE_AT
+    let first = USABLE_AT
         .compare_exchange(0, at, Ordering::AcqRel, Ordering::Acquire)
-        .is_ok()
+        .is_ok();
+    if first && let Some(callback) = ON_USABLE.get() {
+        callback();
+    }
+    first
 }
 
 pub fn answered_in_time(waited: Duration, since_content: Duration) -> bool {

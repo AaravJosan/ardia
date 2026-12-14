@@ -19,6 +19,7 @@ pub use ardia_webkit::plugin_bridge::{MAX_MESSAGE_BYTES, MAX_TOPIC_BYTES};
 pub const MAX_QUEUE_BYTES: usize = 4 * 1024 * 1024;
 pub const AUTH_WINDOW: Duration = Duration::from_secs(3);
 pub const READ_WAIT: Duration = Duration::from_millis(40);
+#[cfg(not(unix))]
 pub const ACCEPT_WAIT: Duration = Duration::from_millis(100);
 pub const EVICT_WAIT: Duration = Duration::from_millis(400);
 pub const CLOSE_BUDGET: Duration = Duration::from_secs(2);
@@ -155,6 +156,8 @@ impl Drop for HandshakeSlot {
 }
 
 pub struct Bridge {
+    #[cfg(unix)]
+    close: Mutex<Option<std::io::PipeWriter>>,
     shared: Arc<Shared>,
 }
 
@@ -178,14 +181,30 @@ impl Bridge {
             waiting: Mutex::new(BTreeMap::new()),
             events,
         });
+        listener
+            .set_nonblocking(true)
+            .map_err(|error| error.to_string())?;
+        #[cfg(unix)]
+        let (closing, close) = std::io::pipe().map_err(|error| error.to_string())?;
         let accepting = Arc::clone(&shared);
         crate::counted::thread_under(
             &format!("ardia-plugin-bridge-{plugin_id}"),
             crate::counted::token(),
-            move || accept_all(&listener, &accepting),
+            move || {
+                accept_all(
+                    &listener,
+                    &accepting,
+                    #[cfg(unix)]
+                    &closing,
+                )
+            },
         )
         .map_err(|error| error.to_string())?;
-        Ok(Arc::new(Bridge { shared }))
+        Ok(Arc::new(Bridge {
+            shared,
+            #[cfg(unix)]
+            close: Mutex::new(Some(close)),
+        }))
     }
 
     pub fn config(&self) -> BridgeConfig {
@@ -290,6 +309,8 @@ impl Bridge {
         if self.shared.closed.swap(true, Ordering::AcqRel) {
             return self.wait_idle();
         }
+        #[cfg(unix)]
+        self.close.lock().take();
         let clients = std::mem::take(&mut *self.shared.clients.lock());
         for client in clients.values() {
             client.outlet.shut();
@@ -331,15 +352,17 @@ fn workers(shared: &Arc<Shared>) -> usize {
     Arc::strong_count(shared) - 1
 }
 
-fn expire(shared: &Shared) {
+fn expire(shared: &Shared) -> Option<Instant> {
     let now = Instant::now();
-    shared.waiting.lock().retain(|_, (deadline, stream)| {
+    let mut waiting = shared.waiting.lock();
+    waiting.retain(|_, (deadline, stream)| {
         let open = *deadline > now;
         if !open {
             let _ = stream.shutdown(Shutdown::Both);
         }
         open
     });
+    waiting.values().map(|(deadline, _)| *deadline).min()
 }
 
 fn evict_oldest(waiting: &mut BTreeMap<u64, (Instant, TcpStream)>) {
@@ -355,12 +378,30 @@ pub(super) fn accept_blocking(listener: &TcpListener) -> Option<(TcpStream, Sock
     Some((stream, peer))
 }
 
-fn accept_all(listener: &TcpListener, shared: &Arc<Shared>) {
-    let _ = listener.set_nonblocking(true);
+#[cfg(unix)]
+#[path = "bridge_poll.rs"]
+mod readiness;
+
+fn accept_all(
+    listener: &TcpListener,
+    shared: &Arc<Shared>,
+    #[cfg(unix)] closing: &std::io::PipeReader,
+) {
     while !shared.closed.load(Ordering::Acquire) {
-        expire(shared);
+        let deadline = expire(shared);
         let Some((stream, peer)) = accept_blocking(listener) else {
-            std::thread::sleep(ACCEPT_WAIT);
+            #[cfg(unix)]
+            if !matches!(
+                readiness::wait_for_accept(listener, closing, deadline),
+                Ok(true)
+            ) {
+                break;
+            }
+            #[cfg(not(unix))]
+            std::thread::sleep(deadline.map_or(ACCEPT_WAIT, |at| {
+                at.saturating_duration_since(Instant::now())
+                    .min(ACCEPT_WAIT)
+            }));
             continue;
         };
         if shared.closed.load(Ordering::Acquire) {
@@ -383,6 +424,9 @@ fn accept_all(listener: &TcpListener, shared: &Arc<Shared>) {
         let id = shared.next.fetch_add(1, Ordering::AcqRel);
         {
             let mut waiting = shared.waiting.lock();
+            if shared.closed.load(Ordering::Acquire) {
+                return;
+            }
             if waiting.len() >= MAX_WAITING {
                 evict_oldest(&mut waiting);
             }
