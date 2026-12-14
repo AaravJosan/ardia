@@ -6,6 +6,7 @@ import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
@@ -65,7 +66,8 @@ object TalkVoiceFolder {
             ?.sortedBy { it.name }
             .orEmpty()
         for (candidate in candidates) {
-            if (runCatching { isStaged(candidate, storeCanonical, key, files, leases) }.getOrDefault(false)) return candidate
+            val staged = runCatching { isStaged(candidate, storeCanonical, key, files, leases) }.getOrElse { if (it is NoSuchFileException) false else throw it }
+            if (staged) return candidate
             runCatching { retire(candidate, leases, store) }
         }
         return null
@@ -158,6 +160,7 @@ object TalkVoiceFolder {
     internal var onVerify: (File) -> Unit = {}
 
     private val stores = mutableMapOf<String, Leases>()
+    private val cleanups = ConcurrentHashMap.newKeySet<Thread>()
     private val durableStores = ConcurrentHashMap.newKeySet<String>()
 
     private fun storeKey(store: File): String = runCatching { store.canonicalFile.path }.getOrElse { store.absoluteFile.normalize().path }
@@ -166,7 +169,10 @@ object TalkVoiceFolder {
         stores.getOrPut(storeKey(store)) { Leases() }
     }
 
+    internal fun awaitCleanupsForTests() = cleanups.toList().forEach { it.join() }
+
     internal fun resetLeasesForTests(store: File) {
+        awaitCleanupsForTests()
         synchronized(stores) { stores.remove(storeKey(store)) }
     }
 
@@ -209,7 +215,12 @@ object TalkVoiceFolder {
         return Lease(folder, copied) {
             if (leases.give(folder.name)) {
                 val store = folder.parentFile ?: return@Lease
-                Thread({ runCatching { if (isRealDirectory(store)) exclusive(store) { deleteRetired(store, it) } } }, "talk-voice-cleanup").start()
+                val cleanup = Thread({
+                    runCatching { if (isRealDirectory(store)) exclusive(store) { deleteRetired(store, it) } }
+                    cleanups -= Thread.currentThread()
+                }, "talk-voice-cleanup")
+                cleanups += cleanup
+                cleanup.start()
             }
         }
     }
@@ -422,19 +433,17 @@ object TalkVoiceFolder {
         if (!isContained(folderCanonical, file)) return false
         val digest = MessageDigest.getInstance("SHA-256")
         var size = 0L
-        return runCatching {
-            Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { input ->
-                val buffer = ByteArray(VERIFY_BUFFER)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    size += read
-                    if (size > pinned.bytes) return false
-                    digest.update(buffer, 0, read)
-                }
+        Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { input ->
+            val buffer = ByteArray(VERIFY_BUFFER)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                size += read
+                if (size > pinned.bytes) return false
+                digest.update(buffer, 0, read)
             }
-            size == pinned.bytes && hex(digest.digest()) == pinned.sha256
-        }.getOrDefault(false)
+        }
+        return size == pinned.bytes && hex(digest.digest()) == pinned.sha256
     }
 
     private fun copyChecked(
@@ -523,7 +532,7 @@ object TalkVoiceFolder {
         onSync(dir)
     }
 
-    private fun readBoundedUtf8(path: Path, maxBytes: Int): String? = runCatching {
+    private fun readBoundedUtf8(path: Path, maxBytes: Int): String? =
         Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { input ->
             val buffer = ByteArray(maxBytes)
             var total = 0
@@ -535,7 +544,6 @@ object TalkVoiceFolder {
             if (total == maxBytes && input.read() >= 0) return null
             String(buffer, 0, total, Charsets.UTF_8)
         }
-    }.getOrNull()
 
     internal fun validateFiles(files: List<Pinned>) {
         val seen = HashSet<String>(files.size)

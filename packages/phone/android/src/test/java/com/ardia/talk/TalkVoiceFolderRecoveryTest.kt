@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 
 class TalkVoiceFolderRecoveryTest {
@@ -26,7 +27,8 @@ class TalkVoiceFolderRecoveryTest {
         root.deleteRecursively()
     }
 
-    private fun install(): File = TalkVoiceFolder.install(store, pinned) { contents.getValue(it.path).byteInputStream() }.use { it.folder }
+    private fun install(): File =
+        TalkVoiceFolder.install(store, pinned) { contents.getValue(it.path).byteInputStream() }.use { it.folder }.also { TalkVoiceFolder.awaitCleanupsForTests() }
 
     @Test
     fun aMalformedMarkerDirectoryIsRetiredAndTheNextValidCopyStillLoads() {
@@ -70,6 +72,26 @@ class TalkVoiceFolderRecoveryTest {
         assertTrue("$failure", failure is IllegalStateException)
         assertNull(TalkVoiceFolder.staged(store, pinned))
         assertTrue(store.listFiles().orEmpty().none { it.name.startsWith("voice-") || it.name.startsWith("incoming-") })
+    }
+
+    @Test
+    fun aReadFailureWhileHashingKeepsTheInstalledCopy() {
+        val installed = install()
+        TalkVoiceFolder.resetLeasesForTests(store)
+        val model = File(installed, "model.q8.gguf")
+        assertTrue(model.setReadable(false, false))
+        try {
+            assumeFalse("the runner can read any file", model.canRead())
+            val failure = runCatching { TalkVoiceFolder.staged(store, pinned) }.exceptionOrNull()
+            assertTrue("$failure", failure is IOException)
+            assertTrue(runCatching { TalkVoiceFolder.use(store, pinned) }.exceptionOrNull() is IOException)
+            assertTrue(runCatching { TalkVoiceFolder.reclaim(store, pinned) }.exceptionOrNull() is IOException)
+            assertTrue("the valid copy survives a read failure", File(installed, TalkVoiceFolder.MARKER).isFile)
+        } finally {
+            model.setReadable(true, false)
+        }
+        assertEquals(installed, TalkVoiceFolder.staged(store, pinned))
+        TalkVoiceFolder.use(store, pinned)!!.use { assertEquals(installed, it.folder) }
     }
 
     @Test

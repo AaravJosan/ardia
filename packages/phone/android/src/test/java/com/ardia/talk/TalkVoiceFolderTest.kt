@@ -310,6 +310,9 @@ class TalkVoiceFolderTest {
         root.deleteRecursively()
     }
 
+    private fun installSettled(store: File): File =
+        TalkVoiceFolder.install(store, pinned) { contents.getValue(it.path).byteInputStream() }.use { it.folder }.also { TalkVoiceFolder.awaitCleanupsForTests() }
+
     private fun entries(store: File): List<String> = store.listFiles().orEmpty().map { it.name }.filter { !it.startsWith(".") }.sorted()
 
     @Test
@@ -399,21 +402,21 @@ class TalkVoiceFolderTest {
             assertFalse(Files.isSymbolicLink(readyLink))
             assertTrue(File(outsideValid, "model.q8.gguf").isFile)
 
-            val stagedWithLinkFile = TalkVoiceFolder.install(store, pinned) { contents.getValue(it.path).byteInputStream() }.use { it.folder }
+            val stagedWithLinkFile = installSettled(store)
             File(stagedWithLinkFile, "config.json").delete()
             Files.createSymbolicLink(File(stagedWithLinkFile, "config.json").toPath(), File(outsideValid, "config.json").toPath())
             assertNull(TalkVoiceFolder.staged(store, pinned))
             assertFalse(stagedWithLinkFile.exists())
             assertTrue(File(outsideValid, "config.json").isFile)
 
-            val stagedWithLinkDir = TalkVoiceFolder.install(store, pinned) { contents.getValue(it.path).byteInputStream() }.use { it.folder }
+            val stagedWithLinkDir = installSettled(store)
             File(stagedWithLinkDir, "voices").deleteRecursively()
             Files.createSymbolicLink(File(stagedWithLinkDir, "voices").toPath(), outsideVoices.toPath())
             assertNull(TalkVoiceFolder.staged(store, pinned))
             assertFalse(stagedWithLinkDir.exists())
             assertTrue(File(outsideVoices, "Harper.safetensors").isFile)
 
-            val stagedWithLinkMarker = TalkVoiceFolder.install(store, pinned) { contents.getValue(it.path).byteInputStream() }.use { it.folder }
+            val stagedWithLinkMarker = installSettled(store)
             File(stagedWithLinkMarker, TalkVoiceFolder.MARKER).delete()
             Files.createSymbolicLink(File(stagedWithLinkMarker, TalkVoiceFolder.MARKER).toPath(), File(outsideValid, TalkVoiceFolder.MARKER).toPath())
             assertNull(TalkVoiceFolder.staged(store, pinned))
@@ -421,6 +424,7 @@ class TalkVoiceFolderTest {
             assertTrue(File(outsideValid, TalkVoiceFolder.MARKER).isFile)
 
             TalkVoiceFolder.remove(store)
+            TalkVoiceFolder.awaitCleanupsForTests()
             val incomingLink = File(store, "incoming-evil").toPath()
             val strayLink = File(store, "stray-link").toPath()
             val lockLink = File(store, ".lock").toPath()
