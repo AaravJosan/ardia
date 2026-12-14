@@ -10,6 +10,28 @@ import Testing
 
 @Suite("Adapters over the real core", .timeLimit(.minutes(1)))
 struct AdapterTests {
+  @Test func livePageFollowsTheCurrentLayout() {
+    let web = WebSession(
+      snapshots: TabSnapshotStore(directory: nil), downloads: DownloadCenter(directory: nil), sessions: SessionStateStore(directory: nil))
+    let core = CoreTab(id: "video", url: "", title: "", isPrivate: true, lastActiveMs: 1)
+    let phone = UUID()
+    let duo = UUID()
+    let page = web.show(core, owner: phone).state
+    web.parkLive(owner: phone)
+    #expect(!page.isLive)
+    web.show(core, owner: duo)
+    page.zap = ElementZapSession()
+    web.parkLive()
+    web.parkLive(owner: phone)
+    #expect(page.isLive)
+    #expect(page.isZapping)
+    web.parkLive(owner: duo)
+    #expect(!page.isLive)
+    #expect(!page.isZapping)
+    web.show(core, owner: phone)
+    #expect(page.isLive)
+  }
+
   @Test("The deck lists open tabs, closes one with undo and moves tabs")
   func deck() async throws {
     let scratch = try Scratch()
