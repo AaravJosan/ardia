@@ -251,9 +251,10 @@ object TalkVoiceFolder {
     }
 
     private fun retireAllBut(store: File, leases: Leases, keep: File?) {
-        reclaimStoreSymlinks(store, leases)
-        reclaimAbandoned(store)
-        for (folder in readyFolders(store)) if (folder != keep) retire(folder, leases, store)
+        val cleanUp: (() -> Unit) -> Unit = if (keep == null) { step -> step() } else { step -> runCatching(step) }
+        cleanUp { reclaimStoreSymlinks(store, leases) }
+        cleanUp { reclaimAbandoned(store) }
+        for (folder in readyFolders(store)) if (folder != keep) cleanUp { retire(folder, leases, store) }
     }
 
     private fun deleteRetired(store: File, leases: Leases) {

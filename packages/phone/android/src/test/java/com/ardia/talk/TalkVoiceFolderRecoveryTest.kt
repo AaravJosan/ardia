@@ -22,6 +22,7 @@ class TalkVoiceFolderRecoveryTest {
     fun cleanUp() {
         TalkVoiceFolder.onSync = {}
         TalkVoiceFolder.onVerify = {}
+        TalkVoiceFolder.beforeLeaseCheck = {}
         root.deleteRecursively()
     }
 
@@ -79,6 +80,25 @@ class TalkVoiceFolderRecoveryTest {
         File(installed, "model.q8.gguf").writeText("weightz")
         assertNull(TalkVoiceFolder.reclaim(store, pinned))
         assertFalse(installed.exists())
+    }
+
+    @Test
+    fun reclaimStillReturnsTheValidCopyWhenAnObsoleteCopyCannotBeRetired() {
+        val installed = install()
+        val obsolete = File(store, "voice-0000000000000000-0")
+        File(obsolete, TalkVoiceFolder.MARKER).apply { parentFile!!.mkdirs() }.writeText("stale")
+        val refused = Collections.synchronizedList(mutableListOf<String>())
+        TalkVoiceFolder.beforeLeaseCheck = { folder ->
+            if (folder.name == obsolete.name) {
+                refused += folder.name
+                throw IOException("simulated retire failure")
+            }
+        }
+        assertEquals(installed, TalkVoiceFolder.reclaim(store, pinned))
+        assertEquals(listOf(obsolete.name), refused.toList())
+        TalkVoiceFolder.beforeLeaseCheck = {}
+        assertEquals(installed, TalkVoiceFolder.reclaim(store, pinned))
+        assertFalse(obsolete.exists())
     }
 
     @Test
