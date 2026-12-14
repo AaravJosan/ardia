@@ -179,6 +179,10 @@ void ClearContainerDomains(base::WeakPtr<Profile> profile,
   }
 }
 
+bool IsBareAboutBlank(const GURL& url) {
+  return url.IsAboutBlank() && !url.has_query() && !url.has_ref();
+}
+
 }
 
 std::string ContainerPartitionDomain(std::string_view container) {
@@ -240,7 +244,7 @@ std::unique_ptr<content::WebContents> NewContainerContents(
   }
   std::unique_ptr<content::WebContents> contents = content::WebContents::Create(
       content::WebContents::CreateParams(profile, site_instance.get()));
-  if (!content::SiteInstance::ShouldAssignSiteForURL(url)) {
+  if (IsBareAboutBlank(url)) {
     return contents;
   }
   content::NavigationController::LoadURLParams load(url);

@@ -40,6 +40,10 @@ class GURL {
     const std::string_view rest = std::string_view(spec_).substr(6);
     return rest.substr(0, rest.find_first_of("?#")) == "blank";
   }
+  bool has_ref() const { return spec_.find('#') != std::string::npos; }
+  bool has_query() const {
+    return spec_.substr(0, spec_.find('#')).find('?') != std::string::npos;
+  }
   bool operator==(const GURL& other) const { return spec_ == other.spec_; }
 
  private:
