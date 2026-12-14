@@ -538,10 +538,12 @@ process.stderr.write("crashed\\n");
 process.exit(3);
 `;
 
+const shellQuoted = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
+
 const profilesIn = (dir) => readdirSync(dir).filter((name) => name.startsWith("ardia-translate-"));
 
 function privateTmp(t) {
-  const dir = mkdtempSync(join(tmpdir(), "chrome-harness-"));
+  const dir = mkdtempSync(join(tmpdir(), "chrome-harness-$NAME-it's-"));
   const outer = process.env.TMPDIR;
   process.env.TMPDIR = dir;
   t.after(() => {
@@ -558,7 +560,7 @@ function fakeChrome(t, source) {
   const script = join(dir, "chrome.cjs");
   writeFileSync(script, source);
   const executable = join(dir, "chrome");
-  writeFileSync(executable, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`, { mode: 0o755 });
+  writeFileSync(executable, `#!/bin/sh\nexec ${shellQuoted(process.execPath)} ${shellQuoted(script)} "$@"\n`, { mode: 0o755 });
   return { dir, executable };
 }
 
