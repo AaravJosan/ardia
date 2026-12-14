@@ -31,7 +31,7 @@ impl MainThread for AppCoordinator {
     }
 
     fn history_ready(&self, profile: &ProfileId) -> bool {
-        self.bridge.lock().history_loaded.contains(profile)
+        self.bridge.lock().history_loaded.contains_key(profile)
     }
 
     fn bookmarks_read(&self, engine: &str) -> bool {
