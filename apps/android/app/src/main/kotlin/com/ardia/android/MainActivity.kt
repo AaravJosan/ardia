@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
         ready.attachActivity(this)
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) ready.engine.hostStarted()
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) ready.engine.enterFront()
-        pendingIntent?.let(::handle)
+        pendingIntent?.let(::handleWhenSettled)
         pendingIntent = null
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -129,7 +129,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         AppUpdates.noteLaunchIntent(this, intent)
-        if (browser == null) pendingIntent = intent else handle(intent)
+        if (browser == null) pendingIntent = intent else handleWhenSettled(intent)
+    }
+
+    private fun handleWhenSettled(intent: Intent) {
+        if (app.settled.value) {
+            handle(intent)
+            return
+        }
+        lifecycleScope.launch {
+            app.settled.first { it }
+            handle(intent)
+        }
     }
 
     private fun handle(intent: Intent) {
