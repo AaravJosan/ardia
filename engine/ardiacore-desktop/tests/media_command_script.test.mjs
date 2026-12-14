@@ -147,6 +147,7 @@ test("desktop, Windows, and Linux hosts share the desktop media policy and runne
   assert.match(tabCalls, /desktop_media::ResolveDesktopMediaCommand/);
   assert.match(tabCalls, /desktop_media::MediaCommandScript/);
   assert.match(winTabCalls, /ardia::desktop::TryHandleDesktopMediaCommand/);
+  assert.match(winTabCalls, /ardia::desktop::RunDesktopMediaCommand\(contents, action, seconds\)/);
   assert.match(winTabCalls, /ardia::desktop_media::MediaCommandScript/);
   assert.match(winTabCalls, /hooks\.media_command =/);
   assert.match(linuxPageMedia, /ardia::desktop::RunDesktopMediaCommand\(web_contents\(\), "rate", command->seconds\)/);

@@ -748,24 +748,26 @@ void RunDesktopMediaCommand(content::WebContents* contents,
   if (!json) {
     return;
   }
-  content::RenderFrameHost* main = contents->GetPrimaryMainFrame();
-  if (!main) {
+  auto* session = content::MediaSession::GetIfExists(contents);
+  auto* frame = session ? session->GetRoutedFrame() : nullptr;
+  if (!frame) {
+    frame = contents->GetPrimaryMainFrame();
+  }
+  while (frame && (frame->GetLastCommittedURL().IsAboutBlank() ||
+                   frame->GetLastCommittedURL().IsAboutSrcdoc())) {
+    frame = frame->GetParent();
+  }
+  if (!frame || !frame->GetPage().IsPrimary() || !frame->IsRenderFrameLive() ||
+      !frame->IsActive()) {
     return;
   }
-  const std::u16string script =
-      base::UTF8ToUTF16(desktop_media::MediaCommandScript(*json));
-  main->ForEachRenderFrameHost([&script](content::RenderFrameHost* frame) {
-    if (!frame->GetPage().IsPrimary() || !frame->IsRenderFrameLive() ||
-        !frame->IsActive()) {
-      return;
-    }
-    const GURL& url = frame->GetLastCommittedURL();
-    if (!url.SchemeIsHTTPOrHTTPS() && !url.SchemeIsFile()) {
-      return;
-    }
-    frame->ExecuteJavaScriptInIsolatedWorld(
-        script, base::NullCallback(), ISOLATED_WORLD_ID_CHROME_INTERNAL);
-  });
+  const GURL& url = frame->GetLastCommittedURL();
+  if (!url.SchemeIsHTTPOrHTTPS() && !url.SchemeIsFile()) {
+    return;
+  }
+  frame->ExecuteJavaScriptInIsolatedWorld(
+      base::UTF8ToUTF16(desktop_media::MediaCommandScript(*json)),
+      base::NullCallback(), ISOLATED_WORLD_ID_CHROME_INTERNAL);
 }
 
 }
