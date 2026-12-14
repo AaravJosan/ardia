@@ -191,6 +191,61 @@ struct DeckTransitionTests {
     #expect(held.phase == .idle)
   }
 
+  @Test func `the bar handoff is checked again once the deck sets the bar's real height`() {
+    transition.beginPull(tabID: "a", pageFrame: CGRect(x: 0, y: 0, width: 402, height: 874), pageCorner: 62)
+    let reach = 874 - card.maxY
+    transition.updatePull(travel: 874 * DeckPull.travelShare * 10 / reach, velocity: 0)
+    #expect(transition.bar?.handed == true)
+    transition.barTop = 70
+    #expect(transition.bar?.handed == false)
+  }
+
+  @Test func `a fast downward release never grows the page past the screen`() {
+    let clock = Mutex(0.0)
+    let back = DeckPullTransition(now: { clock.withLock { $0 } })
+    back.screen = CGSize(width: 402, height: 874)
+    let card = card
+    back.cardFrameFor = { _ in card }
+    back.beginPull(tabID: "a", pageFrame: CGRect(x: 0, y: 0, width: 402, height: 874), pageCorner: 62)
+    back.updatePull(travel: 40, velocity: 0)
+    clock.withLock { $0 += 2 }
+    back.animator.tick()
+    back.rise.tick()
+    #expect(back.endPull(travel: 40, velocity: 4000) == .page)
+    clock.withLock { $0 += 0.057 }
+    back.animator.tick()
+    #expect(back.animator.value < 0)
+    #expect(back.progress == 0)
+    #expect((back.pose?.frame(at: back.progress).width ?? 0) <= 402)
+  }
+
+  @Test func `a landing that overshoots the card lifts the page instead of shrinking it past the card`() {
+    let clock = Mutex(0.0)
+    let land = DeckPullTransition(now: { clock.withLock { $0 } })
+    land.screen = CGSize(width: 402, height: 874)
+    let card = card
+    land.cardFrameFor = { _ in card }
+    land.beginPull(tabID: "a", pageFrame: CGRect(x: 0, y: 0, width: 402, height: 874), pageCorner: 62)
+    land.updatePull(travel: 200, velocity: 0)
+    clock.withLock { $0 += 2 }
+    land.animator.tick()
+    land.rise.tick()
+    #expect(land.endPull(travel: 200, velocity: -6000) == .deck)
+    var overshot = false
+    for _ in 0..<60 {
+      clock.withLock { $0 += 0.008 }
+      land.animator.tick()
+      land.rise.tick()
+      land.reveal.tick()
+      guard land.animator.value > 1, let pose = land.pose else { continue }
+      overshot = true
+      #expect(land.progress == 1)
+      #expect(abs(pose.frame(at: land.progress).width - card.width) < 0.001)
+      #expect(pose.cardFrame.minY < card.minY)
+    }
+    #expect(overshot)
+  }
+
   @Test func `finishing clears the pose`() {
     transition.openCard(tabID: "b", cardFrame: card, cardCorner: 20)
     #expect(transition.phase == .openingCard(tabID: "b"))

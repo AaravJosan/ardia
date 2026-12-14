@@ -19,7 +19,9 @@ public final class DeckPullTransition: DeckTransition {
   @ObservationIgnored var screen: CGSize = .zero
   @ObservationIgnored var screenCorner: CGFloat = 0
   @ObservationIgnored public var reduceMotion = false
-  @ObservationIgnored var barTop: CGFloat = 0
+  @ObservationIgnored var barTop: CGFloat = 0 {
+    didSet { refreshBar() }
+  }
   @ObservationIgnored var spacesInBar: () -> Bool = { false }
 
   public init(now: @escaping () -> Double = { MediaClock.now() }) {
@@ -30,11 +32,15 @@ public final class DeckPullTransition: DeckTransition {
     rise.onValue = { [weak self] _ in self?.refreshBar() }
   }
 
-  public var progress: CGFloat { CGFloat(animator.value) }
+  public var progress: CGFloat { min(max(CGFloat(animator.value), 0), 1) }
+
+  private var lift: CGFloat {
+    CGFloat(rise.value) + max(CGFloat(animator.value) - 1, 0) * (target?.reach ?? 0)
+  }
 
   public var pose: DeckTransitionPose? {
     guard let basePose else { return nil }
-    let lift = CGFloat(rise.value)
+    let lift = self.lift
     guard lift != 0 else { return basePose }
     return DeckTransitionPose(
       pageFrame: basePose.pageFrame,
@@ -53,7 +59,7 @@ public final class DeckPullTransition: DeckTransition {
     switch phase {
     case .pulling, .landingInDeck, .returningToPage:
       guard let target else { return nil }
-      return DeckPull.barLift(progress: CGFloat(animator.value), reach: target.reach, rise: CGFloat(rise.value))
+      return DeckPull.barLift(progress: progress, reach: target.reach, rise: lift)
     case .idle, .openingCard:
       return nil
     }
@@ -228,6 +234,7 @@ public final class DeckPullTransition: DeckTransition {
     let target = DeckPull.Target(screen: screenSize, card: card, corner: DeckGeometry.Arc.cardCorner * scale, screenCorner: pageCorner)
     self.target = target
     basePose = DeckTransitionPose(pageFrame: pageFrame, cardFrame: card, pageCorner: pageCorner, cardCorner: target.corner)
+    refreshBar()
   }
 
   private func retarget() {
