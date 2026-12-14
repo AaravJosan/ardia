@@ -3857,19 +3857,19 @@ mod macos {
             }
             pinned()
         };
-        let dark = Some("NSAppearanceNameDarkAqua".to_string());
-        let light = Some("NSAppearanceNameAqua".to_string());
+        let dark = [Some("NSAppearanceNameDarkAqua".to_string())];
+        let light = [Some("NSAppearanceNameAqua".to_string())];
 
-        assert_eq!(draw(), [dark.clone()], "glass in a dark window pins dark");
+        assert_eq!(draw(), dark, "glass in a dark window pins dark");
         set_window_appearance(ns_window, c"NSAppearanceNameAqua");
         assert_eq!(
             pinned(),
-            [dark.clone()],
+            dark,
             "AppKit's switch leaves pinned glass alone until GPUI draws"
         );
-        assert_eq!(draw(), [light], "the next frame pins the new side");
+        assert_eq!(draw(), light, "the next frame pins the new side");
         set_window_appearance(ns_window, c"NSAppearanceNameDarkAqua");
-        assert_eq!(draw(), [dark], "glass pins dark again");
+        assert_eq!(draw(), dark, "glass pins dark again");
         drop(window);
         run_main_queue(0.2);
     }
