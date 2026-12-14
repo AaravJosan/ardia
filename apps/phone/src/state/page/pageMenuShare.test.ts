@@ -33,7 +33,7 @@ function createStore<T extends StoreState>(initial: T) {
   };
 }
 
-function loadActions({ os, sharesWithPrint, holdZoom }: { os: "ios" | "android"; sharesWithPrint: boolean; holdZoom?: Promise<void> }) {
+function loadActions({ os, sharesWithPrint, holdZoom, systemFind = false }: { os: "ios" | "android"; sharesWithPrint: boolean; holdZoom?: Promise<void>; systemFind?: boolean }) {
   const tab = { id: "tab-1", url: "https://example.com/article", title: "Example", isPrivate: false };
   const pageUiStore = createStore({
     menuOpen: false,
@@ -59,6 +59,7 @@ function loadActions({ os, sharesWithPrint, holdZoom }: { os: "ios" | "android";
 
   const sharePageCalls: Array<{ pageId: string; url: string; title: string }> = [];
   const shareLinkCalls: Array<{ url: string; title: string }> = [];
+  const systemFindCalls: string[] = [];
   const zoomCalls: Array<{ pageId: string; zoom: number; url: string | undefined; generation: number | undefined }> = [];
   const zoomByUrl = new Map<string, number>();
   let nativeGeneration = 1;
@@ -88,7 +89,11 @@ function loadActions({ os, sharesWithPrint, holdZoom }: { os: "ios" | "android";
         canPrint: () => true,
         canAddToHomeScreen: () => false,
         canSummarize: () => false,
-        hasSystemFind: () => false,
+        hasSystemFind: () => systemFind,
+        presentSystemFind: async (pageId: string) => {
+          systemFindCalls.push(pageId);
+          return true;
+        },
         setPageZoom: writeZoom,
         zoomIn: (pageId: string) => writeZoom(pageId, 1.15),
         zoomOut: (pageId: string) => writeZoom(pageId, 1),
@@ -199,6 +204,7 @@ function loadActions({ os, sharesWithPrint, holdZoom }: { os: "ios" | "android";
     actions: moduleObj.exports as {
       openPageMenu: () => Promise<void>;
       shareCurrentPage: () => void;
+      showFind: () => void;
       startPageUi: () => void;
       openSiteSettings: () => void;
       closeMenuSubpageFromNative: (token: number) => void;
@@ -214,6 +220,7 @@ function loadActions({ os, sharesWithPrint, holdZoom }: { os: "ios" | "android";
     pageUiStore,
     sharePageCalls,
     shareLinkCalls,
+    systemFindCalls,
     zoomCalls,
     zoomByUrl,
     navigate: (url: string, isLoading = false) => {
@@ -294,6 +301,54 @@ test("Android sharing from the page menu dismisses the menu first, then opens th
   await Promise.resolve();
   assert.deepEqual(shareLinkCalls, [{ url: tab.url, title: tab.title }]);
 });
+
+const nextFrame = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+async function withAnimationFrames(body: () => Promise<void>) {
+  const target = globalThis as { requestAnimationFrame?: (run: (time: number) => void) => number };
+  const original = target.requestAnimationFrame;
+  target.requestAnimationFrame = (run) => {
+    setImmediate(() => run(0));
+    return 0;
+  };
+  try {
+    await body();
+  } finally {
+    target.requestAnimationFrame = original;
+  }
+}
+
+test("iPhone Find on Page dismisses the menu first, then presents the system find bar once the sheet is hidden", () =>
+  withAnimationFrames(async () => {
+    const { actions, pageUiStore, systemFindCalls, tab } = loadActions({ os: "ios", sharesWithPrint: true, systemFind: true });
+    await actions.openPageMenu();
+    const token = pageUiStore.getState().menuOpening as number;
+    assert.equal(pageUiStore.getState().menuOpen, true);
+
+    actions.showFind();
+    assert.equal(pageUiStore.getState().menuOpen, false);
+    await nextFrame();
+    await nextFrame();
+    assert.deepEqual(systemFindCalls, []);
+
+    actions.pageMenuPresentation({ phase: "disappear", token });
+    await nextFrame();
+    assert.deepEqual(systemFindCalls, [tab.id]);
+
+    actions.pageMenuPresentation({ phase: "dismiss", token });
+    await nextFrame();
+    assert.deepEqual(systemFindCalls, [tab.id]);
+  }));
+
+test("Find on Page with the page menu already closed presents the system find bar immediately", () =>
+  withAnimationFrames(async () => {
+    const { actions, pageUiStore, systemFindCalls, tab } = loadActions({ os: "ios", sharesWithPrint: true, systemFind: true });
+    assert.equal(pageUiStore.getState().menuOpen, false);
+
+    actions.showFind();
+    await nextFrame();
+    assert.deepEqual(systemFindCalls, [tab.id]);
+  }));
 
 
 function holdZoomWrites() {

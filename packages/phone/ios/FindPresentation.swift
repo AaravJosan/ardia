@@ -24,6 +24,10 @@ final class FindPresentation {
     document = webView.url
   }
 
+  static func isCovered(_ webView: WKWebView) -> Bool {
+    webView.window?.rootViewController?.presentedViewController != nil
+  }
+
   static func cancel(for pageID: String) {
     guard let current, current.pageID == pageID else { return }
     current.cancel()
@@ -43,7 +47,7 @@ final class FindPresentation {
           self.finish("visible")
           return
         }
-        if webView.window?.rootViewController?.presentedViewController == nil {
+        if !FindPresentation.isCovered(webView) {
           page.presentFindInPage()
           self.finish("presented again once uncovered")
           return

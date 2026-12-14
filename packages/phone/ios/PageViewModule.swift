@@ -161,7 +161,7 @@ public final class PageViewModule: Module {
         FindPresentation.current?.cancel()
         guard let page = PhonePages.shared.page(pageID), let webView = page.webView, let interaction = webView.findInteraction else { return false }
         if let text { interaction.searchText = text }
-        page.presentFindInPage()
+        if !FindPresentation.isCovered(webView) { page.presentFindInPage() }
         if !interaction.isFindNavigatorVisible { FindPresentation(pageID: pageID, webView: webView, interaction: interaction, generation: page.navigationGeneration).watch() }
         return interaction.isFindNavigatorVisible
       }

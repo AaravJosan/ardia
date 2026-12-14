@@ -589,11 +589,12 @@ export function showFind() {
     countUsage("find_opened_system");
     markFindPressed();
     const id = selectedId();
-    closePageMenu();
     markFindPhase("menuClosing");
-    if (!id) return;
-    requestAnimationFrame(() => {
-      if (selectedId() !== id) return;
+    if (!id) {
+      closePageMenu();
+      return;
+    }
+    afterPageMenu(() => {
       systemFindTab = id;
       quietly(async () => markFindPhase((await pages.presentSystemFind(id)) ? "navigatorVisible" : "navigatorPending"));
     });
