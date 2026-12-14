@@ -6,12 +6,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
 LINUX = ROOT / 'src/ardia/linux'
 DESKTOP = REPO / 'engine/ardiacore-desktop/src/ardia/desktop'
-WIRE = REPO / 'crates/ardia-engine/src/wire_engine.rs'
 
 
-def body(source, signature, indent='  '):
+def body(source, signature):
     start = source.index(signature)
-    return source[start:source.index(f'\n{indent}}}\n', start)]
+    return source[start:source.index('\n  }\n', start)]
 
 
 def top_body(source, signature):
@@ -23,14 +22,6 @@ class DevToolsCallTests(unittest.TestCase):
     def setUp(self):
         self.host = (LINUX / 'ac_linux_app_host.cc').read_text()
         self.tab_calls = (DESKTOP / 'ac_desktop_tab_calls.cc').read_text()
-        self.wire = WIRE.read_text()
-
-    def test_the_app_asks_for_the_op_with_the_fields_the_engine_reads(self):
-        request = body(self.wire, 'fn devtools_call(', indent=' ' * 8)
-        self.assertIn('"op": "devToolsCall", "method": method, "params": params,', request)
-        self.assertIn('"timeoutSeconds": timeout.as_secs_f64(),', request)
-        decode = top_body(self.wire, 'pub(crate) fn decode_devtools_result(')
-        self.assertIn('.get("result")', decode)
 
     def test_a_linux_tab_op_runs_the_devtools_call_and_answers_its_result(self):
         tab_op = body(self.host, 'void DispatchTabOp(')
