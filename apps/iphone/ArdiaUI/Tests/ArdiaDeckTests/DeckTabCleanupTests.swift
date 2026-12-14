@@ -5,6 +5,41 @@ import Synchronization
 import Testing
 @testable import ArdiaDeck
 
+nonisolated final class RefusingCore: CoreServices {
+  let base: PreviewCoreServices
+  let refusesOpen = Mutex(false)
+  let refusedCloses = Mutex<Set<String>>([])
+
+  init(_ base: PreviewCoreServices) {
+    self.base = base
+  }
+
+  func validateExternalUrl(_ text: String, source: UrlSource) throws(CoreError) -> ValidatedUrl {
+    try base.validateExternalUrl(text, source: source)
+  }
+
+  func displayUrl(_ url: String) -> DisplayUrl { base.displayUrl(url) }
+  var tabsRevision: UInt64 { base.tabsRevision }
+  func tabsSnapshot() -> CoreTabsSnapshot { base.tabsSnapshot() }
+
+  func apply(_ action: CoreTabAction, nowMs: Int64) throws(CoreError) -> CoreTabsSnapshot {
+    switch action {
+    case .open where refusesOpen.withLock({ $0 }):
+      throw .storage(code: .busy)
+    case .close(let id) where refusedCloses.withLock({ $0.contains(id) }):
+      throw .storage(code: .busy)
+    default:
+      return try base.apply(action, nowMs: nowMs)
+    }
+  }
+
+  func ingestOutbox() async throws(CoreError) -> UInt32 { try await base.ingestOutbox() }
+  func checkpoint() async throws(CoreError) { try await base.checkpoint() }
+  func trimMemory() { base.trimMemory() }
+  func close() async { await base.close() }
+  func events() -> AsyncStream<CoreEvent> { base.events() }
+}
+
 struct DeckTabCleanupTests {
   static func counter() -> @Sendable () -> String {
     let counter = Mutex(0)
@@ -16,10 +51,13 @@ struct DeckTabCleanupTests {
     }
   }
 
-  static func fixture(_ tabs: [CoreTab], selected: String?) -> (AppModel, ShellDeckSource, DeckModel) {
-    let core = PreviewCoreServices(tabs: tabs, selectedId: selected, makeID: counter())
+  static func fixture(
+    _ tabs: [CoreTab], selected: String?, spaces: [DeckSpace] = [], refusing: Bool = false
+  ) -> (AppModel, ShellDeckSource, DeckModel) {
+    let preview = PreviewCoreServices(tabs: tabs, selectedId: selected, makeID: counter())
+    let core: any CoreServices = refusing ? RefusingCore(preview) : preview
     let app = AppModel(core: core, haptics: Haptics(recordsPlayed: true))
-    let source = ShellDeckSource(model: app)
+    let source = ShellDeckSource(model: app, spaces: spaces)
     let deck = DeckModel(source: source, app: app)
     deck.enter(focusing: selected)
     return (app, source, deck)
@@ -170,5 +208,61 @@ struct DeckTabCleanupTests {
     deck.reopenClosed(closed)
     #expect(deck.side == .normal)
     #expect(deck.tabs.contains { $0.url == "https://example.com/4" })
+  }
+
+  static let work = DeckSpace(id: "work", name: "Work", look: SpaceLook(preset: .blue))
+  static let home = DeckSpace(id: "home", name: "Home", look: SpaceLook(preset: .plum))
+
+  @Test func `reopening a closed tab from another space switches to that space and focuses it there`() throws {
+    var tabs = Self.plain.filter { !$0.isPrivate }
+    tabs[0].spaceId = Self.home.id
+    let (_, source, deck) = Self.fixture(tabs, selected: "t3", spaces: [Self.work, Self.home])
+    #expect(deck.snapshot.currentSpaceId == Self.work.id)
+    let closedInHome = source.perform(.close(ids: ["t1"]))
+    #expect(closedInHome)
+    deck.refresh()
+    let closed = try #require(deck.recentlyClosed.first)
+    #expect(closed.spaceId == Self.home.id)
+    deck.reopenClosed(closed)
+    #expect(deck.snapshot.currentSpaceId == Self.home.id)
+    let reopenedID = source.currentID(for: "t1")
+    let reopened = try #require(deck.tabs.first { $0.id == reopenedID })
+    #expect(reopened.spaceId == Self.home.id)
+    let index = try #require(deck.tabs.firstIndex(of: reopened))
+    #expect(deck.scroll.target == Double(index))
+  }
+
+  @Test func `a failed restore keeps the closed tab listed so it can be retried`() throws {
+    let (app, source, deck) = Self.fixture(Self.plain, selected: "t3", refusing: true)
+    let core = try #require(app.core as? RefusingCore)
+    deck.close("t1")
+    let closed = try #require(deck.recentlyClosed.first)
+    core.refusesOpen.withLock { $0 = true }
+    let refusedRestore = source.reopenClosed(ids: [closed.id], selecting: nil)
+    #expect(!refusedRestore)
+    deck.reopenClosed(closed)
+    #expect(source.recentlyClosed(limit: 10).map(\.id) == ["t1"])
+    #expect(deck.snapshot.canReopen)
+    core.refusesOpen.withLock { $0 = false }
+    deck.reopenClosed(closed)
+    #expect(deck.recentlyClosed.isEmpty)
+    #expect(deck.tabs.contains { $0.url == "https://example.com/1" })
+  }
+
+  @Test func `closing duplicates counts and remembers only the tabs that really closed`() throws {
+    let (app, source, deck) = Self.fixture(Self.duplicates, selected: "b", refusing: true)
+    let core = try #require(app.core as? RefusingCore)
+    core.refusedCloses.withLock { $0 = ["c"] }
+    #expect(source.duplicateTabIDs() == ["a", "c"])
+    deck.closeDuplicates()
+    #expect(app.tabs.tabs.contains { $0.id == "c" })
+    #expect(!app.tabs.tabs.contains { $0.id == "a" })
+    #expect(deck.recentlyClosed.map(\.id) == ["a"])
+    let toast = try #require(app.toasts.current)
+    #expect(toast.title == TabCleanupCopy.closedDuplicates(1))
+    let undo = try #require(toast.action)
+    undo.perform()
+    #expect(deck.recentlyClosed.isEmpty)
+    #expect(deck.tabs.count == 4)
   }
 }

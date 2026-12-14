@@ -94,9 +94,9 @@ public final class SearchQuery {
     if scope == nil, trimmedText.isEmpty { rows = idleRows() }
   }
 
-  public func update(_ newText: String, isDeletion: Bool = false) {
+  public func update(_ newText: String, isDeletion: Bool = false, isPaste: Bool = false) {
     let clamped = SearchInput.clamp(newText, toUTF8: SearchInput.longestQuery)
-    if scope == nil, !isDeletion, let keyword = SearchScopeEntry.keywordBySpace(typed: text, next: clamped), let found = omnibox.keywordScope(keyword) {
+    if scope == nil, !isDeletion, !isPaste, let keyword = SearchScopeEntry.keywordBySpace(typed: text, next: clamped), let found = omnibox.keywordScope(keyword) {
       enter(found, from: clamped)
       return
     }

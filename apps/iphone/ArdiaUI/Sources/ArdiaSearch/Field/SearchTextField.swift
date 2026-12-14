@@ -5,8 +5,14 @@ nonisolated enum SearchFieldCopy {
   static let label = "Search or Enter Address"
 }
 
+nonisolated enum SearchFieldEdit {
+  case typed
+  case deleted
+  case pasted
+}
+
 struct SearchFieldActions {
-  var change: (String, Bool) -> Void
+  var change: (String, SearchFieldEdit) -> Void
   var submit: () -> Void
   var escape: () -> Void
   var arrow: (Bool) -> Void
@@ -114,7 +120,8 @@ struct SearchTextField: UIViewRepresentable {
       let next = field.text ?? ""
       let deletion = next.count <= typed.count && typed.hasPrefix(next)
       typed = next
-      actions.change(next, deletion || field.markedTextRange != nil)
+      let pasting = (field as? CompletingTextField)?.isPasting == true
+      actions.change(next, deletion || field.markedTextRange != nil ? .deleted : pasting ? .pasted : .typed)
       field.setNeedsLayout()
     }
 
@@ -148,6 +155,7 @@ final class CompletingTextField: UITextField {
   var onLeaveScope: (() -> Bool)?
   var offersScope = false
   var wantsFocus = false
+  private(set) var isPasting = false
   var completionTint: UIColor = .tintColor {
     didSet { if completionTint != oldValue { styleCompletion() } }
   }
@@ -234,6 +242,8 @@ final class CompletingTextField: UITextField {
 
   override func paste(_ sender: Any?) {
     _ = onDismissCompletion?()
+    isPasting = true
+    defer { isPasting = false }
     super.paste(sender)
   }
 
@@ -287,7 +297,7 @@ struct SearchTextField: View {
   let actions: SearchFieldActions
 
   var body: some View {
-    TextField(placeholder, text: Binding(get: { text }, set: { actions.change($0, $0.count < text.count) }))
+    TextField(placeholder, text: Binding(get: { text }, set: { actions.change($0, $0.count < text.count ? .deleted : .typed) }))
       .font(.system(size: fontSize, weight: .medium))
       .textFieldStyle(.plain)
       .onSubmit(actions.submit)

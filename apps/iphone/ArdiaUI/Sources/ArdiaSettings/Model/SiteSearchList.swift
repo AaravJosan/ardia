@@ -61,7 +61,19 @@ public final class SiteSearchList {
   public var isAvailable: Bool { omnibox != nil }
 
   public func reload() {
-    searches = omnibox?.siteSearches() ?? []
+    let next = omnibox?.siteSearches() ?? []
+    if next != searches { searches = next }
+  }
+
+  public func follow(_ events: AsyncStream<CoreEvent>) async {
+    for await event in events where Self.reloads(on: event) { reload() }
+  }
+
+  public nonisolated static func reloads(on event: CoreEvent) -> Bool {
+    switch event {
+    case .resync, .settingsChanged: true
+    default: false
+    }
   }
 
   public func save(_ draft: SiteSearchDraft) -> String? {

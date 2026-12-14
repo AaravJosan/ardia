@@ -4,11 +4,13 @@ import ArdiaShell
 import SwiftUI
 
 struct CustomSiteSearchesPage: View {
+  let core: any CoreServices
   @State private var list: SiteSearchList
   @State private var editing: SiteSearchDraft?
 
-  init(omnibox: (any OmniboxServices)?) {
-    _list = State(initialValue: SiteSearchList(omnibox: omnibox))
+  init(core: any CoreServices) {
+    self.core = core
+    _list = State(initialValue: SiteSearchList(omnibox: core.omnibox))
   }
 
   var body: some View {
@@ -49,6 +51,7 @@ struct CustomSiteSearchesPage: View {
       if !list.searches.isEmpty { EditButton() }
     }
     .onAppear { list.reload() }
+    .task { await list.follow(core.events()) }
     .sheet(item: $editing) { draft in
       SiteSearchEditor(list: list, draft: draft)
     }

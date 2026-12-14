@@ -72,6 +72,18 @@ struct SearchScopeTests {
     #expect(query.scope == nil)
   }
 
+  @Test func `pasting a single space after a shortcut stays plain text while typing one still scopes`() {
+    let (_, query) = scoped()
+    query.update("yt")
+    query.update("yt ", isPaste: true)
+    #expect(query.scope == nil)
+    #expect(query.text == "yt ")
+    query.update("yt", isDeletion: true)
+    query.update("yt ")
+    #expect(query.scope == Self.youtube)
+    #expect(query.text.isEmpty)
+  }
+
   @Test func `typing inside a scope offers one search row for that site and skips the core`() throws {
     let (omnibox, query) = scoped()
     query.update("yt")

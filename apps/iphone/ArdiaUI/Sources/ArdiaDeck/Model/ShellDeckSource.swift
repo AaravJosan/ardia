@@ -104,13 +104,13 @@ public final class ShellDeckSource: DeckSource {
       model.selectTab(id: id)
       return true
     case .close(let ids):
-      return close(ids: ids)
+      return !close(ids: ids).isEmpty
     case .closeAll:
       let side = snapshot.tabs(on: .normal).map(\.id)
       let privates = model.tabs.tabs.filter(\.isPrivate).map(\.id)
-      return close(ids: privates + side)
+      return !close(ids: privates + side).isEmpty
     case .closeAllPrivate:
-      return close(ids: model.tabs.tabs.filter(\.isPrivate).map(\.id))
+      return !close(ids: model.tabs.tabs.filter(\.isPrivate).map(\.id)).isEmpty
     case .reopenLastClosed:
       return reopen()
     case .moveToSpace(let id, let spaceId):
@@ -133,26 +133,18 @@ public final class ShellDeckSource: DeckSource {
     }
   }
 
-  private func close(ids: [String]) -> Bool {
+  private func close(ids: [String]) -> [String] {
     let byID = Dictionary(model.tabs.tabs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let closing = ids.compactMap { byID[$0] }
-    guard !closing.isEmpty else { return false }
+    guard !closing.isEmpty else { return [] }
     order = DeckOrder.merge(shown: order, live: model.tabs.tabs.map(\.id))
-    let keep = closing.filter { !$0.isPrivate }.map { tab in
+    let closed = closing.filter { (try? model.core.apply(.close(id: $0.id), nowMs: wallClockMs())) != nil }
+    let keep = closed.filter { !$0.isPrivate }.map { tab in
       ClosedTab(tab: tab, spaceId: spaceOf[tab.id] ?? tab.spaceId, title: tab.title.isEmpty ? titles[tab.id] ?? "" : tab.title)
     }
-    var changed = false
-    for tab in closing {
-      do {
-        try model.core.apply(.close(id: tab.id), nowMs: wallClockMs())
-        changed = true
-      } catch {
-        continue
-      }
-    }
     if !keep.isEmpty { closedGroups.append(keep) }
-    if changed { model.refreshTabs() }
-    return changed
+    if !closed.isEmpty { model.refreshTabs() }
+    return closed.map(\.id)
   }
 
   private func reopen() -> Bool {
@@ -203,11 +195,12 @@ public final class ShellDeckSource: DeckSource {
     var reopened = 0
     for id in ids {
       guard let group = closedGroups.lastIndex(where: { $0.contains { $0.tab.id == id } }),
-        let at = closedGroups[group].firstIndex(where: { $0.tab.id == id })
+        let at = closedGroups[group].firstIndex(where: { $0.tab.id == id }),
+        restore(closedGroups[group][at])
       else { continue }
-      let closed = closedGroups[group].remove(at: at)
+      closedGroups[group].remove(at: at)
       if closedGroups[group].isEmpty { closedGroups.remove(at: group) }
-      if restore(closed) { reopened += 1 }
+      reopened += 1
     }
     guard reopened > 0 else { return false }
     if let selecting { _ = try? model.core.apply(.select(id: currentID(for: selecting)), nowMs: wallClockMs()) }
@@ -223,8 +216,6 @@ public final class ShellDeckSource: DeckSource {
   }
 
   public func closeDuplicates() -> [String] {
-    let ids = duplicateTabIDs()
-    guard !ids.isEmpty, close(ids: ids) else { return [] }
-    return ids
+    close(ids: duplicateTabIDs())
   }
 }

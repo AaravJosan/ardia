@@ -337,8 +337,10 @@ public final class DeckModel {
     guard source.reopenClosed(ids: [tab.id], selecting: nil) else { return }
     app.haptics.play(.commit)
     if side.isIncognito { switchSide(to: .normal, animated: false) }
-    refresh()
     let target = source.currentID(for: tab.id)
+    let restoredSpace = source.snapshot.tabs.first { $0.id == target }?.spaceId
+    if let space = snapshot.spaces.first(where: { $0.id == restoredSpace }) { selectSpace(space) }
+    refresh()
     if let index = tabs.firstIndex(where: { $0.id == target }) {
       scroll.animate(to: Double(index), token: Motion.layout)
     }

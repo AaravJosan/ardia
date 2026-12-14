@@ -249,7 +249,7 @@ struct SearchStage: View {
   private var fieldControls: SearchFieldControls {
     SearchFieldControls(
       field: SearchFieldActions(
-        change: { text, deletion in query.update(text, isDeletion: deletion) },
+        change: { text, edit in query.update(text, isDeletion: edit == .deleted, isPaste: edit == .pasted) },
         submit: { apply(query.commitTyped()) },
         escape: { close(fromDrag: false) },
         arrow: { up in query.moveHighlight(up: up, rowsBelowField: commandBar) },

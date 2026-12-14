@@ -16,6 +16,8 @@ nonisolated final class SiteSearchOmnibox: OmniboxServices {
   private let saves = Mutex<[Saved]>([])
   let failsWrites: Bool
 
+  func replaceStored(_ searches: [OmniboxSiteSearch]) { stored.withLock { $0 = searches } }
+
   init(_ searches: [OmniboxSiteSearch] = [], failsWrites: Bool = false) {
     stored = Mutex(searches)
     self.failsWrites = failsWrites
@@ -147,5 +149,35 @@ struct SiteSearchListTests {
   @Test func `the search pane summary counts saved site searches`() {
     #expect(SiteSearchCopy.summary(0) == "None")
     #expect(SiteSearchCopy.summary(3) == 3.formatted())
+  }
+
+  @Test func `a list opened before the runtime is ready fills in once the core resyncs`() async {
+    let omnibox = SiteSearchOmnibox()
+    let list = SiteSearchList(omnibox: omnibox)
+    #expect(list.searches.isEmpty)
+    omnibox.replaceStored([Self.youtube])
+    let (events, continuation) = AsyncStream.makeStream(of: CoreEvent.self)
+    continuation.yield(.historyChanged)
+    continuation.finish()
+    await list.follow(events)
+    #expect(list.searches.isEmpty)
+    let (resync, resyncing) = AsyncStream.makeStream(of: CoreEvent.self)
+    resyncing.yield(.resync)
+    resyncing.finish()
+    await list.follow(resync)
+    #expect(list.searches == [Self.youtube])
+    omnibox.replaceStored([Self.youtube, Self.maps])
+    let (changed, changing) = AsyncStream.makeStream(of: CoreEvent.self)
+    changing.yield(.settingsChanged)
+    changing.finish()
+    await list.follow(changed)
+    #expect(list.searches.map(\.keyword) == ["yt", "m"])
+  }
+
+  @Test func `only resync and settings changes reload site searches`() {
+    #expect(SiteSearchList.reloads(on: .resync))
+    #expect(SiteSearchList.reloads(on: .settingsChanged))
+    #expect(!SiteSearchList.reloads(on: .historyChanged))
+    #expect(!SiteSearchList.reloads(on: .tabsChanged(revision: 3)))
   }
 }

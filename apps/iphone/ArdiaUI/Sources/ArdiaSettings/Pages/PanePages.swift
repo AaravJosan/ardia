@@ -130,7 +130,7 @@ struct SearchPage: View {
       }
       Section {
         NavigationLink {
-          CustomSiteSearchesPage(omnibox: model.core.omnibox)
+          CustomSiteSearchesPage(core: model.core)
         } label: {
           LabeledContent(SiteSearchCopy.title, value: SiteSearchCopy.summary(siteSearchCount))
         }
@@ -138,8 +138,15 @@ struct SearchPage: View {
         Text(SiteSearchCopy.footer)
       }
     }
-    .onAppear { siteSearchCount = model.core.omnibox?.siteSearches().count ?? 0 }
+    .onAppear(perform: countSiteSearches)
+    .task {
+      for await event in model.core.events() where SiteSearchList.reloads(on: event) { countSiteSearches() }
+    }
     .settingsChrome(SettingsPage.search.title)
+  }
+
+  private func countSiteSearches() {
+    siteSearchCount = model.core.omnibox?.siteSearches().count ?? 0
   }
 }
 
