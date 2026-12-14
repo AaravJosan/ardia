@@ -1,4 +1,4 @@
-use ardia_mobile_store::{OpenRequest, SettingKey, SettingValue, TabAction, TabOrigin};
+use ardia_mobile_store::{OpenRequest, SettingKey, SettingValue, TabAction, TabOrigin, TabSpaces};
 
 use super::*;
 use crate::tests::config;
@@ -409,4 +409,27 @@ fn malformed_air_traffic_pattern_hosts_are_rejected() {
             "{pattern}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reopening_across_spaces_reports_the_space_it_switched_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::open(config(dir.path(), None)).await.unwrap();
+    let tabs = core.tabs();
+    let spaces = |current: &str| TabSpaces {
+        current: Some(current.into()),
+        default_id: Some("home".into()),
+        known: vec!["home".into(), "work".into()],
+    };
+    tabs.set_spaces(spaces("home")).unwrap();
+    let home = open(&tabs, "https://home.example/", 1);
+    tabs.apply(TabAction::Close { id: home.clone() }, 2)
+        .unwrap();
+    tabs.set_spaces(spaces("work")).unwrap();
+    let change = tabs.apply(TabAction::ReopenLastClosed, 3).unwrap();
+    assert_eq!(change.selected_id.as_deref(), Some(home.as_str()));
+    assert_eq!(change.spaces, spaces("home"));
+    assert_eq!(change.spaces, tabs.snapshot().spaces);
+    let unchanged = tabs.apply(TabAction::Select { id: Some(home) }, 4).unwrap();
+    assert_eq!(unchanged.spaces, spaces("home"));
 }
