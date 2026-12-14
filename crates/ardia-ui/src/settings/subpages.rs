@@ -1,6 +1,5 @@
 use crate::scale::px;
-use ardia_state::extension_rules;
-use ardia_state::{Action, ProfileId};
+use ardia_state::{Action, ProfileId, extension_rules};
 use gpui::{
     AnyElement, ClipboardItem, Context, Entity, FontWeight, IntoElement, ParentElement,
     SharedString, Styled, Subscription, Window, div, prelude::*,
@@ -9,9 +8,7 @@ use serde_json::Value;
 
 use crate::look::Palette;
 use crate::msg::Msg;
-use crate::primitives::controls::{
-    ButtonKind, IconButton, MenuRow, PushButton, Toggle, field_box, popover,
-};
+use crate::primitives::controls::{ButtonKind, IconButton, PushButton, Toggle, field_box};
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::list::{Row, group};
 use crate::primitives::text_input::{InputEvent, TextInput, focus_input, text_field_style};
@@ -492,73 +489,17 @@ pub fn menu_popup(
     min_width: f32,
     items: Vec<MenuItem>,
 ) -> AnyElement {
-    let p = view.look.p;
-    let open = view.menu.as_deref() == Some(id.as_str());
-    let selector = id.clone();
-    div()
-        .relative()
-        .child(
-            div()
-                .debug_selector(move || format!("popup:{selector}"))
-                .child(
-                    crate::primitives::controls::PopUp::new(
-                        SharedString::from(format!("popup:{id}")),
-                        label,
-                        &p,
-                    )
-                    .min_width(min_width)
-                    .native(true)
-                    .on_click(crate::primitives::pop_up_menu::opener(
-                        &view.host,
-                        &view.emit,
-                        items
-                            .iter()
-                            .map(|item| {
-                                crate::primitives::pop_up_menu::PopUpChoice::new(
-                                    item.label.clone(),
-                                    item.checked,
-                                    vec![cmd(item.command.clone())],
-                                )
-                            })
-                            .collect(),
-                        Msg::Command(panes::menu_command(&id)),
-                    )),
-                ),
-        )
-        .when(open, |this| {
-            let width = min_width.max(160.);
-            let menu_id = id.clone();
-            this.child(
-                gpui::deferred(
-                    popover(
-                        SharedString::from(format!("popup-menu:{id}")),
-                        p.glass,
-                        width,
-                        &p,
-                    )
-                    .debug_selector(move || format!("popup-menu:{menu_id}"))
-                    .absolute()
-                    .top(px(panes::POPUP_HEIGHT + 2.))
-                    .right_0()
-                    .children(items.into_iter().enumerate().map(|(index, item)| {
-                        let emit = view.emit.clone();
-                        let command = item.command;
-                        MenuRow::new(
-                            SharedString::from(format!("popup-item:{id}:{index}")),
-                            item.label,
-                            &p,
-                        )
-                        .checked(item.checked)
-                        .on_click(move |_, window, cx| {
-                            emit.send(Msg::CloseOverlays, window, cx);
-                            emit.send(cmd(command.clone()), window, cx);
-                        })
-                    })),
-                )
-                .with_priority(2),
-            )
+    let items = items
+        .into_iter()
+        .map(|item| panes::PopupItem {
+            value: None,
+            label: item.label,
+            checked: item.checked,
+            verbatim: false,
+            msgs: vec![cmd(item.command)],
         })
-        .into_any_element()
+        .collect();
+    panes::popup(view, &id, label, min_width, false, items)
 }
 
 fn unlocked(view: &SettingsWindowView, profile: &ProfileId) -> bool {
@@ -1465,7 +1406,7 @@ fn extension_icon(ext: &InstalledExtension, side: f32) -> AnyElement {
     extension_image(ext, decoded_icon(ext), side)
 }
 
-fn decoded_icon(ext: &InstalledExtension) -> Option<std::sync::Arc<gpui::Image>> {
+fn decoded_icon(ext: &InstalledExtension) -> Option<std::sync::Arc<gpui::RenderImage>> {
     ext.icon
         .starts_with("data:")
         .then(|| crate::primitives::favicon::cached_data_uri(&ext.icon))
@@ -1474,7 +1415,7 @@ fn decoded_icon(ext: &InstalledExtension) -> Option<std::sync::Arc<gpui::Image>>
 
 fn extension_image(
     ext: &InstalledExtension,
-    image: Option<std::sync::Arc<gpui::Image>>,
+    image: Option<std::sync::Arc<gpui::RenderImage>>,
     side: f32,
 ) -> AnyElement {
     let frame = div().flex_none().size(px(side));
@@ -1508,7 +1449,6 @@ pub fn extensions_of(
 
 pub(crate) struct ExtensionRow {
     ext: InstalledExtension,
-    icon: Option<std::sync::Arc<gpui::Image>>,
     subtitle: String,
     description: String,
 }
@@ -1525,7 +1465,6 @@ pub(crate) fn installed_extensions(
                 let rows = data::extensions_of(v)
                     .into_iter()
                     .map(|ext| ExtensionRow {
-                        icon: decoded_icon(&ext),
                         subtitle: ext.list_subtitle(),
                         description: ext.list_description(),
                         ext,
@@ -1560,7 +1499,6 @@ pub fn installed_extensions_list(view: &SettingsWindowView, profile: &ProfileId)
         .render(|ix, _| {
             let ExtensionRow {
                 ext,
-                icon: image,
                 subtitle,
                 description,
             } = &listed.rows[ix];
@@ -1588,7 +1526,7 @@ pub fn installed_extensions_list(view: &SettingsWindowView, profile: &ProfileId)
                         .child(subtitle.clone()),
                 );
             let mut line = row(format!("extension:{}", ext.id), &p)
-                .icon(extension_image(ext, image.clone(), 24.))
+                .icon(extension_icon(ext, 24.))
                 .title_element(title);
             if !description.is_empty() {
                 line = line.description(description.clone());
@@ -4100,7 +4038,7 @@ fn install_dialog(
     }
     let glyph = icon
         .as_deref()
-        .and_then(crate::primitives::favicon::decode_data_uri)
+        .and_then(crate::primitives::favicon::cached_data_uri)
         .map(|image| {
             gpui::img(image)
                 .size(px(EXTENSION_ICON))
@@ -4172,6 +4110,7 @@ fn install_dialog(
                 .mt(px(space::ML))
                 .text_size(px(TypeSize::Caption.points()))
                 .text_color(p.text_tertiary)
+                .overflow_hidden()
                 .line_clamp(2)
                 .text_ellipsis()
                 .child(format!("Loaded from {path}")),

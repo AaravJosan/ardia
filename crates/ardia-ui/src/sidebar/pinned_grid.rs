@@ -1,3 +1,5 @@
+pub(super) mod click;
+
 use std::sync::Arc;
 
 use ardia_state::model::TileFolder;
@@ -448,12 +450,11 @@ pub(crate) fn letter_face(
     } else {
         tokens.quiet_text
     };
-    div()
+    crate::sidebar::tile_letters::letters_face(letters)
         .when(asleep && !active, |d| d.opacity(ASLEEP_LETTER))
         .text_size(px(size))
         .font_weight(FontWeight::MEDIUM)
         .text_color(look.p.text_tab.alpha(alpha))
-        .child(letters)
         .into_any_element()
 }
 
@@ -514,21 +515,6 @@ pub(crate) fn tile_glyph(
         )
         .children(mark)
         .into_any_element()
-}
-
-pub(crate) fn refresh_shown(tab: &Tab, shown: bool) -> Option<Msg> {
-    if hover_card::away_from_pin(tab) {
-        Some(Msg::Store(ardia_state::Action::ReturnToPinnedUrl {
-            tab: tab.id.clone(),
-        }))
-    } else if shown && !tab.live.loading && !tab.url.is_empty() {
-        Some(Msg::Reload {
-            tab: tab.id.clone(),
-            hard: false,
-        })
-    } else {
-        None
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -762,7 +748,7 @@ fn tile(
     tab: &Arc<Tab>,
     width: f32,
     drops: &DropContext,
-    folder: Option<(&TileFolder, &[Arc<Tab>])>,
+    folder: Option<(&TileFolder, &folders::FolderMembers)>,
     folder_press: Option<folders::FolderPress>,
     seat: Option<SplitSeat>,
 ) -> AnyElement {
@@ -830,20 +816,9 @@ fn tile(
     let key = c.window.id.as_str().to_owned();
     let begin_drops = drops.clone();
     let id = tab.id.clone();
-    let mut ghost = Ghost::new(c, tab, DragKind::Tile, drag::row_ghost_width(c), width);
-    let folder_drag = folder.map(|(folder, members)| {
-        ghost.title = SharedString::from(folders::folder_label(folder));
-        ghost.art = Some(drag::GhostArt::Mosaic(
-            folders::mosaic_rows(members)
-                .into_iter()
-                .map(|row| row.iter().map(|t| c.tile_favicon(t)).collect())
-                .collect(),
-        ));
-        (
-            folder.id.clone(),
-            members.iter().map(|t| t.id.clone()).collect::<Vec<_>>(),
-        )
-    });
+    let source = c.drag_source();
+    let dragged = Arc::clone(tab);
+    let folder_drag = folder.map(|(folder, members)| (folder.clone(), std::rc::Rc::clone(members)));
     let menu_emit = c.emit.clone();
     let menu_id = tab.id.clone();
     let menu_key = c.window.id.as_str().to_owned();
@@ -853,10 +828,11 @@ fn tile(
     let close_emit = c.emit.clone();
     let close_id = tab.id.clone();
     let drop_ctx = drops.clone();
-    let double_click = refresh_shown(tab, active);
+    let double_click = click::refresh_shown(tab, active);
+    let single_tile = folder_press.is_none();
     let defer_pick = (c.layout.peek.is_some()
         || crate::sidebar::tab_row::shows_another_split(c, &tab.id))
-        && folder_press.is_none();
+        && single_tile;
     let row = tile_face(
         row_id("tile", tab.id.as_str()),
         width,
@@ -890,6 +866,9 @@ fn tile(
             return;
         }
         hover_card::dismiss(&pick_key, window, cx);
+        if click::pop_out_press(event) {
+            return;
+        }
         let clicks = crate::click_chain::down(
             &crate::sidebar::tab_row::tab_press_target(&pick_id),
             event,
@@ -924,6 +903,9 @@ fn tile(
             window,
             cx,
         );
+    })
+    .when(single_tile, |tile| {
+        tile.on_click(click::pop_out_on_click(c, tab))
     })
     .when(defer_pick, |tile| {
         tile.on_click(crate::sidebar::tab_row::pick_on_click(c, tab))
@@ -966,18 +948,39 @@ fn tile(
         let key = c.window.id.as_str().to_owned();
         move |event, _, _| drag::note_press(&key, event.position)
     })
-    .on_drag(drag_payload(c, tab), move |_, grab, window, cx| {
-        drag::begin(&key, &id, DragKind::Tile, &begin_drops, grab, &ghost);
-        if let Some((folder, members)) = &folder_drag {
-            drag::begin_folder(&key, folder, members.clone());
-        }
-        hover_card::dismiss(&key, window, cx);
-        window.refresh();
-        let mut ghost = ghost.clone();
-        ghost.card = ghost.card.snapped(window);
-        let ghost = ghost.view();
-        cx.new(|_| ghost)
-    })
+    .on_drag(
+        crate::sidebar::tab_row::drag_payload_with(
+            c,
+            tab,
+            favicon,
+            row_look::container_mark(c.state, tab),
+        ),
+        move |_, grab, window, cx| {
+            let props = source.snapshot();
+            let c = props.chrome().ink();
+            let mut ghost = Ghost::new(
+                &c,
+                &dragged,
+                DragKind::Tile,
+                drag::row_ghost_width(&c),
+                width,
+            );
+            let folder = folder_drag.as_ref().map(|(folder, members)| {
+                (
+                    &folder.id,
+                    folders::folder_ghost(&c, &mut ghost, folder, members),
+                )
+            });
+            drag::begin(&key, &id, DragKind::Tile, &begin_drops, grab, &ghost);
+            if let Some((folder, members)) = folder {
+                drag::begin_folder(&key, folder, members);
+            }
+            hover_card::dismiss(&key, window, cx);
+            window.refresh();
+            ghost.card = ghost.card.snapped(window);
+            cx.new(|_| ghost.view())
+        },
+    )
     .on_drop(move |drag: &TabDrag, window, cx| drop_ctx.drop(drag, window, cx));
     let capture = crate::media::tab_badges::capture_frame(c, tab);
     hover_card::attach(row, c, tab)
@@ -1196,28 +1199,20 @@ fn folder_tile(
     c: &Chrome,
     glass_group: u64,
     folder: &TileFolder,
-    members: &[Arc<Tab>],
+    members: &folders::FolderMembers,
     width: f32,
 ) -> AnyElement {
     let drag_source = members.first().map(|lead| {
-        let mut ghost = Ghost::new(c, lead, DragKind::Tile, drag::row_ghost_width(c), width);
-        ghost.title = SharedString::from(folders::folder_label(folder));
-        ghost.favicon = Favicon::Glyph(Icon::Folder);
-        ghost.art = Some(drag::GhostArt::Mosaic(
-            folders::mosaic_rows(members)
-                .into_iter()
-                .map(|row| row.iter().map(|t| c.tile_favicon(t)).collect())
-                .collect(),
-        ));
         (
             drag_payload(c, lead),
-            ghost,
-            members.iter().map(|t| t.id.clone()).collect::<Vec<_>>(),
+            c.drag_source(),
+            Arc::clone(lead),
+            folder.clone(),
+            std::rc::Rc::clone(members),
             DropContext::new(c),
         )
     });
     let key = c.window.id.as_str().to_owned();
-    let folder_id = folder.id.clone();
     let open = folders::folder_open(&c.window.id, &folder.id);
     let hover_key = folders::folder_hover_key(&folder.id);
     let hovered = row_look::is_hovered(&key, &hover_key);
@@ -1267,21 +1262,25 @@ fn folder_tile(
     })
     .when_some(
         drag_source,
-        move |this, (payload, ghost, members, drops)| {
+        move |this, (payload, source, tab, folder, members, drops)| {
             let press_key = key.clone();
             let lead = payload.tab.clone();
             this.on_mouse_down(MouseButton::Left, move |event, _, _| {
                 drag::note_press(&press_key, event.position)
             })
             .on_drag(payload, move |_, grab, window, cx| {
+                let props = source.snapshot();
+                let c = props.chrome().ink();
+                let mut ghost =
+                    Ghost::new(&c, &tab, DragKind::Tile, drag::row_ghost_width(&c), width);
+                ghost.favicon = Favicon::Glyph(Icon::Folder);
+                let members = folders::folder_ghost(&c, &mut ghost, &folder, &members);
                 drag::begin(&key, &lead, DragKind::Tile, &drops, grab, &ghost);
-                drag::begin_folder(&key, &folder_id, members.clone());
+                drag::begin_folder(&key, &folder.id, members);
                 hover_card::dismiss(&key, window, cx);
                 window.refresh();
-                let mut ghost = ghost.clone();
                 ghost.card = ghost.card.snapped(window);
-                let ghost = ghost.view();
-                cx.new(|_| ghost)
+                cx.new(|_| ghost.view())
             })
         },
     )
@@ -1577,7 +1576,7 @@ pub fn pinned_grid(
                     acc ^ tab_status(t).rotate_left((i * 5) as u32)
                 });
                 (
-                    crate::window::parts::tab_deps(members)
+                    crate::window::parts::tab_deps(members.iter())
                         ^ open_bit.rotate_left(41)
                         ^ status_bits.rotate_left(45),
                     crate::sidebar::tab_row::list_in_motion(c)

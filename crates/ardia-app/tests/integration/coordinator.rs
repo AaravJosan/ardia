@@ -300,10 +300,12 @@ fn png(width: u32, height: u32, paint: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> 
 }
 
 fn data_url(bytes: &[u8]) -> String {
-    format!(
+    let uri = format!(
         "data:image/png;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
-    )
+    );
+    ardia_ui::primitives::favicon::prime_data_uri(&uri);
+    uri
 }
 
 fn hosted(background: bool) -> (Arc<MockBrowserEngine>, Arc<AppCoordinator>) {
@@ -546,6 +548,67 @@ fn boot_background_navigation_split_and_profile_switching() {
     let ptab = h.active(&window);
     assert_eq!(h.state().tab(ptab.as_str()).unwrap().profile_id, profile);
     assert_eq!(h.engine.tab_info(h.live(&ptab)).unwrap().profile, Some(ep));
+}
+
+#[test]
+fn switching_away_during_reopen_leaves_history_for_the_next_activation() {
+    reopen_then_switch(false);
+}
+
+#[test]
+fn switching_away_during_reopen_honors_an_explicit_reload() {
+    reopen_then_switch(true);
+}
+
+fn reopen_then_switch(reload: bool) {
+    let _scope = ardia_app::control_scope::ControlScope::isolated();
+    let h = Harness::with_engine(|engine| {
+        engine.set_service_handler("ac_tab_restore_take", |_, _| {
+            Ok(json!({"state": "[\"https://a.example/1\",\"https://a.example/2\"]", "entry": 7}))
+        });
+        engine.set_service_handler("ac_tab_restore_forget", |_, _| Ok(json!({})));
+    });
+    let window = h.window();
+    let other = h.open(&window, "https://other.example/");
+    let original = h.open(&window, "https://a.example/2");
+    h.close_tabs(vec![original.clone()], false);
+    h.engine.gate().hold_services(&["ac_tab_restore_take"]);
+    h.app.run_command("reopenClosedTab", None).unwrap();
+    h.pump();
+    let reopened = h.active(&window);
+    assert_eq!(h.engine.gate().held().len(), 1);
+    if reload {
+        h.app.run_command("reload", None).unwrap();
+        h.pump();
+    }
+    h.activate(&other);
+    h.engine.gate().stop_holding();
+    assert_eq!(h.engine.gate().release_all(), 1);
+    h.app.poll_parked();
+    h.pump();
+
+    let take = json!({"key": original.as_str(), "keep": true});
+    if reload {
+        assert_eq!(h.service_args("ac_tab_restore_take"), [take]);
+        assert_eq!(h.active(&window), other);
+    } else {
+        assert_eq!(h.app.engine_tab(&reopened), None);
+        let state = h.state();
+        let page = &state.tabs[&reopened].page;
+        assert_eq!(page.kind, PageKind::Idle);
+        assert_eq!(page.pending_restore(), Some(original.as_str()));
+        assert!(h.service_args("ac_tab_restore_forget").is_empty());
+        h.activate(&reopened);
+        assert_eq!(h.service_args("ac_tab_restore_take"), [take.clone(), take]);
+    }
+    let entries = h.engine.navigation_entries(h.live(&reopened)).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].url, "https://a.example/1");
+    assert!(h.state().tabs[&reopened].live.can_go_back);
+    assert_eq!(
+        h.service_args("ac_tab_restore_forget"),
+        [json!({"entry": 7})]
+    );
 }
 
 #[test]

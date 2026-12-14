@@ -67,7 +67,8 @@ Options:
   --record               film the run to an MP4 beside smoke-gpui.md, 30 fps 4:2:0 H.264: wayland-smoke.mp4 from
                          wf-recorder on sway's output with --wayland (-D, since a damage-driven wf-recorder hangs on
                          SIGINT while the screen is still), x11-smoke.mp4 from ffmpeg x11grab on the X display
-                         otherwise; it stops the recorder with SIGINT before quit so the MP4 is finalized, and fails
+                         otherwise; it drives Ardia only once the recorder has opened the MP4 (failing if it hasn't
+                         within 10 s), stops the recorder with SIGINT before quit so the MP4 is finalized, and fails
                          unless the file holds its ftyp, mdat and moov atoms; recorder.log keeps what it printed
   --compositor           run on a compositing display (composited-start): reuse the compositing manager that owns
                          _NET_WM_CM_S<default screen> or start xcompmgr and wait for it, so Chromium sees a
@@ -573,12 +574,18 @@ export function clientEnv(sway, base = process.env) {
   return env;
 }
 
-function runTool(command, args, env, what, timeout = 30_000) {
+function runTool(command, args, env, what, timeout = 30_000, holdUntil) {
   return new Promise((resolvePromise, rejectPromise) => {
     let stdout = "";
     let stderr = "";
-    const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, { env, stdio: [holdUntil ? "pipe" : "ignore", "pipe", "pipe"] });
     const timer = setTimeout(() => child.kill("SIGKILL"), timeout);
+    let holdError;
+    if (holdUntil) {
+      holdUntil(() => child.exitCode !== null || child.signalCode !== null).catch((error) => {
+        holdError = error;
+      }).finally(() => child.stdin.end());
+    }
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
@@ -593,6 +600,7 @@ function runTool(command, args, env, what, timeout = 30_000) {
     });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      if (holdError) return rejectPromise(holdError);
       if (code === 0) return resolvePromise(stdout);
       const said = stderr.trim() ? `: ${stderr.trim().split(/\r?\n/).slice(-3).join(" | ")}` : "";
       rejectPromise(new Error(`${what}: ${command} ${args.join(" ")} ${signal ? `was stopped by ${signal} after ${timeout} ms` : `exited ${code}`}${said}`));
@@ -1150,11 +1158,11 @@ export async function verifyWaylandPage({ sway, server, outRoot, runtime, pids, 
     if (clicks !== 1) throw new Error(`pointer: one swaymsg click at (${x},${y}) reached the page ${clicks} times`);
     results.push(`PASS  pointer: swaymsg clicked the page's field at (${x},${y}) through the seat's cursor and the page counted exactly 1 click`);
 
-    await runTool(tools.wtype ?? "wtype", ["-s", "1000", "-d", "30", TYPED_TEXT], env, "wtype", 60_000);
     const typed = () => server.events("input").at(-1)?.value;
-    await waitUntil(() => typed() === TYPED_TEXT || (typed() ?? "").length > TYPED_TEXT.length, tools.stageTimeoutMs ?? 15_000, `the page to see '${TYPED_TEXT}' typed`, exited).catch((error) => {
+    const received = (finished) => waitUntil(() => finished() || typed() === TYPED_TEXT || (typed() ?? "").length > TYPED_TEXT.length, tools.stageTimeoutMs ?? 15_000, `the page to see '${TYPED_TEXT}' typed`, exited).catch((error) => {
       throw new Error(`keyboard: ${error.message} (it holds '${typed() ?? ""}')`);
     });
+    await runTool(tools.wtype ?? "wtype", ["-s", "1000", "-d", "30", TYPED_TEXT, "-"], env, "wtype", 60_000, received);
     await waitTick(500);
     const inputs = server.events("input");
     if (typed() !== TYPED_TEXT) throw new Error(`keyboard: wtype typed '${TYPED_TEXT}' once, but the field holds '${typed()}'`);
@@ -1292,7 +1300,8 @@ export async function verifyWaylandPage({ sway, server, outRoot, runtime, pids, 
 
 export const RECORDINGS = { wayland: "wayland-smoke.mp4", x11: "x11-smoke.mp4" };
 export const RECORDER_LOG = "recorder.log";
-export const RECORDER_SETTLE_MS = 1_000;
+export const RECORDER_START_MS = 10_000;
+const RECORDER_POLL_MS = 20;
 export const RECORDER_STOP_MS = 15_000;
 
 export function onPath(command, path = process.env.PATH ?? "") {
@@ -1383,7 +1392,7 @@ function logTail(path) {
   }
 }
 
-export async function startRecorder({ tool, args, env, file, log, settleMs = RECORDER_SETTLE_MS, onSpawn = () => {} }) {
+export async function startRecorder({ tool, args, env, file, log, startMs = RECORDER_START_MS, stopMs = RECORDER_STOP_MS, onSpawn = () => {} }) {
   rmSync(file, { force: true });
   const name = basename(tool);
   const fd = openSync(log, "w");
@@ -1418,9 +1427,13 @@ export async function startRecorder({ tool, args, env, file, log, settleMs = REC
     })());
   const recording = { name, file, log, stop };
   onSpawn(recording);
-  await within(ended, settleMs);
-  if (exitInfo && !stopping) throw new Error(`recording: ${name} stopped before it started recording (${describe()})${logTail(log)}`);
-  return recording;
+  const deadline = Date.now() + startMs;
+  while (!exitInfo && !stopping && !existsSync(file) && Date.now() < deadline) await within(ended, RECORDER_POLL_MS);
+  if (stopping) return recording;
+  if (exitInfo) throw new Error(`recording: ${name} stopped before it started recording (${describe()})${logTail(log)}`);
+  if (existsSync(file)) return recording;
+  await stop(stopMs);
+  throw new Error(`recording: ${name} did not open ${basename(file)} within ${startMs / 1000} s of starting (${RECORDER_LOG}${logTail(log)})`);
 }
 
 export async function finishRecording(recording, { strict, graceMs = RECORDER_STOP_MS } = {}) {
@@ -1743,6 +1756,10 @@ export function captureBacktrace(launch, debuggerPath, outRoot, deadline = 180_0
   });
 }
 
+export function isTransientStartupTimeout(error) {
+  return Boolean(error && error.code === "failed" && /Ardia didn't answer in time/.test(String(error.message ?? "")));
+}
+
 export function statusReady(status) {
   return Boolean(status && status.started === true && typeof status.windows === "number" && status.windows >= 1);
 }
@@ -1951,7 +1968,7 @@ export async function runSmoke(options) {
     const { tool, args } = recorderCommand({ ...spec, file, wfRecorder: options.wfRecorder, ffmpeg: options.ffmpeg });
     let spawned = null;
     try {
-      await startRecorder({ tool, args, env, file, log: join(outRoot, RECORDER_LOG), settleMs: options.recorderSettleMs, onSpawn: (handle) => {
+      await startRecorder({ tool, args, env, file, log: join(outRoot, RECORDER_LOG), startMs: options.recorderStartMs, stopMs: options.recorderStopMs, onSpawn: (handle) => {
         spawned = handle;
         recording.hold(handle);
       } });
@@ -2154,7 +2171,22 @@ export async function runSmoke(options) {
       await record({ display: display.DISPLAY, size: options.xvfb ? XVFB_SCREEN : null }, recorderEnv);
     }
 
-    const hello = await client.request(1, "hello", { protocol: CONTROL_PROTOCOL });
+    let startupId = 1;
+    let hello = null;
+    const helloDeadline = Date.now() + 30_000;
+    while (Date.now() < helloDeadline) {
+      if (exitInfo) throw new Error(`Ardia exited early (code=${exitInfo.code}) while waiting for hello`);
+      try {
+        hello = await client.request(startupId, "hello", { protocol: CONTROL_PROTOCOL });
+        startupId += 1;
+        break;
+      } catch (error) {
+        startupId += 1;
+        if (!isTransientStartupTimeout(error) || Date.now() >= helloDeadline) throw error;
+        await waitTick(250);
+      }
+    }
+    if (!hello) throw new Error("hello did not answer within 30 s");
     if (hello.app !== "Ardia") throw new Error(`hello returned app='${hello.app}', expected Ardia`);
     if (hello.protocol !== CONTROL_PROTOCOL) throw new Error(`hello returned protocol=${hello.protocol}, expected ${CONTROL_PROTOCOL}`);
     if (options.expectedVersion && hello.version !== options.expectedVersion) {
@@ -2166,7 +2198,15 @@ export async function runSmoke(options) {
     const statusDeadline = Date.now() + 30_000;
     while (Date.now() < statusDeadline) {
       if (exitInfo) throw new Error(`Ardia exited early (code=${exitInfo.code}) while waiting for status`);
-      status = await client.request(2, "status", {});
+      try {
+        status = await client.request(startupId, "status", {});
+        startupId += 1;
+      } catch (error) {
+        startupId += 1;
+        if (!isTransientStartupTimeout(error) || Date.now() >= statusDeadline) throw error;
+        await waitTick(250);
+        continue;
+      }
       if (statusReady(status)) break;
       await waitTick(250);
     }
@@ -2185,12 +2225,13 @@ export async function runSmoke(options) {
       await verifyWaylandChromeInput({ sway, listTabs, exited: () => exitInfo, results, allowGap: options.allowChromeInputGap, tools: { wtype: options.wtype, stageTimeoutMs: options.stageTimeoutMs } });
     }
 
-    const opened = await client.request(3, "new_tab", { url: server.url });
+    let reqId = Math.max(startupId, 3);
+    const opened = await client.request(reqId, "new_tab", { url: server.url });
+    reqId += 1;
     if (!opened || !opened.tab) throw new Error("new_tab returned no tab id");
 
     let loadedTab = null;
     let tabs = [];
-    let reqId = 4;
     const loadDeadline = Date.now() + 30_000;
     while (Date.now() < loadDeadline) {
       if (exitInfo) throw new Error(`Ardia exited early (code=${exitInfo.code}) while waiting for ${server.url} to load`);

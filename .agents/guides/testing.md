@@ -134,6 +134,40 @@ and mode (`scripts/agent/config-matrix`), and a hidden instance is driven throug
 harnesses (`apps/browser/scripts/*-test.mjs`, the ArdiaCore acceptance run) were deleted with it; git history keeps
 them.
 
+### Desktop state benchmarks and models
+
+Measure history writes through `BrowserStore::dispatch_at` with earlier snapshots alive. Timing only
+`History::record_visit` on an unshared value hides the copy cost of a real title update. Alternate the
+same test binary source on the base and candidate builds, with one timing run at a time.
+
+```sh
+ARDIA_RUNTIME_BENCH=1 scripts/agent/run --local -- cargo test --release -p ardia-state --test hot_path_scale bench_history_store_snapshots -- --nocapture
+ARDIA_RUNTIME_BENCH=1 scripts/agent/run --local -- cargo test --release -p ardia-state --test tab_membership tab_membership_scale -- --nocapture
+z3 crates/ardia-state/tests/previously_active.smt2
+z3 crates/ardia-ui/tests/store_link.smt2
+z3 crates/ardia-app/tests/renderer_sleep.smt2
+```
+
+The Rust suite checks five-step history traces against an ordered map and bounded tab-close sequences
+against the list-based selection rule. Z3 should return `unsat` for the separate model of candidate ranking.
+It checks pairwise equivalence and associativity for arbitrary timestamps. Candidate filtering, window order
+and special cases such as splits stay covered by the Rust tests.
+
+The store link model should return `unsat` twice. While the receiver is live, each pending batch has
+exactly one wake being sent, queued or received. Merging preserves the latest snapshot by revision,
+including ties, and combines topics and progress flags independently of grouping. The Rust tests
+exercise ID ordering, snapshot release, reentrant delivery and receiver shutdown.
+
+The renderer sleep model should return `unsat` twice. It checks the four-request budget, that
+fast follow-ups require progress and a backlog, and that a retry keeps its place between tabs
+already waiting and later arrivals. The Rust lifecycle tests exercise real planning with a
+mock engine. Measure group duplication with both idle and loaded sources. Count actual Chromium
+processes, confirm only the selected copy opens, and measure its first paint separately.
+
+Chromium reports each task group's process footprint on every task in that group. The legacy
+`perf_memory.total_mb` adds task rows, so shared renderers can inflate the total. Use the native
+benchmark's process tree footprint for before-and-after memory measurements.
+
 ## Test instances
 
 Launch the Mac app hidden with `open -g -n --env ARDIA_BACKGROUND=1 --env ARDIA_DATA_DIR=<dir> <app>`, or a script
@@ -377,21 +411,29 @@ because a process per test costs about 60 ms there and cancels out the paralleli
 sweep that runs for a minute holds one core while every other test finishes around it. Split such a sweep into one test
 per case or part, with a test that proves the parts still cover every case (`config_matrix`,
 `nested_fold` and `command_routes` show the pattern). Windows runs `race_lab::` chunks first and two at a time.
-The 4-vCPU Windows runner is the slowest GPUI lane, so `GPUI Windows (x64)` runs as matrix shards: every
-shard builds the same test binaries with the same flags, lists the same chunks and runs chunk `k` of every
-`n` (`--shard k/n`), shard 1 also runs the doctests, the `gpui_windows` checks (window icon, foreign window shade,
-window frame, file dialogs, shadow knockout, built with the same `GPUI_TEST_PROFILE` so they reuse its binaries)
-whenever `gpui_windows` is tested, and saves the cache, and the last shard runs the attached harnesses. The
-`GPUI Windows shards` job then checks the shard reports: one report from every shard, one shared test inventory,
-and every listed test passed on exactly one shard. A chunk that takes a minute or more prints its test names.
+The 4-vCPU Windows runner is the slowest GPUI lane, so `GPUI Windows (x64) build` compiles the test binaries
+once (`gpui-tests.py windows-build`), packs every test, harness and non-test binary, workspace cdylib and
+workspace build-script `OUT_DIR` (the `gpui_windows` debug shaders, the `fake_engine` DLL) into one zstd tar beside a
+`manifest.json` of their repo-relative paths, then runs the doctests (after the pack, so a doctest rebuild can't
+change a file tar is reading), uploads the archive as `gpui-windows-tests`, and saves the cache. The `GPUI Windows (x64) shard k` matrix jobs then run no Rust toolchain: each unpacks the archive
+into the same `D:\a\ardia\ardia` checkout (the binaries carry compiled-in `CARGO_MANIFEST_DIR` and `OUT_DIR`
+paths, so the manifest refuses any other root), lists the same chunks and runs chunk `k` of every `n`
+(`--archive ... --shard k/n`). Shard 1 reports the build's doctests, the second shard (or a lone one) runs the
+`gpui_windows` checks (window icon, foreign window shade, window frame, taskbar icon, file dialogs, shadow knockout,
+`GPUI_WINDOWS_CHECKS` in `gpui-tests.py`, each with its exact passing count) from the built lib test binary
+whenever `gpui_windows` is tested, and the last shard runs the attached harnesses. The `GPUI Windows shards` job
+fails when the build or any shard failed, and checks the shard reports: one report from every shard, one shared
+test inventory, and every listed test passed on exactly one shard. A chunk that takes a minute or more prints its
+test names.
 Linux already runs every portable test, so a pull request runs only the Windows tests its diff can change
-(`windows_tests` from `scripts/ci/gpui-plan.py`). `all`, two shards of every Windows crate in scope with the
-harnesses, when it touches `crates/**/*windows*`, `third_party/**/*windows*`, the workspace manifest, lockfile or
-toolchain, `gpui.yml`, the `rust-*` actions or the `scripts/ci/gpui-*` scripts that run these tests, or when a Rust or `Cargo.toml` file it changes has a Windows `cfg` anywhere, before or after the change
-(`cfg(windows)`, `target_os = "windows"`, `CARGO_CFG_TARGET_OS ... "windows"`), since the guard can sit far from
-the lines it changes; `platform`, one shard of `gpui_windows` tests plus `gpui_platform`'s `attached_windows`
-harness (`--harnesses platform`), when `gpui_windows` is in scope otherwise; `none`, no Windows runner and a passing `GPUI Windows shards` notice, for the rest. `main`, release tags, every full plan
-and a pull request labelled `full-ci` (read live on a re-run) run `all`.
+(`windows_tests` from `scripts/ci/gpui-plan.py`). `all`, every test and harness of the Windows crates in scope
+(four shards on `main`, release tags, and `full-ci`; one shard when a pull request changes Windows-specific files,
+Windows-gated hunks, parent modules, `cfg!` fallbacks, or `build.rs` target branches so ungated behavior tests in
+the affected crates run on Windows); `focused` (`--harnesses focused`), one shard of Windows-specific tests
+(including `not(unix)` and `cfg!` fallback branches) plus `gpui_windows` and `attached_windows` when a shared PR
+touches workspace, GPUI, or desktop harness files without Windows-specific code — focused runs skip doctests, while
+full runs still run them on shard 1; `none`, no Windows runner and a passing `GPUI Windows shards`
+notice, for the rest. `main`, release tags, explicit `--full` runs and a pull request labelled `full-ci` (read live on a re-run) run `all` across four shards; a workspace-wide PR plan (such as a `Cargo.lock` change) sets `full = true` for crate scope while keeping one `focused` Windows shard unless Windows-specific code changed.
 `GPUI Linux (x64)` is one job on a 32-vCPU Blacksmith runner that builds the test binaries once, runs them with
 nextest across every core, the doctests, the full-run shadow knockout and the attached harnesses, and saves the cache
 (`--shard 1/1`; `gpui-tests.py` still takes `--shard k/n` with nextest's `--partition count:k/n`).
@@ -405,9 +447,11 @@ with fewer than 6 cores, and stopped at once when the build fails) into
 lean. Add a harness to a parallel lane only when it uses its own scratch dir and port and never
 takes key focus. The GPUI crates
 job checks the inventories against the passing reports. Tests already marked ignored are counted
-separately. `GPUI Linux (x64)` and `GPUI lint (Linux)` run on `blacksmith-32vcpu-ubuntu-2404` and
-`blacksmith-16vcpu-ubuntu-2404` with Blacksmith's cache; the Windows GPUI jobs run on GitHub's free `windows-latest`,
-whose pull requests only restore main's daily caches. `GPUI macOS (native)` runs on `blacksmith-12vcpu-macos-27`
-and the bundle on `blacksmith-6vcpu-macos-27`; both skip a draft pull request unless it's labelled `full-ci` or `land`; marking it
+separately. `GPUI Linux (x64)` and `GPUI lint (Linux)` run on `blacksmith-16vcpu-ubuntu-2404` and
+`blacksmith-8vcpu-ubuntu-2404` with Blacksmith's cache; `GPUI lint (Windows)` cross-compiles on
+`blacksmith-8vcpu-ubuntu-2404` with `cargo-xwin`, `GPUI Windows (x64) build` runs on
+`blacksmith-8vcpu-windows-2025` with Blacksmith's per-commit cache, and its shards unpack the build archive on
+free `windows-latest`. `GPUI macOS (native)` runs on `blacksmith-12vcpu-macos-27`
+and the bundle on `blacksmith-6vcpu-macos-27`; those and the Windows test build skip a draft pull request unless it's labelled `full-ci` or `land`; marking it
 ready for review runs them, and the Land gate refuses a draft. The Agent check workflow reads the macOS cache for
 its Xcode version.

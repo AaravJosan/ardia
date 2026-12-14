@@ -47,10 +47,6 @@ const REVIEWED: &[(&str, &str)] = &[
         "token-captured",
     ),
     ("favicons.rs start_with_prune_idle thread", "token-captured"),
-    ("file_coordination.rs moving block", "synchronous"),
-    ("file_coordination.rs read block", "synchronous"),
-    ("file_coordination.rs with_deadline thread", "no-telemetry"),
-    ("file_coordination.rs write block", "synchronous"),
     ("folder_watch.rs drop dispatch", "per-event"),
     ("folder_watch.rs post dispatch", "per-event"),
     ("folder_watch.rs post dispatch", "per-event"),
@@ -59,6 +55,7 @@ const REVIEWED: &[(&str, &str)] = &[
         "per-event",
     ),
     ("global_hotkey.rs watch_activation block", "per-event"),
+    ("gpu_access.rs new block", "per-event"),
     ("held_keys.rs install block", "no-telemetry"),
     ("hidden_frames.rs nudge_on_demand executor", "per-event"),
     ("import.rs save_imported_folders thread", "no-telemetry"),
@@ -148,6 +145,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("shell.rs apply executor", "token-captured"),
     ("shell.rs apply executor", "token-captured"),
     ("shell.rs ask_about_downloads executor", "token-captured"),
+    ("shell.rs install executor", "no-telemetry"),
     ("shell.rs install executor", "per-event"),
     ("shell.rs install executor", "token-captured"),
     ("shell.rs prewarm_ui_fonts executor", "no-telemetry"),
@@ -156,12 +154,6 @@ const REVIEWED: &[(&str, &str)] = &[
     ("symbols.rs warm_from_last_launch thread", "no-telemetry"),
     ("sync_engine/actions.rs pick_folder block", "no-telemetry"),
     ("sync_engine/actions.rs save_panel block", "no-telemetry"),
-    (
-        "sync_engine/mod.rs queue_setting_edit thread",
-        "sync-store-rewrite",
-    ),
-    ("sync_engine/mod.rs start_loop thread", "sync-store-rewrite"),
-    ("sync_engine/owner_check.rs evaluate block", "no-telemetry"),
     (
         "sync_engine/recovery_kit.rs remove_temporary_kits_in_background thread",
         "token-captured",
@@ -306,12 +298,7 @@ const REVIEWED_QUEUES: &[(&str, &str)] = &[
     ("shell.rs waiters", "data"),
     ("strip_follow.rs echoes", "data"),
     ("strip_follow.rs inserted", "data"),
-    ("sync_engine/adapters/extensions.rs queued", "data"),
-    ("sync_engine/mod.rs queue", "sync-store-rewrite"),
-    (
-        "sync_engine/store/writer.rs acks_queued",
-        "sync-store-rewrite",
-    ),
+    ("sync_engine/host.rs sender", "data"),
     ("webkit/autofill.rs queue", "no-telemetry"),
     ("webkit/page.rs CLOSED_HELD", "data"),
     ("webkit/page_safety.rs waiting", "no-telemetry"),
@@ -323,18 +310,12 @@ const REVIEWED_QUEUES: &[(&str, &str)] = &[
     ("control_doorbell.rs senders", "data"),
     ("control_events.rs held_navigations", "token-captured"),
     ("control_events.rs pending_replay", "token-captured"),
-    ("file_coordination.rs PENDING", "no-telemetry"),
     ("import_run.rs Pending", "data"),
     ("power_up.rs WORKER", "no-telemetry"),
     ("recorder.rs PENDING_CLOSE", "data"),
     ("recorder.rs withheld", "data"),
     ("report.rs queue", "no-telemetry"),
-    ("sync_engine/adapters/extensions.rs pending", "data"),
-    (
-        "sync_engine/store/writer.rs pending_read",
-        "sync-store-rewrite",
-    ),
-    ("webkit/content_rules/user_filters.rs pending", "data"),
+    ("content_rules/user_filters.rs pending", "data"),
     ("webkit/logins.rs pending", "no-telemetry"),
     ("webkit/page.rs HELD", "data"),
     ("webkit/page.rs held_decisions", "no-telemetry"),
@@ -713,7 +694,12 @@ fn test_only(relative: &str) -> bool {
 fn scan_sources(root: &Path, scan: fn(&str, &str) -> Vec<String>) -> Vec<String> {
     let webkit = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ardia-webkit/src");
     let mut found = Vec::new();
-    for (prefix, dir) in [("", root), ("webkit/", webkit.as_path())] {
+    let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ardia-content-rules/src");
+    for (prefix, dir) in [
+        ("", root),
+        ("webkit/", webkit.as_path()),
+        ("content_rules/", rules.as_path()),
+    ] {
         let mut files = Vec::new();
         sources(dir, &mut files);
         for file in files {

@@ -10,7 +10,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const GUARDED = [
   "scripts/benchmarks/desktop/seed.mjs",
-  "apps/phone/scripts/android-version.ts",
+  "apps/android/scripts/android-version.ts",
   "apps/phone/scripts/bundle-export.ts",
   "apps/phone/scripts/bundle-guard.ts",
   "apps/phone/scripts/phone-sync-relay.mjs",
@@ -19,6 +19,7 @@ const GUARDED = [
   "scripts/benchmarks/desktop/gate-verdict.mjs",
   "scripts/benchmarks/desktop/bench-sweep.mjs",
   "scripts/benchmarks/desktop/speedometer.mjs",
+  "scripts/benchmarks/desktop/pgo-train.mjs",
   "scripts/release/preflight.mjs",
   "scripts/release/artifact-entry-fetch.mjs",
   "scripts/lint-pipefail-readers.mjs",

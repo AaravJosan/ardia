@@ -75,9 +75,12 @@ fn a_white_glyph_keeps_the_logo_shape_and_drops_its_colour() {
     let mut logo = image::RgbaImage::new(2, 1);
     logo.put_pixel(0, 0, image::Rgba([217, 119, 87, 255]));
     logo.put_pixel(1, 0, image::Rgba([217, 119, 87, 40]));
-    let white = crate::primitives::favicon::white_glyph_pixels(&logo);
-    assert_eq!(white.get_pixel(0, 0).0, [255, 255, 255, 255]);
-    assert_eq!(white.get_pixel(1, 0).0, [255, 255, 255, 40]);
+    let image = crate::primitives::favicon::favicon_from_rgba(logo);
+    let white = crate::primitives::favicon::white_glyph_image(&image).unwrap();
+    assert_eq!(
+        white.as_bytes(0).unwrap(),
+        &[255, 255, 255, 255, 255, 255, 255, 40]
+    );
 }
 
 const CALENDAR: &str = "https://calendar.google.com/";
@@ -89,18 +92,11 @@ const SIGN_IN: &str = "https://accounts.google.com/v3/signin/identifier?continue
 const SIGN_IN_ICON: &str = "https://accounts.google.com/favicon.ico";
 const GMAIL: &str = "https://mail.google.com/mail/u/0/";
 
-fn flat_icon(rgb: [u8; 3]) -> Arc<gpui::Image> {
-    let mut out = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+fn flat_icon(rgb: [u8; 3]) -> Arc<gpui::RenderImage> {
+    crate::primitives::favicon::favicon_from_rgba(image::RgbaImage::from_pixel(
         16,
         16,
         image::Rgba([rgb[0], rgb[1], rgb[2], 255]),
-    ))
-    .write_to(&mut out, image::ImageFormat::Png)
-    .expect("png");
-    Arc::new(gpui::Image::from_bytes(
-        gpui::ImageFormat::Png,
-        out.into_inner(),
     ))
 }
 
@@ -528,5 +524,60 @@ fn a_tile_re_pinned_away_and_back_forgets_its_old_sites_icon(cx: &mut TestAppCon
         selected_tile_face(&browser, cx),
         favicon_of(NOTES, None, None, ""),
         "a tile re-pinned to another site and back draws the page it is on, not the first site's old icon"
+    );
+}
+
+#[gpui::test]
+fn a_letter_top_app_names_its_pinned_site_while_its_tab_signs_in_elsewhere(
+    cx: &mut TestAppContext,
+) {
+    let browser = Browser::open(cx);
+    let tile = browser.new_tab(cx, "https://www.notion.so/");
+    pin_tile(&browser, cx, &tile);
+    browser.act(
+        cx,
+        Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new()
+                .set("minimalismMode", true)
+                .set("minimalismPinnedIcons", "letters"),
+            from_sync: false,
+        },
+    );
+    browser.act(
+        cx,
+        Action::UpdatePage {
+            tab: tile.clone(),
+            update: PageUpdate {
+                url: Some(SIGN_IN.to_owned()),
+                title: Some("Sign in - Google Accounts".to_owned()),
+                ..Default::default()
+            },
+        },
+    );
+    browser.redraw(cx);
+    assert!(
+        browser.bounds(cx, "tile-letter-face:N").is_some()
+            && browser.bounds(cx, "tile-letter-face:G").is_none(),
+        "the sidebar's Top App keeps the pinned site's letter while its tab is on the sign-in site"
+    );
+    browser.keys(cx, "shift-cmd-s");
+    browser.redraw(cx);
+    assert!(
+        browser.bounds(cx, "tab-strip").is_some() && browser.bounds(cx, "sidebar").is_none(),
+        "the tabs moved to the top strip"
+    );
+    assert!(
+        browser
+            .bounds(cx, super::support::tab_selector("strip-pin-letters", &tile))
+            .is_some()
+            && browser.bounds(cx, "tile-letter-face:N").is_some()
+            && browser.bounds(cx, "tile-letter-face:G").is_none(),
+        "the top strip's dock keeps the pinned site's letter too"
+    );
+    super::support::send_msg(&browser, cx, crate::msg::Msg::TileLetters(Some(tile)));
+    browser.redraw(cx);
+    assert!(
+        browser.bounds(cx, "tile-letters-site:N").is_some(),
+        "the letter editor offers the pinned site's letter"
     );
 }
