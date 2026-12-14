@@ -113,7 +113,7 @@ void PrivateAndBadContainersOpenNothing() {
          scenario, "an over-long container id opens nothing");
 }
 
-}  // namespace
+}
 
 int main() {
   EveryFirstPageStartsInItsContainer();

@@ -247,7 +247,7 @@ struct ThreadPool {
   }
 };
 
-}  // namespace base
+}
 
 namespace crypto::hash {
 
@@ -264,7 +264,7 @@ inline std::array<uint8_t, 32> Sha256(std::string_view text) {
   return digest;
 }
 
-}  // namespace crypto::hash
+}
 
 namespace ui {
 enum PageTransition { PAGE_TRANSITION_TYPED = 1 };
@@ -291,7 +291,7 @@ class NetworkContext {
   }
 };
 
-}  // namespace network::mojom
+}
 
 namespace content {
 
@@ -488,7 +488,7 @@ class WebContents {
   NavigationController controller_;
 };
 
-}  // namespace content
+}
 
 class Profile : public content::BrowserContext {
  public:
@@ -549,4 +549,4 @@ inline std::string RegistrableDomainOf(const GURL& site) {
   return site.spec();
 }
 
-}  // namespace ardia
+}
