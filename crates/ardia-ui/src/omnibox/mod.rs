@@ -2417,7 +2417,7 @@ mod tests {
                 panel.input.update(cx, |input, cx| {
                     input.set_text(text[..end].to_owned(), false, cx)
                 });
-                panel.refresh(&state, &win, false, 20_000, cx);
+                panel.refresh(&state, &win, Edit::default(), 20_000, cx);
             }
         };
         cx.update(|cx| type_text(&mut panel, "maps", cx));
