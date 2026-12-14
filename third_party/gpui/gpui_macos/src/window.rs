@@ -1840,22 +1840,27 @@ impl MacWindow {
         }
         let presents_material_changes =
             !this.renderer.presents_with_transaction() && material_changes;
-        let mut had_display_link = false;
+        let onset = presents_material_changes && this.in_frame_callback;
+        let mut restart_link = false;
         if presents_material_changes {
-            if this.in_frame_callback {
+            if onset
+                && !metal_frames
+                    .as_ref()
+                    .is_some_and(|frames| frames.supports_gesture_present())
+            {
                 this.renderer.set_frame_drawable(None);
                 this.frame_drawable_discarded = true;
-                this.pending_material_motion = metal_frames
-                    .as_ref()
-                    .is_some_and(|frames| frames.supports_gesture_present());
                 this.unpresented_frames = this.unpresented_frames.saturating_add(1);
                 return false;
             }
-            had_display_link = this.renderer.is_display_link_attached();
-            if had_display_link {
+            if this.renderer.is_display_link_attached()
+                && (!onset || !scene.composited_groups().is_empty())
+            {
                 this.renderer.set_frame_drawable(None);
                 this.stop_display_link();
+                restart_link = !onset;
             }
+            this.pending_material_motion = onset;
             this.renderer.set_presents_with_transaction(true);
         }
         drop(this);
@@ -1886,9 +1891,13 @@ impl MacWindow {
         }
         let drew = self.present_and_place(this, drawable, scene, native_view_layout);
         let mut this = self.0.lock();
-        this.renderer.set_presents_with_transaction(false);
-        if had_display_link {
-            this.start_display_link(&self.0);
+        if onset {
+            this.frame_drawable_discarded = !drew;
+        } else {
+            this.renderer.set_presents_with_transaction(false);
+            if restart_link {
+                this.start_display_link(&self.0);
+            }
         }
         if drew {
             this.material_change_presents += 1;
@@ -5063,8 +5072,13 @@ fn present_commit_frame(window_state: &Rc<Mutex<MacWindowState>>) {
         let interval = gesture_present::refresh_interval(&lock);
         if frames.enter_material_motion_mode(&mut lock.renderer, interval) {
             frames.mark_gesture_wanted();
+            let retry = lock.unpresented_frames > 0;
             drop(lock);
-            gesture_present::schedule_immediate(window_state, &frames);
+            if retry {
+                gesture_present::schedule_immediate(window_state, &frames);
+            } else {
+                gesture_present::schedule_tick(window_state, &frames);
+            }
             return;
         }
     }
@@ -5431,10 +5445,12 @@ fn metal_frame(
     lock.request_frame_callback = Some(callback);
     let used_drawable = !discarded && lock.renderer.set_frame_drawable(None).is_none();
     let paused = metal_frames.end_frame(used_drawable);
-    let recommit = (requested || discarded)
-        && !used_drawable
-        && !lock.closed.load(Ordering::Acquire)
-        && lock.commit_request.request();
+    let recommit = !lock.closed.load(Ordering::Acquire)
+        && if (requested || discarded) && !used_drawable {
+            lock.commit_request.request()
+        } else {
+            lock.pending_material_motion && lock.commit_request.display()
+        };
     drop(lock);
     if recommit {
         schedule_commit_display(window_state);
