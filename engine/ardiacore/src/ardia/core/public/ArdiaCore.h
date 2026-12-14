@@ -217,10 +217,6 @@ ARDIACORE_EXPORT
                        profile:(ArdiaCoreProfile*)profile
                     foreground:(BOOL)foreground
                      container:(NSString*)container;
-// A tab opened by a click on a link: `source` is the tab that holds the link
-// and `sourceFrame` the frame inside it (nil for its main frame), so the
-// engine loads it as a link navigation from that frame and its history marks
-// the link visited. Both are optional; a `container` tab ignores them.
 - (nullable ArdiaCoreTab*)openTab:(NSString*)url
                        profile:(ArdiaCoreProfile*)profile
                     foreground:(BOOL)foreground

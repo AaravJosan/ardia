@@ -142,9 +142,6 @@ content::RenderFrameHost* LinkFrame(content::WebContents* page,
   }
   const bool ahead = !url.length;
   const GURL target(ahead ? "about:blank" : base::SysNSStringToUTF8(url));
-  // A container tab's contents are created, and start loading, in
-  // NewContainerContents, so the link transition below only applies to a tab
-  // in the profile's own storage.
   content::RenderFrameHost* link_frame =
       ahead || container.length
           ? nullptr

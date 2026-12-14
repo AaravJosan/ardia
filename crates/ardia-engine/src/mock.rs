@@ -1713,13 +1713,8 @@ impl BrowserEngine for MockBrowserEngine {
         self.open_tab_from(window, request, None)
     }
 
-    fn open_link_tab(
-        &self,
-        window: EngineWindowId,
-        request: OpenTab,
-        source: LinkSource,
-    ) -> EngineResult<EngineTabId> {
-        self.open_tab_from(window, request, Some(source))
+    fn open_link_tab(&self, window: EngineWindowId, link: LinkTab) -> EngineResult<EngineTabId> {
+        self.open_tab_from(window, link.request, Some(link.source))
     }
 
     fn open_extension_view(

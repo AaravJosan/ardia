@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use ardia_engine::{
     Adoption, BrowserEngine, EngineBackend, EngineError, EngineEvent, EngineProfileId, EngineTabId,
-    EngineWindowId, OpenTab, Rect, Reply, Rgba, TabCommand,
+    EngineWindowId, LinkTab, OpenTab, Rect, Reply, Rgba, TabCommand,
 };
 use ardia_state::actions::{Action, PageUpdate};
 use ardia_state::model::{PageEngine, PageKind};
@@ -2342,7 +2342,7 @@ impl AppCoordinator {
             container: listed.container_id.as_ref().map(ToString::to_string),
         };
         let opened = match source {
-            Some(source) => engine.open_link_tab(engine_window, request, source),
+            Some(source) => engine.open_link_tab(engine_window, LinkTab { request, source }),
             None => engine.open_tab(engine_window, request),
         };
         match opened {

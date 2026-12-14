@@ -645,12 +645,6 @@ pub fn valid_container_id(container: &str) -> bool {
         && !container.chars().any(char::is_control)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LinkSource {
-    pub tab: EngineTabId,
-    pub frame: Option<String>,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct NavigationEntry {
