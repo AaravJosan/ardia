@@ -14,6 +14,7 @@ struct DuoBrowsing: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var sidebar = DuoSidebarState.shared
+  @State private var liveOwner = UUID()
   private let session = WebSession.shared
 
   var body: some View {
@@ -63,7 +64,7 @@ struct DuoBrowsing: View {
     }
     .onChange(of: model.tabs, initial: true) { _, tabs in session.sync(with: tabs) }
     .onChange(of: model.selectedTab?.id, initial: true) { _, _ in
-      if let selected = model.selectedTab, selected.hasPage { _ = session.show(selected) }
+      if let selected = model.selectedTab, selected.hasPage { _ = session.show(selected, owner: liveOwner) }
     }
     .onChange(of: model.shell.search != nil) { _, searching in
       if searching { show(false) }
@@ -75,7 +76,7 @@ struct DuoBrowsing: View {
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
       session.didReceiveMemoryWarning()
     }
-    .onDisappear { session.parkLive() }
+    .onDisappear { session.parkLive(owner: liveOwner) }
   }
 
   private var incognito: Bool { model.selectedTab?.isPrivate ?? model.isIncognito }

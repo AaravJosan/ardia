@@ -17,6 +17,7 @@ struct DuoSidebar: View {
   @Environment(\.colorScheme) private var scheme
   @Environment(\.glassClarity) private var clarity
   @State private var pins: [OmniboxPin] = []
+  @State private var loadedPinsSpaceID: String?
   @State private var chosenIncognito: Bool?
   @State private var sidebar = DuoSidebarState.shared
 
@@ -29,7 +30,7 @@ struct DuoSidebar: View {
         .padding(.horizontal, DuoMetrics.sidebarPadding)
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
-          if variant == .overlay, !incognito, !pins.isEmpty {
+          if variant == .overlay, !incognito, !visiblePins.isEmpty {
             tiles
           }
           Text("Today")
@@ -60,8 +61,17 @@ struct DuoSidebar: View {
     .accessibilityElement(children: .contain)
     .accessibilityLabel(variant == .overlay ? "Sidebar" : "Tabs")
     .task(id: PinsLoad(spaceID: spaces?.currentSpaceID, opening: sidebar.openings)) { await loadPins() }
-    .onChange(of: sidebar.openings) { chosenIncognito = nil }
-    .onChange(of: model.selectedTab?.id) { chosenIncognito = nil }
+    .onChange(of: sidebar.openings) { resetIncognito() }
+    .onChange(of: model.selectedTab?.id) { resetIncognito() }
+  }
+
+  private var visiblePins: [OmniboxPin] {
+    loadedPinsSpaceID == spaces?.currentSpaceID ? pins : []
+  }
+
+  private func resetIncognito() {
+    chosenIncognito = nil
+    model.isIncognito = incognito
   }
 
   private struct PinsLoad: Hashable {
@@ -196,8 +206,9 @@ struct DuoSidebar: View {
   }
 
   private var tiles: some View {
-    let rows = stride(from: 0, to: pins.count, by: DuoMetrics.sidebarTilesPerRow).map {
-      Array(pins[$0..<min($0 + DuoMetrics.sidebarTilesPerRow, pins.count)])
+    let shown = visiblePins
+    let rows = stride(from: 0, to: shown.count, by: DuoMetrics.sidebarTilesPerRow).map {
+      Array(shown[$0..<min($0 + DuoMetrics.sidebarTilesPerRow, shown.count)])
     }
     return VStack(spacing: DuoMetrics.sidebarTileGap) {
       ForEach(rows, id: \.first?.id) { row in
@@ -346,10 +357,15 @@ struct DuoSidebar: View {
   }
 
   private func loadPins() async {
+    let targetSpaceID = spaces?.currentSpaceID
+    if loadedPinsSpaceID != targetSpaceID {
+      pins = []
+    }
     guard let omnibox = model.core.omnibox else { return }
-    let idle = await DuoSidebarList.idle(from: omnibox, space: spaces?.currentSpaceID, limit: DuoMetrics.sidebarPinLimit)
+    let idle = await DuoSidebarList.idle(from: omnibox, space: targetSpaceID, limit: DuoMetrics.sidebarPinLimit)
     guard !Task.isCancelled else { return }
     pins = idle.pins
+    loadedPinsSpaceID = targetSpaceID
   }
 }
 #endif
