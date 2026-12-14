@@ -166,6 +166,7 @@ impl<K: Eq + Hash + Clone, V> BoundedLru<K, V> {
 }
 
 mod data_uri;
+mod svg_variables;
 pub use data_uri::{
     cached_data_theme, cached_data_uri, decode_data_uri, prime_data_uri, start_data_uri_decoder,
 };
@@ -416,16 +417,12 @@ fn flat_svg_tree(bytes: &[u8]) -> Option<usvg::Tree> {
         return None;
     }
     let text = std::str::from_utf8(bytes).ok()?;
-    let text = &super::svg_variables::resolved(text.strip_prefix('\u{feff}').unwrap_or(text));
-    let document = usvg::roxmltree::Document::parse_with_options(
-        text,
-        usvg::roxmltree::ParsingOptions {
-            allow_dtd: false,
-            nodes_limit: MAX_SVG_NODES,
-            ..usvg::roxmltree::ParsingOptions::default()
-        },
-    )
-    .ok()?;
+    let document = svg_variables::parse(text.strip_prefix('\u{feff}').unwrap_or(text))?;
+    let resolved = svg_variables::resolve_fallbacks(&document);
+    let document = match resolved.as_deref() {
+        Some(text) => svg_variables::parse(text)?,
+        None => document,
+    };
     let mut elements: u32 = 0;
     let mut stops: u32 = 0;
     for node in document.descendants().filter(|node| node.is_element()) {
@@ -1259,9 +1256,7 @@ mod tests {
     #[test]
     fn a_google_console_icon_keeps_the_colors_behind_its_css_variables() {
         let image = decode_data_uri(CONSOLE_ICON).expect("the icon");
-        let shown = image::load_from_memory(&image.bytes)
-            .expect("a png")
-            .to_rgba8();
+        let shown = rgba_from_render_image(&image).expect("rendered pixels");
         let at = |x: u32, y: u32| shown.get_pixel(x * 8 + 4, y * 8 + 4).0;
         assert_eq!(at(6, 16), [0x33, 0x67, 0xd6, 255]);
         assert_eq!(at(20, 7), [0x5c, 0x85, 0xde, 255]);

@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -25,70 +24,63 @@ const STYLE_ATTRIBUTES: [&str; 18] = [
     "visibility",
 ];
 
-pub(super) fn resolved(text: &str) -> Cow<'_, str> {
+pub(super) fn parse(text: &str) -> Option<Document<'_>> {
+    let options = ParsingOptions {
+        allow_dtd: false,
+        nodes_limit: super::MAX_SVG_NODES,
+        ..ParsingOptions::default()
+    };
+    Document::parse_with_options(text, options).ok()
+}
+
+pub(super) fn resolve_fallbacks(document: &Document) -> Option<String> {
+    let text = document.input_text();
     if !text
         .as_bytes()
         .windows(4)
         .any(|word| word.eq_ignore_ascii_case(b"var("))
     {
-        return Cow::Borrowed(text);
+        return None;
     }
-    let options = ParsingOptions {
-        allow_dtd: false,
-        nodes_limit: super::favicon::MAX_SVG_NODES,
-        ..ParsingOptions::default()
-    };
-    let Ok(document) = Document::parse_with_options(text, options) else {
-        return Cow::Borrowed(text);
-    };
-    let declared = declared_variables(&document);
+    let declared = declared_variables(document);
     let mut replaced = String::with_capacity(text.len());
     let mut copied = 0;
-    for range in document
-        .descendants()
-        .flat_map(|node| styled_ranges(node, text))
-    {
-        if range.start < copied {
+    for range in document.descendants().flat_map(styled_ranges) {
+        let value = &text[range.clone()];
+        if !value.contains('(') {
             continue;
         }
-        replaced.push_str(&text[copied..range.start]);
-        copied = range.end;
-        let value = &text[range];
-        match replace_variables(value, &declared) {
-            Some(resolved) => replaced.push_str(&resolved),
-            None => replaced.push_str(value),
+        if let Some(resolved) = replace_variables(value, &declared) {
+            replaced.push_str(&text[copied..range.start]);
+            replaced.push_str(&resolved);
+            copied = range.end;
         }
     }
+    if copied == 0 {
+        return None;
+    }
     replaced.push_str(&text[copied..]);
-    Cow::Owned(replaced)
+    Some(replaced)
 }
 
-fn styled_ranges(node: Node, text: &str) -> Vec<Range<usize>> {
-    let mut ranges: Vec<_> = node
-        .attributes()
+fn styled_ranges(node: Node) -> impl Iterator<Item = Range<usize>> {
+    node.attributes()
         .filter(|attribute| STYLE_ATTRIBUTES.contains(&attribute.name()))
         .map(|attribute| attribute.range_value())
-        .collect();
-    if is_stylesheet(node) {
-        ranges.extend(stylesheet_range(node, text));
+        .chain(stylesheet_range(node))
+}
+
+fn stylesheet_range(node: Node) -> Option<Range<usize>> {
+    let style = node.parent_element()?;
+    if !node.is_text() || !style.has_tag_name("style") {
+        return None;
     }
-    ranges
-}
-
-fn is_stylesheet(node: Node) -> bool {
-    node.is_element() && node.tag_name().name() == "style"
-}
-
-fn stylesheet_range(style: Node, text: &str) -> Option<Range<usize>> {
-    let element = style.range();
-    let attributes_end = style
-        .attributes()
-        .map(|attribute| attribute.range().end)
-        .max()
-        .unwrap_or(element.start);
-    let start = attributes_end + text[attributes_end..element.end].find('>')? + 1;
-    let length = text[start..element.end].rfind("</")?;
-    Some(start..start + length)
+    let start = node.range().start;
+    let end = match node.next_sibling() {
+        Some(next) => next.range().start,
+        None => start + node.document().input_text()[start..style.range().end].rfind("</")?,
+    };
+    Some(start..end)
 }
 
 fn is_css_name_char(c: char) -> bool {
@@ -105,13 +97,13 @@ fn split_css_name(text: &str) -> (&str, &str) {
 fn declared_variables(document: &Document) -> HashSet<String> {
     let mut declared = HashSet::new();
     for node in document.descendants() {
-        if is_stylesheet(node) {
-            for css in node.children().filter_map(|child| child.text()) {
-                note_declarations(css, &mut declared);
-            }
-        }
         if let Some(css) = node.attribute("style") {
             note_declarations(css, &mut declared);
+        }
+        if node.has_tag_name("style") {
+            for child in node.children().filter(Node::is_text) {
+                note_declarations(child.text().unwrap_or_default(), &mut declared);
+            }
         }
     }
     declared
@@ -147,11 +139,39 @@ fn variable_fallback<'a>(arguments: &'a str, declared: &HashSet<String>) -> Opti
     Some(after.trim_start().strip_prefix(',')?.trim_start())
 }
 
+fn next_parenthesis(value: &str) -> Option<usize> {
+    let mut chars = value.char_indices();
+    let mut quote = None;
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            _ if quote == Some(c) => quote = None,
+            _ if quote.is_some() => {}
+            '"' | '\'' => quote = Some(c),
+            '/' if chars.as_str().starts_with('*') => {
+                chars.next();
+                while let Some((_, c)) = chars.next() {
+                    if c == '*' && chars.as_str().starts_with('/') {
+                        chars.next();
+                        break;
+                    }
+                }
+            }
+            '(' | ')' => return Some(at),
+            _ => {}
+        }
+    }
+    None
+}
+
 fn replace_variables(value: &str, declared: &HashSet<String>) -> Option<String> {
     let mut replaced = String::with_capacity(value.len());
     let mut opened_by_variable = Vec::new();
+    let mut changed = false;
     let mut rest = value;
-    while let Some(at) = rest.find(['(', ')']) {
+    while let Some(at) = next_parenthesis(rest) {
         let (before, bracket) = rest.split_at(at);
         if let Some(after) = bracket.strip_prefix(')') {
             rest = after;
@@ -169,9 +189,10 @@ fn replace_variables(value: &str, declared: &HashSet<String>) -> Option<String> 
             .filter(|(_, function)| function.eq_ignore_ascii_case("var"))
             .map(|(head, _)| head)
             .filter(|head| !head.ends_with(is_css_name_char))
-            .zip(variable_fallback(rest, declared));
+            .and_then(|head| variable_fallback(rest, declared).map(|value| (head, value)));
         opened_by_variable.push(fallback.is_some());
         if let Some((head, fallback)) = fallback {
+            changed = true;
             replaced.push_str(head);
             rest = fallback;
         } else {
@@ -180,12 +201,16 @@ fn replace_variables(value: &str, declared: &HashSet<String>) -> Option<String> 
         }
     }
     replaced.push_str(rest);
-    (!opened_by_variable.contains(&true)).then_some(replaced)
+    (changed && !opened_by_variable.contains(&true)).then_some(replaced)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn resolved(text: &str) -> String {
+        resolve_fallbacks(&parse(text).unwrap()).unwrap_or_else(|| text.to_owned())
+    }
 
     #[test]
     fn css_variables_without_a_usable_fallback_leave_the_svg_as_written() {
@@ -204,7 +229,7 @@ mod tests {
             "<svg><path fill='#f00' stroke='var(--b, #0f0'/></svg>"
         );
         let broken = "<svg><path fill='var(--a, #f00)'>";
-        assert_eq!(resolved(broken), broken);
+        assert!(parse(broken).is_none());
     }
 
     #[test]
@@ -212,14 +237,16 @@ mod tests {
         for body in [
             "<path class='var(--a,red)' id='var(--a,red)'/>",
             "<title>]var(--a,])></title>",
-            "<!-- var(--a,red) -->",
+            "<style>.a{fill:var(--a,red<!-- ) -->}</style>",
+            "<style>/* var(--a,red) */ [id='var(--a,red)'] {fill:blue}</style>",
+            "<style><g id='var(--a,red)'/></style>",
         ] {
             let svg = format!("<svg>{body}</svg>");
             assert_eq!(resolved(&svg), svg);
         }
         assert_eq!(
-            resolved("<svg><style id='>'><![CDATA[.a>b{fill:var(--a,red)}]]></style></svg>"),
-            "<svg><style id='>'><![CDATA[.a>b{fill:red}]]></style></svg>"
+            resolved("<svg><style id='>'> <![CDATA[.a>b{fill:var(--a,red)}]]></style></svg>"),
+            "<svg><style id='>'> <![CDATA[.a>b{fill:red}]]></style></svg>"
         );
         let nested = "<svg><style>a{}<g fill='var(--a,red)'/></style><style/></svg>";
         assert_eq!(
@@ -255,7 +282,7 @@ mod tests {
 
     #[test]
     fn deeply_nested_css_variables_resolve_without_recursing() {
-        let depth = super::super::favicon::MAX_DATA_URI / 10;
+        let depth = super::super::MAX_DATA_URI / 10;
         let filled = |value: &str| format!("<svg><path fill='{value}'/></svg>");
         let nested = format!("{}#f00{}", "var(--a,".repeat(depth), ")".repeat(depth));
         assert!(resolved(&filled(&nested)) == filled("#f00"));
