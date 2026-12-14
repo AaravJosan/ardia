@@ -267,3 +267,63 @@ fn unpinning_a_self_dissolving_group_left_with_one_tab_dissolves_it() {
     assert!(!w.state.groups.contains_key(&group));
     assert!(w.state.group_of(call.as_str()).is_none());
 }
+
+fn drag_unpinned(w: &mut World, group: &GroupId) {
+    w.act(Action::MoveGroup {
+        group: group.clone(),
+        before: None,
+        pinned: false,
+        parent: None,
+    });
+}
+
+#[test]
+fn dragging_a_lone_pinned_self_dissolving_group_into_unpinned_tabs_dissolves_it() {
+    let mut w = World::new();
+    let (_, call, duplicate, group) = call_and_duplicate(&mut w);
+    set_pinned(&mut w, &group, true);
+    let elsewhere = w.open();
+    w.act(Action::MoveTab {
+        tab: duplicate,
+        window: elsewhere,
+        index: 0,
+    });
+    assert!(w.state.groups.contains_key(&group));
+    drag_unpinned(&mut w, &group);
+    check_invariants(&w.state);
+    assert!(!w.state.groups.contains_key(&group));
+    assert!(w.state.group_of(call.as_str()).is_none());
+}
+
+#[test]
+fn dragging_a_pinned_group_into_unpinned_tabs_dissolves_its_lone_self_dissolving_child() {
+    let mut w = World::new();
+    let window = w.open();
+    let agenda = w.open_tab(&window, "https://docs.example/agenda");
+    let call = w.open_tab(&window, "https://meet.google.com/abc-defg-hij");
+    let duplicate = w.open_tab(&window, "https://meet.google.com/abc-defg-hij");
+    let parent = w
+        .act(Action::CreateGroup {
+            tabs: vec![agenda, call.clone(), duplicate.clone()],
+            name: "Meetings".into(),
+        })
+        .group
+        .expect("parent");
+    let child = self_dissolving_group(&mut w, &[&call, &duplicate]);
+    set_pinned(&mut w, &parent, true);
+    let elsewhere = w.open();
+    w.act(Action::MoveTab {
+        tab: duplicate,
+        window: elsewhere,
+        index: 0,
+    });
+    assert!(w.state.groups.contains_key(&child));
+    drag_unpinned(&mut w, &parent);
+    check_invariants(&w.state);
+    no_lone_self_dissolving_group(&w);
+    assert!(!w.state.groups.contains_key(&child));
+    assert_eq!(
+        w.state.group_of(call.as_str()).map(|g| g.id.clone()),
+        Some(parent)
+    );
+}
