@@ -81,8 +81,8 @@
 +      base::StartsWith(source_partition->GetConfig().partition_domain(),
 +                       "ardia-container-")) {
 +    initial_site_instance_for_new_contents =
-+        content::SiteInstance::CreateForFixedStoragePartition(
-+            params.browser->GetProfile(), url, source_partition->GetConfig());
++        tab_util::GetSiteInstanceForNewTab(params.browser->GetProfile(), url,
++                                           source_partition->GetConfig());
 +  }
  
    WebContents::CreateParams create_params(
