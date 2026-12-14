@@ -121,6 +121,24 @@ pub fn scroll_tracker_resized(state: ScrollTrackerState, now_ms: i64) -> ScrollT
 
 #[uniffi::export]
 #[must_use]
+pub fn scroll_tracker_touch(state: ScrollTrackerState, y: f64) -> ScrollTrackerState {
+    ardia_mobile_ux::scroll_tracker_touch(state, y)
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn scroll_tracker_drag(state: ScrollTrackerState, y: f64) -> ScrollTrackerState {
+    ardia_mobile_ux::scroll_tracker_drag(state, y)
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn scroll_tracker_release(state: ScrollTrackerState) -> ScrollTrackerState {
+    ardia_mobile_ux::scroll_tracker_release(state)
+}
+
+#[uniffi::export]
+#[must_use]
 pub fn scroll_tracker_reset(state: ScrollTrackerState) -> ScrollTrackerState {
     ardia_mobile_ux::scroll_tracker_reset(state)
 }

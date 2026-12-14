@@ -87,8 +87,9 @@ pub use crate::ux::{
     BarFoldInput, BarFoldPolicy, BarGestureKind, BarPresentation, BarSurfaceState, PagerConfig,
     PagerLanding, ScrollDirection, ScrollOfferInput, ScrollOfferResult, ScrollTrackerState,
     bar_gesture_intent, bar_presentation, pager_default_config, pager_drag, pager_end,
-    pager_rubber_band, scroll_tracker_initial, scroll_tracker_move_anchor, scroll_tracker_offer,
-    scroll_tracker_reset, scroll_tracker_resized, scroll_tracker_snap_to,
+    pager_rubber_band, scroll_tracker_drag, scroll_tracker_initial, scroll_tracker_move_anchor,
+    scroll_tracker_offer, scroll_tracker_release, scroll_tracker_reset, scroll_tracker_resized,
+    scroll_tracker_snap_to, scroll_tracker_touch,
 };
 
 pub(crate) const MOST_PHRASE_INPUT: usize = 4096;
