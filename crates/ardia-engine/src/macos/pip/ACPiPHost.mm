@@ -246,6 +246,7 @@ extern "C" void ardia_bridge_set_consent_epoch(const char *epoch) {
 
 - (void)tellChromeShown:(BOOL)shown {
   _hiddenWithAutoOn = !shown && gAutoPictureInPicture;
+  if (!shown && _appAskedOnShownTab) _requestStamp = nil;
   if (shown || _appAskedOnShownTab) [self noteAppAsked:NO];
   _toldChromeShown = shown;
   [self.tab noteShownByHost:shown];

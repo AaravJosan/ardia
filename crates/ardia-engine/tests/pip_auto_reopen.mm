@@ -465,10 +465,13 @@ static void UnansweredRequestInSightThenAutomaticPip(NSString *kind) {
   ardia_pip::EndPictureInPictureRequest(tab, stamp, YES);
   ardia_pip::NoteHostShown(tab, NO);
   NSWindow *pip = PipWindowOf(kind);
+  Focus(YES, pip, NSWindowDidBecomeKeyNotification, pip);
   ardia_pip::TabChangedPictureInPicture(tab, @{@"active" : @YES, @"kind" : kind, @"auto" : @YES});
   TakeCalls();
+  printf("%-8s request=unanswered-in-sight key=%s\n", kind.UTF8String,
+         NSApp.keyWindow == browser ? "browser" : NSApp.keyWindow == pip ? "PiP" : "other");
+  Expect(NSApp.keyWindow == browser, "automatic PiP after an unanswered request on a visible tab leaves the browser key");
   ardia_pip::NoteHostShown(tab, YES);
-  printf("%-8s request=unanswered-in-sight\n", kind.UTF8String);
   Expect([TakeCalls() isEqual:@[ @"shown", @"exit" ]],
          "a request the page left unanswered on a visible tab does not keep a later automatic PiP open on return");
   ardia_pip::TabChangedPictureInPicture(tab, @{@"active" : @NO, @"kind" : kind, @"closedBy" : @"app"});
