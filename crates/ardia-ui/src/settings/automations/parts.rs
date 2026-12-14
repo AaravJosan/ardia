@@ -70,7 +70,7 @@ pub fn section_header_with(
                         .text_size(px(crate::primitives::tokens::type_size::body()))
                         .line_height(px(crate::primitives::tokens::line_height::body()))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
+                        .child(crate::i18n::t(title)),
                 )
                 .when_some(description, |this, detail| {
                     this.child(
@@ -79,7 +79,7 @@ pub fn section_header_with(
                             .text_size(px(crate::primitives::tokens::type_size::small()))
                             .line_height(px(crate::primitives::tokens::line_height::body()))
                             .text_color(p.text_secondary)
-                            .child(detail),
+                            .child(crate::i18n::t(detail)),
                     )
                 }),
         )
@@ -429,14 +429,7 @@ pub fn field(
 pub fn form_field(view: &SettingsWindowView, label: &'static str, body: AnyElement) -> AnyElement {
     let p = view.look.p;
     div()
-        .child(
-            div()
-                .mt(px(12.))
-                .mb(px(4.))
-                .text_size(px(crate::primitives::tokens::type_size::caption()))
-                .text_color(p.text_secondary)
-                .child(label),
-        )
+        .child(crate::primitives::sheets::sheet_label(&p).child(label))
         .child(body)
         .into_any_element()
 }
