@@ -74,6 +74,38 @@ struct AdapterTests {
     await runtime.close()
   }
 
+  @Test("Keyboard undo of a close across Spaces opens the selected tab in the Space the deck shows")
+  func keyboardUndoAcrossSpaces() async throws {
+    let scratch = try Scratch()
+    defer { scratch.remove() }
+    let (runtime, _) = await scratch.openRuntime()
+    let client = try #require(runtime.client)
+    let model = AppModel(core: runtime)
+    let source = LiveDeckSource(runtime: runtime, model: model)
+    let keys = BrowserKeyCommands(controller: DeckController(app: model, source: source))
+    _ = try client.tabs.setSpaces(spaces: TabSpaces(current: nil, defaultId: "home", known: ["home", "work"]))
+    let open = { (url: String, space: String, now: Int64) throws -> String? in
+      let request = OpenRequest(
+        url: url, title: nil, origin: .typed, isPrivate: false, after: nil, selecting: true, spaceId: space, received: nil, pinnedKey: nil)
+      return try runtime.applyMobile(.open(request: request), nowMs: now).opened?.id
+    }
+    let work = try #require(try open("https://work.example/", "work", 1))
+    let home = try #require(try open("https://home.example/", "home", 2))
+    model.refreshTabs()
+    #expect(source.snapshot.tabs.filter { [home, work].contains($0.id) }.map(\.id) == [work, home])
+    #expect(source.perform(.close(ids: [home, work])))
+    #expect(source.perform(.selectSpace(id: "work")))
+    model.refreshTabs()
+
+    keys.perform(.reopenClosedTab)
+    let shown = source.snapshot
+    #expect(shown.currentSpaceId == "home")
+    #expect(model.tabs.selectedId == home)
+    let selected = try #require(shown.tabs.first { $0.id == model.tabs.selectedId })
+    #expect(selected.spaceId == shown.currentSpaceId)
+    await runtime.close()
+  }
+
   @Test("History pages by day and deletes visits")
   func history() async throws {
     let scratch = try Scratch()
