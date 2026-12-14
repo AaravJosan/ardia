@@ -151,7 +151,7 @@ struct ExtensionJson {
 #[derive(Serialize)]
 struct RowJson {
     id: String,
-    symbol: &'static str,
+    symbol: String,
     title: String,
     value: String,
     on: bool,
@@ -234,7 +234,7 @@ pub fn site_wanted(c: &Chrome, spec: &PanelSpec, anchor: Rect) -> Wanted {
                 }
                 RowJson {
                     id: row.id.clone(),
-                    symbol: row.symbol,
+                    symbol: row.symbol.to_string(),
                     title: row.title.clone(),
                     value: row.value.clone(),
                     on: row.on,

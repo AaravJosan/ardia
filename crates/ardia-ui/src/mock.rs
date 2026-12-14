@@ -411,6 +411,7 @@ struct Recorded {
     settings_replies: Vec<(String, Result<serde_json::Value, String>)>,
     profile_flags: HashMap<ProfileId, crate::host::ProfileFlags>,
     menu_pick: Option<Option<String>>,
+    site_controls: Vec<Arc<crate::plugins::page_bars::PluginSiteControls>>,
     held_menus: Option<Vec<futures::channel::oneshot::Sender<Option<String>>>>,
     native_menu_open: bool,
     popover_events:
@@ -1172,10 +1173,6 @@ impl MockUiHost {
         self.recorded.lock().downloads = downloads;
     }
 
-    pub fn set_menu_pick(&self, pick: Option<Option<String>>) {
-        self.recorded.lock().menu_pick = pick;
-    }
-
     pub fn set_native_popovers(&self, on: bool) {
         *self.native_popovers.lock() = on;
     }
@@ -1918,6 +1915,7 @@ impl UiHost for MockUiHost {
             }),
             HostCommand::StopFinding(tab) => self.record(HostCall::StopFinding(tab)),
             HostCommand::ToggleDevTools(tab) => self.record(HostCall::DevTools(tab)),
+            HostCommand::DevToolsTool(tab, _) => self.record(HostCall::DevTools(tab)),
             HostCommand::ShowDevToolsPanel(tab, panel) => {
                 self.record(HostCall::DevToolsPanel(tab, panel))
             }
@@ -2790,6 +2788,10 @@ impl UiHost for MockUiHost {
             .any(|id| id == download_id)
     }
 
+    fn plugin_site_controls(&self) -> Vec<Arc<crate::plugins::page_bars::PluginSiteControls>> {
+        self.recorded.lock().site_controls.clone()
+    }
+
     fn run_app_command(&self, window_id: WindowId, command: &str) {
         self.record(HostCall::AppCommand {
             window: window_id,
@@ -2995,5 +2997,22 @@ mod tests {
         assert_eq!(host.calls().len(), 3);
         host.request_window_close(window.clone());
         assert!(host.store().snapshot().window(window.as_str()).is_none());
+    }
+}
+
+#[cfg(test)]
+mod test_setters {
+    use std::sync::Arc;
+
+    use crate::plugins::page_bars::PluginSiteControls;
+
+    impl super::MockUiHost {
+        pub fn set_plugin_site_controls(&self, controls: Vec<PluginSiteControls>) {
+            self.recorded.lock().site_controls = controls.into_iter().map(Arc::new).collect();
+        }
+
+        pub fn set_menu_pick(&self, pick: Option<Option<String>>) {
+            self.recorded.lock().menu_pick = pick;
+        }
     }
 }

@@ -888,11 +888,14 @@ fn address(
         insecure: insecure(tab),
     };
     let mut shown = field_buttons(&inputs);
-    let developer = crate::content::developer_bar::developer_mode_shown(c.state, &tab.url);
+    let developer = crate::content::developer_bar::page_bar_buttons(c.host.as_ref(), c.state, tab);
+    let tool_count = developer
+        .as_deref()
+        .map_or(0, crate::content::developer_bar::tool_count);
     let capture = c.host.media_access(&tab.id);
     let show_incognito = shows_incognito_badge(c, leading);
     let badges = PaneBadges::new(tab, show_incognito);
-    let mut tools = developer;
+    let mut tools = tool_count > 0;
     let mut show_capture = capture.any();
     let on_hover = in_split && inputs.mode != AddressBarButtons::Always;
     let hover_reader = on_hover && !inputs.reader_active;
@@ -906,7 +909,7 @@ fn address(
         shown
     };
     if pinned {
-        let extra = usize::from(show_capture) + 3 * usize::from(tools);
+        let extra = usize::from(show_capture) + tool_count * usize::from(tools);
         plan.reserve_field(row, badges.field_min(row), requested.count() + extra);
     }
     let width = plan.field_width;
@@ -930,7 +933,7 @@ fn address(
         shown.translate = reserve(shown.translate && !hover_translate, 1);
         shown.reader = reserve(shown.reader && !hover_reader, 1);
         shown.open_in_app = reserve(shown.open_in_app, 1);
-        tools = reserve(tools, 3);
+        tools = reserve(tools, tool_count);
         let site_overflow = in_split && !reserve(true, 1);
         shown.site_controls &= !site_overflow;
         shown.zoom |= reserve(hover_zoom && hovered && inputs.zoomed, 1);
@@ -939,7 +942,7 @@ fn address(
         shown.split = reserve(shown.split, 1);
         shown.page = reserve(shown.page, 1);
         overflow.buttons = Some(requested.hidden_by(shown, site_overflow));
-        overflow.tools = developer && !tools;
+        overflow.tools = tool_count > 0 && !tools;
     }
     let emit = c.emit.clone();
     let window = c.window.id.clone();
@@ -972,7 +975,7 @@ fn address(
     let menu_tab = tab.id.clone();
     let text = if blank {
         empty_field_text(c)
-    } else if developer {
+    } else if developer.is_some() {
         div()
             .flex_1()
             .min_w_0()
@@ -1121,10 +1124,10 @@ fn address(
                     this.children(crate::content::developer_bar::tools_buttons(
                         c,
                         tab,
+                        developer.as_deref().unwrap_or_default(),
                         bar.ink,
                         row.field_button,
                         row.field_button_radius,
-                        crate::content::developer_bar::FIELD_GLYPH,
                         focus.clone(),
                     ))
                 })

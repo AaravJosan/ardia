@@ -2,6 +2,7 @@ pub mod controls;
 pub mod menus;
 pub mod model;
 pub mod parts;
+pub mod plugin_switches;
 pub mod prompts;
 pub mod render;
 pub mod selection;

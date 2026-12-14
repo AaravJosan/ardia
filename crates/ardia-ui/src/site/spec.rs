@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use ardia_state::tabs::Tab;
@@ -39,7 +40,7 @@ pub struct ExtensionSpec {
 
 pub struct RowSpec {
     pub id: String,
-    pub symbol: &'static str,
+    pub symbol: Cow<'static, str>,
     pub title: String,
     pub value: String,
     pub on: bool,
@@ -183,7 +184,7 @@ fn rows(c: &Chrome, ui: &SiteUi, tab: &Tab, data: &SitePanel) -> Vec<RowSpec> {
     let blocker = data.blocker;
     rows.push(RowSpec {
         id: "site-blocker".to_owned(),
-        symbol: "shield.lefthalf.filled",
+        symbol: "shield.lefthalf.filled".into(),
         title: "Block Ads & Trackers".to_owned(),
         value: model::blocker_label(blocker, tab.live.blocked_requests),
         on: blocker.is_some_and(|b| b.enabled && !b.allowed),
@@ -203,7 +204,7 @@ fn rows(c: &Chrome, ui: &SiteUi, tab: &Tab, data: &SitePanel) -> Vec<RowSpec> {
         let on = crate::content::developer_bar::developer_mode_shown(c.state, url);
         rows.push(RowSpec {
             id: "site-developer-mode".to_owned(),
-            symbol: "hammer",
+            symbol: "hammer".into(),
             title: "Developer Mode".to_owned(),
             value: if on { "On" } else { "Off" }.to_owned(),
             on,
@@ -216,7 +217,7 @@ fn rows(c: &Chrome, ui: &SiteUi, tab: &Tab, data: &SitePanel) -> Vec<RowSpec> {
         let on = ardia_state::adaptive_dark::chosen_for(c.state, url);
         rows.push(RowSpec {
             id: "site-adaptive-dark".to_owned(),
-            symbol: "circle.lefthalf.filled",
+            symbol: "circle.lefthalf.filled".into(),
             title: "Adaptive Dark Mode".to_owned(),
             value: if on { "On" } else { "Off" }.to_owned(),
             on,
@@ -225,11 +226,12 @@ fn rows(c: &Chrome, ui: &SiteUi, tab: &Tab, data: &SitePanel) -> Vec<RowSpec> {
             ))])),
         });
     }
+    rows.extend(crate::site::plugin_switches::rows(c, tab, url));
     if engine_choice && switchable {
         let choice = crate::site::menus::EngineChoice::of(c.state, tab);
         rows.push(RowSpec {
             id: "site-engine".to_owned(),
-            symbol: ardia_state::engines::engine_symbol(choice.page_engine),
+            symbol: ardia_state::engines::engine_symbol(choice.page_engine).into(),
             title: "Opens in".to_owned(),
             value: choice.opens_in(),
             on: choice.rule.is_some(),
@@ -245,7 +247,7 @@ fn rows(c: &Chrome, ui: &SiteUi, tab: &Tab, data: &SitePanel) -> Vec<RowSpec> {
         let current = auto_pip.current();
         rows.push(RowSpec {
             id: "site-auto-pip".to_owned(),
-            symbol: "pip.fill",
+            symbol: "pip.fill".into(),
             title: "Automatic Picture in Picture".to_owned(),
             value: current.label().to_string(),
             on: current == model::AutoPip::On,
@@ -257,7 +259,7 @@ fn rows(c: &Chrome, ui: &SiteUi, tab: &Tab, data: &SitePanel) -> Vec<RowSpec> {
     {
         rows.push(RowSpec {
             id: format!("site-permission:{}", permission.kind),
-            symbol: permission.badge,
+            symbol: permission.badge.into(),
             title: permission.title.to_owned(),
             value: permission_value_title(permission.kind, data, sound, everywhere).to_owned(),
             on: model::permission_value(permission.kind, data.settings.as_ref(), sound, everywhere)

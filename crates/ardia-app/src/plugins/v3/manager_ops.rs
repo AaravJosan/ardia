@@ -393,6 +393,9 @@ impl Manager {
             });
         }
         let live = Some(Arc::downgrade(ctx));
+        if let Some(op) = super::super::page_bar_decls::site_controls_op(ctx) {
+            self.ui.send(op);
+        }
         let view = |path: &str, export: &str| ViewMount {
             owner: owner.clone(),
             runtime: runtime.clone(),

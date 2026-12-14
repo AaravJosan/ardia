@@ -316,6 +316,7 @@ pub(crate) struct EngineTabState {
     pub applied: Option<Applied>,
     pub pending_restore: Option<u64>,
     pub devtools_open: bool,
+    pub devtools_tool: Option<ardia_ui::DevToolsTool>,
     pub new_tab: bool,
     pub theme_stale: bool,
 }
@@ -3246,7 +3247,7 @@ impl AppCoordinator {
         self.bridge.lock().runtime(tab).engine.devtools_open
     }
 
-    fn with_engine_tab(
+    pub(crate) fn with_engine_tab(
         &self,
         tab: &TabId,
         what: &str,
@@ -4739,24 +4740,6 @@ impl AppCoordinator {
         });
     }
 
-    fn toggle_devtools(&self, tab: TabId) {
-        if self.runs_in_webkit(&tab) {
-            let _ = crate::app_commands::show_web_inspector(
-                &tab,
-                crate::webkit::page_file::InspectorPanel::Toggle,
-            );
-            return;
-        }
-        let open = self.devtools_open(&tab);
-        self.with_engine_tab(&tab, "toggle DevTools", |engine, id| {
-            if open {
-                engine.close_devtools(id)
-            } else {
-                engine.show_devtools(id)
-            }
-        });
-    }
-
     fn enter_pip(&self, tab: TabId) {
         if self.webkit_set_pip(&tab, true, false) {
             return;
@@ -4925,6 +4908,11 @@ impl UiHost for AppCoordinator {
             HostCommand::ShowDevToolsPanel(tab, panel) => {
                 if let Err(problem) = self.show_devtools_for(&tab, panel) {
                     log::debug!("DevTools didn't open its panel: {problem}");
+                }
+            }
+            HostCommand::DevToolsTool(tab, tool) => {
+                if let Err(problem) = self.run_devtools_tool(&tab, tool) {
+                    log::debug!("DevTools didn't follow its page bar button: {problem}");
                 }
             }
             HostCommand::EnterPip(tab) => self.enter_pip(tab),
@@ -5096,6 +5084,10 @@ impl UiHost for AppCoordinator {
 
     fn replace_note(&self, tab: &TabId) -> Option<ardia_ui::host::ReplaceNote> {
         self.replace_note_of(tab)
+    }
+
+    fn plugin_site_controls(&self) -> Vec<Arc<ardia_ui::plugins::page_bars::PluginSiteControls>> {
+        self.plugin_ui.site_controls().all()
     }
 
     fn run_app_command(&self, window: WindowId, command: &str) {

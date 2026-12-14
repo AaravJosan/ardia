@@ -52,56 +52,8 @@ string_enum!(ReaderTextSize { Small = "small", Medium = "medium", Large = "large
 string_enum!(ReaderFont { Serif = "serif", Sans = "sans" } default Serif);
 string_enum!(Language { System = "system", English = "en", SimplifiedChinese = "zh-Hans" } default System);
 
-impl SelectedTabGlowSetting {
-    pub const fn glow(self) -> ardia_theme::SelectedTabGlow {
-        match self {
-            SelectedTabGlowSetting::Full => ardia_theme::SelectedTabGlow::Full,
-            SelectedTabGlowSetting::Soft => ardia_theme::SelectedTabGlow::Soft,
-            SelectedTabGlowSetting::Off => ardia_theme::SelectedTabGlow::Off,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OnLaunch {
-    KeepWindowsAndTabs,
-    KeepTabsUnloaded,
-    StartFresh,
-}
-
-impl Settings {
-    pub const fn on_launch(&self) -> OnLaunch {
-        match (self.restore_session, self.restore_tabs_unloaded) {
-            (false, _) => OnLaunch::StartFresh,
-            (true, true) => OnLaunch::KeepTabsUnloaded,
-            (true, false) => OnLaunch::KeepWindowsAndTabs,
-        }
-    }
-}
-
-impl SleepUnusedTabsAfter {
-    pub const fn hours(self) -> Option<u64> {
-        match self {
-            SleepUnusedTabsAfter::Never => None,
-            SleepUnusedTabsAfter::OneHour => Some(1),
-            SleepUnusedTabsAfter::FourHours => Some(4),
-            SleepUnusedTabsAfter::TwelveHours => Some(12),
-            SleepUnusedTabsAfter::OneDay => Some(24),
-        }
-    }
-}
-
-impl UnloadProfilesAfter {
-    pub const fn minutes(self) -> Option<u32> {
-        match self {
-            UnloadProfilesAfter::Never => None,
-            UnloadProfilesAfter::FiveMinutes => Some(5),
-            UnloadProfilesAfter::FifteenMinutes => Some(15),
-            UnloadProfilesAfter::OneHour => Some(60),
-            UnloadProfilesAfter::TwoHours => Some(120),
-        }
-    }
-}
+mod choices;
+pub use choices::OnLaunch;
 
 pub const INTERFACE_SCALE_MIN: f64 = 0.8;
 pub const INTERFACE_SCALE_MAX: f64 = 1.5;
@@ -423,6 +375,7 @@ settings! {
     unread_hidden_sites: "unreadHiddenSites" => Vec<String> = Vec::new(), any, true;
     never_translate_sites: "neverTranslateSites" => IndexMap<String, Vec<String>> = IndexMap::new(), any, false;
     developer_mode_sites: "developerModeSites" => IndexMap<String, bool> = IndexMap::new(), any, true;
+    plugin_site_switches: "pluginSiteSwitches" => IndexMap<String, Vec<String>> = IndexMap::new(), any, true;
     auto_picture_in_picture: "autoPictureInPicture" => bool = true, any, true;
     pip_close_pauses_video: "pipClosePausesVideo" => bool = false, any, true;
     playing_now_across_profiles: "playingNowAcrossProfiles" => bool = false, any, true;
@@ -921,7 +874,7 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 146);
+        assert_eq!(SETTINGS.len(), 147);
         assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 18);
     }
 

@@ -332,7 +332,7 @@ pub fn site_controls_panel(
             setting_row(
                 c,
                 row.id.clone(),
-                row.symbol,
+                &row.symbol,
                 row.title.clone(),
                 row.value.clone(),
                 row.on,

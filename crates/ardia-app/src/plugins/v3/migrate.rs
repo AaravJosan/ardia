@@ -96,11 +96,15 @@ fn within_legacy(legacy: &Value, manifest: &ManifestV3) -> bool {
         styles,
         themes,
         programs,
+        site_switches,
+        page_bar,
     } = &manifest.contributions;
     if !contrib_extensions.is_empty()
         || !contrib_scripts.is_empty()
         || !styles.is_empty()
         || !themes.is_empty()
+        || !site_switches.is_empty()
+        || page_bar.is_some()
     {
         return false;
     }

@@ -845,6 +845,7 @@
   "customSiteSearches": [],
   "defaultProfileId": "default",
   "developerModeSites": {},
+  "pluginSiteSwitches": {},
   "elementOutlines": true,
   "engineMode": "automatic",
   "engineSwitchAsksAboutUnsavedWork": true,

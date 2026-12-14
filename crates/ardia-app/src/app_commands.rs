@@ -6,6 +6,7 @@ use ardia_ui::window::command_home::{CommandHome, home};
 use ardia_ui::{DevToolsPanel, UtilityWindowKind};
 
 use crate::coordinator::{AppCoordinator, ShellEffect};
+use crate::devtools_tool::chrome_command_for_panel;
 use crate::menu_bridge::{CommandOutcome, focused_window};
 use crate::webkit::page_file::InspectorPanel;
 
@@ -219,13 +220,6 @@ pub fn show_web_inspector(tab: &TabId, panel: InspectorPanel) -> Result<(), Stri
     crate::webkit::page_file::show_inspector(tab, panel)
         .then_some(())
         .ok_or_else(|| "Web Inspector isn't available for this page".into())
-}
-
-pub fn chrome_command_for_panel(panel: DevToolsPanel) -> i32 {
-    match panel {
-        DevToolsPanel::Console => IDC_DEV_TOOLS_CONSOLE,
-        DevToolsPanel::Inspect => IDC_DEV_TOOLS_INSPECT,
-    }
 }
 
 fn joined(command: &str, arg: Option<&str>) -> String {
@@ -542,6 +536,7 @@ impl AppCoordinator {
         let (Some(engine), Some(engine_tab)) = (self.engine(), self.engine_tab(tab)) else {
             return Err("the page isn't open in the engine".into());
         };
+        self.bridge.lock().runtime_mut(tab).engine.devtools_tool = None;
         ardia_telemetry::counts::count(match panel {
             DevToolsPanel::Console => "devtools_console_opens",
             DevToolsPanel::Inspect => "devtools_inspect_opens",
