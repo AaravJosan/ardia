@@ -1086,14 +1086,26 @@ impl AppCoordinator {
     ) -> Option<impl std::future::Future<Output = bool> + 'static> {
         let default = self.blocker_default_profile()?;
         let version = bundled_version(self.blocker_extension().as_deref());
-        let read =
-            self.blocker_call_with_submission(default, scripts::STATE.into(), true, None, deadline);
+        let user_filters =
+            scripts::with_hiding_rules(crate::webkit::content_rules::user_filters::READ_SCRIPT);
+        let state = if deadline.is_some() {
+            format!(
+                "Promise.all([{}, {user_filters}]).then(([state, text]) => ({{ ...state, userFilters: text }}))",
+                scripts::STATE
+            )
+        } else {
+            scripts::STATE.into()
+        };
+        let read = self.blocker_call_with_submission(default, state, true, None, deadline);
         let me = self.weak();
         Some(async move {
             let view = match read.await {
                 Ok(read) => match parse_state(&read, version.clone()) {
                     Some(view) => {
                         crate::webkit::content_rules::settings_changed(webkit_settings(&view));
+                        if let Some(text) = read.get("userFilters").and_then(Value::as_str) {
+                            crate::webkit::content_rules::user_filters_text(text.to_owned());
+                        }
                         view
                     }
                     None => unavailable(version, "unavailable".into()),
@@ -1106,17 +1118,8 @@ impl AppCoordinator {
                 if changed {
                     me.signal.emit(HostTopics::SITE);
                 }
-                answered.then(|| {
-                    me.blocker_call_with_submission(
-                        default,
-                        scripts::with_hiding_rules(
-                            crate::webkit::content_rules::user_filters::READ_SCRIPT,
-                        ),
-                        true,
-                        None,
-                        deadline,
-                    )
-                })
+                (answered && deadline.is_none())
+                    .then(|| me.blocker_call(default, user_filters, true))
             } else {
                 None
             };

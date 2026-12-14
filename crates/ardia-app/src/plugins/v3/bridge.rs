@@ -19,7 +19,6 @@ pub use ardia_webkit::plugin_bridge::{MAX_MESSAGE_BYTES, MAX_TOPIC_BYTES};
 pub const MAX_QUEUE_BYTES: usize = 4 * 1024 * 1024;
 pub const AUTH_WINDOW: Duration = Duration::from_secs(3);
 pub const READ_WAIT: Duration = Duration::from_millis(40);
-#[cfg(not(unix))]
 pub const ACCEPT_WAIT: Duration = Duration::from_millis(100);
 pub const EVICT_WAIT: Duration = Duration::from_millis(400);
 pub const CLOSE_BUDGET: Duration = Duration::from_secs(2);
@@ -372,10 +371,10 @@ fn evict_oldest(waiting: &mut BTreeMap<u64, (Instant, TcpStream)>) {
     }
 }
 
-pub(super) fn accept_blocking(listener: &TcpListener) -> Option<(TcpStream, SocketAddr)> {
-    let (stream, peer) = listener.accept().ok()?;
-    stream.set_nonblocking(false).ok()?;
-    Some((stream, peer))
+pub(super) fn accept_blocking(listener: &TcpListener) -> std::io::Result<(TcpStream, SocketAddr)> {
+    let (stream, peer) = listener.accept()?;
+    stream.set_nonblocking(false)?;
+    Ok((stream, peer))
 }
 
 #[cfg(unix)]
@@ -389,20 +388,29 @@ fn accept_all(
 ) {
     while !shared.closed.load(Ordering::Acquire) {
         let deadline = expire(shared);
-        let Some((stream, peer)) = accept_blocking(listener) else {
-            #[cfg(unix)]
-            if !matches!(
-                readiness::wait_for_accept(listener, closing, deadline),
-                Ok(true)
-            ) {
-                break;
+        let (stream, peer) = match accept_blocking(listener) {
+            Ok(connection) => connection,
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(_error) => {
+                #[cfg(unix)]
+                if _error.kind() == ErrorKind::WouldBlock {
+                    match readiness::wait_for_accept(listener, closing, deadline) {
+                        Ok(true) => continue,
+                        Ok(false) => break,
+                        Err(error) if readiness::temporary(&error) => {}
+                        Err(_) => break,
+                    }
+                }
+                let wait = deadline.map_or(ACCEPT_WAIT, |at| {
+                    at.saturating_duration_since(Instant::now())
+                        .min(ACCEPT_WAIT)
+                });
+                let mut count = shared.handshakes.lock();
+                if !shared.closed.load(Ordering::Acquire) {
+                    shared.handshake_freed.wait_for(&mut count, wait);
+                }
+                continue;
             }
-            #[cfg(not(unix))]
-            std::thread::sleep(deadline.map_or(ACCEPT_WAIT, |at| {
-                at.saturating_duration_since(Instant::now())
-                    .min(ACCEPT_WAIT)
-            }));
-            continue;
         };
         if shared.closed.load(Ordering::Acquire) {
             break;

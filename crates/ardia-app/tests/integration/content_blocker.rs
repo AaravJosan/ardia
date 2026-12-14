@@ -239,6 +239,10 @@ impl SlowLaunch {
                 return Ok(Some(json!({"value": Value::Null})));
             }
             let read = counted.fetch_add(1, Ordering::SeqCst) + 1;
+            if read == 1 {
+                assert!(code.contains("selectedFilterLists.includes(ublock.userFiltersPath)"));
+                assert!(code.contains("userFilters: text"));
+            }
             let asleep = wakes.lock().is_some_and(|at| *clock.lock() < at);
             if read < threshold.load(Ordering::SeqCst) || asleep {
                 return Ok(Some(

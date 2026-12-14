@@ -210,6 +210,23 @@ pub fn changes(before: &Snapshot, after: &Snapshot) -> Vec<(PathBuf, &'static st
     out
 }
 
+#[cfg(not(target_os = "macos"))]
+fn coalesced(scan: crate::folder_watch::OnChange) -> Result<crate::folder_watch::OnChange, String> {
+    let (send, recv) =
+        std::sync::mpsc::sync_channel::<std::sync::Weak<crate::folder_watch::OnChange>>(1);
+    let scan = Arc::new(scan);
+    crate::counted::thread_under("ardia-plugin-fs-scan", crate::counted::token(), move || {
+        while let Ok(weak) = recv.recv() {
+            let Some(scan) = weak.upgrade() else { break };
+            scan(Vec::new());
+        }
+    })
+    .map_err(|error| error.to_string())?;
+    Ok(Box::new(move |_| {
+        let _ = send.try_send(Arc::downgrade(&scan));
+    }))
+}
+
 fn watch_path(
     path: PathBuf,
     emit: impl Fn(PathBuf, &'static str) + Send + Sync + 'static,
@@ -222,21 +239,21 @@ fn watch_path(
     let previous = Arc::clone(&baseline);
     let mut initial = baseline.lock();
     let watched = path.clone();
-    let watcher = FolderWatcher::with_latency(
-        Duration::from_millis(100),
-        Box::new(move |_| {
+    let scan: crate::folder_watch::OnChange = Box::new(move |_| {
+        let changed = {
+            let mut before = previous.lock();
             let after = snapshot(&watched);
-            let changed = {
-                let mut before = previous.lock();
-                let changed = changes(&before, &after);
-                *before = after;
-                changed
-            };
-            for (path, kind) in changed {
-                emit(path, kind);
-            }
-        }),
-    );
+            let changed = changes(&before, &after);
+            *before = after;
+            changed
+        };
+        for (path, kind) in changed {
+            emit(path, kind);
+        }
+    });
+    #[cfg(not(target_os = "macos"))]
+    let scan = coalesced(scan)?;
+    let watcher = FolderWatcher::with_latency(Duration::from_millis(100), scan);
     watcher.watch(vec![root]);
     *initial = snapshot(&path);
     drop(initial);
@@ -554,6 +571,33 @@ mod tests {
             changes(&after, &gone)
                 .iter()
                 .any(|(path, kind)| path.ends_with("x") && *kind == "removed")
+        );
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn changes_during_a_scan_queue_one_trailing_scan() {
+        let (started, scans) = std::sync::mpsc::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        let resume = Mutex::new(resume);
+        let wait = Duration::from_secs(5);
+        let changed = coalesced(Box::new(move |_| {
+            started.send(()).unwrap();
+            resume.lock().recv_timeout(wait).unwrap();
+        }))
+        .unwrap();
+        changed(Vec::new());
+        scans.recv_timeout(wait).unwrap();
+        for _ in 0..1000 {
+            changed(Vec::new());
+        }
+        release.send(()).unwrap();
+        scans.recv_timeout(wait).unwrap();
+        drop(changed);
+        release.send(()).unwrap();
+        assert_eq!(
+            scans.recv_timeout(wait),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
         );
     }
 

@@ -2,6 +2,10 @@ use std::io::ErrorKind;
 use std::net::TcpListener;
 use std::time::Instant;
 
+pub(super) fn temporary(error: &std::io::Error) -> bool {
+    error.kind() == ErrorKind::WouldBlock || error.raw_os_error() == Some(libc::ENOMEM)
+}
+
 fn poll_timeout(deadline: Option<Instant>, now: Instant) -> i32 {
     deadline.map_or(-1, |deadline| {
         let nanos = deadline.saturating_duration_since(now).as_nanos();
@@ -41,6 +45,10 @@ mod accept_tests {
 
     #[test]
     fn empty_listener_waits_for_accept_or_pipe_close() {
+        for code in [libc::EAGAIN, libc::ENOMEM] {
+            assert!(temporary(&std::io::Error::from_raw_os_error(code)));
+        }
+        assert!(!temporary(&std::io::Error::from_raw_os_error(libc::EBADF)));
         let now = Instant::now();
         assert_eq!(poll_timeout(None, now), -1);
         assert_eq!(poll_timeout(Some(now), now), 0);

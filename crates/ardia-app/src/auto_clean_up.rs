@@ -38,7 +38,12 @@ impl AutoCleanUp {
 }
 
 fn sleep_until_due(due: Millis, now: Millis) -> Duration {
-    Duration::from_millis(due.saturating_sub(now).max(0) as u64)
+    let until_due = Duration::from_millis(due.saturating_sub(now).max(0) as u64);
+    if cfg!(target_os = "macos") {
+        until_due
+    } else {
+        until_due.min(Duration::from_secs(60))
+    }
 }
 
 impl Drop for AutoCleanUp {
@@ -313,7 +318,11 @@ mod tests {
 
     #[test]
     fn system_wake_rechecks_the_full_deadline_after_sleep() {
-        assert_eq!(sleep_until_due(3 * HOUR, HOUR), Duration::from_secs(7200));
+        let expected = if cfg!(target_os = "macos") { 7200 } else { 60 };
+        assert_eq!(
+            sleep_until_due(3 * HOUR, HOUR),
+            Duration::from_secs(expected)
+        );
         let world = world(&["https://a.test/", "https://b.test/"]);
         turn_on(&world, 60.0);
         let (entered, sleeping) = std::sync::mpsc::channel();
