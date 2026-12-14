@@ -196,11 +196,11 @@ fn merge_delta(
 ) -> Option<Arc<History>> {
     let empty = History::default();
     let delta = current.changed_since(expected.unwrap_or(&empty))?;
-    if delta.is_empty() {
+    if !delta.removed.is_empty() || delta.changed.is_empty() {
         return None;
     }
     let history = Arc::make_mut(&mut built);
-    for entry in delta {
+    for entry in delta.changed {
         let merged = if let Some(existing) = history.get(&entry.url) {
             let mut merged = existing.clone();
             merge_history_entry(&mut merged, entry.clone());
@@ -588,6 +588,23 @@ mod tests {
         retry.finish(&app, published);
         assert!(app.history_ready(&profile));
         assert!(begin().is_none());
+    }
+
+    #[test]
+    fn empty_or_partly_removed_deltas_require_a_fresh_load() {
+        let mut base = History::default();
+        base.record_visit("https://old.example/", "Old", None, 1);
+        base.record_visit("https://keep.example/", "Keep", None, 2);
+        let built = Arc::new(base.clone());
+        assert!(merge_delta(built.clone(), Some(&base), &base).is_none());
+
+        let mut current = base.clone();
+        current.record_visit("https://new.example/", "New", None, 3);
+        assert!(current.remove("https://old.example/"));
+        let delta = current.changed_since(&base).unwrap();
+        assert_eq!(delta.removed, ["https://old.example/"]);
+        assert_eq!(delta.changed.len(), 1);
+        assert!(merge_delta(built, Some(&base), &current).is_none());
     }
 
     #[test]
