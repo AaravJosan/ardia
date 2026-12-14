@@ -256,6 +256,60 @@ fn a_stalled_switch_finishes_the_sidebar_glide_without_a_page_hold(cx: &mut Test
 }
 
 #[gpui::test]
+fn a_stalled_switch_finishes_a_glide_that_starts_as_the_page_hold_ends(cx: &mut TestAppContext) {
+    use crate::sidebar::active_indicator::{GLIDE_MS, update_vertical};
+    use crate::sidebar::list_motion::pass;
+    use std::time::Duration;
+
+    let (browser, _, second) = two_pages(cx);
+    let window = browser.window.as_str();
+    elapse_without_frame(cx, SWITCH_HOLD_MAX);
+    browser.redraw(cx);
+    browser.host.set_page_frame(second.clone(), cold(24));
+    browser.act(
+        cx,
+        Action::ActivateTab {
+            tab: second.clone(),
+        },
+    );
+    let late_start = Duration::from_millis(300);
+    elapse_without_frame(cx, late_start);
+    browser.host.set_page_frame(second, drawn(25));
+    browser.redraw(cx);
+    let lane = "late-glide";
+    let (from, to) = (TabId::from("late-from"), TabId::from("late-to"));
+    update_vertical(
+        window,
+        lane,
+        &from,
+        None,
+        Some((0.0, 0.0, 100.0)),
+        true,
+        true,
+    );
+    let started = update_vertical(
+        window,
+        lane,
+        &to,
+        None,
+        Some((80.0, 0.0, 100.0)),
+        true,
+        true,
+    );
+    assert!(started.is_some_and(|glide| glide.moving));
+    let passes_before_glide_end = pass(window);
+
+    elapse_without_frame(cx, SWITCH_HOLD_MAX - late_start);
+    assert_eq!(pass(window), passes_before_glide_end);
+    elapse_without_frame(cx, Duration::from_millis(GLIDE_MS));
+    assert!(
+        pass(window) > passes_before_glide_end,
+        "a glide that ends past the page hold limit still gets its closing frame"
+    );
+    crate::sidebar::motion_clock::run_freely();
+}
+
+#[gpui::test]
 fn a_stalled_switch_into_a_split_row_finishes_the_sidebar_glide(cx: &mut TestAppContext) {
     use crate::sidebar::active_indicator::{GLIDE_MS, current_vertical_glide};
 
