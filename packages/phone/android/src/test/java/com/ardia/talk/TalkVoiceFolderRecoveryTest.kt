@@ -9,6 +9,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Test
@@ -23,6 +24,7 @@ class TalkVoiceFolderRecoveryTest {
     fun cleanUp() {
         TalkVoiceFolder.onSync = {}
         TalkVoiceFolder.onVerify = {}
+        TalkVoiceFolder.afterVerify = {}
         TalkVoiceFolder.beforeLeaseCheck = {}
         root.deleteRecursively()
     }
@@ -121,6 +123,25 @@ class TalkVoiceFolderRecoveryTest {
         TalkVoiceFolder.beforeLeaseCheck = {}
         assertEquals(installed, TalkVoiceFolder.reclaim(store, pinned))
         assertFalse(obsolete.exists())
+    }
+
+    @Test
+    fun aMetadataReadFailureAfterHashingKeepsTheInstalledCopy() {
+        val installed = install()
+        TalkVoiceFolder.resetLeasesForTests(store)
+        val voices = File(installed, "voices")
+        try {
+            voices.setExecutable(false)
+            assumeFalse("the runner can read any folder", File(voices, "Harper.safetensors").exists())
+            voices.setExecutable(true)
+            TalkVoiceFolder.afterVerify = { voices.setExecutable(false) }
+            assertThrows(IOException::class.java) { TalkVoiceFolder.staged(store, pinned) }
+        } finally {
+            voices.setExecutable(true)
+        }
+        TalkVoiceFolder.afterVerify = {}
+        assertTrue(File(installed, TalkVoiceFolder.MARKER).isFile)
+        assertEquals(installed, TalkVoiceFolder.staged(store, pinned))
     }
 
     @Test

@@ -91,6 +91,7 @@ object TalkVoiceFolder {
         leases.forget(folder.name)
         onVerify(folder)
         if (!files.all { verifyFileSha256(folder, folderCanonical, it) }) return false
+        afterVerify(folder)
         if (identity == null) return true
         if (identityOf(folder, files) != identity) return false
         leases.verified(folder.name, identity)
@@ -107,7 +108,7 @@ object TalkVoiceFolder {
         val changed = Files.getAttribute(path, "unix:ctime", LinkOption.NOFOLLOW_LINKS) as? FileTime ?: return null
         val modified = attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS)
         "${pinned.path}\t${attributes.size()}\t$modified\t${changed.to(TimeUnit.NANOSECONDS)}\t${attributes.fileKey()}"
-    }.getOrNull()
+    }.getOrElse { if (it is java.io.IOException && it !is NoSuchFileException) throw it else null }
 
     class Lease internal constructor(val folder: File, val copied: Boolean, private val release: () -> Unit) : AutoCloseable {
         private var closed = false
@@ -158,6 +159,7 @@ object TalkVoiceFolder {
 
     @Volatile
     internal var onVerify: (File) -> Unit = {}
+    @Volatile internal var afterVerify: (File) -> Unit = {}
 
     private val stores = mutableMapOf<String, Leases>()
     private val cleanups = ConcurrentHashMap.newKeySet<Thread>()
@@ -169,7 +171,7 @@ object TalkVoiceFolder {
         stores.getOrPut(storeKey(store)) { Leases() }
     }
 
-    internal fun awaitCleanupsForTests() = cleanups.toList().forEach { it.join() }
+    internal fun awaitCleanupsForTests() = cleanups.toTypedArray().forEach { it.join() }
 
     internal fun resetLeasesForTests(store: File) {
         awaitCleanupsForTests()
@@ -350,7 +352,7 @@ object TalkVoiceFolder {
             syncDirectory(incoming)
             moveIntoPlace(incoming, ready)
             moved = true
-            if (verified != null && identityOf(ready, files) == verified) leases.verified(ready.name, verified)
+            if (verified != null && runCatching { identityOf(ready, files) }.getOrNull() == verified) leases.verified(ready.name, verified)
             syncDirectory(store)
         } catch (failure: Throwable) {
             if (moved) runCatching { deleteNoFollow(ready) }
@@ -491,7 +493,7 @@ object TalkVoiceFolder {
                 syncFile(target, channel)
             }
         }
-        val identity = fileIdentity(incoming, pinned)
+        val identity = runCatching { fileIdentity(incoming, pinned) }.getOrNull()
         if (Files.isSymbolicLink(targetPath) || !isContained(incomingCanonical, target)) {
             throw IllegalStateException("the voice file escapes the folder")
         }
