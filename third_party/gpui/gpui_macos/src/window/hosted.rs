@@ -18,7 +18,7 @@ use objc2::{
 use objc2_app_kit::{NSColor, NSView, NSWindow};
 use parking_lot::Mutex;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ffi::c_void,
     mem,
     ptr::{self, NonNull},
@@ -61,6 +61,33 @@ fn notifications() -> [(&'static str, Sel); 10] {
 
 thread_local! {
     static HOSTED_WINDOWS: RefCell<Vec<(usize, Weak<Mutex<MacWindowState>>)>> = const { RefCell::new(Vec::new()) };
+    static PENDING_HOST_CHROME: RefCell<Vec<(usize, u64, Chrome)>> = const { RefCell::new(Vec::new()) };
+    static NEXT_CHROME_RESTORE: Cell<u64> = const { Cell::new(0) };
+}
+
+fn park_pending_chrome(window: usize, chrome: Chrome) -> u64 {
+    let token = NEXT_CHROME_RESTORE.with(|next| {
+        let token = next.get().wrapping_add(1);
+        next.set(token);
+        token
+    });
+    PENDING_HOST_CHROME.with_borrow_mut(|pending| {
+        if let Some((_, held_token, _)) = pending.iter_mut().find(|(addr, _, _)| *addr == window) {
+            *held_token = token;
+        } else {
+            pending.push((window, token, chrome));
+        }
+    });
+    token
+}
+
+fn take_pending_chrome(window: usize, token: Option<u64>) -> Option<Chrome> {
+    PENDING_HOST_CHROME.with_borrow_mut(|pending| {
+        let index = pending.iter().position(|(addr, held_token, _)| {
+            *addr == window && token.is_none_or(|token| token == *held_token)
+        })?;
+        Some(pending.remove(index).2)
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -225,6 +252,7 @@ pub(super) struct Detached {
     window: Retained<NSWindow>,
     view: Option<Retained<NSView>>,
     chrome: Option<Chrome>,
+    pending_chrome: Option<u64>,
 }
 
 impl Host {
@@ -261,20 +289,24 @@ impl Host {
             windows.retain(|(_, state)| state.strong_count() > 0);
             windows.push((address, Rc::downgrade(window_state)));
         });
+        let chrome = take_pending_chrome(address, None);
         Self {
             window,
             state: Rc::downgrade(window_state),
             view: Some(view),
             observer: Some(observer),
-            chrome: None,
+            chrome,
         }
     }
 
     pub(super) fn save_chrome(&mut self) {
         if self.chrome.is_none() && self.observer.is_some() {
-            self.chrome = Some(Chrome {
-                opaque: self.window.isOpaque(),
-                background: self.window.backgroundColor(),
+            let address = Retained::as_ptr(&self.window) as usize;
+            self.chrome = take_pending_chrome(address, None).or_else(|| {
+                Some(Chrome {
+                    opaque: self.window.isOpaque(),
+                    background: self.window.backgroundColor(),
+                })
             });
         }
     }
@@ -295,24 +327,42 @@ impl Host {
             window: self.window.clone(),
             view: self.view.take(),
             chrome: self.chrome.take(),
+            pending_chrome: None,
         })
     }
 }
 
 impl Detached {
-    pub(super) fn restore_chrome(&mut self) {
+    pub(super) fn defer_chrome_restore(&mut self) {
         if let Some(chrome) = self.chrome.take() {
+            let address = Retained::as_ptr(&self.window) as usize;
+            self.pending_chrome = Some(park_pending_chrome(address, chrome));
+        }
+    }
+
+    pub(super) fn restore_chrome(&mut self) {
+        let chrome = self.chrome.take().or_else(|| {
+            let token = self.pending_chrome.take()?;
+            let address = Retained::as_ptr(&self.window) as usize;
+            take_pending_chrome(address, Some(token))
+        });
+        if let Some(chrome) = chrome {
             self.window.setOpaque(chrome.opaque);
             self.window.setBackgroundColor(Some(&chrome.background));
         }
     }
 
     pub(super) fn finish(
-        self,
+        mut self,
         views: impl IntoIterator<Item = Retained<NSView>>,
         host_closed: bool,
     ) {
-        let views = self.view.into_iter().chain(views).collect::<Vec<_>>();
+        let views = self
+            .view
+            .take()
+            .into_iter()
+            .chain(views)
+            .collect::<Vec<_>>();
         if !host_closed {
             unsafe {
                 let responder: *mut AnyObject = msg_send![&*self.window, firstResponder];
@@ -332,6 +382,19 @@ impl Detached {
         }
         for view in views.iter().rev() {
             view.removeFromSuperview();
+        }
+    }
+}
+
+impl Drop for Detached {
+    fn drop(&mut self) {
+        if let Some(token) = self.pending_chrome.take() {
+            let address = Retained::as_ptr(&self.window) as usize;
+            let _ = PENDING_HOST_CHROME.try_with(|pending| {
+                pending
+                    .borrow_mut()
+                    .retain(|(addr, held_token, _)| !(*addr == address && *held_token == token));
+            });
         }
     }
 }

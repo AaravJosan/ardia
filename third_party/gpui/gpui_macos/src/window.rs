@@ -772,6 +772,9 @@ pub(crate) struct MacWindowState {
     pending_appearance_change: bool,
     delivered_appearance: Option<String>,
     pending_traffic_light_layout: bool,
+    title_generation: u64,
+    edited_generation: u64,
+    document_path_generation: u64,
     accesskit_adapter: Option<Rc<RefCell<A11yAdapter>>>,
     pending_a11y_updates: VecDeque<accesskit::TreeUpdate>,
     pending_a11y_focus: Option<bool>,
@@ -1592,6 +1595,9 @@ impl MacWindow {
                 pending_appearance_change: false,
                 delivered_appearance: None,
                 pending_traffic_light_layout: false,
+                title_generation: 0,
+                edited_generation: 0,
+                document_path_generation: 0,
                 accesskit_adapter: None,
                 pending_a11y_updates: VecDeque::new(),
                 pending_a11y_focus: None,
@@ -2116,8 +2122,12 @@ impl Drop for MacWindow {
                 native_views::note_native_view_hiding(view);
             }
             let in_callbacks = layout_writes::in_layout_or_display_callback();
-            if !host_closed && !in_callbacks {
-                detached.restore_chrome();
+            if !host_closed {
+                if in_callbacks {
+                    detached.defer_chrome_restore();
+                } else {
+                    detached.restore_chrome();
+                }
             }
             foreground_executor
                 .spawn(async move {
@@ -2584,9 +2594,18 @@ impl PlatformWindow for MacWindow {
     }
 
     fn set_title(&mut self, title: &str) {
+        let generation = {
+            let mut lock = self.0.lock();
+            lock.title_generation = lock.title_generation.wrapping_add(1);
+            lock.title_generation
+        };
         if layout_writes::in_layout_or_display_callback() {
             let title = title.to_owned();
-            after_window_callbacks(&self.0, move |state| apply_title(state, &title));
+            after_window_callbacks(&self.0, move |state| {
+                if state.lock().title_generation == generation {
+                    apply_title(state, &title);
+                }
+            });
         } else {
             apply_title(&self.0, title);
         }
@@ -2628,19 +2647,37 @@ impl PlatformWindow for MacWindow {
     }
 
     fn set_edited(&mut self, edited: bool) {
+        let generation = {
+            let mut lock = self.0.lock();
+            lock.edited_generation = lock.edited_generation.wrapping_add(1);
+            lock.edited_generation
+        };
         if layout_writes::in_layout_or_display_callback() {
-            after_window_callbacks(&self.0, move |state| apply_edited(state, edited));
+            after_window_callbacks(&self.0, move |state| {
+                if state.lock().edited_generation == generation {
+                    apply_edited(state, edited);
+                }
+            });
         } else {
             apply_edited(&self.0, edited);
         }
     }
 
     fn set_document_path(&self, path: Option<&std::path::Path>) {
+        let generation = {
+            let mut lock = self.0.lock();
+            lock.document_path_generation = lock.document_path_generation.wrapping_add(1);
+            lock.document_path_generation
+        };
         if layout_writes::in_layout_or_display_callback() {
             let filename = path
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            after_window_callbacks(&self.0, move |state| apply_document_path(state, &filename));
+            after_window_callbacks(&self.0, move |state| {
+                if state.lock().document_path_generation == generation {
+                    apply_document_path(state, &filename);
+                }
+            });
         } else {
             let filename = path.map(|p| p.to_string_lossy());
             apply_document_path(&self.0, filename.as_deref().unwrap_or(""));

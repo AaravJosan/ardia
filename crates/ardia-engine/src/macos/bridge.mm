@@ -1903,6 +1903,11 @@ NSMutableSet<ABPopupWindow *> *PopupWindows() {
   return YES;
 }
 
+- (void)setFrameSize:(NSSize)newSize {
+  [super setFrameSize:newSize];
+  [self setNeedsLayout:YES];
+}
+
 - (void)layout {
   [super layout];
   const NSSize size = self.bounds.size;
