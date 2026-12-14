@@ -1576,6 +1576,21 @@ mod tests {
     }
 
     #[test]
+    fn learned_domains_are_isolated_by_control_scope() {
+        use ardia_state::control_scope::ControlScope;
+
+        let _outer = ControlScope::isolated();
+        let host = "accounts.scope.test";
+        site_data::remember_domain(host, "scope.test");
+        ControlScope::fresh().run(|| {
+            assert!(!site_data::knows_host(host));
+            assert_eq!(site_of_host(host), host);
+            site_data::remember_domain(host, host);
+        });
+        assert_eq!(site_of_host(host), "scope.test");
+    }
+
+    #[test]
     fn webkit_scope_includes_site_rules_and_visited_redirects_only_in_their_profile() {
         let mut settings = Settings::default();
         settings

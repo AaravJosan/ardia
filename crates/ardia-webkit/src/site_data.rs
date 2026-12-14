@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ardia_engine::Services;
+use ardia_state::control_scope::PerScope;
 use ardia_state::model::PageEngine;
 use futures::FutureExt as _;
 use futures::future::LocalBoxFuture;
@@ -883,8 +884,7 @@ struct Book {
     writing: HashMap<String, usize>,
 }
 
-static DOMAINS: std::sync::LazyLock<Mutex<HashMap<String, String>>> =
-    std::sync::LazyLock::new(Mutex::default);
+static DOMAINS: PerScope<HashMap<String, String>> = PerScope::new();
 static BOOK: Mutex<Option<Book>> = Mutex::new(None);
 
 fn with_book<T>(run: impl FnOnce(&mut Book) -> T) -> T {
@@ -1109,8 +1109,7 @@ pub fn resolve_domains_with_engine(
     let mut resolved = HashMap::new();
     let mut missing = Vec::new();
     let mut seen = HashSet::new();
-    {
-        let domains = DOMAINS.lock();
+    DOMAINS.with(|domains| {
         for host in hosts {
             let bare = bare_domain(&host);
             if bare.is_empty() || !seen.insert(bare.clone()) {
@@ -1122,7 +1121,7 @@ pub fn resolve_domains_with_engine(
                 missing.push(bare);
             }
         }
-    }
+    });
     if missing.is_empty() {
         return futures::future::ready(resolved).boxed_local();
     }
@@ -1271,11 +1270,13 @@ pub fn save_soon() {
 
 pub fn site_of_host(host: &str) -> String {
     let bare = bare_domain(host);
-    DOMAINS.lock().get(&bare).cloned().unwrap_or(bare)
+    DOMAINS
+        .with(|domains| domains.get(&bare).cloned())
+        .unwrap_or(bare)
 }
 
 pub fn knows_host(host: &str) -> bool {
-    DOMAINS.lock().contains_key(&bare_domain(host))
+    DOMAINS.with(|domains| domains.contains_key(&bare_domain(host)))
 }
 
 pub fn remember_domain(host: &str, domain: &str) {
@@ -1285,13 +1286,14 @@ pub fn remember_domain(host: &str, domain: &str) {
     {
         return;
     }
-    let mut domains = DOMAINS.lock();
-    if domains.len() >= 4000
-        && let Some(first) = domains.keys().next().cloned()
-    {
-        domains.remove(&first);
-    }
-    domains.insert(bare, site);
+    DOMAINS.with(|domains| {
+        if domains.len() >= 4000
+            && let Some(first) = domains.keys().next().cloned()
+        {
+            domains.remove(&first);
+        }
+        domains.insert(bare, site);
+    });
 }
 
 #[derive(Clone, Debug, Default)]
