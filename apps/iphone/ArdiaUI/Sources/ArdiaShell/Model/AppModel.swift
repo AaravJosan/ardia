@@ -47,6 +47,8 @@ public final class AppModel {
   @ObservationIgnored public var isSyncEnabled: () -> Bool = { false }
   @ObservationIgnored public var canSearchByVoice: () -> Bool = { true }
   @ObservationIgnored public var restoreArchivedTab: (String) -> Bool = { _ in false }
+  @ObservationIgnored public var airTraffic: AirTrafficStore?
+  @ObservationIgnored public var moveTabToSpace: (_ tabID: String, _ spaceID: String) -> Bool = { _, _ in false }
 
   public init(
     core: any CoreServices,
@@ -196,9 +198,8 @@ public final class AppModel {
       isIncognito = true
       send(.openSearch(SearchSession(anchor: nil, incognito: true)))
     case .open(let url):
-      isIncognito = false
       send(.dismissAll)
-      openPage(url)
+      openRouted(url)
     case .tab(let id):
       openTab(id: id, origin: received.origin)
     case .macTabs:
@@ -215,6 +216,24 @@ public final class AppModel {
         self.send(.openDeck)
       }
     }
+  }
+
+  @discardableResult
+  public func openRouted(_ url: ValidatedUrl) -> AirTrafficTarget? {
+    let target = airTraffic?.target(for: url.url)
+    switch target {
+    case .incognito:
+      isIncognito = true
+      openPage(url, isPrivate: true)
+    case .space(let spaceID):
+      isIncognito = false
+      guard openPage(url), let tabID = tabs.selectedId else { return target }
+      _ = moveTabToSpace(tabID, spaceID)
+    case nil:
+      isIncognito = false
+      openPage(url)
+    }
+    return target
   }
 
   private func isStillCurrent(epoch: Int, receivedAt: ContinuousClock.Instant) -> Bool {
