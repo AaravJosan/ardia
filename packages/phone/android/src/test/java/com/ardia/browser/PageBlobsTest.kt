@@ -280,6 +280,31 @@ class PageBlobsTest {
     }
 
     @Test
+    fun aSourceLetsItsPinGoOnceThePageHasAnsweredAndOnlyOnce() {
+        val url = "blob:https://a.example/1"
+        val frame = Frame("https://a.example", mapOf(url to ByteArray(5))).also { it.hello() }
+        val source = blobs.sourceFor(url) ?: error("no source")
+        val token = frame.next("keep")[1]
+        assertFalse(frame.heard.any { it.startsWith("${prefix}let ") })
+        val response = CompletableFuture.supplyAsync { source.open(DownloadCall()) }.get(10, TimeUnit.SECONDS)
+        assertEquals(token, frame.next("let")[1])
+        response.use { assertEquals(5, it.body.readBytes().size) }
+        source.release()
+        assertEquals(0, frame.heard.count { it.startsWith("${prefix}let ") })
+    }
+
+    @Test
+    fun aSourceLetsItsPinGoWhenThePageSaysTheBlobIsMissing() {
+        val url = "blob:https://a.example/1"
+        val frame = Frame("https://a.example").also { it.hello() }
+        val source = blobs.sourceFor(url) ?: error("no source")
+        val token = frame.next("keep")[1]
+        val failure = CompletableFuture.supplyAsync { source.open(DownloadCall()) }.cause()
+        assertTrue(failure is DownloadRefused)
+        assertEquals(token, frame.next("let")[1])
+    }
+
+    @Test
     fun eachSourceOfTheSameBlobHoldsItsOwnPin() {
         val url = "blob:https://a.example/1"
         val frame = Frame("https://a.example", answers = false).also { it.hello() }

@@ -142,7 +142,11 @@ class PageBlobs(
         } ?: return null
         onMain(Runnable { for (frame in pin.frames.values) runCatching { frame.send("${PageMadeDownloads.PREFIX}keep ${pin.token} $url") } })
         return object : DownloadSource {
-            override fun open(call: DownloadCall): DownloadResponse = this@PageBlobs.open(url, origin, call)
+            override fun open(call: DownloadCall): DownloadResponse = try {
+                this@PageBlobs.open(url, origin, call)
+            } finally {
+                unpin(pin)
+            }
 
             override fun release() = unpin(pin)
         }
