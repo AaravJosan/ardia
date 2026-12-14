@@ -121,6 +121,7 @@ impl NativeWidget for PinnedFolderWidget {
                     look,
                     row_look::marks_for(&kit.settings, member.unloaded, member.sleeping, closed),
                     &member.favicon,
+                    folders::MOSAIC_CELL,
                     favicon_element(
                         &member.favicon,
                         folders::MOSAIC_CELL,

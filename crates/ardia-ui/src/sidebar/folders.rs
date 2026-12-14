@@ -376,7 +376,11 @@ pub fn folder_hover_key(folder: &str) -> String {
 fn member_row(c: &Chrome, tab: &Arc<Tab>) -> AnyElement {
     let p = *c.p;
     let active = c.is_active(&tab.id);
-    let marks = row_look::shown_marks(c.state, tab, active, false);
+    let hover_key = c.window.id.as_str().to_owned();
+    let hover_item = format!("folder-member:{}", tab.id.as_str());
+    let hovered = row_look::is_hovered(&hover_key, &hover_item);
+    let marks = row_look::shown_marks(c.state, tab, active, hovered);
+    let redraw = crate::window::panes::redraw_here();
     let emit = c.emit.clone();
     let menu_emit = c.emit.clone();
     let id = tab.id.clone();
@@ -401,6 +405,9 @@ fn member_row(c: &Chrome, tab: &Arc<Tab>) -> AnyElement {
         .when(!active, |this| {
             this.hover(move |style| style.bg(p.tab_hover))
                 .active(move |style| style.bg(p.tab_pressed))
+        })
+        .on_hover(move |hovered, window, cx| {
+            row_look::set_hovered(&hover_key, &hover_item, *hovered, redraw, window, cx)
         })
         .on_click(move |_, window, cx| {
             close_folder_panel();

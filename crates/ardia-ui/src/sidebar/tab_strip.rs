@@ -2458,12 +2458,20 @@ fn dock_face_glyph(c: &Chrome, tab: &Tab, active: bool) -> AnyElement {
         tokens.quiet_text
     };
     let id = tab.id.clone();
+    let asleep_id = tab.id.clone();
     div()
         .debug_selector(move || format!("strip-pin-letters:{id}"))
         .text_size(px(dock_letter_size()))
         .font_weight(FontWeight::MEDIUM)
         .text_color(c.p.text_tab.opacity(alpha))
-        .child(crate::sidebar::tile_letters::tab_letters_face(tab))
+        .child(
+            div()
+                .when(tab.page.is_asleep() && !active, |this| {
+                    this.debug_selector(move || format!("strip-pin-letters-asleep:{asleep_id}"))
+                        .opacity(crate::sidebar::pinned_grid::ASLEEP_LETTER)
+                })
+                .child(crate::sidebar::tile_letters::tab_letters_face(tab)),
+        )
         .into_any_element()
 }
 
