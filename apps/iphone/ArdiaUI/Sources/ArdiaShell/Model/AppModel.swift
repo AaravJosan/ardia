@@ -67,10 +67,11 @@ public final class AppModel {
     self.wallClockMs = wallClockMs
     toasts = ToastCenter(haptics: haptics, clock: toastClock)
     intake = LinkIntake(core: core, signer: signer)
+    let opening = core.isOpening
     let snapshot = core.tabsSnapshot()
     tabs = snapshot
     shell = ShellState(surface: snapshot.selected?.hasPage == true ? .browsing : .start)
-    awaitingHydration = core.isOpening
+    awaitingHydration = opening
   }
 
   public static let linkDeadline: Duration = .seconds(8)
@@ -361,7 +362,8 @@ public final class AppModel {
   }
 
   private func hydrate() {
-    defer { if !core.isOpening { stopAwaitingHydration() } }
+    let opening = core.isOpening
+    defer { if !opening { stopAwaitingHydration() } }
     reloadTabs()
     guard hydrationPending, tabs.revision > 0 || !tabs.tabs.isEmpty else { return }
     hydrationPending = false
