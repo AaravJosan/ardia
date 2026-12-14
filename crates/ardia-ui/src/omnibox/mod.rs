@@ -794,8 +794,7 @@ impl CommandPanel {
             && let Some(by_space) = keyword
         {
             let Some(indexed) = self.prepare_suggestions(state, window, cx) else {
-                self.prevent_inline =
-                    edit.deleting || inserted_many(&before, &next, edit.inserted);
+                self.prevent_inline = edit.deleting || inserted_many(&before, &next, edit.inserted);
                 self.typed = next;
                 self.edited = true;
                 self.defer_rows();
