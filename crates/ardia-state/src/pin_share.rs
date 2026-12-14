@@ -380,6 +380,7 @@ fn swap_pin_page_in(next: &mut BrowserState, id: &TabId) -> Option<TabId> {
         take_shown_fields(&mut frozen, &holder);
         frozen.window_id = from.clone();
         frozen.move_to_profile(holder.profile_id.clone());
+        next.frozen_count += usize::from(!is_frozen(&copy));
         frozen.page = frozen_on(&copy, &a);
         tabs.insert(b.clone(), Arc::new(frozen));
         for t in tabs.values_mut() {
@@ -559,6 +560,7 @@ fn one_owner_per_pin(
             let current = tabs.get(&loser.id).cloned().unwrap_or(loser.clone());
             let mut frozen = (*current).clone();
             take_shown_fields(&mut frozen, &keeper);
+            view.frozen_count += usize::from(!is_frozen(&current));
             frozen.page = frozen_on(&current, &keeper.id);
             tabs.insert(loser.id.clone(), Arc::new(frozen));
             let leaning: Vec<Arc<Tab>> = tabs
@@ -594,6 +596,7 @@ pub fn settle_shared_pins(next: &BrowserState, prev: &BrowserState) -> Option<Br
         return owned;
     }
     let mut out = s.clone();
+    out.frozen_count = frozen.len();
     let mut edited = false;
     for id in &frozen {
         let Some(t) = s.tabs.get(id).cloned() else {
@@ -620,6 +623,7 @@ pub fn settle_shared_pins(next: &BrowserState, prev: &BrowserState) -> Option<Br
                 }
                 Arc::make_mut(&mut out.windows).insert(w.id.clone(), Arc::new(moved));
             }
+            out.frozen_count -= 1;
             let mut asleep = (*t).clone();
             asleep.page = asleep_from(&t);
             Arc::make_mut(&mut out.tabs).insert(id.clone(), Arc::new(asleep));
@@ -628,6 +632,7 @@ pub fn settle_shared_pins(next: &BrowserState, prev: &BrowserState) -> Option<Br
         }
         if !holds(s, holder.as_deref(), &t) || !shares(s, Some(&t)) {
             let shown = shown_in(s, &t) && !t.url.is_empty();
+            out.frozen_count -= 1;
             let mut freed = (*t).clone();
             freed.page = if shown {
                 woken_page(&t)

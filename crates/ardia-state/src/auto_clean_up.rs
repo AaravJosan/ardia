@@ -14,6 +14,7 @@ pub const MAX_CLEANED: usize = crate::closed::MAX_CLEANED;
 const HIDDEN_REPLACES_CLEANED_AFTER_MS: Millis = 24 * 60 * 60 * 1000;
 
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct Deselected {
     at: HashMap<std::sync::Arc<str>, Millis>,
 }
