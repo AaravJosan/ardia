@@ -254,8 +254,6 @@ function Vault(props: { state: PanelState; tab: Tab }) {
 
 export default function CloudVault(_props: {}, cx: ViewContext<{}>) {
   const [, setVersion] = cx.useState<number>(0);
-  const [server, setServer] = cx.useState<string>(() => controller.view().server);
-  const [email, setEmail] = cx.useState<string>(() => controller.view().email);
   const [tab, setTab] = cx.useState<Tab>(() => active());
   const panel = cx.useRef<PanelState | null>(null);
   if (!panel.current) {
@@ -270,7 +268,13 @@ export default function CloudVault(_props: {}, cx: ViewContext<{}>) {
     activeChanged.on((next: Tab) => setTab(next));
   }
   const state = panel.current;
-  const form: Form = { server, email, setServer, setEmail, state };
+  const form: Form = {
+    server: state.server,
+    email: state.email,
+    setServer: (value) => state.setServer(value),
+    setEmail: (value) => state.setEmail(value),
+    state,
+  };
   const phase = controller.phase;
   return (
     <div class="flex flex-col size-full bg-background text-foreground" onClick={() => controller.touch()}>

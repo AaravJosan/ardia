@@ -184,6 +184,30 @@ test("a server that can't be saved stops the sign-in before it starts", async ()
   assert.match(controller.error ?? "", /https/);
 });
 
+test("hydrating saved settings after mount updates server and email until the user edits them", async () => {
+  const storage = memoryStorage();
+  await storage.set("settings", { server: "http://localhost:3000", idleMinutes: 15, email: "saved@example.com" });
+  const server = new FakeServer();
+  const controller = new Controller({
+    http: fromFetch(server.fetch),
+    backend,
+    secrets: memorySecrets(),
+    storage,
+    clipboard: memoryClipboard(),
+    activeUrl: () => null,
+    now: clock().now,
+  });
+  const state = watching(controller);
+  assert.equal(state.server, "https://ardia.dev");
+  await controller.start();
+  assert.equal(state.server, "http://localhost:3000");
+  assert.equal(state.email, "saved@example.com");
+
+  state.setServer("http://127.0.0.1:4000");
+  await controller.start();
+  assert.equal(state.server, "http://127.0.0.1:4000");
+});
+
 test("plugin code infers host types instead of casting them", () => {
   const scanned = sources().filter(([path]) => path !== "test/editor.test.ts");
   assert.ok(scanned.some(([path]) => path === "src/panel.tsx"));
