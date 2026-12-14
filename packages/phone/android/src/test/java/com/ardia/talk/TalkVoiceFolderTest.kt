@@ -3,6 +3,7 @@ package com.ardia.talk
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.attribute.FileTime
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -497,6 +498,41 @@ class TalkVoiceFolderTest {
             assertNull(TalkVoiceFolder.staged(store3, pinned))
         } finally {
             TalkVoiceFolder.onSync = {}
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aStagedVoiceIsHashedOncePerProcessUntilAFileChanges() {
+        val root = Files.createTempDirectory("talk-verify-once").toFile()
+        val store = File(root, "store")
+        val hashed = Collections.synchronizedList(mutableListOf<File>())
+        try {
+            TalkVoiceFolder.onVerify = { hashed += it }
+            val installed = TalkVoiceFolder.install(store, pinned) { contents.getValue(it.path).byteInputStream() }.use { it.folder }
+            assertEquals(installed, TalkVoiceFolder.staged(store, pinned))
+            TalkVoiceFolder.reclaim(store, pinned)
+            TalkVoiceFolder.use(store, pinned)!!.close()
+            assertEquals("the install already hashed what it copied", emptyList<File>(), hashed.toList())
+
+            TalkVoiceFolder.resetLeasesForTests(store)
+            assertEquals(installed, TalkVoiceFolder.staged(store, pinned))
+            assertEquals(installed, TalkVoiceFolder.staged(store, pinned))
+            TalkVoiceFolder.use(store, pinned)!!.close()
+            assertEquals("a new process hashes the staged copy once", listOf(installed), hashed.toList())
+
+            val model = File(installed, "model.q8.gguf")
+            model.writeText("weights")
+            Files.setLastModifiedTime(model.toPath(), FileTime.fromMillis(model.lastModified() + 5_000))
+            assertEquals(installed, TalkVoiceFolder.staged(store, pinned))
+            assertEquals("a changed file is hashed again", listOf(installed, installed), hashed.toList())
+
+            model.writeText("weightz")
+            Files.setLastModifiedTime(model.toPath(), FileTime.fromMillis(model.lastModified() + 10_000))
+            assertNull(TalkVoiceFolder.staged(store, pinned))
+            assertFalse(installed.exists())
+        } finally {
+            TalkVoiceFolder.onVerify = {}
             root.deleteRecursively()
         }
     }

@@ -10,6 +10,8 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.TimeUnit
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -62,13 +64,13 @@ object TalkVoiceFolder {
             ?.sortedBy { it.name }
             .orEmpty()
         for (candidate in candidates) {
-            if (isStaged(candidate, storeCanonical, key, files)) return candidate
+            if (isStaged(candidate, storeCanonical, key, files, leases)) return candidate
             retire(candidate, leases, store)
         }
         return null
     }
 
-    private fun isStaged(folder: File, storeCanonical: File, key: String, files: List<Pinned>): Boolean {
+    private fun isStaged(folder: File, storeCanonical: File, key: String, files: List<Pinned>, leases: Leases): Boolean {
         val folderPath = folder.toPath()
         if (Files.isSymbolicLink(folderPath) || !Files.isDirectory(folderPath, LinkOption.NOFOLLOW_LINKS)) return false
         val folderCanonical = runCatching { folder.canonicalFile }.getOrNull() ?: return false
@@ -81,7 +83,24 @@ object TalkVoiceFolder {
         val markerText = readBoundedUtf8(markerPath, expectedBytes.size + 1) ?: return false
         if (markerText != key) return false
         if (layoutProblem(folder, folderCanonical, files, extra = setOf(MARKER)) != null) return false
-        return files.all { verifyFileSha256(folder, folderCanonical, it) }
+        val identity = identityOf(folder, files) ?: return false
+        if (leases.verifiedAs(folder.name) == identity) return true
+        onVerify(folder)
+        if (!files.all { verifyFileSha256(folder, folderCanonical, it) }) return false
+        if (identityOf(folder, files) != identity) return false
+        leases.verified(folder.name, identity)
+        return true
+    }
+
+    private fun identityOf(folder: File, files: List<Pinned>): String? {
+        val parts = ArrayList<String>(files.size)
+        for (pinned in files) {
+            val path = folder.toPath().resolve(pinned.path)
+            val attributes = runCatching { Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS) }.getOrNull() ?: return null
+            if (!attributes.isRegularFile) return null
+            parts += "${pinned.path}\t${attributes.size()}\t${attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS)}\t${attributes.fileKey()}"
+        }
+        return parts.joinToString("\n")
     }
 
     class Lease internal constructor(val folder: File, val copied: Boolean, private val release: () -> Unit) : AutoCloseable {
@@ -111,6 +130,18 @@ object TalkVoiceFolder {
             }
 
         fun held(name: String): Boolean = synchronized(counts) { name in counts }
+
+        private val identities = mutableMapOf<String, String>()
+
+        fun verifiedAs(name: String): String? = synchronized(identities) { identities[name] }
+
+        fun verified(name: String, identity: String) {
+            synchronized(identities) { identities[name] = identity }
+        }
+
+        fun forget(name: String) {
+            synchronized(identities) { identities.remove(name) }
+        }
     }
 
     @Volatile
@@ -118,6 +149,9 @@ object TalkVoiceFolder {
 
     @Volatile
     internal var onSync: (File) -> Unit = {}
+
+    @Volatile
+    internal var onVerify: (File) -> Unit = {}
 
     private val stores = mutableMapOf<String, Leases>()
 
@@ -185,6 +219,7 @@ object TalkVoiceFolder {
     }
 
     private fun retire(folder: File, leases: Leases, store: File) {
+        leases.forget(folder.name)
         val folderPath = folder.toPath()
         if (Files.isSymbolicLink(folderPath)) {
             if (!leases.held(folder.name) && Files.deleteIfExists(folderPath)) syncDirectory(store)
@@ -291,6 +326,7 @@ object TalkVoiceFolder {
             syncDirectory(incoming)
             moveIntoPlace(incoming, ready)
             moved = true
+            identityOf(ready, files)?.let { leases.verified(ready.name, it) }
             syncDirectory(store)
         } catch (failure: Throwable) {
             if (moved) runCatching { deleteNoFollow(ready) }
