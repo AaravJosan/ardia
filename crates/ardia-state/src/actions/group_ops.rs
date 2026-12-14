@@ -764,6 +764,9 @@ impl Tx<'_> {
         if let Some(collapsed) = patch.collapsed {
             g.collapsed = collapsed;
         }
+        if let Some(auto_ungroup) = patch.auto_ungroup {
+            g.auto_ungroup = auto_ungroup;
+        }
         let hides_shown = patch.shown_tab_ids.as_ref().is_some_and(Vec::is_empty);
         if let Some(shown) = patch.shown_tab_ids {
             g.shown_tab_ids = (!shown.is_empty()).then_some(shown);

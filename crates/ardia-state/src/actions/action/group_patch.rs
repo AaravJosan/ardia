@@ -13,6 +13,7 @@ pub struct GroupPatch {
     pub collapsed: Option<bool>,
     pub pinned: Option<bool>,
     pub shown_tab_ids: Option<Vec<TabId>>,
+    pub auto_ungroup: Option<bool>,
 }
 
 impl TabGroup {
