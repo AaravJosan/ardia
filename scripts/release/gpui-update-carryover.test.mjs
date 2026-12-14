@@ -78,7 +78,8 @@ function stubbedCarryover(fail = "") {
 version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$3/Contents/Info.plist")"
 feed="$(/usr/libexec/PlistBuddy -c "Print :SUFeedURL" "$3/Contents/Info.plist" 2>/dev/null || echo none)"
 auto="$(/usr/libexec/PlistBuddy -c "Print :SUEnableAutomaticChecks" "$3/Contents/Info.plist" 2>/dev/null || echo none)"
-printf '%s %s %s %s %s %s\\n' "$2" "$version" "$(basename "$7")" "$(basename "$8")" "$feed" "$auto" >> ${JSON.stringify(log)}
+install="$(/usr/libexec/PlistBuddy -c "Print :SUAutomaticallyUpdate" "$3/Contents/Info.plist" 2>/dev/null || echo none)"
+printf '%s %s %s %s %s %s %s\\n' "$2" "$version" "$(basename "$7")" "$(basename "$8")" "$feed" "$auto" "$install" >> ${JSON.stringify(log)}
 case " $STUB_FAIL " in *" $2-nofile "*) exit 1 ;; esac
 printf '{}' > "$8"
 case " $STUB_FAIL " in *" $2 "*) exit 1 ;; esac
@@ -97,15 +98,15 @@ test("carryover.sh --gpui-update hands each phase's file to the next, on the pre
   const ok = stubbedCarryover();
   assert.equal(ok.run.status, 0, ok.run.stdout + ok.run.stderr);
   assert.deepEqual(ok.calls, [
-    "create 0.2.51 - created.json none false",
-    "read 0.2.52 created.json used.json none false",
-    "back 0.2.51 used.json back.json none false",
+    "create 0.2.51 - created.json none false false",
+    "read 0.2.52 created.json used.json none false false",
+    "back 0.2.51 used.json back.json none false false",
   ]);
   assert.match(ok.run.stdout, /PASS {2}no crash report from either build/);
 
   const lost = stubbedCarryover("create-nofile");
   assert.equal(lost.run.status, 1, lost.run.stdout + lost.run.stderr);
-  assert.deepEqual(lost.calls, ["create 0.2.51 - created.json none false"]);
+  assert.deepEqual(lost.calls, ["create 0.2.51 - created.json none false false"]);
   assert.match(lost.run.stdout, /FAIL {2}the previous GPUI build left no data to carry over/);
 
   const unread = stubbedCarryover("read");
