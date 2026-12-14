@@ -1,5 +1,6 @@
 #if os(iOS)
 import ArdiaDesign
+import ArdiaShell
 import SwiftUI
 
 extension SettingsStorage {
@@ -116,6 +117,8 @@ struct PictureInPicturePage: View {
 
 struct SearchPage: View {
   let services: any SettingsServices
+  @Environment(AppModel.self) private var model
+  @State private var siteSearchCount = 0
 
   var body: some View {
     Form {
@@ -125,7 +128,17 @@ struct SearchPage: View {
         }
         Toggle(String(localized: "Search Engine Suggestions"), isOn: services.binding(.searchSuggestions))
       }
+      Section {
+        NavigationLink {
+          CustomSiteSearchesPage(omnibox: model.core.omnibox)
+        } label: {
+          LabeledContent(SiteSearchCopy.title, value: SiteSearchCopy.summary(siteSearchCount))
+        }
+      } footer: {
+        Text(SiteSearchCopy.footer)
+      }
     }
+    .onAppear { siteSearchCount = model.core.omnibox?.siteSearches().count ?? 0 }
     .settingsChrome(SettingsPage.search.title)
   }
 }

@@ -159,21 +159,72 @@ public final class ShellDeckSource: DeckSource {
     guard let group = closedGroups.popLast() else { return false }
     let selected = model.tabs.selectedId
     var reopened = 0
-    for closed in group {
-      do {
-        let snapshot = try model.core.apply(.open(url: closed.tab.url, isPrivate: false, fromAnotherApp: false), nowMs: wallClockMs())
-        guard let newID = snapshot.selectedId else { continue }
-        if let at = order.firstIndex(of: closed.tab.id) { order[at] = newID }
-        if let space = closed.spaceId { spaceOf[newID] = space }
-        if !closed.title.isEmpty { titles[newID] = closed.title }
-        reopenedAs[closed.tab.id] = newID
-        reopened += 1
-      } catch {
-        continue
-      }
-    }
+    for closed in group where restore(closed) { reopened += 1 }
     _ = try? model.core.apply(.select(id: selected), nowMs: wallClockMs())
     model.refreshTabs()
     return reopened > 0
+  }
+
+  private func restore(_ closed: ClosedTab) -> Bool {
+    do {
+      let snapshot = try model.core.apply(.open(url: closed.tab.url, isPrivate: false, fromAnotherApp: false), nowMs: wallClockMs())
+      guard let newID = snapshot.selectedId else { return false }
+      if let at = order.firstIndex(of: closed.tab.id) { order[at] = newID }
+      if let space = closed.spaceId { spaceOf[newID] = space }
+      if !closed.title.isEmpty { titles[newID] = closed.title }
+      reopenedAs[closed.tab.id] = newID
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  public func recentlyClosed(limit: Int) -> [DeckTab] {
+    let live = Set(model.tabs.tabs.map(\.id))
+    var seen: Set<String> = []
+    var closed: [DeckTab] = []
+    for entry in closedGroups.reversed().joined() where closed.count < limit {
+      guard !live.contains(entry.tab.id), seen.insert(entry.tab.id).inserted else { continue }
+      let display = model.core.displayUrl(entry.tab.url)
+      closed.append(DeckTab(
+        id: entry.tab.id,
+        url: entry.tab.url,
+        title: entry.title,
+        host: display.hostUnicode.isEmpty ? display.host : display.hostUnicode,
+        isPrivate: false,
+        spaceId: entry.spaceId
+      ))
+    }
+    return closed
+  }
+
+  @discardableResult
+  public func reopenClosed(ids: [String], selecting: String?) -> Bool {
+    var reopened = 0
+    for id in ids {
+      guard let group = closedGroups.lastIndex(where: { $0.contains { $0.tab.id == id } }),
+        let at = closedGroups[group].firstIndex(where: { $0.tab.id == id })
+      else { continue }
+      let closed = closedGroups[group].remove(at: at)
+      if closedGroups[group].isEmpty { closedGroups.remove(at: group) }
+      if restore(closed) { reopened += 1 }
+    }
+    guard reopened > 0 else { return false }
+    if let selecting { _ = try? model.core.apply(.select(id: currentID(for: selecting)), nowMs: wallClockMs()) }
+    model.refreshTabs()
+    return true
+  }
+
+  public func duplicateTabIDs() -> [String] {
+    let candidates = model.tabs.tabs.filter { !$0.isPrivate }.map {
+      DeckDuplicates.Candidate(id: $0.id, url: $0.url, lastActiveMs: $0.lastActiveMs, held: pinned.contains($0.id))
+    }
+    return DeckDuplicates.ids(in: candidates, selected: model.tabs.selectedId)
+  }
+
+  public func closeDuplicates() -> [String] {
+    let ids = duplicateTabIDs()
+    guard !ids.isEmpty, close(ids: ids) else { return [] }
+    return ids
   }
 }

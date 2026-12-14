@@ -12,6 +12,8 @@ struct SearchFieldActions {
   var arrow: (Bool) -> Void
   var accept: () -> Bool = { false }
   var dismissCompletion: () -> Bool = { false }
+  var acceptScope: () -> Bool = { false }
+  var leaveScope: () -> Bool = { false }
 }
 
 #if canImport(UIKit)
@@ -26,6 +28,8 @@ struct SearchTextField: UIViewRepresentable {
   let fontSize: CGFloat
   let incognito: Bool
   let accent: Color
+  var placeholder = SearchFieldCopy.placeholder
+  var offersScope = false
   let actions: SearchFieldActions
 
   func makeCoordinator() -> Coordinator { Coordinator(actions: actions) }
@@ -62,6 +66,9 @@ struct SearchTextField: UIViewRepresentable {
     field.onArrow = actions.arrow
     field.onAccept = actions.accept
     field.onDismissCompletion = actions.dismissCompletion
+    field.onAcceptScope = actions.acceptScope
+    field.onLeaveScope = actions.leaveScope
+    field.offersScope = offersScope
     let font = UIFont.systemFont(ofSize: fontSize, weight: .medium)
     if field.font != font { field.font = font }
     field.keyboardAppearance = incognito ? .dark : .default
@@ -69,7 +76,7 @@ struct SearchTextField: UIViewRepresentable {
     field.completionTint = UIColor(accent)
     field.textColor = UIColor(SearchInk.color(SearchInk.primary, scheme: context.environment.colorScheme, incognito: incognito))
     field.attributedPlaceholder = NSAttributedString(
-      string: SearchFieldCopy.placeholder,
+      string: placeholder,
       attributes: [.foregroundColor: UIColor.tertiaryLabel, .font: font]
     )
     guard field.markedTextRange == nil else { return }
@@ -137,6 +144,9 @@ final class CompletingTextField: UITextField {
   var onArrow: ((Bool) -> Void)?
   var onAccept: (() -> Bool)?
   var onDismissCompletion: (() -> Bool)?
+  var onAcceptScope: (() -> Bool)?
+  var onLeaveScope: (() -> Bool)?
+  var offersScope = false
   var wantsFocus = false
   var completionTint: UIColor = .tintColor {
     didSet { if completionTint != oldValue { styleCompletion() } }
@@ -217,6 +227,7 @@ final class CompletingTextField: UITextField {
   }
 
   override func deleteBackward() {
+    if (text ?? "").isEmpty, markedTextRange == nil, onLeaveScope?() == true { return }
     if showsCompletion, onDismissCompletion?() == true { return }
     super.deleteBackward()
   }
@@ -240,10 +251,10 @@ final class CompletingTextField: UITextField {
     ]
     let accepting = showsCompletion ? [
       UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(acceptPressed)),
-      UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(acceptPressed)),
       UIKeyCommand(input: UIKeyCommand.inputEnd, modifierFlags: [], action: #selector(acceptPressed)),
     ] : []
-    let commands = base + accepting
+    let tabbing = offersScope || showsCompletion ? [UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tabPressed))] : []
+    let commands = base + accepting + tabbing
     for command in commands { command.wantsPriorityOverSystemBehavior = true }
     return commands
   }
@@ -253,6 +264,10 @@ final class CompletingTextField: UITextField {
     onEscape?()
   }
   @objc private func acceptPressed() { _ = onAccept?() }
+  @objc private func tabPressed() {
+    if offersScope, onAcceptScope?() == true { return }
+    if showsCompletion { _ = onAccept?() }
+  }
   @objc private func upPressed() { onArrow?(true) }
   @objc private func downPressed() { onArrow?(false) }
   @objc private func selectAddress() { selectAll(nil) }
@@ -267,10 +282,12 @@ struct SearchTextField: View {
   let fontSize: CGFloat
   let incognito: Bool
   let accent: Color
+  var placeholder = SearchFieldCopy.placeholder
+  var offersScope = false
   let actions: SearchFieldActions
 
   var body: some View {
-    TextField(SearchFieldCopy.placeholder, text: Binding(get: { text }, set: { actions.change($0, $0.count < text.count) }))
+    TextField(placeholder, text: Binding(get: { text }, set: { actions.change($0, $0.count < text.count) }))
       .font(.system(size: fontSize, weight: .medium))
       .textFieldStyle(.plain)
       .onSubmit(actions.submit)
