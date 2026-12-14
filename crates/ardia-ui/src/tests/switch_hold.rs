@@ -310,6 +310,57 @@ fn a_stalled_switch_finishes_a_glide_that_starts_as_the_page_hold_ends(cx: &mut 
 }
 
 #[gpui::test]
+fn a_stalled_switch_finishes_a_glide_whose_first_draw_comes_late(cx: &mut TestAppContext) {
+    use crate::sidebar::active_indicator::{GLIDE_MS, update_vertical};
+    use crate::sidebar::list_motion::pass;
+    use std::time::Duration;
+
+    let (browser, _, second) = two_pages(cx);
+    let window = browser.window.as_str();
+    elapse_without_frame(cx, SWITCH_HOLD_MAX);
+    browser.redraw(cx);
+    browser.host.set_page_frame(second.clone(), drawn(26));
+    cx.update(|cx| cx.set_reduce_motion(true));
+    browser.act(cx, Action::ActivateTab { tab: second });
+    cx.update(|cx| cx.set_reduce_motion(false));
+    let late_draw = SWITCH_ACTIVATE_AFTER + Duration::from_millis(20);
+    elapse_without_frame(cx, late_draw);
+    crate::sidebar::motion_clock::note_still(false);
+    let lane = "late-first-draw";
+    let (from, to) = (TabId::from("late-draw-from"), TabId::from("late-draw-to"));
+    update_vertical(
+        window,
+        lane,
+        &from,
+        None,
+        Some((0.0, 0.0, 100.0)),
+        true,
+        true,
+    );
+    let started = update_vertical(
+        window,
+        lane,
+        &to,
+        None,
+        Some((80.0, 0.0, 100.0)),
+        true,
+        true,
+    );
+    assert!(started.is_some_and(|glide| glide.moving));
+    browser.redraw(cx);
+    let passes_before_glide_end = pass(window);
+
+    elapse_without_frame(cx, Duration::from_millis(GLIDE_MS));
+    assert_eq!(pass(window), passes_before_glide_end);
+    elapse_without_frame(cx, Duration::from_millis(GLIDE_MS));
+    assert!(
+        pass(window) > passes_before_glide_end,
+        "a glide whose first draw lands after the activate deadline still gets its closing frame"
+    );
+    crate::sidebar::motion_clock::run_freely();
+}
+
+#[gpui::test]
 fn a_stalled_switch_into_a_split_row_finishes_the_sidebar_glide(cx: &mut TestAppContext) {
     use crate::sidebar::active_indicator::{GLIDE_MS, current_vertical_glide};
 

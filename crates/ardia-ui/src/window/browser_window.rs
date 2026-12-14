@@ -196,7 +196,7 @@ pub struct BrowserWindowView {
     stock_mounted: Rc<std::cell::Cell<bool>>,
     chrome_recoverable: bool,
     switch_hold: Option<crate::window::switch_hold::SwitchHold>,
-    switch_redraw: Option<Task<()>>,
+    switch_redraw: switch_redraw::SwitchRedraw,
     warmed_pages: HashMap<TabId, u64>,
     last_bar: Option<CommandBarState>,
     fresh_tab: Option<crate::window::fresh_tab::FreshTab>,
@@ -605,7 +605,7 @@ impl BrowserWindowView {
             stock_mounted: Rc::new(std::cell::Cell::new(false)),
             chrome_recoverable: false,
             switch_hold: None,
-            switch_redraw: None,
+            switch_redraw: Default::default(),
             warmed_pages: HashMap::new(),
             last_bar: None,
             fresh_tab: None,
@@ -5468,6 +5468,7 @@ impl Render for BrowserWindowView {
         let glows = crate::ntp::GlowPass::begin();
         let root = self.render_root(window, cx);
         self.follow_glow(glows.end(), window, cx);
+        self.resume_switch_redraw_for_late_glide(window, cx);
         if self.switcher_took_page_focus
             && !crate::sidebar::tab_switcher::is_open(self.window_id.as_str())
         {
