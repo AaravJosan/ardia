@@ -132,12 +132,13 @@ internal fun AppIconPane(browser: Browser) {
     val choose: (String) -> Unit = { id ->
         if (id != shown.current) {
             choices = IconChoices(shown.offered, id)
+            val opened = NativeTelemetry.window()
             iconSaves.launch {
                 val chosen = iconChoices.withLock { withContext(Dispatchers.IO) { AppIcons.want(context, id) } }
                 if (chosen) {
-                    NativeTelemetry.count(Counted.AppIconsChanged)
+                    NativeTelemetry.countIn(Counted.AppIconsChanged, opened)
                 } else {
-                    NativeTelemetry.count(Counted.AppIconChangesFailed)
+                    NativeTelemetry.countIn(Counted.AppIconChangesFailed, opened)
                     browser.notice(AppIconWords.failed)
                     choices = loadChoices(context)
                 }
