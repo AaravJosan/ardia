@@ -37,10 +37,12 @@ use objc2_metal::{
 #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
 use objc2_metal::{MTLBlitCommandEncoder, MTLCommandBufferStatus, MTLOrigin, MTLRegion, MTLSize};
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer, CATransaction};
+use once_cell::sync::OnceCell;
 use parking_lot::{Condvar, Mutex};
 
 use std::{
     cell::Cell,
+    collections::HashMap,
     mem,
     mem::MaybeUninit,
     ops::Range,
@@ -48,7 +50,7 @@ use std::{
     rc::Rc,
     slice,
     sync::{
-        Arc,
+        Arc, LazyLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -395,11 +397,69 @@ impl Drop for DrawableLease {
     }
 }
 
-struct PipelineSet {
-    pipelines: Rc<Pipelines>,
-    mask: Option<Rc<Pipelines>>,
-    group: Option<Rc<GroupPipelines>>,
-    mask_group: Option<Rc<GroupPipelines>>,
+type ShaderLibrary = Retained<ProtocolObject<dyn MTLLibrary>>;
+type PipelineSlot = Arc<OnceCell<Arc<CachedPipelines>>>;
+
+#[derive(Default)]
+struct PipelineCache {
+    libraries: HashMap<u64, Arc<OnceCell<ShaderLibrary>>>,
+    formats: HashMap<(u64, MTLPixelFormat), PipelineSlot>,
+}
+
+struct CachedPipelines {
+    library: ShaderLibrary,
+    base: Arc<Pipelines>,
+    mask: OnceCell<Arc<Pipelines>>,
+    group: OnceCell<Arc<GroupPipelines>>,
+    mask_group: OnceCell<Arc<GroupPipelines>>,
+}
+
+impl CachedPipelines {
+    fn get(
+        device: &ProtocolObject<dyn MTLDevice>,
+        format: MTLPixelFormat,
+        builds: &mut u64,
+    ) -> Result<Arc<Self>> {
+        static CACHE: LazyLock<Mutex<PipelineCache>> = LazyLock::new(Default::default);
+        let id = device.registryID();
+        let (library, slot) = {
+            let mut cache = CACHE.lock();
+            let library = cache.libraries.entry(id).or_default().clone();
+            let slot = cache.formats.entry((id, format)).or_default().clone();
+            (library, slot)
+        };
+        slot.get_or_try_init(|| {
+            let library = library.get_or_try_init(|| Self::load_library(device))?;
+            let base = Arc::new(Pipelines::new(device, library, format)?);
+            *builds += 1;
+            Ok(Arc::new(Self {
+                library: library.clone(),
+                base,
+                mask: OnceCell::new(),
+                group: OnceCell::new(),
+                mask_group: OnceCell::new(),
+            }))
+        })
+        .cloned()
+    }
+
+    fn load_library(device: &ProtocolObject<dyn MTLDevice>) -> Result<ShaderLibrary> {
+        #[cfg(feature = "runtime_shaders")]
+        let library = device
+            .newLibraryWithSource_options_error(
+                &NSString::from_str(SHADERS_SOURCE_FILE),
+                Some(&objc2_metal::MTLCompileOptions::new()),
+            )
+            .context("building Metal library")?;
+        #[cfg(not(feature = "runtime_shaders"))]
+        let library = device
+            .newLibraryWithData_error(&dispatch2::DispatchData::from_static_bytes(
+                SHADERS_METALLIB,
+            ))
+            .context("loading Metal library")?;
+
+        Ok(library)
+    }
 }
 
 #[allow(missing_docs)]
@@ -478,18 +538,13 @@ pub struct MetalRenderer {
     pub(crate) fast_layers: crate::fast::layers::TileCache,
     fast_clip_groups: fast_frame::ClipGroups,
     pub(crate) command_queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
-    library: Retained<ProtocolObject<dyn MTLLibrary>>,
     pub(crate) use_display_p3: bool,
     drawable_format: MTLPixelFormat,
     format_generation: Arc<AtomicU64>,
     pipeline_format: MTLPixelFormat,
-    pipelines_for_other_formats: Vec<(MTLPixelFormat, PipelineSet)>,
     pipeline_builds: u64,
     presented_stale_format: bool,
-    pipelines: Rc<Pipelines>,
-    mask_pipelines: Option<Rc<Pipelines>>,
-    group_pipelines: Option<Rc<GroupPipelines>>,
-    mask_group_pipelines: Option<Rc<GroupPipelines>>,
+    pipelines: Arc<CachedPipelines>,
     depth_write_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_test_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_texture: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
@@ -641,31 +696,7 @@ impl MetalRenderer {
         if format == self.pipeline_format {
             return Ok(());
         }
-        let incoming = match self
-            .pipelines_for_other_formats
-            .iter()
-            .position(|(cached, _)| *cached == format)
-        {
-            Some(index) => self.pipelines_for_other_formats.swap_remove(index).1,
-            None => {
-                let pipelines = Rc::new(Pipelines::new(&self.device, &self.library, format)?);
-                self.pipeline_builds += 1;
-                PipelineSet {
-                    pipelines,
-                    mask: None,
-                    group: None,
-                    mask_group: None,
-                }
-            }
-        };
-        let outgoing = PipelineSet {
-            pipelines: mem::replace(&mut self.pipelines, incoming.pipelines),
-            mask: mem::replace(&mut self.mask_pipelines, incoming.mask),
-            group: mem::replace(&mut self.group_pipelines, incoming.group),
-            mask_group: mem::replace(&mut self.mask_group_pipelines, incoming.mask_group),
-        };
-        self.pipelines_for_other_formats
-            .push((self.pipeline_format, outgoing));
+        self.pipelines = CachedPipelines::get(&self.device, format, &mut self.pipeline_builds)?;
         self.pipeline_format = format;
         Ok(())
     }
@@ -763,19 +794,8 @@ impl MetalRenderer {
         drawable_format: MTLPixelFormat,
         instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
     ) -> Result<Self> {
-        #[cfg(feature = "runtime_shaders")]
-        let library = device
-            .newLibraryWithSource_options_error(
-                &NSString::from_str(SHADERS_SOURCE_FILE),
-                Some(&objc2_metal::MTLCompileOptions::new()),
-            )
-            .context("building Metal library")?;
-        #[cfg(not(feature = "runtime_shaders"))]
-        let library = device
-            .newLibraryWithData_error(&dispatch2::DispatchData::from_static_bytes(
-                SHADERS_METALLIB,
-            ))
-            .context("loading Metal library")?;
+        let mut pipeline_builds = 0;
+        let pipelines = CachedPipelines::get(&device, drawable_format, &mut pipeline_builds)?;
 
         // Shared memory can be used only if CPU and GPU share the same memory space.
         // https://developer.apple.com/documentation/metal/setting-resource-storage-modes
@@ -785,8 +805,6 @@ impl MetalRenderer {
         // Only Apple GPUs can create shared-storage textures on macOS.
         // https://developer.apple.com/documentation/metal/mtlgpufamily
         let is_apple_gpu = device.supportsFamily(MTLGPUFamily::Apple1);
-
-        let pipelines = Rc::new(Pipelines::new(&device, &library, drawable_format)?);
 
         let depth_write_state = build_depth_stencil_state(&device, true)?;
         let depth_test_state = build_depth_stencil_state(&device, false)?;
@@ -835,18 +853,13 @@ impl MetalRenderer {
             fast_layers: Default::default(),
             fast_clip_groups: Vec::new(),
             command_queue,
-            library,
             use_display_p3,
             drawable_format,
             format_generation: Arc::default(),
             pipeline_format: drawable_format,
-            pipelines_for_other_formats: Vec::new(),
-            pipeline_builds: 1,
+            pipeline_builds,
             presented_stale_format: false,
             pipelines,
-            mask_pipelines: None,
-            group_pipelines: None,
-            mask_group_pipelines: None,
             depth_write_state,
             depth_test_state,
             depth_texture: None,
@@ -1471,7 +1484,7 @@ impl MetalRenderer {
             &mut next_group_texture,
         )?;
         let depth_texture = self.depth_texture_matching(texture)?;
-        let pipelines = self.pipelines.clone();
+        let pipelines = self.pipelines.base.clone();
         let groups = if scene.groups.is_empty() && self.fast_clip_groups.is_empty() {
             None
         } else {
@@ -1535,7 +1548,7 @@ impl MetalRenderer {
                     DevicePixels(texture.height() as i32),
                 );
                 let depth_texture = self.group_depth_texture_matching(&texture)?;
-                let pipelines = self.pipelines.clone();
+                let pipelines = self.pipelines.base.clone();
                 let groups = if content.groups.is_empty() {
                     None
                 } else {
@@ -1568,7 +1581,7 @@ impl MetalRenderer {
             );
             let pass_origin = [bounds.origin.x.0, bounds.origin.y.0];
             let depth_texture = self.group_depth_texture_matching(&texture)?;
-            let pipelines = self.pipelines.clone();
+            let pipelines = self.pipelines.base.clone();
             let groups = if content.groups.is_empty() {
                 None
             } else {
@@ -1763,36 +1776,45 @@ impl MetalRenderer {
         }
     }
 
-    fn mask_pipelines(&mut self, format: MTLPixelFormat) -> Result<Rc<Pipelines>> {
-        if let Some(pipelines) = &self.mask_pipelines {
-            return Ok(pipelines.clone());
-        }
-        let pipelines = Rc::new(Pipelines::new_mask(&self.device, &self.library, format)?);
-        self.mask_pipelines = Some(pipelines.clone());
-        Ok(pipelines)
+    #[allow(missing_docs)]
+    pub fn prewarm_optional_pipelines(&mut self) -> Result<()> {
+        let format = self.drawable_format;
+        self.bind_pipelines_for(format)?;
+        self.mask_pipelines(format)?;
+        self.group_pipelines(format, false)?;
+        self.group_pipelines(format, true)?;
+        Ok(())
+    }
+
+    fn mask_pipelines(&mut self, format: MTLPixelFormat) -> Result<Arc<Pipelines>> {
+        debug_assert_eq!(self.pipeline_format, format);
+        self.pipelines
+            .mask
+            .get_or_try_init(|| {
+                self.pipeline_builds += 1;
+                Pipelines::new_mask(&self.device, &self.pipelines.library, format).map(Arc::new)
+            })
+            .cloned()
     }
 
     fn group_pipelines(
         &mut self,
         format: MTLPixelFormat,
         mask: bool,
-    ) -> Result<Rc<GroupPipelines>> {
+    ) -> Result<Arc<GroupPipelines>> {
+        debug_assert_eq!(self.pipeline_format, format);
         let cached = if mask {
-            &mut self.mask_group_pipelines
+            &self.pipelines.mask_group
         } else {
-            &mut self.group_pipelines
+            &self.pipelines.group
         };
-        if let Some(pipelines) = cached {
-            return Ok(pipelines.clone());
-        }
-        let pipelines = Rc::new(GroupPipelines::new(
-            &self.device,
-            &self.library,
-            format,
-            mask,
-        )?);
-        *cached = Some(pipelines.clone());
-        Ok(pipelines)
+        cached
+            .get_or_try_init(|| {
+                self.pipeline_builds += 1;
+                GroupPipelines::new(&self.device, &self.pipelines.library, format, mask)
+                    .map(Arc::new)
+            })
+            .cloned()
     }
 
     fn group_mask(
@@ -3240,17 +3262,22 @@ mod tests {
         let mut renderer =
             MetalRenderer::new_headless(Arc::new(Mutex::new(InstanceBufferPool::default())))?;
         let generation = renderer.format_generation.clone();
+        let mut builds = None;
         for deep_color in [true, false, true, false] {
             renderer.set_drawable_format(drawable_pixel_format(deep_color))?;
             let image =
                 renderer.render_scene_to_image(&scene, size(DevicePixels(16), DevicePixels(16)))?;
+            assert_eq!(
+                *builds.get_or_insert(renderer.pipeline_builds()),
+                renderer.pipeline_builds()
+            );
             assert_eq!(
                 image.get_pixel(8, 8).0,
                 [255, 0, 0, 255],
                 "deep color {deep_color}"
             );
         }
-        assert_eq!(renderer.pipeline_builds(), 2);
+        assert_eq!(Some(renderer.pipeline_builds()), builds);
         assert_eq!(generation.load(Ordering::Acquire), 4);
 
         let descriptor = MTLTextureDescriptor::new();
@@ -3273,7 +3300,7 @@ mod tests {
             drawable_pixel_format(false),
             "drawing into a leftover deep color drawable leaves the window's format alone"
         );
-        assert_eq!(renderer.pipeline_builds(), 2);
+        assert_eq!(Some(renderer.pipeline_builds()), builds);
         Ok(())
     }
 

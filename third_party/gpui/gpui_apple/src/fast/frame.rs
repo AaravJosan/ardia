@@ -34,7 +34,7 @@ impl MetalRenderer {
             &[],
         )?;
         let depth_texture = self.group_depth_texture_matching(texture)?;
-        let pipelines = self.pipelines.clone();
+        let pipelines = self.pipelines.base.clone();
         let groups = if scene.groups.is_empty() {
             None
         } else {
