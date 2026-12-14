@@ -276,7 +276,7 @@ mod tests {
         park(&mut scene.state, &work, tiles);
         let sharing = top_app_circles(&scene.state);
         let window = scene.window.clone();
-        let waiting = parked_after_restore(&scene.state, &[window.clone()], &sharing);
+        let waiting = parked_after_restore(&scene.state, std::slice::from_ref(&window), &sharing);
         assert_eq!(
             waiting,
             Parked {
