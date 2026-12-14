@@ -214,7 +214,25 @@ test("an Apple Silicon release build asks for compact unwind, so its executable 
   assert.doesNotMatch(planShaders(t, { metal: true, env: quiet }).cargo, /force-unwind-tables|compact-unwind/);
   const kept = planShaders(t, { metal: true, env: { ...quiet, CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: "-C target-cpu=apple-m1" } }, "--release");
   assert.ok(kept.cargo.includes(` CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=-C\\ target-cpu=apple-m1\\ ${compact} `), kept.cargo);
-  assert.match(planShaders(t, { metal: true, env: { ...quiet, RUSTFLAGS: "-C debuginfo=0" } }, "--release").stderr, /RUSTFLAGS overrides the release build's compact unwind flags/);
+  for (const name of ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"]) {
+    const overridden = planShaders(t, { metal: true, env: { ...quiet, [name]: "-C debuginfo=0" } }, "--release");
+    assert.match(overridden.stderr, new RegExp(`warning: ${name} overrides the release build's compact unwind flags`), name);
+    assert.ok(!overridden.cargo.includes(` -u ${name} `), overridden.cargo);
+  }
+});
+
+test("a release build drops an exported but empty RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS, which Cargo would otherwise take as an override of the compact unwind flags (#8235)", onMac, (t) => {
+  const unset = { RUSTFLAGS: undefined, CARGO_ENCODED_RUSTFLAGS: undefined, CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: undefined };
+  const bothEmpty = planShaders(t, { metal: true, env: { ...unset, RUSTFLAGS: "", CARGO_ENCODED_RUSTFLAGS: "" } }, "--release");
+  assert.ok(bothEmpty.cargo.includes(" env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS CARGO_TARGET_DIR="), bothEmpty.cargo);
+  assert.doesNotMatch(bothEmpty.stderr, /overrides the release build/);
+  for (const name of ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"]) {
+    const one = planShaders(t, { metal: true, env: { ...unset, [name]: "" } }, "--release");
+    assert.ok(one.cargo.includes(` env -u ${name} CARGO_TARGET_DIR=`), one.cargo);
+    assert.doesNotMatch(one.stderr, /overrides the release build/);
+  }
+  assert.doesNotMatch(planShaders(t, { metal: true, env: unset }, "--release").cargo, / -u /);
+  assert.doesNotMatch(planShaders(t, { metal: true, env: { ...unset, RUSTFLAGS: "" } }).cargo, / -u /);
 });
 
 const shippedFloor = () => readFileSync(join(root, "version.env"), "utf8").match(/^ARDIA_MIN_MACOS=(.+)$/m)?.[1].trim();

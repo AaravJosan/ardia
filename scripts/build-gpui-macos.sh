@@ -205,14 +205,19 @@ if [[ -n "$rust_target" ]]; then
 fi
 cargo_flags+=(${target_flags[@]+"${target_flags[@]}"})
 release_rustflags=()
+empty_rustflags_unset=()
 if [[ $release -eq 1 ]]; then
   profile="release"
   cargo_flags+=(--release)
   compact_unwind="-C force-unwind-tables=no -C llvm-args=--emit-compact-unwind-non-canonical=true"
   release_rustflags=("CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS }$compact_unwind")
-  if [[ -n "${RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:-}" ]]; then
-    printf 'build-gpui-macos: warning: RUSTFLAGS overrides the release build'\''s compact unwind flags (%s), so the Apple Silicon executable keeps ~9 MB of DWARF __eh_frame for macOS to scan on a first launch\n' "$compact_unwind" >&2
-  fi
+  for rustflags_var in RUSTFLAGS CARGO_ENCODED_RUSTFLAGS; do
+    if [[ -n "${!rustflags_var:-}" ]]; then
+      printf 'build-gpui-macos: warning: %s overrides the release build'\''s compact unwind flags (%s), so the Apple Silicon executable keeps ~9 MB of DWARF __eh_frame for macOS to scan on a first launch\n' "$rustflags_var" "$compact_unwind" >&2
+    elif [[ -n "${!rustflags_var+set}" ]]; then
+      empty_rustflags_unset+=(-u "$rustflags_var")
+    fi
+  done
 fi
 if [[ $test_build -eq 1 ]]; then
   cargo_flags+=(--features test-build)
@@ -486,7 +491,7 @@ if [[ $skip_build -eq 0 ]]; then
   fi
   deployment_target="${MACOSX_DEPLOYMENT_TARGET:-$(app_version_setting ARDIA_MIN_MACOS)}"
   [[ -n "$deployment_target" ]] || fail "version.env has no ARDIA_MIN_MACOS for the binaries to link for"
-  run ${slot[@]+"${slot[@]}"} env CARGO_TARGET_DIR="$target_dir" ${release_rustflags[@]+"${release_rustflags[@]}"} ARDIA_LINK_CHROMIUM_FRAMEWORK="$link_fw" MACOSX_DEPLOYMENT_TARGET="$deployment_target" cargo "${cargo_flags[@]}" --manifest-path "$repo/Cargo.toml"
+  run ${slot[@]+"${slot[@]}"} env ${empty_rustflags_unset[@]+"${empty_rustflags_unset[@]}"} CARGO_TARGET_DIR="$target_dir" ${release_rustflags[@]+"${release_rustflags[@]}"} ARDIA_LINK_CHROMIUM_FRAMEWORK="$link_fw" MACOSX_DEPLOYMENT_TARGET="$deployment_target" cargo "${cargo_flags[@]}" --manifest-path "$repo/Cargo.toml"
 fi
 if [[ $dry -eq 0 && ! -x "$binary" ]]; then
   fail "$binary isn't built; drop --skip-build"
