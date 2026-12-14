@@ -32,7 +32,11 @@ errors, iOS 26 minimum, iPhone only.
 - `ArdiaUI/`: a local Swift package with one module per feature. It builds for iOS and macOS, so most tests run with
   `swift test`.
   - `ArdiaDesign`: tokens, glass, motion, haptics, components, the cross-module contracts in `Contracts/` and
-    `Identity/AppIdentity.swift`.
+    `Identity/AppIdentity.swift`. It follows the desktop design system from #9328: 12 `SemanticColor` roles with
+    `SemanticPair` contrast floors, five `CornerTier`s, a `TextRole` scale (`.textRole(_:)`), `ArdiaButtonStyle`
+    kinds and a shared `.loading(_:)` busy state. `DesignTokenGuardTests` rejects raw colors and token radii outside
+    `ArdiaDesign`, and ratchets raw `.system(size:)` fonts and hand-built controls (`onTapGesture`, plain button
+    styles) against a per-file baseline that may only shrink.
   - `ArdiaShell`: `AppModel`, routes, the root view, toasts, link intake and the `CoreServices` protocol.
   - `ArdiaSystem`: App Group paths, outbox, share sheet views, widgets data, Spotlight, quick actions and debug screens.
   - `ArdiaIntegration`: the intent router, app link signer, Spotlight tab indexer and quick actions wiring.
@@ -170,6 +174,12 @@ UI
   Transparency disables the slider and drops the veil.
 - The paste row detects clipboard patterns without reading them and reads only on tap, so no paste banner appears.
 - Archive Inactive Tabs defaults to Never.
+- Leaving Ardia floats only a video playing full screen (video or element full screen). WebKit does that itself: its
+  AVKit player exists only in full screen or full-screen standby, and it always lets AVKit start Picture in Picture on
+  entering the background. An inline video has no such player, and asking it to float from the resign-active or
+  scene-phase change races iOS (cancelled and paused, or a stuck mode with no window; #4845, #9637). Don't retry
+  that. With Keep Playing off, leaving spares full-screen videos and pauses whatever hasn't floated 1.5 s later
+  (`MediaDeparture`).
 
 Security (every external input is untrusted)
 - Every URL from typing, pasting, links, intents, widgets, extensions or sync goes through `validate_external_url`
@@ -249,8 +259,9 @@ These are read only when `ArdiaTestBuild` is YES (the Debug configuration). Rele
   full list.
 - `-ArdiaPageURL <url>`, `-ArdiaFind <query>`, `-ArdiaPageOverlay <name>`, `-ArdiaBrowseDelay <0-60 s>` stage the
   browsing screen (`BrowsingLaunch.swift`).
-- `-ArdiaSystemScreen share|share-many|share-mac|share-not-paired|share-offline|share-links|share-refused|action|widgets|lock-screen`
-  shows the extension and widget screens inside the app.
+- `-ArdiaSystemScreen share|share-many|share-mac|share-not-paired|share-offline|share-links|share-refused|action|widgets|lock-screen|design-system`
+  shows the extension and widget screens inside the app. `design-system` opens the Design System gallery, which test
+  builds also show under Settings → About → Debug.
 
 ## Known gaps and what is not verified
 
