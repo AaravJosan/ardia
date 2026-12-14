@@ -1575,7 +1575,7 @@ impl AppCoordinator {
             EngineEvent::Service(service) => match service.topic_kind() {
                 ardia_engine::ServiceTopic::ExtensionsChanged => {
                     self.password_app_extension_changed(&service);
-                    self.extensions_changed();
+                    self.extensions_changed(service.profile.as_deref());
                 }
                 ardia_engine::ServiceTopic::ExtensionInstalled => {
                     self.extension_installed(&service);
@@ -1584,13 +1584,8 @@ impl AppCoordinator {
                     self.extension_install_invalidated(&service);
                 }
                 ardia_engine::ServiceTopic::ExtensionsAction => {
-                    if service
-                        .payload
-                        .get("kind")
-                        .and_then(serde_json::Value::as_str)
-                        == Some("registry")
-                    {
-                        self.extensions_changed();
+                    if self.extension_action_needs_list(&service) {
+                        self.extensions_changed(service.profile.as_deref());
                     } else {
                         self.extension_actions_changed();
                     }
@@ -1665,7 +1660,7 @@ impl AppCoordinator {
                 if let Some(tab) = tab.and_then(|tab| self.state_tab(tab))
                     && !extension.is_empty()
                 {
-                    self.run_extension_action(&tab, extension);
+                    self.extension_shortcut(&tab, extension);
                 }
             }
             EngineEvent::TitleChanged { .. }
@@ -2177,6 +2172,7 @@ impl AppCoordinator {
                 wanted_slot && !visible_slot
             };
             self.flush_hard_reload(&known, tab, false);
+            self.resume_extension_action(&state_window, &known);
             let moved = state
                 .tab(known.as_str())
                 .is_some_and(|t| t.window_id != state_window);
