@@ -701,6 +701,11 @@ fn dedupe_remote<'r>(remote: &'r [String], query: &str) -> Vec<&'r str> {
         .collect()
 }
 
+fn is_subsequence(needle: &str, haystack: &str) -> bool {
+    let mut rest = haystack.chars();
+    needle.chars().all(|n| rest.any(|h| h == n))
+}
+
 fn action_row(action: &CommandAction) -> Suggestion {
     Suggestion::Action {
         id: action.id.clone(),

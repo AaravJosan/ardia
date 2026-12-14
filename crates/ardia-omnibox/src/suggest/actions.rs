@@ -1,4 +1,4 @@
-use super::CommandAction;
+use super::{CommandAction, is_subsequence};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -73,11 +73,6 @@ fn fuzzy_score(q: &str, tokens: &[&str], name: &ActionName) -> f64 {
         }
     }
     score - words.len() as f64
-}
-
-fn is_subsequence(needle: &str, haystack: &str) -> bool {
-    let mut rest = haystack.chars();
-    needle.chars().all(|n| rest.any(|h| h == n))
 }
 
 pub fn match_actions<'a>(
