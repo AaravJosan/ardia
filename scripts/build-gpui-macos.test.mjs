@@ -204,6 +204,19 @@ test("a strict build never turns on run-time shaders by itself, so a shipped app
   assert.match(planShaders(t, { metal: false }, "--release", "--runtime-shaders").cargo, runtimeShaders);
 });
 
+test("an Apple Silicon release build asks for compact unwind, so its executable keeps ~60 KB of DWARF __eh_frame instead of ~9 MB that macOS scans on a first launch (#8235)", onMac, (t) => {
+  const quiet = { RUSTFLAGS: "", CARGO_ENCODED_RUSTFLAGS: "", CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: "", CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS: "" };
+  const compact = "-C\\ force-unwind-tables=no\\ -C\\ llvm-args=--emit-compact-unwind-non-canonical=true";
+  const release = planShaders(t, { metal: true, env: quiet }, "--release");
+  assert.ok(release.cargo.includes(` CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=${compact} `), release.cargo);
+  assert.doesNotMatch(release.cargo, /X86_64_APPLE_DARWIN_RUSTFLAGS/);
+  assert.doesNotMatch(release.stderr, /RUSTFLAGS overrides/);
+  assert.doesNotMatch(planShaders(t, { metal: true, env: quiet }).cargo, /force-unwind-tables|compact-unwind/);
+  const kept = planShaders(t, { metal: true, env: { ...quiet, CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: "-C target-cpu=apple-m1" } }, "--release");
+  assert.ok(kept.cargo.includes(` CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=-C\\ target-cpu=apple-m1\\ ${compact} `), kept.cargo);
+  assert.match(planShaders(t, { metal: true, env: { ...quiet, RUSTFLAGS: "-C debuginfo=0" } }, "--release").stderr, /RUSTFLAGS overrides the release build's compact unwind flags/);
+});
+
 const shippedFloor = () => readFileSync(join(root, "version.env"), "utf8").match(/^ARDIA_MIN_MACOS=(.+)$/m)?.[1].trim();
 
 test("every Mac build compiles and links for the macOS floor releases ship, so the Swift runtime is the OS's /usr/lib/swift and not @rpath (#8687)", onMac, (t) => {
