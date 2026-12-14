@@ -417,6 +417,7 @@ impl Tabs {
         &self,
         commit: NavigationCommit,
     ) -> CoreResult<NavigationOutcome> {
+        self.inner.worker.ensure_open()?;
         Ok(self.inner.store.commit_navigation(commit)?)
     }
 

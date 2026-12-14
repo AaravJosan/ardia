@@ -51,11 +51,14 @@ impl Store {
     pub(crate) fn amend_visit_deferred(
         &self,
         mut visit: history::Visit,
-        url: Option<String>,
-        title: Option<String>,
+        url: Option<&str>,
+        title: Option<&str>,
     ) -> StoreResult<(history::Visit, Option<history::HistoryChange>)> {
-        let next_url = url.filter(|u| history::keeps_url(u));
-        let next_title = title.filter(|t| !t.is_empty());
+        let next_url = url
+            .map(history::stored_text)
+            .filter(|u| history::keeps_url(u))
+            .map(str::to_owned);
+        let next_title = title.map(history::stored_title).filter(|t| !t.is_empty());
         if next_url.is_none() && next_title.is_none() {
             return Ok((visit, None));
         }
@@ -368,19 +371,27 @@ impl Store {
 
     pub fn import_legacy(&self, source: &Path, now: i64) -> StoreResult<legacy::ImportOutcome> {
         self.db.writer().flush()?;
-        let outcome = legacy::import(&self.db, source, &self.data_dir, now)?;
+        let result = legacy::import(&self.db, source, &self.data_dir, now);
+        if let Ok((max_visit_id, received)) = self
+            .db
+            .read(|conn| Ok((history::max_id(conn)?, rows::received_receipts(conn)?)))
+        {
+            self.next_visit_id
+                .fetch_max(max_visit_id, Ordering::Relaxed);
+            if !received.is_empty() {
+                self.tabs.write().received_keys.extend(received);
+            }
+        }
+        let outcome = result?;
         if let legacy::ImportOutcome::Imported(_) = &outcome {
-            let (open, archived, received, max_visit_id, loaded) = self.db.read(|conn| {
+            let (open, archived, received, loaded) = self.db.read(|conn| {
                 Ok((
                     rows::open_tabs(conn)?,
                     rows::archived_count(conn)?,
                     rows::received_receipts(conn)?,
-                    history::max_id(conn)?,
                     settings::Settings::load(conn)?,
                 ))
             })?;
-            self.next_visit_id
-                .fetch_max(max_visit_id, Ordering::Relaxed);
             {
                 let mut data = self.tabs.write();
                 let privates = std::mem::take(&mut data.privates);

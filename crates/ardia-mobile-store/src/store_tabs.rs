@@ -121,14 +121,15 @@ impl Store {
         })
     }
 
-    fn finish(
+    fn commit_delta(
         &self,
-        meta: TabsMeta,
+        data: &TabsData,
         delta: Delta,
         opened: Option<Tab>,
         reopened: Vec<String>,
-    ) -> StoreResult<TabsOutcome> {
-        let changed = !delta.is_empty() || opened.is_some();
+        force_changed: bool,
+    ) -> StoreResult<(TabsOutcome, bool)> {
+        let changed = force_changed || !delta.is_empty() || opened.is_some();
         self.persist(&delta)?;
         let revision = if changed {
             self.revision
@@ -137,18 +138,28 @@ impl Store {
         } else {
             self.revision.load(Ordering::Acquire)
         };
+        let meta = TabsMeta::from_data(data);
+        Ok((
+            TabsOutcome {
+                revision,
+                delta,
+                opened,
+                reopened,
+                selected_id: meta.selected_id,
+                archived_count: meta.archived_count,
+                can_reopen: meta.can_reopen,
+            },
+            changed,
+        ))
+    }
+
+    fn emit_if_changed(&self, outcome: TabsOutcome, changed: bool) -> TabsOutcome {
         if changed {
-            self.emit(StoreEvent::TabsChanged { revision });
+            self.emit(StoreEvent::TabsChanged {
+                revision: outcome.revision,
+            });
         }
-        Ok(TabsOutcome {
-            revision,
-            delta,
-            opened,
-            reopened,
-            selected_id: meta.selected_id,
-            archived_count: meta.archived_count,
-            can_reopen: meta.can_reopen,
-        })
+        outcome
     }
 
     fn archived_from_db(&self, id: &str) -> StoreResult<Option<Tab>> {
@@ -175,7 +186,7 @@ impl Store {
             }
             _ => None,
         };
-        let (meta, delta, opened, reopened) = {
+        let (outcome, changed) = {
             let mut data = self.tabs.write();
             let mut delta = Delta::default();
             let mut opened = None;
@@ -244,9 +255,9 @@ impl Store {
                     data.run_auto_archive(interval, now, &mut delta);
                 }
             }
-            (TabsMeta::from_data(&data), delta, opened, reopened)
+            self.commit_delta(&data, delta, opened, reopened, false)?
         };
-        self.finish(meta, delta, opened, reopened)
+        Ok(self.emit_if_changed(outcome, changed))
     }
 
     pub fn commit_navigation(
@@ -262,7 +273,7 @@ impl Store {
                 .filter(|url| tabs::is_syncable_url(url) && is_clean_url(url)),
             ..commit
         };
-        let (meta, delta, tab_changed, tab) = {
+        let (outcome, tab_changed, tab) = {
             let mut data = self.tabs.write();
             let Some(tab) = data
                 .open
@@ -281,18 +292,10 @@ impl Store {
             };
             let mut delta = Delta::default();
             let changed = data.update(&commit.tab_id, &patch, &mut delta);
-            (TabsMeta::from_data(&data), delta, changed, tab)
+            let (outcome, _) = self.commit_delta(&data, delta, None, Vec::new(), changed)?;
+            (outcome, changed, tab)
         };
-        let mut outcome = self.finish(meta, delta, None, Vec::new())?;
-        if tab_changed && outcome.delta.is_empty() {
-            outcome.revision = self
-                .revision
-                .fetch_add(1, Ordering::AcqRel)
-                .saturating_add(1);
-            self.emit(StoreEvent::TabsChanged {
-                revision: outcome.revision,
-            });
-        }
+        let outcome = self.emit_if_changed(outcome, tab_changed);
         let (visit_id, history_change, needs_prune) = {
             let mut commits = self.commits.lock();
             let keeps_history = !tab.is_private && history::keeps_url(&commit.url);
@@ -313,8 +316,8 @@ impl Store {
                 navigation::VisitStep::Amend { visit, url, title } => {
                     let (updated, change) = self.amend_visit_deferred(
                         visit,
-                        url.then(|| commit.url.clone()),
-                        title.then(|| commit.title.clone()),
+                        url.then_some(commit.url.as_str()),
+                        title.then_some(commit.title.as_str()),
                     )?;
                     (Some(updated), change)
                 }
@@ -330,14 +333,15 @@ impl Store {
             self.emit(StoreEvent::HistoryChanged { change });
         }
         if needs_prune {
-            let live: HashSet<String> = self.with_tabs(|data| {
-                data.open
+            self.with_tabs(|data| {
+                let live: HashSet<String> = data
+                    .open
                     .iter()
                     .chain(data.privates.iter())
                     .map(|t| t.id.clone())
-                    .collect()
+                    .collect();
+                self.commits.lock().prune(&live);
             });
-            self.commits.lock().prune(&live);
         }
         Ok(navigation::NavigationOutcome {
             revision: outcome.revision,
@@ -426,15 +430,15 @@ impl Store {
         let known = self
             .db
             .read(|conn| rows::known_received_keys(conn, &keys))?;
-        let (meta, delta, reopened) = {
+        let (outcome, changed) = {
             let mut data = self.tabs.write();
             let mut delta = Delta::default();
             let mut make_id = ids::new_tab_id;
             let opened = data.receive_tabs(&incoming, &known, now, &mut make_id, &mut delta);
             let reopened = opened.into_iter().map(|t| t.id).collect();
-            (TabsMeta::from_data(&data), delta, reopened)
+            self.commit_delta(&data, delta, None, reopened, false)?
         };
-        self.finish(meta, delta, None, reopened)
+        Ok(self.emit_if_changed(outcome, changed))
     }
 
     pub fn add_shared_tab(&self, shared: &SharedTab, now: i64) -> StoreResult<TabsOutcome> {
@@ -450,13 +454,13 @@ impl Store {
         self.db.writer().flush()?;
         let key = [shared.key.clone()];
         let known: HashSet<String> = self.db.read(|conn| rows::known_received_keys(conn, &key))?;
-        let (meta, delta, opened) = {
+        let (outcome, changed) = {
             let mut data = self.tabs.write();
             let mut delta = Delta::default();
             let opened = data.add_shared_tab(&shared, &known, now, ids::new_tab_id(), &mut delta);
-            (TabsMeta::from_data(&data), delta, opened)
+            self.commit_delta(&data, delta, opened, Vec::new(), false)?
         };
-        self.finish(meta, delta, opened, Vec::new())
+        Ok(self.emit_if_changed(outcome, changed))
     }
 
     pub fn prune_archive(&self, now: i64) -> StoreResult<TabsOutcome> {

@@ -106,11 +106,11 @@ pub struct VisitCursor {
     pub id: i64,
 }
 
-fn stored_text(text: &str) -> &str {
+pub(crate) fn stored_text(text: &str) -> &str {
     text.split('\0').next().unwrap_or_default()
 }
 
-fn stored_title(title: &str) -> String {
+pub(crate) fn stored_title(title: &str) -> String {
     clamp_text(stored_text(title), LONGEST_TITLE)
 }
 

@@ -359,8 +359,16 @@ pub(crate) fn refresh_index(inner: &Inner) -> CoreResult<Arc<IncrementalIndex>> 
     let existing = state.index.read().clone();
     let next = match (existing, pending) {
         (Some(index), Pending::Pages(urls)) if urls.is_empty() => return Ok(index),
-        (Some(index), Pending::Pages(urls)) => patched_index(inner, index, &urls)?,
-        _ => Arc::new(build_index(inner)?),
+        (Some(index), Pending::Pages(urls)) => patched_index(inner, index, &urls),
+        _ => build_index(inner).map(Arc::new),
+    };
+    let next = match next {
+        Ok(next) => next,
+        Err(error) => {
+            *state.index.write() = None;
+            *state.pending.lock() = Pending::Rebuild;
+            return Err(error);
+        }
     };
     if state.closed.load(Ordering::Acquire) {
         return Err(CoreError::Closed);
