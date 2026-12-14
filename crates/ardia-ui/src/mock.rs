@@ -167,6 +167,7 @@ pub enum HostCall {
         pinned: bool,
     },
     CloseExtensionPopup(WindowId),
+    FocusPopup(WindowId),
     RemoveExtension {
         window: WindowId,
         extension: String,
@@ -2158,6 +2159,7 @@ impl UiHost for MockUiHost {
                     self.signal.emit(HostTopics::EXTENSIONS);
                 }
             }
+            ExtensionCommand::FocusPopup(window) => self.record(HostCall::FocusPopup(window)),
             ExtensionCommand::Remove {
                 window,
                 extension_id,

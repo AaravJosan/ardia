@@ -119,6 +119,7 @@ pub enum ExtensionCommand {
         pinned: bool,
     },
     ClosePopup(WindowId),
+    FocusPopup(WindowId),
     Remove {
         window: WindowId,
         extension_id: String,
