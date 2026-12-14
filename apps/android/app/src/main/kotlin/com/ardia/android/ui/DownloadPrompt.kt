@@ -28,7 +28,7 @@ object DownloadWords {
     const val FALLBACK_NAME = "download"
     const val UNKNOWN_HOST = "this page"
     private const val LONGEST_EXTENSION = 10
-    private val units = listOf("KB", "MB", "GB", "TB")
+    private val units = listOf("kB", "MB", "GB", "TB")
 
     fun summary(download: PageDownload, locale: Locale = Locale.getDefault()): DownloadSummary =
         DownloadSummary(fileName(download.fileName), host(download.url, download.referer), size(download.contentLength, locale))

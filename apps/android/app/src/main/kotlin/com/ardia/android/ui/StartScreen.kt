@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -122,8 +123,10 @@ fun StartScreen(browser: Browser) {
             else -> spaceThemes[space.syncId]
         }
     }
+    val useBackdrop = !incognito && backdropLook != null
     val gradientOf = { look: ProfileLook, theme: StoredTheme? ->
         when {
+            useBackdrop -> startGradient(look, dark, false)
             material -> listOf(scheme.surface, if (incognito) scheme.surface else scheme.surfaceContainerLow)
             theme != null -> theme.backdrop.mapNotNull { LookRgb.parse(it)?.color }.let { if (it.size == 1) it + it else it }.ifEmpty { startGradient(look, dark, incognito) }
             else -> startGradient(look, dark, incognito)
@@ -167,14 +170,15 @@ fun StartScreen(browser: Browser) {
         } else {
             StartBackdrop(stops, themeOf(currentSpace), Modifier.fillMaxSize())
         }
-        val plate = if (material) scheme.surfaceContainerHigh else startPlate(stops, dark, incognito)
-        val ink = if (material) scheme.onSurface else startInk(dark, incognito)
+        val plate = if (material && !useBackdrop) scheme.surfaceContainerHigh else startPlate(stops, dark, incognito)
+        val ink = if (material && !useBackdrop) scheme.onSurface else startInk(dark, incognito)
+        val obscured = searching || spacesOpen || airTrafficOpen
         val shelfMax = maxHeight * SHELF_SHARE
         Column(
             Modifier
                 .fillMaxWidth()
                 .height(barTop)
-                .hiddenWhile(searching)
+                .hiddenWhile(obscured)
                 .graphicsLayer {
                     alpha = shown
                     val scale = if (reduceMotion) 1f else StartLayout.CONTENT_SCALE + (1f - StartLayout.CONTENT_SCALE) * shown
@@ -187,7 +191,7 @@ fun StartScreen(browser: Browser) {
                     incognito = incognito,
                     ink = ink,
                     reduceMotion = reduceMotion,
-                    enabled = !searching,
+                    enabled = !obscured,
                     onOpen = browser::newTab,
                 )
             }
@@ -197,8 +201,8 @@ fun StartScreen(browser: Browser) {
             StartCustomizeButton(
                 plate,
                 ink,
-                Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).padding(Spacing.page).hiddenWhile(searching).graphicsLayer { alpha = shown },
-            ) { if (!searching) customizing = true }
+                Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).padding(Spacing.page).hiddenWhile(obscured).graphicsLayer { alpha = shown },
+            ) { if (!obscured) customizing = true }
         }
         StartButtons(
             browser = browser,
@@ -207,7 +211,7 @@ fun StartScreen(browser: Browser) {
             ink = ink,
             incognito = incognito,
             canReopen = snapshot.canReopen,
-            searching = searching,
+            searching = obscured,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = barCenter - StartLayout.control / 2)
@@ -215,7 +219,7 @@ fun StartScreen(browser: Browser) {
                 .padding(horizontal = StartLayout.side)
                 .widthIn(max = StartLayout.maxBarWidth)
                 .fillMaxWidth()
-                .hiddenWhile(searching)
+                .hiddenWhile(obscured)
                 .graphicsLayer { alpha = shown },
         )
         AnimatedVisibility(
@@ -223,7 +227,7 @@ fun StartScreen(browser: Browser) {
             enter = slideInHorizontally(tween(300, easing = EmphasizedDecelerate)) { it / 4 } + fadeIn(tween(150)),
             exit = slideOutHorizontally(tween(200, easing = EmphasizedAccelerate)) { it / 4 } + fadeOut(tween(150)),
         ) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).blockUnderneath()) {
                 SyncedSpacesScreen(browser) { spacesOpen = false }
             }
         }
@@ -233,7 +237,7 @@ fun StartScreen(browser: Browser) {
             enter = slideInHorizontally(tween(300, easing = EmphasizedDecelerate)) { it / 4 } + fadeIn(tween(150)),
             exit = slideOutHorizontally(tween(200, easing = EmphasizedAccelerate)) { it / 4 } + fadeOut(tween(150)),
         ) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).blockUnderneath()) {
                 AirTrafficPane(browser) { airTrafficOpen = false }
             }
         }
@@ -395,6 +399,14 @@ private fun StartCircle(glyph: ImageVector, label: String, plate: Color, ink: Co
 private const val SHELF_SHARE = 0.55f
 
 private fun Modifier.hiddenWhile(hidden: Boolean): Modifier = if (hidden) clearAndSetSemantics { } else this
+
+private fun Modifier.blockUnderneath(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            awaitPointerEvent().changes.forEach { it.consume() }
+        }
+    }
+}
 
 private fun spaceLook(colorChoice: String?, space: ViewProfile): ProfileLook =
     ProfileLook.forApp(colorChoice, syncEnabled = true, profileColor = space.color, profileThemeColors = space.theme?.colors.orEmpty(), profileDarkThemeColors = space.theme?.darkColors)
