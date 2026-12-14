@@ -780,12 +780,12 @@ impl Tx<'_> {
             .groups
             .get(&group)
             .is_some_and(|g| g.parent_id.is_some());
+        let tree: Vec<GroupId> = std::iter::once(group.clone())
+            .chain(groups::descendants(&self.s.groups, group.as_str()))
+            .collect();
         if let Some(pinned) = patch.pinned.filter(|_| !nested) {
-            let tree: Vec<GroupId> = std::iter::once(group.clone())
-                .chain(groups::descendants(&self.s.groups, group.as_str()))
-                .collect();
-            for id in tree {
-                if let Some(g) = self.group_mut(&id) {
+            for id in &tree {
+                if let Some(g) = self.group_mut(id) {
                     g.pinned = pinned;
                 }
             }
@@ -793,6 +793,7 @@ impl Tx<'_> {
         }
         if let Some(before) = before {
             self.with_mirrors_unpinned(&before, &group);
+            self.dissolve_lone_groups(&tree);
         }
         Ok(())
     }

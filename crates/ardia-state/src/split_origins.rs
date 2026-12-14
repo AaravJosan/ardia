@@ -77,10 +77,6 @@ impl OriginGroup {
             pin_key: group.pin_key.clone(),
         }
     }
-
-    pub fn dissolves_when_alone(&self) -> bool {
-        self.auto_ungroup && self.pinned_opener_id.is_none() && !self.pinned
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

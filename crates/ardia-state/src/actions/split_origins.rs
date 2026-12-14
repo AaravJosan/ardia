@@ -241,9 +241,17 @@ impl Tx<'_> {
             return false;
         }
         entries.sort_by_key(|(_, origin)| std::cmp::Reverse(origin.index));
-        for (tab_id, origin) in entries {
-            self.restore_single_origin(window, &tab_id, &origin);
+        for (tab_id, origin) in &entries {
+            self.restore_single_origin(window, tab_id, origin);
         }
+        let holding: Vec<GroupId> = self
+            .s
+            .groups
+            .values()
+            .filter(|g| entries.iter().any(|(t, _)| g.tab_ids.contains(t)))
+            .map(|g| g.id.clone())
+            .collect();
+        self.dissolve_lone_groups(&holding);
         self.reorder_window(window);
         true
     }
@@ -280,25 +288,17 @@ impl Tx<'_> {
         if left != *self.s.groups {
             self.set_groups(left);
         }
-        let existing_at = origin.groups.iter().rposition(|og| {
-            self.s
-                .groups
-                .get(&og.id)
-                .is_some_and(|g| g.window_id == tab.window_id && g.profile_id == tab.profile_id)
-        });
-        let rebuilt_from = existing_at.map_or(0, |k| k + 1);
-        let rebuilt = origin.groups[rebuilt_from..]
-            .iter()
-            .take_while(|og| !og.dissolves_when_alone())
-            .count();
-        let chain = &origin.groups[..rebuilt_from + rebuilt];
-        let placement_group = if chain.is_empty() {
+        let placement_group = if origin.groups.is_empty() {
             self.restore_origin_pin(tab_id, origin);
             None
         } else {
             let mut next = (*self.s.groups).clone();
-            let target_gid = if existing_at == Some(chain.len() - 1) {
-                let gid = chain[chain.len() - 1].id.clone();
+            let existing_at = origin.groups.iter().rposition(|og| {
+                next.get(&og.id)
+                    .is_some_and(|g| g.window_id == tab.window_id && g.profile_id == tab.profile_id)
+            });
+            let target_gid = if existing_at == Some(origin.groups.len() - 1) {
+                let gid = origin.groups[origin.groups.len() - 1].id.clone();
                 if let Some(g) = next.get_mut(&gid)
                     && !g.tab_ids.contains(tab_id)
                 {
@@ -308,10 +308,10 @@ impl Tx<'_> {
                 gid
             } else {
                 let (mut parent_id, start_idx) = match existing_at {
-                    Some(k) => (Some(chain[k].id.clone()), k + 1),
+                    Some(k) => (Some(origin.groups[k].id.clone()), k + 1),
                     None => (None, 0),
                 };
-                for og in &chain[start_idx..] {
+                for og in &origin.groups[start_idx..] {
                     if parent_id.as_ref().is_some_and(|p| {
                         groups::depth(&next, p.as_str()) >= groups::MAX_GROUP_DEPTH
                     }) {
@@ -371,7 +371,7 @@ impl Tx<'_> {
                 t.pinned_url = pinned_url;
                 t.pin_key = pin_key;
             }
-            existing_at.map(|i| &chain[i].id)
+            existing_at.map(|i| &origin.groups[i].id)
         };
         self.place_restored_tab(window, tab_id, origin, placement_group);
     }
