@@ -1227,6 +1227,7 @@ internal class WebViewPage(
         val history = runCatching {
             if (web.copyBackForwardList().size == 0) null else Triple(Bundle().also { saveInto(web, it) }, web.canGoBack(), web.canGoForward())
         }.getOrNull()
+        if (!released) media.captureForDiscard(currentPageUrl())
         tearDown(web)
         if (released) return
         savedBundle = history?.first

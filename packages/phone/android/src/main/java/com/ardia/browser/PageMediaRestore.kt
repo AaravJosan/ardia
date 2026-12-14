@@ -58,9 +58,11 @@ data class PageMediaRestore(
         private const val LONGEST_URL = 4096
         private const val END_MARGIN_SECONDS = 0.25
 
+        fun played(report: PageMediaReport): Boolean = report.plays > 0 || report.playback > 0 || report.state == PageMediaState.Playing
+
         fun from(url: String?, report: PageMediaReport, position: Double, frameOrigin: String?): PageMediaRestore? {
             if (report.state == PageMediaState.None || report.ended) return null
-            if (report.plays <= 0 && report.playback <= 0 && report.state != PageMediaState.Playing) return null
+            if (!played(report)) return null
             val duration = report.duration?.takeIf { it.isFinite() && it > 0.0 && it <= PageMediaMessage.LONGEST_DURATION } ?: return null
             if (!position.isFinite() || position <= 0.0 || position >= duration - END_MARGIN_SECONDS) return null
             val cleanUrl = cleanWebUrl(url) ?: return null

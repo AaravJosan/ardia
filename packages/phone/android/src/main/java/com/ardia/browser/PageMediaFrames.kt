@@ -195,6 +195,7 @@ class PageMediaFrames<R : Any>(private val isTop: (R) -> Boolean = { false }) {
         frames.clear()
         known.clear()
         held.clear()
+        origins.clear()
         continuing.clear()
         transferUntil = Long.MIN_VALUE
     }

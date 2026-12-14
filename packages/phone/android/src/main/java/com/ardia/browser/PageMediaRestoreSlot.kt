@@ -17,16 +17,17 @@ class PageMediaRestoreSlot {
         return true
     }
 
-    fun latest(snapshot: PageMediaRestore?, url: String?): PageMediaRestore? = snapshot ?: kept?.takeIf { it.matchesUrl(url) }
+    fun latest(snapshot: PageMediaRestore?, playedSince: Boolean, url: String?): PageMediaRestore? =
+        snapshot ?: kept?.takeIf { !playedSince && it.matchesUrl(url) }
 
-    fun capture(snapshot: PageMediaRestore?, url: String?) {
-        kept = latest(snapshot, url)
+    fun capture(snapshot: PageMediaRestore?, playedSince: Boolean, url: String?) {
+        kept = latest(snapshot, playedSince, url)
         applied = false
     }
 
     fun restoreFrom(bundle: Bundle?, pendingUrl: String?, fallbackUrl: String?) {
         val target = pendingUrl ?: fallbackUrl
-        if (kept == null && bundle != null) {
+        if (bundle != null) {
             kept = PageMediaRestore.readFrom(bundle)?.takeIf { target == null || it.matchesUrl(target) }
             applied = false
         } else if (pendingUrl != null && kept?.matchesUrl(pendingUrl) == false) {

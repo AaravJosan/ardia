@@ -64,10 +64,10 @@ internal class PageMedia(
     }
 
     fun saveInto(bundle: Bundle, url: String?) {
-        restore.latest(publisher.bestSnapshot(url), url)?.writeTo(bundle)
+        restore.latest(publisher.bestSnapshot(url), publisher.playedSinceLoad, url)?.writeTo(bundle)
     }
 
-    fun captureForDiscard(url: String?) = restore.capture(publisher.bestSnapshot(url), url)
+    fun captureForDiscard(url: String?) = restore.capture(publisher.bestSnapshot(url), publisher.playedSinceLoad, url)
 
     fun restoreFrom(bundle: Bundle?, pendingUrl: String?, fallbackUrl: String?) = restore.restoreFrom(bundle, pendingUrl, fallbackUrl)
 

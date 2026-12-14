@@ -50,6 +50,8 @@ class PageMediaPublisher<R : Any>(
         return PageMediaRestore.from(url, report, position, intake.frames.originOf(frame.reply))
     }
 
+    val playedSinceLoad: Boolean get() = intake.frames.best()?.report?.let(PageMediaRestore::played) == true
+
     fun forget(reply: R) {
         val before = control.revision
         control.forget(reply)

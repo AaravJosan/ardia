@@ -173,7 +173,7 @@ class PageMediaRestoreTest {
     fun appliedRestoreSurvivesAnotherDiscardBeforeThePersonPlaysAgain() {
         val page = "https://video.example/watch?v=1"
         val slot = PageMediaRestoreSlot()
-        slot.capture(PageMediaRestore.from(page, report(), 120.0, null), page)
+        slot.capture(PageMediaRestore.from(page, report(), 120.0, null), false, page)
         assertTrue(slot.wantsScript)
         assertNull(slot.answer("https://evil.example", true, page))
         assertNotNull(slot.answer("https://video.example", true, page))
@@ -184,12 +184,12 @@ class PageMediaRestoreTest {
 
         val unplayedAfterRestore = PageMediaRestore.from(page, report(plays = 0, playback = 0), 120.0, null)
         assertNull(unplayedAfterRestore)
-        slot.capture(unplayedAfterRestore, page)
+        slot.capture(unplayedAfterRestore, false, page)
         assertTrue(slot.wantsScript)
-        assertEquals(120.0, slot.latest(null, page)!!.position, 0.001)
+        assertEquals(120.0, slot.latest(null, false, page)!!.position, 0.001)
 
         val bundle = Bundle()
-        slot.latest(null, page)!!.writeTo(bundle)
+        slot.latest(null, false, page)!!.writeTo(bundle)
         val revived = PageMediaRestoreSlot()
         revived.restoreFrom(bundle, null, page)
         assertTrue(revived.wantsScript)
@@ -197,6 +197,70 @@ class PageMediaRestoreTest {
         assertFalse(slot.navigatingTo("$page#chapter"))
         assertTrue(slot.navigatingTo("https://video.example/watch?v=2"))
         assertFalse(slot.wantsScript)
-        assertNull(slot.latest(null, page))
+        assertNull(slot.latest(null, false, page))
+    }
+
+    @Test
+    fun playingARestoredVideoToTheEndOrBackToZeroDropsTheRetainedRestore() {
+        val page = "https://video.example/watch?v=1"
+        for (finish in listOf(
+            "\"state\":\"paused\",\"ended\":true,\"plays\":1,\"duration\":600,\"position\":600",
+            "\"state\":\"paused\",\"plays\":1,\"duration\":600,\"position\":0",
+        )) {
+            val publisher = PageMediaPublisher<String>(
+                pageId = "tab-1",
+                isPrivate = false,
+                clock = { 1_000L },
+                wallClock = { 10_000.0 },
+                timers = { _, _ -> },
+                post = { _, _ -> true },
+                heardBy = { _, _ -> },
+                emit = { },
+            )
+            val slot = PageMediaRestoreSlot()
+            slot.capture(PageMediaRestore.from(page, report(), 120.0, null), false, page)
+            assertTrue(slot.applied("https://video.example", true, page))
+            val gen = publisher.currentGeneration
+            val restored = PageMediaScript.PREFIX + """{"type":"media","token":"aaaaaaaa","state":"paused","plays":0,"playback":0,"duration":600,"position":120,"hasVideo":true}"""
+            assertTrue(publisher.heard(restored, "top", gen, fromTop = true, origin = "https://video.example"))
+            assertFalse(publisher.playedSinceLoad)
+            assertEquals(120.0, slot.latest(publisher.bestSnapshot(page), publisher.playedSinceLoad, page)!!.position, 0.001)
+
+            val done = PageMediaScript.PREFIX + """{"type":"media","token":"aaaaaaaa",$finish,"hasVideo":true}"""
+            assertTrue(publisher.heard(done, "top", gen, fromTop = true, origin = "https://video.example"))
+            assertNull(publisher.bestSnapshot(page))
+            assertTrue(publisher.playedSinceLoad)
+            assertNull(slot.latest(publisher.bestSnapshot(page), publisher.playedSinceLoad, page))
+            slot.capture(publisher.bestSnapshot(page), publisher.playedSinceLoad, page)
+            assertFalse(slot.wantsScript)
+            assertNull(slot.latest(null, false, page))
+        }
+    }
+
+    @Test
+    fun rendererLossAfterAnAppliedRestoreReArmsItForTheRevivedWebView() {
+        val page = "https://video.example/watch?v=1"
+        val slot = PageMediaRestoreSlot()
+        slot.capture(PageMediaRestore.from(page, report(), 120.0, null), false, page)
+        assertTrue(slot.applied("https://video.example", true, page))
+        assertFalse(slot.wantsScript)
+
+        val bundle = Bundle()
+        slot.latest(null, false, page)!!.writeTo(bundle)
+        slot.restoreFrom(bundle, null, page)
+        assertTrue(slot.wantsScript)
+        assertNotNull(slot.answer("https://video.example", true, page))
+
+        assertTrue(slot.applied("https://video.example", true, page))
+        slot.capture(null, false, page)
+        assertTrue(slot.wantsScript)
+        slot.restoreFrom(null, null, page)
+        assertTrue(slot.wantsScript)
+        assertEquals(120.0, PageMediaRestore.readFrom(bundle)!!.position, 0.001)
+
+        assertTrue(slot.applied("https://video.example", true, page))
+        slot.restoreFrom(Bundle(), null, page)
+        assertFalse(slot.wantsScript)
+        assertNull(slot.latest(null, false, page))
     }
 }
