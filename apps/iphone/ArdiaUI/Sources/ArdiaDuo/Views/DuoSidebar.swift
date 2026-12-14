@@ -17,6 +17,7 @@ struct DuoSidebar: View {
   @Environment(\.colorScheme) private var scheme
   @Environment(\.glassClarity) private var clarity
   @State private var pins: [OmniboxPin] = []
+  @State private var chosenIncognito: Bool?
   @State private var sidebar = DuoSidebarState.shared
 
   private let session = WebSession.shared
@@ -59,6 +60,8 @@ struct DuoSidebar: View {
     .accessibilityElement(children: .contain)
     .accessibilityLabel(variant == .overlay ? "Sidebar" : "Tabs")
     .task(id: PinsLoad(spaceID: spaces?.currentSpaceID, opening: sidebar.openings)) { await loadPins() }
+    .onChange(of: sidebar.openings) { chosenIncognito = nil }
+    .onChange(of: model.selectedTab?.id) { chosenIncognito = nil }
   }
 
   private struct PinsLoad: Hashable {
@@ -66,7 +69,9 @@ struct DuoSidebar: View {
     var opening: Int
   }
 
-  private var incognito: Bool { model.selectedTab?.isPrivate ?? model.isIncognito }
+  private var incognito: Bool {
+    DuoSidebarList.incognito(chosen: chosenIncognito, selected: model.selectedTab, fallback: model.isIncognito)
+  }
 
   private var selectedPage: PageState? {
     guard let selected = model.selectedTab, selected.hasPage else { return nil }
@@ -82,6 +87,7 @@ struct DuoSidebar: View {
     HStack(spacing: DuoMetrics.sidebarHeaderGap) {
       spaceTitle
         .frame(maxWidth: .infinity, alignment: .leading)
+      incognitoSwitch
       moreMenu
       if variant == .overlay {
         Button("Hide Sidebar", systemImage: "sidebar.left", action: close)
@@ -151,6 +157,24 @@ struct DuoSidebar: View {
     }
     .font(.body.weight(.semibold))
     .foregroundStyle(.primary)
+  }
+
+  private var incognitoSwitch: some View {
+    let on = incognito
+    return Button {
+      model.haptics.play(.selection)
+      chosenIncognito = !on
+      model.isIncognito = !on
+    } label: {
+      IncognitoEyes(isOpen: on, size: DuoMetrics.sidebarRowIcon)
+        .foregroundStyle(.primary)
+        .frame(width: DuoMetrics.hitTarget, height: DuoMetrics.hitTarget)
+        .contentShape(.rect)
+    }
+    .buttonStyle(.ardiaGlyphOnGlass)
+    .accessibilityLabel("Incognito")
+    .accessibilityHint(on ? "Shows your tabs." : "Shows your Incognito tabs.")
+    .accessibilityAddTraits(on ? [.isToggle, .isSelected] : .isToggle)
   }
 
   private var moreMenu: some View {
@@ -323,7 +347,7 @@ struct DuoSidebar: View {
 
   private func loadPins() async {
     guard let omnibox = model.core.omnibox else { return }
-    let idle = await omnibox.idle(limit: DuoMetrics.sidebarPinLimit)
+    let idle = await DuoSidebarList.idle(from: omnibox, space: spaces?.currentSpaceID, limit: DuoMetrics.sidebarPinLimit)
     guard !Task.isCancelled else { return }
     pins = idle.pins
   }
