@@ -434,7 +434,7 @@ pub fn rule_row(view: &SettingsWindowView, rule: &Rule, index: usize, last: bool
                 &view.host,
                 &view.emit,
                 rule_menu_choices(&id, index, last),
-                Msg::Command(crate::settings::panes::menu_command(&menu)),
+                Msg::Command(crate::settings::panes::fitted_menu_command(&menu)),
             )),
         )
         .into_any_element();
@@ -510,6 +510,7 @@ pub fn app_choices(
                 selected.as_deref() == Some(key.as_str()),
                 command(verb, &key),
             )
+            .verbatim()
             .after_separator(index == 0)
         }));
     }
@@ -534,6 +535,7 @@ pub fn profile_choices(
     items.extend(routable_profiles(&view.state).into_iter().enumerate().map(
         |(index, (id, name))| {
             Choice::new(name, value == Some(&id), command(verb, id.as_str()))
+                .verbatim()
                 .after_separator(index == 0)
         },
     ));
@@ -546,18 +548,33 @@ pub fn group_choices(
     value: Option<&str>,
     verb: &'static str,
 ) -> Vec<Choice> {
-    let groups = route_groups(&view.state, profile);
+    group_choices_in(&view.state, profile, value, verb)
+}
+
+pub(super) fn group_choices_in(
+    state: &ardia_state::BrowserState,
+    profile: &ProfileId,
+    value: Option<&str>,
+    verb: &'static str,
+) -> Vec<Choice> {
+    let groups = route_groups(state, profile);
     let known = value.is_none_or(|key| groups.iter().any(|g| g.key == key));
     let mut items = vec![Choice::new("None", value.is_none(), command(verb, ""))];
     if let (false, Some(key)) = (known, value) {
         items.push(Choice::new(CLOSED_GROUP, true, command(verb, key)));
     }
     items.extend(groups.into_iter().enumerate().map(|(index, group)| {
+        let label = if group.is_fallback {
+            crate::i18n::tr(&group.name).to_owned()
+        } else {
+            group.name
+        };
         Choice::new(
-            group.name,
+            label,
             value == Some(group.key.as_str()),
             command(verb, &group.key),
         )
+        .verbatim()
         .after_separator(index == 0)
     }));
     items
@@ -616,9 +633,8 @@ pub fn sheet(view: &SettingsWindowView, sheet: &RuleSheet) -> AnyElement {
             item.checked = false;
         }
     }
-    let cancel = view.emit.clone();
     let mut dialog = Dialog::sheet("rule-sheet", SheetSize::M, &p)
-        .on_dismiss(move |window, cx| cancel.send(command("sheetClose", ""), window, cx))
+        .on_dismiss(view.emit.dismiss(command("sheetClose", "")))
         .child(dialog_title(
             if editing { "Edit Rule" } else { "Add Rule" },
             Some(SharedString::new_static(
@@ -687,11 +703,8 @@ pub fn sheet(view: &SettingsWindowView, sheet: &RuleSheet) -> AnyElement {
     }
     if let Some(error) = sheet.error.clone() {
         dialog = dialog.child(
-            div()
+            crate::primitives::sheets::sheet_note(p.destructive)
                 .debug_selector(|| "rule-error".into())
-                .mt(px(10.))
-                .text_size(px(crate::primitives::tokens::type_size::caption()))
-                .text_color(p.destructive)
                 .child(error),
         );
     }

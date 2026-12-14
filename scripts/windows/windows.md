@@ -27,6 +27,20 @@ Windows engine still builds (x64 on CI's engine workflows, ARM64 on `mini`, `spe
 keeps. `scripts/windows/engine/inputs` contains the icon and `EngineApi.h` used by the Windows build and engine key.
 `ardia-sync-vectors` keeps the legacy Windows wordlist as a test fixture.
 
+## Data from the 0.2.47 app (GPUI)
+
+The GPUI app opens the folder the 0.2.47 app used, `%LOCALAPPDATA%\Ardia` (`cli.rs` `default_data_dir`), with the engine
+profile in `User Data`, so profiles, tabs and `sync.json` carry over in place. The sync key does not move by itself:
+0.2.47 sealed it with DPAPI as `Sync\sync-key-<device>.dpapi` (a name of 1 to 64 letters, digits, `-` or `_`), and the
+GPUI key store (`sync_engine/keys.rs` `SealedKeyStore`) names the same sealed key `Sync\sync-key-x<hex of device>.dpapi`
+(`os_secrets/sealed_folder.rs`). Both seal with the entropy `ardia-sync-key/v1/<device>` (plus `/test-instance` for a
+scratch folder). When the new name is missing, the key store opens the 0.2.47 name, copies the key to the new name and
+reads it back, and leaves the 0.2.47 file where it is. When the copy or the read-back fails, sync still gets the 0.2.47
+key and the move is not counted as done. A new name that exists but can't be opened is never replaced from the
+old one, and a scratch folder never opens a real instance's file. Turning sync off removes both names. A device name
+shaped like a new name (`x` or `h` followed only by hex digits) is not looked up under the old name, so it can't be
+mistaken for another device's file.
+
 ## Updates (GPUI)
 
 An installed GPUI build (`unins000.exe` beside `Ardia.exe`, and an `Ardia.build.json` naming this CPU's `gpui` shell)
@@ -453,7 +467,9 @@ The bullets below that name the React Native app describe what it did, for an up
   with it, launches it with the self-check (which then loads a page through the engine) and runs the tour's pages
   part. The release is a draft, so only the repository's own runs can fetch it; a fork's pull request skips those
   steps. A new engine build is a new release and a new `prebuilt.json`, whose `source` is the commit it was built from
-  and `key` that commit's Windows engine key (`engine/engine-key.sh --platform win <source>`).
+  and `key` that commit's Windows engine key (`engine/engine-key.sh --platform win <source>`), as keyed with this
+  checkout's `engine/engine-key.test-paths`: a new test path moves `key` and keeps the release, as a prebuilt table's
+  built-key field does.
 - A tab opened with no address shows a committed `about:blank` until its first load, which replaces that entry, so
   the first real page reports `canGoBack: false` and Back never leads to a blank page (the Mac's "ahead blank" rule).
   `downloadNavigation`'s `committedUrl` is the tab's last committed page, empty while it has only that opening page.

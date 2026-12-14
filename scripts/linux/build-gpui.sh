@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-usage='usage: scripts/linux/build-gpui.sh app-lib|plugin-host|plugin-launcher [--target-dir DIR]
+usage='usage: scripts/linux/build-gpui.sh app-lib [--cpu x64|arm64] [--target-dir DIR]
 
-Builds the GPUI Linux app library (crates/ardia-app-host, app-lib) or
-ardia-plugin-host (packages/plugin-broker, plugin-host) for x86_64 Linux
-against glibc 2.28 with cargo-zigbuild, or the static ardia-plugin-launcher
-(packages/plugin-broker, plugin-launcher) with a crt-static cargo build, so the packages install on every
+Builds the GPUI Linux app library (crates/ardia-app-host, app-lib) natively for x64 (default) or arm64 Linux
+against glibc 2.28 with cargo-zigbuild, so the packages install on every
 distribution the engine supports (RHEL 9 has glibc 2.34; a plain cargo build on
 a newer distribution needs that distribution'"'"'s glibc). It fetches the pinned
 zig and cargo-zigbuild into ~/.cache/ardia-zigbuild when they are missing and
@@ -13,33 +11,29 @@ runs that cargo-zigbuild with that zig, never a zig or cargo-zigbuild from PATH,
 checks the binary needs no newer glibc (scripts/linux/glibc_baseline.py), and
 prints its path. ARDIA_RELEASE_VERSION passes through to the build.'
 die() { echo "build-gpui.sh: $*" >&2; exit 1; }
+cpu=x64
 what=""
 target_dir=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) echo "$usage"; exit 0 ;;
-    app-lib|plugin-host|plugin-launcher) what=$1; shift ;;
+    app-lib) what=$1; shift ;;
+    --cpu) [ $# -ge 2 ] || die "--cpu needs x64 or arm64"; cpu=$2; shift 2 ;;
     --target-dir) [ $# -ge 2 ] || die "--target-dir needs a directory"; target_dir=$2; shift 2 ;;
     *) echo "$usage" >&2; exit 64 ;;
   esac
 done
 [ -n "$what" ] || { echo "$usage" >&2; exit 64; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
-[ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || die "builds the Linux x86_64 binaries on Linux x86_64 only"
-target=x86_64-unknown-linux-gnu
-if [ "$what" = plugin-launcher ]; then
-  rustup target add "$target" >/dev/null 2>&1 || true
-  target_dir=${target_dir:-${CARGO_TARGET_DIR:-$root/target}}
-  [[ "$target_dir" == /* ]] || target_dir="$root/$target_dir"
-  (cd "$root" && RUSTFLAGS="-C target-feature=+crt-static" cargo build --locked --release --manifest-path packages/plugin-broker/Cargo.toml --bin ardia-plugin-launcher --target "$target" --target-dir "$target_dir/static") >&2
-  built="$target_dir/static/$target/release/ardia-plugin-launcher"
-  [ -f "$built" ] || die "cargo built no $built"
-  echo "$built"
-  exit 0
-fi
+case "$cpu" in
+  x64) machine=x86_64; zig_sha256=24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c ;;
+  arm64) machine=aarch64; zig_sha256=f7a654acc967864f7a050ddacfaa778c7504a0eca8d2b678839c21eea47c992b ;;
+  *) die "--cpu needs x64 or arm64" ;;
+esac
+[ "$(uname -s)-$(uname -m)" = "Linux-$machine" ] || die "building for $cpu requires a Linux $machine host"
+target=$machine-unknown-linux-gnu
 glibc=2.28
 zig_version=0.14.1
-zig_sha256=24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c
 zigbuild_version=0.24.1
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/ardia-zigbuild
 zig_home="$cache/zig-$zig_version"
@@ -54,7 +48,7 @@ settle() {
 }
 if [ ! -x "$zig_bin" ]; then
   archive="$staging/zig.tar.xz"
-  curl -fsSL --retry 3 -o "$archive" "https://ziglang.org/download/$zig_version/zig-x86_64-linux-$zig_version.tar.xz" \
+  curl -fsSL --retry 3 -o "$archive" "https://ziglang.org/download/$zig_version/zig-$machine-linux-$zig_version.tar.xz" \
     || die "couldn't download zig $zig_version"
   echo "$zig_sha256  $archive" | sha256sum -c --quiet >&2 || die "zig $zig_version doesn't match its pinned SHA-256"
   mkdir "$staging/zig"
@@ -70,22 +64,11 @@ fi
 export CARGO_ZIGBUILD_ZIG_COMMAND="$zig_bin"
 export CARGO_ZIGBUILD_ZIG_COMMAND_ARGS=""
 export CARGO_ZIGBUILD_ZIG_PATH="$zig_bin"
-if [ "$what" = plugin-host ]; then
-  export CARGO_ZIGBUILD_CACHE_DIR="$cache/plugin-host-wrappers"
-fi
 rustup target add "$target" >/dev/null 2>&1 || true
 target_dir=${target_dir:-${CARGO_TARGET_DIR:-$root/target}}
 [[ "$target_dir" == /* ]] || target_dir="$root/$target_dir"
-case "$what" in
-  app-lib)
-    (cd "$root" && "$zigbuild_bin" zigbuild --locked --release -p ardia-app-host --target "$target.$glibc" --target-dir "$target_dir") >&2
-    built="$target_dir/$target/release/libardia_app_host.so"
-    ;;
-  plugin-host)
-    (cd "$root" && "$zigbuild_bin" zigbuild --locked --release --manifest-path packages/plugin-broker/Cargo.toml -p ardia-plugin-host --target "$target.$glibc" --target-dir "$target_dir") >&2
-    built="$target_dir/$target/release/ardia-plugin-host"
-    ;;
-esac
+(cd "$root" && "$zigbuild_bin" zigbuild --locked --release -p ardia-app-host --target "$target.$glibc" --target-dir "$target_dir") >&2
+built="$target_dir/$target/release/libardia_app_host.so"
 [ -f "$built" ] || die "cargo-zigbuild built no $built"
 python3 -I "$root/scripts/linux/glibc_baseline.py" "$built"
 echo "$built"

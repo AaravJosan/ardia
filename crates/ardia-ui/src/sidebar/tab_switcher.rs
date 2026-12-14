@@ -1,8 +1,15 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub mod deck;
+pub mod motion;
+mod pictures;
+pub use pictures::{settle_current, settle_target};
+
 use crate::scale::px;
+use crate::sidebar::motion_clock;
 use ardia_state::settings::{TabSwitcherOrder, TabSwitcherView};
 use ardia_state::shortcuts::Modifiers;
 use ardia_state::tabs::Tab;
@@ -21,8 +28,8 @@ use crate::window::chrome::Chrome;
 pub const COMMIT_ID: &str = "tabSwitcherCommit";
 pub const CLOSE_ROW_ID: &str = "tabSwitcherCloseRow";
 pub const KEY_ID: &str = "tabSwitcherKey";
-pub const MOUNT_AFTER: Duration = Duration::from_millis(70);
 pub const SHOW_AFTER: Duration = Duration::from_millis(140);
+pub const DECK_HOVER_SLOP: f32 = 24.0;
 pub const CARD: f32 = 168.0;
 pub const SHOT_ASPECT: f32 = 1.6;
 pub const GAP: f32 = 4.0;
@@ -41,6 +48,9 @@ pub const RING_REST: f32 = 1.0;
 pub const ICON_PREVIEW: f32 = 30.0;
 pub const ICON_LABEL: f32 = 13.0;
 pub const ICON_GLOBE: f32 = 12.0;
+pub const PANE_GAP: f32 = 2.0;
+pub const PANE_RADIUS: f32 = 4.0;
+pub const PANE_LABEL_GAP: f32 = 10.0;
 pub fn title_size() -> f32 {
     crate::primitives::tokens::type_size::small()
 }
@@ -53,6 +63,8 @@ pub const LIST_INSET: f32 = 10.0;
 pub const LIST_LINE_GAP: f32 = 1.0;
 pub const STALE_AFTER_MS: Millis = 12 * 60 * 60 * 1000;
 pub const PICTURE_LOOK_AHEAD: usize = 2;
+pub const MAX_ASKED_CARDS: usize = MAX_CARDS + 1 + 2 * PICTURE_LOOK_AHEAD;
+const SCRUB_GESTURE_IDLE: Duration = Duration::from_millis(240);
 
 pub fn keys_held(binding: Modifiers, control: bool, command: bool, option: bool) -> bool {
     (binding.control && control) || (binding.command && command) || (binding.option && option)
@@ -363,6 +375,30 @@ fn surviving_split_entry(
     split_entry(state, owner, &free, None)
 }
 
+pub fn entry_panes(state: &BrowserState, window: &str, entry: &TabId) -> Vec<TabId> {
+    let lone = || vec![entry.clone()];
+    let Some(owner) = state.window(window) else {
+        return lone();
+    };
+    let Some(split) = state.split_of(entry.as_str()) else {
+        return lone();
+    };
+    let panes: Vec<TabId> = split
+        .tab_ids()
+        .into_iter()
+        .filter(|pane| {
+            state
+                .tab(pane.as_str())
+                .is_some_and(|tab| tab.window_id == owner.id && tab.profile_id == owner.profile_id)
+        })
+        .collect();
+    if panes.len() > 1 && panes.contains(entry) {
+        panes
+    } else {
+        lone()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SplitEntry {
     pub split: ardia_state::SplitId,
@@ -507,6 +543,9 @@ pub struct Switcher {
     pub drawn: bool,
     pub revealed: Option<(usize, f32)>,
     pub wheeled: bool,
+    pub scrub_focus: Option<f32>,
+    scrub_at: Option<Instant>,
+    pub hover_anchor: Option<gpui::Point<Pixels>>,
     pub pictured: Option<HashSet<TabId>>,
     pub asked_at_show: HashSet<TabId>,
     pub late: HashSet<TabId>,
@@ -592,10 +631,14 @@ pub fn pictured_range(
     first.saturating_sub(PICTURE_LOOK_AHEAD)..(end + PICTURE_LOOK_AHEAD).min(count)
 }
 
-fn pictures_for(c: &Chrome, ids: &[TabId]) -> HashMap<TabId, std::sync::Arc<gpui::RenderImage>> {
-    ids.iter()
-        .filter_map(|id| c.host.tab_picture(id).map(|picture| (id.clone(), picture)))
-        .collect()
+fn pictures_for(c: &Chrome, ids: &[TabId]) -> Vec<(TabId, Arc<gpui::RenderImage>)> {
+    let mut pictures = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(picture) = c.host.tab_picture(id) {
+            pictures.push((id.clone(), picture));
+        }
+    }
+    pictures
 }
 
 fn retired_picture_sweep(c: &Chrome) -> Option<AnyElement> {
@@ -742,21 +785,26 @@ pub fn late_pictures(
         .collect()
 }
 
-pub fn note_late_pictures(window: &str, asked: &[TabId], pictured: impl Iterator<Item = TabId>) {
+pub fn note_late_pictures<'a>(
+    window: &str,
+    asked: &[TabId],
+    pictured: impl Iterator<Item = &'a TabId>,
+) {
     SWITCHERS.with(|s| {
         let mut s = s.borrow_mut();
         let Some(open) = s.get_mut(window) else {
             return;
         };
-        let pictured: HashSet<TabId> = pictured.collect();
         let Some(at_show) = open.pictured.as_ref() else {
-            open.pictured = Some(pictured);
+            open.pictured = Some(pictured.cloned().collect());
             open.asked_at_show = asked.iter().cloned().collect();
             return;
         };
-        for id in late_pictures(at_show, &open.asked_at_show, &open.late, &pictured) {
-            ardia_telemetry::counts::count("tab_switcher_pictures_late");
-            open.late.insert(id);
+        for id in pictured {
+            if open.asked_at_show.contains(id) && !at_show.contains(id) && !open.late.contains(id) {
+                ardia_telemetry::counts::count("tab_switcher_pictures_late");
+                open.late.insert(id.clone());
+            }
         }
     });
 }
@@ -765,12 +813,59 @@ pub const PICTURE_SETTLE: Duration = Duration::from_millis(1500);
 
 type Watched = (Option<(TabId, String, bool)>, u64);
 
+struct SyncStamp {
+    profiles: Arc<ardia_state::state::ProfileMap>,
+    windows: Arc<ardia_state::state::WindowMap>,
+    tabs: Arc<ardia_state::state::TabMap>,
+    groups: Arc<ardia_state::groups::Groups>,
+    splits: Arc<ardia_state::state::SplitMap>,
+    settings: Arc<ardia_state::settings::Settings>,
+}
+
+impl SyncStamp {
+    fn of(state: &BrowserState) -> Self {
+        Self {
+            profiles: Arc::clone(&state.profiles),
+            windows: Arc::clone(&state.windows),
+            tabs: Arc::clone(&state.tabs),
+            groups: Arc::clone(&state.groups),
+            splits: Arc::clone(&state.splits),
+            settings: Arc::clone(&state.settings),
+        }
+    }
+
+    fn matches(&self, state: &BrowserState) -> bool {
+        Arc::ptr_eq(&self.profiles, &state.profiles)
+            && Arc::ptr_eq(&self.windows, &state.windows)
+            && Arc::ptr_eq(&self.tabs, &state.tabs)
+            && Arc::ptr_eq(&self.groups, &state.groups)
+            && Arc::ptr_eq(&self.splits, &state.splits)
+            && Arc::ptr_eq(&self.settings, &state.settings)
+    }
+}
+
+struct CachedThemePanel {
+    treatment: ardia_theme::WindowTreatment,
+    dark: bool,
+    width_bits: u32,
+    height_bits: u32,
+    window_active: bool,
+    include_mean_grain: bool,
+    backdrop: crate::sidebar::peek_backdrop::PeekBackdrop,
+    fill: crate::primitives::theme_bridge::ThemedFill,
+}
+
+crate::window::forget::window_state! {
+    static PICTURE_WATCH: HashMap<String, Watched>;
+    static CLOSE_KEY_DOWN: HashSet<String>;
+    static CLOSING_ROWS: HashMap<String, HashSet<TabId>>;
+    static SWITCHERS: HashMap<String, Switcher>;
+    static SYNC_STAMPS: HashMap<String, SyncStamp>;
+}
+
 thread_local! {
-    static PICTURE_WATCH: RefCell<HashMap<String, Watched>> = RefCell::new(HashMap::new());
-    static CLOSE_KEY_DOWN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
-    static CLOSING_ROWS: RefCell<HashMap<String, HashSet<TabId>>> = RefCell::new(HashMap::new());
-    static KEY_TARGETS: RefCell<HashMap<gpui::WindowId, (String, Emit)>> = RefCell::new(HashMap::new());
-    static SWITCHERS: RefCell<HashMap<String, Switcher>> = RefCell::new(HashMap::new());
+    static KEY_TARGETS: RefCell<HashMap<gpui::WindowId, (Arc<str>, Emit)>> = RefCell::new(HashMap::new());
+    static THEME_PANEL_CACHE: RefCell<Option<CachedThemePanel>> = const { RefCell::new(None) };
     static SESSION_START: Millis = ardia_state::store::now_ms();
 }
 
@@ -821,6 +916,9 @@ pub fn move_focus(window: &str, delta: i32) -> bool {
         };
         let n = open.ids.len().max(1) as i64;
         open.index = (open.index as i64 + i64::from(delta)).rem_euclid(n) as usize;
+        open.scrub_focus = None;
+        open.scrub_at = None;
+        open.hover_anchor = None;
         true
     })
 }
@@ -879,6 +977,12 @@ pub fn step(state: &BrowserState, window: &str, backward: bool, now: Instant) ->
     CLOSING_ROWS.with(|rows| rows.borrow_mut().remove(window));
     let index = step_from(&ids, active.as_ref(), delta);
     let split_entries = split_entries_of(state, &ids);
+    motion::begin_track(window, index);
+    SYNC_STAMPS.with(|stamps| {
+        stamps
+            .borrow_mut()
+            .insert(window.to_owned(), SyncStamp::of(state))
+    });
     SWITCHERS.with(|s| {
         s.borrow_mut().insert(
             window.to_owned(),
@@ -891,6 +995,9 @@ pub fn step(state: &BrowserState, window: &str, backward: bool, now: Instant) ->
                 drawn: false,
                 revealed: None,
                 wheeled: false,
+                scrub_focus: None,
+                scrub_at: None,
+                hover_anchor: None,
                 pictured: None,
                 asked_at_show: HashSet::new(),
                 late: HashSet::new(),
@@ -927,6 +1034,8 @@ fn note_opened(state: &BrowserState, window: &str, ids: &[TabId]) {
 
 pub fn commit(state: &BrowserState, window: &str, index: Option<usize>) -> Option<TabId> {
     let open = SWITCHERS.with(|s| s.borrow_mut().remove(window))?;
+    SYNC_STAMPS.with(|stamps| stamps.borrow_mut().remove(window));
+    motion::clear_track(window);
     close_key_up(window);
     if !open.drawn && open.view != TabSwitcherView::None {
         ardia_telemetry::counts::count("tab_switcher_quick_switches");
@@ -946,60 +1055,43 @@ pub fn commit(state: &BrowserState, window: &str, index: Option<usize>) -> Optio
 
 pub fn cancel(window: &str) {
     SWITCHERS.with(|s| s.borrow_mut().remove(window));
+    SYNC_STAMPS.with(|stamps| stamps.borrow_mut().remove(window));
+    motion::clear_track(window);
     close_key_up(window);
 }
 
 pub fn forget_window(window: &str) {
-    cancel(window);
-    CLOSING_ROWS.with(|rows| rows.borrow_mut().remove(window));
-    KEY_TARGETS.with(|targets| targets.borrow_mut().retain(|_, (key, _)| key != window));
-    PICTURE_WATCH.with(|m| m.borrow_mut().remove(window));
-}
-
-pub fn settle_target(state: &BrowserState, window: &str) -> Option<(u64, TabId)> {
-    let tab = state.active_tab(window)?;
-    let loading = tab.live.loading;
-    let seen = (tab.id.clone(), tab.url.clone(), loading);
-    PICTURE_WATCH.with(|m| {
-        let mut m = m.borrow_mut();
-        let entry = m.entry(window.to_owned()).or_insert((None, 0));
-        if entry.0.as_ref() == Some(&seen) {
-            return None;
-        }
-        entry.0 = Some(seen);
-        entry.1 += 1;
-        (!loading).then(|| (entry.1, tab.id.clone()))
-    })
-}
-
-pub fn settle_current(window: &str, generation: u64) -> bool {
-    PICTURE_WATCH.with(|m| m.borrow().get(window).is_some_and(|w| w.1 == generation))
+    KEY_TARGETS.with(|targets| {
+        targets
+            .borrow_mut()
+            .retain(|_, (key, _)| key.as_ref() != window)
+    });
 }
 
 #[cfg(test)]
 pub(crate) fn kept_for(window: &str) -> Vec<(&'static str, usize)> {
-    vec![
-        ("tab_switcher::SWITCHERS", usize::from(is_open(window))),
-        (
-            "tab_switcher::PICTURE_WATCH",
-            PICTURE_WATCH.with(|m| usize::from(m.borrow().contains_key(window))),
-        ),
-        (
-            "tab_switcher::KEY_TARGETS",
-            KEY_TARGETS.with(|m| m.borrow().values().filter(|(key, _)| key == window).count()),
-        ),
-        (
-            "tab_switcher::CLOSING_ROWS",
-            CLOSING_ROWS.with(|m| usize::from(m.borrow().contains_key(window))),
-        ),
-        (
-            "tab_switcher::CLOSE_KEY_DOWN",
-            CLOSE_KEY_DOWN.with(|m| usize::from(m.borrow().contains(window))),
-        ),
-    ]
+    vec![(
+        "tab_switcher::KEY_TARGETS",
+        KEY_TARGETS.with(|m| {
+            m.borrow()
+                .values()
+                .filter(|(key, _)| key.as_ref() == window)
+                .count()
+        }),
+    )]
 }
 
 fn sync_tabs(state: &BrowserState, window: &str) {
+    let unchanged_state = SYNC_STAMPS.with(|stamps| {
+        stamps
+            .borrow()
+            .get(window)
+            .is_some_and(|stamp| stamp.matches(state))
+    });
+    if unchanged_state {
+        return;
+    }
+    let mut still_open = false;
     SWITCHERS.with(|s| {
         let mut s = s.borrow_mut();
         let Some(open) = s.get_mut(window) else {
@@ -1009,17 +1101,31 @@ fn sync_tabs(state: &BrowserState, window: &str) {
             s.remove(window);
             return;
         };
+        still_open = true;
         let present: HashSet<TabId> = state
             .view_tabs(window, None)
             .into_iter()
             .filter(|t| switchable(state, owner, t))
             .map(|t| t.id.clone())
             .collect();
-        if open.ids.iter().all(|id| present.contains(id)) {
+        let live_split = |id: &TabId| state.split_of(id.as_str()).map(|split| split.id.clone());
+        let mut splits_listed = HashSet::new();
+        let unchanged = open.ids.iter().all(|id| present.contains(id))
+            && open.ids.iter().all(|id| match state.split_of(id.as_str()) {
+                None => true,
+                Some(live) => {
+                    splits_listed.insert(live.id.clone())
+                        && open.split_entries.get(id).is_some_and(|entry| {
+                            entry.split == live.id && entry.panes == live.tab_ids()
+                        })
+                }
+            });
+        if unchanged {
             return;
         }
         let mut kept: Vec<TabId> = Vec::with_capacity(open.ids.len());
         let mut listed: HashSet<TabId> = HashSet::new();
+        let mut split_rows: HashMap<ardia_state::SplitId, usize> = HashMap::new();
         let mut split_entries: HashMap<TabId, SplitEntry> = HashMap::new();
         let mut index = None;
         let shown: HashSet<&TabId> = open.ids.iter().collect();
@@ -1033,26 +1139,66 @@ fn sync_tabs(state: &BrowserState, window: &str) {
             let Some(entry) = entry.filter(|entry| listed.insert(entry.clone())) else {
                 continue;
             };
+            let joined = live_split(&entry);
+            if let Some(row) = joined.as_ref().and_then(|live| split_rows.get(live)) {
+                if at == open.index {
+                    index = Some(*row);
+                }
+                continue;
+            }
             if at == open.index {
                 index = Some(kept.len());
             }
-            if let Some(split) = split {
-                split_entries.insert(entry.clone(), split.clone());
+            match (joined, state.split_of(entry.as_str())) {
+                (Some(live), Some(now)) => {
+                    split_rows.insert(live.clone(), kept.len());
+                    split_entries.insert(
+                        entry.clone(),
+                        SplitEntry {
+                            split: live,
+                            panes: now.tab_ids(),
+                        },
+                    );
+                }
+                _ => {
+                    if let Some(split) = split {
+                        split_entries.insert(entry.clone(), split.clone());
+                    }
+                }
             }
             kept.push(entry);
         }
         if kept.is_empty() {
             s.remove(window);
+            still_open = false;
             return;
         }
-        open.index = index.unwrap_or_else(|| open.index.min(kept.len() - 1));
+        let picked = index.unwrap_or_else(|| open.index.min(kept.len() - 1));
+        if picked != open.index {
+            motion::shift_focus(window, picked as f32 - open.index as f32);
+        }
+        open.index = picked;
+        open.scrub_focus = None;
+        open.scrub_at = None;
         open.ids = kept;
         open.split_entries = split_entries;
+    });
+    if !still_open {
+        motion::clear_track(window);
+        close_key_up(window);
+    }
+    SYNC_STAMPS.with(|stamps| {
+        let mut stamps = stamps.borrow_mut();
+        if still_open {
+            stamps.insert(window.to_owned(), SyncStamp::of(state));
+        } else {
+            stamps.remove(window);
+        }
     });
 }
 
 struct Watcher {
-    window: String,
+    window: Arc<str>,
     emit: Emit,
     animate: bool,
 }
@@ -1060,14 +1206,6 @@ struct Watcher {
 impl Element for Watcher {
     type RequestLayoutState = ();
     type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
 
     fn request_layout(
         &mut self,
@@ -1121,8 +1259,9 @@ pub fn commit_message(state: &BrowserState, window: &str, index: Option<usize>) 
     commit(state, window, index).map(|tab| Msg::Store(Action::ActivateTab { tab }))
 }
 
-fn backdrop(tab: &Tab, colors: &SwitcherColors) -> (Hsla, Hsla) {
-    let theme = tab.live.theme_color.filter(|_| !tab.url.is_empty());
+fn backdrop(c: &Chrome, tab: &Tab, colors: &SwitcherColors) -> (Hsla, Hsla) {
+    let theme = ardia_state::adaptive_dark::page_tint(c.state, tab, c.look.app_dark(c.state))
+        .filter(|_| !tab.url.is_empty());
     match theme {
         Some(color) => {
             let fill = crate::primitives::theme_bridge::hsla(color).opacity(1.0);
@@ -1147,6 +1286,57 @@ fn backdrop(tab: &Tab, colors: &SwitcherColors) -> (Hsla, Hsla) {
     }
 }
 
+pub(crate) fn render_tab_glyph(c: &Chrome, tab: &Tab, side: f32, color: Hsla) -> AnyElement {
+    tab_glyph(c, tab, side, color)
+}
+
+pub(crate) fn highlight_on_move_handler(
+    window_key: Arc<str>,
+    tab: TabId,
+) -> impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static {
+    highlight_on_move(window_key, tab)
+}
+
+pub(crate) fn pick_on_click_handler(
+    window_key: Arc<str>,
+    tab: TabId,
+    overflows: bool,
+    emit: Emit,
+) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static {
+    pick_on_click(window_key, tab, overflows, emit)
+}
+
+pub(crate) fn deck_wheel_handler(
+    key: Arc<str>,
+    content: f32,
+    viewport: f32,
+) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+    wheel(key, false, content, viewport)
+}
+
+pub(crate) fn render_pane_shot(
+    c: &Chrome,
+    tab: &Tab,
+    colors: &SwitcherColors,
+    picture: Option<std::sync::Arc<gpui::RenderImage>>,
+    radius: f32,
+) -> gpui::Div {
+    pane_shot(c, tab, colors, picture, radius)
+}
+
+pub(crate) fn pane_label_ink(tab: &Tab, entry: &TabId, colors: &SwitcherColors) -> Hsla {
+    pane_ink(tab, entry, colors)
+}
+
+pub(crate) fn render_pane_label(
+    c: &Chrome,
+    tab: &Tab,
+    ink: Hsla,
+    colors: &SwitcherColors,
+) -> AnyElement {
+    pane_label(c, tab, ink, colors)
+}
+
 fn tab_glyph(c: &Chrome, tab: &Tab, side: f32, color: Hsla) -> AnyElement {
     if tab.url.is_empty() && tab.custom_icon.is_none() {
         return div()
@@ -1161,7 +1351,7 @@ fn tab_glyph(c: &Chrome, tab: &Tab, side: f32, color: Hsla) -> AnyElement {
 }
 
 fn highlight_on_move(
-    window_key: String,
+    window_key: Arc<str>,
     tab: TabId,
 ) -> impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static {
     move |event, window, cx| {
@@ -1170,7 +1360,7 @@ fn highlight_on_move(
         }
         let changed = SWITCHERS.with(|s| {
             let mut switchers = s.borrow_mut();
-            let Some(open) = switchers.get_mut(&window_key) else {
+            let Some(open) = switchers.get_mut(window_key.as_ref()) else {
                 return false;
             };
             let Some(index) = open
@@ -1181,7 +1371,20 @@ fn highlight_on_move(
             else {
                 return false;
             };
+            if open.view == TabSwitcherView::Thumbnails {
+                let drifted = open.hover_anchor.is_none_or(|anchor| {
+                    let dx = crate::scale::points(event.position.x - anchor.x);
+                    let dy = crate::scale::points(event.position.y - anchor.y);
+                    dx.hypot(dy) >= DECK_HOVER_SLOP
+                });
+                if !drifted || !motion::focus_settled(window_key.as_ref()) {
+                    return false;
+                }
+                open.hover_anchor = Some(event.position);
+            }
             open.index = index;
+            open.scrub_focus = None;
+            open.scrub_at = None;
             open.revealed = open.revealed.map(|(_, viewport)| (index, viewport));
             true
         });
@@ -1192,30 +1395,50 @@ fn highlight_on_move(
 }
 
 fn pick_on_click(
-    window_key: String,
+    window_key: Arc<str>,
     tab: TabId,
     overflows: bool,
     emit: Emit,
 ) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static {
     move |_, window, cx| {
         cx.stop_propagation();
-        let listed = SWITCHERS.with(|s| {
-            let mut switchers = s.borrow_mut();
-            let Some(open) = switchers.get_mut(&window_key) else {
-                return false;
-            };
-            let Some(index) = open.ids.iter().position(|id| *id == tab) else {
-                return false;
-            };
-            open.index = index;
-            true
-        });
-        if !listed {
-            return;
-        }
-        note_pick(overflows);
-        emit.send(Msg::command(COMMIT_ID), window, cx);
+        pick_entry(&window_key, &tab, overflows, &emit, window, cx);
     }
+}
+
+fn pick_entry(
+    window_key: &str,
+    tab: &TabId,
+    overflows: bool,
+    emit: &Emit,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let listed = SWITCHERS.with(|s| {
+        let mut switchers = s.borrow_mut();
+        let Some(open) = switchers.get_mut(window_key) else {
+            return false;
+        };
+        let Some(index) = open.ids.iter().position(|id| id == tab) else {
+            return false;
+        };
+        open.index = index;
+        true
+    });
+    if !listed {
+        return;
+    }
+    note_pick(overflows);
+    emit.send(Msg::command(COMMIT_ID), window, cx);
+}
+
+pub(crate) fn pick_on_press_handler(
+    window_key: Arc<str>,
+    tab: TabId,
+    overflows: bool,
+    emit: Emit,
+) -> impl FnMut(Option<&gpui::accesskit::ActionData>, &mut Window, &mut App) + 'static {
+    move |_, window, cx| pick_entry(&window_key, &tab, overflows, &emit, window, cx)
 }
 
 #[derive(Clone, Copy)]
@@ -1231,7 +1454,7 @@ fn note_pick(overflows: bool) {
 }
 
 fn wheel(
-    key: String,
+    key: Arc<str>,
     list: bool,
     content: f32,
     viewport: f32,
@@ -1246,20 +1469,54 @@ fn wheel(
             delta.y
         };
         let moved = -crate::scale::points(along);
+        if !list && event.touch_phase == gpui::TouchPhase::Started {
+            SWITCHERS.with(|s| {
+                if let Some(open) = s.borrow_mut().get_mut(key.as_ref()) {
+                    open.scrub_focus = None;
+                    open.scrub_at = None;
+                }
+            });
+        }
         if moved == 0.0 {
             return;
         }
         cx.stop_propagation();
-        let now = Instant::now();
+        let now = motion_clock::now();
         let first = SWITCHERS.with(|s| {
             let mut s = s.borrow_mut();
-            let open = s.get_mut(&key)?;
-            let start = if open.offset.is_nan() {
-                0.0
-            } else {
-                open.offset
-            };
-            open.offset = scrolled_offset(start, moved, content, viewport);
+            let open = s.get_mut(key.as_ref())?;
+            if list {
+                let start = if open.offset.is_nan() {
+                    0.0
+                } else {
+                    open.offset
+                };
+                open.offset = scrolled_offset(start, moved, content, viewport);
+                motion::snap_scroll(&key, open.offset);
+            } else if open.ids.len() > 1 {
+                open.hover_anchor = None;
+                let max_index = (open.ids.len() - 1) as f32;
+                let scrub = if matches!(event.delta, gpui::ScrollDelta::Lines(_)) {
+                    open.scrub_focus = None;
+                    open.scrub_at = None;
+                    (open.index as f32 + moved.signum()).clamp(0.0, max_index)
+                } else {
+                    let stale = open
+                        .scrub_at
+                        .is_some_and(|at| now.saturating_duration_since(at) >= SCRUB_GESTURE_IDLE);
+                    if stale {
+                        open.scrub_focus = None;
+                    }
+                    let base = open.scrub_focus.unwrap_or(open.index as f32);
+                    let scrub = (base + moved / (CARD + GAP)).clamp(0.0, max_index);
+                    open.scrub_focus = Some(scrub);
+                    open.scrub_at = Some(now);
+                    motion::snap_focus(&key, scrub);
+                    scrub
+                };
+                open.index = scrub.round() as usize;
+                open.offset = (scrub * (CARD + GAP)).clamp(0.0, (content - viewport).max(0.0));
+            }
             open.revealed = Some((open.index, viewport));
             let first = open.visible(now) && !open.wheeled;
             open.wheeled |= first;
@@ -1272,115 +1529,103 @@ fn wheel(
     }
 }
 
-fn card(
+fn pane_shot(
     c: &Chrome,
     tab: &Tab,
-    pick: Pick,
     colors: &SwitcherColors,
     picture: Option<std::sync::Arc<gpui::RenderImage>>,
-) -> AnyElement {
-    let Pick { focused, overflows } = pick;
-    let (fill, glyph_color) = backdrop(tab, colors);
-    let ring = if focused {
-        c.p.accent
+    radius: f32,
+) -> gpui::Div {
+    let (fill, glyph_color) = backdrop(c, tab, colors);
+    div()
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .rounded(px(radius))
+        .overflow_hidden()
+        .bg(fill)
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|this| match picture {
+            Some(picture) => this.child(
+                gpui::img(gpui::ImageSource::Render(picture))
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .rounded(px(radius))
+                    .object_fit(gpui::ObjectFit::Cover),
+            ),
+            None => this.child(tab_glyph(c, tab, ICON_PREVIEW, glyph_color)),
+        })
+}
+
+fn pane_ink(tab: &Tab, entry: &TabId, colors: &SwitcherColors) -> Hsla {
+    rgba(if tab.id == *entry {
+        colors.title
     } else {
-        rgba(colors.rest_ring).into()
-    };
-    let title = SharedString::from(tab.display_title());
-    let emit = c.emit.clone();
-    let key = c.window.id.as_str().to_owned();
+        colors.on_panel
+    })
+    .into()
+}
+
+fn pictured_panes(state: &BrowserState, window: &str, entry: &TabId) -> Vec<TabId> {
+    entry_panes(state, window, entry)
+        .into_iter()
+        .filter(|pane| {
+            state
+                .tab(pane.as_str())
+                .is_some_and(|tab| !tab.page.is_asleep())
+        })
+        .collect()
+}
+
+fn pane_label(c: &Chrome, tab: &Tab, ink: Hsla, colors: &SwitcherColors) -> AnyElement {
     let debug_id = tab.id.clone();
     div()
-        .id(SharedString::from(format!("switcher-card:{}", tab.id)))
-        .debug_selector(move || format!("switcher-card:{debug_id}"))
-        .flex_none()
-        .w(px(CARD))
-        .p(px(CARD_INSET))
-        .rounded(px(CARD_RADIUS))
-        .when(focused, |this| this.bg(rgba(colors.focus_fill)))
-        .on_mouse_move(highlight_on_move(key.clone(), tab.id.clone()))
-        .on_mouse_down(
-            MouseButton::Left,
-            pick_on_click(key, tab.id.clone(), overflows, emit),
-        )
+        .debug_selector(move || format!("switcher-pane-label:{debug_id}"))
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(LABEL_GAP))
+        .child(tab_glyph(c, tab, ICON_LABEL, rgba(colors.on_panel).into()))
         .child(
             div()
-                .relative()
-                .w(px(CARD - 2.0 * CARD_INSET))
-                .h(px(shot_height()))
-                .rounded(px(PREVIEW_RADIUS))
-                .overflow_hidden()
-                .bg(fill)
-                .flex()
-                .items_center()
-                .justify_center()
-                .map(|this| match picture {
-                    Some(picture) => this.child(
-                        gpui::img(gpui::ImageSource::Render(picture))
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .rounded(px(PREVIEW_RADIUS))
-                            .object_fit(gpui::ObjectFit::Cover),
-                    ),
-                    None => this.child(tab_glyph(c, tab, ICON_PREVIEW, glyph_color)),
-                })
-                .child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded(px(PREVIEW_RADIUS))
-                        .border(px(if focused { RING_FOCUSED } else { RING_REST }))
-                        .border_color(ring),
-                ),
-        )
-        .child(
-            div()
-                .h(px(LABEL))
-                .px(px(LABEL_INSET))
-                .flex()
-                .items_center()
-                .gap(px(LABEL_GAP))
-                .child(tab_glyph(c, tab, ICON_LABEL, rgba(colors.on_panel).into()))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(title_size()))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgba(colors.title))
-                        .child(title),
-                ),
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(title_size()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ink)
+                .child(SharedString::from(crate::window::chrome::display_title(
+                    tab,
+                ))),
         )
         .into_any_element()
 }
 
-fn list_row(c: &Chrome, tab: &Tab, pick: Pick, colors: &SwitcherColors) -> AnyElement {
-    let Pick { focused, overflows } = pick;
+fn list_pane(
+    c: &Chrome,
+    tab: &Tab,
+    focused: bool,
+    ink: Hsla,
+    colors: &SwitcherColors,
+) -> AnyElement {
     let site = if tab.url.is_empty() {
         String::new()
     } else {
         ardia_state::omnibox::url::breadcrumb_host(&tab.url)
     };
-    let emit = c.emit.clone();
-    let key = c.window.id.as_str().to_owned();
     let debug_id = tab.id.clone();
     div()
-        .id(SharedString::from(format!("switcher-row:{}", tab.id)))
-        .debug_selector(move || format!("switcher-row:{debug_id}"))
-        .h(px(LIST_ROW))
-        .px(px(LIST_INSET))
-        .rounded(px(CARD_RADIUS))
+        .debug_selector(move || format!("switcher-pane-label:{debug_id}"))
+        .flex_1()
+        .min_w_0()
         .flex()
         .items_center()
         .gap(px(LIST_GAP))
-        .when(focused, |this| this.bg(rgba(colors.focus_fill)))
-        .on_mouse_move(highlight_on_move(key.clone(), tab.id.clone()))
-        .on_mouse_down(
-            MouseButton::Left,
-            pick_on_click(key, tab.id.clone(), overflows, emit),
-        )
         .child(tab_glyph(c, tab, LIST_ICON, rgba(colors.on_panel).into()))
         .child(
             div()
@@ -1398,8 +1643,10 @@ fn list_row(c: &Chrome, tab: &Tab, pick: Pick, colors: &SwitcherColors) -> AnyEl
                         } else {
                             FontWeight::MEDIUM
                         })
-                        .text_color(rgba(colors.title))
-                        .child(SharedString::from(tab.display_title())),
+                        .text_color(ink)
+                        .child(SharedString::from(crate::window::chrome::display_title(
+                            tab,
+                        ))),
                 )
                 .when(!site.is_empty(), |this| {
                     this.child(
@@ -1414,40 +1661,494 @@ fn list_row(c: &Chrome, tab: &Tab, pick: Pick, colors: &SwitcherColors) -> AnyEl
         .into_any_element()
 }
 
+fn list_row(
+    c: &Chrome,
+    window_key: &Arc<str>,
+    panes: &[&Tab],
+    entry: &TabId,
+    pick: Pick,
+    colors: &SwitcherColors,
+) -> AnyElement {
+    let Pick { focused, overflows } = pick;
+    let emit = c.emit.clone();
+    let debug_id = entry.clone();
+    div()
+        .id(SharedString::from(format!("switcher-row:{entry}")))
+        .debug_selector(move || format!("switcher-row:{debug_id}"))
+        .h(px(LIST_ROW))
+        .px(px(LIST_INSET))
+        .rounded(px(CARD_RADIUS))
+        .flex()
+        .items_center()
+        .gap(px(LIST_GAP))
+        .when(focused, |this| this.bg(rgba(colors.focus_fill)))
+        .on_mouse_move(highlight_on_move(Arc::clone(window_key), entry.clone()))
+        .on_mouse_down(
+            MouseButton::Left,
+            pick_on_click(Arc::clone(window_key), entry.clone(), overflows, emit),
+        )
+        .children(
+            panes
+                .iter()
+                .map(|pane| list_pane(c, pane, focused, pane_ink(pane, entry, colors), colors)),
+        )
+        .into_any_element()
+}
+
+fn deck_picture_range(
+    count: usize,
+    focus: usize,
+    layout: &deck::DeckLayout,
+) -> std::ops::Range<usize> {
+    if count == 0 {
+        return 0..0;
+    }
+    let clamped = focus.min(count - 1);
+    let mut min_i = clamped;
+    let mut max_i = clamped;
+    for pose in &layout.cards {
+        if pose.index < count {
+            min_i = min_i.min(pose.index);
+            max_i = max_i.max(pose.index);
+        }
+    }
+    let min_i = min_i.saturating_sub(PICTURE_LOOK_AHEAD);
+    let max_i = (max_i + PICTURE_LOOK_AHEAD).min(count - 1);
+    let span = max_i - min_i + 1;
+    if span <= MAX_ASKED_CARDS {
+        return min_i..(max_i + 1);
+    }
+    let half = MAX_ASKED_CARDS / 2;
+    let start = clamped
+        .saturating_sub(half)
+        .min(count.saturating_sub(MAX_ASKED_CARDS));
+    let end = (start + MAX_ASKED_CARDS).min(count);
+    start..end
+}
+
+struct SwitcherGlassLayer {
+    id: ElementId,
+    radius: Pixels,
+    tint: gpui::Rgba,
+    dark: bool,
+}
+
+impl Element for SwitcherGlassLayer {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let mut style = gpui::Style {
+            position: gpui::Position::Absolute,
+            ..gpui::Style::default()
+        };
+        style.inset.top = gpui::Length::Definite(gpui::DefiniteLength::Absolute(
+            gpui::AbsoluteLength::Pixels(gpui::px(0.0)),
+        ));
+        style.inset.right = style.inset.top;
+        style.inset.bottom = style.inset.top;
+        style.inset.left = style.inset.top;
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Self::PrepaintState {
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        _cx: &mut App,
+    ) {
+        let corner_radii = gpui::Corners::all(self.radius).clamp_radii_for_quad_size(bounds.size);
+        if window.composites_liquid_glass() {
+            window.paint_liquid_glass(gpui::PaintLiquidGlass {
+                id: crate::primitives::glass_states::glass_id(id),
+                bounds,
+                corner_radius: corner_radii.top_left,
+                tint: Some(self.tint),
+                style: gpui::LiquidGlassStyle::Regular,
+                group_id: None,
+                alpha: 1.0,
+                triangle: None,
+            });
+            return;
+        }
+        let (top_sheen, bottom_sheen, rim_top, rim_bottom) = if self.dark {
+            (0.08, 0.03, 0.13, 0.04)
+        } else {
+            (0.46, 0.24, 0.52, 0.16)
+        };
+        window.paint_quad(gpui::quad(
+            bounds,
+            corner_radii,
+            gpui::linear_gradient(
+                180.0,
+                gpui::linear_color_stop(gpui::white().opacity(top_sheen), 0.0),
+                gpui::linear_color_stop(gpui::white().opacity(bottom_sheen), 1.0),
+            ),
+            gpui::Edges::default(),
+            gpui::transparent_black(),
+            gpui::BorderStyle::Solid,
+        ));
+        window.paint_quad(gpui::fill(bounds, Hsla::from(self.tint)).corner_radii(corner_radii));
+        let inset = gpui::px(0.5);
+        let stroke = gpui::px(0.75);
+        let inner_w = (bounds.size.width - inset * 2.0).max(Pixels::ZERO);
+        let inner_h = (bounds.size.height - inset * 2.0).max(Pixels::ZERO);
+        let r = (corner_radii.top_left - inset)
+            .max(Pixels::ZERO)
+            .min(inner_w / 2.0)
+            .min(inner_h / 2.0);
+        let left = bounds.origin.x + inset;
+        let top = bounds.origin.y + inset;
+        let right = left + inner_w;
+        let bottom = top + inner_h;
+        let mut path = gpui::PathBuilder::stroke(stroke);
+        path.move_to(gpui::point(left + r, top));
+        path.line_to(gpui::point(right - r, top));
+        path.curve_to(gpui::point(right, top + r), gpui::point(right, top));
+        path.line_to(gpui::point(right, bottom - r));
+        path.curve_to(gpui::point(right - r, bottom), gpui::point(right, bottom));
+        path.line_to(gpui::point(left + r, bottom));
+        path.curve_to(gpui::point(left, bottom - r), gpui::point(left, bottom));
+        path.line_to(gpui::point(left, top + r));
+        path.curve_to(gpui::point(left + r, top), gpui::point(left, top));
+        path.close();
+        if let Ok(path) = path.build() {
+            window.paint_path(
+                path,
+                gpui::linear_gradient(
+                    135.0,
+                    gpui::linear_color_stop(gpui::white().opacity(rim_top), 0.0),
+                    gpui::linear_color_stop(gpui::white().opacity(rim_bottom), 1.0),
+                ),
+            );
+        }
+    }
+}
+
+struct SwitcherThemeBackdrop {
+    id: ElementId,
+    radius: Pixels,
+    backdrop: crate::sidebar::peek_backdrop::PeekBackdrop,
+    vibrancy: gpui::Rgba,
+    tint: Hsla,
+    fill: crate::primitives::theme_bridge::ThemedFill,
+    grain: Option<crate::window::backdrop_fallback::GrainPaint>,
+    border_color: Hsla,
+}
+
+impl Element for SwitcherThemeBackdrop {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let mut style = gpui::Style {
+            position: gpui::Position::Absolute,
+            ..gpui::Style::default()
+        };
+        style.inset.top = gpui::Length::Definite(gpui::DefiniteLength::Absolute(
+            gpui::AbsoluteLength::Pixels(gpui::px(0.0)),
+        ));
+        style.inset.right = style.inset.top;
+        style.inset.bottom = style.inset.top;
+        style.inset.left = style.inset.top;
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Self::PrepaintState {
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        _cx: &mut App,
+    ) {
+        let corner_radii = gpui::Corners::all(self.radius).clamp_radii_for_quad_size(bounds.size);
+        let radius = corner_radii.top_left;
+        if window.composites_visual_effects() {
+            window.paint_visual_effect(gpui::PaintVisualEffect {
+                id: crate::primitives::glass_states::glass_id(id),
+                bounds,
+                corner_radii,
+                material: self.backdrop.material,
+                blending: gpui::VisualEffectBlending::WithinWindow,
+                state: gpui::VisualEffectState::Active,
+                emphasized: true,
+                appearance: self.backdrop.appearance,
+                layers: Some(std::sync::Arc::new(self.backdrop.layers)),
+                triangle: None,
+            });
+        } else {
+            window.paint_quad(
+                gpui::fill(bounds, Hsla::from(self.vibrancy)).corner_radii(corner_radii),
+            );
+            window.paint_quad(gpui::fill(bounds, self.tint).corner_radii(corner_radii));
+            for layer in &self.fill.layers {
+                window.paint_quad(gpui::quad(
+                    bounds,
+                    corner_radii,
+                    layer.background(),
+                    gpui::Edges::default(),
+                    gpui::transparent_black(),
+                    gpui::BorderStyle::Solid,
+                ));
+            }
+            if let Some(grain) = self.grain.as_ref() {
+                window.with_opacity(Some(grain.opacity), false, |window| {
+                    for tile in
+                        crate::window::backdrop_fallback::centered_grain_tiles(bounds, grain.points)
+                    {
+                        if let Err(error) = window.paint_image(
+                            bounds,
+                            tile,
+                            crate::window::backdrop_fallback::tile_corners(bounds, tile, radius),
+                            std::sync::Arc::clone(&grain.image),
+                            0,
+                            false,
+                        ) {
+                            log::warn!("tab switcher grain could not paint: {error:#}");
+                            return;
+                        }
+                    }
+                });
+            }
+        }
+        window.paint_quad(gpui::quad(
+            bounds,
+            corner_radii,
+            gpui::transparent_black(),
+            gpui::Edges::all(px(crate::primitives::controls::POPOVER_BORDER)),
+            self.border_color,
+            gpui::BorderStyle::Solid,
+        ));
+    }
+}
+
+fn switcher_panel(
+    c: &Chrome,
+    panel_width: f32,
+    panel_height: f32,
+    window_active: bool,
+    painted_backdrop: Option<crate::window::backdrop_fallback::PanelFallback>,
+) -> crate::primitives::controls::PagePanel {
+    if c.p.glass {
+        let shell = div()
+            .id("tab-switcher")
+            .relative()
+            .occlude()
+            .rounded(px(PANEL_RADIUS))
+            .shadow(crate::primitives::glass::glass_shadow(
+                crate::primitives::glass::GlassShadowSize::Panel,
+            ))
+            .shadow_outside_only()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(SwitcherGlassLayer {
+                id: ElementId::Name(SharedString::new_static(
+                    crate::primitives::glass::PANEL_GLASS_ID,
+                )),
+                radius: px(PANEL_RADIUS),
+                tint: gpui::Rgba::from(c.p.glass_panel_tint),
+                dark: c.look.dark,
+            });
+        return crate::content::web_slot::page_hole_shell(shell, PANEL_RADIUS);
+    }
+    let grain = painted_backdrop.and_then(|painted| painted.grain);
+    let include_mean_grain = grain.is_none();
+    let vibrancy = crate::primitives::theme_bridge::vibrancy_under(c.look.dark);
+    let tint: Hsla = crate::primitives::theme_bridge::rgba(c.look.treatment.base_tint).into();
+    let width_bits = panel_width.to_bits();
+    let height_bits = panel_height.to_bits();
+    let (backdrop, fill) = THEME_PANEL_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(hit) = cache.as_ref()
+            && hit.treatment == c.look.treatment
+            && hit.dark == c.look.dark
+            && hit.width_bits == width_bits
+            && hit.height_bits == height_bits
+            && hit.window_active == window_active
+            && hit.include_mean_grain == include_mean_grain
+        {
+            return (hit.backdrop, hit.fill.clone());
+        }
+        let fill = if include_mean_grain {
+            crate::primitives::theme_bridge::themed_fill(
+                &c.look.treatment,
+                [panel_width, panel_height],
+                vibrancy,
+            )
+        } else {
+            crate::primitives::theme_bridge::themed_fill_without_grain(
+                &c.look.treatment,
+                [panel_width, panel_height],
+                vibrancy,
+            )
+        };
+        let backdrop = crate::sidebar::peek_backdrop::peek_backdrop(
+            &c.look.treatment,
+            window_active,
+            [panel_width, panel_height],
+            crate::window::layout::Rect::new(0.0, 0.0, panel_width, panel_height),
+        );
+        *cache = Some(CachedThemePanel {
+            treatment: c.look.treatment.clone(),
+            dark: c.look.dark,
+            width_bits,
+            height_bits,
+            window_active,
+            include_mean_grain,
+            backdrop,
+            fill: fill.clone(),
+        });
+        (backdrop, fill)
+    });
+    let shell = div()
+        .id("tab-switcher")
+        .relative()
+        .occlude()
+        .rounded(px(PANEL_RADIUS))
+        .shadow(crate::primitives::controls::panel_shadows(c.p))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .child(SwitcherThemeBackdrop {
+            id: ElementId::Name(SharedString::new_static("tab-switcher-backdrop")),
+            radius: px(PANEL_RADIUS),
+            backdrop,
+            vibrancy,
+            tint,
+            fill,
+            grain,
+            border_color: c.p.panel_border,
+        });
+    crate::content::web_slot::page_hole_shell(shell, PANEL_RADIUS)
+}
+
+#[derive(Clone, Copy)]
+struct SwitcherSnapshot {
+    len: usize,
+    index: usize,
+    view: TabSwitcherView,
+    visible: bool,
+    offset: f32,
+    drawn: bool,
+    revealed: Option<(usize, f32)>,
+    content: f32,
+}
+
 pub fn overlay(c: &Chrome) -> Option<AnyElement> {
-    let key = c.window.id.as_str().to_owned();
-    sync_tabs(c.state, &key);
+    overlay_with_backdrop(c, true, None)
+}
+
+pub fn overlay_with_backdrop(
+    c: &Chrome,
+    window_active: bool,
+    painted_backdrop: Option<crate::window::backdrop_fallback::PanelFallback>,
+) -> Option<AnyElement> {
+    let window_id = c.window.id.as_str();
     let sweep = retired_picture_sweep(c);
-    let now = Instant::now();
-    let Some(open) = SWITCHERS.with(|s| s.borrow().get(&key).cloned()) else {
+    if !is_open(window_id) {
+        return sweep;
+    }
+    sync_tabs(c.state, window_id);
+    let now = motion_clock::now();
+    let Some(open) = SWITCHERS.with(|s| {
+        s.borrow().get(window_id).map(|open| SwitcherSnapshot {
+            len: open.ids.len(),
+            index: open.index,
+            view: open.view,
+            visible: open.visible(now),
+            offset: open.offset,
+            drawn: open.drawn,
+            revealed: open.revealed,
+            content: open.content(),
+        })
+    }) else {
         return sweep;
     };
-    let visible = open.visible(now);
-    let watcher = Watcher {
-        window: key.clone(),
-        emit: c.emit.clone(),
-        animate: !visible && open.view != TabSwitcherView::None,
-    };
+    let key: Arc<str> = Arc::from(window_id);
     let list = open.view == TabSwitcherView::CompactList;
     let (width, height) = (c.layout.width, c.layout.height);
-    let size = panel_size(list, open.ids.len(), width, height);
-    if !visible {
+    let size = panel_size(list, open.len, width, height);
+    if !open.visible {
+        let watcher = Watcher {
+            window: Arc::clone(&key),
+            emit: c.emit.clone(),
+            animate: open.view != TabSwitcherView::None,
+        };
         if open.view == TabSwitcherView::Thumbnails {
-            let start = if open.offset.is_nan() {
-                0.0
-            } else {
-                open.offset
-            };
-            let offset = revealed_offset(open.index, start, size.viewport, CARD, CARD + GAP);
-            let early = pictured_range(open.ids.len(), offset, size.viewport, CARD + GAP);
-            pictures_for(c, &open.ids[early]);
+            let preview_layout = deck::layout_for(open.len, open.index as f32, width);
+            let early_range = deck_picture_range(open.len, open.index, &preview_layout);
+            let early: Vec<TabId> = SWITCHERS.with(|s| {
+                s.borrow()
+                    .get(window_id)
+                    .map(|open| {
+                        open.ids[early_range]
+                            .iter()
+                            .flat_map(|id| pictured_panes(c.state, window_id, id))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            });
+            pictures_for(c, &early);
         }
         return Some(div().child(watcher).children(sweep).into_any_element());
     }
-    let overflows = size.count < open.ids.len();
+    let overflows = if list {
+        size.count < open.len
+    } else {
+        deck::hides_cards(open.len)
+    };
     if !open.drawn {
+        motion::begin_track(window_id, open.index);
         SWITCHERS.with(|s| {
-            if let Some(shown) = s.borrow_mut().get_mut(&key) {
+            if let Some(shown) = s.borrow_mut().get_mut(window_id) {
                 shown.drawn = true;
             }
         });
@@ -1458,128 +2159,277 @@ pub fn overlay(c: &Chrome) -> Option<AnyElement> {
             ardia_telemetry::counts::count("tab_switcher_overflow_opens");
         }
     }
-    let colors = switcher_colors(c.look.dark);
-    let stride = if list { LIST_ROW } else { CARD + GAP };
-    let item = if list { LIST_ROW } else { CARD };
+    let panel_dark = if c.p.glass {
+        c.look.dark
+    } else {
+        c.look.ink().dark
+    };
+    let colors = switcher_colors(panel_dark);
+    let reduced_motion = crate::sidebar::motion_clock::still();
     let start = if open.offset.is_nan() {
         0.0
     } else {
         open.offset
     };
-    let content = open.content();
+    let content = open.content;
+
+    if list {
+        let shown = Some((open.index, size.viewport));
+        let offset = if open.revealed == shown {
+            scrolled_offset(start, 0.0, content, size.viewport)
+        } else {
+            revealed_offset(open.index, start, size.viewport, LIST_ROW, LIST_ROW)
+        };
+        if (offset - start).abs() > f32::EPSILON || open.offset.is_nan() || open.revealed != shown {
+            SWITCHERS.with(|s| {
+                if let Some(o) = s.borrow_mut().get_mut(window_id) {
+                    o.offset = offset;
+                    o.revealed = Some((o.index, size.viewport));
+                }
+            });
+        }
+        let frame = motion::sample_frame(
+            window_id,
+            open.index,
+            open.index as f32,
+            offset,
+            true,
+            reduced_motion,
+        );
+        let watcher = Watcher {
+            window: Arc::clone(&key),
+            emit: c.emit.clone(),
+            animate: frame.animating,
+        };
+        let slice = visible_slice(open.len, frame.scroll_offset, size.viewport, LIST_ROW, 0.0);
+        let visible_rows: Vec<(usize, TabId, Vec<TabId>)> = SWITCHERS.with(|s| {
+            s.borrow()
+                .get(window_id)
+                .map(|open| {
+                    slice
+                        .range
+                        .clone()
+                        .map(|i| {
+                            let id = open.ids[i].clone();
+                            let panes = entry_panes(c.state, window_id, &id);
+                            (i, id, panes)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        let mut items: Vec<AnyElement> = Vec::with_capacity(visible_rows.len() + 2);
+        if slice.leading > 0.0 {
+            items.push(div().flex_none().h(px(slice.leading)).into_any_element());
+        }
+        for (i, id, panes) in &visible_rows {
+            let tabs: Vec<&Tab> = panes
+                .iter()
+                .filter_map(|pane| c.state.tab(pane.as_str()).map(|tab| tab.as_ref()))
+                .collect();
+            if tabs.is_empty() {
+                continue;
+            }
+            let pick = Pick {
+                focused: *i == open.index,
+                overflows,
+            };
+            items.push(list_row(c, &key, &tabs, id, pick, &colors));
+        }
+        if slice.trailing > 0.0 {
+            items.push(div().flex_none().h(px(slice.trailing)).into_any_element());
+        }
+        let strip = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(-frame.scroll_offset))
+            .flex()
+            .flex_col()
+            .children(items);
+        let scale = motion::entrance_scale(frame.open_t, reduced_motion);
+        let lift = motion::entrance_offset_y(frame.open_t, reduced_motion);
+        return Some(
+            switcher_panel(c, size.width, size.height, window_active, painted_backdrop)
+                .debug_selector(|| "tab-switcher".into())
+                .absolute()
+                .left(px((width - size.width) / 2.0))
+                .top(px((height - size.height) / 2.0 + lift))
+                .w(px(size.width))
+                .h(px(size.height))
+                .when(frame.open_t < 0.999, |this| {
+                    this.opacity(frame.open_t).opacity_group()
+                })
+                .when((scale - 1.0).abs() > 1e-4, |this| this.scale(scale))
+                .occlude()
+                .on_mouse_down_out({
+                    let key = Arc::clone(&key);
+                    move |_, window, _| {
+                        if is_open(&key) {
+                            cancel(&key);
+                            ardia_telemetry::counts::count("tab_switcher_dismissed_by_click");
+                            window.refresh();
+                        }
+                    }
+                })
+                .child(watcher)
+                .children(sweep)
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(PAD))
+                        .top(px(PAD))
+                        .w(px(size.width - 2.0 * PAD))
+                        .h(px(size.viewport))
+                        .overflow_hidden()
+                        .when(overflows, |this| {
+                            this.on_scroll(wheel(Arc::clone(&key), true, content, size.viewport))
+                        })
+                        .child(crate::chrome_surfaces::switcher(c, strip)),
+                )
+                .into_any_element(),
+        );
+    }
+
     let shown = Some((open.index, size.viewport));
     let offset = if open.revealed == shown {
         scrolled_offset(start, 0.0, content, size.viewport)
     } else {
-        revealed_offset(open.index, start, size.viewport, item, stride)
+        revealed_offset(open.index, start, size.viewport, CARD, CARD + GAP)
     };
     if (offset - start).abs() > f32::EPSILON || open.offset.is_nan() || open.revealed != shown {
         SWITCHERS.with(|s| {
-            if let Some(o) = s.borrow_mut().get_mut(&key) {
+            if let Some(o) = s.borrow_mut().get_mut(window_id) {
                 o.offset = offset;
                 o.revealed = Some((o.index, size.viewport));
             }
         });
     }
-    let slice = visible_slice(
-        open.ids.len(),
+
+    let frame = motion::sample_frame(
+        window_id,
+        open.index,
+        open.index as f32,
         offset,
-        size.viewport,
-        stride,
-        if list { 0.0 } else { GAP },
+        false,
+        reduced_motion,
     );
-    let asked: &[TabId] = if list {
-        &[]
-    } else {
-        &open.ids[slice.range.clone()]
-    };
-    let pictures = pictures_for(c, asked);
-    note_late_pictures(&key, asked, pictures.keys().cloned());
-    let mut items: Vec<AnyElement> = Vec::with_capacity(slice.range.len() + 2);
-    if slice.leading > 0.0 {
-        items.push(
-            div()
-                .flex_none()
-                .when(list, |this| this.h(px(slice.leading)))
-                .when(!list, |this| this.w(px(slice.leading)))
-                .into_any_element(),
-        );
-    }
-    for i in slice.range.clone() {
-        let id = &open.ids[i];
-        let Some(tab) = c.state.tab(id.as_str()) else {
-            continue;
+    let layout = deck::layout_for(open.len, frame.focus_pos, width);
+    let pic_range = deck_picture_range(open.len, open.index, &layout);
+    let (active_id, visible_ids, asked) = SWITCHERS.with(|s| {
+        let borrow = s.borrow();
+        let Some(open_ref) = borrow.get(window_id) else {
+            return (None, Vec::new(), Vec::new());
         };
-        let focused = i == open.index;
-        let pick = Pick { focused, overflows };
-        items.push(if list {
-            list_row(c, tab, pick, &colors)
-        } else {
-            card(c, tab, pick, &colors, pictures.get(id).cloned())
-        });
-    }
-    if slice.trailing > 0.0 {
-        items.push(
-            div()
-                .flex_none()
-                .when(list, |this| this.h(px(slice.trailing)))
-                .when(!list, |this| this.w(px(slice.trailing)))
-                .into_any_element(),
-        );
-    }
-    let strip = div()
-        .absolute()
-        .when(list, |this| this.left_0().right_0().top(px(-offset)))
-        .when(!list, |this| this.top_0().bottom_0().left(px(-offset)))
-        .flex()
-        .when(list, |this| this.flex_col())
-        .when(!list, |this| this.flex_row().gap(px(GAP)))
-        .children(items);
+        let active_id = open_ref.ids.get(open.index).cloned();
+        let mut visible_ids = Vec::with_capacity(layout.cards.len());
+        for pose in &layout.cards {
+            if let Some(id) = open_ref.ids.get(pose.index) {
+                visible_ids.push((pose.index, id.clone()));
+            }
+        }
+        let asked: Vec<TabId> = open_ref.ids[pic_range]
+            .iter()
+            .flat_map(|id| pictured_panes(c.state, window_id, id))
+            .collect();
+        (active_id, visible_ids, asked)
+    });
+    let pictures = pictures_for(c, &asked);
+    note_late_pictures(window_id, &asked, pictures.iter().map(|(id, _)| id));
+
+    let watcher = Watcher {
+        window: Arc::clone(&key),
+        emit: c.emit.clone(),
+        animate: frame.animating,
+    };
+    let args = deck::DeckRenderArgs {
+        chrome: c,
+        window_key: &key,
+        total_count: open.len,
+        active_id: active_id.as_ref(),
+        visible_ids: &visible_ids,
+        index: open.index,
+        frame,
+        panel_dark,
+        colors: &colors,
+        pictures: &pictures,
+        overflows,
+        scroll_content: content,
+        scroll_viewport: size.viewport,
+    };
+    let body = deck::render_body(&args, &layout);
+    let scale = motion::entrance_scale(frame.open_t, reduced_motion);
+    let lift = motion::entrance_offset_y(frame.open_t, reduced_motion);
+
     Some(
-        crate::primitives::controls::glass_panel("tab-switcher", c.p.glass, PANEL_RADIUS, c.p)
-            .debug_selector(|| "tab-switcher".into())
-            .absolute()
-            .left(px((width - size.width) / 2.0))
-            .top(px((height - size.height) / 2.0))
-            .w(px(size.width))
-            .h(px(size.height))
-            .when(!c.p.glass, |this| this.bg(rgba(colors.fill)))
-            .occlude()
-            .on_mouse_down_out({
-                let key = key.clone();
-                move |_, window, _| {
-                    if is_open(&key) {
-                        cancel(&key);
-                        ardia_telemetry::counts::count("tab_switcher_dismissed_by_click");
-                        window.refresh();
-                    }
+        switcher_panel(
+            c,
+            layout.panel_width,
+            layout.panel_height,
+            window_active,
+            painted_backdrop,
+        )
+        .debug_selector(|| "tab-switcher".into())
+        .absolute()
+        .left(px((width - layout.panel_width) / 2.0))
+        .top(px((height - layout.panel_height) / 2.0 + lift))
+        .w(px(layout.panel_width))
+        .h(px(layout.panel_height))
+        .when(frame.open_t < 0.999, |this| {
+            this.opacity(frame.open_t).opacity_group()
+        })
+        .when((scale - 1.0).abs() > 1e-4, |this| this.scale(scale))
+        .occlude()
+        .on_mouse_down_out({
+            let key = Arc::clone(&key);
+            move |_, window, _| {
+                if is_open(&key) {
+                    cancel(&key);
+                    ardia_telemetry::counts::count("tab_switcher_dismissed_by_click");
+                    window.refresh();
                 }
-            })
-            .child(watcher)
-            .children(sweep)
-            .child(
-                div()
-                    .absolute()
-                    .left(px(PAD))
-                    .top(px(PAD))
-                    .w(px(if list {
-                        size.width - 2.0 * PAD
-                    } else {
-                        size.viewport
-                    }))
-                    .h(px(if list { size.viewport } else { row_height() }))
-                    .overflow_hidden()
-                    .when(overflows, |this| {
-                        this.on_scroll(wheel(key.clone(), list, content, size.viewport))
-                    })
-                    .child(strip),
-            )
-            .into_any_element(),
+            }
+        })
+        .child(watcher)
+        .children(sweep)
+        .child(
+            div()
+                .absolute()
+                .left(px(PAD))
+                .top(px(PAD))
+                .w(px(layout.viewport_width))
+                .h(px(layout.viewport_height))
+                .when(overflows, |this| {
+                    this.on_scroll(wheel(Arc::clone(&key), false, content, size.viewport))
+                })
+                .child(crate::chrome_surfaces::switcher(c, body)),
+        )
+        .into_any_element(),
     )
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_sync_stamp_goes_stale_when_any_input_of_the_tab_filter_changes() {
+        let state = BrowserState::default();
+        let stamp = super::SyncStamp::of(&state);
+        assert!(stamp.matches(&state));
+        let changes: [fn(&mut BrowserState); 6] = [
+            |s| s.profiles = Arc::new((*s.profiles).clone()),
+            |s| s.windows = Arc::new((*s.windows).clone()),
+            |s| s.tabs = Arc::new((*s.tabs).clone()),
+            |s| s.groups = Arc::new((*s.groups).clone()),
+            |s| s.splits = Arc::new((*s.splits).clone()),
+            |s| s.settings = Arc::new((*s.settings).clone()),
+        ];
+        for change in changes {
+            let mut changed = state.clone();
+            change(&mut changed);
+            assert!(!stamp.matches(&changed));
+        }
+    }
+
     #[test]
     fn a_ctrl_tab_switcher_stays_held_through_shift_on_windows_and_linux() {
         use ardia_state::shortcuts::Platform;
@@ -2013,6 +2863,29 @@ mod tests {
     }
 
     #[test]
+    fn a_split_entry_draws_every_pane_in_split_order_and_a_lone_tab_only_itself() {
+        let mut session = Session::new();
+        let x = session.first_tab();
+        let a = session.open("a", None, false);
+        let b = session.open("b", None, false);
+        let c = session.open("c", None, false);
+        session.split(&[&a, &b, &c]);
+        let panes = |session: &Session, id: &TabId| {
+            let state = session.store.snapshot();
+            session.names(entry_panes(&state, session.window.as_str(), id))
+        };
+        for pane in [&a, &b, &c] {
+            assert_eq!(panes(&session, pane), ["a", "b", "c"]);
+        }
+        assert_eq!(panes(&session, &x), ["x"]);
+        session.close(&c);
+        assert_eq!(panes(&session, &a), ["a", "b"]);
+        assert_eq!(panes(&session, &b), ["a", "b"]);
+        session.close(&b);
+        assert_eq!(panes(&session, &a), ["a"]);
+    }
+
+    #[test]
     fn tabs_outside_a_split_keep_their_own_entries() {
         let mut session = Session::new();
         let x = session.first_tab();
@@ -2023,5 +2896,56 @@ mod tests {
         session.show(&b);
         assert_eq!(session.order(), ["b", "a", "x"]);
         assert_eq!(session.in_order(), ["x", "a", "b"]);
+    }
+
+    #[test]
+    fn ctrl_tab_reaches_the_tabs_kept_unloaded_at_launch() {
+        let mut session = Session::new();
+        let x = session.first_tab();
+        let a = session.open("a", None, false);
+        let b = session.open("b", None, false);
+        session.show(&a);
+        let now = session.tick();
+        session
+            .store
+            .dispatch_at(
+                Action::UpdateSettings {
+                    patch: ardia_state::settings::SettingsPatch::new()
+                        .set("restoreTabsUnloaded", true),
+                    from_sync: false,
+                },
+                now,
+            )
+            .expect("the setting saves");
+        let serde_json::Value::Object(doc) = session.store.snapshot().to_session_value() else {
+            panic!("a session object");
+        };
+        let (data, _) = ardia_state::persistence::session::session_from_doc(
+            doc,
+            ardia_state::persistence::session::LoadOptions::default(),
+        );
+        let launched = BrowserState::from_session(data, session.tick());
+        let window = session.window.as_str();
+        let card = launched.active_tab(window).expect("the launch tab").clone();
+        assert!(launched.is_empty_card_tab(&card));
+        let restored = [x, a, b];
+        for order in [TabSwitcherOrder::Recent, TabSwitcherOrder::InOrder] {
+            for view in [TabSwitcherView::Thumbnails, TabSwitcherView::None] {
+                let mut state = launched.clone();
+                let settings = std::sync::Arc::make_mut(&mut state.settings);
+                settings.tab_switcher_order = order;
+                settings.tab_switcher_view = view;
+                let picked = match step(&state, window, false, Instant::now()) {
+                    Step::Activate(tab) => Some(tab),
+                    Step::Opened => commit(&state, window, None),
+                    Step::Moved | Step::Nothing => None,
+                };
+                assert!(
+                    picked.as_ref().is_some_and(|tab| restored.contains(tab)),
+                    "Ctrl+Tab ({order:?}, {view:?}) picks a restored tab, got {picked:?}"
+                );
+                forget_window(window);
+            }
+        }
     }
 }

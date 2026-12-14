@@ -84,13 +84,27 @@ done
 rm -rf /tmp/keys /tmp/foreign-keys
 echo "ok   rpm -K: signed with the signing key, and another key doesn't verify it"
 
-mapfile -t needs < <({ rpm -qp --requires /pkg/new.rpm; rpm -qp --recommends /pkg/new.rpm; } 2>/dev/null | grep -Ev "^(rpmlib|config)\(" | sort -u)
+mapfile -t requires < <(rpm -qp --requires /pkg/new.rpm 2>/dev/null | grep -Ev "^(rpmlib|config)\(" | sort -u)
+mapfile -t recommends < <(rpm -qp --recommends /pkg/new.rpm 2>/dev/null | grep -Ev "^(rpmlib|config)\(" | sort -u)
 if [ "$family" = zypper ]; then
-  for i in "${!needs[@]}"; do
-    [[ ${needs[$i]} =~ ^\(([^\ ]+)\ or\  ]] && needs[$i]=${BASH_REMATCH[1]}
+  for i in "${!requires[@]}"; do
+    [[ ${requires[$i]} =~ ^\(([^\ ]+)\ or\  ]] && requires[$i]=${BASH_REMATCH[1]}
+  done
+  for i in "${!recommends[@]}"; do
+    [[ ${recommends[$i]} =~ ^\(([^\ ]+)\ or\  ]] && recommends[$i]=${BASH_REMATCH[1]}
   done
 fi
-install "${needs[@]}" >/tmp/deps.log 2>&1 || { cat /tmp/deps.log; fail "the dependencies do not resolve on $family"; }
+install "${requires[@]}" >/tmp/deps.log 2>&1 || { cat /tmp/deps.log; fail "the dependencies do not resolve on $family"; }
+for rec in "${recommends[@]}"; do
+  if ! install "$rec" >/tmp/deps.log 2>&1; then
+    if [ "$family" = dnf ] && [ "$(uname -m)" = aarch64 ] && [ "$rec" = "(libvulkan_lvp or mesa-vulkan-drivers)" ]; then
+      echo "note $rec is unavailable on this aarch64 distro; continuing without optional Vulkan ICD"
+      continue
+    fi
+    cat /tmp/deps.log
+    fail "the recommended dependency $rec does not resolve on $family"
+  fi
+done
 echo "ok   dependencies resolve ($family)"
 
 install_from_added_repository() {
@@ -177,7 +191,6 @@ echo "ok   /etc/yum.repos.d/ardia.repo and /etc/zypp/repos.d/ardia.repo are %con
 test -f /usr/lib/ardia/libardia_app.so || fail "no libardia_app.so"
 test ! -e /usr/lib/ardia/ardia-ui || fail "retired ardia-ui folder is present"
 check_bins=(/usr/lib/ardia/ardia /usr/lib/ardia/chrome_crashpad_handler /usr/lib/ardia/libardia_app.so)
-if [ -x /usr/lib/ardia/ardia-plugin-host ]; then check_bins+=(/usr/lib/ardia/ardia-plugin-host); fi
 linked=$(LD_LIBRARY_PATH=/usr/lib/ardia ldd "${check_bins[@]}" 2>&1) || fail "ldd could not inspect ${check_bins[*]}: $linked"
 missing=$(grep "not found" <<<"$linked" || true)
 [ -z "$missing" ] || fail "unresolved libraries: $missing"

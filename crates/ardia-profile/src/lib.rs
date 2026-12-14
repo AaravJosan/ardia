@@ -1,10 +1,10 @@
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
-
+mod freeze;
 mod hist;
 mod names;
 mod record;
 pub mod report;
 mod runloop;
+mod sampler;
 pub mod strict;
 pub mod trace;
 
@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
+pub use freeze::{
+    Frame, Image, MAX_FRAMES, RAW_FIELDS as FREEZE_RAW_FIELDS, Stack, set_app_active,
+};
 pub use hist::{BUCKETS, Histogram, Snapshot, bucket_of, bucket_range};
 pub use names::{FrameMetric, FrameSlot, InputKind, Span, field_name};
 pub use record::{
@@ -126,6 +129,7 @@ pub fn start(mode: Mode, data_dir: Option<&Path>) -> bool {
         log::info!(target: "ardia::strict", "strict mode on: main-thread blocking, frames over {} ms and allocation-heavy frames are logged (ARDIA_STRICT=0 silences)", strict::FRAME_LIMIT_US / 1_000);
     }
     let watching = runloop::install();
+    let sampling = watching && sampler::start();
     let _ = report_wake();
     let spawned = std::thread::Builder::new()
         .name("ardia-profile".into())
@@ -134,9 +138,10 @@ pub fn start(mode: Mode, data_dir: Option<&Path>) -> bool {
         log::warn!("profiling can't report: {problem}");
     }
     log::info!(
-        "profiling {} (main-thread stalls {}{})",
+        "profiling {} (main-thread stalls {}{}{})",
         mode.name(),
         if watching { "watched" } else { "not watched" },
+        if sampling { ", freezes sampled" } else { "" },
         crate::trace_path()
             .map(|p| format!(", trace at {}", p.display()))
             .unwrap_or_default()
@@ -184,7 +189,8 @@ fn write_trace(write: fn(&Path) -> std::io::Result<usize>) {
 }
 
 pub fn stop() {
-    STOPPING.store(true, Ordering::Release);
+    STOPPING.store(true, Ordering::SeqCst);
+    freeze::stop_watching();
     wake_reporter();
     write_trace(trace::finish);
 }
@@ -493,6 +499,31 @@ pub(crate) mod tests {
         assert_eq!(window_frame_counts(9_004).frames, 0);
         frames.presented(&unit(Instant::now() + ms(5)));
         assert_eq!(window_frame_counts(9_004).frames, 1);
+    }
+
+    #[test]
+    fn pacer_restarts_each_clock_without_losing_real_drops() {
+        let mut pacer = FramePacer::default();
+        let start = Instant::now() + Duration::from_secs(1);
+        let refresh = Duration::from_micros(16_667);
+        let mut sample = |tick, targeted: bool| {
+            let mut frame = unit(start + refresh * tick);
+            frame.target_presented_at = targeted.then_some(frame.submitted_at + refresh * 2);
+            pacer.dropped(&frame)
+        };
+        for tick in 0..4 {
+            assert_eq!(sample(tick, true), 0);
+        }
+        for tick in 4..8 {
+            assert_eq!(sample(tick, false), 0);
+        }
+        assert_eq!(sample(9, false), 1);
+        for tick in 10..14 {
+            assert_eq!(sample(tick, true), 0);
+        }
+        assert_eq!(sample(16, true), 2);
+        assert_eq!(sample(21, false), 0);
+        assert_eq!(pacer.refresh_us(), Some(16_667));
     }
 
     #[test]

@@ -210,6 +210,36 @@ fn rows_page_sections_and_stacks() {
     assert_eq!((stack.position, stack.size), (1, 2));
     let rows = folder_rows(&folder, &stacked, &BTreeMap::new(), PAGE_SIZE);
     assert!(matches!(&rows[0], FolderRow::Stack { items, .. } if items.len() == 2));
+
+    let mut base = pr("base-r", "r/r", "b1", "main", 1);
+    base.section = Some(PullRequestSection::Review);
+    let mut upper = pr("top-t", "r/r", "b2", "b1", 2);
+    upper.section = Some(PullRequestSection::Team);
+    let cross = with_stacks(vec![base, upper]);
+    let cross_rows = folder_rows(&folder, &cross, &BTreeMap::new(), PAGE_SIZE);
+    assert_eq!(cross_rows.len(), 2);
+    assert!(matches!(
+        &cross_rows[0],
+        FolderRow::Header { key, .. } if key == "h:review"
+    ));
+    assert!(matches!(
+        &cross_rows[1],
+        FolderRow::Stack { items, .. }
+            if items.len() == 2 && items[0].id == "base-r" && items[1].id == "top-t"
+    ));
+    let mut ungrouped = folder;
+    ungrouped.group_stacks = false;
+    let split_rows = folder_rows(&ungrouped, &cross, &BTreeMap::new(), PAGE_SIZE);
+    let keys: Vec<&str> = split_rows
+        .iter()
+        .map(|row| match row {
+            FolderRow::Item { key, .. }
+            | FolderRow::Stack { key, .. }
+            | FolderRow::Header { key, .. }
+            | FolderRow::More { key, .. } => key.as_str(),
+        })
+        .collect();
+    assert_eq!(keys, vec!["h:review", "base-r", "h:team", "top-t"]);
 }
 
 #[test]
@@ -356,4 +386,60 @@ fn folder_after_keeps_missing_null_and_string_apart() {
     assert_eq!(written(&after)["after"], "lf-2");
     let round: LiveFolder = serde_json::from_value(written(&top)).expect("round");
     assert_eq!(round.after, Some(None));
+}
+
+#[test]
+fn github_session_toggle_and_status_recording() {
+    let mut s = LiveState::default();
+    assert!(!s.github_session_off);
+    assert!(s.apply_local(&LiveCommand::SetGithubSession { on: false }, 0));
+    assert!(s.github_session_off);
+    s.apply_local(&LiveCommand::SetGithubSession { on: true }, 0);
+    assert!(!s.github_session_off);
+    s.record_github_session(
+        "p",
+        Some(GithubSessionStatus::SignedIn {
+            login: "octo".into(),
+        }),
+    );
+    assert_eq!(
+        s.github_sessions.get("p"),
+        Some(&GithubSessionStatus::SignedIn {
+            login: "octo".into()
+        })
+    );
+    s.record_github_session("p", Some(GithubSessionStatus::SignedOut));
+    assert_eq!(
+        s.github_sessions.get("p"),
+        Some(&GithubSessionStatus::SignedOut)
+    );
+    s.record_github_session("p", None);
+    assert!(!s.github_sessions.contains_key("p"));
+    let saved = s.saved();
+    assert!(saved.get("githubSessions").is_none());
+}
+
+#[test]
+fn github_counts_as_connected_without_a_token_when_the_session_is_on() {
+    let mut s = LiveState::default();
+    assert_eq!(
+        s.connected_sources(LiveFolderKind::PullRequests),
+        vec![LiveSourceId::Github]
+    );
+    s.github_session_off = true;
+    assert!(s.connected_sources(LiveFolderKind::PullRequests).is_empty());
+    s.github_session_off = false;
+    s.set_account(
+        LiveSourceId::Github,
+        Some(LiveAccount {
+            login: "octo".into(),
+            name: None,
+            avatar: None,
+            connected_at: 1,
+        }),
+    );
+    assert_eq!(
+        s.connected_sources(LiveFolderKind::PullRequests),
+        vec![LiveSourceId::Github]
+    );
 }

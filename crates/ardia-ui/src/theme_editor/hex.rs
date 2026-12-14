@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use ardia_theme::RgbaColor;
 use gpui::{
-    App, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight, IntoElement,
-    ParentElement, Render, RenderOnce, SharedString, Styled, Subscription, Window, div, prelude::*,
+    App, Context, ElementId, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render,
+    RenderOnce, SharedString, Styled, Subscription, Window, div, prelude::*,
 };
 
 use crate::look::Palette;
@@ -31,12 +31,9 @@ pub fn live_colour(text: &str) -> Option<RgbaColor> {
 
 fn hex_style(p: &Palette) -> InputStyle {
     InputStyle {
-        text: p.text,
-        placeholder: p.placeholder,
         caret: p.text,
-        selection: p.selection,
         font_size: crate::primitives::tokens::type_size::small(),
-        weight: FontWeight::NORMAL,
+        ..InputStyle::palette(p)
     }
 }
 
@@ -206,7 +203,7 @@ impl RenderOnce for HexEntry {
                     .flex_none()
                     .text_size(px(crate::primitives::tokens::type_size::caption()))
                     .text_color(p.text_secondary)
-                    .child("Hex"),
+                    .child(crate::i18n::t("Hex")),
             )
             .child(
                 crate::primitives::controls::field_box(&p)

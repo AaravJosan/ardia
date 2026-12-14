@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-usage='usage: scripts/linux/deb-install-test.sh <Ardia-<version>-linux-x64.deb> [<image>...]
+usage='usage: scripts/linux/deb-install-test.sh <Ardia-<version>-linux-<cpu>.deb> [<image>...]
 
 Installs the .deb with apt in fresh containers (docker or podman), without its
 Recommends, and checks that its dependencies resolve, the EGL, GL and Vulkan
@@ -14,7 +14,9 @@ is written only where AppArmor reads the 4.0 ABI, and apt purge leaves the file
 system as it was before the install. The images default to debian:13 and
 ubuntu:24.04; ubuntu:24.04 also gets the apparmor package first, so its run
 covers the profile. apt retries each download 5 times and each image pull is
-tried 3 times, so one network flake does not fail the test.'
+tried 3 times, so one network flake does not fail the test. Images named in
+ARDIA_PREFETCHED_IMAGES (space-separated, set by CI after it pulls them) are
+not pulled again.'
 
 case "${1:-}" in
   -h|--help) echo "$usage"; exit 0 ;;
@@ -107,7 +109,6 @@ echo "ok   the pre-rename build upgrades to $version; its running browser relaun
 test -f /usr/lib/ardia/libardia_app.so || fail "no libardia_app.so"
 test ! -e /usr/lib/ardia/ardia-ui || fail "retired ardia-ui folder is present"
 check_bins=(/usr/lib/ardia/ardia /usr/lib/ardia/chrome_crashpad_handler /usr/lib/ardia/libardia_app.so)
-if [ -x /usr/lib/ardia/ardia-plugin-host ]; then check_bins+=(/usr/lib/ardia/ardia-plugin-host); fi
 linked=$(LD_LIBRARY_PATH=/usr/lib/ardia ldd "${check_bins[@]}" 2>&1) || fail "ldd could not inspect ${check_bins[*]}: $linked"
 missing=$(grep "not found" <<<"$linked" || true)
 [ -z "$missing" ] || fail "unresolved libraries: $missing"
@@ -116,7 +117,7 @@ for runtime in libEGL.so.1 libGL.so.1 libvulkan.so.1; do
   ldconfig -p | grep "^[[:space:]]*$runtime " >/dev/null || fail "$runtime, which the browser or the GPUI shell loads at runtime, is not installed"
 done
 compgen -G "/usr/share/vulkan/icd.d/*.json" >/dev/null || fail "no Vulkan driver is installed"
-compgen -G "/usr/lib/x86_64-linux-gnu/dri/*" >/dev/null || compgen -G "/usr/lib/x86_64-linux-gnu/gbm/*" >/dev/null \
+compgen -G "/usr/lib/$(uname -m)-linux-gnu/dri/*" >/dev/null || compgen -G "/usr/lib/$(uname -m)-linux-gnu/gbm/*" >/dev/null \
   || fail "no Mesa EGL or GL driver is installed"
 echo "ok   EGL, GL and Vulkan libraries and drivers are installed"
 [ "$(stat -c "%a %U" /usr/lib/ardia/chrome-sandbox)" = "4755 root" ] || fail "chrome-sandbox is not setuid root"
@@ -171,7 +172,7 @@ for i in "${!images[@]}"; do
     echo "== $image (AppArmor package: $([ $with_apparmor = 1 ] && echo yes || echo no))"
     pulled=0
     for attempt in 1 2 3; do
-      if "$engine" pull -q "$image" >/dev/null; then pulled=1; break; fi
+      if [[ " ${ARDIA_PREFETCHED_IMAGES:-} " == *" $image "* ]] || "$engine" pull -q "$image" >/dev/null; then pulled=1; break; fi
       echo "pull $image failed (attempt $attempt of 3)"
       [ "$attempt" = 3 ] || sleep $((attempt * 10))
     done

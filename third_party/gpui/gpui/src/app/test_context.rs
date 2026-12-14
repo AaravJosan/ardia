@@ -1141,8 +1141,18 @@ impl VisualTestContext {
     }
 
     #[allow(missing_docs)]
+    pub fn window_control_under_mouse(&self) -> Option<crate::WindowControlArea> {
+        self.cx.test_window(self.window).hit_test_window_control()
+    }
+
+    #[allow(missing_docs)]
     pub fn window_minimizes(&self) -> usize {
         self.cx.test_window(self.window).minimizes()
+    }
+
+    #[allow(missing_docs)]
+    pub fn take_window_resize_edges(&self) -> Vec<crate::ResizeEdge> {
+        self.cx.test_window(self.window).take_resize_edges()
     }
 
     #[allow(missing_docs)]

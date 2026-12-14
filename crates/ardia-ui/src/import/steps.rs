@@ -201,7 +201,7 @@ fn file_drop(view: &ImportWindowView) -> gpui::AnyElement {
             div()
                 .text_size(px(TypeSize::Body.points()))
                 .text_color(p.text_secondary)
-                .child("Choose .zip file or drag it here"),
+                .child(crate::i18n::t("Choose .zip file or drag it here")),
         )
         .child(button(
             view,
@@ -224,8 +224,12 @@ fn error_text(error: Option<&str>, p: &crate::look::Palette) -> Option<gpui::Any
     })
 }
 
-fn app_icon(view: &ImportWindowView, browser_id: &str, side: f32) -> gpui::AnyElement {
-    match view.host.browser_icon(browser_id, side) {
+pub(super) fn app_icon(view: &ImportWindowView, browser_id: &str, side: f32) -> gpui::AnyElement {
+    match view
+        .host
+        .browser_icon(browser_id, side)
+        .or_else(|| crate::onboarding::source::bundled_browser_icon(browser_id))
+    {
         Some(image) => gpui::img(image)
             .size(px(side))
             .object_fit(gpui::ObjectFit::Contain)
@@ -269,13 +273,13 @@ pub fn safari_body(view: &ImportWindowView, access: bool, error: Option<&str>) -
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_size(px(TypeSize::Body.points()))
-                                    .child("Bookmarks, history, Reading List and tabs"),
+                                    .child(crate::i18n::t("Bookmarks, history, Reading List and tabs")),
                             )
                             .child(
                                 div()
                                     .text_size(px(TypeSize::Small.points()))
                                     .text_color(p.text_secondary)
-                                    .child("Full Disk Access is granted."),
+                                    .child(crate::i18n::t("Full Disk Access is granted.")),
                             )
                             .child(
                                 div().mt(px(space::M)).debug_selector(|| "import-safari-cookies".into()).child(
@@ -521,7 +525,7 @@ pub fn listing_body(view: &ImportWindowView, listing: &ExtensionListing) -> gpui
                                             },
                                         );
                                     })
-                                    .child("Store Page"),
+                                    .child(crate::i18n::t("Store Page")),
                             )
                     }))
             }))

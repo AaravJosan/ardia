@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -23,6 +22,8 @@ pub const PANE_INSET: f32 = 4.0;
 pub const PANE_GAP: f32 = 4.0;
 pub const SCROLL_EDGE: f32 = 28.0;
 pub const PINNED_END_HOLD: f32 = 4.0;
+pub const LEVEL_HOLD: f32 = 2.0;
+pub const LEVEL_HOLD_SHARE: f32 = 0.4;
 
 pub fn edge_scroll_speed(y: f32, top: f32, height: f32, edge: f32) -> f32 {
     if y < top + edge {
@@ -294,7 +295,7 @@ fn aim_among(
         } else {
             split
         };
-        return (y < reach).then(|| level_at(spots, mid(last), split, y));
+        return (y < reach).then(|| level_at(spots, mid(last), split, y, gap));
     };
     let below = among[at];
     if at > 0 {
@@ -312,7 +313,7 @@ fn aim_among(
             } else {
                 mid(below)
             };
-            return Some(level_at(spots, from, to, y));
+            return Some(level_at(spots, from, to, y, gap));
         }
     }
     Some(DropSpot::BeforeRow(below.tab.clone()))
@@ -337,11 +338,23 @@ fn levels_after(frames: &[RowFrame], row: &RowFrame, outer: Option<&GroupId>) ->
     spots
 }
 
-fn level_at(spots: Vec<DropSpot>, from: f32, to: f32, y: f32) -> DropSpot {
+fn level_at(spots: Vec<DropSpot>, from: f32, to: f32, y: f32, gap: Option<&DropSpot>) -> DropSpot {
     let last = spots.len().saturating_sub(1);
-    let share = (y - from) / (to - from).max(f32::EPSILON);
-    let at = (share * spots.len() as f32).floor().clamp(0.0, last as f32) as usize;
-    spots.into_iter().nth(at).unwrap_or(DropSpot::RowsEnd)
+    let band = (to - from).max(f32::EPSILON) / spots.len().max(1) as f32;
+    let place = (y - from) / band;
+    let at = place.floor().clamp(0.0, last as f32) as usize;
+    let hold = LEVEL_HOLD.min(band * LEVEL_HOLD_SHARE) / band;
+    let kept = gap
+        .and_then(|g| spots.iter().position(|s| s == g))
+        .filter(|&held| {
+            let reaches_up = held == 0 || place > held as f32 - hold;
+            let reaches_down = held == last || place < (held + 1) as f32 + hold;
+            reaches_up && reaches_down
+        });
+    spots
+        .into_iter()
+        .nth(kept.unwrap_or(at))
+        .unwrap_or(DropSpot::RowsEnd)
 }
 
 pub fn pins_a_row(frames: &[RowFrame], spot: Option<&DropSpot>) -> bool {
@@ -565,8 +578,9 @@ pub struct Settle {
     pub group: Option<ardia_state::GroupId>,
 }
 
-thread_local! {
-    static SETTLES: RefCell<HashMap<String, Settle>> = RefCell::new(HashMap::new());
+crate::window::forget::window_state! {
+    static SETTLES: HashMap<String, Settle>;
+    static INCOMING: HashMap<(String, TabId), (Slide, Slide)>;
 }
 
 pub fn settle(window: &str, settle: Settle) {
@@ -624,12 +638,9 @@ pub fn group_row_key(group: &GroupId) -> TabId {
 
 pub fn rows_in_motion(window: &str) -> Vec<TabId> {
     let mut rows = with_drag(window, |s| {
-        let Some(dragging) = s.dragging.as_ref() else {
-            return Vec::new();
-        };
-        let mut rows = vec![dragging.clone()];
-        rows.extend(s.room.rows().cloned());
-        rows.extend(s.preview.as_ref().map(|p| p.tab.clone()));
+        let mut rows = vec![s.tab.clone()];
+        rows.extend(s.aim.room.rows().cloned());
+        rows.extend(s.aim.preview.as_ref().map(|p| p.tab.clone()));
         rows.extend(s.subject.group_id().map(group_row_key));
         rows
     });
@@ -644,33 +655,8 @@ pub fn rows_in_motion(window: &str) -> Vec<TabId> {
 }
 
 pub fn busy(window: &str) -> bool {
-    with_drag(window, |s| s.dragging.is_some() && s.lift.is_lifted())
+    with_drag(window, |s| s.grip.lift.is_lifted())
         || SETTLES.with(|s| s.borrow().contains_key(window))
-}
-
-thread_local! {
-    static INCOMING: RefCell<HashMap<(String, TabId), (Slide, Slide)>> = RefCell::new(HashMap::new());
-}
-
-pub(crate) fn forget_window(window: &str) {
-    clear_settle(window);
-    INCOMING
-        .with(|rooms| crate::window::forget::drop_window_pairs(&mut rooms.borrow_mut(), window));
-}
-
-#[cfg(test)]
-pub(crate) fn kept_for(window: &str) -> Vec<(&'static str, usize)> {
-    vec![
-        (
-            "drag_motion::SETTLES",
-            SETTLES.with(|s| crate::window::forget::count_window_keys(&s.borrow(), window)),
-        ),
-        (
-            "drag_motion::INCOMING",
-            INCOMING
-                .with(|rooms| crate::window::forget::count_window_pairs(&rooms.borrow(), window)),
-        ),
-    ]
 }
 
 pub fn incoming_room(window: &str, tab: &TabId, above: f32, below: f32, now: Instant) -> RowRoom {
@@ -709,14 +695,13 @@ pub struct GroupRoom {
 
 pub fn group_room(window: &str, group: &ardia_state::GroupId) -> Option<GroupRoom> {
     let live = with_drag(window, |s| {
-        s.dragging.as_ref()?;
-        if !s.lift.is_lifted() || s.subject.group_id() != Some(group) {
+        if !s.grip.lift.is_lifted() || s.subject.group_id() != Some(group) {
             return None;
         }
         let now = crate::sidebar::motion_clock::now();
         Some(GroupRoom {
-            height: Some(s.room.value(&RoomKey::Source, now)),
-            moving: s.room.moving(now),
+            height: Some(s.aim.room.value(&RoomKey::Source, now)),
+            moving: s.aim.room.moving(now),
         })
     });
     if live.is_some() {
@@ -746,15 +731,14 @@ pub fn group_room(window: &str, group: &ardia_state::GroupId) -> Option<GroupRoo
 
 pub fn row_room(window: &str, tab: &TabId) -> Option<RowRoom> {
     let live = with_drag(window, |s| {
-        s.dragging.as_ref()?;
         let now = crate::sidebar::motion_clock::now();
-        let mine = s.lift.is_lifted() && s.dragging.as_ref() == Some(tab);
-        let source = mine && s.room.has(&RoomKey::Source);
+        let mine = s.grip.lift.is_lifted() && &s.tab == tab;
+        let source = mine && s.aim.room.has(&RoomKey::Source);
         Some(RowRoom {
-            above: s.room.value(&RoomKey::Above(tab.clone()), now),
-            below: s.room.value(&RoomKey::Below(tab.clone()), now),
-            collapse: source.then(|| s.room.value(&RoomKey::Source, now)),
-            moving: s.room.moving(now) || s.preview_moving(now),
+            above: s.aim.room.value(&RoomKey::Above(tab.clone()), now),
+            below: s.aim.room.value(&RoomKey::Below(tab.clone()), now),
+            collapse: source.then(|| s.aim.room.value(&RoomKey::Source, now)),
+            moving: s.aim.room.moving(now) || s.preview_moving(now),
             hidden: mine,
         })
     });
@@ -801,9 +785,7 @@ fn open_room(window: &str, key: &RoomKey) -> Option<(f32, bool)> {
             .map_or((0.0, false), |slide| (slide.value(now), slide.moving(now)))
     };
     let live = with_drag(window, |s| {
-        s.dragging
-            .as_ref()
-            .map(|_| at(&s.room, crate::sidebar::motion_clock::now()))
+        Some(at(&s.aim.room, crate::sidebar::motion_clock::now()))
     });
     live.or_else(|| {
         with_settle(window, |settle, now| {
@@ -1080,6 +1062,126 @@ mod tests {
             },
             ..frame(id, top, true)
         }
+    }
+
+    fn collapsed_folder() -> (Vec<RowFrame>, RowFrame) {
+        let header = frame("~group:k", 180.0, true);
+        let hidden_first = RowFrame {
+            left: 21.0,
+            lane: Lane {
+                pinned: false,
+                group: Some(GroupId::new("k")),
+            },
+            ..frame("k-first", 214.5, true)
+        };
+        let next = frame("~group:n", 254.5, true);
+        (
+            vec![header, hidden_first, next],
+            frame("dragged", 420.0, false),
+        )
+    }
+
+    fn aim_from(
+        frames: &[RowFrame],
+        source: &RowFrame,
+        from: DropSpot,
+        ys: &[f32],
+    ) -> Vec<DropSpot> {
+        let mut gap = from;
+        ys.iter()
+            .map(|&y| {
+                gap = aim_section(frames, Some(source), Some(&gap), y, m(), true, None);
+                gap.clone()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_tremor_at_a_collapsed_folders_bottom_edge_keeps_the_drop_spot() {
+        let (frames, source) = collapsed_folder();
+        let after = DropSpot::AfterRow(TabId::from("~group:k"));
+        let inside = DropSpot::BeforeRow(TabId::from("k-first"));
+        let edge = 214.25;
+        let tremor: Vec<f32> = (0..16)
+            .map(|i| edge + if i % 2 == 0 { 0.25 } else { -0.25 })
+            .collect();
+        for start in [after, inside] {
+            let spots = aim_from(&frames, &source, start.clone(), &tremor);
+            assert!(
+                spots.iter().all(|spot| *spot == start),
+                "a ±0.25 pt tremor from {start:?} flips to {spots:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_deliberate_move_across_a_collapsed_folders_bottom_edge_still_switches() {
+        let (frames, source) = collapsed_folder();
+        let after = DropSpot::AfterRow(TabId::from("~group:k"));
+        let inside = DropSpot::BeforeRow(TabId::from("k-first"));
+        let down: Vec<f32> = (0..=16).map(|i| 210.0 + i as f32 * 0.5).collect();
+        let spots = aim_from(&frames, &source, after.clone(), &down);
+        let switched = spots.iter().position(|s| *s == inside).map(|i| down[i]);
+        assert_eq!(switched, Some(216.5), "{spots:?}");
+        assert!(spots[spots.len() - 1] == inside);
+        let up: Vec<f32> = down.iter().rev().copied().collect();
+        let spots = aim_from(&frames, &source, inside.clone(), &up);
+        let switched = spots.iter().position(|s| *s == after).map(|i| up[i]);
+        assert_eq!(switched, Some(212.0), "{spots:?}");
+        assert!(spots[spots.len() - 1] == after);
+        for (spot, next) in spots.iter().zip(spots.iter().skip(1)) {
+            assert!(!(*spot == after && *next == inside), "{spots:?}");
+        }
+    }
+
+    #[test]
+    fn a_slow_sweep_below_a_deeply_nested_row_visits_every_level() {
+        let depth = 20;
+        let mut frames: Vec<RowFrame> = (0..depth)
+            .map(|level| RowFrame {
+                open_group: true,
+                lane: Lane {
+                    pinned: false,
+                    group: (level > 0).then(|| GroupId::new(format!("g{}", level - 1))),
+                },
+                ..frame(&format!("~group:g{level}"), level as f32 * 37.0, false)
+            })
+            .collect();
+        let deepest = RowFrame {
+            lane: Lane {
+                pinned: false,
+                group: Some(GroupId::new(format!("g{}", depth - 1))),
+            },
+            ..frame("deepest", depth as f32 * 37.0, false)
+        };
+        let mid = deepest.top + m().height / 2.0;
+        let tail = deepest.top + m().height + m().pitch / 2.0;
+        frames.push(deepest);
+        let levels: Vec<DropSpot> =
+            std::iter::once(DropSpot::AfterRow(TabId::from("deepest")))
+                .chain((1..depth).rev().map(|level| {
+                    DropSpot::AfterRow(TabId::from(format!("~group:g{level}").as_str()))
+                }))
+                .collect();
+        assert_eq!(levels.len(), 20);
+        assert!((tail - mid) / levels.len() as f32 <= LEVEL_HOLD);
+        let steps = ((tail - mid) / 0.05) as usize;
+        let down: Vec<f32> = (1..steps).map(|i| mid + i as f32 * 0.05).collect();
+        let up: Vec<f32> = down.iter().rev().copied().collect();
+        let visited = |from: &DropSpot, ys: &[f32]| {
+            let mut gap = from.clone();
+            let mut seen = vec![gap.clone()];
+            for &y in ys {
+                gap = aim_rows(&frames, None, Some(&gap), y, m());
+                if seen.last() != Some(&gap) {
+                    seen.push(gap.clone());
+                }
+            }
+            seen
+        };
+        assert_eq!(visited(&levels[0], &down), levels);
+        let reversed: Vec<DropSpot> = levels.iter().rev().cloned().collect();
+        assert_eq!(visited(&levels[levels.len() - 1], &up), reversed);
     }
 
     #[test]

@@ -1,6 +1,5 @@
 use crate::scale::px;
-use ardia_state::extension_rules;
-use ardia_state::{Action, ProfileId};
+use ardia_state::{Action, ProfileId, extension_rules};
 use gpui::{
     AnyElement, ClipboardItem, Context, Entity, FontWeight, IntoElement, ParentElement,
     SharedString, Styled, Subscription, Window, div, prelude::*,
@@ -9,9 +8,7 @@ use serde_json::Value;
 
 use crate::look::Palette;
 use crate::msg::Msg;
-use crate::primitives::controls::{
-    ButtonKind, IconButton, MenuRow, PushButton, Toggle, field_box, popover,
-};
+use crate::primitives::controls::{ButtonKind, IconButton, PushButton, Toggle, field_box};
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::list::{Row, group};
 use crate::primitives::text_input::{InputEvent, TextInput, focus_input, text_field_style};
@@ -379,7 +376,7 @@ fn first_header(
     header(p, title, detail, action)
 }
 
-fn tagged(selector: String, element: impl IntoElement) -> AnyElement {
+pub(crate) fn tagged(selector: String, element: impl IntoElement) -> AnyElement {
     div()
         .debug_selector(move || selector)
         .child(element)
@@ -401,7 +398,7 @@ impl TitleLine for Row {
     }
 }
 
-fn row(id: impl Into<SharedString>, p: &Palette) -> Row {
+pub(crate) fn row(id: impl Into<SharedString>, p: &Palette) -> Row {
     let id: SharedString = id.into();
     Row::new(gpui::ElementId::Name(id), p).native(true)
 }
@@ -492,73 +489,17 @@ pub fn menu_popup(
     min_width: f32,
     items: Vec<MenuItem>,
 ) -> AnyElement {
-    let p = view.look.p;
-    let open = view.menu.as_deref() == Some(id.as_str());
-    let selector = id.clone();
-    div()
-        .relative()
-        .child(
-            div()
-                .debug_selector(move || format!("popup:{selector}"))
-                .child(
-                    crate::primitives::controls::PopUp::new(
-                        SharedString::from(format!("popup:{id}")),
-                        label,
-                        &p,
-                    )
-                    .min_width(min_width)
-                    .native(true)
-                    .on_click(crate::primitives::pop_up_menu::opener(
-                        &view.host,
-                        &view.emit,
-                        items
-                            .iter()
-                            .map(|item| {
-                                crate::primitives::pop_up_menu::PopUpChoice::new(
-                                    item.label.clone(),
-                                    item.checked,
-                                    vec![cmd(item.command.clone())],
-                                )
-                            })
-                            .collect(),
-                        Msg::Command(panes::menu_command(&id)),
-                    )),
-                ),
-        )
-        .when(open, |this| {
-            let width = min_width.max(160.);
-            let menu_id = id.clone();
-            this.child(
-                gpui::deferred(
-                    popover(
-                        SharedString::from(format!("popup-menu:{id}")),
-                        p.glass,
-                        width,
-                        &p,
-                    )
-                    .debug_selector(move || format!("popup-menu:{menu_id}"))
-                    .absolute()
-                    .top(px(panes::POPUP_HEIGHT + 2.))
-                    .right_0()
-                    .children(items.into_iter().enumerate().map(|(index, item)| {
-                        let emit = view.emit.clone();
-                        let command = item.command;
-                        MenuRow::new(
-                            SharedString::from(format!("popup-item:{id}:{index}")),
-                            item.label,
-                            &p,
-                        )
-                        .checked(item.checked)
-                        .on_click(move |_, window, cx| {
-                            emit.send(Msg::CloseOverlays, window, cx);
-                            emit.send(cmd(command.clone()), window, cx);
-                        })
-                    })),
-                )
-                .with_priority(2),
-            )
+    let items = items
+        .into_iter()
+        .map(|item| panes::PopupItem {
+            value: None,
+            label: item.label,
+            checked: item.checked,
+            verbatim: false,
+            msgs: vec![cmd(item.command)],
         })
-        .into_any_element()
+        .collect();
+    panes::popup(view, &id, label, min_width, false, items)
 }
 
 fn unlocked(view: &SettingsWindowView, profile: &ProfileId) -> bool {
@@ -567,18 +508,25 @@ fn unlocked(view: &SettingsWindowView, profile: &ProfileId) -> bool {
         .unwrap_or(false)
 }
 
-pub fn password_manager_apps_note(in_applications: bool) -> &'static str {
-    if in_applications {
-        "1Password, Bitwarden, KeePassXC and Proton Pass extensions connect to their Mac apps. For 1Password, add Ardia once: in the 1Password app, open Settings › Browser › Add Browser and choose Ardia."
-    } else {
-        "1Password, Bitwarden, KeePassXC and Proton Pass extensions connect to their Mac apps. For 1Password, move Ardia to your Applications folder and reopen it (1Password only connects to browsers there), then in the 1Password app open Settings › Browser › Add Browser and choose it."
+pub fn password_manager_apps_note(
+    platform: crate::platform_copy::Platform,
+    in_applications: bool,
+) -> &'static str {
+    use crate::platform_copy::Platform;
+    match platform {
+        Platform::Linux => {
+            "1Password, Bitwarden, KeePassXC and Proton Pass extensions connect to their desktop apps. For 1Password, add ardia on its own line to /etc/1password/custom_allowed_browsers (owned by root, writable only by root), then quit and reopen 1Password."
+        }
+        Platform::Windows => {
+            "1Password, Bitwarden, KeePassXC and Proton Pass extensions connect to their desktop apps."
+        }
+        Platform::Mac if in_applications => {
+            "1Password, Bitwarden, KeePassXC and Proton Pass extensions connect to their Mac apps. For 1Password, add Ardia once: in the 1Password app, open Settings › Browser › Add Browser and choose Ardia."
+        }
+        Platform::Mac => {
+            "1Password, Bitwarden, KeePassXC and Proton Pass extensions connect to their Mac apps. For 1Password, move Ardia to your Applications folder and reopen it (1Password only connects to browsers there), then in the 1Password app open Settings › Browser › Add Browser and choose it."
+        }
     }
-}
-
-fn in_applications_folder() -> bool {
-    std::env::current_exe()
-        .map(|path| path.starts_with("/Applications"))
-        .unwrap_or(true)
 }
 
 pub const fn passwords_detail(platform: crate::platform_copy::Platform) -> &'static str {
@@ -647,7 +595,10 @@ fn passwords_page(view: &SettingsWindowView, profile: &ProfileId) -> AnyElement 
                             .child(icon(Icon::QuestionCircle, 15., p.icon)),
                     )
                     .title_line("Password manager apps")
-                    .description(password_manager_apps_note(in_applications_folder()))
+                    .description(password_manager_apps_note(
+                        crate::platform_copy::PLATFORM,
+                        crate::settings::extras::in_applications_folder(),
+                    ))
                     .into_any_element(),
             ],
         )
@@ -667,13 +618,15 @@ fn passwords_page(view: &SettingsWindowView, profile: &ProfileId) -> AnyElement 
                     div()
                         .text_size(px(crate::primitives::tokens::type_size::title()))
                         .font_weight(FontWeight::MEDIUM)
-                        .child("Passwords are locked"),
+                        .child(crate::i18n::t("Passwords are locked")),
                 )
                 .child(
                     div()
                         .text_size(px(crate::primitives::tokens::type_size::small()))
                         .text_color(p.text_secondary)
-                        .child("Unlock with Touch ID or your login password to see them."),
+                        .child(crate::i18n::t(
+                            "Unlock with Touch ID or your login password to see them.",
+                        )),
                 )
                 .child(tagged(
                     "passwords-unlock".into(),
@@ -826,9 +779,12 @@ fn passwords_page(view: &SettingsWindowView, profile: &ProfileId) -> AnyElement 
 
 fn addresses_page(view: &SettingsWindowView, profile: &ProfileId) -> AnyElement {
     let p = view.look.p;
-    let list =
-        value(view, SettingsQuery::Addresses(profile.clone())).map(|v| data::addresses_of(&v));
-    let rows: Vec<AnyElement> = match &list {
+    let list = view.sub.memo.addresses.get(
+        view.host.as_ref(),
+        SettingsQuery::Addresses(profile.clone()),
+        |value| value.as_ref().map(data::addresses_of),
+    );
+    let rows: Vec<AnyElement> = match list.as_ref() {
         Some(list) if list.is_empty() => vec![
             row("addresses-none", &p)
                 .title_line("No saved addresses")
@@ -888,8 +844,12 @@ fn now_year_month() -> (i32, u32) {
 fn cards_page(view: &SettingsWindowView, profile: &ProfileId) -> AnyElement {
     let p = view.look.p;
     let (year, month) = now_year_month();
-    let list = value(view, SettingsQuery::Cards(profile.clone())).map(|v| data::cards_of(&v));
-    let rows: Vec<AnyElement> = match &list {
+    let list = view.sub.memo.cards.get(
+        view.host.as_ref(),
+        SettingsQuery::Cards(profile.clone()),
+        |value| value.as_ref().map(data::cards_of),
+    );
+    let rows: Vec<AnyElement> = match list.as_ref() {
         Some(list) if list.is_empty() => vec![
             row("cards-none", &p)
                 .title_line("No saved cards")
@@ -1035,17 +995,7 @@ fn sites_page(view: &SettingsWindowView, profile: &ProfileId) -> AnyElement {
         )),
         (None, None) => {}
     }
-    let zooms = view.sub.memo.zooms.get(
-        view.host.as_ref(),
-        SettingsQuery::Zooms(profile.clone()),
-        |value| {
-            Listed::new(
-                value.as_ref().map(data::zooms_of).unwrap_or_default(),
-                |(host, _)| format!("zoom:{host}"),
-                |_| DESCRIBED_ROW_ESTIMATE,
-            )
-        },
-    );
+    let zooms = zoom_levels(view, profile);
     if !zooms.rows.is_empty() {
         out.push(header(&p, "Zoom levels", None, None));
         out.push(grouped_list(
@@ -1072,17 +1022,32 @@ fn sites_page(view: &SettingsWindowView, profile: &ProfileId) -> AnyElement {
     div().children(out).into_any_element()
 }
 
+fn zoom_levels(
+    view: &SettingsWindowView,
+    profile: &ProfileId,
+) -> std::rc::Rc<Listed<(String, f64)>> {
+    view.sub.memo.zooms.get(
+        view.host.as_ref(),
+        SettingsQuery::Zooms(profile.clone()),
+        |value| {
+            Listed::new(
+                value.as_ref().map(data::zooms_of).unwrap_or_default(),
+                |(host, _)| format!("zoom:{host}"),
+                |_| DESCRIBED_ROW_ESTIMATE,
+            )
+        },
+    )
+}
+
 fn site_page(view: &SettingsWindowView, profile: &ProfileId, origin: &str) -> AnyElement {
     let p = view.look.p;
     let host = data::site_label(origin);
-    let settings = value(
-        view,
+    let settings = view.sub.memo.site.get(
+        view.host.as_ref(),
         SettingsQuery::Site(profile.clone(), origin.to_owned()),
+        |value| value.as_ref().map(data::site_settings_of),
     );
-    let shown = settings
-        .as_ref()
-        .map(data::site_settings_of)
-        .unwrap_or_default();
+    let shown = settings.as_deref().unwrap_or_default();
     let block_autoplay = view.state.settings.block_autoplay_everywhere;
     let mut rows: Vec<AnyElement> = Vec::new();
     if settings.is_some() && shown.is_empty() {
@@ -1092,7 +1057,7 @@ fn site_page(view: &SettingsWindowView, profile: &ProfileId, origin: &str) -> An
                 .into_any_element(),
         );
     }
-    for setting in &shown {
+    for setting in shown {
         let current = if setting.is_default {
             "default"
         } else {
@@ -1128,11 +1093,8 @@ fn site_page(view: &SettingsWindowView, profile: &ProfileId, origin: &str) -> An
             .into_any_element(),
         );
     }
-    let zoom = value(view, SettingsQuery::Zooms(profile.clone()))
-        .map(|v| data::zooms_of(&v))
-        .unwrap_or_default()
-        .into_iter()
-        .find(|(zoom_host, _)| *zoom_host == host);
+    let zooms = zoom_levels(view, profile);
+    let zoom = zooms.rows.iter().find(|(zoom_host, _)| *zoom_host == host);
     let status = view
         .sub
         .site_status
@@ -1144,7 +1106,7 @@ fn site_page(view: &SettingsWindowView, profile: &ProfileId, origin: &str) -> An
         this_site.push(
             row("site-zoom", &p)
                 .title_line("Zoom")
-                .description(data::percent(level))
+                .description(data::percent(*level))
                 .child(button(
                     view,
                     "site-zoom-reset",
@@ -1429,7 +1391,7 @@ fn engine_row(
                 div()
                     .text_size(px(crate::primitives::tokens::type_size::small()))
                     .text_color(p.text_secondary)
-                    .child("Default"),
+                    .child(crate::i18n::t("Default")),
             )
             .into_any_element()
     } else {
@@ -1453,7 +1415,7 @@ fn extension_icon(ext: &InstalledExtension, side: f32) -> AnyElement {
     extension_image(ext, decoded_icon(ext), side)
 }
 
-fn decoded_icon(ext: &InstalledExtension) -> Option<std::sync::Arc<gpui::Image>> {
+fn decoded_icon(ext: &InstalledExtension) -> Option<std::sync::Arc<gpui::RenderImage>> {
     ext.icon
         .starts_with("data:")
         .then(|| crate::primitives::favicon::cached_data_uri(&ext.icon))
@@ -1462,7 +1424,7 @@ fn decoded_icon(ext: &InstalledExtension) -> Option<std::sync::Arc<gpui::Image>>
 
 fn extension_image(
     ext: &InstalledExtension,
-    image: Option<std::sync::Arc<gpui::Image>>,
+    image: Option<std::sync::Arc<gpui::RenderImage>>,
     side: f32,
 ) -> AnyElement {
     let frame = div().flex_none().size(px(side));
@@ -1496,7 +1458,6 @@ pub fn extensions_of(
 
 pub(crate) struct ExtensionRow {
     ext: InstalledExtension,
-    icon: Option<std::sync::Arc<gpui::Image>>,
     subtitle: String,
     description: String,
 }
@@ -1513,7 +1474,6 @@ pub(crate) fn installed_extensions(
                 let rows = data::extensions_of(v)
                     .into_iter()
                     .map(|ext| ExtensionRow {
-                        icon: decoded_icon(&ext),
                         subtitle: ext.list_subtitle(),
                         description: ext.list_description(),
                         ext,
@@ -1542,13 +1502,13 @@ pub fn installed_extensions_list(view: &SettingsWindowView, profile: &ProfileId)
         return div().into_any_element();
     };
     virtual_list(format!("settings:extensions:{profile}"), &view.scroll)
+        .notify_owner()
         .items_with(listed.revision, listed.items.len(), |ix| {
             listed.items[ix].clone()
         })
         .render(|ix, _| {
             let ExtensionRow {
                 ext,
-                icon: image,
                 subtitle,
                 description,
             } = &listed.rows[ix];
@@ -1576,7 +1536,7 @@ pub fn installed_extensions_list(view: &SettingsWindowView, profile: &ProfileId)
                         .child(subtitle.clone()),
                 );
             let mut line = row(format!("extension:{}", ext.id), &p)
-                .icon(extension_image(ext, image.clone(), 24.))
+                .icon(extension_icon(ext, 24.))
                 .title_element(title);
             if !description.is_empty() {
                 line = line.description(description.clone());
@@ -2324,16 +2284,6 @@ fn radix36(mut n: u64) -> String {
 
 static ENGINE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SITE_SEARCH_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-pub fn engine_patch(
-    view: &SettingsWindowView,
-    id: Option<&str>,
-    name: &str,
-    keyword: &str,
-    url: &str,
-) -> Result<ardia_state::settings::SettingsPatch, String> {
-    engine_patch_for(&view.state.settings, id, name, keyword, url)
-}
 
 pub fn engine_patch_for(
     settings: &ardia_state::settings::Settings,
@@ -3587,14 +3537,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                     None,
                     &p,
                 ))
-                .child(
-                    div()
-                        .mt(px(12.))
-                        .mb(px(4.))
-                        .text_size(px(crate::primitives::tokens::type_size::caption()))
-                        .text_color(p.text_secondary)
-                        .child("Site"),
-                )
+                .child(crate::primitives::sheets::sheet_label(&p).child(crate::i18n::t("Site")))
                 .child(
                     field_box(&p)
                         .debug_selector(|| "add-site-field".into())
@@ -3603,12 +3546,13 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                 )
                 .when_some(error, |this, error| {
                     this.child(
-                        div()
-                            .debug_selector(|| "add-site-error".into())
-                            .mt(px(10.))
-                            .text_size(px(crate::primitives::tokens::type_size::caption()))
-                            .text_color(if offered { p.text } else { p.destructive })
-                            .child(error),
+                        crate::primitives::sheets::sheet_note(if offered {
+                            p.text
+                        } else {
+                            p.destructive
+                        })
+                        .debug_selector(|| "add-site-error".into())
+                        .child(error),
                     )
                 })
                 .child(dialog_actions(
@@ -3759,13 +3703,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                     )),
                 )
                 .when_some(error, |this, error| {
-                    this.child(
-                        div()
-                            .mt(px(10.))
-                            .text_size(px(crate::primitives::tokens::type_size::caption()))
-                            .text_color(p.destructive)
-                            .child(error),
-                    )
+                    this.child(crate::primitives::sheets::sheet_note(p.destructive).child(error))
                 })
                 .child(dialog_actions(Some(delete), None, buttons, &p))
                 .into_any_element()
@@ -3962,13 +3900,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                     ],
                 )))
                 .when_some(error, |this, error| {
-                    this.child(
-                        div()
-                            .mt(px(10.))
-                            .text_size(px(crate::primitives::tokens::type_size::caption()))
-                            .text_color(p.destructive)
-                            .child(error),
-                    )
+                    this.child(crate::primitives::sheets::sheet_note(p.destructive).child(error))
                 })
                 .child(dialog_actions(
                     delete,
@@ -3980,14 +3912,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
         }
         Sheet::Engine { id, error } | Sheet::SiteSearch { id, error } => {
             let is_site = matches!(view.sub.sheet, Some(Sheet::SiteSearch { .. }));
-            let label = |text: &'static str| {
-                div()
-                    .mt(px(12.))
-                    .mb(px(4.))
-                    .text_size(px(crate::primitives::tokens::type_size::caption()))
-                    .text_color(p.text_secondary)
-                    .child(text)
-            };
+            let label = |text: &'static str| crate::primitives::sheets::sheet_label(&p).child(text);
             let field = |index: usize| {
                 field_box(&p).h(px(22.)).child(
                     div()
@@ -4050,11 +3975,8 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                 .child(color_field)
                 .when_some(error, |this, error| {
                     this.child(
-                        div()
+                        crate::primitives::sheets::sheet_note(p.destructive)
                             .debug_selector(move || error_id.into())
-                            .mt(px(10.))
-                            .text_size(px(crate::primitives::tokens::type_size::caption()))
-                            .text_color(p.destructive)
                             .child(error),
                     )
                 })
@@ -4126,7 +4048,7 @@ fn install_dialog(
     }
     let glyph = icon
         .as_deref()
-        .and_then(crate::primitives::favicon::decode_data_uri)
+        .and_then(crate::primitives::favicon::cached_data_uri)
         .map(|image| {
             gpui::img(image)
                 .size(px(EXTENSION_ICON))
@@ -4148,7 +4070,7 @@ fn install_dialog(
                     .mt(px(space::XL))
                     .mb(px(space::S))
                     .text_size(px(TypeSize::Body.points()))
-                    .child("It can:"),
+                    .child(crate::i18n::t("It can:")),
             )
             .child(
                 div()
@@ -4198,6 +4120,7 @@ fn install_dialog(
                 .mt(px(space::ML))
                 .text_size(px(TypeSize::Caption.points()))
                 .text_color(p.text_tertiary)
+                .overflow_hidden()
                 .line_clamp(2)
                 .text_ellipsis()
                 .child(format!("Loaded from {path}")),

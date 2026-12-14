@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
-use ardia_theme::tokens::{radius, space};
+use ardia_theme::tokens::space;
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, Window, div,
     prelude::*,
@@ -132,12 +133,25 @@ impl PluginsStep {
             .collect()
     }
 
-    pub fn primary_title(&self, plugins: &[OfficialPlugin], asking: bool) -> &'static str {
-        let phase = if asking { Phase::Offer } else { self.phase };
-        match phase {
+    pub fn primary_title(&self, plugins: &[OfficialPlugin]) -> &'static str {
+        match self.phase {
             Phase::Working => "Installing…",
+            Phase::Offer if plugins.iter().any(|p| p.name == "cli" && self.is_picked(p)) => {
+                "Set up agents"
+            }
             Phase::Offer if !self.picked(plugins).is_empty() => "Install",
             _ => "Continue",
+        }
+    }
+
+    fn installed_subtitle(&self, ready: bool) -> &'static str {
+        if self.installed.iter().any(|name| name == "cli") {
+            if !ready {
+                return "Finish setting up Command Line in Settings → Plugins.";
+            }
+            "Start a new agent session and ask “Use Ardia to read the title of example.com in a temporary tab, then close it.”"
+        } else {
+            "Open a new terminal to use it."
         }
     }
 
@@ -218,7 +232,7 @@ impl PluginsStep {
 
 impl OnboardingWindowView {
     pub(crate) fn official_plugins(&self) -> Vec<OfficialPlugin> {
-        offered(&self.host.official_plugins().unwrap_or_default())
+        offered(self.official_plugins.as_deref().unwrap_or_default())
     }
 
     fn install_queue(
@@ -247,6 +261,7 @@ impl OnboardingWindowView {
                 if this.plugins_step.run != run {
                     return;
                 }
+                this.official_plugins = this.host.official_plugins();
                 this.plugins_step.finished_one(&name, result);
                 this.install_queue(names, window, cx);
             });
@@ -296,36 +311,6 @@ impl OnboardingWindowView {
         self.skip(false, window, cx);
     }
 
-    pub(crate) fn plugin_consent_request(&self) -> Option<crate::plugins::model::ConsentRequest> {
-        let current = self.plugins_step.current.as_deref()?;
-        if self.plugins_step.phase != Phase::Working || self.flow.step != super::flow::Step::Plugins
-        {
-            return None;
-        }
-        self.host
-            .plugins()?
-            .consent()
-            .filter(|request| request.name == current)
-    }
-
-    pub(crate) fn plugins_consent(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let plugins = self.host.plugins()?;
-        let request = self.plugin_consent_request()?;
-        let p = self.look.p;
-        let key = SharedString::from(format!(
-            "onboarding-plugin-consent:{}:{}",
-            request.id, request.hash
-        ));
-        let view = window.use_keyed_state(key, cx, move |window, cx| {
-            crate::plugins::consent::ConsentView::new(plugins, request, p, window, cx)
-        });
-        Some(view.into_any_element())
-    }
-
     pub(crate) fn plugins_settled(&self) -> bool {
         let plugins = self.official_plugins();
         let nothing = self.plugins_step.phase == Phase::Offer
@@ -339,30 +324,23 @@ impl OnboardingWindowView {
         let ink = self.ink();
         let plugins = self.official_plugins();
         self.plugins_step.note_shown(&plugins);
-        let asking = self.plugin_consent_request().is_some();
-        let phase = if asking {
-            Phase::Offer
-        } else {
-            self.plugins_step.phase
-        };
+        let phase = self.plugins_step.phase;
         let nothing = phase == Phase::Offer
             && !plugins
                 .iter()
                 .any(|p| p.state == OfficialPluginState::Available);
-        let (title, subtitle) = if nothing {
-            ("You're already set", "Nothing to install.")
+        let title = if nothing {
+            "You're already set"
         } else if phase == Phase::Installed {
-            ("Installed", "Open a new terminal to use it.")
+            "Installed"
         } else {
-            ("Want the extras?", "Official plugins. Optional.")
+            "Install optional plugins?"
         };
         let cards: Vec<AnyElement> = plugins
             .iter()
             .map(|plugin| {
                 if plugin.state == OfficialPluginState::Available
-                    && (self.plugins_step.phase == Phase::Offer
-                        || (asking
-                            && self.plugins_step.current.as_deref() == Some(plugin.name.as_str())))
+                    && self.plugins_step.phase == Phase::Offer
                 {
                     let picked = self.plugins_step.is_picked(plugin);
                     let target = plugin.clone();
@@ -374,7 +352,6 @@ impl OnboardingWindowView {
                         SharedString::from(format!("onboarding-plugin-{}", plugin.name)),
                         Some(parts::card_symbol(&plugin.icon, &ink)),
                         &plugin.title,
-                        &plugin.blurb,
                         picked,
                         false,
                         &ink,
@@ -384,9 +361,30 @@ impl OnboardingWindowView {
                 self.plugin_status_card(plugin, cx)
             })
             .collect();
+        let hint = match phase {
+            Phase::Offer
+                if plugins
+                    .iter()
+                    .any(|p| p.name == "cli" && self.plugins_step.is_picked(p)) =>
+            {
+                Some("Let programs control Ardia and install skills for detected coding agents.")
+            }
+            Phase::Installed => {
+                let ready = self
+                    .host
+                    .plugin_detail("cli")
+                    .is_some_and(|detail| detail.active && detail.official)
+                    && self
+                        .host
+                        .plugin_programs()
+                        .iter()
+                        .any(|entry| entry.links_ardia());
+                Some(self.plugins_step.installed_subtitle(ready))
+            }
+            _ => None,
+        };
         super::screens::section_layout(
-            title,
-            Some(subtitle),
+            crate::i18n::t(title),
             None,
             vec![
                 div()
@@ -394,6 +392,14 @@ impl OnboardingWindowView {
                     .flex_col()
                     .gap(px(space::M))
                     .children(cards)
+                    .when_some(hint, |this, text| {
+                        this.child(
+                            div()
+                                .text_color(ink.subtitle)
+                                .text_size(px(crate::primitives::tokens::type_size::small()))
+                                .child(crate::i18n::t(text)),
+                        )
+                    })
                     .into_any_element(),
             ],
             &ink,
@@ -423,7 +429,7 @@ impl OnboardingWindowView {
         } else if installed {
             Some("Installed".to_owned())
         } else {
-            Some(plugin.blurb.clone())
+            None
         };
         let retry = (failure.is_some() && self.plugins_step.phase == Phase::Failed).then(|| {
             let name = plugin.name.clone();
@@ -438,15 +444,9 @@ impl OnboardingWindowView {
                 click,
             ))
         });
-        div()
-            .py(px(space::M))
-            .px(px(space::L))
-            .rounded(px(radius::panel()))
+        parts::option_panel(&ink)
             .bg(ink.tile)
-            .border(px(1.))
-            .border_color(ink.tile_border)
             .opacity(if soon { SOON_OPACITY } else { 1.0 })
-            .flex()
             .flex_col()
             .gap(px(space::M))
             .child(
@@ -455,23 +455,14 @@ impl OnboardingWindowView {
                     .flex_row()
                     .items_center()
                     .gap(px(space::L))
-                    .child(
-                        div()
-                            .size(px(28.))
-                            .rounded(px(radius::tile()))
-                            .bg(ink.icon_container)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(symbol(
-                                self.host.as_ref(),
-                                &plugin.icon,
-                                13.,
-                                16.,
-                                SymbolWeight::Regular,
-                                ink.title,
-                            )),
-                    )
+                    .child(parts::icon_box(28., &ink).child(symbol(
+                        self.host.as_ref(),
+                        &plugin.icon,
+                        13.,
+                        16.,
+                        SymbolWeight::Regular,
+                        ink.title,
+                    )))
                     .child(
                         div()
                             .flex_1()
@@ -499,7 +490,11 @@ impl OnboardingWindowView {
                     )
                     .when(soon, |this| this.child(parts::tag("Coming soon", &ink)))
                     .when(working, |this| {
-                        this.child(crate::primitives::controls::spinner(16., ink.subtitle))
+                        this.child(crate::primitives::controls::spinner_with_period(
+                            16.,
+                            ink.subtitle,
+                            Duration::from_millis(ardia_theme::motion::SPINNER_PERIOD_MS / 2),
+                        ))
                     })
                     .when(installed && failure.is_none() && !working, |this| {
                         this.child(parts::check_ring(true, false, &ink))
@@ -568,12 +563,34 @@ mod tests {
         ];
         let mut step = PluginsStep::default();
         assert_eq!(step.picked(&plugins), vec!["cli".to_owned()]);
-        assert_eq!(step.primary_title(&plugins, false), "Install");
+        assert_eq!(step.primary_title(&plugins), "Set up agents");
         step.toggle(&plugins[0]);
-        assert_eq!(step.primary_title(&plugins, false), "Continue");
+        assert_eq!(step.primary_title(&plugins), "Continue");
         step.phase = Phase::Working;
-        assert_eq!(step.primary_title(&plugins, false), "Installing…");
-        assert_eq!(step.primary_title(&plugins, true), "Continue");
+        assert_eq!(step.primary_title(&plugins), "Installing…");
+    }
+
+    #[test]
+    fn agent_setup_requires_the_cli_and_only_suggests_a_task_after_success() {
+        let plugins = vec![
+            plugin("cli", OfficialPluginState::Available),
+            plugin("other", OfficialPluginState::Available),
+        ];
+        let mut step = PluginsStep::default();
+        step.toggle(&plugins[0]);
+        step.toggle(&plugins[1]);
+        assert_eq!(step.primary_title(&plugins), "Install");
+        assert_eq!(step.picked(&plugins), vec!["other"]);
+        step.finished_one("other", Ok(()));
+        step.finished_one("cli", Err("Cancelled".into()));
+        step.settle();
+        assert!(!step.installed_subtitle(true).contains("example.com"));
+        step.finished_one("cli", Ok(()));
+        step.settle();
+        assert!(!step.installed_subtitle(false).contains("example.com"));
+        assert!(step.installed_subtitle(true).contains("example.com"));
+        step.reset();
+        assert!(!step.installed_subtitle(true).contains("example.com"));
     }
 
     #[test]

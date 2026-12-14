@@ -5,6 +5,7 @@ use ardia_state::{Action, ProfileId};
 use gpui::{TestAppContext, WindowHandle};
 use serde_json::json;
 
+use super::support::send_and_park as send;
 use crate::host::{UiHost, UtilityWindowKind};
 use crate::host_data::ExtensionItem;
 use crate::live::feed;
@@ -24,14 +25,6 @@ use crate::site::SitePanel;
 use crate::tests::support::Browser;
 use crate::window::chrome::Chrome;
 use crate::{OpenWindowTarget, open_browser_window, open_settings_window};
-
-fn send(browser: &Browser, cx: &mut TestAppContext, msg: Msg) {
-    browser
-        .handle
-        .update(cx, |view, window, cx| view.handle(msg, window, cx))
-        .expect("open");
-    cx.run_until_parked();
-}
 
 fn open_settings_for(
     host: &Arc<MockUiHost>,
@@ -109,9 +102,7 @@ fn clicking_site_settings_in_site_controls_opens_that_sites_page_on_its_profile(
         json!({"location": {"value": "ask", "isDefault": true}}),
     );
     send(&browser, cx, Msg::TogglePopover(Popover::SiteControls));
-    browser.click(cx, "site-more");
-    assert!(browser.bounds(cx, "site-settings").is_some());
-    browser.click(cx, "site-settings");
+    browser.pick_from_menu(cx, "site-more", Some("site-settings"));
     assert!(
         browser
             .host
@@ -143,8 +134,7 @@ fn clicking_site_settings_in_site_controls_opens_that_sites_page_on_its_profile(
         json!({"camera": {"value": "ask", "isDefault": true}}),
     );
     send(&browser, cx, Msg::TogglePopover(Popover::SiteControls));
-    browser.click(cx, "site-more");
-    browser.click(cx, "site-settings");
+    browser.pick_from_menu(cx, "site-more", Some("site-settings"));
     cx.run_until_parked();
     assert_eq!(
         settings
@@ -212,8 +202,7 @@ fn clicking_site_settings_from_incognito_opens_the_original_profiles_site_page(
         .clone();
     incognito.host.set_site_panel(tab, SitePanel::default());
     send(&incognito, cx, Msg::TogglePopover(Popover::SiteControls));
-    incognito.click(cx, "site-more");
-    incognito.click(cx, "site-settings");
+    incognito.pick_from_menu(cx, "site-more", Some("site-settings"));
     let settings = open_settings_for(&incognito.host, cx);
     assert_eq!(shown_profile(cx, settings), Some(work));
     assert_eq!(
@@ -272,8 +261,9 @@ fn extension_menus_open_the_extension_detail_and_profile_extensions_section(
             let state = browser.state();
             let window = state.window(browser.window.as_str()).expect("window");
             let layout = view.layout.as_ref().expect("layout");
-            let sections = crate::sidebar::model::Sections::default();
+            let sections = std::rc::Rc::new(crate::sidebar::model::Sections::default());
             let c = Chrome {
+                drag_source: Default::default(),
                 state: &state,
                 window,
                 active: None,
@@ -860,12 +850,13 @@ fn live_folder_settings_and_warnings_open_automations() {
         None,
         0,
     );
-    let entries = live_folder_menu(&state, &folder, false);
+    let entries = live_folder_menu(&state, &folder, &ardia_state::WindowId::new("w1"), false);
     let item = find_menu_item(&entries, "live-settings");
     assert_eq!(item.msgs, vec![Msg::SettingsAt(Pane::Automations)]);
     assert_eq!(
         feed::command(
             &ardia_state::WindowId::new("w1"),
+            Some(&state),
             LiveCommand::FixError { folder },
         ),
         Some(Msg::SettingsAt(Pane::Automations))
@@ -873,5 +864,111 @@ fn live_folder_settings_and_warnings_open_automations() {
     assert_eq!(
         SettingsDestination::from_section("livefolders", None),
         Some(SettingsDestination::pane(Pane::Automations))
+    );
+}
+
+#[test]
+fn github_signed_out_warnings_open_the_login_page() {
+    let mut state = ardia_state::live::LiveState::default();
+    let folder = state.create_folder(
+        "pr-1".into(),
+        "p",
+        ardia_state::live::LiveFolderKind::PullRequests,
+        None,
+        0,
+    );
+    state.set_status(&folder, |st| {
+        st.state = ardia_state::live::FolderState::Error;
+        st.error = Some(ardia_state::live::FolderError {
+            kind: ardia_state::live::LiveErrorKind::SignedOut,
+            message: "Sign in to github.com in this profile".into(),
+            source: ardia_state::live::LiveSourceId::Github,
+        });
+    });
+    let window = ardia_state::WindowId::new("w1");
+    let msg = feed::command(
+        &window,
+        Some(&state),
+        LiveCommand::FixError {
+            folder: folder.clone(),
+        },
+    );
+    assert!(matches!(
+        msg,
+        Some(Msg::Store(ardia_state::Action::NewTab { .. }))
+    ));
+    let entries = live_folder_menu(&state, &folder, &window, false);
+    let item = find_menu_item(&entries, "fixError");
+    assert!(
+        item.msgs
+            .iter()
+            .any(|m| matches!(m, Msg::Store(ardia_state::Action::NewTab { .. })))
+    );
+}
+
+#[test]
+fn github_session_off_warnings_keep_opening_settings() {
+    let mut state = ardia_state::live::LiveState::default();
+    let folder = state.create_folder(
+        "pr-1".into(),
+        "p",
+        ardia_state::live::LiveFolderKind::PullRequests,
+        None,
+        0,
+    );
+    state.set_status(&folder, |st| {
+        st.state = ardia_state::live::FolderState::Error;
+        st.error = Some(ardia_state::live::FolderError {
+            kind: ardia_state::live::LiveErrorKind::SignedOut,
+            message: "Sign in to github.com in this profile".into(),
+            source: ardia_state::live::LiveSourceId::Github,
+        });
+    });
+    state.github_session_off = true;
+    let msg = feed::command(
+        &ardia_state::WindowId::new("w1"),
+        Some(&state),
+        LiveCommand::FixError { folder },
+    );
+    assert_eq!(msg, Some(Msg::SettingsAt(Pane::Automations)));
+}
+
+#[test]
+fn github_network_errors_open_settings_not_the_login_page() {
+    let mut state = ardia_state::live::LiveState::default();
+    let folder = state.create_folder(
+        "pr-1".into(),
+        "p",
+        ardia_state::live::LiveFolderKind::PullRequests,
+        None,
+        0,
+    );
+    state.set_status(&folder, |st| {
+        st.state = ardia_state::live::FolderState::Error;
+        st.error = Some(ardia_state::live::FolderError {
+            kind: ardia_state::live::LiveErrorKind::Network,
+            message: "github.com is unreachable".into(),
+            source: ardia_state::live::LiveSourceId::Github,
+        });
+    });
+    let window = ardia_state::WindowId::new("w1");
+    assert_eq!(
+        feed::command(
+            &window,
+            Some(&state),
+            LiveCommand::FixError {
+                folder: folder.clone()
+            },
+        ),
+        Some(Msg::SettingsAt(Pane::Automations))
+    );
+    let entries = live_folder_menu(&state, &folder, &window, false);
+    let item = find_menu_item(&entries, "fixError");
+    assert_eq!(
+        item.msgs,
+        vec![
+            Msg::Count("live_folder_warning_resolves"),
+            Msg::SettingsAt(Pane::Automations)
+        ]
     );
 }

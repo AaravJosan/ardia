@@ -140,7 +140,9 @@ internal class WebViewPage(
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.NAVIGATION_LISTENER)) return false
         WebViewCompat.addNavigationListener(web, object : NavigationListener {
             override fun onNavigationStarted(navigation: Navigation) {
-                if (web === webView) coverNavigation.navigationStarted(navigation, navigation.url, navigation.isSameDocument)
+                if (web !== webView) return
+                if (!navigation.isSameDocument) update(PageState::nextNavigation)
+                coverNavigation.navigationStarted(navigation, navigation.url, navigation.isSameDocument)
             }
 
             override fun onNavigationRedirected(navigation: Navigation) {
@@ -177,7 +179,8 @@ internal class WebViewPage(
     private val pageTouched = MutableStateFlow(false)
     private var touchReleasedAt = Long.MIN_VALUE
     private var lastScrolledAt = 0L
-    private var toneScrollRevision = 0L
+    private val mutableScrollRevision = MutableStateFlow(0L)
+    override val scrollRevision: StateFlow<Long> = mutableScrollRevision
     private var toneCopies = 0
     private var lastTouchY = 0f
     internal val answeredSignIns = HashSet<String>()
@@ -315,7 +318,32 @@ internal class WebViewPage(
     override fun stop() {
         coverNavigation.stopped()
         webView?.stopLoading()
-        update { it.copy(isLoading = false, progress = 0f) }
+        finishStoppedNavigation()
+    }
+
+    internal fun navigationAborted(web: WebView, url: String) {
+        val current = mutableState.value
+        if (web === webView && current.isLoading && current.url == url && filterPageUrl == url && url != lastCommittedUrl) {
+            finishStoppedNavigation()
+        }
+    }
+
+    private fun finishStoppedNavigation() {
+        val committedUrl = lastCommittedUrl
+        if (committedUrl != null && committedUrl != mutableState.value.url) {
+            filterPageUrl = committedUrl
+            val zoom = engine.sitePreferences.pageZoom(BrowserUrl.host(committedUrl), isPrivate) ?: 1.0
+            webView?.settings?.textZoom = (zoom * 100).roundToInt()
+            viewMoved()
+            update {
+                it.copy(
+                    url = committedUrl, isLoading = false, progress = 0f, pageZoom = zoom,
+                    security = PageSecurity.of(committedUrl, sawInsecureContent),
+                )
+            }
+        } else {
+            update { it.copy(isLoading = false, progress = 0f) }
+        }
     }
 
     override fun goBack(): Boolean = goBy(-1)
@@ -493,13 +521,13 @@ internal class WebViewPage(
         val currentOrigin = IntArray(2)
         val scrollX = web.scrollX
         val scrollY = web.scrollY
-        val scrolled = toneScrollRevision
+        val scrolled = mutableScrollRevision.value
         val contentVersion = viewVersion
         val unchanged = {
             web.getLocationInWindow(currentOrigin)
             webView === web && viewVersion == contentVersion &&
                 web.width == width && web.height == height && web.scrollX == scrollX && web.scrollY == scrollY &&
-                toneScrollRevision == scrolled && currentOrigin.contentEquals(origin) && currentToneRoute(web) == route
+                mutableScrollRevision.value == scrolled && currentOrigin.contentEquals(origin) && currentToneRoute(web) == route
         }
         lastToneRoute = route
         val topPixels = sampleBand(web, top, route) ?: return@withContext null
@@ -708,6 +736,7 @@ internal class WebViewPage(
             WebViewCompat.addDocumentStartJavaScript(web, TouchScrollers.script, setOf("*"))
             WebViewCompat.addDocumentStartJavaScript(web, PageBlobs.script, setOf("*"))
             PageMediaScript.load(engine.appContext.assets, engine.mediaKeepsPlaying())?.let { WebViewCompat.addDocumentStartJavaScript(web, it, setOf("*")) }
+            PageVideoButton.load(engine.appContext.assets)?.let { WebViewCompat.addDocumentStartJavaScript(web, it, setOf("*")) }
             WebViewCompat.addDocumentStartJavaScript(web, PageSound.script, setOf("*"))
             WebViewCompat.addDocumentStartJavaScript(web, PageMediaDocument.script, setOf("*"))
             PageMediaParking.watch(web) {
@@ -857,10 +886,11 @@ internal class WebViewPage(
         progressThrottle.reset()
         scrollTracker.reset()
         scrollSource = ROOT_SCROLLER
-        update { it.copy(isLive = false, isLoading = false, progress = 0f) }
+        update { it.nextNavigation().copy(isLive = false, isLoading = false, progress = 0f) }
     }
 
     private fun prepareAppNavigation(web: WebView, url: String) {
+        update(PageState::nextNavigation)
         coverNavigation.prepareAppNavigation(web.url, url)
         prepareNavigation(web, url)
     }
@@ -986,7 +1016,7 @@ internal class WebViewPage(
         val keepsFailure = failedUrl != null && BrowserUrl.withoutFragment(failedUrl!!) == BrowserUrl.withoutFragment(url)
         if (!keepsFailure) failedUrl = null
         update {
-            it.copy(
+            it.nextNavigation().copy(
                 url = url,
                 isLoading = true,
                 failure = if (keepsFailure) it.failure else null,
@@ -1342,7 +1372,7 @@ internal class WebViewPage(
 
     internal fun scrolled(web: WebView, scrollY: Int) {
         if (web !== webView) return
-        toneScrollRevision += 1
+        mutableScrollRevision.value += 1
         lastScrolledAt = SystemClock.uptimeMillis()
         val atTop = scrollY <= 1
         if (scrollSource != ROOT_SCROLLER) {
@@ -1365,7 +1395,7 @@ internal class WebViewPage(
 
     internal fun innerScrolled(web: WebView, scroll: TouchScrollers.InnerScroll) {
         if (web !== webView) return
-        toneScrollRevision += 1
+        mutableScrollRevision.value += 1
         lastScrolledAt = SystemClock.uptimeMillis()
         if (isNavigatingHistory) {
             scrollSource = null
@@ -1492,7 +1522,8 @@ internal class WebViewPage(
     }
 
     private inline fun update(transform: (PageState) -> PageState) = mutableState.update { previous ->
-        val next = transform(previous)
+        val changed = transform(previous)
+        val next = if (previous.url != changed.url && previous.navigationGeneration == changed.navigationGeneration) changed.nextNavigation() else changed
         if (previous.isLoading && !next.isLoading) next.copy(loadCompletions = previous.loadCompletions + 1) else next
     }
 

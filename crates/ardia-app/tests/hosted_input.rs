@@ -492,8 +492,12 @@ mod macos {
     }
 
     fn cg_key_event(key_code: u16, modifiers: u64) -> Retained<AnyObject> {
+        cg_keyboard_event(key_code, modifiers, true)
+    }
+
+    fn cg_keyboard_event(key_code: u16, modifiers: u64, down: bool) -> Retained<AnyObject> {
         unsafe {
-            let cg = CGEventCreateKeyboardEvent(ptr::null(), key_code, true);
+            let cg = CGEventCreateKeyboardEvent(ptr::null(), key_code, down);
             assert!(!cg.is_null(), "CGEventCreateKeyboardEvent returned null");
             CGEventSetFlags(cg, modifiers);
             let event: *mut AnyObject = msg_send![class!(NSEvent), eventWithCGEvent: cg];
@@ -512,8 +516,16 @@ mod macos {
                         let key = ns_string(c"command");
                         let command: *mut AnyObject = msg_send![represented, objectForKey: &*key];
                         if !command.is_null() {
+                            let arg: *mut AnyObject =
+                                msg_send![represented, objectForKey: &*ns_string(c"arg")];
+                            let mut id = text_of(command);
+                            let has_arg: Bool = msg_send![arg, isKindOfClass: class!(NSString)];
+                            if has_arg.as_bool() {
+                                id.push(':');
+                                id.push_str(&text_of(arg));
+                            }
                             MENU_COMMANDS.with_borrow_mut(|commands| {
-                                commands.push(text_of(command));
+                                commands.push(id);
                             });
                         }
                     }
@@ -604,6 +616,12 @@ mod macos {
             (33, shift_cmd, "previousTab"),
             (30, shift_cmd, "nextTab"),
             (37, shift_cmd, "toggleSidebar"),
+            (48, Modifiers::CONTROL, "tabSwitcher:forward"),
+            (
+                48,
+                Modifiers::CONTROL | Modifiers::SHIFT,
+                "tabSwitcher:backward",
+            ),
         ] {
             let (performed, commands) = press(code, mods);
             ensure(
@@ -995,6 +1013,163 @@ mod macos {
                 && counts.perform_key_equivalent.get() >= 1,
             "every override went through the routes",
         )?;
+        let control_states = || -> Vec<bool> {
+            inputs
+                .borrow()
+                .iter()
+                .filter_map(|input| match input {
+                    PlatformInput::ModifiersChanged(event) => Some(event.control),
+                    _ => None,
+                })
+                .collect()
+        };
+        let control = u64::from(ardia_engine::Modifiers::CONTROL.0);
+        unsafe {
+            let _: () = msg_send![&*host, sendEvent: &*cg_keyboard_event(59, control, true)];
+        }
+        ensure(
+            control_states() == [true],
+            format!(
+                "GPUI hears Control while the page has focus, got {:?}",
+                control_states()
+            ),
+        )?;
+        window.set_focused_native_view(None);
+        ensure(
+            ptr::eq(first_responder(), gpui_view),
+            "GPUI takes the keyboard back",
+        )?;
+        run_main_queue(0.2);
+        ensure(
+            control_states() == [true, false],
+            format!(
+                "GPUI catches up to the modifiers actually held, got {:?}",
+                control_states()
+            ),
+        )?;
+        drop(attachment);
+        drop(window);
+        run_main_queue(0.2);
+        drop(hooks);
+        Ok(())
+    }
+
+    fn hosted_window_delivers_control_release_while_appkit_owns_first_responder()
+    -> Result<(), String> {
+        use ardia_engine::Modifiers;
+
+        let (hooks, _) = install()?;
+        let platform = MacPlatform::new_attached();
+        let host = host_window(class!(NSWindow));
+        hooks.attach(&native(&host)).map_err(|e| e.to_string())?;
+        let (window, gpui_view) = open_hosted(&platform, 74, &host, None)?;
+        let inputs = Rc::new(RefCell::new(Vec::new()));
+        window.on_input(Box::new({
+            let inputs = inputs.clone();
+            move |input| {
+                if let PlatformInput::ModifiersChanged(event) = input {
+                    inputs.borrow_mut().push(event.control);
+                }
+                DispatchEventResult {
+                    propagate: true,
+                    default_prevented: false,
+                    invalidated: false,
+                }
+            }
+        }));
+        let send_flags = |modifiers: Modifiers, down| {
+            let event = cg_keyboard_event(59, u64::from(modifiers.0), down);
+            unsafe {
+                let _: () = msg_send![&*host, sendEvent: &*event];
+            }
+        };
+        unsafe {
+            let accepted: Bool = msg_send![&*host, makeFirstResponder: gpui_view];
+            ensure(accepted.as_bool(), "GPUI accepts first responder")?;
+        }
+        send_flags(Modifiers::CONTROL, true);
+        ensure(*inputs.borrow() == [true], "GPUI saw Control go down")?;
+
+        unsafe {
+            let accepted: Bool = msg_send![&*host, makeFirstResponder: &*host];
+            ensure(
+                accepted.as_bool(),
+                "AppKit moves first responder to the host",
+            )?;
+        }
+        send_flags(Modifiers::NONE, false);
+        ensure(
+            *inputs.borrow() == [true, false],
+            format!("GPUI gets one Control release, got {:?}", inputs.borrow()),
+        )?;
+        drop(window);
+        run_main_queue(0.2);
+        drop(hooks);
+        Ok(())
+    }
+
+    fn an_explicit_page_focus_reaches_the_renderer_view_that_replaced_the_focused_one()
+    -> Result<(), String> {
+        let (hooks, _) = install()?;
+        let platform = MacPlatform::new_attached();
+        let host = host_window(class!(NSWindow));
+        hooks.attach(&native(&host)).map_err(|e| e.to_string())?;
+        let (window, _) = open_hosted(&platform, 73, &host, None)?;
+        let contents: Retained<AnyObject> = unsafe { msg_send![class!(NSView), new] };
+        let old_renderer: Retained<AnyObject> = unsafe { msg_send![page_class(), new] };
+        unsafe {
+            let _: () = msg_send![&*contents, addSubview: &*old_renderer];
+        }
+        let page_id = NativeViewId::for_test(9);
+        let attachment = unsafe {
+            window.attach_native_view(page_id, NonNull::from(&*contents).cast::<c_void>())
+        }
+        .ok_or("native views attach to hosted windows")?;
+        window.on_key_down_before_native_view(Box::new(|_| false));
+        window.on_hit_test_native_view(Box::new(move |_| Some(page_id)));
+        let draw = |window: &dyn PlatformWindow| {
+            let mut scene = Scene::default();
+            scene.insert_primitive(page_view(9, scaled(0., 0., 1200., 1000.)));
+            scene.finish();
+            window.draw(&scene);
+        };
+        draw(window.as_ref());
+        let first_responder = || -> *mut AnyObject { unsafe { msg_send![&*host, firstResponder] } };
+        window.set_focused_native_view(Some(page_id));
+        let took: Bool = unsafe { msg_send![&*host, makeFirstResponder: &*old_renderer] };
+        ensure(
+            took.as_bool() && ptr::eq(first_responder(), &*old_renderer),
+            "the page's first renderer view holds the keyboard",
+        )?;
+        let new_renderer: Retained<AnyObject> = unsafe { msg_send![page_class(), new] };
+        unsafe {
+            let _: () = msg_send![&*old_renderer, removeFromSuperview];
+            let _: () = msg_send![&*contents, addSubview: &*new_renderer];
+        }
+        draw(window.as_ref());
+        run_main_queue(0.1);
+        ensure(
+            !ptr::eq(first_responder(), &*new_renderer),
+            "a swapped-in renderer view doesn't get the keyboard by itself",
+        )?;
+        let took: Bool = unsafe { msg_send![&*host, makeFirstResponder: &*new_renderer] };
+        ensure(
+            took.as_bool() && ptr::eq(first_responder(), &*new_renderer),
+            "the explicit focus request gives the new renderer view the keyboard",
+        )?;
+        draw(window.as_ref());
+        window.set_focused_native_view(Some(page_id));
+        run_main_queue(0.1);
+        ensure(
+            ptr::eq(first_responder(), &*new_renderer),
+            "GPUI's next focus pass leaves the new renderer view holding the keyboard",
+        )?;
+        PAGE_KEYS.with_borrow_mut(Vec::clear);
+        unsafe {
+            let _: () = msg_send![&*host, sendEvent: &*key_event(&host, c"j", 38, false)];
+        }
+        let keys = PAGE_KEYS.with_borrow(|keys| keys.clone());
+        ensure(keys == ["j"], format!("the new renderer saw {keys:?}"))?;
         drop(attachment);
         drop(window);
         run_main_queue(0.2);
@@ -1270,9 +1445,77 @@ mod macos {
         Ok(())
     }
 
+    fn focused_page_leaves_window_cycling_to_the_host() -> Result<(), String> {
+        use ardia_engine::Modifiers;
+        use objc2_app_kit::NSWindowCollectionBehavior;
+
+        ardia_engine::macos::platform::install_background_guard().map_err(|e| e.to_string())?;
+        let (hooks, _) = install()?;
+        let platform = MacPlatform::new_attached();
+        let host = host_window(class!(NSWindow));
+        let next = host_window(class!(NSWindow));
+        let last = host_window(class!(NSWindow));
+        for w in [&host, &next, &last] {
+            hooks.attach(&native(w)).map_err(|e| e.to_string())?;
+            unsafe {
+                let _: () = msg_send![&**w, orderBack: ptr::null_mut::<AnyObject>()];
+            }
+        }
+        let (window, _) = open_hosted(&platform, 92, &host, None)?;
+        let page: Retained<AnyObject> = unsafe { msg_send![page_class(), new] };
+        let id = NativeViewId::for_test(10);
+        let _attachment = unsafe { window.attach_native_view(id, NonNull::from(&*page).cast()) }
+            .ok_or("attach the page")?;
+        let offers = Rc::new(Cell::new(0));
+        window.on_key_down_before_native_view(Box::new({
+            let offers = offers.clone();
+            move |_| {
+                bump(&offers);
+                true
+            }
+        }));
+        let mut scene = Scene::default();
+        scene.insert_primitive(page_view(10, scaled(0., 0., 1200., 1000.)));
+        scene.finish();
+        window.draw(&scene);
+        window.set_focused_native_view(Some(id));
+        let responder: *mut AnyObject = unsafe { msg_send![&*host, firstResponder] };
+        ensure(ptr::eq(responder, &*page), "the page owns the keyboard")?;
+        let cycle = |from: &AnyObject, key: &CStr, modifiers: Modifiers| {
+            let event = key_event_with_modifiers(from, key, 50, modifiers.0 as usize);
+            let handled: Bool = unsafe { msg_send![from, performKeyEquivalent: &*event] };
+            handled.as_bool()
+        };
+        let index = |w: &AnyObject| -> isize { unsafe { msg_send![w, orderedIndex] } };
+        let cmd = Modifiers::COMMAND;
+        let forward =
+            cycle(&host, c"`", cmd) && index(&next) < index(&last) && index(&last) < index(&host);
+        let reverse = cycle(&next, c"~", cmd | Modifiers::SHIFT)
+            && index(&host) < index(&next)
+            && index(&next) < index(&last);
+        let alternate = cycle(&host, c"º", cmd) && index(&next) < index(&host) && offers.get() == 0;
+        unsafe {
+            let _: () = msg_send![&*next, orderOut: ptr::null_mut::<AnyObject>()];
+            let _: () =
+                msg_send![&*last, setCollectionBehavior: NSWindowCollectionBehavior::IgnoresCycle];
+        }
+        let fallback = cycle(&host, c"`", cmd) && offers.get() == 1;
+        for w in [&host, &next, &last] {
+            unsafe {
+                let _: () = msg_send![&**w, orderOut: ptr::null_mut::<AnyObject>()];
+            }
+        }
+        ensure(
+            forward && reverse && alternate && fallback,
+            format!(
+                "forward={forward}, reverse={reverse}, alternate={alternate}, fallback={fallback}"
+            ),
+        )
+    }
+
     pub fn run() -> i32 {
         let _app: *mut AnyObject = unsafe { msg_send![class!(NSApplication), sharedApplication] };
-        let checks: [(&str, Check); 10] = [
+        let checks: [(&str, Check); 13] = [
             (
                 "hooks install once and track windows",
                 hooks_install_once_and_track_windows,
@@ -1280,6 +1523,14 @@ mod macos {
             (
                 "GPUI routes input through a plain host window",
                 gpui_routes_input_through_a_plain_host_window,
+            ),
+            (
+                "the hosted window delivers Control release while AppKit owns first responder",
+                hosted_window_delivers_control_release_while_appkit_owns_first_responder,
+            ),
+            (
+                "an explicit page focus reaches the renderer view that replaced the focused one",
+                an_explicit_page_focus_reaches_the_renderer_view_that_replaced_the_focused_one,
             ),
             (
                 "unattached windows of a hooked class are untouched",
@@ -1304,6 +1555,10 @@ mod macos {
             (
                 "in the background an activated hosted window stays lowered",
                 in_the_background_an_activated_hosted_window_stays_lowered,
+            ),
+            (
+                "a focused page leaves window cycling to the host",
+                focused_page_leaves_window_cycling_to_the_host,
             ),
             (
                 "AppKit dispatches hidden shortcuts and replaces them on rebind",

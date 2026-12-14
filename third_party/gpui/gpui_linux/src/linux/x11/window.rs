@@ -144,6 +144,12 @@ impl EdgeConstraints {
         }
     }
 
+    fn update(current: &mut Option<Self>, atom: Option<u32>) -> bool {
+        let previous = current.as_ref().map(Self::to_tiling);
+        *current = atom.map(Self::from_atom);
+        previous != current.as_ref().map(Self::to_tiling)
+    }
+
     fn to_tiling(&self) -> Tiling {
         Tiling {
             top: self.top_tiled,
@@ -274,12 +280,14 @@ pub struct X11WindowState {
     /// Taken when the window is dropped. Its GPU objects use the X connection, so they mustn't
     /// outlive the window, which a display mode switch relies on.
     pub(crate) renderer: Option<WgpuRenderer>,
+    render_xcb: Rc<XCBConnection>,
     pub(crate) fast_composition: crate::fast::composition::x11::Composition,
     pub(crate) fast_window_move: crate::fast::x11_window_move::WindowMove,
     display: Rc<dyn PlatformDisplay>,
     input_handler: Option<PlatformInputHandler>,
     appearance: WindowAppearance,
     background_appearance: WindowBackgroundAppearance,
+    client_alpha: bool,
     maximized_vertical: bool,
     maximized_horizontal: bool,
     hidden: bool,
@@ -300,7 +308,7 @@ pub struct X11WindowState {
 
 impl X11WindowState {
     fn is_transparent(&self) -> bool {
-        self.background_appearance != WindowBackgroundAppearance::Opaque
+        self.client_alpha || self.background_appearance != WindowBackgroundAppearance::Opaque
     }
 
     fn update_transparency(&mut self) {
@@ -485,6 +493,7 @@ impl X11WindowState {
         compositor_gpu: Option<CompositorGpuHint>,
         params: WindowParams,
         xcb: &Rc<XCBConnection>,
+        render_xcb: &Rc<XCBConnection>,
         client_side_decorations_supported: bool,
         x_main_screen_index: usize,
         x_window: xproto::Window,
@@ -785,7 +794,7 @@ impl X11WindowState {
             let mut renderer = {
                 let raw_window = RawWindow {
                     connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(
-                        xcb,
+                        &**render_xcb,
                     ) as *mut _,
                     screen_id: x_screen_index,
                     window_id: x_window,
@@ -855,6 +864,7 @@ impl X11WindowState {
                 bounds: bounds.to_pixels(scale_factor),
                 scale_factor,
                 renderer: Some(renderer),
+                render_xcb: Rc::clone(render_xcb),
                 fast_composition: crate::fast::composition::x11::Composition::new(
                     xcb,
                     x_window,
@@ -876,6 +886,7 @@ impl X11WindowState {
                 appearance,
                 handle,
                 background_appearance: WindowBackgroundAppearance::Opaque,
+                client_alpha: false,
                 client_side_decorations_supported,
                 decorations: WindowDecorations::Server,
                 last_insets: [0, 0, 0, 0],
@@ -973,6 +984,7 @@ impl X11Window {
         compositor_gpu: Option<CompositorGpuHint>,
         params: WindowParams,
         xcb: &Rc<XCBConnection>,
+        render_xcb: &Rc<XCBConnection>,
         client_side_decorations_supported: bool,
         x_main_screen_index: usize,
         x_window: xproto::Window,
@@ -992,6 +1004,7 @@ impl X11Window {
                 compositor_gpu,
                 params,
                 xcb,
+                render_xcb,
                 client_side_decorations_supported,
                 x_main_screen_index,
                 x_window,
@@ -1138,14 +1151,10 @@ impl X11WindowStatePtr {
             ),
         )?;
 
-        if reply.value_len != 0 {
-            if let Ok(bytes) = reply.value[0..4].try_into() {
-                let atom = u32::from_ne_bytes(bytes);
-                let edge_constraints = EdgeConstraints::from_atom(atom);
-                state.edge_constraints.replace(edge_constraints);
-            } else {
-                log::error!("Failed to parse GTK_EDGE_CONSTRAINTS");
-            }
+        let atom = reply.value32().and_then(|mut values| values.next());
+        if EdgeConstraints::update(&mut state.edge_constraints, atom) {
+            drop(state);
+            self.notify_resize();
         }
 
         Ok(())
@@ -1559,7 +1568,7 @@ impl X11Window {
         if renderer.device_lost() {
             let raw_window = RawWindow {
                 connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(
-                    &*self.0.xcb,
+                    &*inner.render_xcb,
                 ) as *mut _,
                 screen_id: inner.x_screen_index,
                 window_id: self.0.x_window,
@@ -1576,6 +1585,10 @@ impl X11Window {
             return false;
         }
 
+        self.0
+            .native_views
+            .shape_window(renderer.viewport_size(), scene.client_corner_radii);
+        renderer.set_window_shaped(self.0.native_views.shapes_native_window());
         let drew = renderer.draw(scene);
 
         if renderer.needs_redraw() {
@@ -2004,6 +2017,18 @@ impl PlatformWindow for X11Window {
         self.0.native_views.set_focused_callback(callback);
     }
 
+    fn shapes_native_window(&self) -> bool {
+        self.0.native_views.shapes_native_window()
+    }
+
+    fn routes_native_view_input(&self) -> bool {
+        self.0.native_views.routes_input()
+    }
+
+    fn set_native_view_input(&self, steps: &[gpui::NativeViewInputStep]) {
+        self.0.native_views.set_input(steps);
+    }
+
     fn draw_composed(&self, scene: gpui::ComposedScene<'_>) {
         let full_scene = scene.scene();
         crate::fast::composition::x11::draw_composed(self, scene);
@@ -2207,16 +2232,10 @@ impl PlatformWindow for X11Window {
             return;
         };
 
-        match decorations {
-            WindowDecorations::Server => {
-                state.decorations = WindowDecorations::Server;
-                state.update_transparency();
-            }
-            WindowDecorations::Client => {
-                state.decorations = WindowDecorations::Client;
-                state.update_transparency();
-            }
-        }
+        state.decorations = decorations;
+        state.client_alpha =
+            decorations == WindowDecorations::Client && !self.0.native_views.shapes_native_window();
+        state.update_transparency();
 
         drop(state);
         let mut callbacks = self.0.callbacks.borrow_mut();
@@ -2325,6 +2344,20 @@ impl accesskit::DeactivationHandler for TrivialDeactivationHandler {
 #[cfg(test)]
 mod zoom_tests {
     use super::*;
+
+    #[test]
+    fn tiled_edges_refresh_without_a_resize_and_clear_on_property_removal() {
+        let mut edges = None;
+        assert!(EdgeConstraints::update(&mut edges, Some(1 << 6)));
+        assert!(edges.as_ref().unwrap().to_tiling().left);
+        assert!(!EdgeConstraints::update(&mut edges, Some(1 << 6)));
+        assert!(!EdgeConstraints::update(&mut edges, Some((1 << 6) | 2)));
+        assert!(EdgeConstraints::update(&mut edges, Some(1 << 2)));
+        assert!(edges.as_ref().unwrap().to_tiling().right);
+        assert!(EdgeConstraints::update(&mut edges, None));
+        assert!(edges.is_none());
+        assert!(!EdgeConstraints::update(&mut edges, None));
+    }
 
     #[test]
     fn zoom_toggles_when_both_axes_agree_and_fills_a_half_maximized_window() {

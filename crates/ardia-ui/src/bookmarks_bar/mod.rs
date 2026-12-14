@@ -10,11 +10,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::primitives::a11y::Accessible;
+use crate::primitives::a11y::{Accessible, Role};
 use crate::scale::px;
+use crate::sidebar::motion_clock;
 use ardia_state::bookmarks::{BookmarkNode, BookmarkTree};
 use ardia_state::settings::{BookmarksBar as BarMode, SettingsPatch};
-use ardia_state::windows::{BrowserWindow, Popover, WindowKind};
+use ardia_state::windows::{BrowserWindow, Popover};
 use ardia_state::{Action, BookmarkId, BrowserState, ProfileId, TabId, WindowId};
 use gpui::{
     AnyElement, AnyWindowHandle, App, AsyncApp, Bounds, ClickEvent, Entity, Global, Hsla,
@@ -22,14 +23,15 @@ use gpui::{
     Styled, Window, canvas, div, prelude::*,
 };
 
+pub use self::fit::bar_height;
 use self::fit::{ItemHit, Spot, ZoneItem};
 use crate::content::toolbar::{ToolbarInk, ink};
-use crate::host::{NativeMenuItem, UiHost, UtilityWindowKind};
+use crate::host::{HostCommand, NativeMenuItem, UiHost, UtilityWindowKind};
 use crate::look::Palette;
 use crate::msg::{Emit, Msg};
 use crate::pages::bookmarks::edits;
 use crate::pages::bookmarks::open::{self, OpenAll, OpenMode};
-use crate::primitives::controls::tooltip;
+use crate::primitives::controls::tooltip_raw;
 use crate::primitives::favicon::{Favicon, favicon_of, render_favicon, resolve_favicon};
 use crate::window::chrome::{Chrome, TabDrag};
 use crate::window::layout::{ChromeLayout, Rect};
@@ -160,7 +162,7 @@ impl BarUi {
     }
 
     fn retire(&mut self, keep: impl Fn(&Panel) -> bool) {
-        let now = Instant::now();
+        let now = motion_clock::now();
         self.hover_generation += 1;
         self.aim_from = None;
         self.aim_hold = None;
@@ -219,7 +221,7 @@ impl BarUi {
         } else {
             self.sprung || sprung
         };
-        let now = Instant::now();
+        let now = motion_clock::now();
         self.closing
             .retain(|(gone, _)| appear_key(gone) != appear_key(&panel));
         self.appear.insert(appear_key(&panel), now);
@@ -237,7 +239,8 @@ impl BarUi {
             return;
         }
         if self.last_closed.as_ref().is_some_and(|(key, at)| {
-            key == &panel.key && at.elapsed() < Duration::from_millis(fit::TOGGLE_CLOSE_MS)
+            key == &panel.key
+                && motion_clock::since(*at) < Duration::from_millis(fit::TOGGLE_CLOSE_MS)
         }) {
             return;
         }
@@ -250,7 +253,7 @@ impl BarUi {
 
     pub fn close_all(&mut self, outside: bool) {
         if outside && let Some(root) = self.panels.iter().find(|p| p.level == 0) {
-            self.last_closed = Some((root.key.clone(), Instant::now()));
+            self.last_closed = Some((root.key.clone(), motion_clock::now()));
         }
         self.retire(|_| false);
         self.sprung = false;
@@ -336,17 +339,6 @@ pub fn shown_in(state: &BrowserState, window: &BrowserWindow) -> bool {
             .active_tab(window.id.as_str())
             .is_none_or(|t| t.url.is_empty()),
     }
-}
-
-pub fn bar_height(state: &BrowserState, window: &BrowserWindow, page_full_screen: bool) -> f32 {
-    let active = state.active_tab(window.id.as_str());
-    let in_split = active.is_some_and(|t| state.split_of(t.id.as_str()).is_some());
-    let shown = active.is_some()
-        && shown_in(state, window)
-        && !page_full_screen
-        && !in_split
-        && window.kind != WindowKind::LittleArdia;
-    if shown { fit::HEIGHT } else { 0.0 }
 }
 
 pub fn open_mode_for(modifiers: Modifiers, middle: bool) -> OpenMode {
@@ -491,7 +483,7 @@ pub fn open_bookmark_url(host: &Arc<dyn UiHost>, window: &WindowId, url: &str, m
             .active_tab(window.as_str())
             .map(|t| t.id.clone());
         if let Some(tab) = active {
-            host.run_bookmarklet(tab, url.trim().to_owned());
+            host.send(HostCommand::RunBookmarklet(tab, url.trim().to_owned()));
         }
         return;
     }
@@ -601,10 +593,6 @@ pub fn restore_arc(
     profile: &ProfileId,
 ) {
     groups::restore_arc_folders(host, holder, Some(window), profile);
-}
-
-pub fn menu_alternate(window: &Window) -> bool {
-    window.modifiers().alt
 }
 
 pub fn show_native(
@@ -748,7 +736,7 @@ fn run_bar_choice(
 impl BarDrag {
     pub fn restarted(&self) -> BarDrag {
         BarDrag {
-            since: Instant::now(),
+            since: motion_clock::now(),
             ..self.clone()
         }
     }
@@ -776,7 +764,7 @@ pub struct BarDrag {
 impl Render for BarDrag {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let p = self.p;
-        let shown = ghost_shown(self.since, Instant::now());
+        let shown = ghost_shown(self.since, motion_clock::now());
         if shown < 1.0 {
             window.request_animation_frame();
         }
@@ -856,7 +844,9 @@ pub fn site_scoped(p: &Palette, ink: &ToolbarInk) -> Palette {
         return *p;
     };
     let fill = gpui::Rgba::from(fill);
-    let light = ardia_theme::RgbaColor::new(fill.r, fill.g, fill.b, fill.a).is_light();
+    let light = !ardia_theme::tokens::site_toolbar_is_dark(ardia_theme::RgbaColor::new(
+        fill.r, fill.g, fill.b, fill.a,
+    ));
     let roles = if light {
         &ardia_theme::tokens::LIGHT
     } else {
@@ -969,6 +959,7 @@ pub struct BarView {
     tree: Option<Arc<BookmarkTree>>,
     width: f32,
     ink: ToolbarInk,
+    top_radius: f32,
     import_dismissed: bool,
     window_handle: AnyWindowHandle,
 }
@@ -981,6 +972,7 @@ pub fn bookmarks_bar(c: &Chrome, width: f32, window: &Window, cx: &mut App) -> A
         tree: c.state.bookmarks_of(&ctx.profile).cloned(),
         import_dismissed: c.state.settings.bookmarks_import_dismissed,
         ink: ink(c),
+        top_radius: fit::top_radius(c.layout),
         width,
         window_handle: window.window_handle(),
         ctx,
@@ -1011,7 +1003,11 @@ impl RenderOnce for BarView {
         let spot = ui.spot.clone();
         let dragging = ui.dragging.clone();
         let other_width = if has_other {
-            1.0 + 12.0 + fit::chip_width(Some(text_width("Other Bookmarks", window)), fit::ICON_BOX)
+            1.0 + 12.0
+                + fit::chip_width(
+                    Some(text_width(crate::i18n::t("Other Bookmarks"), window)),
+                    fit::ICON_BOX,
+                )
         } else {
             0.0
         };
@@ -1074,7 +1070,7 @@ impl RenderOnce for BarView {
             Some(Spot::Into(id)) => Some(id.clone()),
             _ => None,
         };
-        let now = Instant::now();
+        let now = motion_clock::now();
         let shown_ids: Vec<BookmarkId> = items
             .iter()
             .take(hidden_from)
@@ -1210,6 +1206,7 @@ impl RenderOnce for BarView {
                     false,
                     &p,
                     Some("More bookmarks".into()),
+                    false,
                     move |_, _, cx| {
                         let Some(anchor) = opener.ui.read(cx).rect("overflow") else {
                             return;
@@ -1259,6 +1256,7 @@ impl RenderOnce for BarView {
                             ring,
                             &p,
                             None,
+                            false,
                             move |_, _, cx| {
                                 let Some(anchor) = opener.ui.read(cx).rect("other") else {
                                     return;
@@ -1291,6 +1289,7 @@ impl RenderOnce for BarView {
             .debug_selector(|| "bookmarks-bar".into())
             .relative()
             .size_full()
+            .rounded_t(px(self.top_radius))
             .when_some(ink.fill, |this, fill| this.bg(fill))
             .flex()
             .items_center()
@@ -1367,13 +1366,25 @@ fn chip(
     ring: bool,
     p: &Palette,
     tip: Option<SharedString>,
+    verbatim: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
     let p = *p;
+    let title = if verbatim {
+        title
+    } else {
+        title.map(crate::i18n::shared)
+    };
+    let tip = if verbatim {
+        tip
+    } else {
+        tip.map(crate::i18n::shared)
+    };
     let titled = title.is_some();
+    let label = title.clone().or_else(|| tip.clone()).unwrap_or_default();
     let base = div()
         .id(id)
-        .a11y_button(title.clone().or_else(|| tip.clone()).unwrap_or_default())
+        .a11y_raw(Role::Button, label)
         .h(px(fit::ITEM))
         .flex_none()
         .max_w(px(fit::ITEM_MAX_WIDTH))
@@ -1418,7 +1429,7 @@ fn chip(
                     .child(title),
             )
         })
-        .when_some(tip, |this, tip| this.tooltip(tooltip(tip, &p)))
+        .when_some(tip, |this, tip| this.tooltip(tooltip_raw(tip, &p)))
         .on_click(on_click)
 }
 
@@ -1444,7 +1455,7 @@ fn bar_item(
     let (hover_id, middle_url, menu_id) = (item.id.clone(), item.url.clone(), item.id.clone());
     let drag = BarDrag {
         ui: ctx.ui.clone(),
-        since: Instant::now(),
+        since: motion_clock::now(),
         id: item.id.clone(),
         title: item.title.clone().into(),
         favicon: item.favicon.clone(),
@@ -1519,6 +1530,7 @@ fn bar_item(
                     ring,
                     &p,
                     Some(tip),
+                    true,
                     move |event, _, cx| {
                         if folder {
                             let Some(anchor) = clicker.ui.read(cx).rect(&format!("bar:{id}"))
@@ -1589,6 +1601,7 @@ fn import_button(ctx: &BarCtx, ink: ToolbarInk, window_handle: AnyWindowHandle) 
             false,
             &ctx.p,
             Some("Add bookmarks from another browser".into()),
+            false,
             move |_, _, _| host.open_utility_window(UtilityWindowKind::Import),
         ))
         .into_any_element()
@@ -1791,7 +1804,7 @@ pub fn dragged_tab_ids(window: &WindowId, tab: &TabId, state: &BrowserState) -> 
             .unwrap_or_default();
     }
     let moving = crate::sidebar::drag::with_drag(window.as_str(), |s| {
-        (s.dragging.as_ref() == Some(tab)).then(|| s.moving.to_vec())
+        (&s.tab == tab).then(|| s.moving.to_vec())
     })
     .unwrap_or_default();
     if moving.len() > 1 && moving.contains(tab) {
@@ -2081,11 +2094,12 @@ pub fn run_command(
             let active = state.active_tab(ctx.window.as_str()).map(|t| t.id.clone());
             if let (Some(url), Some(tab)) = (url, active) {
                 if is_bookmarklet(&url) {
-                    ctx.host.run_bookmarklet(tab, url);
+                    ctx.host.send(HostCommand::RunBookmarklet(tab, url));
                 } else if keeps_pinned_page(&state, &ctx.window, OpenMode::Current) {
                     open_beside_pinned_tab(&ctx.host, &ctx.window, &url);
                 } else {
-                    ctx.host.navigate(ctx.window.clone(), tab, url);
+                    ctx.host
+                        .send(HostCommand::Navigate(ctx.window.clone(), tab, url));
                 }
             }
         }

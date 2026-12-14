@@ -470,11 +470,8 @@ impl DirectXRenderer {
             // and so likely do not have the textures anymore that are required for drawing
             return Ok(None);
         }
-        let erases = self.upload_native_view_erases(
-            scene,
-            background_appearance,
-            Some(shows_native_view),
-        )?;
+        let erases =
+            self.upload_native_view_erases(scene, background_appearance, Some(shows_native_view))?;
         self.fast_frame.erases_native_views = !erases.is_empty();
         self.fast_frame.native_view_erases = erases;
         let rendered = self.render_whole_or_partial(scene, background_appearance);
@@ -1540,7 +1537,7 @@ pub(crate) fn native_view_erases(
         .iter()
         .map(|native_view| {
             let placement = shows_native_view(native_view.id)
-                .then(|| NativeViewPlacement::new(native_view))
+                .then(|| NativeViewDevicePlacement::new(native_view, i32::saturating_sub))
                 .flatten();
             match placement {
                 Some(placement) => NativeViewErase {

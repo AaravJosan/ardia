@@ -14,6 +14,7 @@ pub mod policy;
 pub mod reply;
 pub mod services;
 pub mod types;
+mod wire_engine;
 
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -80,13 +81,17 @@ pub trait BrowserEngine {
     fn set_page_script(&self, script: Option<&str>) -> EngineResult<()>;
     fn global(&self, command: GlobalCommand) -> EngineResult<()>;
 
-    fn begin_tracing(&self) -> Reply<bool> {
-        Reply::err(EngineError::Unsupported("trace the engine"))
+    fn begin_tracing(&self) -> Reply<bool>;
+
+    fn end_tracing(&self, keep: bool) -> Reply<Option<String>>;
+
+    fn pick_native_display_source(&self, window: bool) -> Reply<Option<String>> {
+        let _ = window;
+        Reply::err(EngineError::Unsupported("pick in macOS's share picker"))
     }
 
-    fn end_tracing(&self, keep: bool) -> Reply<Option<String>> {
-        let _ = keep;
-        Reply::err(EngineError::Unsupported("trace the engine"))
+    fn read_clipboard_text(&self) -> Reply<String> {
+        Reply::err(EngineError::Unsupported("read the clipboard"))
     }
 
     fn default_profile(&self) -> EngineResult<EngineProfileId>;
@@ -109,10 +114,7 @@ pub trait BrowserEngine {
         profile: EngineProfileId,
         hosted_tabs: &[EngineTabId],
     ) -> EngineResult<Option<String>>;
-    fn hold_tabs_for_cli(&self, holds: &[CliHold]) -> EngineResult<CliHoldsKept> {
-        let _ = holds;
-        Err(EngineError::Unsupported("keep tabs for the ardia command"))
-    }
+    fn hold_tabs_for_cli(&self, holds: &[CliHold]) -> EngineResult<CliHoldsKept>;
     fn unload_idle_profile(&self, profile: EngineProfileId) -> EngineResult<String>;
     fn fetch_icon(
         &self,
@@ -126,6 +128,15 @@ pub trait BrowserEngine {
         kinds: &[BrowsingDataKind],
         since_ms: Option<f64>,
     ) -> Reply<()>;
+    fn clear_container(
+        &self,
+        profile: EngineProfileId,
+        container: &str,
+        kinds: &[BrowsingDataKind],
+        since_ms: Option<f64>,
+        origin: Option<&str>,
+    ) -> Reply<()>;
+    fn delete_container(&self, profile: EngineProfileId, container: &str) -> Reply<()>;
 
     fn create_window(&self, frame: Rect) -> EngineResult<EngineWindowId>;
     fn app_owns_windows(&self) -> bool {
@@ -182,6 +193,7 @@ pub trait BrowserEngine {
         state: Option<&str>,
         profile: EngineProfileId,
         foreground: bool,
+        container: Option<&str>,
     ) -> EngineResult<Option<EngineTabId>>;
     fn duplicate_tab(
         &self,
@@ -189,6 +201,7 @@ pub trait BrowserEngine {
         source: EngineTabId,
         profile: EngineProfileId,
         foreground: bool,
+        container: Option<&str>,
     ) -> EngineResult<Option<EngineTabId>>;
     fn adopt_tab(&self, window: EngineWindowId, tab: EngineTabId) -> EngineResult<Adoption>;
     fn can_adopt_tab(&self, window: EngineWindowId, tab: EngineTabId) -> EngineResult<Adoption>;
@@ -227,12 +240,8 @@ pub trait BrowserEngine {
         Err(EngineError::Unsupported("refuse engine tabs"))
     }
     fn sleep_if_hidden(&self, tab: EngineTabId, seconds: f64) -> EngineResult<Vec<i32>>;
-    fn sleep_if_unused(&self, tab: EngineTabId, seconds: f64) -> EngineResult<Vec<i32>> {
-        self.sleep_if_hidden(tab, seconds)
-    }
-    fn wake_if_sleeping(&self, _tab: EngineTabId) -> EngineResult<bool> {
-        Ok(false)
-    }
+    fn sleep_if_unused(&self, tab: EngineTabId, seconds: f64) -> EngineResult<Vec<i32>>;
+    fn wake_if_sleeping(&self, tab: EngineTabId) -> EngineResult<bool>;
     fn execute_extension_action(
         &self,
         tab: EngineTabId,
@@ -306,12 +315,11 @@ pub trait BrowserEngine {
         timeout: Duration,
     ) -> Reply<Value>;
 
-    fn devtools_layout(&self, tab: EngineTabId, size: Size) -> EngineResult<DevToolsLayout> {
-        let _ = (tab, size);
-        Err(EngineError::Unsupported("lay out DevTools"))
-    }
+    fn devtools_layout(&self, tab: EngineTabId, size: Size) -> EngineResult<DevToolsLayout>;
 
     fn call_service(&self, name: &str, profile_dir: &str, args_json: &str) -> Reply<Value>;
+
+    fn call_service_raw(&self, name: &str, profile_dir: &str, args_json: &str) -> Reply<Vec<u8>>;
 
     fn call_service_secret(
         &self,
@@ -396,13 +404,6 @@ pub trait BrowserEngine {
         self.global(GlobalCommand::SelectDevice { chooser_id, index })
     }
 
-    fn cancel_device_chooser(&self, chooser_id: i32) -> EngineResult<()> {
-        self.global(GlobalCommand::DeviceChooserAction {
-            chooser_id,
-            action: DevicePickerAction::Cancel,
-        })
-    }
-
     fn start_casting(&self, dialog_id: i32, sink_id: &str, mode: i32) -> EngineResult<()> {
         self.global(GlobalCommand::StartCasting {
             dialog_id,
@@ -468,19 +469,6 @@ pub trait BrowserEngine {
         on: bool,
     ) -> EngineResult<()> {
         self.profile_command(profile, ProfileCommand::SetFlag { flag, on })
-    }
-
-    fn unload_component_extension(
-        &self,
-        profile: EngineProfileId,
-        extension_id: &str,
-    ) -> EngineResult<()> {
-        self.profile_command(
-            profile,
-            ProfileCommand::UnloadComponentExtension {
-                extension_id: extension_id.to_owned(),
-            },
-        )
     }
 
     fn set_active_profile(
@@ -593,10 +581,6 @@ pub trait BrowserEngine {
         self.tab_action(tab, TabAction::Discard)
     }
 
-    fn set_frozen(&self, tab: EngineTabId, frozen: bool) -> EngineResult<()> {
-        self.tab_command(tab, TabCommand::SetFrozen { frozen })
-    }
-
     fn show_devtools(&self, tab: EngineTabId) -> EngineResult<()> {
         self.tab_command(tab, TabCommand::ShowDevTools)
     }
@@ -612,16 +596,6 @@ pub trait BrowserEngine {
 
     fn close_devtools(&self, tab: EngineTabId) -> EngineResult<()> {
         self.tab_command(tab, TabCommand::CloseDevTools)
-    }
-
-    fn execute_js(&self, tab: EngineTabId, code: &str, frame: Option<&str>) -> EngineResult<()> {
-        self.tab_command(
-            tab,
-            TabCommand::ExecuteJavaScript {
-                code: code.to_owned(),
-                frame: frame.map(str::to_owned),
-            },
-        )
     }
 
     fn call_page(&self, tab: EngineTabId, kind: &str, json: &str) -> EngineResult<()> {
@@ -651,10 +625,6 @@ pub trait BrowserEngine {
         )
     }
 
-    fn exit_pip(&self, tab: EngineTabId) -> EngineResult<()> {
-        self.tab_command(tab, TabCommand::ExitPictureInPicture)
-    }
-
     fn show_cast_dialog(&self, tab: EngineTabId) -> EngineResult<bool> {
         self.tab_action(tab, TabAction::ShowCastDialog)
     }
@@ -669,20 +639,7 @@ pub trait BrowserEngine {
         action: PasswordPromptAction,
         username: Option<&str>,
         password: Option<&str>,
-    ) -> EngineResult<()> {
-        if password.is_some() {
-            return Err(EngineError::Unsupported(
-                "save an edited password on this platform",
-            ));
-        }
-        self.tab_command(
-            tab,
-            TabCommand::ResolvePasswordPrompt {
-                action,
-                username: username.map(str::to_owned),
-            },
-        )
-    }
+    ) -> EngineResult<()>;
 
     fn resolve_shown_password_prompt(
         &self,
@@ -715,15 +672,6 @@ pub trait BrowserEngine {
             TabCommand::OpenBlockedPopup {
                 popup_id: popup_id.to_owned(),
                 always,
-            },
-        )
-    }
-
-    fn set_page_background_color(&self, tab: EngineTabId, color: Option<Rgba>) -> EngineResult<()> {
-        self.tab_command(
-            tab,
-            TabCommand::SetPageBackgroundColor {
-                color: color.map(Rgba::clamped),
             },
         )
     }

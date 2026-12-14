@@ -99,10 +99,17 @@ impl FoldTiming {
     }
 }
 
+#[derive(Clone, Debug)]
+struct KeptRows {
+    flags: Vec<bool>,
+    fade: Transition,
+}
+
 #[derive(Default)]
 pub struct GroupUi {
     hovered: Vec<Hovered>,
     folds: HashMap<GroupId, Transition>,
+    kept_rows: HashMap<GroupId, KeptRows>,
     boxes: HashMap<GroupId, Transition>,
     timings: HashMap<GroupId, FoldTiming>,
 }
@@ -161,6 +168,52 @@ impl GroupUi {
         (now, moving)
     }
 
+    pub fn leaving_rows(
+        &mut self,
+        group: &GroupId,
+        collapsed: bool,
+        kept: &[bool],
+    ) -> Option<(Vec<bool>, f32)> {
+        if !collapsed {
+            self.kept_rows.remove(group);
+            return None;
+        }
+        if kept.iter().any(|k| *k) {
+            let unchanged = self
+                .kept_rows
+                .get(group)
+                .is_some_and(|rows| rows.fade.on && rows.flags == kept);
+            if !unchanged {
+                self.kept_rows.insert(
+                    group.clone(),
+                    KeptRows {
+                        flags: kept.to_vec(),
+                        fade: Transition::settled(true),
+                    },
+                );
+            }
+            return None;
+        }
+        let rows = self.kept_rows.get_mut(group)?;
+        if rows.flags.len() != kept.len() {
+            self.kept_rows.remove(group);
+            return None;
+        }
+        if rows.fade.on {
+            rows.fade = Transition {
+                on: false,
+                at: crate::sidebar::motion_clock::now(),
+            };
+        }
+        let (share, moving) = rows.fade.progress(FOLD_MS, FOLD_CURVE);
+        if moving {
+            Some((rows.flags.clone(), share))
+        } else {
+            self.kept_rows.remove(group);
+            None
+        }
+    }
+
     pub fn keeps_rows(&mut self, group: &GroupId) {
         if let Some(timing) = self.timings.get_mut(group) {
             timing.kept = true;
@@ -187,9 +240,17 @@ impl GroupUi {
             .entry(group.clone())
             .or_insert_with(|| Transition::settled(shown));
         if entry.on != shown {
+            let (now, moving) = entry.progress(HOVER_CARD_FADE_MS, CubicBezier::HOVER_CARD);
+            let elapsed = if moving {
+                let target = if shown { now } else { 1.0 - now };
+                Duration::from_millis(HOVER_CARD_FADE_MS)
+                    .mul_f32(CubicBezier::HOVER_CARD.invert(f64::from(target)) as f32)
+            } else {
+                Duration::ZERO
+            };
             *entry = Transition {
                 on: shown,
-                at: crate::sidebar::motion_clock::now(),
+                at: crate::sidebar::motion_clock::now() - elapsed,
             };
         }
         entry.progress(HOVER_CARD_FADE_MS, CubicBezier::HOVER_CARD)

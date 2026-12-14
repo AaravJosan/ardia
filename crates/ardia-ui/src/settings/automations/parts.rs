@@ -4,11 +4,12 @@ use gpui::{
 
 use crate::look::Palette;
 use crate::msg::Msg;
-use crate::primitives::controls::{MenuRow, PopUp, popover, separator};
+use crate::primitives::controls::PopUp;
 use crate::scale::px;
 use crate::settings::SettingsWindowView;
 use crate::settings::panes::{
-    GROUP_RADIUS, POPUP_HEIGHT, ROW_MIN_HEIGHT, ROW_PAD_X, ROW_PAD_Y, SECTION_TOP, menu_command,
+    FittedItem, GROUP_RADIUS, ItemState, ROW_MIN_HEIGHT, ROW_PAD_X, ROW_PAD_Y, SECTION_TOP,
+    fitted_menu, fitted_menu_command, menu_trigger,
 };
 
 use super::COMMAND;
@@ -70,7 +71,7 @@ pub fn section_header_with(
                         .text_size(px(crate::primitives::tokens::type_size::body()))
                         .line_height(px(crate::primitives::tokens::line_height::body()))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
+                        .child(crate::i18n::t(title)),
                 )
                 .when_some(description, |this, detail| {
                     this.child(
@@ -79,7 +80,7 @@ pub fn section_header_with(
                             .text_size(px(crate::primitives::tokens::type_size::small()))
                             .line_height(px(crate::primitives::tokens::line_height::body()))
                             .text_color(p.text_secondary)
-                            .child(detail),
+                            .child(crate::i18n::t(detail)),
                     )
                 }),
         )
@@ -208,6 +209,7 @@ pub struct Choice {
     pub separator_before: bool,
     pub enabled: bool,
     pub destructive: bool,
+    pub verbatim: bool,
     pub icon: Option<crate::primitives::icons::Icon>,
     pub msg: Msg,
 }
@@ -220,9 +222,15 @@ impl Choice {
             separator_before: false,
             enabled: true,
             destructive: false,
+            verbatim: false,
             icon: None,
             msg,
         }
+    }
+
+    pub fn verbatim(mut self) -> Choice {
+        self.verbatim = true;
+        self
     }
 
     pub fn after_separator(mut self, separated: bool) -> Choice {
@@ -247,39 +255,28 @@ pub fn menu_list(
     width: f32,
     items: Vec<Choice>,
 ) -> AnyElement {
-    let p = view.look.p;
-    let menu_id = SharedString::from(format!("popup-menu:{id}"));
-    let selector = menu_id.clone();
-    popover(menu_id, p.glass, width, &p)
-        .debug_selector(move || selector.to_string())
-        .children(items.into_iter().enumerate().flat_map(|(index, item)| {
-            let emit = view.emit.clone();
-            let msg = item.msg;
-            let mut out: Vec<AnyElement> = Vec::new();
-            if item.separator_before && index > 0 {
-                out.push(separator(&p).into_any_element());
-            }
-            let mut row = MenuRow::new(
-                SharedString::from(format!("popup-item:{id}:{index}")),
-                item.label,
-                &p,
-            );
-            if let Some(glyph) = item.icon {
-                row = row.icon(glyph);
-            }
-            out.push(
-                row.checked(item.checked)
-                    .disabled(!item.enabled)
-                    .destructive(item.destructive)
-                    .on_click(move |_, window, cx| {
-                        emit.send(Msg::CloseOverlays, window, cx);
-                        emit.send(msg.clone(), window, cx);
-                    })
-                    .into_any_element(),
-            );
-            out
-        }))
-        .into_any_element()
+    let items = items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| FittedItem {
+            id: SharedString::from(format!("popup-item:{id}:{index}")),
+            label: item.label,
+            checked: item.checked,
+            verbatim: item.verbatim,
+            msgs: vec![item.msg],
+            icon: item.icon,
+            separated: item.separator_before,
+            state: ItemState {
+                disabled: !item.enabled,
+                destructive: item.destructive,
+            },
+        })
+        .collect();
+    fitted_menu(view, menu_id(id), width, items)
+}
+
+fn menu_id(id: &str) -> SharedString {
+    SharedString::from(format!("popup-menu:{id}"))
 }
 
 pub fn popup(
@@ -310,18 +307,24 @@ pub fn popup_styled(
     native: bool,
 ) -> AnyElement {
     let p = view.look.p;
-    let label = items
+    let (label, verbatim) = items
         .iter()
         .find(|item| item.checked)
-        .map(|item| item.label.clone())
+        .map(|item| (item.label.clone(), item.verbatim))
         .unwrap_or_default();
     let open = view.menu.as_deref() == Some(id) && !disabled;
     let selector = format!("popup:{id}");
+    let popup_id = SharedString::from(format!("popup:{id}"));
+    let trigger = if verbatim {
+        PopUp::raw(popup_id, label, &p)
+    } else {
+        PopUp::new(popup_id, label, &p)
+    };
     div()
         .relative()
         .child(
             div().debug_selector(move || selector).child(
-                PopUp::new(SharedString::from(format!("popup:{id}")), label, &p)
+                trigger
                     .label(match id {
                         "auto:countdown" => "Countdown to next meeting",
                         "auto:fallbackGroup" => "Tab group",
@@ -336,30 +339,31 @@ pub fn popup_styled(
                         items
                             .iter()
                             .map(|item| {
-                                crate::primitives::pop_up_menu::PopUpChoice::new(
-                                    item.label.clone(),
-                                    item.checked,
-                                    vec![item.msg.clone()],
-                                )
-                                .separated(item.separator_before)
-                                .enabled(item.enabled)
+                                let choice = if item.verbatim {
+                                    crate::primitives::pop_up_menu::PopUpChoice::raw(
+                                        item.label.clone(),
+                                        item.checked,
+                                        vec![item.msg.clone()],
+                                    )
+                                } else {
+                                    crate::primitives::pop_up_menu::PopUpChoice::new(
+                                        item.label.clone(),
+                                        item.checked,
+                                        vec![item.msg.clone()],
+                                    )
+                                };
+                                choice
+                                    .separated(item.separator_before)
+                                    .enabled(item.enabled)
                             })
                             .collect(),
-                        Msg::Command(menu_command(id)),
+                        Msg::Command(fitted_menu_command(id)),
                     )),
             ),
         )
+        .child(menu_trigger(view, menu_id(id), open))
         .when(open, |this| {
-            this.child(
-                gpui::deferred(
-                    div()
-                        .absolute()
-                        .top(px(POPUP_HEIGHT + 2.))
-                        .right_0()
-                        .child(menu_list(view, id, min_width.max(160.), items)),
-                )
-                .with_priority(2),
-            )
+            this.child(menu_list(view, id, min_width.max(160.), items))
         })
         .into_any_element()
 }
@@ -375,18 +379,8 @@ pub fn anchored_menu(
     div()
         .relative()
         .child(trigger)
-        .when(open, |this| {
-            this.child(
-                gpui::deferred(
-                    div()
-                        .absolute()
-                        .top(px(26.))
-                        .right_0()
-                        .child(menu_list(view, id, width, items)),
-                )
-                .with_priority(2),
-            )
-        })
+        .child(menu_trigger(view, menu_id(id), open))
+        .when(open, |this| this.child(menu_list(view, id, width, items)))
         .into_any_element()
 }
 
@@ -406,14 +400,7 @@ pub fn field(
 pub fn form_field(view: &SettingsWindowView, label: &'static str, body: AnyElement) -> AnyElement {
     let p = view.look.p;
     div()
-        .child(
-            div()
-                .mt(px(12.))
-                .mb(px(4.))
-                .text_size(px(crate::primitives::tokens::type_size::caption()))
-                .text_color(p.text_secondary)
-                .child(label),
-        )
+        .child(crate::primitives::sheets::sheet_label(&p).child(label))
         .child(body)
         .into_any_element()
 }
