@@ -153,6 +153,7 @@ fn step(state: &BrowserState, index: u16, kind: u8) -> Action {
         5 => update.security = Some(SecurityState::Secure),
         6 => update.url = Some(format!("https://site.example/{index}")),
         7 => update.engine_tab_id = Some(Some(index.to_string())),
+        9 => {}
         8 => update.requested = Some("https://site.example/".into()),
         _ => {
             update.audible = Some(index.is_multiple_of(2));
@@ -181,7 +182,7 @@ proptest! {
     #[test]
     fn apply_matches_full_settlement(
         flags in 0u8..16,
-        steps in prop::collection::vec((any::<u16>(), 0u8..10), 24),
+        steps in prop::collection::vec((any::<u16>(), 0u8..11), 24),
     ) {
         let mut state = fixture(flags);
         for (i, (index, kind)) in steps.into_iter().enumerate() {

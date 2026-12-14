@@ -1119,7 +1119,7 @@ impl BrowserState {
         plain: bool,
     ) -> Outcome {
         let next = self;
-        if crate::auto_clean_up::settle(next, prev, now) {
+        if crate::auto_clean_up::settle_changes(next, prev, now, plain) {
             out.changes.note(Topics::CLOSED, false);
         }
         if let Some(groups) = crate::shown_tabs::settle_shown_tabs(next, prev) {
@@ -1177,6 +1177,7 @@ impl BrowserState {
             let out = std::mem::take(&mut tx.out);
             let prev = Self {
                 windows,
+                deselected: Arc::default(),
                 ..self.clone()
             };
             return Ok(self.finish_settling(&prev, now, out, true));

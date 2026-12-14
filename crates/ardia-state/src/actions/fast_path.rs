@@ -93,6 +93,23 @@ impl Tx<'_> {
         let Action::UpdatePage { tab, update } = action else {
             unreachable!()
         };
+        if let Some(progress) = update.progress.filter(|p| p.is_finite())
+            && update
+                == (PageUpdate {
+                    progress: Some(progress),
+                    ..Default::default()
+                })
+        {
+            let progress = progress.clamp(0.0, 1.0);
+            if self.s.tabs[&tab].live.progress != progress
+                && let Some(t) = self.tab_mut_as(&tab, Topics::LIVE, true)
+            {
+                t.live.progress = progress;
+            }
+            self.out.changes.page_details_only = true;
+            self.out.changes.progress_only = true;
+            return Ok(std::mem::take(&mut self.out));
+        }
         let mirror = self.s.frozen_count != 0 && update.security.is_some();
         self.update_page(&tab, update)?;
         if mirror && !self.out.changes.tabs.is_empty() {
