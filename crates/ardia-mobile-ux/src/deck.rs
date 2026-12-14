@@ -73,12 +73,13 @@ pub fn deck_pull_travel_for_shrink(shrink: f64, pull: f64) -> f64 {
     if !shrink.is_finite() || !pull.is_finite() || pull <= 0.0 {
         return 0.0;
     }
+    let safe_pull = pull.max(1.0);
     let share = shrink.max(0.0);
     if share <= 1.0 {
-        return share * pull;
+        return share * safe_pull;
     }
     let limit = ((share - 1.0) / DECK_OVERSHOOT).min(0.999);
-    pull * (1.0 - DECK_OVERSHOOT * (1.0 - limit).ln())
+    safe_pull * (1.0 - DECK_OVERSHOOT * (1.0 - limit).ln())
 }
 
 #[must_use]
@@ -134,6 +135,8 @@ mod tests {
             let recovered = deck_pull_travel_for_shrink(sample.shrink, pull);
             assert!((recovered - travel).abs() < 1e-6);
         }
+        let tiny = deck_pull_update(0.75, 0.5, 120.0, false);
+        assert!((deck_pull_travel_for_shrink(tiny.shrink, 0.5) - 0.75).abs() < 1e-6);
         assert!((deck_pull_travel_for_shrink(f64::NAN, pull) - 0.0).abs() < f64::EPSILON);
         assert!((deck_pull_travel_for_shrink(0.5, 0.0) - 0.0).abs() < f64::EPSILON);
     }
