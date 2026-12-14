@@ -123,6 +123,7 @@ internal object AppUpdateInstaller {
     fun hasPendingConfirmation(sessionId: Int): Boolean = pendingConfirmations.containsKey(sessionId)
 
     fun retryConfirmation(context: Context, activity: Activity?, sessionId: Int): Boolean {
+        if (isForeground?.invoke() == false) return false
         val confirmation = pendingConfirmations.remove(sessionId) ?: return false
         if (context.packageManager.packageInstaller.getSessionInfo(sessionId) == null) return false
         return launchConfirmation(context, activity, confirmation)

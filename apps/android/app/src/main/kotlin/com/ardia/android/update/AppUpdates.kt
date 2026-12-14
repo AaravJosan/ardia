@@ -402,6 +402,7 @@ object AppUpdates {
         if (!isCurrent(id) || pendingInstallDownload != null || installing != null) return
         val deferred = pendingConfirm?.takeIf { it.downloadId == id && it.version == offer.version }
         if (deferred != null) {
+            if (!inFront()) return
             pendingConfirm = null
             if (retryPendingConfirmation(deferred)) return
         }

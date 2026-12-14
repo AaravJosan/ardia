@@ -113,6 +113,9 @@ class AppUpdateInstallerTest {
             assertEquals(listOf(mapOf("kind" to "update", "status" to "needs_confirmation", "session" to session.toString(), "download" to "43")), reported)
             assertEquals("43", AppUpdateInstaller.tracked(context, session)?.second)
             assertTrue(AppUpdateInstaller.hasPendingConfirmation(session))
+            assertEquals(false, AppUpdateInstaller.retryConfirmation(context, null, session))
+            assertTrue(AppUpdateInstaller.hasPendingConfirmation(session))
+            AppUpdateInstaller.isForeground = { true }
             assertTrue(AppUpdateInstaller.retryConfirmation(context, null, session))
             assertEquals(false, AppUpdateInstaller.hasPendingConfirmation(session))
             val launched = shadowOf(context).nextStartedActivity
