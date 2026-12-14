@@ -5,6 +5,8 @@ use super::pin_mirror::{
 use super::*;
 use crate::closed::{ParkedPins, ParkedTab};
 
+mod restore_report;
+
 #[derive(Clone, Copy)]
 pub(super) enum WindowRestore {
     Session,
@@ -182,16 +184,21 @@ impl Tx<'_> {
     }
 
     fn restore_shared_top_apps(&mut self, prev: &BrowserState) -> Vec<ProfileId> {
-        if self.window_restore.is_none() || self.s.persisted.parked_pins.is_empty() {
+        let Some(kind) = self
+            .window_restore
+            .filter(|_| !self.s.persisted.parked_pins.is_empty())
+        else {
             return Vec::new();
-        }
+        };
         let mut restored = Vec::new();
+        let mut restoring = Vec::new();
         let sharing = top_app_circles(self.s);
         let order = Arc::clone(&self.s.window_order);
         for window in order.iter().filter(|id| !prev.windows.contains_key(*id)) {
             let Some(w) = regular(self.s.windows.get(window)).cloned() else {
                 continue;
             };
+            restoring.push(window.clone());
             let represented = profiles_of(self.s, &w);
             for profile in sharing
                 .iter()
@@ -228,6 +235,13 @@ impl Tx<'_> {
                 restored.push(profile.clone());
             }
         }
+        restore_report::report(
+            self.s,
+            &restoring,
+            &sharing,
+            kind,
+            crate::telemetry_hooks::note_top_apps_sharing,
+        );
         restored
     }
 
