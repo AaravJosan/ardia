@@ -11,6 +11,7 @@ mod drain_store_stuck;
 mod engine_bridge_visibility;
 mod hardening;
 mod history_downloads;
+mod last_tab_policy;
 mod host_data;
 mod lifecycle_invariants;
 mod menu_find;

@@ -1844,8 +1844,9 @@ impl AppCoordinator {
             let Some(coordinator) = weak.upgrade() else {
                 return;
             };
-            if policy.get("closesWindow").and_then(|v| v.as_bool()) == Some(false) {
-                let _ = coordinator.dispatch_quietly(Action::SetLastTabKeepsWindow { keeps: true });
+            if let Some(closes) = policy.get("closesWindow").and_then(|v| v.as_bool()) {
+                let _ =
+                    coordinator.dispatch_quietly(Action::SetLastTabKeepsWindow { keeps: !closes });
             }
         });
     }
