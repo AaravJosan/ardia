@@ -102,13 +102,13 @@ object TalkVoiceFolder {
         files.map { fileIdentity(folder, it) ?: return null }.joinToString("\n")
 
     private fun fileIdentity(folder: File, pinned: Pinned): String? = runCatching {
-        val path = folder.toPath().resolve(pinned.path)
+        val path = folder.toPath().resolve(pinned.path).also(onIdentity)
         val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
         if (!attributes.isRegularFile) return null
         val changed = Files.getAttribute(path, "unix:ctime", LinkOption.NOFOLLOW_LINKS) as? FileTime ?: return null
         val modified = attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS)
         "${pinned.path}\t${attributes.size()}\t$modified\t${changed.to(TimeUnit.NANOSECONDS)}\t${attributes.fileKey()}"
-    }.getOrElse { if (it is java.io.IOException && it !is NoSuchFileException) throw it else null }
+    }.getOrElse { if (it is NoSuchFileException || it is UnsupportedOperationException || it is IllegalArgumentException) null else throw it }
 
     class Lease internal constructor(val folder: File, val copied: Boolean, private val release: () -> Unit) : AutoCloseable {
         private var closed = false
@@ -157,9 +157,9 @@ object TalkVoiceFolder {
     @Volatile
     internal var onSync: (File) -> Unit = {}
 
-    @Volatile
-    internal var onVerify: (File) -> Unit = {}
+    @Volatile internal var onVerify: (File) -> Unit = {}
     @Volatile internal var afterVerify: (File) -> Unit = {}
+    @Volatile internal var onIdentity: (Path) -> Unit = {}
 
     private val stores = mutableMapOf<String, Leases>()
     private val cleanups = ConcurrentHashMap.newKeySet<Thread>()

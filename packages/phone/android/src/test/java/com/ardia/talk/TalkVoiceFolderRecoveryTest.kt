@@ -25,6 +25,7 @@ class TalkVoiceFolderRecoveryTest {
         TalkVoiceFolder.onSync = {}
         TalkVoiceFolder.onVerify = {}
         TalkVoiceFolder.afterVerify = {}
+        TalkVoiceFolder.onIdentity = {}
         TalkVoiceFolder.beforeLeaseCheck = {}
         root.deleteRecursively()
     }
@@ -140,6 +141,20 @@ class TalkVoiceFolderRecoveryTest {
             voices.setExecutable(true)
         }
         TalkVoiceFolder.afterVerify = {}
+        assertTrue(File(installed, TalkVoiceFolder.MARKER).isFile)
+        assertEquals(installed, TalkVoiceFolder.staged(store, pinned))
+    }
+
+    @Test
+    fun aSecurityFailureReadingMetadataAfterHashingKeepsTheInstalledCopy() {
+        val installed = install()
+        TalkVoiceFolder.resetLeasesForTests(store)
+        var hashed = false
+        TalkVoiceFolder.afterVerify = { hashed = true }
+        TalkVoiceFolder.onIdentity = { if (hashed) throw SecurityException("denied") }
+        assertThrows(SecurityException::class.java) { TalkVoiceFolder.staged(store, pinned) }
+        TalkVoiceFolder.afterVerify = {}
+        TalkVoiceFolder.onIdentity = {}
         assertTrue(File(installed, TalkVoiceFolder.MARKER).isFile)
         assertEquals(installed, TalkVoiceFolder.staged(store, pinned))
     }
