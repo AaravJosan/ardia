@@ -6,12 +6,6 @@ use gpui::Window;
 pub const USABLE_GAP: Duration = Duration::from_millis(50);
 pub const USABLE_GIVE_UP: Duration = Duration::from_secs(30);
 
-static ON_USABLE: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
-
-pub fn on_usable(callback: fn()) {
-    let _ = ON_USABLE.set(callback);
-}
-
 static WATCHING: AtomicBool = AtomicBool::new(false);
 static CONTENT_AT: AtomicI64 = AtomicI64::new(0);
 static USABLE_AT: AtomicI64 = AtomicI64::new(0);
@@ -35,13 +29,9 @@ pub fn note_content(at: i64) -> bool {
 }
 
 pub fn note_usable(at: i64) -> bool {
-    let first = USABLE_AT
+    USABLE_AT
         .compare_exchange(0, at, Ordering::AcqRel, Ordering::Acquire)
-        .is_ok();
-    if first && let Some(callback) = ON_USABLE.get() {
-        callback();
-    }
-    first
+        .is_ok()
 }
 
 pub fn answered_in_time(waited: Duration, since_content: Duration) -> bool {
@@ -54,23 +44,28 @@ pub fn watch_journey_frames(window: &Window) {
         .detach();
 }
 
-pub fn watch_first_window(window: &Window) {
+pub fn watch_first_window(window: &Window, host: std::sync::Weak<dyn crate::host::UiHost>) {
     if WATCHING.swap(true, Ordering::AcqRel) {
         return;
     }
     window
-        .on_frame_presented(|_, _, cx| {
+        .on_frame_presented(move |_, _, cx| {
             if !note_content(now_ms()) {
                 return;
             }
             let painted = Instant::now();
+            let host = host.clone();
             cx.spawn(async move |cx| {
                 loop {
                     let asked = Instant::now();
                     cx.background_executor().timer(Duration::ZERO).await;
                     let answered = cx.update(|_| Instant::now());
                     if answered_in_time(answered - asked, answered - painted) {
-                        note_usable(now_ms());
+                        if note_usable(now_ms())
+                            && let Some(host) = host.upgrade()
+                        {
+                            host.note_usable_window();
+                        }
                         return;
                     }
                 }

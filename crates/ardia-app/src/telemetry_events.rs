@@ -183,7 +183,6 @@ pub fn mark_first_window() {
             let last = fallback.swap(true, Ordering::Relaxed);
             if !last && !hidden {
                 *PENDING_LAUNCH.lock() = consent.clone();
-                ardia_ui::launch_frames::on_usable(launch_mark_arrived);
             }
             launch_step(hidden, last, started.elapsed(), |force| {
                 try_send_launch(consent.as_ref(), force)
