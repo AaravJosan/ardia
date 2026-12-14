@@ -1,22 +1,29 @@
-use ardia_state::commands::{COMMANDS, Command, Variant};
-use ardia_state::ctrl_tab_keys::{SWITCHER_BACKWARD, SWITCHER_FORWARD};
+use ardia_state::BrowserState;
+use ardia_state::commands::{COMMANDS, Command};
 use gpui::SharedString;
 
 use crate::settings::panes::{menu_position, profile_shortcut_rows};
 
-pub(crate) fn listed_per_variant(command: &str) -> bool {
-    command == Command::TabSwitcher.id() || command == Command::SelectTab.id()
+const EXPANDED: [Command; 2] = [Command::TabSwitcher, Command::SelectTab];
+
+pub(super) fn listed_per_variant(id: &str) -> bool {
+    EXPANDED.iter().any(|command| command.id() == id)
 }
 
-pub(crate) fn listed_variant(id: &str) -> Option<&'static Variant> {
+pub(crate) fn has_default(state: &BrowserState, id: &str) -> Option<bool> {
     let (command, arg) = Command::parse_id(id)?;
-    if !listed_per_variant(command.id()) {
-        return None;
+    let spec = command.spec();
+    if EXPANDED.contains(&command) {
+        return Some(!spec.variant(arg)?.keys.is_empty());
     }
-    command.spec().variant(arg)
+    if arg.is_some() {
+        let index = crate::keybindings::profile_shortcut_index(state, id)?;
+        return Some(index < ardia_state::shortcuts::PROFILE_SHORTCUTS);
+    }
+    Some(!spec.keys.is_empty())
 }
 
-pub(crate) fn command_rows() -> impl Iterator<Item = ((usize, usize), SharedString, SharedString)> {
+pub(super) fn command_rows() -> impl Iterator<Item = ((usize, usize), SharedString, SharedString)> {
     COMMANDS
         .iter()
         .filter(|spec| !listed_per_variant(spec.command.id()))
@@ -29,34 +36,25 @@ pub(crate) fn command_rows() -> impl Iterator<Item = ((usize, usize), SharedStri
         })
 }
 
-pub(crate) fn expanded_rows(
-    state: &ardia_state::BrowserState,
+pub(super) fn expanded_rows(
+    state: &BrowserState,
 ) -> impl Iterator<Item = ((usize, usize), SharedString, SharedString)> {
     let profiles_at = menu_position(Command::NextProfile.id());
-    [
-        (
-            (menu_position(SWITCHER_FORWARD), 1),
-            SharedString::new_static(SWITCHER_FORWARD),
-            SharedString::new_static("Tab Switcher (forward)"),
-        ),
-        (
-            (menu_position(SWITCHER_BACKWARD), 1),
-            SharedString::new_static(SWITCHER_BACKWARD),
-            SharedString::new_static("Tab Switcher (backward)"),
-        ),
-    ]
-    .into_iter()
-    .chain(Command::SelectTab.spec().variants.iter().map(|variant| {
-        let id = format!("{}:{}", Command::SelectTab.id(), variant.arg);
-        (
-            (menu_position(&id), 1),
-            SharedString::from(id),
-            SharedString::new_static(variant.title),
+    EXPANDED
+        .into_iter()
+        .flat_map(|command| {
+            command.spec().variants.iter().map(move |variant| {
+                let id = format!("{}:{}", command.id(), variant.arg);
+                (
+                    (menu_position(&id), 1),
+                    SharedString::from(id),
+                    SharedString::new_static(variant.title),
+                )
+            })
+        })
+        .chain(
+            profile_shortcut_rows(state)
+                .into_iter()
+                .map(move |(id, title)| ((profiles_at, 0), id, title)),
         )
-    }))
-    .chain(
-        profile_shortcut_rows(state)
-            .into_iter()
-            .map(move |(id, title)| ((profiles_at, 0), id, title)),
-    )
 }

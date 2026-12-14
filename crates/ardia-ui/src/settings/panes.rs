@@ -31,11 +31,10 @@ use crate::settings::shortcut_rows::{command_rows, expanded_rows};
 
 mod shortcut_names;
 
-pub(crate) use shortcut_names::{conflict_names, profile_shortcut_rows};
 use shortcut_names::{
-    PROFILE_ROW_KEYWORDS, fallback_path, menu_path_id, mouse_title, shortcut_title,
-    shown_submenu,
+    PROFILE_ROW_KEYWORDS, fallback_path, menu_path_id, mouse_title, shortcut_title, shown_submenu,
 };
+pub(crate) use shortcut_names::{conflict_names, profile_shortcut_rows};
 
 pub const ROW_MIN_HEIGHT: f32 = 34.0;
 pub const ROW_PAD_X: f32 = 12.0;

@@ -271,81 +271,52 @@ fn select_tab_one_to_eight_are_listed_with_their_keys_and_found_by_them(cx: &mut
     let handle = settings(cx);
     click(cx, handle, "settings-pane:Shortcuts");
     let platform = Platform::current();
-    let rows = handle
+    handle
         .read_with(cx, |view, _| {
-            let map = view.state.shortcut_map(platform);
-            crate::settings::panes::shortcut_entries(view)
+            let rows: Vec<_> = crate::settings::panes::shortcut_entries(view)
                 .into_iter()
                 .filter(|row| row.id.starts_with("selectTab"))
-                .map(|row| {
-                    let keys = map
-                        .primary(&row.id)
-                        .map(|combo| combo.format(platform))
-                        .unwrap_or_default();
-                    (row.id.to_string(), row.title.to_string(), row.shown, keys)
-                })
-                .collect::<Vec<_>>()
+                .collect();
+            assert_eq!(rows.len(), 8);
+            for (n, row) in (1..=8).zip(rows) {
+                assert_eq!(row.id.as_ref(), format!("selectTab:{n}"));
+                assert_eq!(row.title.as_ref(), format!("Select Tab {n}"));
+                let key = ardia_state::shortcuts::Shortcut::parse_glyphs(&format!("⌘{n}"))
+                    .expect("numbered tab shortcut");
+                assert_eq!(row.shown, key.format(platform));
+                #[cfg(target_os = "macos")]
+                assert_eq!(row.menu, "Tabs");
+            }
         })
         .expect("open");
-    let ids: Vec<&str> = rows.iter().map(|(id, ..)| id.as_str()).collect();
-    let expected: Vec<String> = (1..=8).map(|n| format!("selectTab:{n}")).collect();
-    assert_eq!(ids, expected);
-    for (n, (_, title, shown, keys)) in (1..=8).zip(&rows) {
-        assert_eq!(title, &format!("Select Tab {n}"));
-        assert!(!keys.is_empty(), "Select Tab {n} has a default key");
-        assert_eq!(shown, keys);
-    }
 
     click(cx, handle, "shortcuts-search");
     for query in ["cmd+1", "cmd 1", "⌘1"] {
         search(cx, handle, query);
         assert_eq!(listed(cx, handle), ["selectTab:1"], "{query}");
-    }
-    for (query, expected) in [("cmd+1", "selectTab:1"), ("⌘8", "selectTab:8")] {
-        let hits = handle
-            .update(cx, |view, _, _| {
-                view.query = query.into();
-                crate::settings::panes::key_hits(view)
-                    .into_iter()
-                    .map(|hit| hit.id.to_string())
-                    .collect::<Vec<_>>()
-            })
-            .expect("open");
-        assert_eq!(hits, [expected], "{query}");
+        assert_eq!(key_hit_ids(cx, handle, query), ["selectTab:1"], "{query}");
     }
 
     search(cx, handle, "select tab 2");
     assert_eq!(listed(cx, handle), ["selectTab:2"]);
     click(cx, handle, "shortcut:selectTab:2");
-    cx.simulate_keystrokes(handle.into(), &crate::tests::support::chord("cmd-shift-k"));
+    cx.simulate_keystrokes(handle.into(), &crate::tests::support::chord("cmd-alt-2"));
     cx.run_until_parked();
     handle
         .read_with(cx, |view, _| {
-            assert_eq!(
-                view.state
-                    .shortcut_map(platform)
-                    .primary("selectTab:2")
-                    .copied(),
-                ardia_state::shortcuts::Shortcut::parse_glyphs("⇧⌘K")
-            );
+            let map = view.state.shortcut_map(platform);
+            let rebound = ardia_state::shortcuts::Shortcut::parse_glyphs("⌥⌘2").expect("new key");
+            assert_eq!(map.command_for(&rebound), Some("selectTab:2"));
+            assert_eq!(map.primary("selectTab:2"), Some(&rebound));
         })
         .expect("open");
 
     crate::tests::support::send_settings_command(cx, handle, "settings:clearShortcut:selectTab:3");
     handle
         .read_with(cx, |view, _| {
-            assert!(
-                view.state
-                    .shortcut_map(platform)
-                    .primary("selectTab:3")
-                    .is_none()
-            );
-            assert!(
-                view.state
-                    .shortcut_map(platform)
-                    .primary("selectTab:4")
-                    .is_some()
-            );
+            let map = view.state.shortcut_map(platform);
+            assert!(map.primary("selectTab:3").is_none());
+            assert!(map.primary("selectTab:4").is_some());
         })
         .expect("open");
 }
@@ -436,10 +407,7 @@ fn the_settings_search_finds_every_bound_command_by_its_own_keys(cx: &mut TestAp
     let profiles = handle
         .update(cx, |view, _, _| view.state.profile_order.clone())
         .expect("open");
-    for source in default_sources(platform, &profiles)
-        .into_iter()
-        .filter(|source| !source.id.starts_with("selectTab:"))
-    {
+    for source in default_sources(platform, &profiles) {
         for key in source
             .keys
             .iter()

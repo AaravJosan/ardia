@@ -182,12 +182,7 @@ impl MouseShortcutTable {
 
     pub fn of(state: &BrowserState) -> Self {
         Self::new(state.settings.mouse_shortcuts.iter(), |id| {
-            crate::settings::shortcut_rows::listed_variant(id).is_some()
-                || profile_shortcut_index(state, id).is_some()
-                || (id != "tabSwitcher"
-                    && ardia_state::commands::COMMANDS
-                        .iter()
-                        .any(|spec| spec.command.id() == id))
+            crate::settings::shortcut_rows::has_default(state, id).is_some()
         })
     }
 
@@ -1350,8 +1345,10 @@ mod tests {
             .extend([
                 ("selectTab:3".into(), vec!["mouse:4".into()]),
                 ("selectTab:9".into(), vec!["mouse:5".into()]),
+                ("selectTab".into(), vec!["mouse:middle".into()]),
             ]);
         let table = MouseShortcutTable::of(&state);
+        assert_eq!(table.command(2, 0), None);
         assert_eq!(table.command(3, 0), Some("selectTab:3"));
         assert_eq!(table.command(4, 0), None);
     }
