@@ -286,15 +286,15 @@ pub fn current_vertical_glide(window: &str, profile: &str) -> Option<VerticalGli
     VERTICAL.with(|cell| cell.borrow().get(window)?.get(profile)?.last_frame)
 }
 
-pub(crate) fn glide_deadline(window: &str, profile: &str, active: &TabId) -> Option<Instant> {
+pub(crate) fn glide_deadline(window: &str) -> Option<Instant> {
     let vertical = VERTICAL.with_borrow(|windows| {
-        let state = windows.get(window)?.get(profile)?;
-        state.started.filter(|_| &state.active == active)
+        windows
+            .get(window)?
+            .values()
+            .filter_map(|state| state.started)
+            .max()
     });
-    let strip = STRIP.with_borrow(|windows| {
-        let state = windows.get(window)?;
-        state.started.filter(|_| &state.active == active)
-    });
+    let strip = STRIP.with_borrow(|windows| windows.get(window)?.started);
     vertical
         .max(strip)
         .map(|start| start + Duration::from_millis(GLIDE_MS))

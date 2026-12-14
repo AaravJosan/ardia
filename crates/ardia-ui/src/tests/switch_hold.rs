@@ -256,6 +256,41 @@ fn a_stalled_switch_finishes_the_sidebar_glide_without_a_page_hold(cx: &mut Test
 }
 
 #[gpui::test]
+fn a_stalled_switch_into_a_split_row_finishes_the_sidebar_glide(cx: &mut TestAppContext) {
+    use crate::sidebar::active_indicator::{GLIDE_MS, current_vertical_glide};
+
+    let (browser, first, second) = two_pages(cx);
+    let third = browser.new_tab(cx, "https://third.example/c");
+    browser.act(
+        cx,
+        Action::SplitTabs {
+            tabs: vec![second.clone(), third],
+            orientation: ardia_state::model::Orientation::Horizontal,
+        },
+    );
+    browser.act(cx, Action::ActivateTab { tab: first });
+    browser.redraw(cx);
+    elapse_without_frame(cx, SWITCH_HOLD_MAX);
+    browser.redraw(cx);
+    let profile = browser
+        .state()
+        .tab(second.as_str())
+        .unwrap()
+        .profile_id
+        .clone();
+    let glide = || current_vertical_glide(browser.window.as_str(), profile.as_str());
+    browser.act(cx, Action::ActivateTab { tab: second });
+    let start = glide().expect("first sidebar frame");
+    assert!(start.moving);
+    elapse_without_frame(cx, SWITCH_ACTIVATE_AFTER);
+    elapse_without_frame(cx, std::time::Duration::from_millis(GLIDE_MS * 2));
+    let end = glide().expect("last sidebar frame");
+    assert!(!end.moving);
+    assert_ne!(end.top, start.top);
+    crate::sidebar::motion_clock::run_freely();
+}
+
+#[gpui::test]
 fn a_page_that_was_already_drawing_is_shown_at_once(cx: &mut TestAppContext) {
     let (browser, _, second) = two_pages(cx);
     let second_view = view_id(&browser, cx, &second);

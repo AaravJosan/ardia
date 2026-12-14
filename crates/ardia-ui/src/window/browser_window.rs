@@ -4500,14 +4500,9 @@ impl BrowserWindowView {
                     }
                     let now = motion_clock::now();
                     let held = this.switch_hold.is_some();
-                    let glide = this.active_tab().and_then(|tab| {
-                        crate::sidebar::active_indicator::glide_deadline(
-                            this.window_id.as_str(),
-                            tab.profile_id.as_str(),
-                            &tab.id,
-                        )
-                        .map(|end| end + MOTION_END_SLACK)
-                    });
+                    let glide =
+                        crate::sidebar::active_indicator::glide_deadline(this.window_id.as_str())
+                            .map(|end| end + MOTION_END_SLACK);
                     if held || glide.is_some_and(|end| end <= now) {
                         window.draw_this_turn();
                     }
