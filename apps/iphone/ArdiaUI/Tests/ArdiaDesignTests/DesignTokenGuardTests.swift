@@ -3,13 +3,12 @@ import Testing
 
 nonisolated struct DesignTokenGuardTests {
   static let rawColorPattern = #"\b(?:Color\(red:|Color\(white:|Color\.adaptive\(|RGB\(hex:|RGBA\(hex:|RGBA\(red:)"#
-  static let hardcodedRadiusPattern = #"cornerRadius:\s*(?:12|16|22|38)\b"#
+  static let hardcodedRadiusPattern = #"cornerRadius:\s*(?:6|12|16|22|38)\b"#
   static let rawTypographyPattern = #"\.system\(\s*size:\s*[0-9]"#
   static let handBuiltControlPattern = #"\.onTapGesture\b|\.buttonStyle\(\s*\.(?:plain|borderless)\s*\)|PlainButtonStyle\(\)|BorderlessButtonStyle\(\)"#
 
   static let legacyRawTypography: [String: Int] = [
     "ArdiaBrowsing/Overlays/MiniPlayer.swift": 1,
-    "ArdiaBrowsing/Overlays/SummaryStage.swift": 1,
     "ArdiaBrowsing/Reader/ReaderView.swift": 1,
     "ArdiaDeck/Views/DeckBottomBar.swift": 3,
     "ArdiaDeck/Views/DeckCardHeader.swift": 2,
@@ -32,11 +31,11 @@ nonisolated struct DesignTokenGuardTests {
     "ArdiaSystem/Widgets/LockScreenViews.swift": 2,
     "ArdiaSystem/Widgets/MacTabRow.swift": 1,
     "ArdiaSystem/Widgets/SearchWidgetContent.swift": 3,
+    "ArdiaWeb/Overlays/SummaryStage.swift": 1,
   ]
 
   static let legacyHandBuiltControls: [String: Int] = [
     "ArdiaBrowsing/Bar/PageBar.swift": 2,
-    "ArdiaBrowsing/Page/PageFailureView.swift": 2,
     "ArdiaDeck/Views/DeckSurface.swift": 1,
     "ArdiaLibrary/Views/DownloadsList.swift": 2,
     "ArdiaPageMenu/Views/NavCapsule.swift": 1,
@@ -51,6 +50,7 @@ nonisolated struct DesignTokenGuardTests {
     "ArdiaSystem/Widgets/MacTabsWidgetContent.swift": 2,
     "ArdiaSystem/Widgets/PinnedSitesWidgetContent.swift": 1,
     "ArdiaSystem/Widgets/RecentTabsWidgetContent.swift": 1,
+    "ArdiaWeb/Overlays/PageFailureView.swift": 2,
   ]
 
   static func sourceFiles() throws -> [(relativePath: String, text: String)] {
@@ -162,5 +162,14 @@ nonisolated struct DesignTokenGuardTests {
     ]
     let found = try Self.matchCounts(Self.handBuiltControlPattern, in: files)
     #expect(found == ["Feature/Hand.swift": 4])
+  }
+
+  @Test func `radius guard catches all five corner tiers including badge`() throws {
+    let files: [(relativePath: String, text: String)] = [
+      ("Feature/Raw.swift", "RoundedRectangle(cornerRadius: 6)\n.clipShape(.rect(cornerRadius: 12))\n.clipShape(.rect(cornerRadius: 38))"),
+      ("Feature/Tokens.swift", ".clipShape(.rect(cornerRadius: Radius.badge))\n.clipShape(.rect(cornerRadius: Radius.control))"),
+    ]
+    let found = try Self.matchCounts(Self.hardcodedRadiusPattern, in: files)
+    #expect(found == ["Feature/Raw.swift": 3])
   }
 }
