@@ -38,6 +38,7 @@ data class PageMediaRestore(
     }
 
     fun message(): String = PREFIX + JSONObject()
+        .put("url", url)
         .put("position", position)
         .put("duration", duration)
         .put("hasVideo", hasVideo)
@@ -47,6 +48,7 @@ data class PageMediaRestore(
         const val PREFIX = "ardiaMediaRestore:"
         const val HELLO = "${PREFIX}hello"
         const val DONE = "${PREFIX}done"
+        const val CANCEL = "${PREFIX}cancel"
         private const val KEY_URL = "ardia.media.url"
         private const val KEY_POSITION = "ardia.media.pos"
         private const val KEY_DURATION = "ardia.media.dur"
@@ -120,11 +122,30 @@ data class PageMediaRestore(
   const prefix = "$PREFIX";
   let target = null;
   let done = false;
+  let seeks = 0;
+  const roots = [];
+  const keep = (root) => {
+    if (!done) roots.push(typeof WeakRef === "function" ? new WeakRef(root) : root);
+  };
+  const finish = () => {
+    done = true;
+    target = null;
+    roots.length = 0;
+  };
+  const pageUrl = () => {
+    try { return String(window.top.location.href).split("#")[0]; } catch (_) { return null; }
+  };
+  const stillOnPage = () => {
+    const here = typeof target.url === "string" ? pageUrl() : null;
+    if (here === null || here === target.url) return true;
+    finish();
+    return false;
+  };
   const matches = (el) => {
     if (!target || !(el instanceof HTMLMediaElement)) return false;
     if (target.hasVideo && !(el instanceof HTMLVideoElement)) return false;
     const dur = Number(el.duration);
-    if (!isFinite(dur) || dur <= 5 || target.position >= dur - 0.25) return false;
+    if (!isFinite(dur) || dur <= 0 || target.position >= dur - 0.25) return false;
     if (target.duration > 0 && Math.abs(dur - target.duration) > Math.max(5, target.duration * 0.05)) return false;
     return true;
   };
@@ -136,22 +157,29 @@ data class PageMediaRestore(
     }
     return false;
   };
-  const attempt = (el, allowUnseekable) => {
-    if (done || !matches(el)) return;
-    if (!seekableCovers(el, target.position) && !allowUnseekable) return;
-    done = true;
-    const current = Number(el.currentTime) || 0;
-    if (Math.abs(current - target.position) > 1.0) {
-      try { el.currentTime = target.position; } catch (_) {}
-    }
+  const reached = (el) => {
+    if (done || !matches(el) || Math.abs((Number(el.currentTime) || 0) - target.position) > Math.min(1.0, target.position / 4)) return false;
+    finish();
     try { ardiaPage.postMessage("${DONE}"); } catch (_) {}
+    return true;
+  };
+  const attempt = (el) => {
+    if (done || !matches(el) || !stillOnPage() || reached(el)) return;
+    if (seeks >= 8 || !seekableCovers(el, target.position)) return;
+    seeks += 1;
+    try { el.currentTime = target.position; } catch (_) {}
+    reached(el);
   };
   const scan = () => {
     if (done || !target) return;
-    const list = document.querySelectorAll("video, audio");
-    for (let i = 0; i < list.length; i += 1) {
-      const el = list[i];
-      if (el.readyState >= 1) attempt(el, el.readyState >= 3);
+    for (let r = 0; r < roots.length; r += 1) {
+      const root = typeof WeakRef === "function" && roots[r] instanceof WeakRef ? roots[r].deref() : roots[r];
+      if (!root || typeof root.querySelectorAll !== "function") continue;
+      const list = root.querySelectorAll("video, audio");
+      for (let i = 0; i < list.length; i += 1) {
+        if (list[i].readyState >= 1) attempt(list[i]);
+        if (done) return;
+      }
     }
   };
   ardiaPage.addEventListener("message", (event) => {
@@ -162,19 +190,25 @@ data class PageMediaRestore(
       }
       return;
     }
+    if (data === "${CANCEL}") {
+      finish();
+      return;
+    }
     if (!data.startsWith(prefix) || done) return;
     try {
       const parsed = JSON.parse(data.slice(prefix.length));
       if (!parsed || typeof parsed !== "object" || typeof parsed.position !== "number") return;
+      if (parsed.url !== undefined && typeof parsed.url !== "string") return;
       target = parsed;
       scan();
     } catch (_) {}
   });
   const wire = (root) => {
     if (!root || typeof root.addEventListener !== "function") return;
-    root.addEventListener("loadedmetadata", (event) => attempt(event.target, false), { capture: true, passive: true });
-    root.addEventListener("progress", (event) => attempt(event.target, false), { capture: true, passive: true });
-    root.addEventListener("canplay", (event) => attempt(event.target, true), { capture: true, passive: true });
+    keep(root);
+    for (const type of ["loadedmetadata", "progress", "canplay", "seeked"]) {
+      root.addEventListener(type, (event) => attempt(event.target), { capture: true, passive: true });
+    }
   };
   wire(document);
   if (typeof Element !== "undefined" && Element.prototype && Element.prototype.attachShadow) {

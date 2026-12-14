@@ -22,6 +22,7 @@ internal class PageMedia(
     private val runs: Map<PageMediaPublisher.Timer, Runnable> = PageMediaPublisher.Timer.values().associateWith { timer -> Runnable { publisher.fire(timer) } }
     private val restore = PageMediaRestoreSlot()
     private var restoreHandler: ScriptHandler? = null
+    private val restoreAnswered = ArrayList<JavaScriptReplyProxy>()
 
     private val publisher: PageMediaPublisher<JavaScriptReplyProxy> = PageMediaPublisher(
         pageId = pageId,
@@ -53,7 +54,7 @@ internal class PageMedia(
     ): Boolean {
         if (data == PageMediaRestore.HELLO) {
             val message = restore.answer(origin, fromTop, pageUrl) ?: return true
-            if (isCurrentFrame(reply)) runCatching { reply.postMessage(message) }
+            if (isCurrentFrame(reply) && runCatching { reply.postMessage(message) }.isSuccess) rememberAnswered(reply)
             return true
         }
         if (data == PageMediaRestore.DONE) {
@@ -61,6 +62,12 @@ internal class PageMedia(
             return true
         }
         return publisher.heard(data, reply, from, fromTop, origin)
+    }
+
+    private fun rememberAnswered(reply: JavaScriptReplyProxy) {
+        if (restoreAnswered.any { it === reply }) return
+        if (restoreAnswered.size >= MOST_ANSWERED) restoreAnswered.removeAt(0)
+        restoreAnswered += reply
     }
 
     fun saveInto(bundle: Bundle, url: String?) {
@@ -72,7 +79,9 @@ internal class PageMedia(
     fun restoreFrom(bundle: Bundle?, pendingUrl: String?, fallbackUrl: String?) = restore.restoreFrom(bundle, pendingUrl, fallbackUrl)
 
     fun navigatingTo(url: String?) {
-        if (restore.navigatingTo(url)) clearRestoreScript()
+        if (!restore.navigatingTo(url)) return
+        restoreAnswered.forEach { reply -> runCatching { reply.postMessage(PageMediaRestore.CANCEL) } }
+        clearRestoreScript()
     }
 
     @SuppressLint("RequiresFeature")
@@ -85,6 +94,7 @@ internal class PageMedia(
     fun clearRestoreScript() {
         runCatching { restoreHandler?.remove() }
         restoreHandler = null
+        restoreAnswered.clear()
     }
 
     fun forgetRestore() {
@@ -123,5 +133,6 @@ internal class PageMedia(
 
     companion object {
         const val SPARES_FULLSCREEN = 4
+        private const val MOST_ANSWERED = 16
     }
 }
