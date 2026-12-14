@@ -1,6 +1,36 @@
 use super::*;
 
 impl BrowserState {
+    pub fn apply(
+        &mut self,
+        action: Action,
+        now: Millis,
+        ids: &IdGen,
+    ) -> Result<Outcome, ActionError> {
+        if self.is_fast_live_update(&action) {
+            let mut tx = Tx::new(self, now, ids);
+            return tx.run_live_update(action);
+        }
+        if let Action::ActivateTab { tab } = &action
+            && self.is_fast_activate(&action)
+            && self.tabs[tab].page.has_page()
+        {
+            let windows = self.windows.clone();
+            let mut tx = Tx::new(self, now, ids);
+            tx.switch_to(tab);
+            let out = std::mem::take(&mut tx.out);
+            let prev = Self {
+                windows,
+                deselected: Arc::default(),
+                ..self.clone()
+            };
+            return Ok(self.finish_settling(&prev, now, out, true));
+        }
+        let (next, out) = self.reduce(action, now, ids)?;
+        *self = next;
+        Ok(out)
+    }
+
     pub(super) fn is_fast_activate(&self, action: &Action) -> bool {
         let Action::ActivateTab { tab: id } = action else {
             return false;
@@ -62,6 +92,10 @@ impl BrowserState {
             && ((self.windows.len() <= 1
                 && (self.frozen_count == 0 || !crate::pin_share::is_top_app(tab)))
                 || self.plain_tab(tab))
+    }
+
+    pub fn refresh_frozen_count(&mut self) {
+        self.frozen_count = self.actual_frozen_count();
     }
 
     pub(super) fn actual_frozen_count(&self) -> usize {

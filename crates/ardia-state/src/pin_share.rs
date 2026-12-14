@@ -598,10 +598,7 @@ pub fn settle_shared_pins(next: &BrowserState, prev: &BrowserState) -> Option<Br
     }
     let mut out = s.clone();
     out.frozen_count = frozen.len();
-    for id in &frozen {
-        let Some(t) = s.tabs.get(id).cloned() else {
-            continue;
-        };
+    for t in frozen.iter().filter_map(|id| s.tabs.get(id).cloned()) {
         let holder = holder_of_page(Some(&t))
             .and_then(|h| s.tabs.get(h))
             .cloned();
@@ -626,7 +623,7 @@ pub fn settle_shared_pins(next: &BrowserState, prev: &BrowserState) -> Option<Br
             out.frozen_count -= 1;
             let mut asleep = (*t).clone();
             asleep.page = asleep_from(&t);
-            Arc::make_mut(&mut out.tabs).insert(id.clone(), Arc::new(asleep));
+            Arc::make_mut(&mut out.tabs).insert(t.id.clone(), Arc::new(asleep));
             edited = true;
             continue;
         }
@@ -639,7 +636,7 @@ pub fn settle_shared_pins(next: &BrowserState, prev: &BrowserState) -> Option<Br
             } else {
                 asleep_from(&t)
             };
-            Arc::make_mut(&mut out.tabs).insert(id.clone(), Arc::new(freed));
+            Arc::make_mut(&mut out.tabs).insert(t.id.clone(), Arc::new(freed));
             edited = true;
             continue;
         }
@@ -648,7 +645,7 @@ pub fn settle_shared_pins(next: &BrowserState, prev: &BrowserState) -> Option<Br
         {
             let mut mirrored = (*t).clone();
             take_shown_fields(&mut mirrored, h);
-            Arc::make_mut(&mut out.tabs).insert(id.clone(), Arc::new(mirrored));
+            Arc::make_mut(&mut out.tabs).insert(t.id.clone(), Arc::new(mirrored));
             edited = true;
         }
     }

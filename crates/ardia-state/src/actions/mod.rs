@@ -1018,7 +1018,7 @@ impl BrowserState {
             OnLaunch::KeepTabsUnloaded => tx.show_fresh_tabs_at_load(),
             OnLaunch::KeepWindowsAndTabs | OnLaunch::StartFresh => tx.activate_shown_at_load(),
         }
-        self.frozen_count = self.actual_frozen_count();
+        self.refresh_frozen_count();
         self
     }
 
@@ -1105,7 +1105,7 @@ impl BrowserState {
         if tracked {
             self.update_frozen_count(prev, &out.changes.tabs);
         } else {
-            self.frozen_count = self.actual_frozen_count();
+            self.refresh_frozen_count();
         }
         let out = self.finish_settling(prev, now, out, false);
         (self, out)
@@ -1155,36 +1155,6 @@ impl BrowserState {
         }
         debug_assert_eq!(next.frozen_count, next.actual_frozen_count());
         out
-    }
-
-    pub fn apply(
-        &mut self,
-        action: Action,
-        now: Millis,
-        ids: &IdGen,
-    ) -> Result<Outcome, ActionError> {
-        if self.is_fast_live_update(&action) {
-            let mut tx = Tx::new(self, now, ids);
-            return tx.run_live_update(action);
-        }
-        if let Action::ActivateTab { tab } = &action
-            && self.is_fast_activate(&action)
-            && self.tabs[tab].page.has_page()
-        {
-            let windows = self.windows.clone();
-            let mut tx = Tx::new(self, now, ids);
-            tx.switch_to(tab);
-            let out = std::mem::take(&mut tx.out);
-            let prev = Self {
-                windows,
-                deselected: Arc::default(),
-                ..self.clone()
-            };
-            return Ok(self.finish_settling(&prev, now, out, true));
-        }
-        let (next, out) = self.reduce(action, now, ids)?;
-        *self = next;
-        Ok(out)
     }
 }
 
