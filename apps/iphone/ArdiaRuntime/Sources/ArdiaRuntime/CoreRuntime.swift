@@ -38,6 +38,7 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
     var legacySettled = false
     var legacyShares: (system: URL, ledger: URL)?
     var cachedTabs: TabsSnapshot?
+    var cacheGeneration: UInt64 = 0
   }
 
   public typealias Opener = @Sendable (CoreConfig) async throws -> CoreClient
@@ -344,13 +345,13 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
 
   func currentTabsSnapshot(_ client: CoreClient) -> TabsSnapshot {
     let revision = client.tabs.revision()
-    if let cached = state.withLock({ $0.cachedTabs }), cached.revision == revision {
+    let (cached, generation) = state.withLock { ($0.cachedTabs, $0.cacheGeneration) }
+    if let cached, cached.privates.isEmpty, cached.revision == revision {
       return cached
     }
     let fresh = client.tabs.snapshot()
     state.withLock { state in
-      guard state.client === client else { return }
-      if let existing = state.cachedTabs, existing.revision > fresh.revision { return }
+      guard state.client === client, state.cacheGeneration == generation else { return }
       state.cachedTabs = fresh
     }
     return fresh
@@ -391,6 +392,7 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
     }
     let patched = state.withLock { state -> TabsSnapshot? in
       guard state.client === client else { return nil }
+      state.cacheGeneration &+= 1
       guard let cached = state.cachedTabs, let next = Self.applyDelta(change, for: action, to: cached) else {
         state.cachedTabs = nil
         return nil
@@ -511,6 +513,7 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
         state.waiters.removeAll()
         state.rules = nil
         state.cachedTabs = nil
+        state.cacheGeneration &+= 1
       }
       return (state.client, state.pump, Array(state.listeners.values), Array(state.mobileListeners.values), state.waiters)
     }
