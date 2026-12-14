@@ -34,6 +34,7 @@ TEST_FN = re.compile(
     r'((?:#\[[^\]]*\]\s*)+)(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)\s*\('
 )
 TEST_ATTR = re.compile(r'#\[(?:[\w:]+::)?test\b')
+BRACE_TOKEN = re.compile(r'''[{}"']|/[*/]|b?r#*"|b"''')
 MACOS_HARNESSES = {
     "ardia-app": (
         "applescript_main_thread",
@@ -214,6 +215,8 @@ def build_all_tests(flags, expected_harnesses=(), *, require_translate_shim=Fals
     if require_translate_shim:
         if not translate_builds or any("translate_shim" not in build.get("cfgs", ()) for build in translate_builds):
             raise ValueError("ardia-app must build and link the translation shim on macOS")
+        if any("popover_shim" not in build.get("cfgs", ()) for build in translate_builds):
+            raise ValueError("ardia-app must build and link the native popovers on macOS")
     missing = [pair for pair in expected_harnesses if pair not in harnesses]
     if missing:
         raise ValueError(f"compiled test build omitted harness binary: {missing}")
@@ -375,7 +378,8 @@ def brace_end(text, open_pos):
     depth = 0
     idx = open_pos
     length = len(text)
-    while idx < length:
+    while match := BRACE_TOKEN.search(text, idx):
+        idx = match.start()
         skipped = skip_rust_non_code(text, idx)
         if skipped is not None:
             idx = skipped
@@ -1023,7 +1027,14 @@ def build_windows_tests(packages, out_dir, *, run_harnesses=False, root=REPO):
 
 def load_windows_tests(directory, packages, harnesses, root=REPO, *, require_doctests=True):
     manifest = json.loads((directory / WINDOWS_TESTS_MANIFEST).read_text())
-    if os.path.normcase(manifest["root"]) != os.path.normcase(str(root)):
+    built_root = Path(manifest["root"])
+    same_root = os.path.normcase(str(built_root)) == os.path.normcase(str(root))
+    if not same_root:
+        try:
+            same_root = built_root.exists() and built_root.resolve() == root.resolve()
+        except OSError:
+            same_root = False
+    if not same_root:
         raise ValueError(f"the tests were built in {manifest['root']}, not {root}, so their compiled-in paths are wrong here")
     wanted = (sorted(packages), [f"{pkg}/{target}" for pkg, target in harnesses])
     if (manifest["packages"], manifest["harnesses"]) != wanted:

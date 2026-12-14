@@ -19,8 +19,8 @@ use ardia_state::windows::WindowKind;
 use ardia_state::{BrowserStore, Interest, ProfileId, TabId, Topics, Update, WindowId};
 use ardia_theme::IconTheme;
 use ardia_ui::host_data::{
-    CastPanel, ExtensionItem, ExtensionList, ExtensionPopupView, HostSignal, ImportProgress,
-    SyncStatus,
+    CastPanel, ExtensionItem, ExtensionList, ExtensionPopupView, HostSignal, HostTopics,
+    ImportProgress, SyncStatus,
 };
 use ardia_ui::{HostCommand, HostTabView, UiHost, UtilityWindowKind};
 use gpui::AnyWindowHandle;
@@ -33,6 +33,8 @@ use crate::links::{
 use crate::main_thread::MainThread;
 use crate::maps::{BiMap, ProfileMap, ProfileOwner};
 use crate::prompts::{PromptBook, RequestKind};
+
+mod top_app;
 
 pub type LocalTask = Pin<Box<dyn Future<Output = ()>>>;
 pub type Spawner = Box<dyn Fn(LocalTask)>;
@@ -137,6 +139,7 @@ pub enum ShellEffect {
         token: Option<String>,
     },
     OpenUtility(UtilityWindowKind),
+    OpenOnboardingPicker,
     UtilityCommand {
         kind: UtilityWindowKind,
         command: String,
@@ -166,6 +169,7 @@ pub enum ShellEffect {
     DismissQuitQuestion {
         attempt: u64,
     },
+    PluginPageMenu(TabId),
     InstallMenu,
     Copy(String),
     Quit,
@@ -311,6 +315,7 @@ pub struct TabIcon {
 pub(crate) struct EngineTabState {
     pub applied: Option<Applied>,
     pub pending_restore: Option<u64>,
+    pub pending_extension: Option<Box<crate::extensions::PendingExtension>>,
     pub devtools_open: bool,
     pub new_tab: bool,
     pub theme_stale: bool,
@@ -486,7 +491,7 @@ pub struct Bridge {
     pub backdrops: crate::backdrop::BackdropCache,
     pub readers: crate::reader::ReaderBook,
     pub open_when_done: HashSet<String>,
-    pub history_loaded: HashSet<ProfileId>,
+    pub(crate) history_loaded: HashMap<ProfileId, crate::history_sync::HistoryLoadState>,
     pub downloads_watched: HashSet<String>,
     pub(crate) downloads_relist_pending: HashMap<String, crate::counted::Counted<()>>,
     pub bookmark_sync: crate::bookmark_engine::BookmarkSync,
@@ -637,6 +642,7 @@ pub struct AppCoordinator {
     pub(crate) store: Arc<BrowserStore>,
     backend: EngineBackend,
     pub(crate) config: CoordinatorConfig,
+    pub(crate) auto_clean_up: OnceLock<crate::auto_clean_up::AutoCleanUp>,
     pub(crate) web_notifier: OnceLock<Arc<dyn crate::notifications::Notifier>>,
     side: MainThread<RefCell<EngineSide>>,
     pub(crate) bridge: ardia_profile::strict::Mutex<Bridge>,
@@ -754,6 +760,7 @@ impl AppCoordinator {
             store,
             backend,
             config,
+            auto_clean_up: OnceLock::new(),
             web_notifier: OnceLock::new(),
             side: MainThread::new(RefCell::new(EngineSide {
                 engine,
@@ -1260,20 +1267,6 @@ impl AppCoordinator {
             return;
         }
         let _ = self.ensure_control_socket();
-    }
-
-    pub fn on_system_wake(self: &Arc<Self>) {
-        if self.is_shutting_down() {
-            return;
-        }
-        let _ = self.ensure_control_socket();
-        let scope = self.control_socket_scope();
-        self.post(move |coordinator| {
-            scope.run(|| {
-                coordinator.reconcile_control_status();
-                coordinator.wake_user_scripts();
-            });
-        });
     }
 
     #[cfg(any(unix, windows))]
@@ -2026,8 +2019,7 @@ impl AppCoordinator {
                 }
                 if crate::reconcile::canonical_profile_folder(&state, &profile) != previous_folder {
                     self.forget_profile_binding(&profile);
-                    self.signal
-                        .emit(ardia_ui::host_data::HostTopics::EXTENSIONS);
+                    self.signal.emit(HostTopics::EXTENSIONS);
                     self.signal.emit(ardia_ui::host_data::HostTopics::SYNC);
                     let moved_tabs: Vec<(TabId, EngineTabId)> = {
                         let bridge = self.bridge.lock();
@@ -3318,16 +3310,11 @@ impl AppCoordinator {
     }
 
     pub fn present_window(&self, window: &WindowId) -> Presentation {
-        let focused = self.store.snapshot().focus_order.first() == Some(window);
-        if focused && !self.config.background {
-            return Presentation::Activate;
+        let presentation = self.window_presentation(window);
+        if presentation == Presentation::ShowInactive {
+            self.show_window_inactive(window);
         }
-        if let (Some(engine_window), Some(engine)) = (self.engine_window(window), self.engine())
-            && let Err(problem) = engine.show_inactive(engine_window)
-        {
-            log::warn!("{window} didn't come on screen: {problem}");
-        }
-        Presentation::ShowInactive
+        presentation
     }
 
     pub fn host_alive(&self, window: &WindowId, host: HostedWindow) -> bool {
@@ -4856,6 +4843,10 @@ impl UiHost for AppCoordinator {
         }
     }
 
+    fn pop_out_top_app(&self, source: Arc<ardia_state::tabs::Tab>) {
+        top_app::pop_out(self, source);
+    }
+
     fn send(&self, cmd: HostCommand) {
         match cmd {
             HostCommand::SleepTabsFromMenu(tabs) => self.sleep_tabs_from_menu(tabs),
@@ -5358,8 +5349,7 @@ impl UiHost for AppCoordinator {
                     }
                 };
                 if changed {
-                    self.signal
-                        .emit(ardia_ui::host_data::HostTopics::EXTENSIONS);
+                    self.signal.emit(HostTopics::EXTENSIONS);
                 }
             }
             ExtensionCommand::InstallCrx { window, path } => {
@@ -5372,6 +5362,10 @@ impl UiHost for AppCoordinator {
         self.dispatch(Action::PromoteLittleArdia { window: window_id });
     }
 
+    fn open_onboarding_picker(&self) {
+        self.effect(ShellEffect::OpenOnboardingPicker);
+    }
+
     fn open_utility_window(&self, kind: UtilityWindowKind) {
         self.effect(ShellEffect::OpenUtility(kind));
     }
@@ -5380,7 +5374,7 @@ impl UiHost for AppCoordinator {
         self.dispatch(Action::CloseWindow { window: window_id });
     }
 
-    fn favicon_image(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::Image>> {
+    fn favicon_image(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::RenderImage>> {
         AppCoordinator::favicon_image(self, profile, url)
     }
 
@@ -5838,6 +5832,28 @@ impl UiHost for AppCoordinator {
         cfg!(target_os = "macos")
     }
 
+    fn native_popovers(&self) -> bool {
+        crate::native_popover::available() && !self.config.background
+    }
+
+    fn show_popover(
+        &self,
+        json: String,
+    ) -> Option<futures::channel::mpsc::UnboundedReceiver<ardia_ui::native_popover::PopoverEvent>>
+    {
+        self.native_popovers()
+            .then(|| crate::native_popover::show(&json))
+            .flatten()
+    }
+
+    fn update_popover(&self, json: String) {
+        crate::native_popover::update(&json);
+    }
+
+    fn close_popover(&self) {
+        crate::native_popover::close();
+    }
+
     fn prompt_in_window(
         &self,
         window: WindowId,
@@ -5872,7 +5888,7 @@ impl UiHost for AppCoordinator {
         reply
     }
 
-    fn page_favicon(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::Image>> {
+    fn page_favicon(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::RenderImage>> {
         AppCoordinator::page_favicon(self, profile, url)
     }
 
@@ -6268,6 +6284,10 @@ impl UiHost for AppCoordinator {
         self.remember_picture(tab_id);
     }
 
+    fn settle_tab_picture(&self, tab_id: &TabId) {
+        self.settle_picture(tab_id);
+    }
+
     fn has_retired_tab_pictures(&self) -> bool {
         self.has_retired_pictures()
     }
@@ -6418,6 +6438,10 @@ impl UiHost for AppCoordinator {
         }
         self.with_engine_tab(&tab_id, "focus", |engine, id| engine.focus(id));
         None
+    }
+
+    fn note_usable_window(&self) {
+        crate::telemetry_events::launch_mark_arrived();
     }
 
     fn register_gpui_window(&self, window_id: WindowId, handle: AnyWindowHandle) {

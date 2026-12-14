@@ -199,7 +199,7 @@ pub fn geometry_with_heading(page: Rect, heading: bool, under: f32) -> NtpGeomet
 }
 
 pub const SUN_DRIFT: f32 = 6.0;
-pub const INTRO_SPRING: Spring = Spring::new(0.4, 0.85);
+pub const INTRO_SPRING: Spring = Spring::SMOOTH;
 pub const INTRO_LENGTH: f64 = 1.6;
 
 pub fn intro_layer(layer: MarkLayer) -> (f32, f64) {
@@ -433,6 +433,26 @@ fn incognito_heading(c: &Chrome, bar: Rect) -> AnyElement {
 }
 
 pub fn new_tab_page(c: &Chrome, page: Rect, tab: &Tab, panel: Option<&CommandPanel>) -> AnyElement {
+    crate::chrome_slots::compose(
+        crate::chrome_slots::SlotId::NewTabRoot,
+        c.window.id.as_str(),
+        Some(tab.id.as_str()),
+        || {
+            if crate::window::page_overlays::shows_empty_card(c.state, tab) {
+                div().size_full().into_any_element()
+            } else {
+                stock_new_tab_page(c, page, tab, panel)
+            }
+        },
+    )
+}
+
+fn stock_new_tab_page(
+    c: &Chrome,
+    page: Rect,
+    tab: &Tab,
+    panel: Option<&CommandPanel>,
+) -> AnyElement {
     let incognito = c.window.kind == WindowKind::Incognito;
     let hero = panel.filter(|p| p.is_hero() && p.hero_tab.as_ref() == Some(&tab.id));
     let geometry = hero_geometry(c, page, hero.is_some_and(CommandPanel::list_shown));

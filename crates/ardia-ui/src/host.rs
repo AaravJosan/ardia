@@ -6,8 +6,10 @@ use ardia_engine::{
 use ardia_state::new_tab_extensions::NewTabChoice;
 use ardia_state::{Action, BrowserStore, ProfileId, TabId, WindowId};
 use ardia_theme::IconTheme;
-use gpui::{AnyWindowHandle, App, ExternalWindowHandle, Image};
+use futures::channel::oneshot;
+use gpui::{AnyWindowHandle, App, ExternalWindowHandle, Image, Window};
 
+pub use crate::onboarding::OnboardingRecord;
 use crate::pages::reader::ReaderStatus;
 
 pub const SETTINGS_WINDOW_ID: &str = "settings";
@@ -266,6 +268,7 @@ pub enum HostCommand {
 pub trait UiHost: Send + Sync + 'static {
     fn store(&self) -> &Arc<BrowserStore>;
     fn dispatch(&self, action: Action);
+    fn pop_out_top_app(&self, source: Arc<ardia_state::tabs::Tab>);
     fn send(&self, cmd: HostCommand);
     fn note_typed_navigation(&self, _tab_id: &TabId, _url: &str) {}
     fn note_bar_load(&self, _tab_id: &TabId) {}
@@ -308,7 +311,11 @@ pub trait UiHost: Send + Sync + 'static {
     fn extension_command(&self, _command: ExtensionCommand) {}
     fn open_little_ardia_in_main(&self, window_id: WindowId);
     fn open_utility_window(&self, kind: UtilityWindowKind);
+    fn open_onboarding_picker(&self) {
+        self.open_utility_window(UtilityWindowKind::Onboarding);
+    }
     fn request_window_close(&self, window_id: WindowId);
+    fn note_usable_window(&self) {}
     fn register_gpui_window(&self, window_id: WindowId, handle: AnyWindowHandle);
     fn unregister_gpui_window(&self, window_id: WindowId);
     fn raise_window(&self, _window_id: WindowId) {}
@@ -527,7 +534,7 @@ pub trait UiHost: Send + Sync + 'static {
     }
 
     fn haptic_alignment(&self) {}
-    fn favicon_image(&self, profile: &ProfileId, url: &str) -> Option<Arc<Image>> {
+    fn favicon_image(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::RenderImage>> {
         let _ = (profile, url);
         None
     }
@@ -726,6 +733,25 @@ pub trait UiHost: Send + Sync + 'static {
         false
     }
 
+    fn native_popovers(&self) -> bool {
+        false
+    }
+
+    fn show_popover(
+        &self,
+        json: String,
+    ) -> Option<futures::channel::mpsc::UnboundedReceiver<crate::native_popover::PopoverEvent>>
+    {
+        let _ = json;
+        None
+    }
+
+    fn update_popover(&self, json: String) {
+        let _ = json;
+    }
+
+    fn close_popover(&self) {}
+
     fn prompt_in_window(
         &self,
         window: WindowId,
@@ -741,7 +767,7 @@ pub trait UiHost: Send + Sync + 'static {
         reply
     }
 
-    fn page_favicon(&self, profile: &ProfileId, url: &str) -> Option<Arc<Image>> {
+    fn page_favicon(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::RenderImage>> {
         let _ = (profile, url);
         None
     }
@@ -919,6 +945,10 @@ pub trait UiHost: Send + Sync + 'static {
     }
 
     fn remember_tab_picture(&self, _tab_id: &TabId) {}
+
+    fn settle_tab_picture(&self, tab_id: &TabId) {
+        self.remember_tab_picture(tab_id);
+    }
 
     fn has_retired_tab_pictures(&self) -> bool {
         false
@@ -1442,14 +1472,6 @@ pub struct LoginItemState {
     pub needs_approval: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct OnboardingRecord {
-    pub completed: bool,
-    pub step: Option<String>,
-    pub source: Option<String>,
-    pub preset: Option<String>,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OnboardingSystem {
     pub is_default: bool,
@@ -1481,6 +1503,12 @@ pub struct ConfirmationPrompt<'a> {
     pub buttons: [gpui::PromptButton; 2],
 }
 
+impl ConfirmationPrompt<'_> {
+    pub fn show(&self, window: &mut Window, cx: &mut App, title: &str) -> oneshot::Receiver<usize> {
+        window.prompt(self.level, title, self.detail, &self.buttons, cx)
+    }
+}
+
 pub fn confirmation_prompt<'a>(
     destructive: bool,
     message: &'a str,
@@ -1502,24 +1530,18 @@ pub fn confirmation_prompt<'a>(
 }
 
 pub fn prompt_confirmation(
-    window: &mut gpui::Window,
+    window: &mut Window,
     cx: &mut App,
     question: &Confirmation,
-) -> futures::channel::oneshot::Receiver<bool> {
+) -> oneshot::Receiver<bool> {
     let shown = confirmation_prompt(
         question.destructive,
         &question.message,
         &question.confirm,
         "Cancel",
     );
-    let choice = window.prompt(
-        shown.level,
-        &question.title,
-        shown.detail,
-        &shown.buttons,
-        cx,
-    );
-    let (answer, reply) = futures::channel::oneshot::channel();
+    let choice = shown.show(window, cx, &question.title);
+    let (answer, reply) = oneshot::channel();
     cx.foreground_executor()
         .spawn(async move {
             let _ = answer.send(choice.await.is_ok_and(|chosen| chosen == 0));
@@ -1555,6 +1577,8 @@ pub struct TextPrompt {
 pub struct NativeMenuItem {
     pub id: String,
     pub title: String,
+    pub image: Option<Arc<Image>>,
+    pub state_symbol: Option<&'static str>,
     pub symbol: Option<String>,
     pub swatch: Option<u32>,
     pub enabled: bool,

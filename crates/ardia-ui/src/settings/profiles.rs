@@ -48,7 +48,7 @@ pub const HEAD_GAP: f32 = 10.0;
 pub const HEAD_NAME_LINE: f32 = 18.0;
 pub const HEAD_LINE_GAP: f32 = 1.0;
 pub const STACK_DOT: f32 = 14.0;
-pub const THUMB_SPRING: Spring = Spring::new(0.2, 0.9);
+pub const THUMB_SPRING: Spring = Spring::SPLIT_SIZE;
 pub const BADGE_ANCHOR: &str = "profile-head-badge";
 pub const CHANGE_ANCHOR: &str = "profile-icon-change";
 const TRAY_KEY: &str = "settings-profile-tray";
@@ -586,8 +586,7 @@ impl TrayMotion {
     }
 
     fn settling(&self, now: Instant) -> bool {
-        self.thumb.running(now, THUMB_SPRING)
-            || self.offsets.values().any(|tween| tween.running(now))
+        self.thumb.running(now) || self.offsets.values().any(|tween| tween.running(now))
     }
 
     fn sync(
@@ -609,12 +608,12 @@ impl TrayMotion {
         };
         match &self.shown {
             Some(shown) if shown == selected => {
-                if !self.thumb.running(now, THUMB_SPRING) && self.thumb.to != to {
+                if !self.thumb.running(now) && self.thumb.to != to {
                     self.thumb.jump(to);
                 }
             }
             Some(_) if !reduce => {
-                let from = self.thumb.value(now, THUMB_SPRING);
+                let from = self.thumb.value(now);
                 self.thumb.jump(from);
                 self.thumb.retarget(to, now, THUMB_SPRING);
             }
@@ -981,7 +980,7 @@ impl RenderOnce for ProfileTray {
                     .as_ref()
                     .and_then(|id| motion.slot(id).map(|_| id))
                     .map(|id| {
-                        let (x, w) = motion.thumb.value(now, THUMB_SPRING);
+                        let (x, w) = motion.thumb.value(now);
                         (x + motion.offset(id, now), w)
                     });
                 let offsets: HashMap<ProfileId, f32> = ids

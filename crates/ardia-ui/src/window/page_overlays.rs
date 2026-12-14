@@ -21,9 +21,6 @@ use crate::primitives::controls::{
     ButtonKind, MenuRow, PillButton, PushButton, glass_panel, popover, separator, shadow, tooltip,
 };
 use crate::primitives::favicon::{favicon_of, render_favicon};
-use crate::primitives::glass_states::{
-    GLASS_CONTROL_GROUP, GlassBacking, GlassStates, stateful_glass,
-};
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::tokens::capsule;
 use crate::scale::px;
@@ -1114,6 +1111,7 @@ impl PaneOverlays {
         if let Some(text) = self.status.text.as_ref() {
             out.push(status_bubble(
                 c,
+                tab,
                 page,
                 text,
                 self.status.at_top,
@@ -1226,8 +1224,14 @@ fn history_rows_that_fit(height: f32) -> usize {
     ((height - frame) / panel::ROW_HEIGHT).floor().max(1.0) as usize
 }
 
-fn status_bubble(c: &Chrome, page: Rect, text: &str, at_top: bool, opacity: f32) -> AnyElement {
-    let colors = window_colors(c.look.dark);
+fn status_bubble(
+    c: &Chrome,
+    tab: &TabId,
+    page: Rect,
+    text: &str,
+    at_top: bool,
+    opacity: f32,
+) -> AnyElement {
     let max_width = STATUS_MIN_WIDTH.max(page.w / 2.0);
     let left = page.x + space::S;
     let edge =
@@ -1244,21 +1248,7 @@ fn status_bubble(c: &Chrome, page: Rect, text: &str, at_top: bool, opacity: f32)
         }))
         .max_w(px(max_width))
         .opacity(opacity)
-        .child(
-            hud_plate(HudShape::Tile, STATUS_HEIGHT, c.look.dark).child(
-                div()
-                    .h(px(STATUS_HEIGHT))
-                    .px(px(space::M))
-                    .flex()
-                    .items_center()
-                    .text_size(px(crate::primitives::tokens::type_size::small()))
-                    .text_color(colors.status_text)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis_middle()
-                    .child(SharedString::from(status_display(text))),
-            ),
-        )
+        .child(crate::content::slots::status(c, tab, text))
         .into_any_element()
 }
 
@@ -1859,21 +1849,8 @@ fn history_popover(c: &Chrome, menu: &HistoryMenu, fits: usize, left: f32, top: 
                     .text_size(px(crate::primitives::tokens::type_size::body()))
                     .text_color(p.text)
                     .cursor_pointer()
-                    .map(|this| {
-                        if c.look.glass {
-                            this.relative()
-                                .group(GLASS_CONTROL_GROUP)
-                                .child(stateful_glass(
-                                    c.look,
-                                    panel::ROW_RADIUS,
-                                    GlassStates::ROW,
-                                    GlassBacking::Surface,
-                                ))
-                        } else {
-                            this.hover(move |style| style.bg(p.menu_hover))
-                                .active(move |style| style.bg(p.popover_row_pressed))
-                        }
-                    })
+                    .hover(move |style| style.bg(p.menu_hover))
+                    .active(move |style| style.bg(p.popover_row_pressed))
                     .when(!item.url.is_empty(), |this| {
                         this.tooltip(crate::primitives::controls::tooltip(
                             SharedString::from(item.url.clone()),
@@ -1940,14 +1917,6 @@ fn history_popover(c: &Chrome, menu: &HistoryMenu, fits: usize, left: f32, top: 
                 .child(
                     MenuRow::new("history-show-all", "Show Full History", &p)
                         .icon(Icon::Clock)
-                        .when(c.look.glass, |row| {
-                            row.glass_fill(stateful_glass(
-                                c.look,
-                                panel::ROW_RADIUS,
-                                GlassStates::ROW,
-                                GlassBacking::Surface,
-                            ))
-                        })
                         .on_click(
                             c.emit
                                 .click(Msg::PaneOverlay(PaneOverlayMsg::ShowFullHistory)),
