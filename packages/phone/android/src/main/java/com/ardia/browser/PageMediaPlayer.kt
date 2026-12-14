@@ -12,7 +12,7 @@ import com.google.common.util.concurrent.SettableFuture
 import com.google.common.util.concurrent.ListenableFuture
 
 class PageMediaPlayer(looper: Looper) : SimpleBasePlayer(looper) {
-    internal data class PublishedPosition(val shown: PageMediaShown, val playing: Boolean, val positionMs: Long)
+    internal data class PublishedPosition(val mediaId: String, val playing: Boolean, val positionMs: Long)
 
     private val changed: () -> Unit = { invalidateState() }
     private var pending: SettableFuture<Boolean>? = null
@@ -25,15 +25,15 @@ class PageMediaPlayer(looper: Looper) : SimpleBasePlayer(looper) {
 
     override fun getState(): State {
         val view = PageMediaSessionHub.view(System.currentTimeMillis().toDouble())
-        val shown = view?.let { PageMediaSessionHub.shown() }
-        displayed = shown
-        val current = if (view != null && shown != null) PublishedPosition(shown, view.playing, view.positionMs) else null
+        displayed = view?.let { PageMediaSessionHub.shown() }
+        val mediaId = PageMediaSessionHub.mediaId
+        val current = view?.let { PublishedPosition(mediaId, it.playing, it.positionMs) }
         val discontinuity = pausedPositionDiscontinuity(lastPublished, current)
         lastPublished = current
-        return buildState(view, discontinuity)
+        return buildState(view, mediaId, discontinuity)
     }
 
-    private fun buildState(view: PageMediaSessionView?, discontinuityPositionMs: Long?): State {
+    private fun buildState(view: PageMediaSessionView?, mediaId: String, discontinuityPositionMs: Long?): State {
         if (view == null) {
             return State.Builder().setAvailableCommands(commandsOf(PageMediaPlayerCommands.of(null))).setPlaybackState(Player.STATE_IDLE).build()
         }
@@ -42,7 +42,6 @@ class PageMediaPlayer(looper: Looper) : SimpleBasePlayer(looper) {
             .setArtist(view.artist)
             .setArtworkUri(view.artworkUrl?.let(Uri::parse))
             .build()
-        val mediaId = PageMediaSessionHub.mediaId
         val item = MediaItemData.Builder(mediaId).setMediaItem(MediaItem.Builder().setMediaId(mediaId).build()).setMediaMetadata(metadata)
         view.durationMs?.let { item.setDurationUs(it * 1000) }
         return State.Builder()
@@ -68,7 +67,7 @@ class PageMediaPlayer(looper: Looper) : SimpleBasePlayer(looper) {
     override fun getPlaceholderState(suggestedPlaceholderState: State): State {
         val view = PageMediaSessionHub.view(System.currentTimeMillis().toDouble())
         displayed = view?.let { PageMediaSessionHub.shown() }
-        return buildState(view, null).buildUpon().setPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST).build()
+        return buildState(view, PageMediaSessionHub.mediaId, null).buildUpon().setPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST).build()
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
@@ -124,7 +123,7 @@ class PageMediaPlayer(looper: Looper) : SimpleBasePlayer(looper) {
     companion object {
         internal fun pausedPositionDiscontinuity(previous: PublishedPosition?, current: PublishedPosition?): Long? {
             if (previous == null || current == null) return null
-            if (previous.shown != current.shown || previous.playing || current.playing) return null
+            if (previous.mediaId != current.mediaId || previous.playing || current.playing) return null
             return current.positionMs.takeIf { it != previous.positionMs }
         }
     }

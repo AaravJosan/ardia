@@ -147,34 +147,33 @@ class PageMediaPlayerTest {
 
         PageMediaSessionHub.publish(item(playing = false, positionMs = 14_700L, playback = 2), 15)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(2, discontinuities.size)
+        assertEquals(Player.DISCONTINUITY_REASON_INTERNAL to 14_700L, discontinuities.last())
+        assertEquals(3, discontinuities.size)
+        assertEquals(14_700L, player.currentPosition)
 
-        PageMediaSessionHub.publish(item(playing = false, positionMs = 5_000L, playback = 1, pageId = "other"), 15)
+        PageMediaSessionHub.publish(item(playing = false, positionMs = 14_600L, playback = 1, pageId = "other"), 15)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(2, discontinuities.size)
+        assertEquals(3, discontinuities.size)
 
-        PageMediaSessionHub.publish(item(playing = true, positionMs = 5_200L, playback = 1, pageId = "other"), 15)
+        PageMediaSessionHub.publish(item(playing = true, positionMs = 14_800L, playback = 1, pageId = "other"), 15)
         shadowOf(Looper.getMainLooper()).idle()
-        PageMediaSessionHub.publish(item(playing = true, positionMs = 5_700L, playback = 1, pageId = "other"), 15)
+        PageMediaSessionHub.publish(item(playing = true, positionMs = 15_300L, playback = 1, pageId = "other"), 15)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(2, discontinuities.size)
+        assertEquals(3, discontinuities.size)
     }
 
     @Test
-    fun pausedPositionDiscontinuityFiresOnlyWhenSameItemStaysPausedAtNewPosition() {
-        val shown = PageMediaShown("page", "frame123", 1)
-        val pausedAtEstimate = PageMediaPlayer.PublishedPosition(shown, playing = false, positionMs = 15_523L)
-        val pausedCorrected = PageMediaPlayer.PublishedPosition(shown, playing = false, positionMs = 15_446L)
-        val playing = PageMediaPlayer.PublishedPosition(shown, playing = true, positionMs = 15_523L)
+    fun pausedPositionDiscontinuityFiresOnlyWhenSameMediaItemStaysPausedAtNewPosition() {
+        val pausedAtEstimate = PageMediaPlayer.PublishedPosition("ardia-media-1", playing = false, positionMs = 15_523L)
+        val pausedCorrected = PageMediaPlayer.PublishedPosition("ardia-media-1", playing = false, positionMs = 15_446L)
+        val playing = PageMediaPlayer.PublishedPosition("ardia-media-1", playing = true, positionMs = 15_523L)
 
         assertEquals(15_446L, PageMediaPlayer.pausedPositionDiscontinuity(pausedAtEstimate, pausedCorrected))
         assertNull(PageMediaPlayer.pausedPositionDiscontinuity(pausedCorrected, pausedCorrected))
         assertNull(PageMediaPlayer.pausedPositionDiscontinuity(playing, playing.copy(positionMs = 16_000L)))
         assertNull(PageMediaPlayer.pausedPositionDiscontinuity(playing, pausedCorrected))
         assertNull(PageMediaPlayer.pausedPositionDiscontinuity(pausedCorrected, playing))
-        assertNull(PageMediaPlayer.pausedPositionDiscontinuity(pausedAtEstimate, pausedCorrected.copy(shown = shown.copy(pageId = "other"))))
-        assertNull(PageMediaPlayer.pausedPositionDiscontinuity(pausedAtEstimate, pausedCorrected.copy(shown = shown.copy(frame = "frame999"))))
-        assertNull(PageMediaPlayer.pausedPositionDiscontinuity(pausedAtEstimate, pausedCorrected.copy(shown = shown.copy(playback = 2))))
+        assertNull(PageMediaPlayer.pausedPositionDiscontinuity(pausedAtEstimate, pausedCorrected.copy(mediaId = "ardia-media-2")))
         assertNull(PageMediaPlayer.pausedPositionDiscontinuity(null, pausedCorrected))
         assertNull(PageMediaPlayer.pausedPositionDiscontinuity(pausedCorrected, null))
     }
