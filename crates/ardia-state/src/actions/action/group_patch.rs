@@ -1,4 +1,5 @@
 use super::*;
+use crate::groups::ClosedGroupInfo;
 use crate::json::Fields;
 
 const CLOSED_CHROMIUM_IDS: &str = "chromiumGroupIds";
@@ -17,6 +18,18 @@ pub struct GroupPatch {
 }
 
 impl TabGroup {
+    pub fn info(&self) -> ClosedGroupInfo {
+        ClosedGroupInfo {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            icon: self.icon.clone(),
+            color: self.color,
+            pinned: self.pinned,
+            auto_ungroup: self.auto_ungroup && self.pinned_opener_id.is_none(),
+            extra: Fields::new(),
+        }
+    }
+
     pub(crate) fn reopened_id(taken: &groups::Groups, id: &GroupId, ids: &IdGen) -> GroupId {
         if taken.contains_key(id) {
             ids.group()

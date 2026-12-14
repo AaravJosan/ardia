@@ -152,7 +152,7 @@
     "crates/ardia-state/src/bookmarks.rs": 904,
     "crates/ardia-state/src/closed.rs": 852,
     "crates/ardia-state/src/commands.rs": 861,
-    "crates/ardia-state/src/groups.rs": 885,
+    "crates/ardia-state/src/groups.rs": 879,
     "crates/ardia-state/src/live.rs": 1588,
     "crates/ardia-state/src/persistence/documents.rs": 661,
     "crates/ardia-state/src/persistence/pin_guard.rs": 617,

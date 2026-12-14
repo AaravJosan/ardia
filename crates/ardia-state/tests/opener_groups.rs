@@ -1,9 +1,11 @@
 mod common;
 
-use ardia_state::actions::Action;
+use ardia_state::actions::{Action, GroupPatch};
 use ardia_state::model::TabPin;
 use ardia_state::settings::SettingsPatch;
-use common::World;
+use ardia_state::splits::SplitSide;
+use ardia_state::{GroupId, TabId, WindowId};
+use common::{World, check_invariants};
 
 fn cmd_click_groups(w: &mut World) {
     w.act(Action::UpdateSettings {
@@ -73,4 +75,101 @@ fn a_pinned_opener_gathers_its_background_links_into_one_group() {
         w.state.group_of(second.as_str()).map(|g| g.id.clone()),
         Some(gathered.id.clone())
     );
+}
+
+fn self_dissolving_group(w: &mut World, tabs: &[&TabId]) -> GroupId {
+    let group = w
+        .act(Action::CreateGroup {
+            tabs: tabs.iter().map(|t| (*t).clone()).collect(),
+            name: "Standup".into(),
+        })
+        .group
+        .expect("group");
+    w.act(Action::UpdateGroup {
+        group: group.clone(),
+        patch: GroupPatch {
+            auto_ungroup: Some(true),
+            ..GroupPatch::default()
+        },
+    });
+    group
+}
+
+fn call_and_duplicate(w: &mut World) -> (WindowId, TabId, TabId, GroupId) {
+    let window = w.open();
+    let call = w.open_tab(&window, "https://meet.google.com/abc-defg-hij");
+    let duplicate = w.open_tab(&window, "https://meet.google.com/abc-defg-hij");
+    let group = self_dissolving_group(w, &[&call, &duplicate]);
+    (window, call, duplicate, group)
+}
+
+#[test]
+fn a_pinned_self_dissolving_group_keeps_its_last_tab_when_one_moves_away() {
+    let mut w = World::new();
+    let (_, call, duplicate, group) = call_and_duplicate(&mut w);
+    w.act(Action::UpdateGroup {
+        group: group.clone(),
+        patch: GroupPatch {
+            pinned: Some(true),
+            ..GroupPatch::default()
+        },
+    });
+    let elsewhere = w.open();
+    w.act(Action::MoveTab {
+        tab: duplicate.clone(),
+        window: elsewhere,
+        index: 0,
+    });
+    check_invariants(&w.state);
+    let kept = w
+        .state
+        .groups
+        .get(&group)
+        .expect("a pinned group is never dissolved under its last tab");
+    assert!(kept.pinned);
+    assert_eq!(kept.tab_ids, vec![call]);
+    assert!(w.state.group_of(duplicate.as_str()).is_none());
+}
+
+#[test]
+fn reopening_a_tab_from_a_dissolved_self_dissolving_group_leaves_it_ungrouped() {
+    let mut w = World::new();
+    let (window, call, duplicate, group) = call_and_duplicate(&mut w);
+    w.close(&[&duplicate]);
+    assert!(!w.state.groups.contains_key(&group));
+    let reopened = w
+        .act(Action::ReopenClosed {
+            window: Some(window),
+        })
+        .tab
+        .expect("reopened");
+    check_invariants(&w.state);
+    assert!(w.state.group_of(reopened.as_str()).is_none());
+    assert!(w.state.group_of(call.as_str()).is_none());
+    assert!(w.state.groups.is_empty());
+}
+
+#[test]
+fn unsplitting_a_tab_from_a_dissolved_self_dissolving_group_leaves_it_ungrouped() {
+    let mut w = World::new();
+    let (window, call, duplicate, group) = call_and_duplicate(&mut w);
+    let loose = w.open_tab(&window, "https://notes.example");
+    w.act(Action::DropIntoSplit {
+        tab: duplicate.clone(),
+        anchor: loose.clone(),
+        side: SplitSide::Right,
+    });
+    assert!(!w.state.groups.contains_key(&group));
+    let split = w
+        .state
+        .split_of(duplicate.as_str())
+        .expect("split")
+        .id
+        .clone();
+    w.act(Action::Unsplit { split });
+    check_invariants(&w.state);
+    assert!(w.state.group_of(duplicate.as_str()).is_none());
+    assert!(w.state.group_of(call.as_str()).is_none());
+    assert!(w.state.group_of(loose.as_str()).is_none());
+    assert!(w.state.groups.is_empty());
 }
