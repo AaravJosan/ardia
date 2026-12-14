@@ -88,9 +88,14 @@ internal class WebViewPageClient(private val page: WebViewPage) : WebViewClient(
     }
 
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+        val fingerprint = UntrustedSite.fingerprint(runCatching { error.certificate?.x509Certificate?.encoded }.getOrNull())
+        if (view === page.webViewOrNull && page.engine.certificateExceptions.allows(error.url, fingerprint, page.isPrivate)) {
+            handler.proceed()
+            return
+        }
         handler.cancel()
         val pageUrl = page.filterPageUrl ?: return
-        if (BrowserUrl.withoutFragment(error.url) == BrowserUrl.withoutFragment(pageUrl)) page.failed(view, error.url, NetworkFailure.NotPrivate)
+        if (BrowserUrl.withoutFragment(error.url) == BrowserUrl.withoutFragment(pageUrl)) page.certificateRefused(view, error.url, fingerprint)
     }
 
     override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {

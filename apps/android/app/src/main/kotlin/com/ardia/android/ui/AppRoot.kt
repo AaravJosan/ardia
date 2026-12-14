@@ -167,6 +167,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
             if (pageMenu && tab != null && surface == Surface.Browsing) PageMenuSheet(browser, tab, page)
             linkMenu?.let { LinkMenuSheet(browser, it) }
             if (request != null && surface == Surface.Browsing) PageRequestDialog(request, chooseFiles)
+            if (request == null && surface == Surface.Browsing) page?.let { UntrustedCertificatePrompt(it) }
             ReadingOverlays(browser.reading, page, browsing = surface == Surface.Browsing)
             SnackbarHost(
                 snackbar,
