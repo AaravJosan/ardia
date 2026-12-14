@@ -7,7 +7,7 @@ use ardia_state::WindowId;
 use ardia_state::windows::WindowKind;
 use ardia_ui::{OpenWindowTarget, UiHost, UtilityWindowKind};
 use futures::channel::mpsc::UnboundedReceiver;
-use futures::{AsyncReadExt as _, FutureExt as _, StreamExt, future::BoxFuture};
+use futures::{AsyncReadExt as _, FutureExt as _, future::BoxFuture};
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, Context, ExternalWindowHandle,
     IntoElement, ParentElement, Render, SharedString, Styled, TitlebarOptions, Window,
@@ -119,6 +119,7 @@ struct MenuSyncKey {
     shift_layer_epoch: u64,
     focused_window: Option<WindowId>,
     command_window: Option<WindowId>,
+    active_tab: Option<ardia_state::TabId>,
     settings_is_key: bool,
     on_top: bool,
     active_bound: bool,
@@ -1092,6 +1093,7 @@ impl Shell {
             shift_layer_epoch: crate::global_hotkey::shift_layer_epoch(),
             focused_window,
             command_window,
+            active_tab: active_tab.cloned(),
             settings_is_key: self.coordinator.settings_is_key(),
             on_top,
             active_bound,
@@ -1142,14 +1144,12 @@ impl Shell {
         }
         let window = key.command_window.as_ref();
         let on_top = key.on_top;
-        if self.mode == ShellMode::Hosted && self.menu_signature.is_some() {
-            let tab = window
-                .and_then(|w| state.active_tab(w.as_str()))
-                .map(|tab| &tab.id);
-            if !self.menu_idle(tab, cx) {
-                self.menu_sync_deferred = true;
-                return;
-            }
+        if self.mode == ShellMode::Hosted
+            && self.menu_signature.is_some()
+            && !self.menu_idle(&key, cx)
+        {
+            self.menu_sync_deferred = true;
+            return;
         }
         self.pending_menu = None;
         self.menu_sync_deferred = false;
@@ -1785,7 +1785,13 @@ pub fn install(
                 cx.background_executor().timer(FIRST_FRAME_TURN).await;
                 continue;
             }
-            if wakes.next().await.is_none() {
+            #[cfg(target_os = "macos")]
+            let awake = shell
+                .wait_for_pump(&mut wakes, |shell| cx.update(|cx| shell.sync_menu(cx)))
+                .await;
+            #[cfg(not(target_os = "macos"))]
+            let awake = futures::StreamExt::next(&mut wakes).await.is_some();
+            if !awake {
                 break;
             }
             while wakes.try_recv().is_ok() {}
@@ -2843,6 +2849,15 @@ mod tests {
             });
             cx.run_until_parked();
         };
+        let (sender, mut wakes) = futures::channel::mpsc::unbounded();
+        let flush = |shell: &mut super::Shell,
+                     cx: &mut gpui::TestAppContext,
+                     wakes: &mut super::UnboundedReceiver<()>| {
+            use futures::FutureExt as _;
+            shell
+                .wait_for_pump(wakes, |shell| sync(shell, cx))
+                .now_or_never()
+        };
         let advance = |cx: &mut gpui::TestAppContext, ms| {
             cx.executor().advance_clock(Duration::from_millis(ms));
             cx.run_until_parked();
@@ -2859,13 +2874,17 @@ mod tests {
             });
             app.dispatch_action(Action::ActivateTab { tab }).unwrap();
             sync(&mut shell, cx);
-            advance(cx, 10);
+            advance(cx, 40);
+            assert_eq!(flush(&mut shell, cx, &mut wakes), None);
         }
-        advance(cx, 39);
-        sync(&mut shell, cx);
+        advance(cx, 109);
+        assert_eq!(flush(&mut shell, cx, &mut wakes), None);
         assert_eq!(installs.get(), 1);
         advance(cx, 1);
-        sync(&mut shell, cx);
+        sender.unbounded_send(()).unwrap();
+        assert_eq!(flush(&mut shell, cx, &mut wakes), Some(true));
+        assert_eq!(installs.get(), 1);
+        assert_eq!(flush(&mut shell, cx, &mut wakes), None);
         assert_eq!(installs.get(), 2);
         assert_eq!(shell.shortcut_resolutions, 1);
         app.dispatch_action(Action::UpdateSettings {
@@ -2875,7 +2894,7 @@ mod tests {
         .unwrap();
         sync(&mut shell, cx);
         advance(cx, 50);
-        sync(&mut shell, cx);
+        assert_eq!(flush(&mut shell, cx, &mut wakes), None);
         assert_eq!(shell.shortcut_resolutions, 2);
         assert!(
             shell
@@ -2889,7 +2908,7 @@ mod tests {
         crate::global_hotkey::input_source_changed(app);
         sync(&mut shell, cx);
         advance(cx, 50);
-        sync(&mut shell, cx);
+        assert_eq!(flush(&mut shell, cx, &mut wakes), None);
         assert_eq!(shell.shortcut_resolutions, 3);
         assert_eq!(installs.get(), 4);
     }
@@ -3133,6 +3152,7 @@ mod tests {
             shift_layer_epoch: 1,
             focused_window: None,
             command_window: None,
+            active_tab: None,
             settings_is_key: false,
             on_top: false,
             active_bound: false,
