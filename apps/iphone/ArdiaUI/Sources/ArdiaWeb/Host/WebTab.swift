@@ -27,6 +27,8 @@ public final class WebTab: NSObject {
   private var startedGeneration = 0
   private let mediaProxy = ScriptMessageProxy()
   let loginProxy = ScriptMessageProxy()
+  let zapProxy = ScriptMessageProxy()
+  var zapTask: Task<Void, Never>?
   var loginArmed = LoginArming()
   var readerTask: Task<Void, Never>?
   var summaryTask: Task<Void, Never>?
@@ -49,6 +51,7 @@ public final class WebTab: NSObject {
     super.init()
     mediaProxy.receive = { [weak self] message in self?.receiveMedia(message) }
     loginProxy.receive = { [weak self] message in self?.receiveLogin(message) }
+    zapProxy.receive = { [weak self] message in self?.receiveZap(message) }
     if !isPrivate { restoreState(from: session.sessions) }
   }
 
@@ -330,6 +333,7 @@ public final class WebTab: NSObject {
     let world = WKContentWorld.world(name: PageScripts.mediaWorldName)
     controller.addUserScript(WKUserScript(source: PageScripts.mediaReporter, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: world))
     controller.add(mediaProxy, contentWorld: world, name: PageScripts.mediaHandler)
+    controller.add(zapProxy, contentWorld: .world(name: ElementZapScript.worldName), name: ElementZapScript.handler)
     if !isPrivate {
       let passwords = WKContentWorld.world(name: PasswordScripts.worldName)
       controller.addUserScript(
@@ -372,6 +376,9 @@ public final class WebTab: NSObject {
     view.uiDelegate = nil
     view.scrollView.delegate = nil
     view.configuration.userContentController.removeScriptMessageHandler(forName: PageScripts.mediaHandler, contentWorld: .world(name: PageScripts.mediaWorldName))
+    view.configuration.userContentController.removeScriptMessageHandler(forName: ElementZapScript.handler, contentWorld: .world(name: ElementZapScript.worldName))
+    zapTask?.cancel()
+    if state.zap != nil { state.zap = nil }
     if !isPrivate {
       view.configuration.userContentController.removeScriptMessageHandler(forName: PasswordScripts.handler, contentWorld: .world(name: PasswordScripts.worldName))
     }
@@ -675,6 +682,7 @@ extension WebTab: WKNavigationDelegate {
     resetMedia()
     state.cancelRequests()
     pageChangedForFeatures()
+    elementZapPageChanged()
     expandBar()
     securityChanged()
     endRefreshIfDue()
@@ -687,6 +695,7 @@ extension WebTab: WKNavigationDelegate {
     recovery.loadFinished(at: ProcessInfo.processInfo.systemUptime)
     saveState()
     findPageApp()
+    reapplyHiddenElements()
     scheduleSnapshot()
   }
 

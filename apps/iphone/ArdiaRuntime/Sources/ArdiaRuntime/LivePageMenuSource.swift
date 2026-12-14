@@ -20,6 +20,8 @@ public final class LivePageMenuSource: PageMenuSource {
   @ObservationIgnored private let canAddToHomeScreen: Bool
   @ObservationIgnored private let copyLink: (URL, Bool) -> Void
   private var pinsOnTheirWay: Set<String> = []
+  private var savedForLater: Set<String> = []
+  @ObservationIgnored private var readingListTask: Task<Void, Never>?
 
   public init(
     model: AppModel, runtime: CoreRuntime, sync: SyncCoordinator, currentSpace: @escaping () -> String?, web: WebSession = .shared,
@@ -104,6 +106,9 @@ public final class LivePageMenuSource: PageMenuSource {
       )
     )
     facts.hasApp = model.pageCommands?.pageHasApp ?? false
+    facts.canHideItems = isWeb && (info?.canHideItems ?? false)
+    facts.hiddenItemCount = isWeb ? info?.hiddenItemCount ?? 0 : 0
+    facts.readingList = isWeb && !tab.isPrivate ? .offered(isSaved: savedForLater.contains(readingKey(facts.url))) : .notOffered
     return facts
   }
 
@@ -166,10 +171,64 @@ public final class LivePageMenuSource: PageMenuSource {
       sites.revoke(kind, host: runtime.displayUrl(tab.url).host)
     case .openInApp:
       commands?.openInApp()
+    case .hideDistractingItems:
+      commands?.startHidingItems()
+    case .showHiddenItems:
+      commands?.showHiddenItems()
+    case .toggleReadingList:
+      toggleReadingList()
     case .openInDefaultBrowser:
       let current = commands?.pageInfo?.url ?? model.selectedTab.flatMap { URL(string: $0.url) }
       guard let url = current, let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return }
       UIApplication.shared.open(url)
+    }
+  }
+
+  public func refresh() async {
+    await readingListTask?.value
+    guard let client = await runtime.openedClient(), let items = try? await client.core.readingList().list(unreadOnly: false, limit: Self.readingListLimit)
+    else { return }
+    savedForLater = Set(items.map(\.url))
+  }
+
+  nonisolated static let readingListLimit: UInt32 = 5000
+
+  func readingKey(_ url: String) -> String {
+    (try? runtime.validateExternalUrl(url, source: .page))?.url ?? url
+  }
+
+  private func toggleReadingList() {
+    guard let model, let tab = model.selectedTab, !tab.isPrivate, tab.url.hasPrefix("https://") || tab.url.hasPrefix("http://") else { return }
+    let info = model.pageCommands?.pageInfo
+    let url = info?.url?.absoluteString ?? tab.url
+    let title = info?.title ?? tab.title
+    let key = readingKey(url)
+    let wasSaved = savedForLater.contains(key)
+    if wasSaved { savedForLater.remove(key) } else { savedForLater.insert(key) }
+    let runtime = runtime
+    readingListTask = Task { [weak self, weak model, previous = readingListTask] in
+      await previous?.value
+      let done: Bool
+      if let client = await runtime.openedClient() {
+        let list = client.core.readingList()
+        if wasSaved {
+          done = (try? await list.remove(urls: [url])) != nil
+        } else {
+          done = (try? await list.add(url: url, title: title)) != nil
+        }
+      } else {
+        done = false
+      }
+      guard let model else { return }
+      if done {
+        _ = model.haptics.play(.success)
+      } else {
+        if wasSaved { self?.savedForLater.insert(key) } else { self?.savedForLater.remove(key) }
+        model.toasts.show(
+          Toast(
+            key: "reading-list-failed", title: wasSaved ? String(localized: "Couldn’t Remove from Reading List") : String(localized: "Couldn’t Save to Reading List"),
+            tone: .warning, outcome: .error))
+      }
     }
   }
 
