@@ -169,4 +169,34 @@ class PageMediaRestoreTest {
             delivered,
         )
     }
+    @Test
+    fun appliedRestoreSurvivesAnotherDiscardBeforeThePersonPlaysAgain() {
+        val page = "https://video.example/watch?v=1"
+        val slot = PageMediaRestoreSlot()
+        slot.capture(PageMediaRestore.from(page, report(), 120.0, null), page)
+        assertTrue(slot.wantsScript)
+        assertNull(slot.answer("https://evil.example", true, page))
+        assertNotNull(slot.answer("https://video.example", true, page))
+        assertFalse(slot.applied("https://evil.example", true, page))
+        assertTrue(slot.applied("https://video.example", true, page))
+        assertFalse(slot.wantsScript)
+        assertNull(slot.answer("https://video.example", true, page))
+
+        val unplayedAfterRestore = PageMediaRestore.from(page, report(plays = 0, playback = 0), 120.0, null)
+        assertNull(unplayedAfterRestore)
+        slot.capture(unplayedAfterRestore, page)
+        assertTrue(slot.wantsScript)
+        assertEquals(120.0, slot.latest(null, page)!!.position, 0.001)
+
+        val bundle = Bundle()
+        slot.latest(null, page)!!.writeTo(bundle)
+        val revived = PageMediaRestoreSlot()
+        revived.restoreFrom(bundle, null, page)
+        assertTrue(revived.wantsScript)
+
+        assertFalse(slot.navigatingTo("$page#chapter"))
+        assertTrue(slot.navigatingTo("https://video.example/watch?v=2"))
+        assertFalse(slot.wantsScript)
+        assertNull(slot.latest(null, page))
+    }
 }
