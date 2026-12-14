@@ -48,14 +48,19 @@ import Testing
 
   @Test func `wider walks up and narrower steps back down`() throws {
     var ladder = try #require(ElementZapLadder(chain: chain))
-    #expect(ladder.widen())
+    let step1 = ladder.widen()
+    #expect(step1)
     #expect(ladder.selector == "article.card:nth-of-type(2)")
-    #expect(ladder.widen())
+    let step2 = ladder.widen()
+    #expect(step2)
     #expect(ladder.selector == "section.feed")
-    #expect(ladder.narrow())
+    let back1 = ladder.narrow()
+    #expect(back1)
     #expect(ladder.selector == "article.card:nth-of-type(2)")
-    #expect(ladder.narrow())
-    #expect(!ladder.narrow())
+    let back2 = ladder.narrow()
+    #expect(back2)
+    let back3 = ladder.narrow()
+    #expect(!back3)
     #expect(ladder.selector == "p.txt")
   }
 
@@ -96,14 +101,20 @@ import Testing
 
   @Test func `hiding records an undo step and clears the selection`() {
     var session = ElementZapSession()
-    #expect(session.pick(ElementZapLadder(chain: ["p", "main"])) == "p")
-    #expect(session.widen() == "main")
-    #expect(session.widen() == nil)
-    #expect(session.narrow() == "p")
-    #expect(session.hide() == "p")
+    let picked = session.pick(ElementZapLadder(chain: ["p", "main"]))
+    #expect(picked == "p")
+    let widened = session.widen()
+    #expect(widened == "main")
+    let widenedAgain = session.widen()
+    #expect(widenedAgain == nil)
+    let narrowed = session.narrow()
+    #expect(narrowed == "p")
+    let hidden = session.hide()
+    #expect(hidden == "p")
     #expect(!session.canHide)
     #expect(session.canUndo)
-    #expect(session.hide() == nil)
+    let hiddenAgain = session.hide()
+    #expect(hiddenAgain == nil)
   }
 
   @Test func `undo restores the most recent hide first`() {
@@ -112,9 +123,12 @@ import Testing
     _ = session.hide()
     _ = session.pick(ElementZapLadder(chain: ["aside"]))
     _ = session.hide()
-    #expect(session.undo() == "aside")
-    #expect(session.undo() == "p")
-    #expect(session.undo() == nil)
+    let firstUndo = session.undo()
+    #expect(firstUndo == "aside")
+    let secondUndo = session.undo()
+    #expect(secondUndo == "p")
+    let thirdUndo = session.undo()
+    #expect(thirdUndo == nil)
     #expect(!session.canUndo)
   }
 
@@ -140,7 +154,8 @@ import Testing
   @Test func `a tap on nothing clears the selection`() {
     var session = ElementZapSession()
     _ = session.pick(ElementZapLadder(chain: ["p"]))
-    #expect(session.pick(nil) == nil)
+    let cleared = session.pick(nil)
+    #expect(cleared == nil)
     #expect(!session.canHide)
   }
 }
