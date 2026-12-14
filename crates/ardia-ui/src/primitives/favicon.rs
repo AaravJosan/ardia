@@ -419,10 +419,10 @@ fn flat_svg_tree(bytes: &[u8]) -> Option<usvg::Tree> {
     let text = std::str::from_utf8(bytes).ok()?;
     let document = svg_variables::parse(text.strip_prefix('\u{feff}').unwrap_or(text))?;
     let resolved = svg_variables::resolve_fallbacks(&document);
-    let document = match resolved.as_deref() {
-        Some(text) => svg_variables::parse(text)?,
-        None => document,
-    };
+    let document = resolved
+        .as_deref()
+        .and_then(svg_variables::parse)
+        .unwrap_or(document);
     let mut elements: u32 = 0;
     let mut stops: u32 = 0;
     for node in document.descendants().filter(|node| node.is_element()) {
@@ -1264,11 +1264,21 @@ mod tests {
     }
 
     #[test]
+    fn a_fallback_that_closes_cdata_keeps_the_original_icon() {
+        let svg = square("fill='#00f'").replace(
+            "<path",
+            "<style><![CDATA[:root{--unused:[[]]var(--x,>);}]]></style><path",
+        );
+        assert_eq!(drawn_pixel(&svg), [0, 0, 255, 255]);
+    }
+
+    #[test]
     fn css_variables_in_an_svg_take_their_fallback() {
         let red = [255, 0, 0, 255];
         for attributes in [
             "fill='var(--a, #f00)'",
             "fill='var(--a,#f00)'",
+            "fill='var(--💙, #f00)'",
             "fill='var( --a , rgb(255, 0, 0) )'",
             "fill='var(--a, var(--b, #f00))'",
             "style='fill: var(--a, #f00)'",

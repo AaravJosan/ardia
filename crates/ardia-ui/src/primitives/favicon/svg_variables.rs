@@ -84,8 +84,10 @@ fn stylesheet_range(node: Node) -> Option<Range<usize>> {
 }
 
 fn is_css_name_char(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '-' | '_')
+    !c.is_ascii() || c.is_ascii_alphanumeric() || matches!(c, '-' | '_')
 }
+
+const CSS_WHITESPACE: [char; 5] = [' ', '\t', '\n', '\r', '\x0c'];
 
 fn split_css_name(text: &str) -> (&str, &str) {
     text.split_at(
@@ -112,10 +114,11 @@ fn declared_variables(document: &Document) -> HashSet<String> {
 fn note_declarations(css: &str, declared: &mut HashSet<String>) {
     let css = without_comments(css);
     for declaration in css.split([';', '{', '}']) {
-        if let Some((name, _)) = declaration.split_once(':')
-            && name.trim().starts_with("--")
-        {
-            declared.insert(name.trim().to_owned());
+        if let Some((name, _)) = declaration.split_once(':') {
+            let name = name.trim_matches(CSS_WHITESPACE);
+            if name.starts_with("--") {
+                declared.insert(name.to_owned());
+            }
         }
     }
 }
@@ -132,11 +135,12 @@ fn without_comments(css: &str) -> String {
 }
 
 fn variable_fallback<'a>(arguments: &'a str, declared: &HashSet<String>) -> Option<&'a str> {
-    let (name, after) = split_css_name(arguments.trim_start());
+    let (name, after) = split_css_name(arguments.trim_start_matches(CSS_WHITESPACE));
     if !name.starts_with("--") || declared.contains(name) {
         return None;
     }
-    Some(after.trim_start().strip_prefix(',')?.trim_start())
+    let fallback = after.trim_start_matches(CSS_WHITESPACE).strip_prefix(',')?;
+    Some(fallback.trim_start_matches(CSS_WHITESPACE))
 }
 
 fn next_parenthesis(value: &str) -> Option<usize> {
@@ -253,6 +257,12 @@ mod tests {
             resolved(nested),
             "<svg><style>a{}<g fill='red'/></style><style/></svg>"
         );
+    }
+
+    #[test]
+    fn nonbreaking_spaces_are_part_of_css_variable_names() {
+        let svg = "<svg style='--a\u{a0}:blue' fill='var(--a,red)' stroke='var(--a\u{a0},green)'/>";
+        assert_eq!(resolved(svg), svg.replace("var(--a,red)", "red"));
     }
 
     #[test]
