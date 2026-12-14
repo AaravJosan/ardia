@@ -16,6 +16,7 @@ ardia_sources = [
   "ac_container_partitions.cc",
   "ac_container_partitions.h",
   "ac_container_partition_ops.cc",
+  "ac_container_sites.cc",
   "ac_cli_control.cc",
   "ac_cli_control_file.cc",
   "ac_cli_control_file.h",

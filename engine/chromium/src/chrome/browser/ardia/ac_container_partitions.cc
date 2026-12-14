@@ -23,7 +23,6 @@
 #include "chrome/browser/profiles/profile.h"
 #include "content/public/browser/browsing_data_filter_builder.h"
 #include "content/public/browser/browsing_data_remover.h"
-#include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
@@ -32,7 +31,6 @@
 #include "services/network/public/mojom/clear_data_filter.mojom.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
-#include "ui/base/page_transition_types.h"
 
 namespace ardia {
 namespace {
@@ -212,36 +210,6 @@ std::optional<content::StoragePartitionConfig> ContainerPartitionConfig(
     return std::nullopt;
   }
   return DomainConfig(profile, domain);
-}
-
-scoped_refptr<content::SiteInstance> ContainerSiteInstance(
-    Profile* profile,
-    std::string_view container,
-    const GURL& url) {
-  const std::optional<content::StoragePartitionConfig> config =
-      ContainerPartitionConfig(profile, container);
-  if (!config) {
-    return nullptr;
-  }
-  return content::SiteInstance::CreateForFixedStoragePartition(profile, url,
-                                                               *config);
-}
-
-std::unique_ptr<content::WebContents> NewContainerContents(
-    Profile* profile,
-    std::string_view container,
-    const GURL& url) {
-  scoped_refptr<content::SiteInstance> site_instance =
-      ContainerSiteInstance(profile, container, url);
-  if (!site_instance) {
-    return nullptr;
-  }
-  std::unique_ptr<content::WebContents> contents = content::WebContents::Create(
-      content::WebContents::CreateParams(profile, site_instance.get()));
-  content::NavigationController::LoadURLParams load(url);
-  load.transition_type = ui::PAGE_TRANSITION_TYPED;
-  contents->GetController().LoadURLWithParams(load);
-  return contents;
 }
 
 bool IsInRequestedPartition(Profile* profile,

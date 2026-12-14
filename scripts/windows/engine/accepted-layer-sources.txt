@@ -48,6 +48,7 @@ ac_cli_visible_tabs.h
 ac_container_partition_ops.cc
 ac_container_partitions.cc
 ac_container_partitions.h
+ac_container_sites.cc
 ac_cookies.cc
 ac_devtools_call_shared.cc
 ac_devtools_call_shared.h
