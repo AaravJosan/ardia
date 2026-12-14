@@ -72,6 +72,7 @@ struct DuoBrowsing: View {
       if searching { show(false) }
     }
     .onChange(of: layout.fold == nil) { _, _ in show(false) }
+    .onChange(of: model.pageReveals) { _, _ in show(false) }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { session.sceneDidEnterBackground() }
     }

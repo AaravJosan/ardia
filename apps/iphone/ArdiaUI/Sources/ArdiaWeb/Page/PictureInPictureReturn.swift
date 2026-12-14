@@ -43,5 +43,6 @@ extension AppModel {
       send(.showSelectedTab(hasPage: true))
     }
     isIncognito = tab.isPrivate
+    revealSelectedPage()
   }
 }

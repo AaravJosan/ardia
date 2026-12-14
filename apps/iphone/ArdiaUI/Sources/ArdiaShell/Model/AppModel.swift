@@ -13,6 +13,7 @@ public final class AppModel {
   public private(set) var tabs: CoreTabsSnapshot
   public private(set) var scenePhase: ScenePhase = .inactive
   public private(set) var memoryWarnings = 0
+  public private(set) var pageReveals = 0
   public private(set) var openedAsDefaultBrowser = false
   public private(set) var heldLink: ReceivedLink?
   public private(set) var lastRefusal: LinkRefusal?
@@ -107,6 +108,10 @@ public final class AppModel {
 
   public func presentationSource(for presentation: ShellState.Presentation) -> PresentationSourceID? {
     presentationOrigin?.presentation == presentation ? presentationOrigin?.source : nil
+  }
+
+  public func revealSelectedPage() {
+    pageReveals += 1
   }
 
   public func send(_ event: ShellEvent) {
@@ -379,8 +384,10 @@ public final class AppModel {
       stopAwaitingHydration()
       let links = launchLinks
       launchLinks.removeAll()
-      for link in links {
-        if shell.isOnboarding { heldLink = link } else { perform(link) }
+      if shell.isOnboarding {
+        heldLink = heldLink ?? links.last
+      } else {
+        links.forEach(perform)
       }
     }
     guard hydrationPending, tabs.revision > 0 || !tabs.tabs.isEmpty else { return }

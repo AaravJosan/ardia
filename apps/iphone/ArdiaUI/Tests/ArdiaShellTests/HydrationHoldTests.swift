@@ -89,6 +89,20 @@ struct HydrationHoldTests {
     #expect(model.selectedTab?.url == "https://work.example/")
   }
 
+  @Test func `a link held during onboarding outranks an older link queued before it began`() throws {
+    let core = OpeningCore()
+    let model = model(core)
+    model.receive(url: try #require(URL(string: "https://older.example/")))
+    model.send(.beginOnboarding)
+    model.receive(url: try #require(URL(string: "https://newer.example/")))
+    core.finishOpening()
+    model.handle(.resync)
+    #expect(model.tabs.tabs.isEmpty)
+    model.send(.finishOnboarding)
+    #expect(model.selectedTab?.url == "https://newer.example/")
+    #expect(!model.tabs.tabs.contains { $0.url == "https://older.example/" })
+  }
+
   @Test func `a link arriving between core installation and resync stays last`() throws {
     let core = OpeningCore()
     let model = model(core)

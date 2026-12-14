@@ -12,6 +12,17 @@ import Testing
     #expect(model.tabs.revision == revision)
   }
 
+  @Test func `returning to the selected video tab while browsing still reveals its page`() {
+    let model = AppModel.preview(surface: .browsing)
+    let reveals = model.pageReveals
+    model.returnFromPictureInPicture(to: "demo-1")
+    #expect(model.shell.surface == .browsing)
+    #expect(model.pageReveals == reveals + 1)
+    model.closeTab(id: "demo-1")
+    model.returnFromPictureInPicture(to: "demo-1")
+    #expect(model.pageReveals == reveals + 1)
+  }
+
   @Test func `return follows the playing tab's mode and ignores a tab that has since closed`() {
     let video = CoreTab(id: "video", url: "https://video.example/", title: "", isPrivate: true, lastActiveMs: 1)
     let model = AppModel(core: PreviewCoreServices(tabs: [video]))
