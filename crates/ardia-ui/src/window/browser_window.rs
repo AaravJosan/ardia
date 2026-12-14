@@ -3112,6 +3112,9 @@ impl BrowserWindowView {
             return;
         }
         if self.panel.is_open() && !self.panel.is_hero() {
+            if overlay_catcher::pressing_outside() {
+                ardia_telemetry::counts::count("command_bar_outside_press_closes");
+            }
             self.close_panel(window, cx);
             return;
         }
@@ -6069,7 +6072,6 @@ impl BrowserWindowView {
         let downloads_press_away =
             downloads_open && !command_bar_open && !catcher_occludes && !self.confirm_close;
         let catcher_emit = self.emit.clone();
-        let catcher_closes_command_bar = command_bar_open && !catcher_occludes;
         let catcher_closes_popover = self.ui.menu.is_none()
             && !self.overlays.history_open()
             && !command_bar_open
@@ -6641,7 +6643,6 @@ impl BrowserWindowView {
                         emit: catcher_emit,
                         occludes: catcher_occludes,
                         closes_popover: catcher_closes_popover,
-                        closes_command_bar: catcher_closes_command_bar,
                     }
                     .render(),
                 )
