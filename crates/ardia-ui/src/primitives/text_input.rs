@@ -25,6 +25,8 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+pub use super::text_input_event::{Edit, InputEvent, SubmitKind};
+
 actions!(
     ardia_input,
     [
@@ -344,29 +346,6 @@ enum DeleteBy {
     Word,
     Line,
     Paragraph,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SubmitKind {
-    Plain,
-    Alternate,
-    Shift,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Edit {
-    pub deleting: bool,
-    pub inserted: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum InputEvent {
-    Changed { edit: Edit },
-    Submit(SubmitKind),
-    Cancel,
-    Up,
-    Down,
-    Tab,
 }
 
 macro_rules! input_actions {
