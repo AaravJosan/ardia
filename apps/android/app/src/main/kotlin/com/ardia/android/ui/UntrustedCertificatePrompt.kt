@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,15 +28,32 @@ object UntrustedCertificateWords {
     const val VISIT_MESSAGE = "Its connection isn’t private, so information you send or see there could be read or changed by others."
 }
 
+class DismissedCertificates(private val kept: MutableState<List<String>>) {
+    operator fun contains(token: String): Boolean = token in kept.value
+
+    fun dismiss(token: String) {
+        if (token !in kept.value) kept.value = (kept.value + token).takeLast(KEPT)
+    }
+
+    private companion object {
+        const val KEPT = 32
+    }
+}
+
 @Composable
-fun UntrustedCertificatePrompt(page: Page) {
+fun rememberDismissedCertificates(): DismissedCertificates {
+    val kept = rememberSaveable { mutableStateOf(emptyList<String>()) }
+    return remember(kept) { DismissedCertificates(kept) }
+}
+
+@Composable
+fun UntrustedCertificatePrompt(page: Page, dismissed: DismissedCertificates) {
     val context = LocalContext.current
     val failure = page.state.collectAsState().value.failure ?: return
     val token = failure.certificateVisitToken ?: return
-    var closed by rememberSaveable(page.id) { mutableStateOf<String?>(null) }
-    if (closed == token) return
+    if (token in dismissed) return
     var showsDetails by remember(token) { mutableStateOf(false) }
-    val close = { closed = token }
+    val close = { dismissed.dismiss(token) }
     val title = remember(token) { runCatching { failure.title(context) }.getOrDefault("") }
     val message = remember(token) { runCatching { failure.message(context) }.getOrDefault("") }
     if (!showsDetails) {

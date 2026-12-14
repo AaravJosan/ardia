@@ -72,14 +72,23 @@ class CertificateExceptions {
         return allows(site.host, site.port, site.fingerprint, isPrivate)
     }
 
+    fun letsThrough(url: String?, fingerprint: String?, isPrivate: Boolean, proceed: () -> Unit, forgetWebViewDecisions: () -> Unit): Boolean {
+        if (!allows(url, fingerprint, isPrivate)) return false
+        proceed()
+        forgetWebViewDecisions()
+        return true
+    }
+
     @Synchronized
     fun covers(url: String?, isPrivate: Boolean): Boolean {
         val address = url?.let { runCatching { URI(it.trim()) }.getOrNull() } ?: return false
         if (!address.scheme.equals("https", ignoreCase = true)) return false
         val host = address.host?.let(UntrustedSite::normalizedHost) ?: return false
-        val port = UntrustedSite.normalizedPort(address.port)
-        return allowed.any { it.isPrivate == isPrivate && it.site.host == host && it.site.port == port }
+        return allowed.any { it.isPrivate == isPrivate && it.site.host == host }
     }
+
+    fun securityOf(url: String?, sawInsecureContent: Boolean, isPrivate: Boolean): PageSecurity =
+        if (covers(url, isPrivate)) PageSecurity.Insecure else PageSecurity.of(url, sawInsecureContent)
 
     @Synchronized
     fun forgetPrivate() {

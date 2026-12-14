@@ -76,4 +76,39 @@ class CertificateExceptionsTest {
         assertNull(PageLoadFailure.Network(NetworkFailure.Offline, "tok").certificateVisitToken)
         assertNull(PageLoadFailure.Crashed.certificateVisitToken)
     }
+
+    @Test
+    fun webViewForgetsEachProceedRightAwaySoAnApprovedPortNeverAdmitsAnotherPortOnTheSameHost() {
+        val exceptions = CertificateExceptions()
+        exceptions.allow(UntrustedSite.of("https://cert.example:8443/", leaf)!!, isPrivate = false)
+        val calls = mutableListOf<String>()
+        val letsThrough = { url: String, print: String? ->
+            exceptions.letsThrough(url, print, isPrivate = false, { calls += "proceed" }, { calls += "forget" })
+        }
+
+        assertTrue(letsThrough("https://cert.example:8443/a", leaf))
+        assertEquals(listOf("proceed", "forget"), calls)
+        assertTrue(letsThrough("https://cert.example:8443/b", leaf))
+        assertEquals(listOf("proceed", "forget", "proceed", "forget"), calls)
+
+        calls.clear()
+        assertFalse(letsThrough("https://cert.example/", leaf))
+        assertFalse(letsThrough("https://cert.example:443/", leaf))
+        assertFalse(letsThrough("https://cert.example:8443/", other))
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun aHostWithAnExceptionIsNeverReportedSecureOnAnyPortOfThatSession() {
+        val exceptions = CertificateExceptions()
+        exceptions.allow(UntrustedSite.of("https://cert.example:8443/", leaf)!!, isPrivate = false)
+
+        assertEquals(PageSecurity.Insecure, exceptions.securityOf("https://cert.example:8443/", sawInsecureContent = false, isPrivate = false))
+        assertEquals(PageSecurity.Insecure, exceptions.securityOf("https://cert.example/", sawInsecureContent = false, isPrivate = false))
+        assertEquals(PageSecurity.Insecure, exceptions.securityOf("https://CERT.example:9443/x", sawInsecureContent = false, isPrivate = false))
+        assertEquals(PageSecurity.Secure, exceptions.securityOf("https://cert.example/", sawInsecureContent = false, isPrivate = true))
+        assertEquals(PageSecurity.Secure, exceptions.securityOf("https://other.example/", sawInsecureContent = false, isPrivate = false))
+        assertEquals(PageSecurity.Mixed, exceptions.securityOf("https://other.example/", sawInsecureContent = true, isPrivate = false))
+        assertEquals(PageSecurity.of(null, false), exceptions.securityOf(null, sawInsecureContent = false, isPrivate = false))
+    }
 }

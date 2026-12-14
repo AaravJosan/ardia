@@ -643,8 +643,11 @@ internal enum class PullEnd { Committed, Unstarted, TimedOut }
 
 internal suspend fun StateFlow<PageState>.awaitPullReload(pulled: PageState): PullEnd {
     val ended = { now: PageState -> PullToRefreshRules.ends(pulled.visibleCommits, now.visibleCommits, pulled.loadCompletions, now.loadCompletions) }
-    withTimeoutOrNull(PullToRefreshRules.START_GRACE_MILLIS) { first { it.isLoading || ended(it) } } ?: return PullEnd.Unstarted
-    return if (withTimeoutOrNull(PullToRefreshRules.TIMEOUT_MILLIS) { first(ended) } != null) PullEnd.Committed else PullEnd.TimedOut
+    return withTimeoutOrNull(PullToRefreshRules.TIMEOUT_MILLIS) {
+        withTimeoutOrNull(PullToRefreshRules.START_GRACE_MILLIS) { first { it.isLoading || ended(it) } } ?: return@withTimeoutOrNull PullEnd.Unstarted
+        first(ended)
+        PullEnd.Committed
+    } ?: PullEnd.TimedOut
 }
 
 internal object PageSettle {

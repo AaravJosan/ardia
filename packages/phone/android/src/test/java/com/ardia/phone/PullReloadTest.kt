@@ -70,4 +70,17 @@ class PullReloadTest {
         assertEquals(PullEnd.TimedOut, state.awaitPullReload(pulled))
         assertEquals(PullToRefreshRules.TIMEOUT_MILLIS, currentTime)
     }
+
+    @Test
+    fun aReloadThatStartsLateStillTimesOutWithinOneCapFromThePull() = runTest {
+        val pulled = PageState(loadCompletions = 4)
+        val state = MutableStateFlow(pulled)
+        val ending = async { state.awaitPullReload(pulled) }
+        testScheduler.advanceTimeBy(1_500)
+        testScheduler.runCurrent()
+        state.value = state.value.copy(isLoading = true)
+
+        assertEquals(PullEnd.TimedOut, ending.await())
+        assertEquals(PullToRefreshRules.TIMEOUT_MILLIS, currentTime)
+    }
 }

@@ -1204,8 +1204,7 @@ internal class WebViewPage(
         return mutableState.value.failure?.certificateVisitToken
     }
 
-    private fun securityOf(url: String?): PageSecurity =
-        if (url != null && engine.certificateExceptions.covers(url, isPrivate)) PageSecurity.Insecure else PageSecurity.of(url, sawInsecureContent)
+    private fun securityOf(url: String?): PageSecurity = engine.certificateExceptions.securityOf(url, sawInsecureContent, isPrivate)
 
     internal fun rendererGone(web: WebView, didCrash: Boolean) {
         if (web !== webView) {

@@ -89,10 +89,8 @@ internal class WebViewPageClient(private val page: WebViewPage) : WebViewClient(
 
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
         val fingerprint = UntrustedSite.fingerprint(runCatching { error.certificate?.x509Certificate?.encoded }.getOrNull())
-        if (view === page.webViewOrNull && page.engine.certificateExceptions.allows(error.url, fingerprint, page.isPrivate)) {
-            handler.proceed()
-            return
-        }
+        val exceptions = page.engine.certificateExceptions
+        if (view === page.webViewOrNull && exceptions.letsThrough(error.url, fingerprint, page.isPrivate, handler::proceed, view::forgetProceededCertificates)) return
         handler.cancel()
         val pageUrl = page.filterPageUrl ?: return
         if (BrowserUrl.withoutFragment(error.url) == BrowserUrl.withoutFragment(pageUrl)) page.certificateRefused(view, error.url, fingerprint)
@@ -124,6 +122,11 @@ internal class WebViewPageClient(private val page: WebViewPage) : WebViewClient(
         page.rendererGone(view, detail.didCrash())
         return true
     }
+}
+
+private fun WebView.forgetProceededCertificates() {
+    clearSslPreferences()
+    post { clearSslPreferences() }
 }
 
 internal class WebViewPageChromeClient(private val page: WebViewPage) : WebChromeClient() {
