@@ -16,6 +16,7 @@ public struct BrowsingRoot: View {
   @Environment(\.deckTransition) private var deckTransition
 
   private let session: WebSession
+  private let miniPlayerDock = MiniPlayerDock.shared
   @State private var pillTapped = false
   @State private var pager = BarPager()
   @State private var drag = BarDrag()
@@ -65,12 +66,12 @@ public struct BrowsingRoot: View {
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
       session.didReceiveMemoryWarning()
     }
-    .onDisappear { session.parkLive() }
+    .onDisappear {
+      session.parkLive()
+      miniPlayerDock.bar = nil
+    }
     .onChange(of: model.shell.surface) { _, surface in
       if surface != .browsing { frozenOrder = nil }
-    }
-    .onChange(of: miniPlayerTab != nil, initial: true) { _, showing in
-      if model.isMiniPlayerShowing != showing { model.isMiniPlayerShowing = showing }
     }
     .task { await runLaunchScript() }
   }
@@ -130,8 +131,6 @@ public struct BrowsingRoot: View {
         },
         onEvent: { event in barEvent(event, core: core, line: line, index: index, geometry: geometry) }
       ))
-      miniPlayer(geometry: geometry, presentation: presentation, barPage: shown.state)
-        .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: miniPlayerState(presentation: presentation))
       if let offer = page.saveOffer {
         PasswordSaveBanner(offer: offer) { choice in
           withAnimation(reduceMotion ? Motion.fade : Motion.depart.animation) { tab.answerSave(offer, save: choice ?? false) }
@@ -190,6 +189,9 @@ public struct BrowsingRoot: View {
       await Task.yield()
       if session.liveTabID != model.selectedTab?.id, let selected = model.selectedTab { session.show(selected) }
     }
+    .onChange(of: BrowsingBar(presentation: presentation, scheme: barScheme(shown.state), pillWidth: pillWidth), initial: true) { _, bar in
+      if miniPlayerDock.bar != bar { miniPlayerDock.bar = bar }
+    }
     .onChange(of: presentation, initial: true) { _, presentation in
       model.toastAnchor = presentation == .hidden ? .none : .barTop(fromBottom: presentation == .folded
         ? geometry.screen.height - geometry.pill(width: 0).minY
@@ -217,43 +219,9 @@ public struct BrowsingRoot: View {
     .accessibilityHidden(model.shell.sheet != nil)
   }
 
-  @ViewBuilder
-  private func miniPlayer(geometry: BarGeometry, presentation: BarPresentation, barPage: PageState) -> some View {
-    if let playing = miniPlayerTab, let media = playing.state.media, presentation != .hidden {
-      let scheme = playing.isPrivate ? .dark : barScheme(barPage)
-      let fold = presentation == .folded ? 1.0 : 0.0
-      let goTo = { if playing.id != model.selectedTab?.id { model.selectTab(id: playing.id) } else { playing.expandBar() } }
-      MiniPlayer(tab: playing, media: media, geometry: geometry, fold: fold, goToTab: goTo)
-        .environment(\.colorScheme, scheme)
-        .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: fold)
-        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(y: 20).combined(with: .opacity), removal: .opacity))
-      if presentation == .folded {
-        let beside = geometry.beside(pillWidth: pillWidth)
-        MiniPlayerBeside(tab: playing, media: media)
-          .environment(\.colorScheme, scheme)
-          .position(x: beside.midX, y: beside.midY)
-          .transition(.opacity)
-      }
-    }
-  }
-
-  private var miniPlayerTab: WebTab? {
-    guard mediaPreferences.miniPlayer else { return nil }
-    let viewingPrivate = model.selectedTab?.isPrivate ?? false
-    guard let playing = session.mediaTab(isPrivate: viewingPrivate), playing.state.media != nil else { return nil }
-    let shows = MiniPlayerRules.shows(
-      mediaTabID: playing.id,
-      mediaIsPrivate: playing.isPrivate,
-      selectedID: model.selectedTab?.id,
-      viewingPrivate: viewingPrivate,
-      covered: model.shell.search != nil || model.shell.sheet != nil
-    )
-    return shows ? playing : nil
-  }
-
   private func miniPlayerState(presentation: BarPresentation) -> MiniPlayerState {
-    guard miniPlayerTab != nil, presentation != .hidden else { return .hidden }
-    return presentation == .folded ? .beside : .card
+    guard session.miniPlayerTab(model: model, enabled: mediaPreferences.miniPlayer) != nil else { return .hidden }
+    return MiniPlayerRules.state(surface: .browsing, bar: presentation)
   }
 
   private func barScheme(_ page: PageState) -> ColorScheme {

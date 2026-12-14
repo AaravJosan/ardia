@@ -28,6 +28,8 @@ public struct RootView: View {
       if !model.shell.isOnboarding {
         surface
           .zIndex(0)
+        features.miniPlayer()
+          .zIndex(0.5)
       }
       if model.shell.search != nil && !model.shell.isOnboarding {
         features.search()

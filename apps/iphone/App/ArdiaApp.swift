@@ -157,6 +157,7 @@ extension ShellFeatures {
     start: { AnyView(LiveStart()) },
     browsing: { AnyView(BrowsingRoot()) },
     deck: { AnyView(DeckRoot()) },
+    miniPlayer: { AnyView(MiniPlayerLayer()) },
     search: { AnyView(SearchRoot()) },
     sheet: { route in
       switch route {
