@@ -18,6 +18,7 @@ class SiteInstance {
     return config_;
   }
   BrowserContext* GetBrowserContext() const { return context_; }
+  const GURL& created_for() const { return url_; }
   void AddRef() const { ++count_; }
   void Release() const {
     if (--count_ == 0) delete this;
