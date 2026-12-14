@@ -1,7 +1,7 @@
 use super::*;
 use crate::omnibox::url::same_page;
 use crate::{
-    split_origins::{PaneOrigins, mirror_split},
+    split_origins::{PaneOrigins, map_slot_ids, mirror_split},
     splits::SplitSlot,
 };
 use std::collections::BTreeSet;
@@ -29,27 +29,6 @@ pub(crate) struct Section {
 
 fn is_tile(t: &Tab) -> bool {
     t.pin.as_ref().is_some_and(TabPin::is_tile)
-}
-
-fn map_slot_ids(slots: &[SplitSlot], f: impl Fn(&TabId) -> TabId) -> Vec<SplitSlot> {
-    slots
-        .iter()
-        .map(|slot| match slot {
-            SplitSlot::Pane { size, tab_id } => SplitSlot::Pane {
-                size: *size,
-                tab_id: f(tab_id),
-            },
-            SplitSlot::Stack {
-                size,
-                stack,
-                stack_sizes,
-            } => SplitSlot::Stack {
-                size: *size,
-                stack: [f(&stack[0]), f(&stack[1])],
-                stack_sizes: *stack_sizes,
-            },
-        })
-        .collect()
 }
 
 fn stack_at(v: &SplitView) -> Option<usize> {
