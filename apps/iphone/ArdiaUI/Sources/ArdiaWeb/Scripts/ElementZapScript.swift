@@ -34,7 +34,7 @@ nonisolated public enum ElementZapScript {
       const PRINTABLE = /^[\x20-\x7e]+$/;
       const SAFE_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
       const GENERATED = /[0-9]{3,}/;
-      const state = { selectors: [], observer: null, queued: false, picking: false, picked: null, box: null, start: null, saved: new WeakMap(), fades: new WeakMap(), pending: new Set() };
+      const state = { selectors: [], observer: null, queued: false, picking: false, picked: null, box: null, start: null, watchingRestore: false, saved: new WeakMap(), fades: new WeakMap(), pending: new Set() };
       const post = (body) => { try { window.webkit.messageHandlers.ardiaElementZap.postMessage(body); } catch (error) {} };
       const valid = (selector) => typeof selector === 'string' && selector.length > 0 && selector.length <= LONGEST
         && PRINTABLE.test(selector) && !REFUSED.test(selector) && !COMMENTISH.test(selector);
@@ -135,7 +135,7 @@ nonisolated public enum ElementZapScript {
           state.queued = true;
           requestAnimationFrame(enforce);
         });
-        state.observer.observe(document.documentElement, { childList: true, subtree: true });
+        state.observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['id', 'class'] });
       };
       const apply = (selectors) => {
         state.selectors = (Array.isArray(selectors) ? selectors : []).filter(valid).slice(0, 100);
@@ -234,6 +234,10 @@ nonisolated public enum ElementZapScript {
         state.picked = null;
         state.pickedAt = 0;
         for (const [name, handler] of listeners) { window.addEventListener(name, handler, { capture: true, passive: false }); }
+        if (!state.watchingRestore) {
+          state.watchingRestore = true;
+          window.addEventListener('pageshow', (event) => { if (event.persisted && state.picking) { stop(); } }, { capture: true });
+        }
         place();
         return true;
       };

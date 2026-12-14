@@ -13,8 +13,8 @@ public final class LiveHiddenElements: HiddenElementStore {
     await runtime.openedClient()?.core.hiddenElements()
   }
 
-  public func selectors(for host: String) async -> [String] {
-    guard let store = await store(), let saved = try? await store.list(host: host) else { return [] }
+  public func selectors(for host: String) async -> [String]? {
+    guard let store = await store(), let saved = try? await store.list(host: host) else { return nil }
     return saved.map(\.selector)
   }
 
@@ -25,7 +25,7 @@ public final class LiveHiddenElements: HiddenElementStore {
 
   public func unhide(_ selector: String, on host: String) async -> Bool {
     guard let store = await store() else { return false }
-    return (try? await store.remove(host: host, selector: selector)) ?? false
+    return (try? await store.remove(host: host, selector: selector)) != nil
   }
 
   public func unhideAll(on host: String) async -> Bool {

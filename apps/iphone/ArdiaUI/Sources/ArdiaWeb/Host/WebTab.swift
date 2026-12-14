@@ -29,6 +29,8 @@ public final class WebTab: NSObject {
   let loginProxy = ScriptMessageProxy()
   let zapProxy = ScriptMessageProxy()
   var zapTask: Task<Void, Never>?
+  var zapWrites: Task<Void, Never>?
+  var zapEdits = 0
   var loginArmed = LoginArming()
   var readerTask: Task<Void, Never>?
   var summaryTask: Task<Void, Never>?
@@ -723,6 +725,7 @@ extension WebTab: WKNavigationDelegate {
     ) : failure
     state.hasPainted = true
     state.isOnScreen = true
+    finishElementZap()
   }
 
   public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

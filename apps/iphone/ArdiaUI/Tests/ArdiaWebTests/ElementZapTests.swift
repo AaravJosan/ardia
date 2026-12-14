@@ -34,6 +34,22 @@ import Testing
     let many = (0..<150).map { ".c\($0)" }
     #expect(ElementZapSelector.sanitized(all: many).count == ElementZapSelector.mostPerHost)
   }
+
+  @Test func `a full host refuses a new hide but still accepts one it already has`() {
+    let full = (0..<ElementZapSelector.mostPerHost).map { ".c\($0)" }
+    #expect(!ElementZapSelector.canAdd("#extra", to: full))
+    #expect(ElementZapSelector.canAdd(".c7", to: full))
+    #expect(ElementZapSelector.canAdd("#extra", to: Array(full.dropLast())))
+    #expect(ElementZapSelector.canAdd("p", to: []))
+  }
+
+  @Test func `a failed restore puts the selectors back without duplicates`() {
+    #expect(ElementZapSelector.restoring(["p"], into: ["aside"]) == ["aside", "p"])
+    #expect(ElementZapSelector.restoring(["p", "aside"], into: ["aside", "nav"]) == ["aside", "nav", "p"])
+    #expect(ElementZapSelector.restoring([], into: ["aside"]) == ["aside"])
+    let full = (0..<ElementZapSelector.mostPerHost).map { ".c\($0)" }
+    #expect(ElementZapSelector.restoring(["#extra"], into: full) == full)
+  }
 }
 
 @Suite struct ElementZapLadderTests {
@@ -193,5 +209,23 @@ import Testing
       #expect(ElementZapScript.Command(rawValue: command) != nil)
       #expect(ElementZapScript.source.contains("case '\(command)':"))
     }
+  }
+
+  @Test func `the fallback watches class and id changes but not its own style writes`() {
+    #expect(ElementZapScript.source.contains("attributes: true, attributeFilter: ['id', 'class']"))
+    #expect(!ElementZapScript.source.contains("attributeFilter: ['id', 'class', 'style']"))
+  }
+
+  @Test func `a page restored from the back forward cache stops picking`() {
+    #expect(ElementZapScript.source.contains("'pageshow'"))
+    #expect(ElementZapScript.source.contains("event.persisted && state.picking"))
+  }
+
+  @Test func `the unconnected store reads as an empty saved set rather than a failure`() async {
+    let store = UnconnectedHiddenElementStore()
+    let saved = await store.selectors(for: "example.com")
+    #expect(saved?.isEmpty == true)
+    let unhid = await store.unhide("p", on: "example.com")
+    #expect(!unhid)
   }
 }

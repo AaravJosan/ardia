@@ -38,14 +38,22 @@ extension WebTab {
   }
 
   public func hideElementZap() {
-    guard let host = zapHost, let selector = state.zap?.hide() else { return }
+    guard let host = zapHost, let picked = state.zap?.selected else { return }
+    guard ElementZapSelector.canAdd(picked, to: state.hiddenSelectors) else {
+      session?.model?.toasts.show(
+        Toast(
+          key: "hide-item-limit", title: String(localized: "Ardia can hide up to \(ElementZapSelector.mostPerHost) items on a site."),
+          tone: .warning, outcome: .warning))
+      return
+    }
+    guard let selector = state.zap?.hide() else { return }
     if !state.hiddenSelectors.contains(selector) { state.hiddenSelectors.append(selector) }
     state.hiddenSelectorsHost = host
+    zapEdits &+= 1
     runZap(.hide, selector: selector)
     _ = session?.haptics?.play(.commit)
-    guard !isPrivate, let session else { return }
-    let store = session.hiddenElements
-    Task { [weak self] in
+    guard !isPrivate else { return }
+    writeHiddenElements { [weak self] store in
       guard !(await store.hide(selector, on: host)) else { return }
       self?.session?.model?.toasts.show(
         Toast(key: "hide-item-failed", title: String(localized: "Ardia couldn’t remember this hidden item."), tone: .warning, outcome: .error))
@@ -55,11 +63,15 @@ extension WebTab {
   public func undoElementZap() {
     guard let host = zapHost, let selector = state.zap?.undo() else { return }
     state.hiddenSelectors.removeAll { $0 == selector }
+    zapEdits &+= 1
     runZap(.restore, selector: selector)
     runZap(.highlight, selector: "")
     _ = session?.haptics?.play(.selection)
-    guard !isPrivate, let store = session?.hiddenElements else { return }
-    Task { _ = await store.unhide(selector, on: host) }
+    guard !isPrivate else { return }
+    writeHiddenElements { [weak self] store in
+      guard !(await store.unhide(selector, on: host)) else { return }
+      self?.restoreFailed([selector], on: host)
+    }
   }
 
   public func finishElementZap() {
@@ -70,14 +82,38 @@ extension WebTab {
 
   public func showHiddenItems() {
     guard let host = zapHost else { return }
-    let hadAny = !state.hiddenSelectors.isEmpty
+    let shown = state.hiddenSelectorsHost == host ? state.hiddenSelectors : []
     state.hiddenSelectors = []
     state.hiddenSelectorsHost = host
     state.zap?.forgetUndo()
+    zapEdits &+= 1
     runZap(.apply)
-    if hadAny { _ = session?.haptics?.play(.success) }
-    guard !isPrivate, let store = session?.hiddenElements else { return }
-    Task { _ = await store.unhideAll(on: host) }
+    if !shown.isEmpty { _ = session?.haptics?.play(.success) }
+    guard !isPrivate else { return }
+    writeHiddenElements { [weak self] store in
+      guard !(await store.unhideAll(on: host)) else { return }
+      self?.restoreFailed(shown, on: host)
+    }
+  }
+
+  private func writeHiddenElements(_ write: @escaping @MainActor (any HiddenElementStore) async -> Void) {
+    guard let store = session?.hiddenElements else { return }
+    let previous = zapWrites
+    zapWrites = Task {
+      await previous?.value
+      await write(store)
+    }
+  }
+
+  private func restoreFailed(_ selectors: [String], on host: String) {
+    session?.model?.toasts.show(
+      Toast(key: "show-hidden-failed", title: String(localized: "Ardia couldn’t show hidden items again."), tone: .warning, outcome: .error))
+    guard zapHost == host, state.hiddenSelectorsHost == host else { return }
+    let kept = ElementZapSelector.restoring(selectors, into: state.hiddenSelectors)
+    guard kept != state.hiddenSelectors else { return }
+    state.hiddenSelectors = kept
+    zapEdits &+= 1
+    runZap(.apply, selectors: kept)
   }
 
   func elementZapPageChanged() {
@@ -95,12 +131,25 @@ extension WebTab {
       state.hiddenSelectors = []
       state.hiddenSelectorsHost = host
     }
+    loadHiddenElements(for: host)
+  }
+
+  private func loadHiddenElements(for host: String) {
     guard let store = session?.hiddenElements else { return }
-    let generation = loginArmed.document
+    let document = loginArmed.document
+    let edits = zapEdits
+    let writes = zapWrites
     zapTask = Task { [weak self] in
-      let saved = ElementZapSelector.sanitized(all: await store.selectors(for: host))
-      guard let self, !Task.isCancelled, self.loginArmed.document == generation, self.zapHost == host else { return }
+      await writes?.value
+      let loaded = await store.selectors(for: host)
+      guard let self, !Task.isCancelled, self.loginArmed.document == document, self.zapHost == host else { return }
+      guard self.zapEdits == edits else {
+        self.loadHiddenElements(for: host)
+        return
+      }
       self.zapTask = nil
+      guard let loaded else { return }
+      let saved = ElementZapSelector.sanitized(all: loaded)
       let merged = self.isPrivate ? ElementZapSelector.sanitized(all: saved + self.state.hiddenSelectors) : saved
       guard merged != self.state.hiddenSelectors else { return }
       self.state.hiddenSelectors = merged

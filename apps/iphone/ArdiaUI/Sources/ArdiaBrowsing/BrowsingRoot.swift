@@ -65,7 +65,10 @@ public struct BrowsingRoot: View {
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
       session.didReceiveMemoryWarning()
     }
-    .onDisappear { session.parkLive() }
+    .onDisappear {
+      if let id = model.selectedTab?.id { session.existingTab(id)?.finishElementZap() }
+      session.parkLive()
+    }
     .onChange(of: model.shell.surface) { _, surface in
       if surface != .browsing { frozenOrder = nil }
     }

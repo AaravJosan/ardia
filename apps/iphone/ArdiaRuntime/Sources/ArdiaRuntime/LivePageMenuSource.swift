@@ -20,7 +20,7 @@ public final class LivePageMenuSource: PageMenuSource {
   @ObservationIgnored private let canAddToHomeScreen: Bool
   @ObservationIgnored private let copyLink: (URL, Bool) -> Void
   private var pinsOnTheirWay: Set<String> = []
-  private var savedForLater: Set<String> = []
+  private var readingList = ReadingListMembership()
   @ObservationIgnored private var readingListTask: Task<Void, Never>?
 
   public init(
@@ -108,7 +108,7 @@ public final class LivePageMenuSource: PageMenuSource {
     facts.hasApp = model.pageCommands?.pageHasApp ?? false
     facts.canHideItems = isWeb && (info?.canHideItems ?? false)
     facts.hiddenItemCount = isWeb ? info?.hiddenItemCount ?? 0 : 0
-    facts.readingList = isWeb && !tab.isPrivate ? .offered(isSaved: savedForLater.contains(readingKey(facts.url))) : .notOffered
+    facts.readingList = isWeb && !tab.isPrivate ? readingList.offer(for: readingKey(facts.url)) : .notOffered
     return facts
   }
 
@@ -185,10 +185,11 @@ public final class LivePageMenuSource: PageMenuSource {
   }
 
   public func refresh() async {
+    let edits = readingList.edits
     await readingListTask?.value
     guard let client = await runtime.openedClient(), let items = try? await client.core.readingList().list(unreadOnly: false, limit: Self.readingListLimit)
     else { return }
-    savedForLater = Set(items.map(\.url))
+    readingList.load(Set(items.map(\.url)), ifUnchangedSince: edits)
   }
 
   nonisolated static let readingListLimit: UInt32 = 5000
@@ -202,9 +203,8 @@ public final class LivePageMenuSource: PageMenuSource {
     let info = model.pageCommands?.pageInfo
     let url = info?.url?.absoluteString ?? tab.url
     let title = info?.title ?? tab.title
-    let key = readingKey(url)
-    let wasSaved = savedForLater.contains(key)
-    if wasSaved { savedForLater.remove(key) } else { savedForLater.insert(key) }
+    guard let edit = readingList.toggle(readingKey(url)) else { return }
+    let wasSaved = edit.wasSaved
     let runtime = runtime
     readingListTask = Task { [weak self, weak model, previous = readingListTask] in
       await previous?.value
@@ -219,11 +219,11 @@ public final class LivePageMenuSource: PageMenuSource {
       } else {
         done = false
       }
+      self?.readingList.settle(edit, succeeded: done)
       guard let model else { return }
       if done {
         _ = model.haptics.play(.success)
       } else {
-        if wasSaved { self?.savedForLater.insert(key) } else { self?.savedForLater.remove(key) }
         model.toasts.show(
           Toast(
             key: "reading-list-failed", title: wasSaved ? String(localized: "Couldn’t Remove from Reading List") : String(localized: "Couldn’t Save to Reading List"),

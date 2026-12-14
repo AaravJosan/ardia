@@ -43,6 +43,14 @@ nonisolated public enum ElementZapSelector {
     }
     return kept
   }
+
+  public static func canAdd(_ selector: String, to hidden: [String]) -> Bool {
+    hidden.contains(selector) || hidden.count < mostPerHost
+  }
+
+  public static func restoring(_ selectors: [String], into hidden: [String]) -> [String] {
+    sanitized(all: hidden + selectors)
+  }
 }
 
 nonisolated public struct ElementZapLadder: Hashable, Sendable {
@@ -130,7 +138,7 @@ nonisolated public struct ElementZapSession: Hashable, Sendable {
 }
 
 @MainActor public protocol HiddenElementStore: AnyObject {
-  func selectors(for host: String) async -> [String]
+  func selectors(for host: String) async -> [String]?
   func hide(_ selector: String, on host: String) async -> Bool
   func unhide(_ selector: String, on host: String) async -> Bool
   func unhideAll(on host: String) async -> Bool
@@ -138,7 +146,7 @@ nonisolated public struct ElementZapSession: Hashable, Sendable {
 
 @MainActor public final class UnconnectedHiddenElementStore: HiddenElementStore {
   public init() {}
-  public func selectors(for host: String) async -> [String] { [] }
+  public func selectors(for host: String) async -> [String]? { [] }
   public func hide(_ selector: String, on host: String) async -> Bool { false }
   public func unhide(_ selector: String, on host: String) async -> Bool { false }
   public func unhideAll(on host: String) async -> Bool { false }

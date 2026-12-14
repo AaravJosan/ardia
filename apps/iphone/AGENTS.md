@@ -194,7 +194,9 @@ UI
   bytes and never contain braces, `;`, `<`, `>`, a backslash, a backtick, `@` or comment markers (`ElementZapSelector`, matching
   `ardia-mobile-store`). Hiding injects one `<style>`; when page CSP drops it, matches get an important inline
   `display: none` and `data-ardia-zapped`. Private tabs apply saved rules but never write or clear them. Duo layouts
-  leave the row out until the Duo surfaces host the zap bar.
+  leave the row out until the Duo surfaces host the zap bar. Hide, Undo and Show Hidden Items write through one serial
+  chain per tab (`zapWrites`); the navigation read waits for it and rereads when an edit lands meanwhile, and a failed
+  read (`nil`) keeps the current selectors.
 
 Security (every external input is untrusted)
 - Every URL from typing, pasting, links, intents, widgets, extensions or sync goes through `validate_external_url`
