@@ -77,9 +77,9 @@ pub use crate::sync::{
     sync_phrase_of, sync_prepare_fresh, sync_store_at,
 };
 pub use crate::ux::{
-    BarFoldInput, BarGestureKind, BarPresentation, DeckPullSample, PagerConfig, PagerLanding,
-    PagerSample, ScrollDirection, ScrollOfferInput, ScrollOfferResult, ScrollTrackerState,
-    bar_gesture_intent, bar_presentation, deck_pull_lands, deck_pull_speed,
+    BarFoldInput, BarFoldPolicy, BarGestureKind, BarPresentation, BarSurfaceState, DeckPullSample,
+    PagerConfig, PagerLanding, PagerSample, ScrollDirection, ScrollOfferInput, ScrollOfferResult,
+    ScrollTrackerState, bar_gesture_intent, bar_presentation, deck_pull_lands, deck_pull_speed,
     deck_pull_travel_for_shrink, deck_pull_update, pager_default_config, pager_drag, pager_end,
     pager_rubber_band, pager_sample, scroll_tracker_drag, scroll_tracker_initial,
     scroll_tracker_move_anchor, scroll_tracker_offer, scroll_tracker_release, scroll_tracker_reset,

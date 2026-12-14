@@ -22,7 +22,10 @@ pub mod deck;
 pub mod pager;
 pub mod scroll;
 
-pub use bar::{BarFoldInput, BarPresentation, ScrollDirection, bar_presentation};
+pub use bar::{
+    BarFoldInput, BarFoldPolicy, BarPresentation, BarSurfaceState, ScrollDirection,
+    bar_presentation,
+};
 pub use deck::{
     DECK_DOWN_VETO, DECK_HYSTERESIS, DECK_LAND_TRAVEL, DECK_MAX_SPEED, DECK_MIN_REACH,
     DECK_OVERSHOOT, DECK_PROJECTION, DECK_TRAVEL_SHARE, DeckPullSample, deck_pull_lands,

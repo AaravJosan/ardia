@@ -11,24 +11,37 @@ pub enum BarPresentation {
     Hidden,
 }
 
-#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BarSurfaceState {
+    Normal,
+    Failed,
+    FindOpen,
+    Fullscreen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BarFoldPolicy {
+    Enabled,
+    Disabled,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BarFoldInput {
-    pub collapse_enabled: bool,
+    pub policy: BarFoldPolicy,
     pub scroll_direction: ScrollDirection,
+    pub surface: BarSurfaceState,
     pub pill_tapped: bool,
-    pub find_open: bool,
-    pub fullscreen: bool,
-    pub failed: bool,
     pub at_top: bool,
 }
 
 #[must_use]
 pub const fn bar_presentation(input: BarFoldInput) -> BarPresentation {
-    if input.fullscreen || input.find_open {
-        return BarPresentation::Hidden;
+    match input.surface {
+        BarSurfaceState::Fullscreen | BarSurfaceState::FindOpen => return BarPresentation::Hidden,
+        BarSurfaceState::Failed => return BarPresentation::Expanded,
+        BarSurfaceState::Normal => {}
     }
-    if !input.collapse_enabled || input.failed || input.pill_tapped || input.at_top {
+    if matches!(input.policy, BarFoldPolicy::Disabled) || input.pill_tapped || input.at_top {
         return BarPresentation::Expanded;
     }
     match input.scroll_direction {
@@ -43,12 +56,10 @@ mod tests {
 
     fn base_input() -> BarFoldInput {
         BarFoldInput {
-            collapse_enabled: true,
+            policy: BarFoldPolicy::Enabled,
             scroll_direction: ScrollDirection::Down,
+            surface: BarSurfaceState::Normal,
             pill_tapped: false,
-            find_open: false,
-            fullscreen: false,
-            failed: false,
             at_top: false,
         }
     }
@@ -68,15 +79,14 @@ mod tests {
     #[test]
     fn hidden_takes_precedence_over_all_other_flags() {
         let mut fullscreen = base_input();
-        fullscreen.fullscreen = true;
+        fullscreen.surface = BarSurfaceState::Fullscreen;
         fullscreen.pill_tapped = true;
-        fullscreen.failed = true;
         fullscreen.at_top = true;
-        fullscreen.collapse_enabled = false;
+        fullscreen.policy = BarFoldPolicy::Disabled;
         assert_eq!(bar_presentation(fullscreen), BarPresentation::Hidden);
 
         let mut find_open = base_input();
-        find_open.find_open = true;
+        find_open.surface = BarSurfaceState::FindOpen;
         find_open.pill_tapped = true;
         assert_eq!(bar_presentation(find_open), BarPresentation::Hidden);
     }
@@ -84,11 +94,11 @@ mod tests {
     #[test]
     fn expands_when_collapse_disabled_failed_pill_tapped_or_at_top() {
         let mut disabled = base_input();
-        disabled.collapse_enabled = false;
+        disabled.policy = BarFoldPolicy::Disabled;
         assert_eq!(bar_presentation(disabled), BarPresentation::Expanded);
 
         let mut failed = base_input();
-        failed.failed = true;
+        failed.surface = BarSurfaceState::Failed;
         assert_eq!(bar_presentation(failed), BarPresentation::Expanded);
 
         let mut tapped = base_input();

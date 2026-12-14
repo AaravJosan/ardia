@@ -1,6 +1,7 @@
 pub use ardia_mobile_ux::{
-    BarFoldInput, BarGestureKind, BarPresentation, DeckPullSample, PagerConfig, PagerLanding,
-    PagerSample, ScrollDirection, ScrollOfferInput, ScrollOfferResult, ScrollTrackerState,
+    BarFoldInput, BarFoldPolicy, BarGestureKind, BarPresentation, BarSurfaceState, DeckPullSample,
+    PagerConfig, PagerLanding, PagerSample, ScrollDirection, ScrollOfferInput, ScrollOfferResult,
+    ScrollTrackerState,
 };
 
 #[uniffi::remote(Enum)]
@@ -16,14 +17,26 @@ pub enum BarPresentation {
     Hidden,
 }
 
+#[uniffi::remote(Enum)]
+pub enum BarSurfaceState {
+    Normal,
+    Failed,
+    FindOpen,
+    Fullscreen,
+}
+
+#[uniffi::remote(Enum)]
+pub enum BarFoldPolicy {
+    Enabled,
+    Disabled,
+}
+
 #[uniffi::remote(Record)]
 pub struct BarFoldInput {
-    pub collapse_enabled: bool,
+    pub policy: BarFoldPolicy,
     pub scroll_direction: ScrollDirection,
+    pub surface: BarSurfaceState,
     pub pill_tapped: bool,
-    pub find_open: bool,
-    pub fullscreen: bool,
-    pub failed: bool,
     pub at_top: bool,
 }
 
