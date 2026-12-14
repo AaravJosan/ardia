@@ -56,7 +56,12 @@ class TalkVoiceDownload(
         try {
             checkCancelled(isCancelled)
             TalkVoiceFolder.use(store, files)?.let { existing ->
-                progress(1.0)
+                try {
+                    progress(1.0)
+                } catch (failure: Throwable) {
+                    runCatching { existing.close() }
+                    throw failure
+                }
                 return existing
             }
             ensureScratchDirectory()
@@ -147,7 +152,7 @@ class TalkVoiceDownload(
             }
             response.use {
                 when (it.status) {
-                    301, 302, 303, 307, 308 -> url = redirected(url, it.location, plainAllowed)
+                    300, 301, 302, 303, 307, 308 -> url = redirected(url, it.location, plainAllowed)
                     200 -> return receive(it, archive, workCanonical, isCancelled, progress)
                     else -> throw Problem.Status(it.status)
                 }

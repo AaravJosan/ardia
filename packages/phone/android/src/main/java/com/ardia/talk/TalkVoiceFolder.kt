@@ -10,6 +10,8 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.security.MessageDigest
 import java.util.UUID
@@ -63,8 +65,8 @@ object TalkVoiceFolder {
             ?.sortedBy { it.name }
             .orEmpty()
         for (candidate in candidates) {
-            if (isStaged(candidate, storeCanonical, key, files, leases)) return candidate
-            retire(candidate, leases, store)
+            if (runCatching { isStaged(candidate, storeCanonical, key, files, leases) }.getOrDefault(false)) return candidate
+            runCatching { retire(candidate, leases, store) }
         }
         return null
     }
@@ -82,25 +84,28 @@ object TalkVoiceFolder {
         val markerText = readBoundedUtf8(markerPath, expectedBytes.size + 1) ?: return false
         if (markerText != key) return false
         if (layoutProblem(folder, folderCanonical, files, extra = setOf(MARKER)) != null) return false
-        val identity = identityOf(folder, files) ?: return false
-        if (leases.verifiedAs(folder.name) == identity) return true
+        val identity = identityOf(folder, files)
+        if (identity != null && leases.verifiedAs(folder.name) == identity) return true
+        leases.forget(folder.name)
         onVerify(folder)
         if (!files.all { verifyFileSha256(folder, folderCanonical, it) }) return false
+        if (identity == null) return true
         if (identityOf(folder, files) != identity) return false
         leases.verified(folder.name, identity)
         return true
     }
 
-    private fun identityOf(folder: File, files: List<Pinned>): String? {
-        val parts = ArrayList<String>(files.size)
-        for (pinned in files) {
-            val path = folder.toPath().resolve(pinned.path)
-            val attributes = runCatching { Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS) }.getOrNull() ?: return null
-            if (!attributes.isRegularFile) return null
-            parts += "${pinned.path}\t${attributes.size()}\t${attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS)}\t${attributes.fileKey()}"
-        }
-        return parts.joinToString("\n")
-    }
+    private fun identityOf(folder: File, files: List<Pinned>): String? =
+        files.map { fileIdentity(folder, it) ?: return null }.joinToString("\n")
+
+    private fun fileIdentity(folder: File, pinned: Pinned): String? = runCatching {
+        val path = folder.toPath().resolve(pinned.path)
+        val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        if (!attributes.isRegularFile) return null
+        val changed = Files.getAttribute(path, "unix:ctime", LinkOption.NOFOLLOW_LINKS) as? FileTime ?: return null
+        val modified = attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS)
+        "${pinned.path}\t${attributes.size()}\t$modified\t${changed.to(TimeUnit.NANOSECONDS)}\t${attributes.fileKey()}"
+    }.getOrNull()
 
     class Lease internal constructor(val folder: File, val copied: Boolean, private val release: () -> Unit) : AutoCloseable {
         private var closed = false
@@ -153,6 +158,7 @@ object TalkVoiceFolder {
     internal var onVerify: (File) -> Unit = {}
 
     private val stores = mutableMapOf<String, Leases>()
+    private val durableStores = ConcurrentHashMap.newKeySet<String>()
 
     private fun storeKey(store: File): String = runCatching { store.canonicalFile.path }.getOrElse { store.absoluteFile.normalize().path }
 
@@ -167,11 +173,15 @@ object TalkVoiceFolder {
     internal fun makeStore(store: File, makeDirectories: (File) -> Boolean = { it.mkdirs() }) {
         val path = store.toPath()
         if (Files.isSymbolicLink(path)) throw IllegalStateException("the voice store can't be a link")
-        if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) return
-        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) throw IllegalStateException("the voice store can't be made")
-        if (!makeDirectories(store) && !isRealDirectory(store)) throw IllegalStateException("the voice store can't be made")
-        if (!isRealDirectory(store)) throw IllegalStateException("the voice store can't be a link")
-        runCatching { store.parentFile?.takeIf { isRealDirectory(it) }?.let { syncDirectory(it) } }
+        if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) throw IllegalStateException("the voice store can't be made")
+            if (!makeDirectories(store) && !isRealDirectory(store)) throw IllegalStateException("the voice store can't be made")
+            if (!isRealDirectory(store)) throw IllegalStateException("the voice store can't be a link")
+        }
+        val key = storeKey(store)
+        if (key in durableStores) return
+        store.canonicalFile.parentFile?.let { syncDirectory(it) }
+        durableStores += key
     }
 
     private fun <T> exclusive(store: File, work: (Leases) -> T): T {
@@ -228,7 +238,8 @@ object TalkVoiceFolder {
             val marker = File(folder, MARKER)
             val markerPath = marker.toPath()
             if (Files.isSymbolicLink(markerPath) || Files.exists(markerPath, LinkOption.NOFOLLOW_LINKS)) {
-                if (!Files.deleteIfExists(markerPath)) throw IllegalStateException("the voice copy can't be retired")
+                deleteNoFollow(marker)
+                if (Files.exists(markerPath, LinkOption.NOFOLLOW_LINKS)) throw IllegalStateException("the voice copy can't be retired")
                 syncDirectory(folder)
             }
         }
@@ -278,11 +289,11 @@ object TalkVoiceFolder {
             stagedLocked(store, leases, files)?.let { lease(leases, it) }
         }
 
-    fun reclaim(store: File, files: List<Pinned> = FILES) {
-        if (!isRealDirectory(store)) return
-        exclusive(store) { leases ->
+    fun reclaim(store: File, files: List<Pinned> = FILES): File? {
+        if (!isRealDirectory(store)) return null
+        return exclusive(store) { leases ->
             validateFiles(files)
-            retireAllBut(store, leases, stagedLocked(store, leases, files))
+            stagedLocked(store, leases, files).also { retireAllBut(store, leases, it) }
         }
     }
 
@@ -318,14 +329,16 @@ object TalkVoiceFolder {
                 throw IllegalStateException("the staging folder isn't usable")
             }
             val dirsToSync = linkedSetOf<File>()
-            for (pinned in files) copyChecked(pinned, incoming, incomingCanonical, dirsToSync, open)
+            val copied = files.map { copyChecked(it, incoming, incomingCanonical, dirsToSync, open) }
             for (dir in dirsToSync.toList().asReversed()) syncDirectory(dir)
             writeMarkerSynced(File(incoming, MARKER), key)
             layoutProblem(incoming, incomingCanonical, files, extra = setOf(MARKER))?.let { throw IllegalStateException(it) }
+            val verified = if (copied.all { it != null }) copied.joinToString("\n") else null
+            if (verified != null && identityOf(incoming, files) != verified) throw IllegalStateException("a voice file changed after it was checked")
             syncDirectory(incoming)
             moveIntoPlace(incoming, ready)
             moved = true
-            identityOf(ready, files)?.let { leases.verified(ready.name, it) }
+            if (verified != null && identityOf(ready, files) == verified) leases.verified(ready.name, verified)
             syncDirectory(store)
         } catch (failure: Throwable) {
             if (moved) runCatching { deleteNoFollow(ready) }
@@ -429,7 +442,7 @@ object TalkVoiceFolder {
         incomingCanonical: File,
         dirsToSync: MutableSet<File>,
         open: (Pinned) -> InputStream,
-    ) {
+    ): String? {
         val segments = pinned.path.split('/')
         var dir = incoming
         for (segment in segments.dropLast(1)) {
@@ -468,11 +481,13 @@ object TalkVoiceFolder {
                 syncFile(target, channel)
             }
         }
+        val identity = fileIdentity(incoming, pinned)
         if (Files.isSymbolicLink(targetPath) || !isContained(incomingCanonical, target)) {
             throw IllegalStateException("the voice file escapes the folder")
         }
         if (size != pinned.bytes) throw IllegalStateException("${pinned.path} is $size bytes, not ${pinned.bytes}")
         if (hex(digest.digest()) != pinned.sha256) throw IllegalStateException("${pinned.path} isn't the pinned file")
+        return identity
     }
 
     private fun writeMarkerSynced(marker: File, key: String) {

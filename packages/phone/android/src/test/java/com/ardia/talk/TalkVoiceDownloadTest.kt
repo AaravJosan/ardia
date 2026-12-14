@@ -101,6 +101,28 @@ class TalkVoiceDownloadTest {
     }
 
     @Test
+    fun aMultipleChoicesAnswerWithAUsableLocationIsFollowedAndOtherAnswersAreNot() {
+        download { url ->
+            if (url.endsWith("pack.zip")) TalkVoiceDownload.Response(300, "/chosen.zip", null, ByteArrayInputStream(ByteArray(0))) else ok(pack)
+        }.fetch().close()
+        assertEquals(listOf("https://voices.example/pack.zip", "https://voices.example/chosen.zip"), requested)
+        TalkVoiceFolder.remove(store)
+        assertTrue(fails(download { TalkVoiceDownload.Response(300, null, null, ByteArrayInputStream(ByteArray(0))) }) is TalkVoiceDownload.Problem.Redirects)
+        assertEquals(304, (fails(download { TalkVoiceDownload.Response(304, "/chosen.zip", null, ByteArrayInputStream(ByteArray(0))) }) as TalkVoiceDownload.Problem.Status).code)
+    }
+
+    @Test
+    fun aProgressCallbackThatThrowsOnAStagedVoiceReleasesItsLease() {
+        val folder = download { ok(pack) }.fetch().use { it.folder }
+        val failure = runCatching { download { error("no request when the voice is staged") }.fetch(progress = { throw IllegalStateException("listener gone") }) }.exceptionOrNull()
+        assertEquals("listener gone", failure?.message)
+        TalkVoiceFolder.remove(store)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (folder.exists() && System.nanoTime() < deadline) Thread.onSpinWait()
+        assertFalse("the released copy is deleted", folder.exists())
+    }
+
+    @Test
     fun aBodyOfTheWrongSizeIsRefusedAndLeavesNothing() {
         assertTrue(fails(download { ok(pack, length = pack.size + 1L) }) is TalkVoiceDownload.Problem.WrongSize)
         assertTrue(fails(download { ok(pack.copyOf(pack.size - 1), length = null) }) is TalkVoiceDownload.Problem.WrongSize)

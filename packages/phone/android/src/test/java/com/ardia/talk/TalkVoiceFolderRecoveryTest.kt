@@ -1,0 +1,99 @@
+package com.ardia.talk
+
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.Collections
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TalkVoiceFolderRecoveryTest {
+    private val contents = mapOf("config.json" to "{}", "model.q8.gguf" to "weights", "voices/Harper.safetensors" to "harper")
+    private val pinned = contents.map { (path, text) -> TalkVoiceFolder.Pinned(path, text.length.toLong(), sha256(text)) }
+    private val root: File = Files.createTempDirectory("talk-recovery").toFile()
+    private val store = File(root, "store")
+
+    @After
+    fun cleanUp() {
+        TalkVoiceFolder.onSync = {}
+        TalkVoiceFolder.onVerify = {}
+        root.deleteRecursively()
+    }
+
+    private fun install(): File = TalkVoiceFolder.install(store, pinned) { contents.getValue(it.path).byteInputStream() }.use { it.folder }
+
+    @Test
+    fun aMalformedMarkerDirectoryIsRetiredAndTheNextValidCopyStillLoads() {
+        val installed = install()
+        TalkVoiceFolder.resetLeasesForTests(store)
+        val malformed = File(store, "voice-${TalkVoiceFolder.key(pinned)}-0")
+        contents.forEach { (path, text) -> File(malformed, path).apply { parentFile!!.mkdirs() }.writeText(text) }
+        File(malformed, "${TalkVoiceFolder.MARKER}/nested").apply { parentFile!!.mkdirs() }.writeText("x")
+        assertTrue(malformed.name < installed.name)
+
+        assertEquals(installed, TalkVoiceFolder.staged(store, pinned))
+        assertFalse("the malformed copy is retired", malformed.exists())
+        TalkVoiceFolder.use(store, pinned)!!.use { assertEquals(installed, it.folder) }
+    }
+
+    @Test
+    fun aSameSizeOverwriteThatRestoresTheModifiedTimeIsHashedAgain() {
+        val installed = install()
+        assertEquals(installed, TalkVoiceFolder.staged(store, pinned))
+        val model = File(installed, "model.q8.gguf")
+        val modified = Files.getLastModifiedTime(model.toPath())
+        Thread.sleep(20)
+        model.writeText("weightz")
+        Files.setLastModifiedTime(model.toPath(), modified)
+        assertNull(TalkVoiceFolder.staged(store, pinned))
+        assertFalse(installed.exists())
+    }
+
+    @Test
+    fun aCopiedFileChangedBeforeCommitFailsTheInstall() {
+        val failure = runCatching {
+            TalkVoiceFolder.install(store, pinned) { pin ->
+                if (pin.path == "voices/Harper.safetensors") {
+                    val incoming = store.listFiles().orEmpty().single { it.name.startsWith("incoming-") }
+                    Thread.sleep(20)
+                    File(incoming, "model.q8.gguf").writeText("weightz")
+                }
+                contents.getValue(pin.path).byteInputStream()
+            }.close()
+        }.exceptionOrNull()
+        assertTrue("$failure", failure is IllegalStateException)
+        assertNull(TalkVoiceFolder.staged(store, pinned))
+        assertTrue(store.listFiles().orEmpty().none { it.name.startsWith("voice-") || it.name.startsWith("incoming-") })
+    }
+
+    @Test
+    fun reclaimReturnsTheCopyThatSurvivesIt() {
+        val installed = install()
+        assertEquals(installed, TalkVoiceFolder.reclaim(store, pinned))
+        TalkVoiceFolder.resetLeasesForTests(store)
+        File(installed, "model.q8.gguf").writeText("weightz")
+        assertNull(TalkVoiceFolder.reclaim(store, pinned))
+        assertFalse(installed.exists())
+    }
+
+    @Test
+    fun theStoresParentIsSyncedBeforeTheStoreIsUsedAndAgainAfterAFailedSync() {
+        val parent = root.canonicalFile
+        val synced = Collections.synchronizedList(mutableListOf<File>())
+        TalkVoiceFolder.onSync = { dir -> if (dir == parent) throw IOException("simulated parent sync failure") }
+        assertTrue(runCatching { TalkVoiceFolder.makeStore(store) }.isFailure)
+        assertTrue(store.isDirectory)
+        TalkVoiceFolder.onSync = { synced += it }
+        TalkVoiceFolder.makeStore(store)
+        assertEquals(listOf(parent), synced.toList())
+        TalkVoiceFolder.makeStore(store)
+        assertEquals("one sync per process once it succeeds", listOf(parent), synced.toList())
+    }
+
+    private fun sha256(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+}
