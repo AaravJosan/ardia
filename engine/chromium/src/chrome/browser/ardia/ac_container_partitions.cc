@@ -240,6 +240,9 @@ std::unique_ptr<content::WebContents> NewContainerContents(
   }
   std::unique_ptr<content::WebContents> contents = content::WebContents::Create(
       content::WebContents::CreateParams(profile, site_instance.get()));
+  if (!content::SiteInstance::ShouldAssignSiteForURL(url)) {
+    return contents;
+  }
   content::NavigationController::LoadURLParams load(url);
   load.transition_type = ui::PAGE_TRANSITION_TYPED;
   contents->GetController().LoadURLWithParams(load);
