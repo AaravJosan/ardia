@@ -1853,19 +1853,21 @@ impl MacWindow {
                 this.unpresented_frames = this.unpresented_frames.saturating_add(1);
                 return false;
             }
-            if this.renderer.is_display_link_attached()
-                && (!onset || !scene.composited_groups().is_empty())
-            {
+            if !onset && this.renderer.is_display_link_attached() {
                 this.renderer.set_frame_drawable(None);
                 this.stop_display_link();
-                restart_link = !onset;
+                restart_link = true;
             }
             this.pending_material_motion = onset;
             this.renderer.set_presents_with_transaction(true);
         }
         drop(this);
         let drawable = frame_drawable::next_drawable(&self.0);
-        let composited = self.prepare_composited(scene, &drawable);
+        let composited = if onset {
+            composited_groups::Prepared::none()
+        } else {
+            self.prepare_composited(scene, &drawable)
+        };
         let mut this = self.0.lock();
         native_view_layout.apply_composited(&this, scene, &composited.groups);
         native_view_layout.set_traffic_light(this.traffic_light_requests.for_frame());

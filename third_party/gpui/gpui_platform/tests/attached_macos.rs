@@ -4695,6 +4695,11 @@ mod macos {
     }
 
     fn material_motion_submits_on_the_first_display_link_callback() {
+        check_material_onset(false);
+        check_material_onset(true);
+    }
+
+    fn check_material_onset(composited: bool) {
         let platform = MacPlatform::new_attached();
         let host = display_link_host();
         let (window, _) = open_hosted(&platform, 101, &host, None);
@@ -4713,11 +4718,17 @@ mod macos {
                     return;
                 }
                 let window = window.upgrade().unwrap();
-                let mut scene = Scene::default();
-                scene.insert_liquid_glass(region(1, scaled(40., 40., 400., 200.), None));
-                scene.finish();
+                let scene = if composited {
+                    sliding_fade(15, window.scale_factor())
+                } else {
+                    let mut scene = Scene::default();
+                    scene.insert_liquid_glass(region(1, scaled(40., 40., 400., 200.), None));
+                    scene.finish();
+                    scene
+                };
                 let drew = window.draw(&scene);
                 let state = window.debug_state();
+                assert_eq!(state["composited_groups"]["frames"], 0);
                 onset.set(Some((
                     drew,
                     state["frame_source"]["gesture_mode"] == false,
