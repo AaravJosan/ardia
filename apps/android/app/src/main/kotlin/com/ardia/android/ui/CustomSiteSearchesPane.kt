@@ -71,13 +71,19 @@ internal fun CustomSiteSearchesPane(browser: Browser) {
     var revision by remember { mutableStateOf(0) }
     val sites = remember(revision) { runCatching { browser.store.omnibox.siteSearches() }.getOrDefault(emptyList()) }
     var draft by remember { mutableStateOf<SiteSearchDraft?>(null) }
-    SettingsGroup(header = SiteSearchWords.header, footer = if (sites.isEmpty()) SiteSearchWords.empty else SiteSearchWords.footer) {
-        sites.forEach { site ->
-            item { SettingsNavRow(site.name, detail = "${site.keyword} · ${site.host}") { draft = SiteSearchDraft.of(site) } }
+    if (sites.isEmpty()) {
+        SettingsGroup(header = SiteSearchWords.header, footer = "${SiteSearchWords.empty} ${SiteSearchWords.footer}") {
+            item { SettingsButtonRow(SiteSearchWords.add) { draft = SiteSearchDraft() } }
         }
-    }
-    SettingsGroup {
-        item { SettingsButtonRow(SiteSearchWords.add) { draft = SiteSearchDraft() } }
+    } else {
+        SettingsGroup(header = SiteSearchWords.header, footer = SiteSearchWords.footer) {
+            sites.forEach { site ->
+                item { SettingsNavRow(site.name, detail = "${site.keyword} · ${site.host}") { draft = SiteSearchDraft.of(site) } }
+            }
+        }
+        SettingsGroup {
+            item { SettingsButtonRow(SiteSearchWords.add) { draft = SiteSearchDraft() } }
+        }
     }
     draft?.let { shown ->
         SiteSearchEditor(

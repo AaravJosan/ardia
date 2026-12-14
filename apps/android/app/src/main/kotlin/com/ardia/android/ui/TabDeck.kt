@@ -324,11 +324,13 @@ private fun Modifier.deckScroll(scroll: Animatable<Float, *>, g: DeckGeometry, c
             val tracker = VelocityTracker()
             val targets = Channel<Float>(Channel.CONFLATED)
             val follower = launch { for (target in targets) scroll.snapTo(target) }
+            tracker.addPosition(down.uptimeMillis, Offset.Zero)
             tracker.addPosition(drag.uptimeMillis, Offset(dx, 0f))
             targets.trySend(DeckPhysics.scrollDuringDrag(from, dx, g.spacing, count))
             val finished = horizontalDrag(drag.id) { change ->
+                val step = change.positionChange().x
                 change.consume()
-                dx += change.positionChange().x
+                dx += step
                 tracker.addPosition(change.uptimeMillis, Offset(dx, 0f))
                 targets.trySend(DeckPhysics.scrollDuringDrag(from, dx, g.spacing, count))
             }
