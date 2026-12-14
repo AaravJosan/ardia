@@ -1,8 +1,6 @@
 use std::cell::RefCell;
 
-use crate::primitives::favicon::{
-    BoundedLru, Favicon, MAX_TAB_FAVICONS, MAX_TAB_FAVICONS_BYTES, favicon_of,
-};
+use super::{BoundedLru, Favicon, MAX_TAB_FAVICONS, MAX_TAB_FAVICONS_BYTES, favicon_of};
 
 #[derive(Clone)]
 struct PinnedSiteIcon {
@@ -105,8 +103,8 @@ pub fn pinned_tile_face(tab: &ardia_state::tabs::Tab) -> Option<PinnedFace> {
     None
 }
 
-pub fn pinned_site_mark(
-    tab: Option<&ardia_state::TabId>,
+pub(crate) fn pinned_site_mark(
+    tab: &str,
     pinned: &str,
     url: &str,
     shown: Option<&str>,
@@ -120,10 +118,17 @@ pub fn pinned_site_mark(
     if shown.is_some() && ardia_state::omnibox::url::host_of(url) == home {
         return None;
     }
-    let icon = PINNED_SITE_ICONS.with(|memo| {
-        let mut memo = memo.borrow_mut();
-        let known = memo.get(tab?)?;
-        (known.host == home).then(|| known.icon.clone()).flatten()
-    })?;
-    Some(favicon_of(pinned, Some(&icon), custom_icon, ""))
+    PINNED_SITE_ICONS.with(|memo| {
+        let memo = memo.borrow();
+        let known = &memo.entries.get(tab)?.value;
+        if known.host != home {
+            return None;
+        }
+        Some(favicon_of(
+            pinned,
+            Some(known.icon.as_deref()?),
+            custom_icon,
+            "",
+        ))
+    })
 }

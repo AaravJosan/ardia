@@ -165,6 +165,10 @@ impl<K: Eq + Hash + Clone, V> BoundedLru<K, V> {
     }
 }
 
+mod pinned_site_icons;
+pub(crate) use pinned_site_icons::pinned_site_mark;
+pub use pinned_site_icons::{PinnedFace, pinned_tile_face};
+
 mod data_uri;
 pub use data_uri::{
     cached_data_theme, cached_data_uri, decode_data_uri, prime_data_uri, start_data_uri_decoder,
@@ -594,7 +598,7 @@ fn tab_favicon_entry_bytes(id: &ardia_state::TabId, memo: &TabFaviconMemo) -> us
         + favicon_bytes(&memo.shown)
 }
 
-pub(crate) const MAX_TAB_FAVICONS: usize = 4096;
+const MAX_TAB_FAVICONS: usize = 4096;
 
 thread_local! {
     static TAB_FAVICONS: RefCell<BoundedLru<ardia_state::TabId, TabFaviconMemo>> =

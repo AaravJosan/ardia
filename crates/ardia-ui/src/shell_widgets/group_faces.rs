@@ -49,7 +49,7 @@ impl FolderFace {
                         .iter()
                         .take(MAX_FOLDER_MEMBERS)
                         .filter(|member| member.is_object())
-                        .map(TabFace::of)
+                        .map(TabFace::tile)
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -117,7 +117,7 @@ impl NativeWidget for PinnedFolderWidget {
             )
             .child(folders::mosaic(&folder.members, width, |member| {
                 favicon_element(
-                    member.tile_favicon(),
+                    &member.favicon,
                     folders::MOSAIC_CELL,
                     &look.p,
                     cx.image_loader,

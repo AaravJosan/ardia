@@ -9,9 +9,8 @@ use gpui::{
 
 use crate::look::Look;
 use crate::primitives::controls::spinner;
-use crate::primitives::favicon::{Favicon, favicon_of};
+use crate::primitives::favicon::{Favicon, favicon_of, pinned_site_mark};
 use crate::primitives::icons::{Icon, icon};
-use crate::primitives::pinned_site_icons::pinned_site_mark;
 use crate::primitives::theme_bridge::hsla;
 use crate::primitives::unread::{tile_unread, unread_count};
 use crate::scale::px;
@@ -40,7 +39,6 @@ macro_rules! tab_face_props {
 pub(super) struct TabFace {
     pub(super) url: SharedString,
     pinned: SharedString,
-    pinned_mark: Option<Favicon>,
     pub(super) title: SharedString,
     pub(super) favicon: Favicon,
     custom_icon: bool,
@@ -57,6 +55,18 @@ pub(super) struct TabFace {
 
 impl TabFace {
     pub(super) fn of(props: &serde_json::Value) -> TabFace {
+        Self::from_props(props, "")
+    }
+
+    pub(super) fn tile(props: &serde_json::Value) -> TabFace {
+        let pinned = match props.get("pinKind").and_then(serde_json::Value::as_str) {
+            Some("tile") => props.get("homeUrl").and_then(serde_json::Value::as_str),
+            _ => None,
+        };
+        Self::from_props(props, clip(pinned.unwrap_or(""), MAX_FACE_URL_BYTES))
+    }
+
+    fn from_props(props: &serde_json::Value, pinned: &str) -> TabFace {
         let text = |name: &str| props.get(name).and_then(serde_json::Value::as_str);
         let flag = |name: &str| props.get(name).and_then(serde_json::Value::as_bool);
         let url = clip(text("url").unwrap_or(""), MAX_FACE_URL_BYTES);
@@ -65,18 +75,15 @@ impl TabFace {
             clip(text("title").unwrap_or("").trim(), MAX_FACE_TITLE_BYTES),
         );
         let icon = text("icon");
-        let tile = text("pinKind") == Some("tile");
-        let pinned = clip(
-            text("homeUrl").filter(|_| tile).unwrap_or(""),
-            MAX_FACE_URL_BYTES,
-        );
-        let id = text("id").map(ardia_state::TabId::new);
-        let pinned_mark = pinned_site_mark(id.as_ref(), pinned, url, text("favicon"), icon);
+        let shown = text("favicon");
+        let favicon = text("id")
+            .filter(|_| !pinned.is_empty())
+            .and_then(|id| pinned_site_mark(id, pinned, url, shown, icon))
+            .unwrap_or_else(|| favicon_of(url, shown, icon, &title));
         TabFace {
             url: SharedString::from(url.to_owned()),
             pinned: SharedString::from(pinned.to_owned()),
-            pinned_mark,
-            favicon: favicon_of(url, text("favicon"), icon, &title),
+            favicon,
             title: SharedString::from(title),
             custom_icon: icon.is_some_and(|icon| !icon.trim().is_empty()),
             active: flag("active").unwrap_or(false),
@@ -93,10 +100,6 @@ impl TabFace {
                 .and_then(|count| ardia_state::unread::unread_count(count as u64, false)),
             hoverable: flag("hoverable").unwrap_or(true),
         }
-    }
-
-    pub(super) fn tile_favicon(&self) -> &Favicon {
-        self.pinned_mark.as_ref().unwrap_or(&self.favicon)
     }
 
     fn tile_letter(&self) -> String {
@@ -175,7 +178,7 @@ impl NativeWidget for PinnedTileWidget {
         let Some(kit) = window_look(window) else {
             return unstyled(&cx);
         };
-        let face = TabFace::of(cx.props);
+        let face = TabFace::tile(cx.props);
         let width = face_width(&cx, pinned_grid::MIN_TILE);
         let tile = tile_element(&face, &kit, cx.id.clone(), width, &cx)
             .debug_selector(|| "shell-pinned-tile".to_owned());
@@ -220,18 +223,13 @@ pub(super) fn tile_element(
                 look,
                 width,
                 pinned_grid::TileGlyph {
-                    favicon: face.tile_favicon(),
+                    favicon: &face.favicon,
                     selection,
                     custom_icon: face.custom_icon,
                     dimmed: marks.icon_dimmed(),
                     tab: None,
                 },
-                favicon_element(
-                    face.tile_favicon(),
-                    look.icon_points(16.),
-                    &look.p,
-                    cx.image_loader,
-                ),
+                face_glyph(face, look, look.icon_points(16.), cx),
                 None,
             )
         };
@@ -500,7 +498,7 @@ impl NativeWidget for StripTabWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::primitives::pinned_site_icons::pinned_tile_face;
+    use crate::primitives::favicon::pinned_tile_face;
     use serde_json::json;
 
     #[test]
@@ -532,15 +530,15 @@ mod tests {
         let notion_icon = "https://www.notion.so/notion.ico";
         let google = "https://accounts.google.com/signin";
         let google_icon = "https://accounts.google.com/google.ico";
-        let tile = |id: &str, url: &str, favicon: Option<&str>| {
-            TabFace::of(&json!({
+        let props = |id: &str, url: &str, favicon: Option<&str>| {
+            json!({
                 "id": id,
                 "url": url,
                 "title": "Sign in - Google Accounts",
                 "favicon": favicon,
                 "pinKind": "tile",
                 "homeUrl": notion
-            }))
+            })
         };
         let mut drawn = ardia_state::tabs::Tab::new(
             ardia_state::TabId::new("tile-9023"),
@@ -555,48 +553,39 @@ mod tests {
         assert_eq!(pinned_tile_face(&drawn), None);
         let remembered = favicon_of(notion, Some(notion_icon), None, "");
 
-        let home = tile("tile-9023", notion, Some(notion_icon));
-        assert_eq!(home.tile_letter(), "N");
-        assert_eq!(home.tile_favicon(), &home.favicon);
-        let away = tile("tile-9023", google, Some(google_icon));
-        assert_eq!(away.tile_letter(), "N");
-        assert_eq!(away.tile_favicon(), &remembered);
-        assert_ne!(
-            away.tile_favicon(),
-            &away.favicon,
-            "a hover card or row drawn from the same tab still shows the page it is on"
-        );
-        let loading = tile("tile-9023", notion, None);
+        let home = props("tile-9023", notion, Some(notion_icon));
+        assert_eq!(TabFace::tile(&home).tile_letter(), "N");
+        assert_eq!(TabFace::tile(&home).favicon, TabFace::of(&home).favicon);
+        let away = props("tile-9023", google, Some(google_icon));
+        let tile = TabFace::tile(&away);
+        assert_eq!(tile.tile_letter(), "N");
+        assert_eq!(tile.favicon, remembered);
         assert_eq!(
-            loading.tile_favicon(),
-            &remembered,
-            "back home before its icon loads, the tile keeps the icon the sidebar remembered"
-        );
-        let unseen = tile("tile-unseen", google, Some(google_icon));
-        assert_eq!(unseen.tile_letter(), "N");
-        assert_eq!(
-            unseen.tile_favicon(),
-            &unseen.favicon,
-            "with no icon remembered, the tile shows the page's icon, as the sidebar's does"
+            TabFace::of(&away).favicon,
+            favicon_of(google, Some(google_icon), None, "")
         );
 
-        let row = TabFace::of(&json!({
-            "url": "https://accounts.google.com/signin",
-            "title": "Sign in - Google Accounts",
-            "favicon": "https://accounts.google.com/google.ico",
-            "pinKind": "row",
-            "homeUrl": "https://www.notion.so/"
-        }));
-        assert_eq!(row.tile_letter(), "G");
-        assert_eq!(row.tile_favicon(), &row.favicon);
+        let mut stale = away.clone();
+        stale["homeUrl"] = json!("https://example.org/");
+        assert_eq!(TabFace::tile(&stale).favicon, TabFace::of(&away).favicon);
+        let loading = props("tile-9023", notion, None);
+        assert_eq!(TabFace::tile(&loading).favicon, remembered);
+        let unseen = props("tile-unseen", google, Some(google_icon));
+        assert_eq!(TabFace::tile(&unseen).tile_letter(), "N");
+        assert_eq!(TabFace::tile(&unseen).favicon, TabFace::of(&unseen).favicon);
+
+        let mut row = away.clone();
+        row["pinKind"] = json!("row");
+        assert_eq!(TabFace::tile(&row).tile_letter(), "G");
+        assert_eq!(TabFace::tile(&row).favicon, TabFace::of(&row).favicon);
         for home in [json!(null), json!(""), json!("about:blank")] {
-            let unhomed = TabFace::of(&json!({
-                "url": "https://www.notion.so/",
-                "title": "Notion",
-                "pinKind": "tile",
-                "homeUrl": home
-            }));
-            assert_eq!(unhomed.tile_letter(), "N", "{home}");
+            let mut unhomed = away.clone();
+            unhomed["homeUrl"] = home;
+            assert_eq!(TabFace::tile(&unhomed).tile_letter(), "G");
+            assert_eq!(
+                TabFace::tile(&unhomed).favicon,
+                TabFace::of(&unhomed).favicon
+            );
         }
     }
 

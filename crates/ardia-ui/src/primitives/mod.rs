@@ -20,7 +20,6 @@ pub mod icons;
 pub mod list;
 pub mod outer_glow;
 pub mod pinch;
-pub mod pinned_site_icons;
 pub mod pixel_snap;
 pub mod pop_up_menu;
 pub mod presence;
