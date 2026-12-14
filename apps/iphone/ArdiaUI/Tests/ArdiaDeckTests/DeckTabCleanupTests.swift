@@ -34,10 +34,13 @@ nonisolated final class RefusingCore: CoreServices {
   }
 
   func ingestOutbox() async throws(CoreError) -> UInt32 { try await base.ingestOutbox() }
+  func ingestOutboxReport() async throws(CoreError) -> OutboxReport { OutboxReport(applied: try await ingestOutbox()) }
+  func runSyncCycle() async {}
   func checkpoint() async throws(CoreError) { try await base.checkpoint() }
   func trimMemory() { base.trimMemory() }
   func close() async { await base.close() }
   func events() -> AsyncStream<CoreEvent> { base.events() }
+  var omnibox: (any OmniboxServices)? { nil }
 }
 
 struct DeckTabCleanupTests {
