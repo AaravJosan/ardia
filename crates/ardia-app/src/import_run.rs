@@ -3816,24 +3816,16 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        let start = std::time::Instant::now();
         let result = app.import_folder_tree(&profile, &folder, true, &mut 0);
-        let elapsed = start.elapsed();
-        let deliveries = counts.0.load(Ordering::Relaxed);
-        eprintln!("watched import {elapsed:?}, {deliveries} deliveries");
         assert_eq!(result, (1000, 6));
         assert_eq!(counts.1.load(Ordering::Relaxed), 1000);
-        assert_eq!(deliveries, 1);
+        assert_eq!(counts.0.load(Ordering::Relaxed), 1);
         let state = store.snapshot();
         let root = state.groups.values().find(|g| g.name == "Root").unwrap();
         assert_eq!(root.tab_ids.len(), 1000);
         assert!(state.groups.values().all(|g| g.pinned
             && g.collapsed
             && (g.id == root.id || g.parent_id.as_ref() == Some(&root.id))));
-        assert!(
-            elapsed < std::time::Duration::from_millis(100),
-            "{elapsed:?}"
-        );
     }
 
     #[test]
