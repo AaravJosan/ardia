@@ -102,7 +102,7 @@ struct PageBar: View {
         .overlay(alignment: .trailing) {
           PullGhost(fold: fold) { _ in
             Image(systemName: "plus")
-              .font(.system(size: 18, weight: .medium))
+              .font(.system(size: BarGlyph.deckGhost, weight: .medium))
               .frame(width: geometry.control, height: geometry.control)
           }
         }
@@ -380,7 +380,7 @@ private struct PullLeadingGhost: View {
 
   var body: some View {
     if spaces {
-      Image(systemName: "laptopcomputer").font(.system(size: 18, weight: .medium))
+      Image(systemName: "laptopcomputer").font(.system(size: BarGlyph.deckGhost, weight: .medium))
     } else {
       IncognitoEyes(isOpen: true, size: 20)
     }
@@ -391,7 +391,7 @@ private struct PullSearchGhost: View {
   var body: some View {
     HStack(spacing: Spacing.tight) {
       Image(systemName: "magnifyingglass")
-        .font(.system(size: 14, weight: .medium))
+        .font(.system(size: BarGlyph.deckSearch, weight: .medium))
         .foregroundStyle(.secondary)
       Text(String(localized: "Search Tabs"))
         .font(.callout)
@@ -413,6 +413,8 @@ private enum BarGlyph {
   static let nav: CGFloat = 19 * pointPerSide
   static let search: CGFloat = 17 * pointPerSide
   static let menu: CGFloat = 23.3 * pointPerSide
+  static let deckGhost: CGFloat = 18
+  static let deckSearch: CGFloat = 14
 }
 
 private struct MorphID: ViewModifier {
