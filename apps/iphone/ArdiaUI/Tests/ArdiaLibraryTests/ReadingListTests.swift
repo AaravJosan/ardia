@@ -59,6 +59,51 @@ struct ReadingListTests {
     #expect(ReadingListFilter.all.shown(entries, query: "").map(\.title) == ["C", "A", "B"])
   }
 
+  @Test func `a failed load is not an empty reading list`() async {
+    let source = PreviewLibrarySource(readingList: [entry("a", title: "A", minutes: 0)])
+    source.failReadingList(reads: true)
+    let failed = await ReadingListLoad.fetch(from: source, limit: 10)
+    #expect(failed == .failed)
+    #expect(failed.entries == nil)
+    source.failReadingList()
+    let retried = await ReadingListLoad.fetch(from: source, limit: 10)
+    #expect(retried.entries?.map(\.title) == ["A"])
+    let empty = await ReadingListLoad.fetch(from: PreviewLibrarySource(), limit: 10)
+    #expect(empty == .loaded([]))
+  }
+
+  @Test func `edits apply locally and stay when saving works`() async {
+    let source = PreviewLibrarySource(readingList: [entry("a", title: "A", minutes: 0), entry("b", title: "B", minutes: 1)])
+    let start = await ReadingListLoad.fetch(from: source, limit: 10)
+    let stamp = Self.start.addingTimeInterval(600)
+    let read = ReadingListEdit.setRead(url: "https://example.com/a", readAt: stamp)
+    let marked = start.applying(read)
+    #expect(marked.entries?.first { $0.title == "A" }?.readAt == stamp)
+    let recovered = await read.commit(to: source, limit: 10)
+    #expect(recovered == nil)
+    let removed = marked.applying(.remove(url: "https://example.com/b"))
+    #expect(removed.entries?.map(\.title) == ["A"])
+    #expect(ReadingListLoad.failed.applying(read) == .failed)
+    #expect(ReadingListLoad.loading.applying(read) == .loading)
+  }
+
+  @Test func `failed edits reload what is really saved`() async {
+    let source = PreviewLibrarySource(readingList: [entry("a", title: "A", minutes: 0)])
+    source.failReadingList(writes: true)
+    let read = ReadingListEdit.setRead(url: "https://example.com/a", readAt: Self.start)
+    let afterRead = await read.commit(to: source, limit: 10)
+    #expect(afterRead?.entries?.map(\.isRead) == [false])
+    let remove = ReadingListEdit.remove(url: "https://example.com/a")
+    let afterRemove = await remove.commit(to: source, limit: 10)
+    #expect(afterRemove?.entries?.map(\.title) == ["A"])
+    source.failReadingList(reads: true, writes: true)
+    let unreadable = await remove.commit(to: source, limit: 10)
+    #expect(unreadable == .failed)
+    #expect(read.failureTitle == "Couldn’t Mark as Read")
+    #expect(ReadingListEdit.setRead(url: "x", readAt: nil).failureTitle == "Couldn’t Mark as Unread")
+    #expect(remove.failureTitle == "Couldn’t Remove Page")
+  }
+
   @Test func `the library has a reading list section between bookmarks and downloads`() {
     #expect(LibrarySection.allCases == [.history, .bookmarks, .readingList, .downloads])
     #expect(LibrarySection(rawValue: "readingList") == .readingList)

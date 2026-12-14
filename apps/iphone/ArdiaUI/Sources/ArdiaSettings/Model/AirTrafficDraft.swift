@@ -5,7 +5,11 @@ nonisolated public struct AirTrafficDraft: Hashable, Sendable, Identifiable {
   public var id: String
   public var enabled: Bool
   public var kind: AirTrafficCondition.Kind
-  public var text: String
+  public var text: String {
+    didSet {
+      if text.count > Self.mostTextLength { text = Self.capped(text) }
+    }
+  }
   public var target: AirTrafficTarget
   public let isNew: Bool
 
@@ -13,7 +17,7 @@ nonisolated public struct AirTrafficDraft: Hashable, Sendable, Identifiable {
     id = rule.id
     enabled = rule.enabled
     kind = rule.condition.kind
-    text = rule.condition.text
+    text = Self.capped(rule.condition.text)
     target = rule.target
     isNew = false
   }
@@ -27,9 +31,24 @@ nonisolated public struct AirTrafficDraft: Hashable, Sendable, Identifiable {
     isNew = true
   }
 
+  public static let mostTextLength = 2048
+
+  public static func capped(_ text: String) -> String {
+    text.count > mostTextLength ? String(text.prefix(mostTextLength)) : text
+  }
+
+  public static func canonicalHost(_ host: String) -> String {
+    let lowered = host.lowercased()
+    guard !lowered.allSatisfy(\.isASCII), !lowered.contains(where: { "/:?#@[]% ".contains($0) || $0.isWhitespace }) else { return lowered }
+    var components = URLComponents()
+    components.host = lowered
+    guard let encoded = components.encodedHost, !encoded.isEmpty, encoded.allSatisfy(\.isASCII), !encoded.contains("%") else { return lowered }
+    return encoded.lowercased()
+  }
+
   public var condition: AirTrafficCondition {
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    return AirTrafficCondition(kind: kind, text: kind == .site ? trimmed.lowercased() : trimmed)
+    let trimmed = Self.capped(text).trimmingCharacters(in: .whitespacesAndNewlines)
+    return AirTrafficCondition(kind: kind, text: kind == .site ? Self.canonicalHost(trimmed) : trimmed)
   }
 
   public var rule: AirTrafficRule {

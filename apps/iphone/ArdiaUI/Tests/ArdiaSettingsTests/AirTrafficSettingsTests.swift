@@ -41,6 +41,38 @@ struct AirTrafficSettingsTests {
     #expect(draft.rule == AirTrafficRule(id: "r", enabled: true, condition: .anyLink, target: .incognito))
   }
 
+  @Test func `site rules store internationalized hosts in their encoded form`() {
+    var draft = AirTrafficDraft(newRuleTargeting: .incognito, id: "r")
+    draft.text = " Bücher.de "
+    #expect(draft.condition == .site(host: "xn--bcher-kva.de"))
+    draft.text = "example.com"
+    #expect(draft.condition == .site(host: "example.com"))
+    #expect(AirTrafficDraft.canonicalHost("bücher.de") == "xn--bcher-kva.de")
+    #expect(AirTrafficDraft.canonicalHost("Example.COM") == "example.com")
+    #expect(AirTrafficDraft.canonicalHost("https://bücher.de") == "https://bücher.de")
+    draft.kind = .contains
+    draft.text = "bücher"
+    #expect(draft.condition == .contains(text: "bücher"))
+  }
+
+  @Test func `pasted rule text is capped for every text condition`() {
+    let huge = String(repeating: "a", count: 100_000) + "*"
+    for kind in AirTrafficCondition.Kind.allCases where kind.takesText {
+      var draft = AirTrafficDraft(newRuleTargeting: .incognito, id: "r")
+      draft.kind = kind
+      draft.text = huge
+      let stored = draft.text.count
+      let saved = draft.condition.text.count
+      #expect(stored == AirTrafficDraft.mostTextLength)
+      #expect(saved <= AirTrafficDraft.mostTextLength)
+    }
+    let long = AirTrafficRule(id: "x", condition: .pattern(pattern: huge), target: .incognito)
+    let loaded = AirTrafficDraft(rule: long)
+    #expect(loaded.text.count == AirTrafficDraft.mostTextLength)
+    #expect(loaded.rule.condition.text.count == AirTrafficDraft.mostTextLength)
+    #expect(AirTrafficDraft.capped("short") == "short")
+  }
+
   @Test func `editing an existing rule keeps its id and settings`() {
     let rule = AirTrafficRule(id: "x", enabled: false, condition: .pattern(pattern: "*://*.figma.com/*"), target: .space(id: "work"))
     let draft = AirTrafficDraft(rule: rule)

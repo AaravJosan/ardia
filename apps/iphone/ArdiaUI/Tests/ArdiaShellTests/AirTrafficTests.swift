@@ -154,6 +154,42 @@ struct AirTrafficRoutingTests {
     #expect(moves == [selected + "|work"])
     #expect(model.selectedTab?.isPrivate == false)
     #expect(!model.isIncognito)
+    #expect(model.toasts.current == nil)
+  }
+
+  @Test func `a missing space keeps the tab here and says so`() throws {
+    let (model, _) = try routedModel(rules: [AirTrafficRule(condition: .site(host: "github.com"), target: .space(id: "gone"))])
+    model.moveTabToSpace = { _, _ in false }
+    model.receive(url: try #require(URL(string: "https://github.com/a")))
+    #expect(model.shell.surface == .browsing)
+    #expect(model.selectedTab?.url == "https://github.com/a")
+    #expect(model.selectedTab?.isPrivate == false)
+    #expect(model.toasts.current?.key == "space-unavailable")
+    #expect(model.toasts.current?.tone == .warning)
+  }
+
+  @Test func `a failed incognito open keeps the current mode`() async throws {
+    let core = PreviewCoreServices.demo()
+    let model = AppModel(core: core, toastClock: ManualClock())
+    let store = AirTrafficStore(defaults: try freshDefaults())
+    store.add(AirTrafficRule(condition: .site(host: "bank.example"), target: .incognito))
+    model.airTraffic = store
+    let url = try core.validateExternalUrl("https://bank.example/login", source: .typed)
+    await core.close()
+    #expect(model.openRouted(url) == .incognito)
+    #expect(!model.isIncognito)
+    #expect(model.selectedTab?.isPrivate != true)
+  }
+
+  @Test func `a failed normal open leaves incognito on`() async throws {
+    let core = PreviewCoreServices.demo()
+    let model = AppModel(core: core, toastClock: ManualClock())
+    model.airTraffic = AirTrafficStore(defaults: try freshDefaults())
+    model.isIncognito = true
+    let url = try core.validateExternalUrl("https://example.com/", source: .typed)
+    await core.close()
+    #expect(model.openRouted(url) == nil)
+    #expect(model.isIncognito)
   }
 
   @Test func `links no rule matches open normally`() throws {

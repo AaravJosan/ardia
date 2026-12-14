@@ -223,17 +223,25 @@ public final class AppModel {
     let target = airTraffic?.target(for: url.url)
     switch target {
     case .incognito:
-      isIncognito = true
-      openPage(url, isPrivate: true)
+      openPage(url, settingIncognito: true)
     case .space(let spaceID):
-      isIncognito = false
-      guard openPage(url), let tabID = tabs.selectedId else { return target }
-      _ = moveTabToSpace(tabID, spaceID)
+      guard openPage(url, settingIncognito: false), let tabID = tabs.selectedId else { return target }
+      if !moveTabToSpace(tabID, spaceID) { toasts.show(.spaceUnavailable()) }
     case nil:
-      isIncognito = false
-      openPage(url)
+      openPage(url, settingIncognito: false)
     }
     return target
+  }
+
+  @discardableResult
+  private func openPage(_ url: ValidatedUrl, settingIncognito incognito: Bool) -> Bool {
+    let previous = isIncognito
+    isIncognito = incognito
+    guard openPage(url, isPrivate: incognito) else {
+      isIncognito = previous
+      return false
+    }
+    return true
   }
 
   private func isStillCurrent(epoch: Int, receivedAt: ContinuousClock.Instant) -> Bool {

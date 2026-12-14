@@ -8,7 +8,9 @@ struct ReadingListView: View {
 
   @Environment(AppModel.self) private var app
   @Environment(LibraryStore.self) private var store
-  @State private var entries: [ReadingListEntry]?
+  @State private var load: ReadingListLoad = .loading
+  @State private var loadAttempt = 0
+  @State private var failedEdit: ReadingListEdit?
   @State private var filter: ReadingListFilter = .unread
   @State private var query = ""
 
@@ -25,16 +27,37 @@ struct ReadingListView: View {
     }
     .background(Color(.systemGroupedBackground))
     .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Reading List")
-    .task {
-      let result = (try? await store.source.readingList(unreadOnly: false, limit: Self.loadLimit)) ?? []
+    .task(id: loadAttempt) {
+      let result = await ReadingListLoad.fetch(from: store.source, limit: Self.loadLimit)
       guard !Task.isCancelled else { return }
-      entries = result
+      load = result
     }
+    .alert(Text(failedEdit?.failureTitle ?? ""), isPresented: failureShown, presenting: failedEdit) { _ in
+      Button("OK", role: .cancel) {}
+    } message: { _ in
+      Text("Your Reading List was reloaded to show what’s saved.")
+    }
+  }
+
+  private var failureShown: Binding<Bool> {
+    Binding(get: { failedEdit != nil }, set: { if !$0 { failedEdit = nil } })
   }
 
   @ViewBuilder
   private var content: some View {
-    if let entries {
+    switch load {
+    case .loading:
+      Color.clear
+    case .failed:
+      ContentUnavailableView {
+        Label("Couldn’t Load Reading List", systemImage: "exclamationmark.triangle")
+      } description: {
+        Text("Something went wrong reading your saved pages.")
+      } actions: {
+        Button("Retry", action: retry)
+          .buttonStyle(.ardia(.secondary))
+      }
+    case .loaded(let entries):
       let shown = filter.shown(entries, query: query)
       if shown.isEmpty {
         empty(hasEntries: !entries.isEmpty)
@@ -53,9 +76,12 @@ struct ReadingListView: View {
         }
         .modifier(LibraryListStyle())
       }
-    } else {
-      Color.clear
     }
+  }
+
+  private func retry() {
+    load = .loading
+    loadAttempt += 1
   }
 
   @ViewBuilder
@@ -82,19 +108,21 @@ struct ReadingListView: View {
   }
 
   private func setRead(_ entry: ReadingListEntry, read: Bool) {
-    let source = store.source
-    let stamp = store.now()
-    withAnimation(Motion.snap.animation) {
-      guard let index = entries?.firstIndex(where: { $0.url == entry.url }) else { return }
-      entries?[index].readAt = read ? stamp : nil
-    }
-    Task { try? await source.markReadingListItem(url: entry.url, read: read) }
+    apply(.setRead(url: entry.url, readAt: read ? store.now() : nil))
   }
 
   private func remove(_ entry: ReadingListEntry) {
+    apply(.remove(url: entry.url))
+  }
+
+  private func apply(_ edit: ReadingListEdit) {
     let source = store.source
-    withAnimation(Motion.snap.animation) { entries?.removeAll { $0.url == entry.url } }
-    Task { try? await source.removeFromReadingList(urls: [entry.url]) }
+    withAnimation(Motion.snap.animation) { load = load.applying(edit) }
+    Task {
+      guard let recovered = await edit.commit(to: source, limit: Self.loadLimit) else { return }
+      withAnimation(Motion.snap.animation) { load = recovered }
+      failedEdit = edit
+    }
   }
 }
 

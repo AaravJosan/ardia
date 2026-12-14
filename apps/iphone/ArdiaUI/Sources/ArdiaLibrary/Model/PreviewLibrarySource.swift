@@ -11,7 +11,11 @@ public nonisolated final class PreviewLibrarySource: LibrarySource {
     var downloads: [DownloadItem]
     var interval: ArchiveInterval
     var spaces: SpacesState
+    var failsReadingListReads = false
+    var failsReadingListWrites = false
   }
+
+  public nonisolated struct Unavailable: Error {}
 
   private let state: Mutex<State>
   private let now: @Sendable () -> Date
@@ -74,8 +78,16 @@ public nonisolated final class PreviewLibrarySource: LibrarySource {
     state.withLock { $0.bookmarks.filter { !$0.isFolder && Self.matches(query, $0.title, $0.url ?? "") } }
   }
 
+  public func failReadingList(reads: Bool = false, writes: Bool = false) {
+    state.withLock { state in
+      state.failsReadingListReads = reads
+      state.failsReadingListWrites = writes
+    }
+  }
+
   public func readingList(unreadOnly: Bool, limit: Int) async throws -> [ReadingListEntry] {
-    let all = state.withLock { $0.readingList }
+    let (all, fails) = state.withLock { ($0.readingList, $0.failsReadingListReads) }
+    if fails { throw Unavailable() }
     return Array((unreadOnly ? ReadingListFilter.unread : .all).shown(all, query: "").prefix(max(limit, 0)))
   }
 
@@ -96,6 +108,7 @@ public nonisolated final class PreviewLibrarySource: LibrarySource {
   }
 
   public func markReadingListItem(url: String, read: Bool) async throws {
+    if state.withLock({ $0.failsReadingListWrites }) { throw Unavailable() }
     let stamp = now()
     state.withLock { state in
       guard let index = state.readingList.firstIndex(where: { $0.url == url }) else { return }
@@ -104,6 +117,7 @@ public nonisolated final class PreviewLibrarySource: LibrarySource {
   }
 
   public func removeFromReadingList(urls: [String]) async throws {
+    if state.withLock({ $0.failsReadingListWrites }) { throw Unavailable() }
     let set = Set(urls)
     state.withLock { $0.readingList.removeAll { set.contains($0.url) } }
   }
