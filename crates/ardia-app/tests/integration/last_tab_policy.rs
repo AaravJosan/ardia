@@ -70,3 +70,33 @@ fn an_engine_that_closes_windows_with_the_last_tab_keeps_the_default() {
         assert!(!leaves_empty_window(&h.state(), &page), "{policy:?}");
     }
 }
+
+#[test]
+fn a_cmd_w_waiting_on_beforeunload_keeps_the_window_after_the_other_tab_closes() {
+    let h = harness(Some(false));
+    let (window, draft) = lone_page(&h);
+    let other = h.open(&window, "https://other.example/");
+    h.act(Action::ActivateTab { tab: draft.clone() });
+    let live = h.live(&draft);
+    h.engine.set_asks_before_leaving(live, true).unwrap();
+    assert!(!leaves_empty_window(&h.state(), &draft));
+    h.app.run_menu_command("closeTab", None).unwrap();
+    h.pump();
+    assert_eq!(h.engine.leave_prompts(), vec![live]);
+    assert!(h.state().tab(draft.as_str()).is_some());
+    h.act(Action::CloseTabs {
+        tabs: vec![other.clone()],
+        last_closes_window: false,
+    });
+    assert!(h.state().tab(other.as_str()).is_none());
+    assert!(h.engine.answer_leave_prompt(live, true));
+    h.pump();
+    let state = h.state();
+    assert!(state.tab(draft.as_str()).is_none());
+    assert!(state.window(window.as_str()).is_some());
+    assert!(
+        state
+            .active_tab(window.as_str())
+            .is_some_and(|t| state.is_empty_card_tab(t))
+    );
+}

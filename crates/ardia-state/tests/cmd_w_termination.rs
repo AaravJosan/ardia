@@ -798,3 +798,21 @@ fn the_last_tab_keeps_its_window_when_the_engine_says_so() {
         check_invariants(&w.state);
     }
 }
+
+#[test]
+fn a_close_started_before_the_other_tab_left_still_keeps_the_window_when_the_engine_says_so() {
+    let (mut w, win, blank) = world_with(None);
+    w.act(Action::SetLastTabKeepsWindow { keeps: true });
+    let pages = open_named(&mut w, &win, &["draft", "other"]);
+    load_tabs(&mut w, &pages);
+    w.close(&[&blank]);
+    let (draft, other) = (&pages[0], &pages[1]);
+    let leaves = w.state.leaves_empty_window(draft);
+    assert!(!leaves);
+    close_tab(&mut w, other, false);
+    close_tab(&mut w, draft, !leaves);
+    assert!(w.state.windows.contains_key(&win));
+    let landed = w.active(&win);
+    assert!(w.state.is_empty_card_tab(&w.state.tabs[&landed]));
+    check_invariants(&w.state);
+}
