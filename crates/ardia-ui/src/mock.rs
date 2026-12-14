@@ -24,6 +24,7 @@ use crate::host_data::{
 use crate::pages::reader::ReaderStatus;
 
 mod find;
+mod page_frames;
 
 pub const ZOOM_LEVELS: [f64; 17] = [
     0.25,
@@ -376,6 +377,8 @@ struct Recorded {
     page_focus_asks: Vec<TabId>,
     pages_to_refocus: Vec<(WindowId, TabId)>,
     page_frames: HashMap<TabId, ardia_engine::PageFrame>,
+    #[cfg(test)]
+    frame_probes: usize,
     page_overlays: HashMap<TabId, crate::window::page_overlays::PageOverlay>,
     icon_themes: HashMap<TabId, IconTheme>,
     find_matches: u32,
@@ -986,14 +989,6 @@ impl MockUiHost {
         match layout {
             Some(layout) => recorded.devtools_layouts.insert(tab, layout),
             None => recorded.devtools_layouts.remove(&tab),
-        };
-    }
-
-    pub fn set_page_frame(&self, tab: TabId, frame: Option<ardia_engine::PageFrame>) {
-        let mut recorded = self.recorded.lock();
-        match frame {
-            Some(frame) => recorded.page_frames.insert(tab, frame),
-            None => recorded.page_frames.remove(&tab),
         };
     }
 
@@ -2219,7 +2214,7 @@ impl UiHost for MockUiHost {
     }
 
     fn page_frame(&self, tab_id: &TabId) -> Option<ardia_engine::PageFrame> {
-        self.recorded.lock().page_frames.get(tab_id).copied()
+        self.recorded.lock().probe_frame(tab_id)
     }
 
     fn page_draw_state(
