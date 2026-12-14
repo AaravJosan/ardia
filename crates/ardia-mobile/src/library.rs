@@ -107,10 +107,9 @@ pub struct BookmarkAdded {
 impl Tabs {
     #[must_use]
     pub fn spaces(&self) -> Vec<Space> {
-        let snapshot = self.inner.store.snapshot();
         self.inner
-            .spaces
-            .list(&self.inner.store.spaces(), &snapshot.open)
+            .store
+            .with_tabs(|data| self.inner.spaces.list(&data.spaces, &data.open))
     }
 
     #[must_use]

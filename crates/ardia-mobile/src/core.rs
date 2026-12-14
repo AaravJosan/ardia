@@ -41,6 +41,11 @@ pub struct TabsChange {
     pub reopened_ids: Vec<String>,
     pub ended_page_ids: Vec<String>,
     pub selected_id: Option<String>,
+    pub upserted: Vec<Tab>,
+    pub removed_ids: Vec<String>,
+    pub clear_archived: bool,
+    pub archived_count: u64,
+    pub can_reopen: bool,
 }
 
 impl From<TabsOutcome> for TabsChange {
@@ -51,6 +56,11 @@ impl From<TabsOutcome> for TabsChange {
             reopened_ids: outcome.reopened,
             ended_page_ids: outcome.delta.ended_pages,
             selected_id: outcome.selected_id,
+            upserted: outcome.delta.put,
+            removed_ids: outcome.delta.remove,
+            clear_archived: outcome.delta.clear_archived,
+            archived_count: outcome.archived_count,
+            can_reopen: outcome.can_reopen,
         }
     }
 }
@@ -411,15 +421,12 @@ impl Tabs {
         Ok(self.inner.store.apply(action, now_ms)?.into())
     }
 
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn commit_navigation(
         &self,
         commit: NavigationCommit,
     ) -> CoreResult<NavigationOutcome> {
-        let store = Arc::clone(&self.inner.store);
-        self.inner
-            .worker
-            .run(move || Ok(store.commit_navigation(commit)?))
-            .await
+        Ok(self.inner.store.commit_navigation(commit)?)
     }
 
     #[must_use]
