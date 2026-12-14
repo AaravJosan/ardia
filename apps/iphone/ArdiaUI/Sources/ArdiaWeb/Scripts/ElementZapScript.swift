@@ -203,18 +203,28 @@ nonisolated public enum ElementZapScript {
         if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) { start.moved = true; }
       };
       const cancel = () => { state.start = null; };
+      const pickAt = (x, y) => {
+        const el = document.elementFromPoint(x, y);
+        post({ type: 'pick', chain: outside(el) ? [] : chainFrom(el) });
+      };
       const up = (event) => {
         const start = state.start;
         state.start = null;
         if (!state.picking || !start || start.moved || !event.isPrimary) { return; }
         swallow(event);
-        const el = document.elementFromPoint(event.clientX, event.clientY);
-        post({ type: 'pick', chain: outside(el) ? [] : chainFrom(el) });
+        state.pickedAt = Date.now();
+        pickAt(event.clientX, event.clientY);
+      };
+      const tapped = (event) => {
+        swallow(event);
+        if (!state.picking) { return; }
+        if (state.pickedAt && Date.now() - state.pickedAt < 400) { return; }
+        pickAt(event.clientX, event.clientY);
       };
       const reflow = () => { if (state.picking) { requestAnimationFrame(place); } };
       const listeners = [
         ['pointerdown', down], ['pointermove', move], ['pointercancel', cancel], ['pointerup', up],
-        ['click', swallow], ['dblclick', swallow], ['auxclick', swallow], ['contextmenu', swallow],
+        ['click', tapped], ['dblclick', swallow], ['auxclick', swallow], ['contextmenu', swallow],
         ['mousedown', swallow], ['mouseup', swallow], ['touchend', swallow], ['submit', swallow],
         ['scroll', reflow], ['resize', reflow],
       ];
@@ -222,6 +232,7 @@ nonisolated public enum ElementZapScript {
         if (state.picking) { return true; }
         state.picking = true;
         state.picked = null;
+        state.pickedAt = 0;
         for (const [name, handler] of listeners) { window.addEventListener(name, handler, { capture: true, passive: false }); }
         place();
         return true;
@@ -230,6 +241,7 @@ nonisolated public enum ElementZapScript {
         state.picking = false;
         state.picked = null;
         state.start = null;
+        state.pickedAt = 0;
         for (const [name, handler] of listeners) { window.removeEventListener(name, handler, { capture: true }); }
         if (state.box) { state.box.remove(); }
         state.box = null;
