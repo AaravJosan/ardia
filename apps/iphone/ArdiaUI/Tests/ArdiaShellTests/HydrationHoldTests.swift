@@ -1,3 +1,4 @@
+import ArdiaDesign
 import Synchronization
 import Testing
 @testable import ArdiaShell
