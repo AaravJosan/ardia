@@ -119,6 +119,24 @@ fn layout_imp(next: NextMethod) -> Imp {
     unsafe { ffi::imp_implementationWithBlock(RcBlock::as_ptr(&block).cast()) }
 }
 
+fn update_constraints_imp(next: NextMethod) -> Imp {
+    type UpdateConstraints = unsafe extern "C-unwind" fn(*mut AnyObject, Sel);
+    let block = RcBlock::new(move |this: *mut AnyObject| {
+        super::layout_writes::with_window_layout(this as usize, || match next {
+            NextMethod::Own(original) => unsafe {
+                mem::transmute::<Imp, UpdateConstraints>(original)(
+                    this,
+                    sel!(updateConstraintsIfNeeded),
+                );
+            },
+            NextMethod::Superclass(superclass) => unsafe {
+                let _: () = msg_send![super(this, superclass), updateConstraintsIfNeeded];
+            },
+        });
+    });
+    unsafe { ffi::imp_implementationWithBlock(RcBlock::as_ptr(&block).cast()) }
+}
+
 pub(super) unsafe fn prepare(window: *mut AnyObject) -> anyhow::Result<()> {
     anyhow::ensure!(
         window_state(window).is_none(),
@@ -129,6 +147,13 @@ pub(super) unsafe fn prepare(window: *mut AnyObject) -> anyhow::Result<()> {
         unsafe { patch_method(window, sel!(layoutIfNeeded), layout_imp) },
         "could not guard the host NSWindow layout pass"
     );
+    let _ = unsafe {
+        patch_method(
+            window,
+            sel!(updateConstraintsIfNeeded),
+            update_constraints_imp,
+        )
+    };
     Ok(())
 }
 

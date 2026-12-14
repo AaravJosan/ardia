@@ -446,12 +446,19 @@ unsafe fn build_window_class(name: &CStr, superclass: &AnyClass) -> *const AnyCl
         decl.add_method(sel!(dealloc), dealloc_window as extern "C" fn(_, Sel));
         native_views::add_window_methods(&mut decl);
         key_appearance::add_window_methods(&mut decl, superclass);
-        let layout = if superclass == class!(NSPanel) {
-            layout_writes::panel_layout
+        let (layout, update_constraints) = if superclass == class!(NSPanel) {
+            (
+                layout_writes::panel_layout as extern "C-unwind" fn(_, Sel),
+                layout_writes::panel_update_constraints as extern "C-unwind" fn(_, Sel),
+            )
         } else {
-            layout_writes::window_layout
+            (
+                layout_writes::window_layout as extern "C-unwind" fn(_, Sel),
+                layout_writes::window_update_constraints as extern "C-unwind" fn(_, Sel),
+            )
         };
-        decl.add_method(sel!(layoutIfNeeded), layout as extern "C-unwind" fn(_, Sel));
+        decl.add_method(sel!(layoutIfNeeded), layout);
+        decl.add_method(sel!(updateConstraintsIfNeeded), update_constraints);
 
         decl.add_method(
             sel!(canBecomeMainWindow),
@@ -2108,12 +2115,16 @@ impl Drop for MacWindow {
             for view in &native_views {
                 native_views::note_native_view_hiding(view);
             }
-            if !host_closed {
+            let in_callbacks = layout_writes::in_layout_or_display_callback();
+            if !host_closed && !in_callbacks {
                 detached.restore_chrome();
             }
             foreground_executor
                 .spawn(async move {
                     layout_writes::after_callbacks().await;
+                    if !host_closed && in_callbacks {
+                        detached.restore_chrome();
+                    }
                     detached.finish(native_views.into_iter().chain(blurred_view), host_closed);
                     if let Some(glass) = glass {
                         glass.remove();
@@ -2573,13 +2584,11 @@ impl PlatformWindow for MacWindow {
     }
 
     fn set_title(&mut self, title: &str) {
-        unsafe {
-            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-            let window = self.0.lock().native_window;
-            let title = ns_string(title);
-            let _: () = msg_send![app, changeWindowsItem:window, title:title, filename:false];
-            let _: () = msg_send![window, setTitle: title];
-            place_traffic_lights(&self.0);
+        if layout_writes::in_layout_or_display_callback() {
+            let title = title.to_owned();
+            after_window_callbacks(&self.0, move |state| apply_title(state, &title));
+        } else {
+            apply_title(&self.0, title);
         }
     }
 
@@ -2598,8 +2607,7 @@ impl PlatformWindow for MacWindow {
 
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
         let opaque = background_appearance == WindowBackgroundAppearance::Opaque;
-        let blurred = background_appearance == WindowBackgroundAppearance::Blurred;
-        let (native_window, content_view, removed_blur_view, adds_blur_view) = {
+        {
             let mut this = self.0.as_ref().lock();
             this.background_appearance = background_appearance;
             this.renderer.update_transparency(!opaque);
@@ -2607,52 +2615,8 @@ impl PlatformWindow for MacWindow {
             if let Some(host) = &mut this.host {
                 host.save_chrome();
             }
-            let removed_blur_view = this.blurred_view.take_if(|_| !blurred);
-            let adds_blur_view = blurred && this.blurred_view.is_none();
-            (
-                this.native_window,
-                this.host_view(),
-                removed_blur_view,
-                adds_blur_view,
-            )
-        };
-
-        unsafe {
-            let _: () = msg_send![native_window, setOpaque: opaque.to_objc()];
-            let background_color = if opaque {
-                NSColor::colorWithSRGBRed_green_blue_alpha(0f64, 0f64, 0f64, 1f64)
-            } else {
-                // Not using `+[NSColor clearColor]` to avoid broken shadow.
-                NSColor::colorWithSRGBRed_green_blue_alpha(0f64, 0f64, 0f64, 0.0001)
-            };
-            let _: () = msg_send![native_window, setBackgroundColor: &*background_color];
         }
-        update_backdrop(&self.0);
-        unsafe {
-            if let Some(blur_view) = removed_blur_view {
-                blur_view.removeFromSuperview();
-            }
-            if let Some(content_view) = content_view.filter(|_| adds_blur_view) {
-                let frame = content_view.bounds();
-                let blur_view: *mut AnyObject = msg_send![BLURRED_VIEW_CLASS, alloc];
-                let blur_view: *mut AnyObject = msg_send![blur_view, initWithFrame: frame];
-                if let Some(blur_view) = Retained::from_raw(blur_view.cast::<NSView>()) {
-                    blur_view.setAutoresizingMask(
-                        NSAutoresizingMaskOptions::ViewWidthSizable
-                            | NSAutoresizingMaskOptions::ViewHeightSizable,
-                    );
-                    content_view.addSubview_positioned_relativeTo(
-                        &blur_view,
-                        NSWindowOrderingMode::Below,
-                        None,
-                    );
-                    let stale = self.0.lock().blurred_view.replace(blur_view);
-                    if let Some(stale) = stale {
-                        stale.removeFromSuperview();
-                    }
-                }
-            }
-        }
+        apply_background_appearance(&self.0);
     }
 
     fn background_appearance(&self) -> WindowBackgroundAppearance {
@@ -2664,26 +2628,23 @@ impl PlatformWindow for MacWindow {
     }
 
     fn set_edited(&mut self, edited: bool) {
-        unsafe {
-            let window = self.0.lock().native_window;
-            msg_send![window, setDocumentEdited: edited.to_objc()]
+        if layout_writes::in_layout_or_display_callback() {
+            after_window_callbacks(&self.0, move |state| apply_edited(state, edited));
+        } else {
+            apply_edited(&self.0, edited);
         }
-
-        // Changing the document edited state resets the traffic light position,
-        // so we have to move it again.
-        place_traffic_lights(&self.0);
     }
 
     fn set_document_path(&self, path: Option<&std::path::Path>) {
-        unsafe {
-            let window = self.0.lock().native_window;
-            let filename = path.map_or(ns_string(""), |p| ns_string(&p.to_string_lossy()));
-            let _: () = msg_send![window, setRepresentedFilename: filename];
+        if layout_writes::in_layout_or_display_callback() {
+            let filename = path
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            after_window_callbacks(&self.0, move |state| apply_document_path(state, &filename));
+        } else {
+            let filename = path.map(|p| p.to_string_lossy());
+            apply_document_path(&self.0, filename.as_deref().unwrap_or(""));
         }
-
-        // Changing the document path state resets the traffic light position,
-        // so we have to move it again.
-        place_traffic_lights(&self.0);
     }
 
     fn show_character_palette(&self) {
@@ -3692,6 +3653,90 @@ fn after_window_callbacks(
         .detach();
 }
 
+fn apply_title(window_state: &Rc<Mutex<MacWindowState>>, title: &str) {
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let window = window_state.lock().native_window;
+        let title = ns_string(title);
+        let _: () = msg_send![app, changeWindowsItem:window, title:title, filename:false];
+        let _: () = msg_send![window, setTitle: title];
+    }
+    place_traffic_lights(window_state);
+}
+
+fn apply_edited(window_state: &Rc<Mutex<MacWindowState>>, edited: bool) {
+    unsafe {
+        let window = window_state.lock().native_window;
+        let _: () = msg_send![window, setDocumentEdited: edited.to_objc()];
+    }
+    place_traffic_lights(window_state);
+}
+
+fn apply_document_path(window_state: &Rc<Mutex<MacWindowState>>, filename: &str) {
+    unsafe {
+        let window = window_state.lock().native_window;
+        let filename = ns_string(filename);
+        let _: () = msg_send![window, setRepresentedFilename: filename];
+    }
+    place_traffic_lights(window_state);
+}
+
+fn apply_background_appearance(window_state: &Rc<Mutex<MacWindowState>>) {
+    if layout_writes::in_layout_or_display_callback() {
+        after_window_callbacks(window_state, apply_background_appearance);
+        return;
+    }
+    let (opaque, native_window, content_view, removed_blur_view, adds_blur_view) = {
+        let mut this = window_state.as_ref().lock();
+        let opaque = this.background_appearance == WindowBackgroundAppearance::Opaque;
+        let blurred = this.background_appearance == WindowBackgroundAppearance::Blurred;
+        let removed_blur_view = this.blurred_view.take_if(|_| !blurred);
+        let adds_blur_view = blurred && this.blurred_view.is_none();
+        (
+            opaque,
+            this.native_window,
+            this.host_view(),
+            removed_blur_view,
+            adds_blur_view,
+        )
+    };
+    unsafe {
+        let _: () = msg_send![native_window, setOpaque: opaque.to_objc()];
+        let background_color = if opaque {
+            NSColor::colorWithSRGBRed_green_blue_alpha(0f64, 0f64, 0f64, 1f64)
+        } else {
+            NSColor::colorWithSRGBRed_green_blue_alpha(0f64, 0f64, 0f64, 0.0001)
+        };
+        let _: () = msg_send![native_window, setBackgroundColor: &*background_color];
+    }
+    update_backdrop(window_state);
+    unsafe {
+        if let Some(blur_view) = removed_blur_view {
+            blur_view.removeFromSuperview();
+        }
+        if let Some(content_view) = content_view.filter(|_| adds_blur_view) {
+            let frame = content_view.bounds();
+            let blur_view: *mut AnyObject = msg_send![BLURRED_VIEW_CLASS, alloc];
+            let blur_view: *mut AnyObject = msg_send![blur_view, initWithFrame: frame];
+            if let Some(blur_view) = Retained::from_raw(blur_view.cast::<NSView>()) {
+                blur_view.setAutoresizingMask(
+                    NSAutoresizingMaskOptions::ViewWidthSizable
+                        | NSAutoresizingMaskOptions::ViewHeightSizable,
+                );
+                content_view.addSubview_positioned_relativeTo(
+                    &blur_view,
+                    NSWindowOrderingMode::Below,
+                    None,
+                );
+                let stale = window_state.lock().blurred_view.replace(blur_view);
+                if let Some(stale) = stale {
+                    stale.removeFromSuperview();
+                }
+            }
+        }
+    }
+}
+
 fn update_backdrop(window_state: &Rc<Mutex<MacWindowState>>) {
     if layout_writes::in_layout_or_display_callback() {
         after_window_callbacks(window_state, update_backdrop);
@@ -4683,7 +4728,11 @@ extern "C" fn window_will_enter_fullscreen(this: &AnyObject, _: Sel, _: *mut Any
     lock.is_entering_fullscreen = true;
     lock.is_exiting_fullscreen = false;
     lock.pre_fullscreen_traffic_light_frames = lock.traffic_light_frames;
-    lock.restore_traffic_light();
+    if !layout_writes::in_layout_or_display_callback() {
+        lock.restore_traffic_light();
+    } else {
+        lock.schedule_host_button_restore();
+    }
     lock.apply_fullscreen_titlebar_opacity();
     drop(lock);
     sync_fullscreen_backdrop(&window_state);
@@ -4701,8 +4750,8 @@ extern "C" fn window_did_fail_to_enter_fullscreen(this: &AnyObject, _: Sel, _: *
     lock.is_entering_fullscreen = false;
     lock.restore_windowed_titlebar_transparency();
     lock.traffic_light_frames = lock.pre_fullscreen_traffic_light_frames.take();
-    lock.move_traffic_light();
     drop(lock);
+    place_traffic_lights(&window_state);
     sync_fullscreen_backdrop(&window_state);
 }
 
@@ -4711,8 +4760,8 @@ extern "C" fn window_will_exit_fullscreen(this: &AnyObject, _: Sel, _: *mut AnyO
     let mut lock = window_state.as_ref().lock();
     lock.is_exiting_fullscreen = true;
     lock.restore_windowed_titlebar_transparency();
-    lock.move_traffic_light();
     drop(lock);
+    place_traffic_lights(&window_state);
     sync_fullscreen_backdrop(&window_state);
 }
 
@@ -4723,23 +4772,23 @@ extern "C" fn window_did_fail_to_exit_fullscreen(this: &AnyObject, _: Sel, _: *m
     if lock.is_fullscreen() {
         lock.apply_fullscreen_titlebar_opacity();
     }
-    lock.restore_traffic_light();
+    if !layout_writes::in_layout_or_display_callback() {
+        lock.restore_traffic_light();
+    } else {
+        lock.schedule_host_button_restore();
+    }
     drop(lock);
     sync_fullscreen_backdrop(&window_state);
 }
 
 extern "C" fn window_did_exit_fullscreen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
-    // SAFETY: This method is registered only on GPUI window classes, which initialize
-    // WINDOW_STATE_IVAR with an Rc<Mutex<MacWindowState>> during window creation.
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.as_ref().lock();
     lock.is_entering_fullscreen = false;
     lock.is_exiting_fullscreen = false;
-    // Moving the buttons during the transition captures their fullscreen frames.
-    // Keep using the native windowed frames when restoring them on the next entry.
     lock.traffic_light_frames = lock.pre_fullscreen_traffic_light_frames.take();
-    lock.move_traffic_light();
     drop(lock);
+    place_traffic_lights(&window_state);
     sync_fullscreen_backdrop(&window_state);
 }
 
