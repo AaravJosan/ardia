@@ -27,10 +27,14 @@ impl BrowserWindowView {
                 .as_ref()
                 .is_some_and(|(keyed, _)| *keyed == view);
             if !keyed && let Some(keys) = self.popup_natives.focus_handle(&slot, cx) {
-                window.focus(&keys, cx);
                 self.keyed_popup = Some((view, keys.clone()));
-                ardia_telemetry::counts::count("extension_popups_focused");
-                self.focus_engine_popup(keys, window);
+                if self.chrome_free_for_page(window, cx) {
+                    window.focus(&keys, cx);
+                    ardia_telemetry::counts::count("extension_popups_focused");
+                    self.focus_engine_popup(keys, window);
+                } else {
+                    ardia_telemetry::counts::count("extension_popup_focus_left_with_chrome");
+                }
             }
             return;
         }

@@ -1,5 +1,5 @@
 use ardia_state::TabId;
-use gpui::TestAppContext;
+use gpui::{Focusable as _, TestAppContext};
 
 use super::support::{
     Browser, activate, advance_frames as frames, handle_of, outlast_page_focus_wait,
@@ -121,5 +121,34 @@ fn closing_a_focused_popup_hands_the_keyboard_back_to_the_page(cx: &mut TestAppC
     assert!(
         page_holds_focus(&browser, cx, &tab),
         "the page gets the keyboard back when the popup closes"
+    );
+}
+
+#[gpui::test]
+fn a_popup_measuring_itself_leaves_the_command_bar_the_user_opened_meanwhile(
+    cx: &mut TestAppContext,
+) {
+    let (browser, _) = shown_page(cx);
+    show_popup(&browser, cx, Some(popup(false)));
+    browser.keys(cx, "cmd-l");
+    assert!(browser.view(cx, |view| view.panel().is_open()));
+
+    show_popup(&browser, cx, Some(popup(true)));
+
+    let bar_focused = browser
+        .handle
+        .update(cx, |view, window, cx| {
+            view.panel.input.focus_handle(cx).is_focused(window)
+        })
+        .expect("the window is open");
+    assert!(bar_focused, "typing keeps reaching the command bar");
+    assert!(!popup_holds_focus(&browser, cx));
+    assert_eq!(engine_focus_asks(&browser), 0);
+
+    browser.keys(cx, "escape");
+    frames(&browser, cx, 6);
+    assert!(
+        !popup_holds_focus(&browser, cx) && engine_focus_asks(&browser) == 0,
+        "the popup doesn't grab the keyboard later, once the bar closes"
     );
 }
