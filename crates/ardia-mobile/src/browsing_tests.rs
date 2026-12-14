@@ -369,3 +369,44 @@ fn air_traffic_rules_match_like_the_mac_and_skip_bad_rules() {
         None
     );
 }
+
+#[test]
+fn equivalent_ipv6_spellings_match_the_same_air_traffic_rule() {
+    let rule = LinkRule {
+        id: "docs".into(),
+        enabled: true,
+        condition: LinkRuleCondition::Pattern {
+            pattern: "https://[2001:0db8:0:0:0:0:0:1]:8443/docs/*".into(),
+        },
+    };
+    assert_eq!(link_rule_problem(rule.condition.clone()), None);
+    assert_eq!(
+        match_air_traffic_rule(
+            vec![rule.clone()],
+            "https://[2001:db8::1]:8443/docs/a".into()
+        ),
+        Some("docs".into())
+    );
+    assert_eq!(
+        match_air_traffic_rule(vec![rule], "https://[2001:db8::1]/docs/a".into()),
+        None
+    );
+}
+
+#[test]
+fn malformed_air_traffic_pattern_hosts_are_rejected() {
+    for pattern in [
+        "https://[oops]/*",
+        "https://docs.example?query/*",
+        "https://docs.example#part/*",
+        "https://*../*",
+    ] {
+        assert!(
+            link_rule_problem(LinkRuleCondition::Pattern {
+                pattern: pattern.into()
+            })
+            .is_some(),
+            "{pattern}"
+        );
+    }
+}
