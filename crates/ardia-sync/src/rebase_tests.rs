@@ -706,6 +706,76 @@ fn stale_share_stops_blocking_only_after_the_other_mac_deletes_its_copy() {
     assert!(b.engine.add_remote_profile(&ss).is_some());
 }
 
+static WARNINGS: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+
+struct WarningLog;
+
+impl log::Log for WarningLog {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Warn
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            WARNINGS.lock().push(record.args().to_string());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+fn keep_warnings() {
+    if log::set_logger(&WarningLog).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
+}
+
+fn warnings_naming(sync_id: &str) -> Vec<String> {
+    WARNINGS
+        .lock()
+        .iter()
+        .filter(|line| line.contains(sync_id))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_removal_refused_by_a_share_is_counted_each_time_and_warned_once() {
+    const REFUSED: &str = "synced_profile_removals_refused_by_share";
+    let _started = ardia_telemetry::test_client::start(true);
+    keep_warnings();
+    let (folder, a, b) = (tmp(), mac("import-a"), mac("import-b"));
+    let (owner, side, ws, ss) = shared_import(&a, folder.path());
+    join(&b, folder.path().to_str().unwrap(), &a.words());
+    counted(REFUSED);
+
+    assert!(!b.engine.remove_remote_profile(&ws));
+    assert_eq!(counted(REFUSED), 1);
+    let first = warnings_naming(&ws);
+    assert_eq!(first.len(), 1);
+    assert!(first[0].ends_with("its data: 1"), "{}", first[0]);
+    assert!(!first[0].contains(&ss));
+    assert!(!first[0].contains("Arc Work") && !first[0].contains("Projects"));
+
+    assert!(!b.engine.remove_remote_profile(&ws));
+    assert_eq!(counted(REFUSED), 1);
+    assert_eq!(warnings_naming(&ws), first);
+
+    del_profile(&a.store, &side);
+    del_profile(&a.store, &owner);
+    a.cycles(3);
+    b.cycles(2);
+    assert!(b.engine.remove_remote_profile(&ws));
+    let taken = ardia_telemetry::counts::take(ardia_telemetry::consent_now().as_ref());
+    assert_eq!(taken.get(REFUSED), None);
+    assert_eq!(taken.get("synced_profiles_removed"), Some(&Value::from(1)));
+    assert_eq!(warnings_naming(&ws), first);
+
+    assert!(!b.engine.remove_remote_profile(&ws));
+    assert_eq!(counted(REFUSED), 0);
+    assert_eq!(warnings_naming(&ws), first);
+}
+
 #[test]
 fn stale_share_cleanup_only_targets_the_confirmed_version() {
     use ardia_state::sync_engine::scope::{Adapter, ExtractContext, ScopeState};

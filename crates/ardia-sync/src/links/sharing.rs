@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use ardia_state::BrowserState;
 use ardia_state::sync::SyncDoc;
 use ardia_state::sync_api::DeviceKind;
@@ -42,6 +44,23 @@ fn active_sharer(
     })
 }
 
+fn sharer_of<'a>(key: &'a str, value: &Value, owner: &str) -> Option<&'a str> {
+    let sharer = key.strip_prefix(SHARE)?;
+    (sharer != owner && value.get("o").and_then(Value::as_str) == Some(owner)).then_some(sharer)
+}
+
+fn blocks_removal(
+    doc: &SyncDoc,
+    scopes: &Scopes,
+    state: &BrowserState,
+    sync_id: &str,
+    sharer: &str,
+) -> bool {
+    remote_profile_record(scopes, sharer).is_some()
+        && !being_removed(doc, scopes, state, sharer)
+        && active_sharer(doc, scopes, state, sync_id, sharer)
+}
+
 pub(super) fn removable_shares(
     doc: &SyncDoc,
     scopes: &Scopes,
@@ -53,21 +72,44 @@ pub(super) fn removable_shares(
         return Some(stale);
     };
     for (key, record) in &app.records {
-        let Some(sharer) = key.strip_prefix(SHARE) else {
+        let Some(sharer) = sharer_of(key, &record.v, sync_id) else {
             continue;
         };
-        if sharer == sync_id || record.v.get("o").and_then(Value::as_str) != Some(sync_id) {
-            continue;
-        }
-        if remote_profile_record(scopes, sharer).is_some()
-            && !being_removed(doc, scopes, state, sharer)
-            && active_sharer(doc, scopes, state, sync_id, sharer)
-        {
+        if blocks_removal(doc, scopes, state, sync_id, sharer) {
             return None;
         }
         stale.insert(key.clone(), Value::String(record.h.clone()));
     }
     Some(stale)
+}
+
+static REFUSAL_WARNED: parking_lot::Mutex<BTreeSet<String>> =
+    parking_lot::Mutex::new(BTreeSet::new());
+
+pub(super) fn note_removal_refused(
+    doc: &SyncDoc,
+    scopes: &Scopes,
+    state: &BrowserState,
+    sync_id: &str,
+) {
+    ardia_telemetry::counts::count("synced_profile_removals_refused_by_share");
+    if !REFUSAL_WARNED.lock().insert(sync_id.to_owned()) {
+        return;
+    }
+    let blocking = scopes.get(APP_SCOPE).map_or(0, |app| {
+        app.records
+            .iter()
+            .filter_map(|(key, record)| sharer_of(key, &record.v, sync_id))
+            .filter(|sharer| blocks_removal(doc, scopes, state, sync_id, sharer))
+            .count()
+    });
+    log::warn!(
+        "[sync] removing synced profile {sync_id} was refused, share records still using its data: {blocking}"
+    );
+}
+
+pub(super) fn forget_refusal(sync_id: &str) {
+    REFUSAL_WARNED.lock().remove(sync_id);
 }
 
 pub fn shares_its_data(

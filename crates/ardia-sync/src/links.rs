@@ -913,12 +913,14 @@ pub fn mark_removed(
         return false;
     }
     let Some(mut keys) = sharing::removable_shares(doc, scopes, state, sync_id) else {
+        sharing::note_removal_refused(doc, scopes, state, sync_id);
         return false;
     };
     keys.extend(live_keys(scopes.get(APP_SCOPE), sync_id));
     let mut targets = removal_targets(doc, scopes, state);
     targets.insert(sync_id.to_owned(), json!({ "keys": keys }));
     set_extra(doc, "removing", targets_value(targets));
+    sharing::forget_refusal(sync_id);
     ardia_telemetry::counts::count("synced_profiles_removed");
     true
 }
