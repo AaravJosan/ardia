@@ -1,8 +1,8 @@
 #!/bin/bash
 # Runs a build, test, check or lint now: in a free cargo slot on this Mac, or else on the least loaded other Mac or CI.
 #
-#   scripts/agent/run [--check] [--wait SECS] [--as WHO] [--local | --ci] [--artifact PATH] [--runner macos|ubuntu]
-#                     [--timeout SECS] -- <command> [args…]
+#   scripts/agent/run [--check] [--wait SECS] [--as WHO] [--local | --ci] [--artifact PATH]
+#                     [--runner macos|ubuntu|windows|windows-arm] [--timeout SECS] -- <command> [args…]
 #   scripts/agent/run -h | --help
 #
 # Local first: the command runs under `scripts/agent/locked cargo` (--check for fmt, clippy and test runs before a push)
@@ -11,15 +11,23 @@
 # scripts/agent/pick-host finds (from AC_RUN_HOSTS, default PICK_HOSTS or mbp1 mini2 mini, this Mac left out; set it
 # empty to skip), exactly as --host does with the same --wait, and goes to CI when no Mac qualifies, the one picked is
 # unreachable, or its slots stay busy. With the opt-in push guard on, a gpui-checks.sh run skips the other Macs, whose
-# runs it can't record. For another Mac or CI the working tree (tracked changes and new files that
-# aren't ignored, secrets-like names and files over 5 MB left out) is committed as a snapshot. For CI it is pushed to
+# runs it can't record. With --local, on another Mac, or when it waits here because gh isn't signed in, the command runs
+# with GPUI_CHECKS_HERE=1, so a gpui-checks.sh in it checks in that slot instead of handing itself back to
+# scripts/agent/run. For another Mac or CI the working tree (tracked changes and new files that aren't ignored,
+# secrets-like names and files over 5 MB left out) is committed as a snapshot. For CI it is pushed to
 # agent-check/<nonce>, and the Agent check workflow (.github/workflows/agent-check.yml, dispatched on main so the
-# workflow is main's) runs the command from the repository root on a Blacksmith Mac. That run restores the Cargo cache
+# workflow is main's) runs the command from the repository root on GitHub's macos-26. That run restores the Cargo cache
 # the GPUI workflow saved on main for the same runner, never writes one, and deletes the branch when it ends. To reuse
 # that cache it builds tests with the GPUI jobs' test profile: no debug info, so backtraces carry no line numbers.
-#   --local          never go to CI: wait for a slot up to --wait (default 500 with --local).
+#   --local          never go to CI or another Mac: wait for a slot here up to --wait (default 500 with --local), even
+#                    on battery or a short disk.
 #   --ci             go straight to CI.
-#   --runner ubuntu  run it on a Blacksmith Linux runner instead; this always goes to CI and can't take --local.
+#   --runner ubuntu  run it on GitHub's ubuntu-24.04 instead; this always goes to CI and can't take --local.
+#   --runner windows|windows-arm  run it under Git Bash on GitHub's windows-latest (x64) or windows-11-arm (Arm64) with
+#                    the MSVC Rust toolchain; these always go to CI. Windows clippy and tests, then attached-window captures:
+#                    scripts/agent/run --runner windows -- scripts/gpui-checks.sh --touched clippy test
+#                    scripts/agent/run --runner windows --artifact target/captures -- bash -c \
+#                      'GPUI_ATTACHED_CAPTURE_DIR="$(cygpath -w "$PWD/target/captures")" scripts/gpui-checks.sh attached'
 #   --host HOST      run it on that Mac over SSH (mini2, mini), with no GitHub calls or Actions minutes: the snapshot is
 #                    pushed straight to refs/agent-check/<nonce> in HOST:~/ardia (AC_RUN_REMOTE_REPO), checked out in a
 #                    scratch worktree under ~/.cache/ardia-agent-run, and run there detached (nohup) under
@@ -34,7 +42,7 @@
 # The wait reads this Mac's shared CI status cache (scripts/agent/ci-status), so it costs no GitHub calls of its own;
 # only when the cache can't answer does it ask GitHub, after 60 s and then every 30 s (AC_RUN_FIRST_POLL, AC_RUN_POLL):
 # every agent shares one GitHub API budget of 5,000 calls an hour.
-# A passing `scripts/gpui-checks.sh` run on CI that includes fmt and clippy is recorded in the git dir's
+# A passing `scripts/gpui-checks.sh` run on a macos or ubuntu CI runner that includes fmt and clippy is recorded in the git dir's
 # gpui-checks-ci with the base its Rust changes were measured against; scripts/agent/guard-git checks that record against
 # GitHub (the run, its workflow, its commit's Rust files) before it lets a Rust push through. `--touched` is resolved
 # here into the crate list, so the record names the crates it tested. Exits with the command's status; 75 when neither a slot, another Mac nor CI could take it.
@@ -88,11 +96,11 @@ fi
 [[ "$wait$timeout" =~ ^[0-9]+$ ]] || { say "--wait and --timeout take whole numbers"; usage; }
 case $runner in
   macos) ;;
-  ubuntu)
+  ubuntu | windows | windows-arm)
     [[ $mode == local ]] && { say "--runner $runner runs only on CI, so it can't take --local"; usage; }
     mode=ci
     ;;
-  *) say "--runner is macos or ubuntu"; usage ;;
+  *) say "--runner is macos, ubuntu, windows or windows-arm"; usage ;;
 esac
 if [[ -n "$artifact" && ( "$artifact" == /* || "$artifact" == *..* ) ]]; then
   say "--artifact takes a path inside the repository"
@@ -122,6 +130,7 @@ lane=()
 ((check == 1)) && lane=(--check)
 if [[ ( $mode == auto || $mode == local ) && -z "$blocked" ]]; then
   marks=$(mktemp -d "${TMPDIR:-/tmp}/agent-run.XXXXXX") || exit 1
+  [[ $mode == local ]] && export GPUI_CHECKS_HERE=1
   AC_LOCKED_STARTED="$marks/started" "$here/locked" cargo ${lane[@]+"${lane[@]}"} --wait "$wait" ${as:+--as "$as"} -- "$@"
   status=$?
   started=0
@@ -148,7 +157,7 @@ ci_or_wait_here() {
   say "$blocked, and gh isn't signed in here, so CI can't take it; waiting for a slot here instead"
   [[ -n "${index:-}" ]] && rm -f "$index"
   cd "$start_dir" || exit 75
-  exec "$here/locked" cargo ${lane[@]+"${lane[@]}"} --wait 500 ${as:+--as "$as"} -- "${original_args[@]}"
+  GPUI_CHECKS_HERE=1 exec "$here/locked" cargo ${lane[@]+"${lane[@]}"} --wait 500 ${as:+--as "$as"} -- "${original_args[@]}"
 }
 [[ $mode == host ]] || ((try_macs == 1)) || ci_or_wait_here
 top=$(git rev-parse --show-toplevel 2>/dev/null) || {
@@ -429,6 +438,15 @@ JOB
   cat >"$run/in-slot" <<'SLOT'
 export CARGO_TARGET_DIR="$repo/target/agent-run-${AC_LOCKED_CARGO_SLOT:-slot}"
 : >"$run/began"
+case $artifact in
+  target/?*)
+    for _ in {1..300}; do
+      : >"$run/ticked"
+      [ -n "$(find "$run/ticked" -newer "$run/began")" ] && break
+      sleep 0.01
+    done
+    ;;
+esac
 "$@"
 status=$?
 case $artifact in
@@ -707,7 +725,9 @@ if [[ "$(basename "$1")" == gpui-checks.sh ]]; then
   steps=" $* "
   named=0
   for arg in "$@"; do case "$arg" in fmt | check | lint | clippy | test | bundle) named=1 ;; esac; done
-  if [[ "$steps" == *" fmt "* && "$steps" == *" clippy "* ]] || [[ $named == 0 ]]; then
+  if [[ $runner == windows* ]]; then
+    say "a --runner $runner run isn't recorded for the push guard, which takes a macos or ubuntu run"
+  elif [[ "$steps" == *" fmt "* && "$steps" == *" clippy "* ]] || [[ $named == 0 ]]; then
     echo "run $run_id${measured_base:+ base $measured_base}" >>"$(git rev-parse --path-format=absolute --git-dir)/gpui-checks-ci"
     say "recorded CI run $run_id for the push guard"
   fi
