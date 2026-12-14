@@ -53,7 +53,8 @@ struct StartShelfHeader: View {
       Button(action: seeAll) {
         Text("See All")
           .textRole(.supporting)
-          .foregroundStyle(.secondary)
+          .fontWeight(.medium)
+          .foregroundStyle(.primary)
           .frame(minHeight: HitTarget.minimum)
       }
       .buttonStyle(.ardiaGlyphOnGlass)
