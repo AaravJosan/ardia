@@ -94,10 +94,12 @@ struct PageBar: View {
     return ZStack {
       tabsButton
         .frame(width: geometry.control, height: geometry.control)
+        .overlay { PullGhost(fold: fold) { bar in PullLeadingGhost(spaces: bar.spaces) } }
         .materializedGlass(shown, glass, in: .circle, clarity: clarity)
         .position(x: geometry.tabsButton.midX + slide, y: geometry.tabsButton.midY)
       navButton
         .frame(width: nav.width, height: geometry.control)
+        .overlay { PullGhost(fold: fold) { _ in Image(systemName: "plus").font(.system(size: 18, weight: .medium)) } }
         .clipShape(.capsule)
         .materializedGlass(shown, glass, in: .capsule, clarity: clarity)
         .position(x: nav.midX - slide, y: nav.midY)
@@ -115,6 +117,7 @@ struct PageBar: View {
         .frame(width: geometry.control, height: geometry.control)
         .contentShape(.rect)
         .opacity(1 - fold)
+        .modifier(PullGlyphs())
     }
     .buttonStyle(.ardiaGlyphOnGlass)
     .roundMenuPreview()
@@ -187,17 +190,20 @@ struct PageBar: View {
       addressCapsule
         .frame(width: address.width, height: geometry.control)
         .opacity(1 - fold)
+        .modifier(PullGlyphs())
+        .overlay { PullGhost(fold: fold) { _ in PullSearchGhost() } }
         .allowsHitTesting(fold == 0)
         .accessibilityHidden(fold > 0)
       pillContent
         .opacity(fold)
+        .modifier(PullGlyphs())
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
     .frame(width: frame.width, height: height)
-    .overlay(alignment: .leading) { sharedLabel }
+    .overlay(alignment: .leading) { sharedLabel.modifier(PullGlyphs()) }
     .background { measuredLabel }
-    .overlay(alignment: .bottom) { loadingLine }
+    .overlay(alignment: .bottom) { loadingLine.modifier(PullGlyphs()) }
     .clipShape(.capsule)
     .presentationSource(.reader)
     .handedOff(hiddenAnchor == .address)
@@ -252,6 +258,7 @@ struct PageBar: View {
       }
     }
     .opacity(1 - fold)
+    .modifier(PullGlyphs())
   }
 
   private func navGlyph(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -335,6 +342,57 @@ struct PageBar: View {
     .fixedSize()
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
     .foregroundStyle(.primary)
+  }
+}
+
+private struct PullGlyphs: ViewModifier {
+  @Environment(\.deckTransition) private var deckTransition
+
+  func body(content: Content) -> some View {
+    content.compositingGroup().opacity(Double(deckTransition?.bar?.glyphs ?? 1))
+  }
+}
+
+private struct PullGhost<Ghost: View>: View {
+  let fold: CGFloat
+  @ViewBuilder let ghost: (DeckPullBarState) -> Ghost
+  @Environment(\.deckTransition) private var deckTransition
+
+  var body: some View {
+    if let bar = deckTransition?.bar, bar.ghosts > 0 {
+      ghost(bar)
+        .foregroundStyle(.primary)
+        .opacity(bar.ghosts * (1 - fold))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+  }
+}
+
+private struct PullLeadingGhost: View {
+  let spaces: Bool
+
+  var body: some View {
+    if spaces {
+      Image(systemName: "laptopcomputer").font(.system(size: 18, weight: .medium))
+    } else {
+      IncognitoEyes(isOpen: true, size: 20)
+    }
+  }
+}
+
+private struct PullSearchGhost: View {
+  var body: some View {
+    HStack(spacing: Spacing.tight) {
+      Image(systemName: "magnifyingglass")
+        .font(.system(size: 14, weight: .medium))
+        .foregroundStyle(.secondary)
+      Text(String(localized: "Search Tabs"))
+        .font(.callout)
+        .foregroundStyle(Color(uiColor: .placeholderText))
+    }
+    .padding(.horizontal, Spacing.page)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 

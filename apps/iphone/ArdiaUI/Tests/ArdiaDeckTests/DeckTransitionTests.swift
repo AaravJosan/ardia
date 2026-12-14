@@ -1,5 +1,7 @@
 import ArdiaDesign
 import CoreGraphics
+import Observation
+import Synchronization
 import Testing
 @testable import ArdiaDeck
 
@@ -107,6 +109,50 @@ struct DeckTransitionTests {
     let corner = transition.pose?.cardCorner ?? 0
     #expect(abs(corner - 20 * card.width / 402) < 0.001)
     #expect(transition.pose?.corner(at: 0) == 62)
+  }
+
+  @Test func `the page follows the finger with a spring instead of jumping to it`() {
+    let follower = DeckPullTransition()
+    follower.screen = CGSize(width: 402, height: 874)
+    let card = card
+    follower.cardFrameFor = { _ in card }
+    follower.beginPull(tabID: "a", pageFrame: CGRect(x: 0, y: 0, width: 402, height: 874), pageCorner: 62)
+    follower.updatePull(travel: 120, velocity: 0)
+    #expect(follower.progress == 0)
+    #expect(abs(follower.animator.target - Double(DeckPull.shrink(travel: 120, pull: 874 * DeckPull.travelShare))) < 0.0001)
+    follower.finish()
+  }
+
+  @Test func `the bar lifts with the page, and the deck takes it once the lift clears the bar`() {
+    transition.barTop = 70
+    transition.beginPull(tabID: "a", pageFrame: CGRect(x: 0, y: 0, width: 402, height: 874), pageCorner: 62)
+    let reach = 874 - card.maxY
+    let pull = 874 * DeckPull.travelShare
+    transition.updatePull(travel: pull * 26 / reach, velocity: 0)
+    #expect(abs((transition.bar?.lift ?? 0) - 26) < 0.001)
+    #expect(abs((transition.bar?.glyphs ?? 0) - 0.5) < 0.001)
+    #expect(transition.bar?.handed == false)
+    transition.updatePull(travel: pull * 75 / reach, velocity: 0)
+    #expect(transition.bar?.handed == true)
+    transition.updatePull(travel: pull * 67 / reach, velocity: 0)
+    #expect(transition.bar?.handed == true)
+    transition.updatePull(travel: pull * 60 / reach, velocity: 0)
+    #expect(transition.bar?.handed == false)
+    #expect(transition.tuckReveal == 0)
+    transition.finish()
+    #expect(transition.bar == nil)
+    #expect(transition.tuckReveal == nil)
+  }
+
+  @Test func `a view that read the idle bar state hears the pull begin`() {
+    let changed = Mutex(false)
+    _ = withObservationTracking {
+      transition.bar
+    } onChange: {
+      changed.withLock { $0 = true }
+    }
+    transition.beginPull(tabID: "a", pageFrame: CGRect(x: 0, y: 0, width: 402, height: 874), pageCorner: 62)
+    #expect(changed.withLock { $0 })
   }
 
   @Test func `finishing clears the pose`() {
