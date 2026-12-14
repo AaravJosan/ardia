@@ -4,11 +4,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ardia_mobile_store::downloads::{DownloadCursor, DownloadRecord};
 use ardia_mobile_store::history::{HistoryDays, VisitCursor};
 use ardia_mobile_store::outbox::{self, OutboxAction};
-use ardia_mobile_store::{Tab, TabSpaces, now_ms};
+use ardia_mobile_store::{SettingKey, SettingValue, Tab, TabSpaces, now_ms};
 use ardia_mobile_sync::companion::view::View;
 use parking_lot::Mutex;
 
-use crate::core::{Bookmarks, Downloads, History, MOST_PAGE, OutboxReport, Tabs};
+use crate::core::{Bookmarks, Downloads, History, Inner, MOST_PAGE, OutboxReport, Tabs};
 use crate::error::{CoreError, CoreResult, InvalidReason};
 use crate::events::{CoreEvent, EventHub};
 use crate::logging::{LogLevel, log};
@@ -223,5 +223,45 @@ impl Downloads {
             .worker
             .run(move || Ok(store.downloads_page(before.as_ref(), limit.min(MOST_PAGE))?))
             .await
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SettingEntry {
+    pub key: SettingKey,
+    pub name: String,
+    pub value: SettingValue,
+    pub is_explicit: bool,
+}
+
+#[derive(uniffi::Object)]
+pub struct Settings {
+    pub(crate) inner: Arc<Inner>,
+}
+
+#[uniffi::export]
+impl Settings {
+    #[must_use]
+    pub fn get(&self, key: SettingKey) -> SettingValue {
+        self.inner.store.setting(key)
+    }
+
+    pub fn set(&self, key: SettingKey, value: SettingValue) -> CoreResult<()> {
+        Ok(self.inner.store.set_setting(key, &value)?)
+    }
+
+    #[must_use]
+    pub fn all(&self) -> Vec<SettingEntry> {
+        self.inner
+            .store
+            .all_settings()
+            .into_iter()
+            .map(|(key, value, is_explicit)| SettingEntry {
+                key,
+                name: key.key().to_owned(),
+                value,
+                is_explicit,
+            })
+            .collect()
     }
 }

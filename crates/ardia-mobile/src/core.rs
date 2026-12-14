@@ -8,15 +8,14 @@ use ardia_mobile_store::legacy::ImportOutcome;
 use ardia_mobile_store::navigation::{NavigationCommit, NavigationOutcome, TabNavigation};
 use ardia_mobile_store::rows::ArchiveCursor;
 use ardia_mobile_store::{
-    SettingKey, SettingValue, Store, StoreEvent, Tab, TabAction, TabSpaces, TabsOutcome,
-    TabsSnapshot, now_ms,
+    Store, StoreEvent, Tab, TabAction, TabSpaces, TabsOutcome, TabsSnapshot, now_ms,
 };
 
 use crate::cancel::CancelToken;
 use crate::delivery::Desk;
 use crate::error::{CoreError, CoreResult, InvalidReason};
 use crate::events::{CoreEvent, EventHub, EventStream};
-use crate::library::SpaceBook;
+use crate::library::{Settings, SpaceBook};
 use crate::logging::{LogLevel, log};
 use crate::omnibox::{Omnibox, OmniboxState};
 use crate::sync::{LocalStore, SyncFolder, SyncSession, SyncStart, SyncStarted};
@@ -70,14 +69,6 @@ pub enum HistoryScope {
     Everywhere,
     NoSpace,
     Space { id: String },
-}
-
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct SettingEntry {
-    pub key: SettingKey,
-    pub name: String,
-    pub value: SettingValue,
-    pub is_explicit: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -636,37 +627,5 @@ impl Downloads {
             .worker
             .run(move || Ok(store.remove_downloads(ids)?))
             .await
-    }
-}
-
-#[derive(uniffi::Object)]
-pub struct Settings {
-    inner: Arc<Inner>,
-}
-
-#[uniffi::export]
-impl Settings {
-    #[must_use]
-    pub fn get(&self, key: SettingKey) -> SettingValue {
-        self.inner.store.setting(key)
-    }
-
-    pub fn set(&self, key: SettingKey, value: SettingValue) -> CoreResult<()> {
-        Ok(self.inner.store.set_setting(key, &value)?)
-    }
-
-    #[must_use]
-    pub fn all(&self) -> Vec<SettingEntry> {
-        self.inner
-            .store
-            .all_settings()
-            .into_iter()
-            .map(|(key, value, is_explicit)| SettingEntry {
-                key,
-                name: key.key().to_owned(),
-                value,
-                is_explicit,
-            })
-            .collect()
     }
 }
