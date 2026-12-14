@@ -789,12 +789,27 @@ enum FrameLoop {
 const FRAME_CALLBACK_TIMEOUT: Duration = Duration::from_millis(250);
 const INACTIVE_FRAME_CALLBACK_TIMEOUT: Duration = Duration::from_millis(1250);
 
+impl WaylandWindowState {
+    fn frame_timeout(&self) -> Option<Duration> {
+        frame_timeout(
+            self.visibility,
+            self.active,
+            self.presentation,
+            self.renderer.as_ref()?.present_mode(),
+        )
+    }
+}
+
 fn frame_timeout(
     visibility: WindowVisibility,
     active: bool,
     presentation: PresentationState,
+    mode: wgpu::PresentMode,
 ) -> Option<Duration> {
-    if !visibility.is_visible() || presentation != PresentationState::Presented {
+    if !visibility.is_visible()
+        || presentation != PresentationState::Presented
+        || mode != wgpu::PresentMode::Mailbox
+    {
         return None;
     }
     Some(if active {
@@ -864,7 +879,7 @@ impl<T: PartialEq> FrameCallbacks<T> {
 mod frame_callback_tests {
     use super::{
         FRAME_CALLBACK_TIMEOUT as TIMEOUT, FrameCallbacks, Instant, PresentationState,
-        WindowVisibility, frame_timeout,
+        WindowVisibility, frame_timeout, wgpu::PresentMode,
     };
 
     fn pending() -> FrameCallbacks<u32> {
@@ -925,18 +940,36 @@ mod frame_callback_tests {
     }
 
     #[test]
-    fn respect_suspension_failed_presentation_and_slow_inactive_callbacks() {
+    fn only_visible_mailbox_windows_can_recover_after_a_successful_present() {
         let visible = WindowVisibility::Visible;
+        let hidden = WindowVisibility::Hidden;
         let presented = PresentationState::Presented;
+        let mailbox = PresentMode::Mailbox;
         assert_eq!(
-            frame_timeout(WindowVisibility::Hidden, true, presented),
+            frame_timeout(visible, true, presented, PresentMode::Fifo),
             None
         );
-        assert_eq!(frame_timeout(visible, true, presented.failed()), None);
+        assert_eq!(frame_timeout(hidden, true, presented, mailbox), None);
+        assert_eq!(
+            frame_timeout(visible, true, presented.failed(), mailbox),
+            None
+        );
+        assert_eq!(
+            frame_timeout(visible, true, presented, mailbox),
+            Some(TIMEOUT)
+        );
+    }
+
+    #[test]
+    fn losing_focus_extends_the_wait_and_suspension_cancels_it() {
+        let visible = WindowVisibility::Visible;
+        let presented = PresentationState::Presented;
+        let inactive = frame_timeout(visible, false, presented, PresentMode::Mailbox);
         let now = Instant::now();
         let mut callbacks = pending();
-        drop(callbacks.demand(now, frame_timeout(visible, true, presented).unwrap()));
-        assert!(!callbacks.recover(now + TIMEOUT, frame_timeout(visible, false, presented)));
+        drop(callbacks.demand(now, TIMEOUT));
+        assert!(!callbacks.recover(now + TIMEOUT, inactive));
+        assert!(callbacks.requested.is_some());
         assert!(!callbacks.recover(now + TIMEOUT, None));
         assert!(callbacks.requested.is_none());
         assert!(callbacks.done(&1));
@@ -1370,7 +1403,7 @@ impl WaylandWindowStatePtr {
         let Ok(state) = self.state.try_borrow() else {
             return Some(FRAME_CALLBACK_TIMEOUT);
         };
-        frame_timeout(state.visibility, state.active, state.presentation)
+        state.frame_timeout()
     }
 
     fn arm_frame_timeout(&self) {
@@ -1407,7 +1440,7 @@ impl WaylandWindowStatePtr {
             && self.frame_callbacks.borrow().requested.is_some()
         {
             let state = self.state.borrow();
-            let timeout = frame_timeout(state.visibility, state.active, state.presentation);
+            let timeout = state.frame_timeout();
             drop(state);
             if self
                 .frame_callbacks
