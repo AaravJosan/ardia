@@ -100,7 +100,14 @@ fn build_bridge(manifest: &Path, repo: &Path) {
         );
     }
     let bridge_dir = manifest.join("src/macos");
-    for file in ["answers.h", "bridge.h", "bridge.mm", "code_range.h"] {
+    for file in [
+        "answers.h",
+        "bridge.h",
+        "bridge.mm",
+        "code_range.h",
+        "shortcut_characters.h",
+        "shortcut_characters.mm",
+    ] {
         println!("cargo:rerun-if-changed={}", bridge_dir.join(file).display());
     }
     let pip_dir = bridge_dir.join("pip");
@@ -123,6 +130,7 @@ fn build_bridge(manifest: &Path, repo: &Path) {
     bridge
         .cpp(true)
         .file(bridge_dir.join("bridge.mm"))
+        .file(bridge_dir.join("shortcut_characters.mm"))
         .files(&pip_sources)
         .files(&capture_sources)
         .include(&bridge_dir)
@@ -147,6 +155,7 @@ fn build_bridge(manifest: &Path, repo: &Path) {
     link_clang_runtime(&bridge);
     for framework in [
         "AppKit",
+        "Carbon",
         "Foundation",
         "UniformTypeIdentifiers",
         "QuartzCore",
