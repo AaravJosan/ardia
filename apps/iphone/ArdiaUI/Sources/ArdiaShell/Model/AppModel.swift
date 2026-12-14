@@ -123,6 +123,7 @@ public final class AppModel {
     if event.endsPresentation, let origin = presentationOrigin, !origin.isShowing(in: shell) { presentationOrigin = nil }
     if wasOnboarding, !shell.isOnboarding, let held = heldLink {
       heldLink = nil
+      launchLinks.removeAll()
       dispatch(held)
     }
   }
