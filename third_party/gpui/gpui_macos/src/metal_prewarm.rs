@@ -1,7 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2::rc::autoreleasepool;
-use objc2_quartz_core::CATransaction;
 
 use crate::renderer;
 
@@ -31,17 +30,9 @@ pub fn start() {
 
 fn warm() {
     autoreleasepool(|_| {
-        CATransaction::begin();
-        CATransaction::setDisableActions(true);
-        for deep_color in [false, true] {
-            let result =
-                renderer::new_renderer(renderer::Context::default(), false, true, deep_color)
-                    .and_then(|mut renderer| renderer.prewarm_optional_pipelines());
-            if let Err(problem) = result {
-                log::warn!("Metal prewarm failed (deep color {deep_color}): {problem:#}");
-            }
+        if let Err(problem) = renderer::prewarm() {
+            log::warn!("Metal prewarm failed: {problem:#}");
         }
-        CATransaction::commit();
     });
 }
 
@@ -66,7 +57,6 @@ mod tests {
         assert!(!claim(&started));
         assert!(!claim(&started));
     }
-
     #[test]
     fn first_masked_frame_after_prewarm_builds_no_pipelines() -> anyhow::Result<()> {
         use gpui::{Bounds, ContentMask, DevicePixels, ScaledPixels, Scene, point, size};

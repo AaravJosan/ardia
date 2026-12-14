@@ -1021,6 +1021,7 @@ impl BrowserState {
             OnLaunch::KeepTabsUnloaded => tx.show_fresh_tabs_at_load(),
             OnLaunch::KeepWindowsAndTabs | OnLaunch::StartFresh => tx.activate_shown_at_load(),
         }
+        self.refresh_frozen_count();
         self
     }
 
@@ -1037,17 +1038,17 @@ impl BrowserState {
         let mut tx = Tx::new(&mut next, now, ids);
         let (window, blank) = tx.open_torn_off_window(&tabs, frame)?;
         let out = std::mem::take(&mut tx.out);
-        let (opened, out) = next.settled_with(self, now, ids, out, &HashSet::new(), None);
+        let (opened, out) = next.settled_with(self, now, ids, Some(out), &HashSet::new(), None);
         let mut next = opened.clone();
         let mut tx = Tx::new(&mut next, now, ids);
         tx.out = out;
         tx.move_torn_off(&tabs, &window, &blank)?;
         let out = std::mem::take(&mut tx.out);
-        Ok(next.settled_with(&opened, now, ids, out, &HashSet::new(), None))
+        Ok(next.settled_with(&opened, now, ids, Some(out), &HashSet::new(), None))
     }
 
     pub fn settled_after(self, prev: &BrowserState, now: Millis, ids: &IdGen) -> BrowserState {
-        self.settled_with(prev, now, ids, Outcome::default(), &HashSet::new(), None)
+        self.settled_with(prev, now, ids, None, &HashSet::new(), None)
             .0
     }
 
@@ -1056,12 +1057,13 @@ impl BrowserState {
         prev: &BrowserState,
         now: Millis,
         ids: &IdGen,
-        before: Outcome,
+        before: Option<Outcome>,
         moved: &HashSet<TabId>,
         restore: Option<WindowRestore>,
     ) -> (BrowserState, Outcome) {
         let mut tx = Tx::new(&mut self, now, ids);
-        tx.out = before;
+        let tracked = before.is_some();
+        tx.out = before.unwrap_or_default();
         tx.settle_groups();
         tx.settle_windows();
         tx.window_restore = restore;
@@ -1074,18 +1076,24 @@ impl BrowserState {
         tx.settle_containers(prev);
         tx.note_profiles_left(prev);
         let out = std::mem::take(&mut tx.out);
-        self.finish_settling(prev, now, out, false)
+        if tracked {
+            self.update_frozen_count(prev, &out.changes.tabs);
+        } else {
+            self.refresh_frozen_count();
+        }
+        let out = self.finish_settling(prev, now, out, false);
+        (self, out)
     }
 
     fn finish_settling(
-        mut self,
+        &mut self,
         prev: &BrowserState,
         now: Millis,
         mut out: Outcome,
         plain: bool,
-    ) -> (BrowserState, Outcome) {
-        let next = &mut self;
-        if crate::auto_clean_up::settle(next, prev, now) {
+    ) -> Outcome {
+        let next = self;
+        if crate::auto_clean_up::settle_changes(next, prev, now, plain) {
             out.changes.note(Topics::CLOSED, false);
         }
         if let Some(groups) = crate::shown_tabs::settle_shown_tabs(next, prev) {
@@ -1119,23 +1127,8 @@ impl BrowserState {
         if !Arc::ptr_eq(&next.groups, &prev.groups) {
             next.lookups.reset_groups();
         }
-        (self, out)
-    }
-
-    pub fn apply(
-        &mut self,
-        action: Action,
-        now: Millis,
-        ids: &IdGen,
-    ) -> Result<Outcome, ActionError> {
-        if self.is_fast_live_update(&action) {
-            let mut tx = Tx::new(self, now, ids);
-            tx.run(action)?;
-            return Ok(std::mem::take(&mut tx.out));
-        }
-        let (next, out) = self.reduce(action, now, ids)?;
-        *self = next;
-        Ok(out)
+        debug_assert_eq!(next.frozen_count, next.actual_frozen_count());
+        out
     }
 }
 

@@ -40,23 +40,24 @@ impl BrowserState {
         if let Action::TearOffTabs { tabs, frame } = &action {
             return self.tear_off(tabs, *frame, now, ids);
         }
-        let fast = self.is_fast_live_update(&action);
         let activation = self.is_fast_activate(&action);
         let mut next = self.clone();
         let mut tx = Tx::new(&mut next, now, ids);
+        if self.is_fast_live_update(&action) {
+            let out = tx.run_live_update(action)?;
+            return Ok((next, out));
+        }
         let clear_origins = tx.affected_origin_tabs(&action);
         tx.run(action)?;
         tx.clear_split_origins_for(&clear_origins);
         let out = std::mem::take(&mut tx.out);
-        if fast {
+        if activation && out.changes.tabs.len() == 1 && out.changes.cosmetic_only {
+            let out = next.finish_settling(self, now, out, true);
             return Ok((next, out));
-        }
-        if activation && out.changes.tabs.len() == 1 {
-            return Ok(next.finish_settling(self, now, out, true));
         }
         let moved = std::mem::take(&mut tx.sidebar_moves);
         let restore = tx.window_restore;
-        Ok(next.settled_with(self, now, ids, out, &moved, restore))
+        Ok(next.settled_with(self, now, ids, Some(out), &moved, restore))
     }
 
     pub(crate) fn reduce_batch(
@@ -77,7 +78,7 @@ impl BrowserState {
         if out.changes.is_empty() {
             return Ok((next, out));
         }
-        Ok(next.settled_with(self, now, ids, out, &sidebar_moves, window_restore))
+        Ok(next.settled_with(self, now, ids, Some(out), &sidebar_moves, window_restore))
     }
 }
 

@@ -457,6 +457,10 @@ mod appkit {
     }
 
     fn dialogs_answer_without_showing_in_background(_: MainThreadMarker) -> Result<(), String> {
+        let samples = || {
+            ardia_profile::report::totals().spans[ardia_profile::Span::EngineReply as usize].count
+        };
+        let before = samples();
         let mut alert = Alert::confirm("Delete everything?", "", "Delete", "Keep").show(None);
         let answer = alert
             .try_take()
@@ -472,7 +476,7 @@ mod appkit {
             .ok_or("the panel waited for a person")?
             .map_err(|e| e.to_string())?;
         ensure(paths.is_empty(), "background panels choose nothing")?;
-        Ok(())
+        ensure(samples() == before, "dialogs counted as engine replies")
     }
 
     fn workspace_stays_put_in_background(_: MainThreadMarker) -> Result<(), String> {
@@ -1003,6 +1007,73 @@ mod appkit {
         )?;
         window.close();
         Ok(())
+    }
+
+    fn page_frames_distinguish_a_live_widget_from_a_hidden_one(
+        _: MainThreadMarker,
+    ) -> Result<(), String> {
+        use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, NSObject, Sel};
+        use objc2::{ClassType, class, msg_send, sel};
+
+        unsafe extern "C" {
+            fn ardia_bridge_page_frame(view: *mut c_void, mark: *mut u64, hidden: *mut bool)
+            -> i32;
+        }
+
+        extern "C-unwind" fn is_page_view(_: &AnyClass, _: Sel, _: &AnyObject) -> Bool {
+            Bool::YES
+        }
+
+        let mut page = ClassBuilder::new(c"ArdiaCorePageView", NSObject::class())
+            .ok_or("unexpected ArdiaCorePageView")?;
+        unsafe {
+            page.add_class_method(
+                sel!(isPageView:),
+                is_page_view as extern "C-unwind" fn(_, _, _) -> _,
+            );
+            page.register();
+            let container: Retained<AnyObject> = msg_send![class!(NSView), new];
+            let widget: Retained<AnyObject> = msg_send![class!(NSView), new];
+            let _: () = msg_send![&*container, addSubview: &*widget];
+            let _: () = msg_send![&*widget, setWantsLayer: true];
+            let root: Retained<AnyObject> = msg_send![&*widget, layer];
+            let tree: Retained<AnyObject> = msg_send![class!(CALayer), new];
+            let _: () = msg_send![&*root, addSublayer: &*tree];
+            let frame = || -> Result<_, String> {
+                let mut mark = 0;
+                let mut hidden = false;
+                let view = Retained::as_ptr(&widget) as *mut c_void;
+                let status = ardia_bridge_page_frame(view, &mut mark, &mut hidden);
+                ensure(status == 0, format!("page frame status {status}"))?;
+                Ok((mark, hidden))
+            };
+            let _: () = msg_send![&*container, setHidden: true];
+            ensure(frame()?.1, "no frame behind a hidden container")?;
+            let host: Retained<AnyObject> = msg_send![class!(CALayerHost), new];
+            let _: () = msg_send![&*tree, addSublayer: &*host];
+            ensure(frame()?.1, "a host without a context is empty")?;
+            let _: () = msg_send![&*host, setContextId: 42u32];
+            let (live, hidden) = frame()?;
+            ensure(!hidden, "the container alone hides a live remote frame")?;
+            let _: () = msg_send![&*container, setHidden: false];
+            ensure(frame()? == (live, false), "revealing keeps the same frame")?;
+            let _: () = msg_send![&*widget, setHidden: true];
+            ensure(frame()?.1, "Chromium hid the widget with an old frame")?;
+            let _: () = msg_send![&*widget, setHidden: false];
+            let _: () = msg_send![&*container, setHidden: true];
+            let _: () = msg_send![&*host, removeFromSuperlayer];
+            let layer: Retained<AnyObject> = msg_send![class!(CALayer), new];
+            let _: () = msg_send![&*tree, addSublayer: &*layer];
+            let (empty, hidden) = frame()?;
+            ensure(hidden, "an empty software layer has no frame")?;
+            let image: Retained<AnyObject> = msg_send![class!(NSImage), new];
+            let _: () = msg_send![&*layer, setContents: &*image];
+            let (drawn, hidden) = frame()?;
+            ensure(
+                !hidden && drawn != empty,
+                "software contents supply a frame",
+            )
+        }
     }
 
     fn menu_installs_as_the_main_menu(mtm: MainThreadMarker) -> Result<(), String> {
@@ -1705,7 +1776,7 @@ mod appkit {
                 }
             };
         }
-        let checks: [(&str, Check); 21] = [
+        let checks: [(&str, Check); 22] = [
             (
                 "a reveal reaches Finder only after the caller's stack unwinds",
                 a_reveal_reaches_finder_only_after_the_callers_stack_unwinds,
@@ -1789,6 +1860,10 @@ mod appkit {
             (
                 "the tab under the pointer is found through its page view",
                 the_tab_under_the_pointer_is_found_through_its_page_view,
+            ),
+            (
+                "a live widget behind a hidden container keeps its frame",
+                page_frames_distinguish_a_live_widget_from_a_hidden_one,
             ),
         ];
         let mut failed = 0;
