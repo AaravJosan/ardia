@@ -37,22 +37,26 @@ function findChrome() {
   ].find((path) => path && existsSync(path));
 }
 
-async function closeChrome(child, closed, profile, closeMs) {
-  child.kill("SIGKILL");
-  let timer;
-  const stuck = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`Chrome (pid ${child.pid}) was still running ${closeMs} ms after SIGKILL, so its profile ${profile} was left in place`)), closeMs);
+function closedWithin(closed, ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    closed.then(() => {
+      clearTimeout(timer);
+      resolve(true);
+    });
   });
-  try {
-    await Promise.race([closed, stuck]);
-  } finally {
-    clearTimeout(timer);
+}
+
+async function closeChrome(child, closed, profile, waitMs) {
+  child.kill("SIGKILL");
+  if (!(await closedWithin(closed, waitMs))) {
+    throw new Error(`Chrome (pid ${child.pid}) or one of its helpers was still running ${waitMs} ms after Chrome was stopped, so its profile ${profile} was left in place`);
   }
   rmSync(profile, { recursive: true, force: true });
 }
 
 class Browser {
-  static async launch(path, { closeMs = CLOSE_MS } = {}) {
+  static async launch(path) {
     const profile = mkdtempSync(join(tmpdir(), "ardia-translate-"));
     const child = spawn(path, ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
     const closed = new Promise((resolve) => {
@@ -71,12 +75,7 @@ class Browser {
         });
         child.once("error", reject);
         child.once("exit", (code) => {
-          const report = () => reject(new Error(`Chrome exited (${code}):\n${seen}`));
-          const drain = setTimeout(report, STDERR_DRAIN_MS);
-          closed.then(() => {
-            clearTimeout(drain);
-            report();
-          });
+          closedWithin(closed, STDERR_DRAIN_MS).then(() => reject(new Error(`Chrome exited (${code}):\n${seen}`)));
         });
       });
       const socket = new WebSocket(url);
@@ -84,10 +83,11 @@ class Browser {
         socket.onopen = resolve;
         socket.onerror = () => reject(new Error(`the DevTools connection to ${url} failed to open`));
       });
-      return new Browser(child, socket, profile, closed, closeMs);
+      return new Browser(child, socket, profile, closed);
     } catch (error) {
+      const exited = child.exitCode !== null || child.signalCode !== null;
       try {
-        await closeChrome(child, closed, profile, closeMs);
+        await closeChrome(child, closed, profile, exited ? STDERR_DRAIN_MS : CLOSE_MS);
       } catch (removing) {
         throw new AggregateError([error, removing], `${error.message}\n${removing.message}`);
       }
@@ -97,12 +97,11 @@ class Browser {
     }
   }
 
-  constructor(child, socket, profile, closed, closeMs) {
+  constructor(child, socket, profile, closed) {
     this.child = child;
     this.socket = socket;
     this.profile = profile;
     this.closed = closed;
-    this.closeMs = closeMs;
     this.seq = 0;
     this.waiting = new Map();
     this.gone = null;
@@ -153,7 +152,7 @@ class Browser {
 
   async close() {
     this.socket.close();
-    await closeChrome(this.child, this.closed, this.profile, this.closeMs);
+    await closeChrome(this.child, this.closed, this.profile, CLOSE_MS);
   }
 }
 
@@ -581,17 +580,18 @@ test("a Chrome that exits before DevTools opens makes launch fail at once and le
   assert.deepEqual(profilesIn(tmp), []);
 });
 
-test("a Chrome that exits while a helper still holds its stderr makes launch fail with its exit code, not the DevTools timeout", { timeout: 15000 }, async (t) => {
+test("a Chrome that exits while a helper still holds its stderr makes launch fail with its exit code as soon as stderr has drained", { timeout: 15000 }, async (t) => {
   const tmp = privateTmp(t);
   const fake = fakeChrome(t, CHROME_THAT_EXITS_LEAVING_A_HELPER);
   const startedAt = Date.now();
   try {
-    await assert.rejects(Browser.launch(fake.executable, { closeMs: 500 }), (error) => {
+    await assert.rejects(Browser.launch(fake.executable), (error) => {
       assert.match(error.message, /^Chrome exited \(3\):\ncrashed\n/);
-      assert.match(error.message, /was still running 500 ms after SIGKILL/);
+      assert.match(error.message, /was left in place/);
       return true;
     });
-    assert.ok(Date.now() - startedAt < 10000, "launch didn't wait for the DevTools timeout");
+    const waited = Date.now() - startedAt;
+    assert.ok(waited < CLOSE_MS / 2, `launch reported the exit after ${waited} ms, as if it had waited out the ${CLOSE_MS} ms close wait`);
     assert.equal(profilesIn(tmp).length, 1, "the profile stays while a helper might still write into it");
   } finally {
     const pidFile = join(fake.dir, "helper-pid");
