@@ -44,11 +44,9 @@ class DownloadCenter(
 
     fun ask(download: PageDownload): Boolean = asking.offer(download)
 
-    fun confirm(): Boolean = asking.take()?.let(::start) ?: false
+    fun confirm(download: PageDownload): Boolean = asking.takeIfHead(download)?.let(::start) ?: false
 
-    fun decline() {
-        asking.take()
-    }
+    fun decline(download: PageDownload): Boolean = asking.takeIfHead(download) != null
 
     fun forgetPrivate() {
         asking.dropWhere { it.isPrivate }
@@ -144,6 +142,12 @@ class PendingDownloads(private val most: Int = MOST_WAITING) {
         val first = waiting.removeFirstOrNull()
         headState.value = waiting.firstOrNull()
         return first
+    }
+
+    @Synchronized
+    fun takeIfHead(download: PageDownload): PageDownload? {
+        if (waiting.firstOrNull() !== download) return null
+        return take()
     }
 
     @Synchronized

@@ -52,6 +52,8 @@ import com.ardia.design.Radius
 import com.ardia.design.Spacing
 import com.ardia.mobile.BookmarkKind
 import com.ardia.mobile.TabOrigin
+import com.ardia.mobile.ViewBookmark
+import com.ardia.mobile.ViewProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -124,7 +126,7 @@ class StartPreferencesStore(private val preferences: SharedPreferences) {
     }
 }
 
-data class StartLink(val url: String, val title: String)
+data class StartLink(val url: String, val title: String, val synced: Boolean = false)
 
 object StartShelfItems {
     const val MOST_SHOWN = 8
@@ -133,6 +135,11 @@ object StartShelfItems {
 
     fun links(candidates: List<StartLink>, most: Int = MOST_SHOWN): List<StartLink> =
         candidates.filter { it.url.isNotBlank() }.distinctBy { it.url }.take(most)
+
+    fun syncedBookmarks(roots: List<ViewBookmark>): List<StartLink> =
+        syncedBookmarkGroups(roots).flatMap { it.items }.mapNotNull { item ->
+            item.url?.takeIf { isWebUrl(it) }?.let { StartLink(it, item.title, synced = true) }
+        }
 }
 
 private object StartShelfLayout {
@@ -154,9 +161,11 @@ fun StartHomeEffect(browser: Browser, preferences: StartPreferences, active: Boo
 }
 
 @Composable
-fun StartShelf(browser: Browser, preferences: StartPreferences, plate: Color, ink: Color, modifier: Modifier = Modifier) {
+fun StartShelf(browser: Browser, preferences: StartPreferences, profile: ViewProfile?, plate: Color, ink: Color, modifier: Modifier = Modifier) {
+    val syncedRoots = profile?.bookmarks.orEmpty()
+    val syncedBookmarks = remember(profile?.syncId, syncedRoots) { StartShelfItems.syncedBookmarks(syncedRoots) }
     val reading = rememberShelfLinks(browser, preferences.readingList, LibrarySection.ReadingList)
-    val bookmarks = rememberShelfLinks(browser, preferences.bookmarks, LibrarySection.Bookmarks)
+    val bookmarks = rememberShelfLinks(browser, preferences.bookmarks, LibrarySection.Bookmarks, syncedBookmarks)
     val history = rememberShelfLinks(browser, preferences.history, LibrarySection.History)
     val sections = listOf(
         Triple("Reading List", LibrarySection.ReadingList, reading),
@@ -168,7 +177,11 @@ fun StartShelf(browser: Browser, preferences: StartPreferences, plate: Color, in
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.page)) {
         sections.forEach { (title, section, links) ->
             ShelfSection(title, links, plate, ink, onSeeAll = { browser.openLibrary(section) }) { link ->
-                browser.openTab(link.url, TabOrigin.LINK, isPrivate = false)
+                if (!link.synced) {
+                    browser.openTab(link.url, TabOrigin.LINK, isPrivate = false)
+                } else if (!openSynced(browser, link.url, link.title, profile?.syncId)) {
+                    browser.notice("This link can’t open here")
+                }
                 if (section == LibrarySection.ReadingList) scope.launch { ReadingListActions.setRead(browser.store, link.url, true) }
             }
         }
@@ -176,14 +189,14 @@ fun StartShelf(browser: Browser, preferences: StartPreferences, plate: Color, in
 }
 
 @Composable
-private fun rememberShelfLinks(browser: Browser, enabled: Boolean, section: LibrarySection): List<StartLink> {
+private fun rememberShelfLinks(browser: Browser, enabled: Boolean, section: LibrarySection, synced: List<StartLink> = emptyList()): List<StartLink> {
     val revision by when (section) {
         LibrarySection.ReadingList -> browser.store.readingRevision
         LibrarySection.Bookmarks -> browser.store.bookmarkRevision
         else -> browser.store.historyRevision
     }.collectAsState()
     var links by remember(section) { mutableStateOf(emptyList<StartLink>()) }
-    LaunchedEffect(enabled, revision) {
+    LaunchedEffect(enabled, revision, synced) {
         if (!enabled) {
             links = emptyList()
             return@LaunchedEffect
@@ -197,7 +210,7 @@ private fun rememberShelfLinks(browser: Browser, enabled: Boolean, section: Libr
                 else -> browser.store.history.page(null, "", StartShelfItems.HISTORY_LOADED, null).map { StartLink(it.url, it.title) }
             }
         }.getOrDefault(emptyList())
-        links = StartShelfItems.links(loaded)
+        links = StartShelfItems.links(synced + loaded)
     }
     return if (enabled) links else emptyList()
 }

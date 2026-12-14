@@ -80,8 +80,10 @@ fun DownloadConfirmHost(browser: Browser) {
     val download = pending ?: return
     DownloadConfirmDialog(
         summary = DownloadWords.summary(download),
-        onDownload = { if (!browser.downloads.confirm()) browser.notice("Couldn’t start the download") },
-        onCancel = browser.downloads::decline,
+        onDownload = {
+            if (browser.downloads.pending.value === download && !browser.downloads.confirm(download)) browser.notice("Couldn’t start the download")
+        },
+        onCancel = { browser.downloads.decline(download) },
     )
 }
 

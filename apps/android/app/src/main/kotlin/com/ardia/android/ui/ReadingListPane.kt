@@ -18,6 +18,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,10 +28,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.ardia.android.browse.Browser
 import com.ardia.android.core.CoreStore
+import com.ardia.android.theme.MaterialType
 import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
 import com.ardia.design.Spacing
@@ -60,7 +63,7 @@ data class ReadingShelf(val items: List<ReadingItem>) {
     fun without(url: String): ReadingShelf = ReadingShelf(items.filterNot { it.url == url })
 
     companion object {
-        const val MOST_LOADED = 500u
+        const val MOST_LOADED = 5_000u
         val empty = ReadingShelf(emptyList())
     }
 }
@@ -118,6 +121,7 @@ fun ReadingListPane(browser: Browser, query: String) {
     }
     Column(Modifier.fillMaxSize()) {
         ReadingFilters(filter, current) { filter = it }
+        if (failed && shelf != null) ReadingReloadFailed { attempt++ }
         Box(Modifier.weight(1f)) {
             when {
                 failed && shelf == null -> EmptyState(
@@ -161,6 +165,20 @@ private fun ReadingFilters(filter: ReadingFilter, shelf: ReadingShelf, onPick: (
                 leadingIcon = if (filter == option) ({ Symbol(ArdiaSymbols.checkmark, size = Bar.pillIcon) }) else null,
             )
         }
+    }
+}
+
+@Composable
+private fun ReadingReloadFailed(onRetry: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.page, vertical = Spacing.tight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+    ) {
+        Symbol(ArdiaSymbols.exclamationmarkTriangleFill, size = Bar.pillIcon, tint = scheme.onSurfaceVariant)
+        Text("Couldn’t refresh your Reading List.", modifier = Modifier.weight(1f), style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant)
+        TextButton(onClick = onRetry) { Text("Try Again") }
     }
 }
 

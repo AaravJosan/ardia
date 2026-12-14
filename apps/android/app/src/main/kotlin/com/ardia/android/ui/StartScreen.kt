@@ -138,8 +138,8 @@ fun StartScreen(browser: Browser) {
     var spacesOpen by rememberSaveable { mutableStateOf(false) }
     var customizing by rememberSaveable { mutableStateOf(false) }
     var airTrafficOpen by rememberSaveable { mutableStateOf(false) }
-    StartHomeEffect(browser, startPreferences, active = !incognito && !searching)
     val spacesRequested by browser.syncedSpacesRequested.collectAsState()
+    StartHomeEffect(browser, startPreferences, active = !incognito && !searching && !spacesRequested && !spacesOpen && !airTrafficOpen)
     LaunchedEffect(spacesRequested) {
         if (spacesRequested) {
             spacesOpen = true
@@ -195,7 +195,7 @@ fun StartScreen(browser: Browser) {
                     onOpen = browser::newTab,
                 )
             }
-            if (!incognito) StartShelf(browser, startPreferences, plate, ink, Modifier.fillMaxWidth().heightIn(max = shelfMax).padding(bottom = Spacing.page))
+            if (!incognito) StartShelf(browser, startPreferences, shownSpace, plate, ink, Modifier.fillMaxWidth().heightIn(max = shelfMax).padding(bottom = Spacing.page))
         }
         if (!incognito) {
             StartCustomizeButton(

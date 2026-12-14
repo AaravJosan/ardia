@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -187,7 +188,7 @@ private fun RuleEditor(
         shape = Corners.panel,
         title = { Text(if (draft.id == null) "New Rule" else "Edit Rule", style = MaterialType.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                 Text("When a link matches", style = MaterialType.titleSmall, color = scheme.primary)
                 ChoiceChips(LinkConditionKind.entries.map { it.label to (it == draft.kind) }) { index ->
                     onChange(draft.copy(kind = LinkConditionKind.entries[index]))

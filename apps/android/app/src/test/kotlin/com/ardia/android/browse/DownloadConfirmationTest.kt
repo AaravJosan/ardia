@@ -30,6 +30,35 @@ class DownloadConfirmationTest {
     }
 
     @Test
+    fun aStaleAnswerLeavesTheNextDownloadWaiting() {
+        val queue = PendingDownloads()
+        val first = download("https://a.example/one.pdf")
+        val second = download("https://b.example/two.zip")
+        val third = download("https://c.example/three.zip")
+        queue.offer(first)
+        queue.offer(second)
+        queue.offer(third)
+        assertEquals(first, queue.takeIfHead(first))
+        assertNull(queue.takeIfHead(first))
+        assertEquals(second, queue.head.value)
+        assertEquals(2, queue.size)
+        assertEquals(second, queue.takeIfHead(second))
+        assertNull(queue.takeIfHead(second))
+        assertEquals(third, queue.head.value)
+        assertEquals(1, queue.size)
+    }
+
+    @Test
+    fun anEqualButDifferentRequestIsNotTheShownOne() {
+        val queue = PendingDownloads()
+        val shown = download("https://a.example/one.pdf")
+        queue.offer(shown)
+        assertNull(queue.takeIfHead(shown.copy()))
+        assertEquals(shown, queue.head.value)
+        assertEquals(1, queue.size)
+    }
+
+    @Test
     fun repeatedAndExcessRequestsAreDropped() {
         val queue = PendingDownloads(most = 2)
         assertTrue(queue.offer(download("https://a.example/one.pdf")))

@@ -2,6 +2,8 @@ package com.ardia.android.ui
 
 import com.ardia.android.testing.MemorySharedPreferences
 import com.ardia.design.ProfileLook
+import com.ardia.mobile.BookmarkRoot
+import com.ardia.mobile.ViewBookmark
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -68,5 +70,24 @@ class StartPreferencesTest {
         assertEquals("Page 1", shown.first().title)
         assertTrue(shown.none { it.url.isBlank() })
         assertEquals(2, StartShelfItems.links(links, most = 2).size)
+    }
+
+    @Test
+    fun syncedBookmarksLeadTheShelfAheadOfLocalDuplicates() {
+        fun mark(key: String, url: String?, root: BookmarkRoot) = ViewBookmark(key = key, title = key, url = url, added = 0.0, root = root, children = null)
+        val roots = listOf(
+            mark("other", "https://other.example/", BookmarkRoot.OTHER),
+            mark("folder", null, BookmarkRoot.BAR),
+            mark("script", "javascript:alert(1)", BookmarkRoot.BAR),
+            mark("bar", "https://bar.example/", BookmarkRoot.BAR),
+        )
+        val synced = StartShelfItems.syncedBookmarks(roots)
+        assertEquals(listOf("https://bar.example/", "https://other.example/"), synced.map { it.url })
+        assertTrue(synced.all { it.synced })
+        val local = listOf(StartLink("https://bar.example/", "Local Bar"), StartLink("https://phone.example/", "Phone"))
+        val shown = StartShelfItems.links(synced + local)
+        assertEquals(listOf("https://bar.example/", "https://other.example/", "https://phone.example/"), shown.map { it.url })
+        assertTrue(shown.first().synced)
+        assertFalse(shown.last().synced)
     }
 }
