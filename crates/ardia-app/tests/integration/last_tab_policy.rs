@@ -1,8 +1,10 @@
 use ardia_app::CoordinatorConfig;
+use ardia_app::close_warnings::leaves_empty_window;
 use ardia_engine::MockBrowserEngine;
-use ardia_state::TabId;
 use ardia_state::actions::Action;
 use ardia_state::settings::SettingsPatch;
+use ardia_state::windows::CommandBarState;
+use ardia_state::{TabId, WindowId};
 use serde_json::json;
 
 use crate::common::{Harness, fresh_store};
@@ -19,7 +21,7 @@ fn harness(closes_window: Option<bool>) -> Harness {
     h
 }
 
-fn window_kept_after_cmd_w(h: &Harness) -> bool {
+fn lone_page(h: &Harness) -> (WindowId, TabId) {
     let window = h.window();
     let page = h.open(&window, "https://page.example/");
     let others: Vec<TabId> = h
@@ -34,38 +36,37 @@ fn window_kept_after_cmd_w(h: &Harness) -> bool {
         last_closes_window: false,
     });
     h.act(Action::ActivateTab { tab: page.clone() });
-    h.app.run_menu_command("closeTab", None).unwrap();
-    h.pump();
-    let state = h.state();
-    assert!(state.tab(page.as_str()).is_none());
-    let kept = state.window(window.as_str()).is_some();
-    if kept {
-        assert!(
-            state
-                .active_tab(window.as_str())
-                .is_some_and(|t| state.is_empty_card_tab(t))
-        );
-    }
-    kept
+    h.act(Action::SetCommandBar {
+        window: window.clone(),
+        state: CommandBarState::default(),
+    });
+    (window, page)
 }
 
 #[test]
 fn an_engine_set_to_never_keeps_the_window_when_cmd_w_closes_the_last_tab() {
     let h = harness(Some(false));
     assert!(h.state().last_tab_keeps_window);
-    assert!(window_kept_after_cmd_w(&h));
+    let (window, page) = lone_page(&h);
+    assert!(leaves_empty_window(&h.state(), &page));
+    h.app.run_menu_command("closeTab", None).unwrap();
+    h.pump();
+    let state = h.state();
+    assert!(state.tab(page.as_str()).is_none());
+    assert!(state.window(window.as_str()).is_some());
+    assert!(
+        state
+            .active_tab(window.as_str())
+            .is_some_and(|t| state.is_empty_card_tab(t))
+    );
 }
 
 #[test]
 fn an_engine_that_closes_windows_with_the_last_tab_keeps_the_default() {
-    let h = harness(Some(true));
-    assert!(!h.state().last_tab_keeps_window);
-    assert!(!window_kept_after_cmd_w(&h));
-}
-
-#[test]
-fn an_engine_without_the_policy_service_keeps_the_default() {
-    let h = harness(None);
-    assert!(!h.state().last_tab_keeps_window);
-    assert!(!window_kept_after_cmd_w(&h));
+    for policy in [Some(true), None] {
+        let h = harness(policy);
+        assert!(!h.state().last_tab_keeps_window, "{policy:?}");
+        let (_, page) = lone_page(&h);
+        assert!(!leaves_empty_window(&h.state(), &page), "{policy:?}");
+    }
 }

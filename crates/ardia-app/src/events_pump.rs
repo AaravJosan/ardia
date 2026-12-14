@@ -1828,10 +1828,9 @@ impl AppCoordinator {
             return;
         }
         self.boot_session();
-        self.load_last_tab_policy();
     }
 
-    fn load_last_tab_policy(&self) {
+    pub(crate) fn load_last_tab_policy(&self) {
         let Some(engine) = self.engine() else {
             return;
         };
