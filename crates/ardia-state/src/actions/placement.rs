@@ -85,21 +85,30 @@ impl Tx<'_> {
                 let placed_around_group = if !mixed_groups
                     && has_outside
                     && let Some(gid) = inside_group
-                    && let Some(group) = self.s.groups.get(gid)
                 {
-                    let members: HashSet<&TabId> = group.tab_ids.iter().collect();
-                    let spots: Vec<usize> = tab_ids
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, t)| members.contains(t).then_some(i))
-                        .collect();
-                    let (Some(&low), Some(&high)) = (spots.first(), spots.last()) else {
-                        continue;
-                    };
                     let block_set: HashSet<&TabId> = block.iter().collect();
-                    let touches_left = block_set.contains(&tab_ids[low]);
-                    let touches_right = block_set.contains(&tab_ids[high]);
-                    if touches_left != touches_right {
+                    let edge = groups::root(&self.s.groups, gid.as_str())
+                        .into_iter()
+                        .chain([gid.clone()])
+                        .find_map(|id| {
+                            let group = self.s.groups.get(&id)?;
+                            let members: HashSet<&TabId> = group.tab_ids.iter().collect();
+                            let mut spots = tab_ids
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(i, t)| members.contains(t).then_some(i));
+                            let low = spots.next()?;
+                            let high = spots.next_back()?;
+                            let touches_left = block_set.contains(&tab_ids[low]);
+                            let touches_right = block_set.contains(&tab_ids[high]);
+                            (touches_left != touches_right).then_some((
+                                members,
+                                low,
+                                high,
+                                touches_left,
+                            ))
+                        });
+                    if let Some((members, low, high, touches_left)) = edge {
                         let inside: Vec<TabId> = block
                             .iter()
                             .filter(|t| members.contains(t))

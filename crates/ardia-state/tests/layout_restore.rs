@@ -1212,3 +1212,55 @@ fn state_refusals_name_the_entry() {
     );
     assert_eq!(shared_pane, "splits[1]: a tab sits in one split at most");
 }
+
+#[test]
+fn a_split_of_a_loose_tab_and_a_nested_group_s_tab_keeps_the_outer_group_whole() {
+    let mut w = World::new();
+    let win = w.open();
+    let layout = SavedLayout {
+        tabs: vec![
+            page("a.com"),
+            page("b.org"),
+            grouped("c.dev", 1),
+            grouped("search.example", 0),
+        ],
+        groups: vec![
+            LayoutGroup::default(),
+            LayoutGroup {
+                parent: Some(0),
+                ..LayoutGroup::default()
+            },
+        ],
+        splits: vec![LayoutSplit {
+            id: None,
+            orientation: Orientation::Vertical,
+            slots: vec![LayoutSlot::Stack {
+                size: 1.0,
+                stack: [2, 0],
+                stack_sizes: [0.5, 0.5],
+            }],
+        }],
+        ..SavedLayout::default()
+    };
+    let made = restore(&mut w, &win, layout, false)
+        .layout
+        .expect("restored");
+    check_invariants(&w.state);
+    let order = w.order(&win);
+    let at = |i: usize| {
+        order
+            .iter()
+            .position(|t| *t == made.tabs[i])
+            .expect("placed")
+    };
+    assert_eq!(
+        at(2).abs_diff(at(3)),
+        1,
+        "the outer group's tabs sit side by side in {order:?}"
+    );
+    assert_eq!(
+        at(0).abs_diff(at(2)),
+        1,
+        "the loose pane sits just outside the group next to its partner"
+    );
+}
