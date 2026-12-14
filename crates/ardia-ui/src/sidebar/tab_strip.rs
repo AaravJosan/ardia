@@ -4360,6 +4360,7 @@ pub struct PeekState {
     pub from: f32,
     pub leave_by_drag: bool,
     pub reach_watch: bool,
+    pub rest: Rect,
 }
 
 impl PeekState {
@@ -4518,6 +4519,7 @@ pub fn strip_peek(c: &Chrome, controls: Vec<AnyElement>, surface: StripPeekSurfa
     let controls_room = peek_controls_room(controls.len(), c.layout.window_frame);
     let now = crate::sidebar::motion_clock::now();
     let (slide, running, sliding) = with_peek(&c.window.id, |p| {
+        p.rest = rest;
         if !p.reach_watch {
             p.tick(now);
         }
@@ -4551,7 +4553,7 @@ pub fn strip_peek(c: &Chrome, controls: Vec<AnyElement>, surface: StripPeekSurfa
                 move |_, _, window, _| {
                     window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, w, cx| {
                         if phase == gpui::DispatchPhase::Capture {
-                            leave_window(w, cx, &exit_window, &exit_host, rest, window_width);
+                            leave_window(w, cx, &exit_window, &exit_host, window_width);
                         }
                     });
                     window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, w, cx| {

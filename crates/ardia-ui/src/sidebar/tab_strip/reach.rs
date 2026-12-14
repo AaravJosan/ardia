@@ -5,7 +5,6 @@ use ardia_state::WindowId;
 use super::{PEEKS, PeekState, over_peek, with_peek};
 use crate::host::UiHost;
 use crate::sidebar::strip_layout::TRAFFIC_LIGHTS_WIDTH;
-use crate::window::layout::Rect;
 
 pub const PEEK_REACH: f32 = crate::sidebar::edge_peek::EDGE_REACH;
 pub const PEEK_REACH_POLL: std::time::Duration = std::time::Duration::from_millis(50);
@@ -28,12 +27,15 @@ fn with_known_peek<R>(window: &WindowId, f: impl FnOnce(&mut PeekState) -> R) ->
     PEEKS.with(|p| p.borrow_mut().get_mut(window).map(f))
 }
 
+fn drag_close_pending(p: &PeekState) -> bool {
+    p.leave_at.is_some() && p.leave_by_drag
+}
+
 pub(super) fn leave_window(
     window: &mut gpui::Window,
     cx: &mut gpui::App,
     window_id: &WindowId,
     host: &Arc<dyn UiHost>,
-    rest: Rect,
     window_width: f32,
 ) {
     let dragging = cx.has_active_drag();
@@ -43,14 +45,14 @@ pub(super) fn leave_window(
     let held = watched && pointer.is_some_and(|at| above_peek(at, window_width, reach));
     with_peek(window_id, |p| {
         let now = crate::sidebar::motion_clock::now();
-        if held {
+        if held && !drag_close_pending(p) {
             p.pointer_moved(true, false, now);
         } else {
             p.leave_from(now, dragging);
         }
     });
     if watched {
-        watch_reach(window, cx, window_id.clone(), Arc::clone(host), rest);
+        watch_reach(window, cx, window_id.clone(), Arc::clone(host));
     }
     window.refresh();
 }
@@ -59,10 +61,12 @@ fn watch_reach_step(
     window_id: &WindowId,
     host: &dyn UiHost,
     window: &mut gpui::Window,
-    rest: Rect,
     dragging: bool,
 ) -> bool {
-    if !with_known_peek(window_id, |p| p.out).unwrap_or(false) {
+    let Some((out, rest)) = with_known_peek(window_id, |p| (p.out, p.rest)) else {
+        return false;
+    };
+    if !out {
         return false;
     }
     let window_width = crate::scale::points(window.viewport_size().width);
@@ -73,7 +77,8 @@ fn watch_reach_step(
     let (changed, closing) = with_known_peek(window_id, |p| {
         let now = crate::sidebar::motion_clock::now();
         let was_out = p.out;
-        let moved = p.pointer_moved(above || on_strip, dragging, now);
+        let inside = on_strip || (above && !drag_close_pending(p));
+        let moved = p.pointer_moved(inside, dragging, now);
         p.tick(now);
         (moved || p.out != was_out, p.out && p.leave_at.is_some())
     })
@@ -89,7 +94,6 @@ fn watch_reach(
     cx: &mut gpui::App,
     window_id: WindowId,
     host: Arc<dyn UiHost>,
-    rest: Rect,
 ) {
     let starts = with_known_peek(&window_id, |p| {
         p.out && !std::mem::replace(&mut p.reach_watch, true)
@@ -103,13 +107,7 @@ fn watch_reach(
             loop {
                 cx.background_executor().timer(PEEK_REACH_POLL).await;
                 let keeps = cx.update(|window, cx| {
-                    watch_reach_step(
-                        &window_id,
-                        host.as_ref(),
-                        window,
-                        rest,
-                        cx.has_active_drag(),
-                    )
+                    watch_reach_step(&window_id, host.as_ref(), window, cx.has_active_drag())
                 });
                 if !keeps.unwrap_or(false) {
                     break;
