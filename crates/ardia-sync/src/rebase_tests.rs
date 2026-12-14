@@ -708,6 +708,8 @@ fn stale_share_stops_blocking_only_after_the_other_mac_deletes_its_copy() {
 
 #[test]
 fn stale_share_cleanup_only_targets_the_confirmed_version() {
+    use ardia_state::sync_engine::scope::{Adapter, ExtractContext, ScopeState};
+
     let (folder, a) = (tmp(), mac("import-a"));
     let (_, _, ws, ss) = shared_import(&a, folder.path());
     let mut doc = a.engine.doc.lock().clone();
@@ -718,9 +720,17 @@ fn stale_share_cleanup_only_targets_the_confirmed_version() {
     let share = format!("share:{ss}");
     scopes[APP_SCOPE].records[&format!("prof:{ss}")].v = Value::Null;
     assert!(super::links::mark_removed(&mut doc, &scopes, &state, &ws));
-    assert!(super::links::removed_record_keys(&doc, &scopes, &state).contains(&share));
+    let mut cycle = a.engine.context(&a.engine.inner.lock(), "import-a", None);
+    cycle.removed_profile_keys = Arc::new(super::links::removed_record_keys(&doc, &scopes, &state));
+    let mut adapter = super::adapters::app::SharedDataAdapter::new(&cycle);
+    let mut ignores_share = |app: &ScopeState| {
+        let extraction = adapter.extract(&ExtractContext::new(app, 0)).unwrap();
+        extraction.ignore.unwrap()(&share)
+    };
+    assert!(!ignores_share(&scopes[APP_SCOPE]));
     let record = &mut scopes[APP_SCOPE].records[&share];
     record.h = "1795000000001-0000-new".into();
     record.v = serde_json::json!({"o": "replacement"});
+    assert!(ignores_share(&scopes[APP_SCOPE]));
     assert!(!super::links::removed_record_keys(&doc, &scopes, &state).contains(&share));
 }
