@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -24,10 +25,12 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -79,6 +82,7 @@ import com.ardia.design.LocalProfileLook
 import com.ardia.design.LookRgb
 import com.ardia.design.LocalReduceMotion
 import com.ardia.design.ProfileLook
+import com.ardia.design.Spacing
 import com.ardia.design.SwiftEasing
 import com.ardia.mobile.SettingKey
 import com.ardia.mobile.SettingValue
@@ -107,10 +111,13 @@ fun StartScreen(browser: Browser) {
     val scheme = MaterialTheme.colorScheme
     val material = LocalMaterialDesign.current
     val shownTheme = LocalShownTheme.current
+    val startStore = rememberStartPreferences()
+    val startPreferences by startStore.current.collectAsState()
+    val backdropLook = remember(startPreferences.backdropPreset) { startPreferences.backdropPreset?.let(ProfileLook::of) }
     val spaceThemes = remember(spaces, dark) { spaces.associate { space -> space.syncId to space.theme?.let { spaceTheme(it, dark) } } }
     val themeOf = { space: ViewProfile? ->
         when {
-            material || incognito -> null
+            material || incognito || backdropLook != null -> null
             colorChoice != null || space == null -> shownTheme
             else -> spaceThemes[space.syncId]
         }
@@ -126,6 +133,9 @@ fun StartScreen(browser: Browser) {
     val searching = search != null
     val hasTabs = if (incognito) snapshot.privates.isNotEmpty() else snapshot.open.any { !it.isPrivate }
     var spacesOpen by rememberSaveable { mutableStateOf(false) }
+    var customizing by rememberSaveable { mutableStateOf(false) }
+    var airTrafficOpen by rememberSaveable { mutableStateOf(false) }
+    StartHomeEffect(browser, startPreferences, active = !incognito && !searching)
     val spacesRequested by browser.syncedSpacesRequested.collectAsState()
     LaunchedEffect(spacesRequested) {
         if (spacesRequested) {
@@ -138,7 +148,7 @@ fun StartScreen(browser: Browser) {
         animationSpec = if (reduceMotion) tween(StartLayout.REDUCED_MS, easing = SwiftEasing.easeOut) else tween(StartLayout.RISE_MS, easing = Emphasized),
         label = "startShown",
     )
-    val lookOf = { space: ViewProfile? -> space?.let { spaceLook(colorChoice, it) } ?: appLook }
+    val lookOf = { space: ViewProfile? -> backdropLook ?: space?.let { spaceLook(colorChoice, it) } ?: appLook }
     val leading = when {
         hasTabs -> StartLeading(StartGlyphs.tabs, "Tabs", browser::showDeck)
         syncState?.isEnabled == true -> StartLeading(StartGlyphs.laptop, "Spaces") { spacesOpen = true }
@@ -157,7 +167,10 @@ fun StartScreen(browser: Browser) {
         } else {
             StartBackdrop(stops, themeOf(currentSpace), Modifier.fillMaxSize())
         }
-        Box(
+        val plate = if (material) scheme.surfaceContainerHigh else startPlate(stops, dark, incognito)
+        val ink = if (material) scheme.onSurface else startInk(dark, incognito)
+        val shelfMax = maxHeight * SHELF_SHARE
+        Column(
             Modifier
                 .fillMaxWidth()
                 .height(barTop)
@@ -168,21 +181,30 @@ fun StartScreen(browser: Browser) {
                     scaleX = scale
                     scaleY = scale
                 },
-            contentAlignment = Alignment.Center,
         ) {
-            StartMark(
-                incognito = incognito,
-                ink = if (material) scheme.onSurface else startInk(dark, incognito),
-                reduceMotion = reduceMotion,
-                enabled = !searching,
-                onOpen = browser::newTab,
-            )
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                StartMark(
+                    incognito = incognito,
+                    ink = ink,
+                    reduceMotion = reduceMotion,
+                    enabled = !searching,
+                    onOpen = browser::newTab,
+                )
+            }
+            if (!incognito) StartShelf(browser, startPreferences, plate, ink, Modifier.fillMaxWidth().heightIn(max = shelfMax).padding(bottom = Spacing.page))
+        }
+        if (!incognito) {
+            StartCustomizeButton(
+                plate,
+                ink,
+                Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).padding(Spacing.page).hiddenWhile(searching).graphicsLayer { alpha = shown },
+            ) { if (!searching) customizing = true }
         }
         StartButtons(
             browser = browser,
             leading = leading,
-            plate = if (material) scheme.surfaceContainerHigh else startPlate(stops, dark, incognito),
-            ink = if (material) scheme.onSurface else startInk(dark, incognito),
+            plate = plate,
+            ink = ink,
             incognito = incognito,
             canReopen = snapshot.canReopen,
             searching = searching,
@@ -203,6 +225,16 @@ fun StartScreen(browser: Browser) {
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                 SyncedSpacesScreen(browser) { spacesOpen = false }
+            }
+        }
+        if (customizing) StartCustomizeSheet(startStore, onAirTraffic = { customizing = false; airTrafficOpen = true }) { customizing = false }
+        AnimatedVisibility(
+            visible = airTrafficOpen,
+            enter = slideInHorizontally(tween(300, easing = EmphasizedDecelerate)) { it / 4 } + fadeIn(tween(150)),
+            exit = slideOutHorizontally(tween(200, easing = EmphasizedAccelerate)) { it / 4 } + fadeOut(tween(150)),
+        ) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                AirTrafficPane(browser) { airTrafficOpen = false }
             }
         }
     }
@@ -359,6 +391,8 @@ private fun StartCircle(glyph: ImageVector, label: String, plate: Color, ink: Co
         if (dot) NoticeDot(Modifier.align(Alignment.TopEnd).offset(x = (-10).dp, y = 10.dp), described = false)
     }
 }
+
+private const val SHELF_SHARE = 0.55f
 
 private fun Modifier.hiddenWhile(hidden: Boolean): Modifier = if (hidden) clearAndSetSemantics { } else this
 
