@@ -148,6 +148,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("shell.rs install executor", "no-telemetry"),
     ("shell.rs install executor", "per-event"),
     ("shell.rs install executor", "token-captured"),
+    ("shell/menu.rs menu_idle executor", "no-telemetry"),
     ("shell.rs prewarm_ui_fonts executor", "no-telemetry"),
     ("sidebar_edge.rs start block", "per-event"),
     ("sidebar_edge.rs update_global block", "per-event"),
