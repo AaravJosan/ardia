@@ -2,6 +2,7 @@ package com.ardia.android
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.provider.Settings
@@ -48,6 +49,7 @@ class ArdiaRustApp : Application(), SyncOwner {
     val sync: StateFlow<AndroidSync?> = syncState.asStateFlow()
     private val settledState = MutableStateFlow(false)
     val settled: StateFlow<Boolean> = settledState.asStateFlow()
+    internal val pendingIntent = MutableStateFlow<Intent?>(null)
 
     override suspend fun awaitSync(): AndroidSync? {
         settled.first { it }
