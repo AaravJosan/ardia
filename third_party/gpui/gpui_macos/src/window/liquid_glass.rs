@@ -21,6 +21,7 @@ use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
 use objc2_foundation::{
     NSComparisonResult, NSOperatingSystemVersion, NSPoint, NSRect, NSSize, NSString,
 };
+use objc2_quartz_core::CATransaction;
 use std::{
     cmp::Ordering,
     ffi::{CStr, c_void},
@@ -79,6 +80,16 @@ pub(super) fn transparent_class(
 
 extern "C" fn ignore_hit_test(_: &AnyObject, _: Sel, _: NSPoint) -> *mut AnyObject {
     ptr::null_mut()
+}
+
+const ADAPTIVE_APPEARANCE_OFF: isize = 1;
+
+fn disable_adaptive_appearance(view: &NSView) {
+    let supported: Bool =
+        unsafe { msg_send![view, respondsToSelector: sel!(set_adaptiveAppearance:)] };
+    if supported.as_bool() {
+        let _: () = unsafe { msg_send![view, set_adaptiveAppearance: ADAPTIVE_APPEARANCE_OFF] };
+    }
 }
 
 fn glass_class() -> &'static AnyClass {
@@ -1016,7 +1027,7 @@ impl GlassHost {
             let ptr = Retained::as_ptr(&group.clip);
             if !seen_groups.contains(&ptr) {
                 seen_groups.push(ptr);
-                layout_group(group);
+                layout_writes::layout_subtree(&group.clip, &[&group.container, &group.clip]);
             }
         }
         let mut seen_standalone: Vec<*const NSView> = Vec::new();
@@ -1024,7 +1035,7 @@ impl GlassHost {
             let ptr = Retained::as_ptr(view);
             if !seen_standalone.contains(&ptr) {
                 seen_standalone.push(ptr);
-                layout_view(view);
+                layout_writes::layout_subtree(view, &[view]);
             }
         }
         let clip_views = containers
@@ -1050,31 +1061,6 @@ impl GlassHost {
             view.removeFromSuperview();
         }
     }
-}
-
-fn layout_layer(view: &NSView) {
-    if let Some(layer) = layer_of(view) {
-        unsafe {
-            let _: () = msg_send![&*layer, layoutIfNeeded];
-        }
-    }
-}
-
-fn layout_view(view: &NSView) {
-    if crate::main_thread_marker().is_none() || view.window().is_none() {
-        return;
-    }
-    view.layoutSubtreeIfNeeded();
-    layout_layer(view);
-}
-
-fn layout_group(group: &GroupView) {
-    if crate::main_thread_marker().is_none() || group.clip.window().is_none() {
-        return;
-    }
-    group.clip.layoutSubtreeIfNeeded();
-    layout_layer(&group.container);
-    layout_layer(&group.clip);
 }
 
 fn is_subview(parent: &NSView, view: &NSView) -> bool {
@@ -1169,14 +1155,39 @@ impl<'a> GlassOps<'a> {
     }
 }
 
+fn pin_appearance(
+    host: &NSView,
+    view: &NSView,
+    requested: BackdropAppearance,
+    call: &'static str,
+) -> bool {
+    let side = pinned_side(Some(requested), || window_side(host));
+    let target = appearance(Some(side));
+    if same_appearance(view.appearance().as_deref(), target.as_deref()) {
+        return false;
+    }
+    note(call);
+    if let Some(window) = view.window() {
+        layout_writes::record_in_window(Writer::Appearance, &window);
+    } else {
+        layout_writes::record_in_view(Writer::Appearance, host);
+    }
+    view.setAppearance(target.as_deref());
+    true
+}
+
 impl PoolOps<Retained<NSView>, GlassPlacement> for GlassOps<'_> {
     fn create(&mut self) -> Retained<NSView> {
         let frame = NSRect::new(NSPoint::new(0., 0.), NSSize::new(0., 0.));
         let view: Retained<NSView> =
             unsafe { msg_send![msg_send![glass_class(), alloc], initWithFrame: frame] };
+        let vibrancy = view.downcast_ref::<NSVisualEffectView>();
+        if vibrancy.is_none() {
+            disable_adaptive_appearance(&view);
+        }
         view.setWantsLayer(true);
         view.setHidden(true);
-        if let Some(vibrancy) = view.downcast_ref::<NSVisualEffectView>() {
+        if let Some(vibrancy) = vibrancy {
             vibrancy.setMaterial(NSVisualEffectMaterial::Sidebar);
             vibrancy.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
             vibrancy.setState(NSVisualEffectState::FollowsWindowActiveState);
@@ -1197,7 +1208,9 @@ impl PoolOps<Retained<NSView>, GlassPlacement> for GlassOps<'_> {
         placement: &GlassPlacement,
         previous: Option<&GlassPlacement>,
     ) {
-        let mut mutated = false;
+        let mut mutated = previous
+            .is_none_or(|previous| previous.appearance != placement.appearance)
+            && pin_appearance(self.host, view, placement.appearance, "appearance");
         let slot = self.slot(placement);
         let placed = match slot {
             Some(slot) => is_subview(slot, view),
@@ -1231,12 +1244,6 @@ impl PoolOps<Retained<NSView>, GlassPlacement> for GlassOps<'_> {
                 layout_writes::record_in_view(Writer::LiquidGlass, view);
                 view.setFrame(target);
             }
-        }
-        if previous.is_none_or(|previous| previous.appearance != placement.appearance) {
-            note("appearance");
-            mutated = true;
-            let side = pinned_side(Some(placement.appearance), || window_side(self.host));
-            view.setAppearance(appearance(Some(side)).as_deref());
         }
         if previous.is_none_or(|previous| {
             previous.clip != placement.clip
@@ -1347,7 +1354,14 @@ impl PoolOps<GroupView, GroupPlacement> for GroupOps<'_> {
         placement: &GroupPlacement,
         previous: Option<&GroupPlacement>,
     ) {
-        let mut mutated = false;
+        let mut mutated = previous
+            .is_none_or(|previous| previous.appearance != placement.appearance)
+            && pin_appearance(
+                self.host,
+                &group.container,
+                placement.appearance,
+                "group appearance",
+            );
         if !is_below(self.host, &group.clip, self.gpui_view) {
             note("group add");
             mutated = true;
@@ -1399,14 +1413,6 @@ impl PoolOps<GroupView, GroupPlacement> for GroupOps<'_> {
                 }
             }
         }
-        if previous.is_none_or(|previous| previous.appearance != placement.appearance) {
-            note("group appearance");
-            mutated = true;
-            let side = pinned_side(Some(placement.appearance), || window_side(self.host));
-            group
-                .container
-                .setAppearance(appearance(Some(side)).as_deref());
-        }
         if previous.is_none_or(|previous| previous.alpha != placement.alpha) {
             note("group alpha");
             mutated = true;
@@ -1448,6 +1454,17 @@ fn note(_: &'static str) {}
 
 fn rect([x, y, width, height]: [f64; 4]) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+}
+
+pub(super) fn same_appearance(
+    current: Option<&NSAppearance>,
+    target: Option<&NSAppearance>,
+) -> bool {
+    match (current, target) {
+        (None, None) => true,
+        (Some(current), Some(target)) => current.name().isEqualToString(&target.name()),
+        _ => false,
+    }
 }
 
 pub(super) fn appearance(appearance: Option<BackdropAppearance>) -> Option<Retained<NSAppearance>> {
@@ -1686,15 +1703,19 @@ fn style_glass(view: &NSView, placement: &GlassPlacement) {
 }
 
 pub(super) fn with_disabled_actions<R>(f: impl FnOnce() -> R) -> R {
-    unsafe {
-        let _: () = msg_send![class!(CATransaction), begin];
-        let _: () = msg_send![class!(CATransaction), setDisableActions: Bool::YES];
+    struct RestoreActions;
+
+    impl Drop for RestoreActions {
+        fn drop(&mut self) {
+            CATransaction::setDisableActions(false);
+        }
     }
-    let result = f();
-    unsafe {
-        let _: () = msg_send![class!(CATransaction), commit];
-    }
-    result
+
+    let _restore = (!CATransaction::disableActions()).then(|| {
+        CATransaction::setDisableActions(true);
+        RestoreActions
+    });
+    f()
 }
 
 #[cfg(test)]
@@ -1739,6 +1760,17 @@ mod tests {
 
     fn take_log(recorder: &Recorder) -> Vec<String> {
         recorder.log.take()
+    }
+
+    #[test]
+    fn disabling_actions_restores_the_callers_transaction_settings() {
+        let disabled = CATransaction::disableActions();
+        with_disabled_actions(|| {
+            assert!(CATransaction::disableActions());
+            with_disabled_actions(|| assert!(CATransaction::disableActions()));
+            assert!(CATransaction::disableActions());
+        });
+        assert_eq!(CATransaction::disableActions(), disabled);
     }
 
     #[test]
@@ -3153,6 +3185,28 @@ mod tests {
 
         fixture.host.setAppearance(dark_aqua.as_deref());
         assert_eq!(window_side(&fixture.host), BackdropAppearance::Dark);
+    }
+
+    #[test]
+    fn glass_and_groups_pin_appearance_before_attachment_and_sizing() {
+        let mut fixture = GlassFixture::new();
+        let regions = [region(1, 1, 0., Some(9)), region(2, 2, 120., Some(9))];
+        let layout = GlassLayout::with_groups(&regions, [], 2., [0., 0., 400., 300.], DARK, true);
+        with_disabled_actions(|| {
+            fixture
+                .glass
+                .sync(&layout, &fixture.host, &fixture.gpui_view)
+        });
+        let calls = NATIVE_CALLS.take();
+        let index = |call| calls.iter().position(|&entry| entry == call).unwrap();
+        assert!(index("appearance") < index("add"), "{calls:?}");
+        assert!(index("appearance") < index("frame"), "{calls:?}");
+        assert!(index("group appearance") < index("group add"), "{calls:?}");
+        assert!(
+            index("group appearance") < index("group frame"),
+            "{calls:?}"
+        );
+        fixture.glass.remove();
     }
 
     #[test]

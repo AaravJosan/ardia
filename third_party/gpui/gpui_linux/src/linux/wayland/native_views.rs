@@ -8,7 +8,7 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use gpui::{Bounds, Hsla, NativeViewId, PaintNativeView, Rgba, ScaledPixels, Scene, point};
+use gpui::{Bounds, Hsla, NativeViewId, PaintNativeView, Rgba, Scene, point};
 use gpui_util::ResultExt as _;
 use wayland_backend::client::ObjectId;
 use wayland_client::{
@@ -132,7 +132,8 @@ pub(crate) fn native_view_of_surface(
     owner_of(surface.as_ptr() as usize)
 }
 
-pub(crate) fn logical_rect(bounds: Bounds<ScaledPixels>, scale: f32) -> Option<Bounds<i32>> {
+#[cfg(test)]
+pub(crate) fn logical_rect(bounds: Bounds<gpui::ScaledPixels>, scale: f32) -> Option<Bounds<i32>> {
     gpui_wgpu::native_view_logical_rect(bounds, scale)
 }
 
@@ -140,23 +141,7 @@ pub(crate) fn native_view_frame(
     native_view: &PaintNativeView,
     scale: f32,
 ) -> Option<NativeViewFrame> {
-    placement_of(native_view.bounds, native_view.content_mask.bounds, scale)
-}
-
-fn placement_of(
-    bounds: Bounds<ScaledPixels>,
-    mask: Bounds<ScaledPixels>,
-    scale: f32,
-) -> Option<NativeViewFrame> {
-    let frame = logical_rect(bounds, scale)?;
-    let visible = logical_rect(bounds.intersect(&mask), scale)?;
-    if frame.size.width <= 0
-        || frame.size.height <= 0
-        || visible.size.width <= 0
-        || visible.size.height <= 0
-    {
-        return None;
-    }
+    let (frame, visible) = native_view.logical_placement(scale)?;
     Some(NativeViewFrame {
         frame,
         visible,
@@ -315,6 +300,7 @@ struct AttachedView {
     sent: Option<NativeViewFrame>,
     placement_unshown: Option<(u64, wl_callback::WlCallback)>,
     resize: ResizeWait,
+    positioned_by_next_parent_commit: bool,
 }
 
 pub(crate) const RESIZE_WAIT_CAP: std::time::Duration = std::time::Duration::from_millis(100);
@@ -616,6 +602,7 @@ impl WaylandNativeViews {
             sent: None,
             placement_unshown: None,
             resize: ResizeWait::default(),
+            positioned_by_next_parent_commit: false,
         });
         OWNERS.with_borrow_mut(|owners| {
             owners.insert(key, (Rc::downgrade(self), id));
@@ -635,11 +622,7 @@ impl WaylandNativeViews {
             self.subcompositor
                 .as_ref()?
                 .get_subsurface(surface, &self.parent, &self.qh, ());
-        if self.synchronized.get() {
-            subsurface.set_sync();
-        } else {
-            subsurface.set_desync();
-        }
+        subsurface.set_sync();
         Some(subsurface)
     }
 
@@ -930,6 +913,7 @@ impl WaylandNativeViews {
                 attached.subsurface = self.page_subsurface(&attached.surface);
                 if let Some(subsurface) = &attached.subsurface {
                     subsurface.set_position(placement.visible.origin.x, placement.visible.origin.y);
+                    attached.positioned_by_next_parent_commit = true;
                 }
                 mapped_a_page = true;
             }
@@ -1110,7 +1094,9 @@ impl WaylandNativeViews {
         if let Ok(mut views) = self.views.try_borrow_mut() {
             let synchronized = self.synchronized.get();
             for attached in views.iter_mut() {
-                if attached.resize.presented()
+                let presented = attached.resize.presented();
+                let positioned = std::mem::take(&mut attached.positioned_by_next_parent_commit);
+                if (presented || positioned)
                     && !synchronized
                     && let Some(subsurface) = &attached.subsurface
                 {
@@ -1198,7 +1184,7 @@ fn focus_notice(focused: Option<NativeViewId>, noticed: NativeViewId) -> FocusNo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::size;
+    use gpui::{ScaledPixels, size};
 
     #[test]
     fn a_focus_notice_for_the_focused_page_asks_the_engine_for_the_keyboard_again() {
@@ -1240,7 +1226,10 @@ mod tests {
         (page, mask): (Bounds<ScaledPixels>, Bounds<ScaledPixels>),
         scale: f32,
     ) -> Option<NativeViewFrame> {
-        placement_of(page, mask, scale)
+        let (id, hb) = (NativeViewId::for_test(1), gpui::HitboxId::placeholder());
+        let mask = gpui::ContentMask { bounds: mask };
+        let nv = PaintNativeView::new(id, hb, page, mask, Hsla::default());
+        super::native_view_frame(&nv, scale)
     }
 
     #[test]
@@ -1664,6 +1653,7 @@ mod tests {
             sent: None,
             placement_unshown: None,
             resize: ResizeWait::default(),
+            positioned_by_next_parent_commit: false,
         });
         (views, id, server)
     }
@@ -1905,15 +1895,130 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_page_shown_again_lands_in_its_slot_where_a_desync_subsurface_moves_only_when_it_commits() {
+        let (client, mut server) = std::os::unix::net::UnixStream::pair().unwrap();
+        let connection = Connection::from_socket(client).unwrap();
+        let registry_queue = connection.new_event_queue::<RegistryOnly>();
+        let queue = connection.new_event_queue::<WaylandClientStatePtr>();
+        let qh = queue.handle();
+        let registry = connection
+            .display()
+            .get_registry(&registry_queue.handle(), ());
+        let compositor: wl_compositor::WlCompositor = registry.bind(1, 4, &qh, ());
+        let subcompositor: wl_subcompositor::WlSubcompositor = registry.bind(2, 1, &qh, ());
+        let parent = compositor.create_surface(&qh, ());
+        let page_surface = compositor.create_surface(&qh, ());
+        let views = WaylandNativeViews::new(
+            connection.clone(),
+            parent.clone(),
+            Some(subcompositor.clone()),
+            qh,
+            None,
+            None,
+        );
+        let id = NativeViewId::for_test(1);
+        let attachment = views
+            .attach(id, NonNull::new(page_surface.id().as_ptr().cast()).unwrap())
+            .unwrap();
+        let slot = vec![(
+            id,
+            page(rect(190, 50, 800, 600), rect(190, 50, 800, 600)),
+            Hsla::default(),
+        )];
+        let present = |placed: Vec<(NativeViewId, NativeViewFrame, Hsla)>| {
+            views.place_pages(placed);
+            parent.commit();
+            views.after_commit();
+        };
+        for _ in 0..3 {
+            present(slot.clone());
+            present(Vec::new());
+        }
+        present(slot.clone());
+        present(Vec::new());
+        views.set_synchronized(true);
+        present(slot.clone());
+        connection.flush().unwrap();
+        let mut requests = requests_sent(&mut server);
+        let subcompositor = subcompositor.id().protocol_id();
+        let (parent, page_surface) = (parent.id().protocol_id(), page_surface.id().protocol_id());
+
+        #[derive(Default)]
+        struct SmithaySubsurface {
+            desync: bool,
+            pending: Option<(i32, i32)>,
+            shown_at: Option<(i32, i32)>,
+        }
+        let replay = |requests: &[(u32, u32, Vec<u32>)]| {
+            let mut mapped: Vec<(u32, SmithaySubsurface)> = Vec::new();
+            for (object, opcode, args) in requests {
+                if *object == subcompositor && *opcode == 1 && args[1] == page_surface {
+                    mapped.push((args[0], SmithaySubsurface::default()));
+                } else if *object == parent && *opcode == 6 {
+                    for (_, subsurface) in mapped.iter_mut().filter(|(_, s)| !s.desync) {
+                        if let Some(position) = subsurface.pending.take() {
+                            subsurface.shown_at = Some(position);
+                        }
+                    }
+                } else if let Some((_, subsurface)) = mapped.iter_mut().find(|(s, _)| s == object) {
+                    match opcode {
+                        1 => subsurface.pending = Some((args[0] as i32, args[1] as i32)),
+                        4 => subsurface.desync = false,
+                        5 => subsurface.desync = true,
+                        _ => {}
+                    }
+                }
+            }
+            mapped
+        };
+        let during_resize = replay(&requests);
+        views.set_synchronized(false);
+        connection.flush().unwrap();
+        requests.extend(requests_sent(&mut server));
+        let after_resize = replay(&requests);
+        drop(attachment);
+
+        assert_eq!(
+            during_resize.len(),
+            5,
+            "each switch back to the tab maps its page again"
+        );
+        for (_, subsurface) in &during_resize {
+            assert_eq!(
+                subsurface.shown_at,
+                Some((190, 50)),
+                "the window's commit puts the page in its slot without waiting for a page frame"
+            );
+        }
+        assert!(
+            during_resize[3].1.desync,
+            "once placed, the page draws on its own again instead of waiting for the window"
+        );
+        assert!(
+            !during_resize[4].1.desync,
+            "a page mapped during an interactive resize stays in step with the window"
+        );
+        assert!(
+            after_resize[4].1.desync,
+            "the page draws on its own again once the resize ends"
+        );
+    }
+
+    #[derive(Clone)]
     struct SurfaceTree {
         surfaces: std::collections::HashSet<u32>,
         regions: std::collections::HashSet<u32>,
         regions_with_area: std::collections::HashSet<u32>,
         subsurfaces: HashMap<u32, u32>,
         input: HashMap<u32, u32>,
+        region_ops: HashMap<u32, Vec<RegionOp>>,
+        input_ops: HashMap<u32, Vec<RegionOp>>,
         attached: HashMap<u32, bool>,
         stack: Vec<u32>,
     }
+
+    type RegionOp = (bool, [i32; 4]);
 
     impl SurfaceTree {
         fn replay(
@@ -1928,6 +2033,8 @@ mod tests {
                 regions_with_area: std::collections::HashSet::new(),
                 subsurfaces: HashMap::new(),
                 input: HashMap::new(),
+                region_ops: HashMap::new(),
+                input_ops: HashMap::new(),
                 attached: HashMap::new(),
                 stack: vec![parent],
             };
@@ -1937,11 +2044,19 @@ mod tests {
                     tree.surfaces.insert(args[0]);
                 } else if object == compositor && opcode == 1 {
                     tree.regions.insert(args[0]);
+                    tree.region_ops.insert(args[0], Vec::new());
                 } else if object == subcompositor && opcode == 1 {
                     tree.subsurfaces.insert(args[0], args[1]);
                     tree.stack.push(args[1]);
-                } else if tree.regions.contains(&object) && opcode == 1 {
-                    tree.regions_with_area.insert(object);
+                } else if tree.regions.contains(&object) && (opcode == 1 || opcode == 2) {
+                    if opcode == 1 {
+                        tree.regions_with_area.insert(object);
+                    }
+                    let rect = [args[0], args[1], args[2], args[3]].map(|word| word as i32);
+                    tree.region_ops
+                        .entry(object)
+                        .or_default()
+                        .push((opcode == 1, rect));
                 } else if let Some(&surface) = tree.subsurfaces.get(&object) {
                     match opcode {
                         0 => tree.stack.retain(|stacked| *stacked != surface),
@@ -1963,9 +2078,12 @@ mod tests {
                         }
                         5 if args[0] == 0 => {
                             tree.input.remove(&object);
+                            tree.input_ops.remove(&object);
                         }
                         5 => {
                             tree.input.insert(object, args[0]);
+                            let ops = tree.region_ops.get(&args[0]).cloned().unwrap_or_default();
+                            tree.input_ops.insert(object, ops);
                         }
                         _ => {}
                     }
@@ -2074,6 +2192,9 @@ mod tests {
         compositor: u32,
         subcompositor: u32,
         parent: u32,
+        parent_surface: wl_surface::WlSurface,
+        compositor_proxy: wl_compositor::WlCompositor,
+        qh: QueueHandle<WaylandClientStatePtr>,
         pages: Vec<(NativeViewId, u32)>,
         requests: Vec<(u32, u32, Vec<u32>)>,
         _attachments: Vec<Box<dyn Any>>,
@@ -2105,7 +2226,7 @@ mod tests {
                 connection.clone(),
                 parent.clone(),
                 Some(subcompositor.clone()),
-                qh,
+                qh.clone(),
                 None,
                 Some(BackdropGlobals {
                     compositor: compositor.clone(),
@@ -2132,6 +2253,9 @@ mod tests {
                 compositor: compositor.id().protocol_id(),
                 subcompositor: subcompositor.id().protocol_id(),
                 parent: parent.id().protocol_id(),
+                parent_surface: parent,
+                compositor_proxy: compositor,
+                qh,
                 pages,
                 requests: Vec::new(),
                 _attachments: attachments,
@@ -2152,6 +2276,24 @@ mod tests {
     }
 
     impl SurfaceTree {
+        fn input_region_holds(&self, surface: u32, x: f32, y: f32) -> bool {
+            let Some(ops) = self.input_ops.get(&surface) else {
+                return true;
+            };
+            ops.iter()
+                .fold(false, |inside, &(add, [left, top, width, height])| {
+                    let within = x >= left as f32
+                        && x < (left + width) as f32
+                        && y >= top as f32
+                        && y < (top + height) as f32;
+                    if within { add } else { inside }
+                })
+        }
+
+        fn smithay_surface_at(&self, parent: u32, drawn: &[u32], x: f32, y: f32) -> Option<u32> {
+            self.smithay_surface_under(parent, drawn, self.input_region_holds(parent, x, y))
+        }
+
         fn input_stop_right_below(&self, parent: u32, pages: &[u32]) -> bool {
             let [.., below_window, window] = self.stack[..] else {
                 return false;
@@ -2230,6 +2372,254 @@ mod tests {
         );
     }
 
+    const PEEK_WINDOW: [f32; 2] = [800., 600.];
+    const PEEK_INSET: f32 = 9.;
+    const PEEK_WIDTH: f32 = 190.;
+    const PEEK_TRAVEL: f32 = PEEK_WIDTH + 12.;
+    const PEEK_FRAMES: u32 = 9;
+
+    struct SidebarPeekingOverPage {
+        page: Option<gpui::NativeView>,
+        sidebar_left: f32,
+        sidebar_hitbox: bool,
+    }
+
+    impl gpui::Render for SidebarPeekingOverPage {
+        fn render(
+            &mut self,
+            window: &mut gpui::Window,
+            cx: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            use gpui::prelude::FluentBuilder as _;
+            use gpui::{InteractiveElement as _, ParentElement as _, Styled as _, px};
+            let page = self.page.get_or_insert_with(|| {
+                unsafe { gpui::NativeView::new(std::ptr::NonNull::dangling(), window, cx) }
+                    .expect("the test platform attaches native views")
+            });
+            let [width, height] = PEEK_WINDOW;
+            gpui::div()
+                .w(px(width))
+                .h(px(height))
+                .relative()
+                .child(
+                    gpui::div()
+                        .absolute()
+                        .left(px(PEEK_INSET))
+                        .top(px(PEEK_INSET))
+                        .w(px(width - 2. * PEEK_INSET))
+                        .h(px(height - 2. * PEEK_INSET))
+                        .child(page.clone()),
+                )
+                .child(
+                    gpui::div()
+                        .id("peek-sidebar")
+                        .absolute()
+                        .left(px(self.sidebar_left))
+                        .top(px(PEEK_INSET))
+                        .w(px(PEEK_WIDTH))
+                        .h(px(height - 2. * PEEK_INSET))
+                        .rounded(px(7.))
+                        .when(self.sidebar_hitbox, |this| this.occlude()),
+                )
+        }
+    }
+
+    fn sidebar_left_at(trailing: bool, frame: u32) -> f32 {
+        let hidden = 1. - frame as f32 / PEEK_FRAMES as f32;
+        if trailing {
+            PEEK_WINDOW[0] - PEEK_INSET - PEEK_WIDTH + hidden * PEEK_TRAVEL
+        } else {
+            PEEK_INSET - hidden * PEEK_TRAVEL
+        }
+    }
+
+    struct PeekSample {
+        case: String,
+        part: &'static str,
+        at: [f32; 2],
+        on_sidebar: bool,
+        over_page: bool,
+        under: Option<u32>,
+        under_without_stop: Option<u32>,
+    }
+
+    fn surface_under_a_peeking_sidebar(
+        cx: &mut gpui::TestAppContext,
+        trailing: bool,
+        sidebar_hitbox: bool,
+    ) -> (u32, u32, Vec<PeekSample>) {
+        use gpui::AppContext as _;
+        let mut recorded = RecordedWindow::with_pages(1);
+        let parent = recorded.parent;
+        let [(page_id, page_surface)] = recorded.pages[..] else {
+            unreachable!()
+        };
+        let [width, height] = PEEK_WINDOW;
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|_| SidebarPeekingOverPage {
+                    page: None,
+                    sidebar_left: sidebar_left_at(trailing, 0),
+                    sidebar_hitbox,
+                })
+            })
+            .unwrap()
+        });
+        let page_frame = rect(
+            PEEK_INSET as i32,
+            PEEK_INSET as i32,
+            (width - 2. * PEEK_INSET) as i32,
+            (height - 2. * PEEK_INSET) as i32,
+        );
+        let over_page = |[x, y]: [f32; 2]| {
+            x >= PEEK_INSET && x < width - PEEK_INSET && y >= PEEK_INSET && y < height - PEEK_INSET
+        };
+        let side = if trailing { "right" } else { "left" };
+        let mut samples = Vec::new();
+        for frame in 1..=PEEK_FRAMES {
+            let left = sidebar_left_at(trailing, frame);
+            window
+                .update(cx, |view, _, cx| {
+                    view.sidebar_left = left;
+                    cx.notify();
+                })
+                .unwrap();
+            let steps = cx
+                .update(|cx| {
+                    cx.update_window(window.into(), |_, window, cx| {
+                        window.draw(cx).clear(cx);
+                        window.native_view_input_steps_for_test()
+                    })
+                })
+                .unwrap();
+            crate::linux::wayland::window::apply_input_region(
+                &recorded.parent_surface,
+                &recorded.compositor_proxy,
+                &recorded.qh,
+                Some(&steps),
+            );
+            recorded.views.place_pages(vec![(
+                page_id,
+                page(page_frame, page_frame),
+                Hsla::default(),
+            )]);
+            let tree = recorded.tree();
+            assert!(
+                tree.input_stop_right_below(parent, &[page_surface]),
+                "{side} sidebar, slide frame {frame}: the input stop sits right below the window"
+            );
+            let mut without_stop = tree.clone();
+            let stop = without_stop.stack[without_stop.stack.len() - 2];
+            without_stop.stack.retain(|surface| *surface != stop);
+            let shown_left = left.max(0.);
+            let shown_right = (left + PEEK_WIDTH).min(width);
+            let (top, bottom) = (PEEK_INSET, height - PEEK_INSET);
+            let middle = (top + bottom) / 2.;
+            let mut points = Vec::new();
+            if shown_right - shown_left >= 1. {
+                let centre = (shown_left + shown_right) / 2.;
+                points.extend([
+                    ("header", [centre, top + 12.], true),
+                    ("tab rows", [centre, top + 120.], true),
+                    ("dead space", [centre, middle], true),
+                    ("footer", [centre, bottom - 12.], true),
+                    ("top corner", [shown_left + 0.5, top + 0.5], true),
+                    ("bottom corner", [shown_right - 0.5, bottom - 0.5], true),
+                ]);
+                let far = if trailing {
+                    shown_left + 0.5
+                } else {
+                    shown_right - 0.5
+                };
+                let mut x = if trailing { width - 0.5 } else { 0.5 };
+                while if trailing { x >= far } else { x <= far } {
+                    points.push(("path in from the window edge", [x, middle], true));
+                    x += if trailing { -2. } else { 2. };
+                }
+            }
+            let past = if trailing {
+                shown_left - 60.
+            } else {
+                shown_right + 60.
+            };
+            points.push(("page beside the sidebar", [past, middle], false));
+            for (part, [x, y], on_sidebar) in points {
+                samples.push(PeekSample {
+                    case: format!("{side} sidebar, slide frame {frame}"),
+                    part,
+                    at: [x, y],
+                    on_sidebar,
+                    over_page: over_page([x, y]),
+                    under: tree.smithay_surface_at(parent, &[page_surface], x, y),
+                    under_without_stop: without_stop.smithay_surface_at(
+                        parent,
+                        &[page_surface],
+                        x,
+                        y,
+                    ),
+                });
+            }
+        }
+        (parent, page_surface, samples)
+    }
+
+    #[gpui::test]
+    fn a_sidebar_peeking_over_a_page_keeps_the_pointer_from_the_edge_in_on_niri(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        for trailing in [false, true] {
+            let (parent, page, samples) = surface_under_a_peeking_sidebar(cx, trailing, true);
+            assert!(
+                samples
+                    .iter()
+                    .any(|sample| sample.on_sidebar && sample.over_page)
+            );
+            for sample in samples {
+                let PeekSample { case, part, at, .. } = &sample;
+                let expected = if sample.on_sidebar { parent } else { page };
+                assert_eq!(
+                    sample.under,
+                    Some(expected),
+                    "{case}: smithay gives the pointer at the {part} {at:?} to the wrong \
+                     surface; a page taking it sends the window wl_pointer.leave and the \
+                     peeked sidebar hides"
+                );
+                if sample.on_sidebar && sample.over_page {
+                    assert_eq!(
+                        sample.under_without_stop,
+                        Some(page),
+                        "{case}: without the input stop the walk falls through to the page at \
+                         the {part} {at:?}, the #8098 bug the stop prevents"
+                    );
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn without_its_hitbox_a_peeking_sidebar_loses_the_pointer_to_the_page(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        for trailing in [false, true] {
+            let (parent, page, samples) = surface_under_a_peeking_sidebar(cx, trailing, false);
+            assert!(
+                samples
+                    .iter()
+                    .any(|sample| sample.on_sidebar && sample.over_page)
+            );
+            for sample in samples.iter().filter(|sample| sample.on_sidebar) {
+                let PeekSample { case, part, at, .. } = sample;
+                let expected = if sample.over_page { page } else { parent };
+                assert_eq!(
+                    sample.under,
+                    Some(expected),
+                    "{case}: the walk reads the input region, so a sidebar the region leaves \
+                     out gives its {part} {at:?} to whatever lies under it"
+                );
+            }
+        }
+    }
+
     #[test]
     fn without_single_pixel_buffers_the_backdrop_is_one_opaque_shm_pixel_in_the_same_colour() {
         assert_eq!(
@@ -2278,6 +2668,49 @@ mod tests {
             10
         );
         assert!(logical_rect(bounds(f32::NAN, 0.0, 10.0, 10.0), 1.0).is_none());
+    }
+
+    #[test]
+    fn held_resting_offset_keeps_logical_width_stable_across_fractional_shifts() {
+        let run = |x, w, mx, mw, shift, sc| {
+            let (id, hb) = (NativeViewId::for_test(1), gpui::HitboxId::placeholder());
+            let bounds_m = bounds(mx, 0., mw, 600.);
+            let mask = gpui::ContentMask { bounds: bounds_m };
+            let mut nv =
+                PaintNativeView::new(id, hb, bounds(x, 0., w, 600.), mask, Hsla::default());
+            nv.resting_offset = point(ScaledPixels(shift), ScaledPixels(0.));
+            nv.round_visible_clip = mw < w;
+            super::native_view_frame(&nv, sc).unwrap()
+        };
+        let ok = |f: NativeViewFrame, w: i32| {
+            let (fl, vl) = (f.frame.origin.x, f.visible.origin.x);
+            f.frame.size.width == w && fl <= vl && vl + f.visible.size.width <= fl + w
+        };
+        let settled = run(1031., 1003., 1031., 1003., 0., 1.5);
+        assert_eq!(settled.frame, rect(687, 0, 669, 400));
+        assert_eq!(run(778., 1003., 778., 752., 0., 1.5).frame.size.width, 668);
+        for x in [801., 778., 764., 757., 778., 801.] {
+            let f = run(x, 1003., x, x - 26., 1031. - x, 1.5);
+            assert!(ok(f, 669) && f.frame.origin.x == f.visible.origin.x);
+        }
+        let w0 = run(1030., 1003., 1030., 1003., 0., 1.5).frame.size.width;
+        assert_eq!(w0, 668);
+        for (x, mx, mw) in [
+            (778., 778., 752.),
+            (1029., 1029., 1002.),
+            (1028., 1029., 1002.),
+        ] {
+            assert!(ok(run(x, 1003., mx, mw, 1030. - x, 1.5), 668));
+        }
+        let vs = [
+            (1.75, 1., 52., 6., 51.),
+            (2.0, 1., 51., 0., 51.),
+            (3.0, 2., 50., 1., 49.),
+        ];
+        for (sc, vx, vw, mx, mw) in vs {
+            let want = run(vx, vw, vx, vw, 0., sc).frame.size.width;
+            assert!(ok(run(mx, vw, mx, mw, vx - mx, sc), want));
+        }
     }
 }
 
@@ -2476,6 +2909,30 @@ mod hole_tests {
             .filter(|&x| image.get_pixel(x, 30).0[3] == 0)
             .collect();
         assert_eq!(erased_columns, (6..66).collect::<Vec<_>>());
+        let (s, sc2) = (gpui::ScaledPixels, 1.75_f32);
+        let bx = |x, y, w, h| gpui::Bounds::new(gpui::point(s(x), s(y)), gpui::size(s(w), s(h)));
+        let (mut p2, mut sc_s) = (page, gpui::Scene::default());
+        p2.bounds = bx(6., 14., 52., 49.);
+        p2.content_mask.bounds = bx(6., 14., 51., 49.);
+        (p2.resting_offset, p2.round_visible_clip) = (gpui::point(s(-5.), s(0.)), true);
+        let pl = super::native_view_frame(&p2, sc2).unwrap();
+        assert_eq!((pl.frame.size.width, pl.visible.size.width), (29, 29));
+        let mut q = gpui::Quad::default();
+        (q.bounds, q.content_mask.bounds) = (background, background);
+        q.background = gpui::rgb(0x0000ff).into();
+        sc_s.insert_primitive(q);
+        sc_s.insert_primitive(p2);
+        sc_s.finish();
+        let (scale, shown) = (sc2, vec![p2.id]);
+        renderer.set_native_view_holes(Some(NativeViewHoles { scale, shown }));
+        let sz = gpui::size(gpui::DevicePixels(side), gpui::DevicePixels(side));
+        let img = renderer.render_scene_to_image(&sc_s, sz).unwrap();
+        let cols: Vec<_> = (0..img.width())
+            .filter(|&x| img.get_pixel(x, 30).0[3] == 0)
+            .collect();
+        let lo = (pl.visible.origin.x as f32 * sc2).ceil() as u32;
+        let hi = ((pl.visible.origin.x + pl.visible.size.width) as f32 * sc2).floor() as u32;
+        assert_eq!(cols, (lo..hi).collect::<Vec<_>>());
     }
 
     #[gpui::test]

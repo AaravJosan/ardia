@@ -19,6 +19,7 @@ struct FakeGdi {
   int empties = 0;
   int from_rows = 0;
   std::vector<Row> rows_seen;
+  std::vector<Row> first_rows_seen;
   int subtracts = 0;
   int sets = 0;
   int clears = 0;
@@ -41,7 +42,9 @@ struct FakeGdi {
   }
 
   Region FromRows(int, int, int, int, const std::vector<Row>& rows) {
-    ++from_rows;
+    if (++from_rows == 1) {
+      first_rows_seen = rows;
+    }
     rows_seen = rows;
     return Make();
   }
@@ -78,6 +81,10 @@ struct FakeGdi {
     return true;
   }
 };
+
+Corners Even(int radius) {
+  return {radius, radius, radius, radius};
+}
 
 std::vector<Cut> Cuts(int count) {
   std::vector<Cut> cuts;
@@ -149,6 +156,94 @@ void TestRowsCoverTheShapeWithoutGaps() {
   assert(next == 30);
 }
 
+bool Covers(const std::vector<Row>& rows, int column, int row) {
+  for (const Row& band : rows) {
+    if (row >= band.top && row < band.bottom && column >= band.left &&
+        column < band.right) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void TestAPageFlushWithTheWindowRoundsOnlyTheCornersItShares() {
+  assert((WindowCorners(200, 0, 600, 600, 800, 600, 8) == Corners{0, 8, 8, 0}));
+  assert((WindowCorners(0, 38, 900, 602, 900, 640, 8) == Corners{0, 0, 8, 8}));
+  assert((WindowCorners(0, 0, 800, 600, 800, 600, 8) == Corners{8, 8, 8, 8}));
+  assert((WindowCorners(-3, -2, 806, 605, 800, 600, 8) == Corners{8, 8, 8, 8}));
+}
+
+void TestAFramedPageFollowsTheWindowCornerConcentrically() {
+  assert((WindowCorners(4, 4, 792, 592, 800, 600, 8) == Corners{4, 4, 4, 4}));
+  assert((WindowCorners(9, 9, 782, 582, 800, 600, 8) == Corners{}));
+  assert((WindowCorners(2, 6, 796, 588, 800, 600, 8) == Corners{2, 2, 2, 2}));
+}
+
+void TestASquareWindowLeavesThePageSquare() {
+  assert(WindowCorners(0, 0, 800, 600, 800, 600, 0).IsSquare());
+  assert(WindowCorners(0, 0, 800, 600, 800, 600, -4).IsSquare());
+  assert(!WindowCorners(0, 0, 800, 600, 800, 600, 1).IsSquare());
+}
+
+void TestTheCardRadiusStillAppliesWhereTheWindowIsSquare() {
+  assert((AtLeast(Corners{0, 8, 8, 0}, 4) == Corners{4, 8, 8, 4}));
+  assert((AtLeast(Corners{}, 0) == Corners{}));
+}
+
+void TestEvenCornersCoverTheSamePixelsAsTheEvenShape() {
+  for (int radius = 0; radius <= 20; ++radius) {
+    const std::vector<Row> even = RoundedRows(3, 5, 63, 45, radius);
+    const std::vector<Row> cornered =
+        CorneredRows(3, 5, 63, 45, Corners{radius, radius, radius, radius});
+    for (int row = 0; row < 50; ++row) {
+      for (int column = 0; column < 70; ++column) {
+        assert(Covers(even, column, row) == Covers(cornered, column, row));
+      }
+    }
+  }
+}
+
+void TestOnlyTheSharedCornersAreCut() {
+  const int radius = 12;
+  const std::vector<Row> rows =
+      CorneredRows(0, 0, 100, 60, Corners{0, radius, radius, 0});
+  for (int row = 0; row < 60; ++row) {
+    assert(Covers(rows, 0, row));
+    for (int column = 0; column < radius; ++column) {
+      const int inside_column = radius - 1 - column;
+      const bool top_kept = Covers(rows, 100 - radius + inside_column, row);
+      if (row < radius) {
+        assert(top_kept == InsideCircle(radius, column, row));
+      }
+      const bool bottom_kept =
+          Covers(rows, 100 - radius + inside_column, 59 - row);
+      if (row < radius) {
+        assert(bottom_kept == InsideCircle(radius, column, row));
+      }
+    }
+  }
+  int next = 0;
+  for (const Row& band : rows) {
+    assert(band.top == next);
+    assert(band.bottom > band.top);
+    assert(band.left == 0 && band.right <= 100);
+    next = band.bottom;
+  }
+  assert(next == 60);
+}
+
+void TestCornersThatDoNotFitAreCapped() {
+  const std::vector<Row> rows =
+      CorneredRows(0, 0, 10, 40, Corners{30, 0, 0, 30});
+  assert(Covers(rows, 9, 0));
+  assert(!Covers(rows, 0, 0));
+  assert(Covers(rows, 0, 20));
+  assert(!Covers(rows, 0, 39));
+  assert(
+      (CorneredRows(0, 0, 8, 6, Corners{}) == std::vector<Row>{{0, 0, 8, 6}}));
+  assert(CorneredRows(4, 4, 4, 9, Corners{3, 3, 3, 3}).empty());
+}
+
 void TestSquareAndEmptyShapes() {
   assert((RoundedRows(1, 2, 9, 7, 0) == std::vector<Row>{{1, 2, 9, 7}}));
   assert(RoundedRows(5, 5, 5, 9, 4).empty());
@@ -157,7 +252,7 @@ void TestSquareAndEmptyShapes() {
 
 void TestAShapeWithNothingToCutLeavesThePageWhole() {
   FakeGdi gdi;
-  assert(Apply(gdi, 800, 600, 0, {}));
+  assert(Apply(gdi, 800, 600, Corners{}, {}));
   assert(gdi.creates == 0);
   assert(gdi.clears == 1);
   assert(gdi.window_region == 0);
@@ -166,12 +261,28 @@ void TestAShapeWithNothingToCutLeavesThePageWhole() {
 void TestAnUncutPageWindowThatStaysCutIsReported() {
   FakeGdi gdi;
   gdi.fail_clear = true;
-  assert(!Apply(gdi, 800, 600, 0, {}));
+  assert(!Apply(gdi, 800, 600, Corners{}, {}));
+}
+
+void TestASquarePageWithAHoleStillGetsAWholeBaseRegion() {
+  FakeGdi gdi;
+  assert(Apply(gdi, 800, 600, Corners{}, Cuts(1)));
+  assert((gdi.first_rows_seen == std::vector<Row>{{0, 0, 800, 600}}));
+  assert(gdi.window_region != 0);
+  assert(gdi.live.empty());
+}
+
+void TestOnlyTheSharedCornersOfThePageAreCutAway() {
+  FakeGdi gdi;
+  const Corners corners{0, 8, 8, 0};
+  assert(Apply(gdi, 800, 600, corners, Cuts(2)));
+  assert(gdi.first_rows_seen == CorneredRows(0, 0, 800, 600, corners));
+  assert(gdi.live.empty());
 }
 
 void TestAShapeIsHandedToTheWindowOnceAndNothingIsLeftOver() {
   FakeGdi gdi;
-  assert(Apply(gdi, 800, 600, 12, Cuts(3)));
+  assert(Apply(gdi, 800, 600, Even(12), Cuts(3)));
   assert(gdi.creates == 4);
   assert(gdi.sets == 1);
   assert(gdi.window_region != 0);
@@ -180,10 +291,10 @@ void TestAShapeIsHandedToTheWindowOnceAndNothingIsLeftOver() {
 
 void TestARegionTheWindowRefusesIsDeletedAndThePageLeftWhole() {
   FakeGdi gdi;
-  assert(Apply(gdi, 800, 600, 12, Cuts(2)));
+  assert(Apply(gdi, 800, 600, Even(12), Cuts(2)));
   assert(gdi.window_region != 0);
   gdi.fail_set = true;
-  assert(!Apply(gdi, 800, 600, 12, Cuts(2)));
+  assert(!Apply(gdi, 800, 600, Even(12), Cuts(2)));
   assert(gdi.live.empty());
   assert(gdi.window_region == 0);
 }
@@ -192,7 +303,7 @@ void TestAThousandRefusedPlacementsLeakNoRegion() {
   FakeGdi gdi;
   gdi.fail_set = true;
   for (int placement = 0; placement < 1000; ++placement) {
-    assert(!Apply(gdi, 800, 600, 12, Cuts(2)));
+    assert(!Apply(gdi, 800, 600, Even(12), Cuts(2)));
     assert(gdi.live.empty());
   }
   assert(gdi.window_region == 0);
@@ -200,10 +311,10 @@ void TestAThousandRefusedPlacementsLeakNoRegion() {
 
 void TestAFailedBaseRegionIsReportedAndTheStaleShapeDropped() {
   FakeGdi gdi;
-  assert(Apply(gdi, 800, 600, 12, Cuts(2)));
+  assert(Apply(gdi, 800, 600, Even(12), Cuts(2)));
   assert(gdi.window_region != 0);
   gdi.fail_create_at = gdi.creates + 1;
-  assert(!Apply(gdi, 800, 600, 12, Cuts(2)));
+  assert(!Apply(gdi, 800, 600, Even(12), Cuts(2)));
   assert(gdi.live.empty());
   assert(gdi.window_region == 0);
 }
@@ -212,7 +323,7 @@ void TestAFailedCutNeverReachesTheWindowHalfMade() {
   for (int failing = 1; failing <= 4; ++failing) {
     FakeGdi gdi;
     gdi.fail_create_at = failing;
-    assert(!Apply(gdi, 800, 600, 12, Cuts(3)));
+    assert(!Apply(gdi, 800, 600, Even(12), Cuts(3)));
     assert(gdi.creates == failing);
     assert(gdi.live.empty());
     assert(gdi.window_region == 0);
@@ -224,7 +335,7 @@ void TestAFailedCombineNeverReachesTheWindowHalfCut() {
   for (int failing = 1; failing <= 3; ++failing) {
     FakeGdi gdi;
     gdi.fail_subtract_at = failing;
-    assert(!Apply(gdi, 800, 600, 12, Cuts(3)));
+    assert(!Apply(gdi, 800, 600, Even(12), Cuts(3)));
     assert(gdi.live.empty());
     assert(gdi.window_region == 0);
     assert(gdi.sets == 0);
@@ -266,6 +377,8 @@ int main() {
   TestSquareAndEmptyShapes();
   TestAShapeWithNothingToCutLeavesThePageWhole();
   TestAnUncutPageWindowThatStaysCutIsReported();
+  TestASquarePageWithAHoleStillGetsAWholeBaseRegion();
+  TestOnlyTheSharedCornersOfThePageAreCutAway();
   TestAShapeIsHandedToTheWindowOnceAndNothingIsLeftOver();
   TestARegionTheWindowRefusesIsDeletedAndThePageLeftWhole();
   TestAThousandRefusedPlacementsLeakNoRegion();
@@ -275,6 +388,13 @@ int main() {
   TestARoundedRegionIsHandedToGdiRowByRow();
   TestAnEmptyRectangleIsAnEmptyRegion();
   TestARoundedRegionGdiRefusesIsNotReplacedByASquareOne();
+  TestAPageFlushWithTheWindowRoundsOnlyTheCornersItShares();
+  TestAFramedPageFollowsTheWindowCornerConcentrically();
+  TestASquareWindowLeavesThePageSquare();
+  TestTheCardRadiusStillAppliesWhereTheWindowIsSquare();
+  TestEvenCornersCoverTheSamePixelsAsTheEvenShape();
+  TestOnlyTheSharedCornersAreCut();
+  TestCornersThatDoNotFitAreCapped();
   std::cout << "region_shape_test: all assertions passed\n";
   return 0;
 }
