@@ -16,7 +16,18 @@ nonisolated public enum AppVersionLabel {
     return String(localized: "Ardia \(release.appleVersion) Nightly (\(build))")
   }
 
-  public static func current(bundle: Bundle = .main, isDebug: Bool? = nil) -> String {
+  public static func receiptName(inHomeDirectory home: URL = .homeDirectory, fileManager: FileManager = .default) -> String? {
+    let storeKit = home.appending(path: "StoreKit", directoryHint: .isDirectory)
+    if fileManager.fileExists(atPath: storeKit.appending(path: testFlightReceiptName).path(percentEncoded: false)) {
+      return testFlightReceiptName
+    }
+    if fileManager.fileExists(atPath: storeKit.appending(path: "receipt").path(percentEncoded: false)) {
+      return "receipt"
+    }
+    return nil
+  }
+
+  public static func current(bundle: Bundle = .main, homeDirectory: URL = .homeDirectory, isDebug: Bool? = nil) -> String {
     let info = bundle.infoDictionary
     let releaseVersion = info?["ArdiaReleaseVersion"] as? String ?? ""
     let build = info?["CFBundleVersion"] as? String ?? "0"
@@ -35,7 +46,7 @@ nonisolated public enum AppVersionLabel {
       releaseVersion: releaseVersion,
       build: build,
       isDebug: debug,
-      receiptName: bundle.appStoreReceiptURL?.lastPathComponent)
+      receiptName: receiptName(inHomeDirectory: homeDirectory))
   }
 }
 
