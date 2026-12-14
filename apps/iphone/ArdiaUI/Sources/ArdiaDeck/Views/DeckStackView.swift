@@ -126,7 +126,7 @@ private struct DeckCardSlot: View {
       placement: DeckCardPlacement(
         frame: frame,
         scale: scale,
-        header: geometry.header(relative, isLast: isLast),
+        header: geometry.header(relative, isLast: isLast).shifted(by: frame.minX - slot.minX),
         headerOpacity: DeckHeaderLayout.liftFade(lift) * headerFade * (tuck.map { min(max($0.reveal, 0), 1) } ?? 1),
         zIndex: Double(index)
       ),

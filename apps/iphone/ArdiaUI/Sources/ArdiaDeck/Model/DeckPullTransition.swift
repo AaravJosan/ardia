@@ -53,7 +53,7 @@ public final class DeckPullTransition: DeckTransition {
     switch phase {
     case .pulling, .landingInDeck, .returningToPage:
       guard let target else { return nil }
-      return DeckPull.barLift(shrink: CGFloat(animator.value), reach: target.reach) + CGFloat(rise.value)
+      return DeckPull.barLift(progress: CGFloat(animator.value), reach: target.reach, rise: CGFloat(rise.value))
     case .idle, .openingCard:
       return nil
     }
@@ -123,16 +123,16 @@ public final class DeckPullTransition: DeckTransition {
     if lands {
       phase = .landingInDeck(tabID: id)
       if reduceMotion {
-        rise.ease(to: 0, duration: Motion.fadeDuration)
-        reveal.ease(to: 1, duration: Motion.fadeDuration)
-        animator.ease(to: 1, duration: Motion.fadeDuration) { [weak self] in self?.finish() }
+        rise.ease(to: 0, duration: Motion.fadeDuration) { [weak self] in self?.finishWhenSettled() }
+        reveal.ease(to: 1, duration: Motion.fadeDuration) { [weak self] in self?.finishWhenSettled() }
+        animator.ease(to: 1, duration: Motion.fadeDuration) { [weak self] in self?.finishWhenSettled() }
       } else {
         let lifted = CGFloat(rise.presented) / max(target.reach, 1)
         let liftSpeed = lifted > 0 ? DeckPull.landingVelocity(shrink: 1 + lifted, velocity: speed) * target.reach : 0
-        rise.animate(to: 0, velocity: Double(liftSpeed), token: DeckPull.land)
-        reveal.animate(to: 1, velocity: 0, token: DeckPull.land)
+        rise.animate(to: 0, velocity: Double(liftSpeed), token: DeckPull.land) { [weak self] in self?.finishWhenSettled() }
+        reveal.animate(to: 1, velocity: 0, token: DeckPull.land) { [weak self] in self?.finishWhenSettled() }
         let carried = DeckPull.landingVelocity(shrink: CGFloat(animator.presented), velocity: speed)
-        animator.animate(to: 1, velocity: Double(carried), token: DeckPull.land) { [weak self] in self?.finish() }
+        animator.animate(to: 1, velocity: Double(carried), token: DeckPull.land) { [weak self] in self?.finishWhenSettled() }
       }
       return .deck
     }
@@ -142,9 +142,9 @@ public final class DeckPullTransition: DeckTransition {
 
   public func hurryLanding() {
     guard case .landingInDeck = phase else { return }
-    rise.animate(to: 0, velocity: 0, token: DeckPull.hurry)
-    reveal.animate(to: 1, velocity: 0, token: DeckPull.hurry)
-    animator.animate(to: 1, velocity: 0, token: DeckPull.hurry) { [weak self] in self?.finish() }
+    rise.animate(to: 0, velocity: 0, token: DeckPull.hurry) { [weak self] in self?.finishWhenSettled() }
+    reveal.animate(to: 1, velocity: 0, token: DeckPull.hurry) { [weak self] in self?.finishWhenSettled() }
+    animator.animate(to: 1, velocity: 0, token: DeckPull.hurry) { [weak self] in self?.finishWhenSettled() }
   }
 
   public func cancelPull() {
@@ -157,13 +157,13 @@ public final class DeckPullTransition: DeckTransition {
     isArmed = false
     travelLead = 0
     if reduceMotion {
-      rise.ease(to: 0, duration: Motion.fadeDuration)
-      reveal.ease(to: 0, duration: Motion.fadeDuration)
-      animator.ease(to: 0, duration: Motion.fadeDuration) { [weak self] in self?.finish() }
+      rise.ease(to: 0, duration: Motion.fadeDuration) { [weak self] in self?.finishWhenSettled() }
+      reveal.ease(to: 0, duration: Motion.fadeDuration) { [weak self] in self?.finishWhenSettled() }
+      animator.ease(to: 0, duration: Motion.fadeDuration) { [weak self] in self?.finishWhenSettled() }
     } else {
-      rise.animate(to: 0, velocity: rise.presented > 0 ? Double(speed * reach) : 0, token: DeckPull.back)
-      reveal.animate(to: 0, velocity: 0, token: DeckPull.back)
-      animator.animate(to: 0, velocity: Double(speed), token: DeckPull.back) { [weak self] in self?.finish() }
+      rise.animate(to: 0, velocity: rise.presented > 0 ? Double(speed * reach) : 0, token: DeckPull.back) { [weak self] in self?.finishWhenSettled() }
+      reveal.animate(to: 0, velocity: 0, token: DeckPull.back) { [weak self] in self?.finishWhenSettled() }
+      animator.animate(to: 0, velocity: Double(speed), token: DeckPull.back) { [weak self] in self?.finishWhenSettled() }
     }
   }
 
@@ -209,6 +209,11 @@ public final class DeckPullTransition: DeckTransition {
     basePose = nil
     target = nil
     travelLead = 0
+  }
+
+  private func finishWhenSettled() {
+    guard !animator.isAnimating, !rise.isAnimating, !reveal.isAnimating else { return }
+    finish()
   }
 
   private func refreshBar() {

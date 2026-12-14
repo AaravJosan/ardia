@@ -155,6 +155,42 @@ struct DeckTransitionTests {
     #expect(changed.withLock { $0 })
   }
 
+  @Test func `the bar lift is the page's displayed lift while it still shrinks and rises`() {
+    let screen = CGRect(x: 0, y: 0, width: 402, height: 874)
+    let reach = 874 - card.maxY
+    for (progress, rise) in [(CGFloat(0.413), CGFloat(18.93)), (1, 30), (0.6, 0)] {
+      let pose = DeckTransitionPose(pageFrame: screen, cardFrame: card.offsetBy(dx: 0, dy: -rise), pageCorner: 62, cardCorner: 20)
+      let displayed = screen.maxY - pose.frame(at: progress).maxY
+      #expect(abs(DeckPull.barLift(progress: progress, reach: reach, rise: rise) - displayed) < 0.001)
+    }
+  }
+
+  @Test func `a held over pull released at rest finishes only after the other cards fan out`() {
+    let clock = Mutex(0.0)
+    let held = DeckPullTransition(now: { clock.withLock { $0 } })
+    held.screen = CGSize(width: 402, height: 874)
+    let card = card
+    held.cardFrameFor = { _ in card }
+    let tick = {
+      held.animator.tick()
+      held.rise.tick()
+      held.reveal.tick()
+    }
+    held.beginPull(tabID: "a", pageFrame: CGRect(x: 0, y: 0, width: 402, height: 874), pageCorner: 62)
+    held.updatePull(travel: 2000, velocity: 0)
+    clock.withLock { $0 += 3 }
+    tick()
+    #expect(held.progress == 1)
+    #expect(held.endPull(travel: 2000, velocity: 0) == .deck)
+    clock.withLock { $0 += 0.016 }
+    tick()
+    #expect(held.phase == .landingInDeck(tabID: "a"))
+    #expect((held.tuckReveal ?? 1) < 0.5)
+    clock.withLock { $0 += 3 }
+    tick()
+    #expect(held.phase == .idle)
+  }
+
   @Test func `finishing clears the pose`() {
     transition.openCard(tabID: "b", cardFrame: card, cardCorner: 20)
     #expect(transition.phase == .openingCard(tabID: "b"))

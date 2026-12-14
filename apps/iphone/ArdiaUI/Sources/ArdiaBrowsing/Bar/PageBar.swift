@@ -99,7 +99,13 @@ struct PageBar: View {
         .position(x: geometry.tabsButton.midX + slide, y: geometry.tabsButton.midY)
       navButton
         .frame(width: nav.width, height: geometry.control)
-        .overlay { PullGhost(fold: fold) { _ in Image(systemName: "plus").font(.system(size: 18, weight: .medium)) } }
+        .overlay(alignment: .trailing) {
+          PullGhost(fold: fold) { _ in
+            Image(systemName: "plus")
+              .font(.system(size: 18, weight: .medium))
+              .frame(width: geometry.control, height: geometry.control)
+          }
+        }
         .clipShape(.capsule)
         .materializedGlass(shown, glass, in: .capsule, clarity: clarity)
         .position(x: nav.midX - slide, y: nav.midY)

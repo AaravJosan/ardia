@@ -59,8 +59,8 @@ nonisolated public enum DeckPull {
     max(shrink - 1, 0) * reach
   }
 
-  public static func barLift(shrink: CGFloat, reach: CGFloat) -> CGFloat {
-    max(shrink, 0) * reach
+  public static func barLift(progress: CGFloat, reach: CGFloat, rise: CGFloat) -> CGFloat {
+    max(progress, 0) * (reach + rise)
   }
 
   public static func tuck(behind: CGRect, slot: CGRect, slotScale: CGFloat, reveal: CGFloat) -> (center: CGPoint, scale: CGFloat) {
