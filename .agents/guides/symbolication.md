@@ -24,13 +24,14 @@ symbols are published.
   (the `Ardia` executable, `Chromium Framework`, and the dyld shared cache's start address and length). Only `Ardia`
   and `Chromium Framework` get a UUID in `freeze_images`; a frame in the shared cache is `system + offset` and the
   cache's UUID goes in `freeze_system_cache`, because the cache's symbols are not ours to publish.
-- `signature` is `sig_<hash>` of the thread and the frames that place the stall. When one of the 8 frames nearest the
-  leaf is in our own images, those are the top 3 frames in our own images (UUID and offset, so a rebuild makes a new
-  signature). When none of them is and some are macOS code (a wait in `mach_msg` under the app's run loop, say), the own
-  frames above them are only the generic run-loop driver and the 24-frame cut keeps 1 to 3 of them, so the hash is
-  those 8 frames as `system@<cache UUID>+offset` and the first own frame above them: each macOS stall gets its own
-  signature and one stall keeps it whatever its depth. A stack of fewer than 8 frames with no own frame, or with no
-  macOS frame, or no sample, stays `none_main`.
+- `signature` is `sig_<hash>` of the thread and the frames that place the stall. When none of the 8 frames nearest the
+  leaf is in our own images and some are macOS code (a wait in `mach_msg` under the app's run loop, say), the hash is
+  those 8 frames as `system@<cache UUID>+offset`. The own frames above them are only the generic run-loop driver, and
+  the 24-frame cut keeps 0 to 3 of them depending on how deep the stack is, so none is hashed: each macOS stall gets its
+  own signature and keeps it whatever its depth. Every other stack (an own frame among the 8 nearest the leaf, no macOS
+  frame among them, or fewer than 8 frames) keeps the original rule: the top 3 frames in our own images (UUID and
+  offset, so a rebuild makes a new signature). That rule gives `none_<thread>` only when the stack has no own frame
+  at all or there is no sample.
 
 ## How it works
 

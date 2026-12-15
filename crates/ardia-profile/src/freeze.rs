@@ -1471,15 +1471,18 @@ mod tests {
         let _guard = setup();
         let images = images();
         let at_depth = |deeper| wait_then(&NESTED_LOOP_STALL, deeper);
-        let [three, two, one] = [0, 1, 2].map(at_depth);
-        assert_eq!(three.frames().len(), MAX_FRAMES);
-        assert_eq!(
-            [own_count(&three), own_count(&two), own_count(&one)],
-            [3, 2, 1]
+        let stacks = [0, 1, 2, 3, 5].map(at_depth);
+        assert!(
+            stacks
+                .iter()
+                .all(|stack| stack.frames().len() == MAX_FRAMES)
         );
-        let expected = signature("main", &three, &images);
-        assert_eq!(signature("main", &two, &images), expected);
-        assert_eq!(signature("main", &one, &images), expected);
+        assert_eq!(stacks.each_ref().map(own_count), [3, 2, 1, 0, 0]);
+        let expected = signature("main", &stacks[0], &images);
+        assert!(expected.starts_with("sig_"), "{expected}");
+        for stack in &stacks {
+            assert_eq!(signature("main", stack, &images), expected);
+        }
     }
 
     #[test]
@@ -1506,7 +1509,6 @@ mod tests {
             .chain(&NESTED_LOOP_STALL)
             .take(SIGNATURE_LEAF_FRAMES)
             .map(|offset| format!("system@abababab-abab-abab-abab-abababababab+{offset:x}"))
-            .chain(["Chromium Framework@0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c+4720778".to_owned()])
             .collect::<Vec<_>>()
             .join("|");
         assert_eq!(

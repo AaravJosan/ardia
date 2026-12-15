@@ -54,13 +54,14 @@ const stored = (leafFirst: [string, number][]) =>
       .map(([module, offset]) => ({ function: `${module} + 0x${offset.toString(16)}`, module, image_offset: `0x${offset.toString(16)}` })),
   );
 
-test("a stall inside macOS code is placed by the eight system frames nearest it and the first own frame above them", () => {
+test("a stall inside macOS code is placed by the eight system frames nearest it, whatever the stack's depth", () => {
   const system = (n: number): [string, number][] => Array.from({ length: n }, (_, i) => ["system", 0x100 + i]);
   const loop: [string, number][] = [["Chromium Framework", 0x4720778], ["Chromium Framework", 0x2cc368], ["Chromium Framework", 0x3df25c4]];
-  const place = signatureFrames(stored([...system(21), ...loop]), JSON.stringify([{ name: "Chromium Framework", uuid: ENGINE }]));
-  assert.deepEqual(place.map((f) => f.raw), [...Array.from({ length: 8 }, (_, i) => `system + 0x${(0x100 + i).toString(16)}`), "Chromium Framework + 0x4720778"]);
-  assert.equal(signatureFrames(stored([...system(22), ...loop.slice(0, 2)])).length, 9);
-  assert.deepEqual(signatureFrames(stored([...system(24)])).map((f) => f.raw), Array.from({ length: 8 }, (_, i) => `system + 0x${(0x100 + i).toString(16)}`));
+  const leaf = Array.from({ length: 8 }, (_, i) => `system + 0x${(0x100 + i).toString(16)}`);
+  const images = JSON.stringify([{ name: "Chromium Framework", uuid: ENGINE }]);
+  assert.deepEqual(signatureFrames(stored([...system(21), ...loop]), images).map((f) => f.raw), leaf);
+  assert.deepEqual(signatureFrames(stored([...system(22), ...loop.slice(0, 2)])).map((f) => f.raw), leaf);
+  assert.deepEqual(signatureFrames(stored([...system(24)])).map((f) => f.raw), leaf);
 });
 
 test("a stall with an own frame among the eight nearest frames, or too few frames, keeps its top own frames", () => {

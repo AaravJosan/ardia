@@ -30,7 +30,7 @@ export function signatureFrames(framesJson: string, imagesJson = "", limit = 3):
     const leaf = frames.slice(0, SIGNATURE_LEAF_FRAMES);
     const stalledInSystemCode =
       leaf.length === SIGNATURE_LEAF_FRAMES && leaf.some((f) => f.image === SYSTEM_IMAGE) && !leaf.some(isOwn);
-    return stalledInSystemCode ? [...leaf, ...frames.filter(isOwn).slice(0, 1)] : topOwnFrames(framesJson, imagesJson, limit);
+    return stalledInSystemCode ? leaf : topOwnFrames(framesJson, imagesJson, limit);
   } catch {
     return [];
   }

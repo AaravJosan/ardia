@@ -22,11 +22,7 @@ fn system_leaf(frames: &[Frame]) -> Option<&[Frame]> {
 pub fn signature(thread: &str, stack: &Stack, images: &Images) -> String {
     let frames = stack.frames();
     let keyed: Vec<String> = match system_leaf(frames) {
-        Some(leaf) => leaf
-            .iter()
-            .chain(frames.iter().find(|frame| frame.image.is_own()))
-            .map(|frame| frame_key(images, frame))
-            .collect(),
+        Some(leaf) => leaf.iter().map(|frame| frame_key(images, frame)).collect(),
         None => frames
             .iter()
             .filter(|frame| frame.image.is_own())
