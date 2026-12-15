@@ -46,6 +46,8 @@ pub fn toolbar(upper: bool) -> gpui::Div {
         return bar;
     }
     bar.on_mouse_down(MouseButton::Right, |event, window, cx| {
-        show(event, window, cx);
+        if !window.default_prevented() {
+            show(event, window, cx);
+        }
     })
 }

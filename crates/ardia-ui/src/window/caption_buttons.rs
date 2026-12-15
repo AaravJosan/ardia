@@ -1157,7 +1157,6 @@ pub fn corner_captions(
             let center = [m.button / 2.0 + index as f32 * m.pitch, m.height / 2.0];
             if control == Control::Menu {
                 menu_element(c.emit, c.p, menu_look, center, [left, top], window, cx)
-                    .when(c.layout.strip.is_none(), window_menu::guard)
                     .into_any_element()
             } else {
                 inked_caption_button(control, center, ink, m, closes_the_browser_window(c))
