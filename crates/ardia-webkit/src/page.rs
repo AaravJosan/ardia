@@ -446,6 +446,7 @@ mod mac {
     }
 
     pub struct Ivars {
+        id: u64,
         site_data_navigation: RefCell<Option<Retained<WKNavigation>>>,
         tab: RefCell<Option<TabId>>,
         sink: RefCell<Option<WebKitSink>>,
@@ -500,6 +501,7 @@ mod mac {
     impl Ivars {
         fn new(profile: &str) -> Self {
             Self {
+                id: next_generation(),
                 site_data_navigation: RefCell::new(None),
                 tab: RefCell::new(None),
                 sink: RefCell::new(None),

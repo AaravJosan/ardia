@@ -1,0 +1,50 @@
+id: no-pointer-address-helper
+language: rust
+severity: error
+message: "a helper that returns an object's address as usize hides the cast from no-pointer-address-map-key, so callers can confuse objects when an address is reused"
+note: "Return an id the object owns (a window or tab id, or a generation from an AtomicU64), or pair the address with a Weak and check it on lookup."
+files:
+  - crates/**/*.rs
+ignores:
+  - crates/**/tests/**
+  - crates/**/tests.rs
+  - crates/**/*_tests.rs
+  - crates/**/test_support.rs
+  - third_party/**
+  - crates/ardia-shell/src/snapshot.rs
+  - crates/ardia-ui/src/primitives/symbol_glyphs.rs
+utils:
+  address-as-usize:
+    all:
+      - kind: type_cast_expression
+      - regex: \bas\s+usize$
+      - has:
+          stopBy: end
+          any:
+            - kind: pointer_type
+            - pattern: $P.as_ptr()
+            - pattern: Arc::as_ptr($$$)
+            - pattern: Rc::as_ptr($$$)
+            - pattern: std::ptr::from_ref($$$)
+  return-address:
+    kind: return_expression
+    has:
+      matches: address-as-usize
+rule:
+  all:
+    - kind: function_item
+    - has:
+        field: return_type
+        regex: ^usize$
+    - has:
+        field: body
+        kind: block
+        has:
+          any:
+            - matches: address-as-usize
+            - matches: return-address
+            - kind: expression_statement
+              has:
+                matches: return-address
+    - not:
+        matches: in-test-code

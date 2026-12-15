@@ -324,18 +324,18 @@ struct PendingExternal {
     url: String,
     rememberable: Option<ExternalGrant>,
     from: Option<TabId>,
-    delegate: usize,
+    delegate: u64,
 }
 
 thread_local! {
-    static SAFETY: RefCell<HashMap<usize, Safety>> = RefCell::new(HashMap::new());
+    static SAFETY: RefCell<HashMap<u64, Safety>> = RefCell::new(HashMap::new());
     static PENDING_EXTERNAL: RefCell<HashMap<String, PendingExternal>> = RefCell::new(HashMap::new());
     static EXTERNAL_GRANTS: RefCell<HashSet<ExternalGrant>> = RefCell::new(HashSet::new());
     static NEXT_EXTERNAL: Cell<u64> = const { Cell::new(0) };
     static NEXT_TRUST: Cell<u64> = const { Cell::new(0) };
     static FILE_PANEL_SEQ: Cell<u64> = const { Cell::new(0) };
     static HISTORY_DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
-    static SCHEDULED_HISTORY_SAVES: RefCell<HashMap<usize, TabId>> = RefCell::new(HashMap::new());
+    static SCHEDULED_HISTORY_SAVES: RefCell<HashMap<u64, TabId>> = RefCell::new(HashMap::new());
     static CHALLENGES: RefCell<HashMap<u64, crate::counted::Counted<ChallengeAnswer>>> = RefCell::new(HashMap::new());
     static NEXT_CHALLENGE: Cell<u64> = const { Cell::new(0) };
 }
@@ -570,8 +570,8 @@ fn check_challenge_off_main(
     }
 }
 
-fn key(delegate: &PageDelegate) -> usize {
-    delegate as *const PageDelegate as usize
+fn key(delegate: &PageDelegate) -> u64 {
+    delegate.ivars().id
 }
 
 fn with_safety<R>(delegate: &PageDelegate, run: impl FnOnce(&mut Safety) -> R) -> R {
@@ -1393,7 +1393,7 @@ fn store_pending_external(id: String, pending: PendingExternal) {
     });
 }
 
-fn forget_external_asks_for_delegate_key(delegate_key: usize) {
+fn forget_external_asks_for_delegate_key(delegate_key: u64) {
     PENDING_EXTERNAL.with(|p| {
         p.borrow_mut()
             .retain(|_, pending| pending.delegate != delegate_key);
@@ -1430,7 +1430,7 @@ pub fn seed_external_ask_for_test(
     url: &str,
     grant: ExternalGrant,
     from: Option<TabId>,
-    delegate: usize,
+    delegate: u64,
 ) {
     store_pending_external(
         id.to_owned(),
@@ -4673,7 +4673,7 @@ mod challenge_tests {
     #[test]
     fn a_page_forgets_only_its_own_app_link_asks() {
         let tab = TabId::new("wk-replacement-delegate-tab");
-        let ask = |id: &str, from: Option<TabId>, delegate: usize| {
+        let ask = |id: &str, from: Option<TabId>, delegate: u64| {
             store_pending_external(
                 id.to_owned(),
                 PendingExternal {

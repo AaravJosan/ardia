@@ -1,0 +1,13 @@
+id: no-pointer-address-helper
+valid:
+  - "fn index(i: u32) -> usize { i as usize }"
+  - "impl PageDelegate { fn key(&self) -> u64 { self.ivars().id } }"
+  - "fn same(w: &Window, addr: usize) -> bool { let at = w.as_ptr() as usize; at == addr }"
+  - "fn index(w: &Window) -> usize { let at = w.as_ptr() as usize; lookup(at) }"
+  - "#[cfg(test)] mod tests { fn key(w: &Window) -> usize { w.as_ptr() as usize } }"
+invalid:
+  - "fn key(d: &PageDelegate) -> usize { d as *const PageDelegate as usize }"
+  - "fn key_of(h: Handle) -> usize { h.as_ptr() as usize }"
+  - "fn k(x: &Arc<T>) -> usize { Arc::as_ptr(x) as usize }"
+  - "fn key(w: &Window) -> usize { return w.as_ptr() as usize; }"
+  - "fn key(w: &Window) -> usize { return w.as_ptr() as usize }"
