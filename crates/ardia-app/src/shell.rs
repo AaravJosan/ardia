@@ -2602,10 +2602,7 @@ mod tests {
         shell.quits_with_last_window = true;
 
         app.effect(ShellEffect::WindowsRanOut);
-        mock.emit(EngineEvent::WindowRequested {
-            private: false,
-            urls: Vec::new(),
-        });
+        mock.emit(EngineEvent::WindowRequested);
         cx.update(|cx| {
             let _ = shell.run_pump(cx);
         });

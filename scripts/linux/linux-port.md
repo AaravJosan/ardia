@@ -2510,10 +2510,10 @@ Mac leaves `source` out too when it doesn't know.
 - **`--incognito` and `--new-window` (GPUI app).** The app library adds `--no-startup-window`, so Chromium opens no
   window of its own for either switch. At launch the app reads them from its launch arguments (`take_launch` in
   `crates/ardia-app/src/launch_open.rs`): once the restored windows are up, `--incognito` opens an Ardia private window
-  holding the launch's links, which never reach a regular window or Little Ardia, and `--new-window` with links opens
-  them in a new window. A running Ardia opens the same windows for a bridge `openWindow` event that carries `private`
-  and `urls`, or a `relaunch` with `private` or `newWindow` set. The Linux engine sends `openWindow` without them, so
-  a second launch with either switch still opens nothing until `TakeLinuxLaunchUrls` passes them on (#6810, #7255).
+  holding all the launch's links, which never reach a regular window or Little Ardia, and `--new-window` with links
+  opens them all in a new window after `tab.opening` decides its first link, as for a link from another app. A second
+  launch with either switch into a running Ardia still opens nothing; that needs the engine to pass them on (#6810,
+  #9596).
 - **Delivery.** Links wait natively (at most 256) until a regular browser window says it listens
   (`ArdiaShell.listenForOpenURLs`, which `openUrls.ts` sends once the shared listener is registered). They go as one
   event to the listening window that was active most recently; private and utility windows are never chosen and
@@ -2696,10 +2696,7 @@ prerequisite for naming the Linux executable `ardia`.
   same allowlist as links from other apps (`admit_incoming_url`, so `data:`, `view-source:` and most engine pages are
   refused), each tab placed after the last so the window keeps their order wherever new tabs go. A window opens the links it
   admits and answers how many (`links`), so a launch with an `https` link and a `mailto:` one still opens the `https`
-  one and reports the other as refused; it opens nothing only when it admits none. A regular window's first link is
-  asked of `tab.opening` first, as a link from another app is: a cancelled link is skipped and the next one asked, a
-  window whose every link is cancelled answers `refused`, and while a hook program is still deciding the answer is
-  `{opened: false, pending: true}`. A running Ardia
+  one and reports the other as refused; it opens nothing only when it admits none. A running Ardia
   from before `open_window` answers either way above, and the launch falls back to the old answer: a bare launch reports it
   as running, one with a window switch is refused for it, and one with links the shell doesn't take still hands over
   the ones it does, one `open_url` at a time, and reports the rest. An argument Chromium couldn't read as a URL never

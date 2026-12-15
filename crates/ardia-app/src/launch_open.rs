@@ -1,4 +1,6 @@
+use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::rc::Rc;
 
 use ardia_state::actions::{Action, NewTab};
 use ardia_state::windows::WindowKind;
@@ -44,20 +46,6 @@ pub fn launch_window_switch(switches: &[impl AsRef<str>]) -> Option<LaunchWindow
         }
     }
     asked
-}
-
-pub const EVERY_LINK_CANCELLED: &str = "a tab.opening hook cancelled every link";
-
-enum WindowLinks {
-    Opened(usize),
-    Pending,
-    Cancelled,
-}
-
-fn count_opened(counts: &[&'static str]) {
-    for name in counts {
-        ardia_telemetry::counts::count(name);
-    }
 }
 
 fn admitted_first(first: String, verdict: Option<Opening>) -> Option<String> {
@@ -155,19 +143,6 @@ impl AppCoordinator {
             }
         };
         let urls = launch_urls(OPEN_WINDOW, params, false)?;
-        match self.open_window_with_links(private, &urls, &[WINDOWS_OPENED])? {
-            WindowLinks::Opened(links) => Ok(json!({ "opened": true, "links": links })),
-            WindowLinks::Pending => Ok(json!({ "opened": false, "pending": true, "links": 0 })),
-            WindowLinks::Cancelled => Err(ControlError::new("refused", EVERY_LINK_CANCELLED)),
-        }
-    }
-
-    fn open_window_with_links(
-        &self,
-        private: bool,
-        urls: &[String],
-        counts: &'static [&'static str],
-    ) -> Result<WindowLinks, ControlError> {
         let search = self.store().snapshot().default_search_engine().url;
         let targets: Vec<String> = urls
             .iter()
@@ -176,85 +151,25 @@ impl AppCoordinator {
         if !urls.is_empty() && targets.is_empty() {
             return Err(ControlError::new("bad_request", "that url can't be opened"));
         }
+        let links = targets.len();
         if self.is_shutting_down() {
             return Err(ControlError::new("failed", QUITTING));
         }
+        ardia_telemetry::counts::count(WINDOWS_OPENED);
         if !private && urls.is_empty() {
             self.open_home_window_now(None);
-            count_opened(counts);
-            return Ok(WindowLinks::Opened(0));
+            return Ok(json!({ "opened": true, "links": 0 }));
         }
-        if private {
-            return self
-                .open_window_holding(true, targets, counts)
-                .map(WindowLinks::Opened);
-        }
-        self.open_regular_window_deciding(targets.into(), counts)
-    }
-
-    fn open_regular_window_deciding(
-        &self,
-        mut targets: VecDeque<String>,
-        counts: &'static [&'static str],
-    ) -> Result<WindowLinks, ControlError> {
-        while let Some(first) = targets.pop_front() {
-            let ask = OpeningAsk {
-                url: first.clone(),
-                via: "external",
-                window: None,
-                tab: None,
-                profile: None,
-            };
-            let (later_first, later_rest) = (first.clone(), targets.clone());
-            let settled = self.decide_now_or_later(ask, move |me, verdict| {
-                if let Err(problem) =
-                    me.open_decided_window(later_first, later_rest, verdict, counts)
-                {
-                    log::warn!("a launch's new window couldn't open: {}", problem.message);
-                }
-                me.release_quit_for_a_decision();
-            });
-            let Some(verdict) = settled else {
-                self.hold_quit_for_a_decision();
-                return Ok(WindowLinks::Pending);
-            };
-            if let Some(first) = admitted_first(first, verdict) {
-                targets.push_front(first);
-                return self
-                    .open_window_holding(false, targets.into(), counts)
-                    .map(WindowLinks::Opened);
-            }
-        }
-        Ok(WindowLinks::Cancelled)
-    }
-
-    fn open_decided_window(
-        &self,
-        first: String,
-        mut rest: VecDeque<String>,
-        verdict: Option<Opening>,
-        counts: &'static [&'static str],
-    ) -> Result<WindowLinks, ControlError> {
-        if self.is_shutting_down() {
-            return Err(ControlError::new("failed", QUITTING));
-        }
-        match admitted_first(first, verdict) {
-            Some(first) => {
-                rest.push_front(first);
-                self.open_window_holding(false, rest.into(), counts)
-                    .map(WindowLinks::Opened)
-            }
-            None => self.open_regular_window_deciding(rest, counts),
-        }
+        self.open_window_holding(private, targets, false)?;
+        Ok(json!({ "opened": true, "links": links }))
     }
 
     fn open_window_holding(
         &self,
         private: bool,
         targets: Vec<String>,
-        counts: &'static [&'static str],
-    ) -> Result<usize, ControlError> {
-        let holds_links = !targets.is_empty();
+        first_decided: bool,
+    ) -> Result<(), ControlError> {
         let mut targets = targets.into_iter();
         let failed = |problem: ardia_state::actions::ActionError| {
             ControlError::new("failed", problem.to_string())
@@ -269,12 +184,15 @@ impl AppCoordinator {
             url: targets.next(),
             frame: None,
         };
-        let opened =
-            crate::control_decide::passing_gate(|| self.dispatch_action(first)).map_err(failed)?;
+        let opened = if first_decided {
+            crate::control_decide::passing_gate(|| self.dispatch_action(first))
+        } else {
+            self.dispatch_action(first)
+        }
+        .map_err(failed)?;
         let window = opened
             .window
             .ok_or_else(|| ControlError::new("failed", "no window opened"))?;
-        let mut tabs = usize::from(holds_links && opened.tab.is_some());
         let mut last = opened.tab;
         for url in targets {
             let added = self
@@ -288,23 +206,9 @@ impl AppCoordinator {
                     },
                 })
                 .map_err(failed)?;
-            tabs += usize::from(
-                added
-                    .tab
-                    .as_ref()
-                    .is_some_and(|tab| self.holds_its_link(tab)),
-            );
             last = added.tab.or(last);
         }
-        count_opened(counts);
-        Ok(tabs)
-    }
-
-    fn holds_its_link(&self, tab: &ardia_state::TabId) -> bool {
-        self.store()
-            .snapshot()
-            .tab(tab.as_str())
-            .is_some_and(|listed| !ardia_state::tabs::is_blank_address(&listed.url))
+        Ok(())
     }
 
     pub(crate) fn take_launch(&self, switches: &[String], urls: Vec<String>) {
@@ -315,53 +219,96 @@ impl AppCoordinator {
         };
         match asked {
             Some(LaunchWindow::Private) => {
-                self.after_first_windows(move |app| {
-                    app.open_switch_window(true, &urls, &[SWITCH_WINDOWS_OPENED])
-                });
+                self.after_first_windows(move |app| app.open_switch_window(true, urls));
             }
             Some(LaunchWindow::New) if !urls.is_empty() => {
-                self.after_first_windows(move |app| {
-                    app.open_switch_window(false, &urls, &[SWITCH_WINDOWS_OPENED])
-                });
+                self.after_first_windows(move |app| app.open_switch_window(false, urls));
             }
             _ => self.queue_urls(urls),
         }
     }
 
-    fn open_switch_window(&self, private: bool, urls: &[String], counts: &'static [&'static str]) {
+    fn open_switch_window(&self, private: bool, urls: Vec<String>) {
         if self.is_shutting_down() {
             log::info!("a launch asked for a window while Ardia quits");
             return;
         }
-        if urls.len() > LAUNCH_URLS {
-            log::warn!(
-                "a launch asked for {} links in a new window; it opens the first {LAUNCH_URLS}",
-                urls.len()
+        let search = self.store().snapshot().default_search_engine().url;
+        let targets: VecDeque<String> = urls
+            .iter()
+            .filter_map(|input| launch_window_target(input, &search))
+            .collect();
+        if targets.len() < urls.len() {
+            log::info!(
+                "{} of a launch's links can't open",
+                urls.len() - targets.len()
             );
         }
-        let urls = &urls[..urls.len().min(LAUNCH_URLS)];
-        let opened = self
-            .open_window_with_links(private, urls, counts)
-            .or_else(|problem| {
-                log::warn!("a launch's links couldn't open: {}", problem.message);
-                if private {
-                    self.open_window_with_links(true, &[], counts)
-                } else {
-                    Err(problem)
-                }
-            });
-        if matches!(opened, Ok(WindowLinks::Cancelled)) {
-            log::info!("{EVERY_LINK_CANCELLED}, so no window opened");
+        if private {
+            self.open_switch_window_now(true, targets.into(), false);
+        } else if !targets.is_empty() {
+            self.open_regular_window_deciding(targets);
         }
     }
 
-    pub(crate) fn open_relaunch_window(&self, private: bool, urls: &[String]) {
+    fn open_regular_window_deciding(&self, mut targets: VecDeque<String>) {
+        while let Some(first) = targets.pop_front() {
+            let ask = OpeningAsk {
+                url: first.clone(),
+                via: "external",
+                window: None,
+                tab: None,
+                profile: None,
+            };
+            let rest = Rc::new(RefCell::new(std::mem::take(&mut targets)));
+            let (later_first, later_rest) = (first.clone(), rest.clone());
+            let settled = self.decide_now_or_later(ask, move |me, verdict| {
+                me.open_decided_window(later_first, later_rest.take(), verdict);
+                me.release_quit_for_a_decision();
+            });
+            let Some(verdict) = settled else {
+                self.hold_quit_for_a_decision();
+                return;
+            };
+            targets = rest.take();
+            if let Some(first) = admitted_first(first, verdict) {
+                targets.push_front(first);
+                self.open_switch_window_now(false, targets.into(), true);
+                return;
+            }
+        }
+        log::info!("a tab.opening hook cancelled every link of a launch's new window");
+    }
+
+    fn open_decided_window(
+        &self,
+        first: String,
+        mut rest: VecDeque<String>,
+        verdict: Option<Opening>,
+    ) {
         if self.is_shutting_down() {
-            log::info!("another launch asked for a window while Ardia quits");
+            log::info!("a launch's new window was decided while Ardia quits");
             return;
         }
-        if private || !urls.is_empty() {
-            self.open_switch_window(private, urls, &[WINDOWS_OPENED, SWITCH_WINDOWS_OPENED]);
+        match admitted_first(first, verdict) {
+            Some(first) => {
+                rest.push_front(first);
+                self.open_switch_window_now(false, rest.into(), true);
+            }
+            None => self.open_regular_window_deciding(rest),
+        }
+    }
+
+    fn open_switch_window_now(&self, private: bool, targets: Vec<String>, first_decided: bool) {
+        match self.open_window_holding(private, targets, first_decided) {
+            Ok(()) => ardia_telemetry::counts::count(SWITCH_WINDOWS_OPENED),
+            Err(problem) => log::warn!("a launch's window couldn't open: {}", problem.message),
+        }
+    }
+
+    pub(crate) fn open_relaunch_window(&self) {
+        if self.is_shutting_down() {
+            log::info!("another launch asked for a window while Ardia quits");
             return;
         }
         ardia_telemetry::counts::count(WINDOWS_OPENED);
@@ -443,25 +390,6 @@ mod tests {
                 )
             })
             .collect()
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn all_urls(app: &AppCoordinator) -> Vec<String> {
-        let state = app.store().snapshot();
-        let mut urls: Vec<String> = state
-            .windows
-            .values()
-            .filter(|window| window.kind != WindowKind::Incognito)
-            .flat_map(|window| window.tab_ids.iter())
-            .filter_map(|tab| state.tabs.get(tab).map(|tab| tab.url.clone()))
-            .collect();
-        urls.sort();
-        urls
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn app_with_little_links() -> Arc<AppCoordinator> {
-        app(SettingsPatch::new().set("openLinksInLittleArdia", true))
     }
 
     fn links_first() -> SettingsPatch {
@@ -592,21 +520,15 @@ mod tests {
         let _scope = crate::control_scope::ControlScope::isolated();
         let app = app(links_first());
         assert!(windows(&app, WindowKind::Incognito).is_empty());
-        assert_eq!(
-            app.answer_control("open_window", &json!({ "private": true }))
-                .unwrap(),
-            json!({ "opened": true, "links": 0 })
-        );
+        app.answer_control("open_window", &json!({ "private": true }))
+            .unwrap();
         settle(&app);
         assert_eq!(windows(&app, WindowKind::Incognito).len(), 1);
-        assert_eq!(
-            app.answer_control(
-                "open_window",
-                &json!({ "private": true, "urls": ["https://a.test/", "? launch words"] }),
-            )
-            .unwrap(),
-            json!({ "opened": true, "links": 2 })
-        );
+        app.answer_control(
+            "open_window",
+            &json!({ "private": true, "urls": ["https://a.test/", "? launch words"] }),
+        )
+        .unwrap();
         settle(&app);
         let private = windows(&app, WindowKind::Incognito);
         assert_eq!(private.len(), 2);
@@ -651,10 +573,7 @@ mod tests {
         settle(&app);
         assert!(app.store().snapshot().windows.is_empty());
 
-        mock.emit(ardia_engine::EngineEvent::WindowRequested {
-            private: false,
-            urls: Vec::new(),
-        });
+        mock.emit(ardia_engine::EngineEvent::WindowRequested);
         settle(&app);
         assert_eq!(
             windows(&app, WindowKind::Main),
@@ -663,12 +582,51 @@ mod tests {
         );
         assert!(app.store().snapshot().closed.windows.is_empty());
 
-        mock.emit(ardia_engine::EngineEvent::WindowRequested {
-            private: false,
-            urls: Vec::new(),
-        });
+        mock.emit(ardia_engine::EngineEvent::WindowRequested);
         settle(&app);
         assert_eq!(windows(&app, WindowKind::Main).len(), 2);
+    }
+
+    #[test]
+    fn a_launch_window_refuses_scripts_and_bad_params_without_opening_anything() {
+        let _scope = crate::control_scope::ControlScope::isolated();
+        let app = app(links_first());
+        let before = app.store().snapshot().window_order.len();
+        for bad in [
+            json!({ "urls": ["javascript:alert(1)"] }),
+            json!({ "urls": ["data:text/html,<script>alert(1)</script>"] }),
+            json!({ "urls": ["view-source:https://a.test/"] }),
+            json!({ "urls": ["mailto:a@b.test", "chrome://net-internals"] }),
+            json!({ "urls": ["https://a.test/\u{200b}"] }),
+            json!({ "urls": [""] }),
+            json!({ "urls": "https://a.test/" }),
+            json!({ "urls": vec!["https://a.test/"; 65] }),
+            json!({ "private": "yes" }),
+            json!({ "window": "w1" }),
+        ] {
+            let error = app.answer_control("open_window", &bad).unwrap_err();
+            assert_eq!(error.code, "bad_request", "{bad}");
+        }
+        settle(&app);
+        assert_eq!(app.store().snapshot().window_order.len(), before);
+    }
+
+    fn incognito_urls(app: &AppCoordinator) -> Vec<Vec<String>> {
+        windows(app, WindowKind::Incognito)
+            .into_iter()
+            .map(|(_, urls)| urls)
+            .collect()
+    }
+
+    fn launch(urls: &[&str]) -> Vec<String> {
+        urls.iter().map(|url| (*url).to_owned()).collect()
+    }
+
+    fn switch_windows_counted() -> u64 {
+        ardia_telemetry::counts::take(ardia_telemetry::consent_now().as_ref())
+            .get(super::SWITCH_WINDOWS_OPENED)
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0)
     }
 
     #[test]
@@ -711,29 +669,6 @@ mod tests {
         ] {
             assert_eq!(launch_window_switch(&switches), asked, "{switches:?}");
         }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn a_single_dash_private_launch_reaches_its_private_window_with_every_link() {
-        let _scope = crate::control_scope::ControlScope::isolated();
-        let args = ["ardia", "-incognito", "https://a.test/", "https://b.test/"]
-            .map(std::ffi::OsString::from);
-        let crate::cli::CliOutcome::Run(launch) = crate::cli::parse(args, &|_| None) else {
-            panic!("a single-dash private launch parses");
-        };
-        let app = app(links_first());
-        let main_before = windows(&app, WindowKind::Main);
-        app.take_launch(&launch.switches, launch.open_urls.clone());
-        settle(&app);
-        assert_eq!(
-            incognito_urls(&app),
-            [vec![
-                "https://a.test/".to_owned(),
-                "https://b.test/".to_owned()
-            ]]
-        );
-        assert_eq!(windows(&app, WindowKind::Main), main_before);
     }
 
     #[cfg(target_os = "macos")]
@@ -801,127 +736,6 @@ mod tests {
         .unwrap();
         settle(&app);
         app
-    }
-
-    #[test]
-    fn a_new_window_asks_tab_opening_before_its_first_link() {
-        let _scope = crate::control_scope::ControlScope::isolated();
-        let _started = crate::telemetry::test_client::start_isolated(true);
-        let dir = tempfile::tempdir().expect("dir");
-        let app = app_with_hooks(
-            dir.path(),
-            json!({ "hooks": [
-                { "name": "Block", "on": "tab.opening", "match": ["*://b.test/*"], "cancel": true }
-            ] }),
-        );
-        let _ = taken_counts();
-        let before = windows(&app, WindowKind::Main).len();
-        assert_eq!(
-            app.answer_control(
-                "open_window",
-                &json!({ "urls": ["https://b.test/", "https://a.test/", "https://b.test/later"] }),
-            )
-            .unwrap(),
-            json!({ "opened": true, "links": 1 }),
-            "the reply counts only the links that opened"
-        );
-        settle(&app);
-        let main = windows(&app, WindowKind::Main);
-        assert_eq!(main.len(), before + 1);
-        assert_eq!(
-            main.last().unwrap().1,
-            ["https://a.test/"],
-            "a cancelled link never opens, first or later"
-        );
-
-        let refused = app
-            .answer_control("open_window", &json!({ "urls": ["https://b.test/only"] }))
-            .unwrap_err();
-        assert_eq!(
-            (refused.code, refused.message.as_str()),
-            ("refused", super::EVERY_LINK_CANCELLED)
-        );
-        settle(&app);
-        assert_eq!(
-            windows(&app, WindowKind::Main).len(),
-            before + 1,
-            "a new window whose every link is cancelled doesn't open"
-        );
-
-        app.open_relaunch_window(
-            false,
-            &["https://b.test/".to_owned(), "https://c.test/".to_owned()],
-        );
-        settle(&app);
-        let main = windows(&app, WindowKind::Main);
-        assert_eq!(main.len(), before + 2);
-        assert_eq!(main.last().unwrap().1, ["https://c.test/"]);
-
-        app.open_relaunch_window(false, &["https://b.test/gone".to_owned()]);
-        settle(&app);
-        assert_eq!(windows(&app, WindowKind::Main).len(), before + 2);
-
-        app.open_relaunch_window(true, &["https://b.test/private".to_owned()]);
-        settle(&app);
-        assert_eq!(
-            incognito_urls(&app),
-            [vec!["https://b.test/private".to_owned()]],
-            "tab.opening never applies to private windows"
-        );
-        assert_eq!(
-            taken_counts(),
-            (3, 2),
-            "only windows that opened are counted: three opened, two of them for a relaunch"
-        );
-    }
-
-    fn taken_counts() -> (u64, u64) {
-        let counts = ardia_telemetry::counts::take(ardia_telemetry::consent_now().as_ref());
-        let of = |name: &str| {
-            counts
-                .get(name)
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0)
-        };
-        (of(super::WINDOWS_OPENED), of(super::SWITCH_WINDOWS_OPENED))
-    }
-
-    #[test]
-    fn a_decided_first_link_that_is_the_home_page_is_not_asked_again() {
-        let _scope = crate::control_scope::ControlScope::isolated();
-        let dir = tempfile::tempdir().expect("dir");
-        let app = app_with_hooks(
-            dir.path(),
-            json!({ "hooks": [
-                { "name": "NoHome", "on": "tab.opening", "match": ["*://home.test/*"], "cancel": true }
-            ] }),
-        );
-        app.dispatch_action(ardia_state::actions::Action::UpdateSettings {
-            patch: SettingsPatch::new().set("newTabUrl", "https://home.test/"),
-            from_sync: false,
-        })
-        .unwrap();
-        settle(&app);
-        assert_eq!(
-            ardia_state::new_tab_home::home_url(&app.store().snapshot().settings).as_deref(),
-            Some("https://home.test/")
-        );
-        let before = windows(&app, WindowKind::Main).len();
-        app.open_decided_window(
-            "https://home.test/".to_owned(),
-            std::collections::VecDeque::new(),
-            None,
-            &[],
-        )
-        .unwrap();
-        settle(&app);
-        let main = windows(&app, WindowKind::Main);
-        assert_eq!(main.len(), before + 1);
-        assert_eq!(
-            main.last().unwrap().1,
-            ["https://home.test/"],
-            "a first link tab.opening already allowed opens as decided, not asked again as the home page"
-        );
     }
 
     struct Lines(Arc<parking_lot::Mutex<Vec<u8>>>);
@@ -998,109 +812,18 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_new_window_waiting_on_a_hook_program_answers_pending_then_opens_when_it_decides() {
-        let _scope = crate::control_scope::ControlScope::isolated();
-        let _started = crate::telemetry::test_client::start_isolated(true);
-        let dir = tempfile::tempdir().expect("dir");
-        let hooks = json!({ "hooks": [
-            { "name": "Ask", "on": "tab.opening", "run": ["/bin/cat"] }
-        ] });
-        let app = app_with_hooks(dir.path(), hooks.clone());
-        let runner = Runner::serve(&app, &hooks, 9_389_001);
-        let before = windows(&app, WindowKind::Main).len();
-        assert_eq!(
-            app.answer_control("open_window", &json!({ "urls": ["https://a.test/"] }))
-                .unwrap(),
-            json!({ "opened": false, "pending": true, "links": 0 })
-        );
-        settle(&app);
-        assert_eq!(
-            windows(&app, WindowKind::Main).len(),
-            before,
-            "nothing opens while the program decides"
-        );
-        assert_eq!(taken_counts(), (0, 0), "a pending window isn't counted yet");
-        assert!(
-            app.links_wait_on_hooks(),
-            "a pending window keeps Ardia from quitting with its last window"
-        );
-        runner.answer(&app, "https://a.test/", json!({}));
-        let main = windows(&app, WindowKind::Main);
-        assert_eq!(
-            main.len(),
-            before + 1,
-            "the window opens once the program answers"
-        );
-        assert_eq!(main.last().unwrap().1, ["https://a.test/"]);
-        assert_eq!(taken_counts(), (1, 0), "it is counted once it opens");
-        assert!(
-            !app.links_wait_on_hooks(),
-            "the answer lets go of the quit hold"
-        );
-    }
-
-    #[test]
-    fn a_later_link_still_being_decided_is_not_counted_as_opened() {
-        let _scope = crate::control_scope::ControlScope::isolated();
-        let dir = tempfile::tempdir().expect("dir");
-        let hooks = json!({ "hooks": [
-            { "name": "AskLater", "on": "tab.opening", "match": ["*://later.test/*"], "run": ["/bin/cat"] }
-        ] });
-        let app = app_with_hooks(dir.path(), hooks.clone());
-        let runner = Runner::serve(&app, &hooks, 9_389_002);
-        let before = windows(&app, WindowKind::Main).len();
-        assert_eq!(
-            app.answer_control(
-                "open_window",
-                &json!({ "urls": ["https://a.test/", "https://later.test/"] })
-            )
-            .unwrap(),
-            json!({ "opened": true, "links": 1 }),
-            "a later link still being decided isn't counted"
-        );
-        runner.answer(&app, "https://later.test/", json!({ "cancel": true }));
-        let main = windows(&app, WindowKind::Main);
-        assert_eq!(main.len(), before + 1);
-        assert_eq!(main.last().unwrap().1, ["https://a.test/"]);
-    }
-
-    #[test]
-    fn a_link_decided_after_quit_begins_opens_no_window() {
-        let _scope = crate::control_scope::ControlScope::isolated();
-        let app = app(links_first());
-        let before = app.store().snapshot().window_order.len();
-        app.begin_shutdown();
-        let refused = app
-            .open_decided_window(
-                "https://a.test/".to_owned(),
-                std::collections::VecDeque::new(),
-                None,
-                &[],
-            )
-            .err()
-            .expect("a window decided after quit begins doesn't open");
-        assert_eq!(refused.message, crate::control_protocol::QUITTING);
-        assert_eq!(app.store().snapshot().window_order.len(), before);
-    }
-
-    fn incognito_urls(app: &AppCoordinator) -> Vec<Vec<String>> {
-        windows(app, WindowKind::Incognito)
-            .into_iter()
-            .map(|(_, urls)| urls)
-            .collect()
-    }
-
     #[cfg(not(target_os = "macos"))]
     #[test]
-    fn a_private_launch_opens_its_links_in_a_private_window_and_never_in_a_regular_one() {
+    fn a_single_dash_private_launch_reaches_its_private_window_with_every_link() {
         let _scope = crate::control_scope::ControlScope::isolated();
+        let args = ["ardia", "-incognito", "https://a.test/", "https://b.test/"]
+            .map(std::ffi::OsString::from);
+        let crate::cli::CliOutcome::Run(launch) = crate::cli::parse(args, &|_| None) else {
+            panic!("a single-dash private launch parses");
+        };
         let app = app(links_first());
         let main_before = windows(&app, WindowKind::Main);
-        app.take_launch(
-            &["--incognito".to_owned()],
-            vec!["https://a.test/".to_owned(), "https://b.test/".to_owned()],
-        );
+        app.take_launch(&launch.switches, launch.open_urls.clone());
         settle(&app);
         assert_eq!(
             incognito_urls(&app),
@@ -1110,21 +833,32 @@ mod tests {
             ]]
         );
         assert_eq!(windows(&app, WindowKind::Main), main_before);
-        assert!(windows(&app, WindowKind::LittleArdia).is_empty());
+    }
 
-        let app = app_with_little_links();
-        let regular_before = all_urls(&app);
-        app.take_launch(
-            &["--incognito".to_owned()],
-            vec!["https://c.test/".to_owned()],
-        );
+    #[cfg(not(target_os = "macos"))]
+    fn regular_urls(app: &AppCoordinator) -> Vec<String> {
+        let state = app.store().snapshot();
+        let mut urls: Vec<String> = state
+            .windows
+            .values()
+            .filter(|window| window.kind != WindowKind::Incognito)
+            .flat_map(|window| window.tab_ids.iter())
+            .filter_map(|tab| state.tabs.get(tab).map(|tab| tab.url.clone()))
+            .collect();
+        urls.sort();
+        urls
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_private_launch_link_never_reaches_a_regular_window_or_little_ardia() {
+        let _scope = crate::control_scope::ControlScope::isolated();
+        let app = app(SettingsPatch::new().set("openLinksInLittleArdia", true));
+        let regular_before = regular_urls(&app);
+        app.take_launch(&["--incognito".to_owned()], launch(&["https://c.test/"]));
         settle(&app);
         assert_eq!(incognito_urls(&app), [vec!["https://c.test/".to_owned()]]);
-        assert_eq!(
-            all_urls(&app),
-            regular_before,
-            "a link sent with --incognito never reaches a regular window or Little Ardia"
-        );
+        assert_eq!(regular_urls(&app), regular_before);
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -1142,7 +876,7 @@ mod tests {
 
         app.take_launch(
             &["--incognito".to_owned()],
-            vec!["javascript:alert(1)".to_owned()],
+            launch(&["javascript:alert(1)"]),
         );
         settle(&app);
         assert_eq!(
@@ -1157,14 +891,14 @@ mod tests {
     fn a_new_window_launch_opens_its_links_in_a_window_of_their_own() {
         let _scope = crate::control_scope::ControlScope::isolated();
         let app = app(links_first());
-        let before = windows(&app, WindowKind::Main);
+        let before = windows(&app, WindowKind::Main).len();
         app.take_launch(
             &["--new-window".to_owned()],
-            vec!["https://a.test/".to_owned(), "https://b.test/".to_owned()],
+            launch(&["https://a.test/", "https://b.test/"]),
         );
         settle(&app);
         let main = windows(&app, WindowKind::Main);
-        assert_eq!(main.len(), before.len() + 1);
+        assert_eq!(main.len(), before + 1);
         assert_eq!(
             main.last().unwrap().1,
             ["https://a.test/", "https://b.test/"]
@@ -1172,93 +906,143 @@ mod tests {
         assert!(incognito_urls(&app).is_empty());
 
         app.take_launch(&["--new-window".to_owned()], Vec::new());
+        app.take_launch(&[], launch(&["https://queued.test/"]));
         settle(&app);
         assert_eq!(
             windows(&app, WindowKind::Main).len(),
-            before.len() + 1,
-            "starting Ardia with --new-window alone opens what a plain start opens"
+            before + 1,
+            "--new-window alone, or links without a switch, open what a plain start opens"
         );
-
-        app.take_launch(&[], vec!["https://queued.test/".to_owned()]);
-        settle(&app);
-        assert_eq!(windows(&app, WindowKind::Main).len(), before.len() + 1);
         assert!(main_urls(&app).contains(&"https://queued.test/".to_owned()));
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
-    fn a_relaunch_asking_for_a_private_or_new_window_opens_one_with_its_links() {
+    fn a_launch_window_opens_every_link_past_the_socket_cap() {
         let _scope = crate::control_scope::ControlScope::isolated();
-        let mock = Arc::new(MockBrowserEngine::started());
-        let store = Arc::new(BrowserStore::in_memory(
-            ardia_state::BrowserState::from_session(
-                ardia_state::persistence::session::SessionData::fresh(
-                    ardia_state::persistence::session::LoadOptions::default(),
-                ),
-                1_795_000_000_000,
-            ),
-            ardia_state::ids::IdGen::with_launch("relaunch-private"),
-        ));
-        let engine: Arc<dyn BrowserEngine> = mock.clone();
-        let app = AppCoordinator::new(store, engine, CoordinatorConfig::default());
-        app.start();
+        let app = app(links_first());
+        let links: Vec<String> = (0..super::LAUNCH_URLS + 6)
+            .map(|index| format!("https://many.test/{index}"))
+            .collect();
+        app.take_launch(&["--incognito".to_owned()], links.clone());
+        app.take_launch(&["--new-window".to_owned()], links.clone());
         settle(&app);
-        let main_before = windows(&app, WindowKind::Main);
+        assert_eq!(incognito_urls(&app), [links.clone()]);
+        assert_eq!(windows(&app, WindowKind::Main).last().unwrap().1, links);
+    }
 
-        mock.emit(ardia_engine::EngineEvent::WindowRequested {
-            private: true,
-            urls: Vec::new(),
-        });
-        settle(&app);
-        assert_eq!(windows(&app, WindowKind::Incognito).len(), 1);
-        assert_eq!(windows(&app, WindowKind::Main), main_before);
-
-        mock.emit(ardia_engine::EngineEvent::WindowRequested {
-            private: true,
-            urls: vec!["https://private.test/".to_owned()],
-        });
-        settle(&app);
-        let private = incognito_urls(&app);
-        assert_eq!(private.len(), 2);
-        assert_eq!(private[1], ["https://private.test/"]);
-
-        mock.emit(ardia_engine::EngineEvent::WindowRequested {
-            private: false,
-            urls: vec!["https://a.test/".to_owned(), "https://b.test/".to_owned()],
-        });
+    #[test]
+    fn a_launch_new_window_asks_tab_opening_and_private_windows_are_never_asked() {
+        let _scope = crate::control_scope::ControlScope::isolated();
+        let _started = crate::telemetry::test_client::start_isolated(true);
+        let dir = tempfile::tempdir().expect("dir");
+        let app = app_with_hooks(
+            dir.path(),
+            json!({ "hooks": [
+                { "name": "Block", "on": "tab.opening", "match": ["*://b.test/*"], "cancel": true }
+            ] }),
+        );
+        let _ = switch_windows_counted();
+        let before = windows(&app, WindowKind::Main).len();
+        app.open_switch_window(
+            false,
+            launch(&["https://b.test/", "https://a.test/", "https://b.test/later"]),
+        );
         settle(&app);
         let main = windows(&app, WindowKind::Main);
-        assert_eq!(main.len(), main_before.len() + 1);
+        assert_eq!(main.len(), before + 1);
         assert_eq!(
             main.last().unwrap().1,
-            ["https://a.test/", "https://b.test/"]
+            ["https://a.test/"],
+            "a cancelled link never opens, first or later"
         );
-        assert!(
-            !main_urls(&app).contains(&"https://private.test/".to_owned()),
-            "a private launch's link never reaches a regular window"
+
+        app.open_switch_window(false, launch(&["https://b.test/only"]));
+        settle(&app);
+        assert_eq!(
+            windows(&app, WindowKind::Main).len(),
+            before + 1,
+            "a new window whose every link is cancelled doesn't open"
+        );
+
+        app.open_switch_window(true, launch(&["https://b.test/private"]));
+        settle(&app);
+        assert_eq!(
+            incognito_urls(&app),
+            [vec!["https://b.test/private".to_owned()]]
+        );
+        assert_eq!(
+            switch_windows_counted(),
+            2,
+            "only windows that opened are counted"
         );
     }
 
     #[test]
-    fn a_launch_window_refuses_scripts_and_bad_params_without_opening_anything() {
+    fn a_decided_first_link_that_is_the_home_page_is_not_asked_again() {
+        let _scope = crate::control_scope::ControlScope::isolated();
+        let dir = tempfile::tempdir().expect("dir");
+        let app = app_with_hooks(
+            dir.path(),
+            json!({ "hooks": [
+                { "name": "NoHome", "on": "tab.opening", "match": ["*://home.test/*"], "cancel": true }
+            ] }),
+        );
+        app.dispatch_action(ardia_state::actions::Action::UpdateSettings {
+            patch: SettingsPatch::new().set("newTabUrl", "https://home.test/"),
+            from_sync: false,
+        })
+        .unwrap();
+        settle(&app);
+        let before = windows(&app, WindowKind::Main).len();
+        app.open_decided_window(
+            "https://home.test/".to_owned(),
+            std::collections::VecDeque::new(),
+            None,
+        );
+        settle(&app);
+        let main = windows(&app, WindowKind::Main);
+        assert_eq!(main.len(), before + 1);
+        assert_eq!(main.last().unwrap().1, ["https://home.test/"]);
+    }
+
+    #[test]
+    fn a_launch_window_decided_after_quit_begins_does_not_open() {
         let _scope = crate::control_scope::ControlScope::isolated();
         let app = app(links_first());
         let before = app.store().snapshot().window_order.len();
-        for bad in [
-            json!({ "urls": ["javascript:alert(1)"] }),
-            json!({ "urls": ["data:text/html,<script>alert(1)</script>"] }),
-            json!({ "urls": ["view-source:https://a.test/"] }),
-            json!({ "urls": ["mailto:a@b.test", "chrome://net-internals"] }),
-            json!({ "urls": ["https://a.test/\u{200b}"] }),
-            json!({ "urls": [""] }),
-            json!({ "urls": "https://a.test/" }),
-            json!({ "urls": vec!["https://a.test/"; 65] }),
-            json!({ "private": "yes" }),
-            json!({ "window": "w1" }),
-        ] {
-            let error = app.answer_control("open_window", &bad).unwrap_err();
-            assert_eq!(error.code, "bad_request", "{bad}");
-        }
+        app.begin_shutdown();
+        app.open_decided_window(
+            "https://a.test/".to_owned(),
+            std::collections::VecDeque::new(),
+            None,
+        );
         settle(&app);
         assert_eq!(app.store().snapshot().window_order.len(), before);
+    }
+
+    #[test]
+    fn a_launch_new_window_waiting_on_a_hook_program_holds_quit_then_opens_when_it_decides() {
+        let _scope = crate::control_scope::ControlScope::isolated();
+        let _started = crate::telemetry::test_client::start_isolated(true);
+        let dir = tempfile::tempdir().expect("dir");
+        let hooks = json!({ "hooks": [
+            { "name": "Ask", "on": "tab.opening", "run": ["/bin/cat"] }
+        ] });
+        let app = app_with_hooks(dir.path(), hooks.clone());
+        let runner = Runner::serve(&app, &hooks, 9_389_001);
+        let _ = switch_windows_counted();
+        let before = windows(&app, WindowKind::Main).len();
+        app.open_switch_window(false, launch(&["https://a.test/"]));
+        settle(&app);
+        assert_eq!(windows(&app, WindowKind::Main).len(), before);
+        assert_eq!(switch_windows_counted(), 0);
+        assert!(app.links_wait_on_hooks());
+        runner.answer(&app, "https://a.test/", json!({}));
+        let main = windows(&app, WindowKind::Main);
+        assert_eq!(main.len(), before + 1);
+        assert_eq!(main.last().unwrap().1, ["https://a.test/"]);
+        assert_eq!(switch_windows_counted(), 1);
+        assert!(!app.links_wait_on_hooks());
     }
 }
