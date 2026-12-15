@@ -234,7 +234,7 @@ test("companion side panel UI bridge handles vault actions and rejects non-backg
   const queue = new CryptoQueue(() => {});
   const replies: Record<number, unknown> = {};
   const filled: string[] = [];
-  let openedSettings = 0;
+  const theme = { dark: true, tokens: { surface: "#2a2a2aff", accent: "#4a77d4ff" }, revision: 3 };
   const out = {
     reply: (_client: number, requestId: number, payload: unknown) => {
       replies[requestId] = payload;
@@ -243,10 +243,8 @@ test("companion side panel UI bridge handles vault actions and rejects non-backg
     offerFill: (itemId: string) => {
       filled.push(itemId);
     },
-    openSettings: () => {
-      openedSettings++;
-    },
     activeUrl: () => "https://github.com/login",
+    theme: () => theme,
   };
   await handleMessage({ client: 1, topic: "ui.state", payload: {}, source: "content", requestId: 1 }, controller, queue, out);
   assert.deepEqual(replies[1], { ok: false, reason: "Cloud Vault only answers its companion" });
@@ -263,17 +261,15 @@ test("companion side panel UI bridge handles vault actions and rejects non-backg
     queue,
     out,
   );
-  const saved = replies[2] as { ok: boolean; savedId: string; forSite: string[]; items: { id: string }[] };
+  const saved = replies[2] as { ok: boolean; savedId: string; forSite: string[]; items: { id: string }[]; theme: typeof theme };
   assert.equal(saved.ok, true);
   assert.ok(saved.savedId);
   assert.deepEqual(saved.forSite, [saved.savedId]);
   assert.equal(saved.items.length, 1);
+  assert.deepEqual(saved.theme, theme);
 
   await handleMessage({ client: 1, topic: "ui.fill", payload: { itemId: saved.savedId }, source: "background", requestId: 3 }, controller, queue, out);
   assert.deepEqual(filled, [saved.savedId]);
-
-  await handleMessage({ client: 1, topic: "ui.openSettings", payload: {}, source: "background", requestId: 4 }, controller, queue, out);
-  assert.equal(openedSettings, 1);
 
   const prefixes = ["chrome-extension://abc/sidepanel.html", "chrome-extension://abc/options.html"];
   assert.equal(isUiSender({ id: "abc", url: "chrome-extension://abc/sidepanel.html" }, "abc", prefixes), true);

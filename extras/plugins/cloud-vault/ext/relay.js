@@ -21,7 +21,13 @@ export const UI_ACTIONS = new Set([
   "dismissCapture",
   "devices",
   "revokeDevice",
-  "openSettings",
+  "providers.list",
+  "providers.connect",
+  "providers.disconnect",
+  "providers.sync",
+  "providers.importCsv",
+  "providers.exportCsv",
+  "providers.openApplePasswords",
 ]);
 
 function originOf(url) {

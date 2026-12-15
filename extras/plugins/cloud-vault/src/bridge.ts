@@ -3,7 +3,15 @@ import { draftOf, loginFromDraft, submitSignIn } from "./editor.ts";
 import type { Draft } from "./editor.ts";
 import type { Login } from "./items.ts";
 import { hostLabel, syncLabel } from "./mask.ts";
+import type { ConnectInput, IntegrationManager, ProviderId, ProviderStatus } from "./providers/index.ts";
+import { PROVIDER_IDS } from "./providers/index.ts";
 import type { CryptoQueue } from "./rpc.ts";
+
+export type ThemeSnapshot = {
+  dark: boolean;
+  tokens: Record<string, string>;
+  revision: number;
+};
 
 export type BridgeMessage = {
   client: number;
@@ -17,12 +25,27 @@ export type BridgeOut = {
   reply(client: number, requestId: number, payload: unknown): void;
   notify(title: string, body: string): void;
   offerFill?(itemId: string): void;
-  openSettings?(): void;
   activeUrl?(): string | null;
+  theme?(): ThemeSnapshot;
+  providers?: IntegrationManager;
 };
 
 const MAX_PANEL_ROWS = 200;
 const COPY_FIELDS = new Set<CopyField>(["username", "password", "totp", "number", "code"]);
+const PROVIDER_SET = new Set<string>(PROVIDER_IDS);
+const PROVIDER_ALIASES: Record<string, ProviderId> = {
+  "1password": "1password",
+  onepassword: "1password",
+  op: "1password",
+  bitwarden: "bitwarden",
+  bw: "bitwarden",
+  protonpass: "protonpass",
+  "proton-pass": "protonpass",
+  "pass-cli": "protonpass",
+  "apple-passwords": "apple-passwords",
+  applepasswords: "apple-passwords",
+  apple: "apple-passwords",
+};
 
 function fields(payload: unknown): Record<string, unknown> {
   return payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
@@ -32,17 +55,83 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-export function panelSnapshot(controller: Controller, queue: CryptoQueue, activeUrl: string | null, query = "") {
+function optText(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function optBool(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function resolveProviderId(raw: unknown): ProviderId | null {
+  const key = text(raw).trim().toLowerCase();
+  if (PROVIDER_SET.has(key)) return key as ProviderId;
+  return PROVIDER_ALIASES[key] ?? null;
+}
+
+function connectInputOf(payload: Record<string, unknown>): ConnectInput {
+  const methodRaw = optText(payload.method);
+  const method =
+    methodRaw === "password" || methodRaw === "apiKey" || methodRaw === "unlock" || methodRaw === "token" || methodRaw === "browser"
+      ? methodRaw
+      : undefined;
+  const twoStepRaw = payload.twoStepMethod !== undefined ? String(payload.twoStepMethod) : undefined;
+  const twoStepMethod = twoStepRaw === "0" || twoStepRaw === "1" || twoStepRaw === "3" ? twoStepRaw : undefined;
+  return {
+    account: optText(payload.account),
+    method,
+    server: optText(payload.server),
+    email: optText(payload.email),
+    masterPassword: optText(payload.masterPassword) ?? optText(payload.password),
+    twoStepMethod,
+    code: optText(payload.code),
+    clientId: optText(payload.clientId),
+    clientSecret: optText(payload.clientSecret),
+    token: optText(payload.token),
+    extraPassword: optText(payload.extraPassword),
+    csvPath: optText(payload.csvPath),
+    csvText: optText(payload.csvText) ?? optText(payload.csv),
+    deleteAfterImport: optBool(payload.deleteAfterImport),
+    syncEnabled: optBool(payload.syncEnabled),
+    autoPush: optBool(payload.autoPush),
+  };
+}
+
+function hasConnectCredentials(input: ConnectInput): boolean {
+  return Boolean(
+    input.method ||
+      input.email ||
+      input.masterPassword ||
+      input.code ||
+      input.clientId ||
+      input.clientSecret ||
+      input.token ||
+      input.extraPassword ||
+      input.csvPath ||
+      input.csvText,
+  );
+}
+
+export function panelSnapshot(
+  controller: Controller,
+  queue: CryptoQueue,
+  activeUrl: string | null,
+  query = "",
+  theme?: ThemeSnapshot,
+  providers?: ProviderStatus[],
+) {
   const view = controller.view();
   return {
     ok: true,
     view,
+    theme: theme ?? null,
     syncText: syncLabel(view.lastSyncAt, view.pending, controller.deps.now()),
     companionReady: queue.ready,
     activeUrl,
     activeHost: hostLabel(activeUrl),
     forSite: activeUrl ? controller.broker.matches(activeUrl).map(({ item }) => item.id) : [],
     items: controller.list(query).slice(0, MAX_PANEL_ROWS),
+    providers: providers ?? [],
   };
 }
 
@@ -56,7 +145,7 @@ export async function handleMessage(event: BridgeMessage, controller: Controller
     if (event.requestId !== null) out.reply(event.client, event.requestId, value);
   };
   const currentUrl = () => out.activeUrl?.() ?? controller.deps.activeUrl();
-  const snapshot = (query = "") => panelSnapshot(controller, queue, currentUrl(), query);
+  const snapshot = (query = "") => panelSnapshot(controller, queue, currentUrl(), query, out.theme?.(), out.providers?.statuses());
   switch (event.topic) {
     case "crypto.wait":
       if (event.requestId !== null) queue.wait(event.client, event.requestId);
@@ -67,6 +156,7 @@ export async function handleMessage(event: BridgeMessage, controller: Controller
     case "tick":
       queue.expire();
       await controller.tick();
+      if (out.providers) await out.providers.tick().catch(() => {});
       return;
     case "autofill.query":
       answer(controller.broker.query(payload.sender));
@@ -213,10 +303,130 @@ export async function handleMessage(event: BridgeMessage, controller: Controller
       answer({ ...snapshot(), devices: devices ?? [] });
       return;
     }
-    case "ui.openSettings":
-      out.openSettings?.();
-      answer({ ok: true });
+    case "ui.providers.list": {
+      if (!out.providers) {
+        answer(snapshot());
+        return;
+      }
+      await out.providers.detect().catch(() => {});
+      answer(snapshot());
       return;
+    }
+    case "ui.providers.connect": {
+      if (!out.providers) {
+        answer({ ok: false, reason: "Password manager integrations aren't available." });
+        return;
+      }
+      const id = resolveProviderId(payload.id);
+      if (!id) {
+        answer({ ok: false, reason: "Unknown password manager." });
+        return;
+      }
+      const input = connectInputOf(payload);
+      try {
+        const current = out.providers.status(id);
+        let status: ProviderStatus;
+        if (current.connected && !hasConnectCredentials(input) && (input.autoPush !== undefined || input.syncEnabled !== undefined)) {
+          status = await out.providers.configure(id, {
+            autoPush: input.autoPush,
+            syncEnabled: input.syncEnabled,
+          });
+        } else {
+          status = await out.providers.connect(id, input);
+        }
+        answer({ ...snapshot(), provider: status });
+      } catch (error) {
+        answer({ ok: false, reason: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
+    case "ui.providers.disconnect": {
+      if (!out.providers) {
+        answer({ ok: false, reason: "Password manager integrations aren't available." });
+        return;
+      }
+      const id = resolveProviderId(payload.id);
+      if (!id) {
+        answer({ ok: false, reason: "Unknown password manager." });
+        return;
+      }
+      try {
+        await out.providers.disconnect(id);
+        answer(snapshot());
+      } catch (error) {
+        answer({ ok: false, reason: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
+    case "ui.providers.sync": {
+      if (!out.providers) {
+        answer({ ok: false, reason: "Password manager integrations aren't available." });
+        return;
+      }
+      const interactive = optBool(payload.interactive) ?? true;
+      const force = optBool(payload.force) ?? false;
+      const id = payload.id !== undefined ? resolveProviderId(payload.id) : null;
+      if (payload.id !== undefined && !id) {
+        answer({ ok: false, reason: "Unknown password manager." });
+        return;
+      }
+      try {
+        const summary = id
+          ? await out.providers.syncProvider(id, { interactive, force })
+          : await out.providers.syncAll({ interactive, force });
+        answer({ ...snapshot(), summary });
+      } catch (error) {
+        answer({ ok: false, reason: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
+    case "ui.providers.importCsv": {
+      if (!out.providers) {
+        answer({ ok: false, reason: "Password manager integrations aren't available." });
+        return;
+      }
+      const csvText = text(payload.csvText) || text(payload.csv);
+      if (!csvText.trim()) {
+        answer({ ok: false, reason: "Choose a CSV file to import." });
+        return;
+      }
+      try {
+        const summary = await out.providers.importAppleCsv(csvText, {
+          csvPath: optText(payload.csvPath) ?? optText(payload.sourcePath),
+          deleteAfterImport: optBool(payload.deleteAfterImport),
+        });
+        answer({ ...snapshot(), summary });
+      } catch (error) {
+        answer({ ok: false, reason: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
+    case "ui.providers.exportCsv": {
+      if (!out.providers) {
+        answer({ ok: false, reason: "Password manager integrations aren't available." });
+        return;
+      }
+      try {
+        const csv = out.providers.exportAppleCsv();
+        answer({ ok: true, csv, filename: "apple-passwords-export.csv" });
+      } catch (error) {
+        answer({ ok: false, reason: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
+    case "ui.providers.openApplePasswords": {
+      if (!out.providers) {
+        answer({ ok: false, reason: "Password manager integrations aren't available." });
+        return;
+      }
+      try {
+        const opened = await out.providers.openApplePasswordsApp();
+        answer({ ok: opened, reason: opened ? undefined : "Couldn't open Apple Passwords." });
+      } catch (error) {
+        answer({ ok: false, reason: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
     default:
       answer({ ok: false, reason: "Cloud Vault doesn't know that request" });
   }

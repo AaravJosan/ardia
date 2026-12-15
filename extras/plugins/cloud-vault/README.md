@@ -32,8 +32,9 @@ unified Ardia server ([`apps/server`](../../../apps/server/src/vault/routes.ts))
 | `src/totp.ts`, `src/matching.ts`, `src/psl.ts`, `src/generator.ts`, `src/items.ts` | Codes, site matching on the generated Public Suffix List (`scripts/psl.mjs`), passwords, item model |
 | `src/api.ts`, `src/auth.ts`, `src/vault.ts`, `src/sync.ts`, `src/pages.ts` | Server client, Better Auth sessions in `ardia/secrets`, local vault, sync, page checks |
 | `src/autofill.ts`, `src/bridge.ts`, `src/rpc.ts` | Fill and save policy, companion messages, the crypto job queue |
-| `src/controller.ts`, `src/runtime.ts`, `src/main.ts`, `src/settings.tsx`, `src/editor.ts` | App state, host wiring, commands, plugin settings view and editor state |
-| `ext/` | The companion MV3 extension: WebCrypto engine, Chrome Side Panel (`sidepanel.html`), Extension Options (`options.html`), sender-stamping relay and the page script |
+| `src/controller.ts`, `src/runtime.ts`, `src/main.ts`, `src/settings.tsx`, `src/editor.ts` | App state, host wiring, commands, native plugin settings view and editor state |
+| `src/providers/` | External password manager integrations: 1Password (`op`), Bitwarden (`bw`), Proton Pass (`pass-cli`), Apple Passwords CSV import/export/watch, and 3-way fingerprint sync with anti-wipe protection |
+| `ext/` | The companion MV3 extension: WebCrypto engine, theme-synced Liquid Glass Chrome Side Panel (`sidepanel.html`), Extension Options (`options.html`), sender-stamping relay and the page script |
 
 The plugin VM has no WebCrypto, so the companion's background service worker runs every crypto operation. It
 holds no keys: each job carries what it needs and the answer goes straight back over Ardia's private loopback
@@ -43,14 +44,13 @@ bridge, as a reply to the companion's own request, never as a broadcast.
 
 | Command | What it does |
 | --- | --- |
-| Cloud Vault: Settings | Opens Cloud Vault sign-in, server, and auto-lock settings |
 | Cloud Vault: Fill Login | Fills the best login for the active tab |
 | Cloud Vault: Copy Verification Code | Copies the active tab's current code |
 | Cloud Vault: Generate Password | Copies a new 20-character password |
 | Cloud Vault: Sync Now | Pulls and pushes changes |
 | Cloud Vault: Lock | Wipes the vault key from memory |
 
-Sign-in and server configuration live in plugin settings (`Settings › Plugins › Cloud Vault`, `Settings › Profiles`, `ardia://plugin/cloud-vault/settings`, or the extension's Options page). Click the Cloud Vault extension icon to toggle the Chrome Side Panel.
+Sign-in, server configuration, and password manager integrations (1Password, Bitwarden, Proton Pass, Apple Passwords) live in plugin settings (`Settings › Plugins › Cloud Vault`, `Settings › Profiles`, and the extension's Options page). Click the Cloud Vault extension icon to toggle the Chrome Side Panel.
 
 ## Install
 

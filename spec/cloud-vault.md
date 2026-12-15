@@ -232,14 +232,15 @@ Every item row on the server is `(user_id, item_id, kind, version, revision, del
 | Capability | Why |
 | --- | --- |
 | `net` | Talk to the unified Ardia server (`ardia.dev` or a self-hosted one) |
-| `secrets` | Keep the session token in the keychain |
+| `process` | Run vetted password manager CLIs (`op`, `bw`, `pass-cli`) and open Apple Passwords (`open -b com.apple.Passwords`) |
+| `fs` | Probe vetted CLI install paths and read/watch Apple Passwords CSV exports |
+| `secrets` | Keep the Cloud Vault and Bitwarden session tokens in the keychain |
 | `clipboard` | Copy passwords and codes, and clear them after 30 s if still there |
-| `tabs` | Know the active tab's URL to rank and gate fills |
+| `tabs` | Know the active tab's URL to rank and gate fills (and open Proton Pass browser OAuth on `proton.me`) |
 | `chrome` | Commands, notifications, and plugin settings slot registration |
-| `uiOverrides` | Native plugin settings page at `ardia://plugin/cloud-vault/settings` |
 | `extensions` | The companion: WebCrypto engine, Chrome Side Panel, and the page fill/save relay |
 
-`storage` (always available) holds only settings and ciphertext. No `scripts`, `process`, `fs`, `cdp`,
+`storage` and `theme` (always available) hold only settings, ciphertext, sync fingerprints, and live browser palette tokens. No `scripts`, `cdp`,
 `browser`, `webview` or `privateWindows`: the plugin never appears in private windows.
 
 **Autofill path.** `ext/autofill.js` (top frame only, ISOLATED world, never touches the plugin bridge) shows a
@@ -260,7 +261,7 @@ also checks that its origin is unchanged and that it still has focus, and the co
 tab is still active and focused. Submitted logins are captured in memory (at
 most 3, wiped on lock) and offered in the panel as Save or Update.
 
-**Settings & Chrome Side Panel.** Account sign-in, vault creation, server configuration, auto-lock timeout, and device revocation live in Cloud Vault's plugin settings (`src/settings.tsx`, registered into `settings.plugin`, `settings.section` for `profiles`, and `page.root` at `ardia://plugin/cloud-vault/settings`, plus `ext/options.html`). The daily vault UI is a Chrome Extension Side Panel (`ext/sidepanel.html`) triggered by clicking the Cloud Vault extension icon (`chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`), talking to the plugin VM exclusively through the companion background over Ardia's private bridge.
+**Settings, Chrome Side Panel & External Manager Sync.** Account sign-in, vault creation, server configuration, auto-lock timeout, device revocation, and external password manager integrations live in Cloud Vault's native plugin settings (`src/settings.tsx` in `settings.plugin` / `settings.section` for `profiles`, plus `ext/options.html`). The daily vault UI is a theme-synced Chrome Extension Side Panel (`ext/sidepanel.html`) triggered by clicking the Cloud Vault extension icon (`chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`), using Ardia's Layer 1 solid cards + Layer 3 Liquid Glass floating dock/sheets and talking to the plugin VM exclusively through the companion background over Ardia's private bridge. External managers (`src/providers/`) port 1Password (`op`), Bitwarden (`bw`), Proton Pass (`pass-cli`), and Apple Passwords (RFC-4180 CSV import/export and watched export sync) with strict CLI binary/subcommand allow-lists, per-provider serialized lanes, SHA-256 three-way fingerprint sync, deduplication, lock-epoch cancellation, and an anti-wipe circuit breaker.
 
 **Lifecycle.** The VM has no timers, so the companion sends a `tick` every 15 s; ticks expire crypto jobs,
 clear the clipboard, lock after 15 idle minutes and sync every minute while unlocked. Every fill, query and

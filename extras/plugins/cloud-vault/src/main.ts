@@ -1,7 +1,7 @@
 import * as chrome from "ardia/chrome";
 import { active } from "ardia/tabs";
 import { writeText } from "ardia/clipboard";
-import { controller, offerFill, openSettingsPage, startRuntime } from "./runtime.ts";
+import { controller, offerFill, startRuntime } from "./runtime.ts";
 import { hostLabel } from "./mask.ts";
 
 startRuntime();
@@ -17,9 +17,6 @@ function registerSettingsSurfaces(): void {
   if (knownSlots?.has("settings.section")) {
     chrome.registerSlot({ slot: "settings.section", key: "profiles", mode: "append", view: "src/settings.tsx" }).catch(() => {});
   }
-  if (knownSlots?.has("page.root")) {
-    chrome.registerSlot({ slot: "page.root", key: "cloud-vault/settings", mode: "replace", view: "src/settings.tsx" }).catch(() => {});
-  }
 }
 
 registerSettingsSurfaces();
@@ -29,10 +26,6 @@ function say(title: string, body: string): void {
 }
 
 async function run(name: string): Promise<void> {
-  if (name === "cloud-vault.settings") {
-    openSettingsPage();
-    return;
-  }
   if (name === "cloud-vault.lock") {
     controller.lock();
     say("Cloud Vault locked", "Your vault key was wiped from memory.");
