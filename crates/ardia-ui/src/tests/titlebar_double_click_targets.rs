@@ -538,18 +538,29 @@ fn only_the_second_of_two_back_to_back_presses_on_one_target_zooms() {
 fn right_clicking_a_linux_titlebar_ardia_draws_opens_the_desktops_window_menu() {
     use crate::sidebar::header::desktop_owns_titlebar_menu;
     use ardia_state::shortcuts::Platform;
-    assert!(desktop_owns_titlebar_menu(Platform::Linux, false, false));
+    assert!(desktop_owns_titlebar_menu(
+        Platform::Linux,
+        false,
+        false,
+        true
+    ));
+    assert!(!desktop_owns_titlebar_menu(
+        Platform::Linux,
+        false,
+        false,
+        false
+    ));
     assert!(
-        !desktop_owns_titlebar_menu(Platform::Linux, true, false),
+        !desktop_owns_titlebar_menu(Platform::Linux, true, false, true),
         "a desktop titlebar above Ardia already has its own menu"
     );
     assert!(
-        !desktop_owns_titlebar_menu(Platform::Linux, false, true),
+        !desktop_owns_titlebar_menu(Platform::Linux, false, true, true),
         "full screen has no titlebar to stand in for"
     );
     for platform in [Platform::Mac, Platform::Windows] {
         assert!(
-            !desktop_owns_titlebar_menu(platform, false, false),
+            !desktop_owns_titlebar_menu(platform, false, false, true),
             "{platform:?}"
         );
     }

@@ -279,8 +279,12 @@ pub fn desktop_owns_titlebar_menu(
     platform: ardia_state::shortcuts::Platform,
     titled_by_desktop: bool,
     full_screen: bool,
+    supports_menu: bool,
 ) -> bool {
-    platform == ardia_state::shortcuts::Platform::Linux && !titled_by_desktop && !full_screen
+    platform == ardia_state::shortcuts::Platform::Linux
+        && supports_menu
+        && !titled_by_desktop
+        && !full_screen
 }
 
 fn opens_desktop_window_menu(window: &gpui::Window) -> bool {
@@ -288,6 +292,7 @@ fn opens_desktop_window_menu(window: &gpui::Window) -> bool {
         ardia_state::shortcuts::Platform::current(),
         crate::window::caption_buttons::titled_by_desktop(window),
         window.is_fullscreen(),
+        window.window_controls().window_menu,
     )
 }
 

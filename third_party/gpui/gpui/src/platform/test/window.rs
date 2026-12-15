@@ -349,7 +349,6 @@ impl TestWindow {
         self.0.lock().window_menu.take()
     }
 
-    #[allow(missing_docs)]
     pub fn take_resize_edges(&self) -> Vec<ResizeEdge> {
         std::mem::take(&mut self.0.lock().resize_edges)
     }
