@@ -14,6 +14,7 @@ pub mod keyword_phrases;
 pub(crate) mod memo;
 pub mod mini_window;
 pub mod panes;
+mod platform_rows;
 pub mod profiles;
 pub mod rows;
 mod search_field;
@@ -1040,7 +1041,6 @@ impl SettingsWindowView {
                 .as_deref()
                 .is_some_and(|plugins| extras::official_offered(plugins, "ai")),
             global_shortcut: self.host.offers_global_shortcut(),
-            middle_click_autoscroll: self.host.offers_middle_click_autoscroll(),
             top_tabs: Some(self.shows_top_tabs()),
         };
     }

@@ -421,7 +421,6 @@ struct Recorded {
     webkit: bool,
     no_calendar_source: bool,
     no_global_shortcut: bool,
-    no_middle_click_autoscroll: bool,
     engine_switching: bool,
     passkeys_entitled: bool,
     held_covers: Option<Vec<futures::channel::oneshot::Sender<Option<u64>>>>,
@@ -866,10 +865,6 @@ impl MockUiHost {
 
     pub fn set_global_shortcut(&self, offered: bool) {
         self.recorded.lock().no_global_shortcut = !offered;
-    }
-
-    pub fn set_middle_click_autoscroll(&self, offered: bool) {
-        self.recorded.lock().no_middle_click_autoscroll = !offered;
     }
 
     pub fn set_live(&self, live: ardia_state::live::LiveState) {
@@ -2837,10 +2832,6 @@ impl UiHost for MockUiHost {
 
     fn offers_global_shortcut(&self) -> bool {
         !self.recorded.lock().no_global_shortcut
-    }
-
-    fn offers_middle_click_autoscroll(&self) -> bool {
-        !self.recorded.lock().no_middle_click_autoscroll
     }
 
     fn site_page(&self, tab_id: &TabId) -> Option<crate::site::SitePage> {

@@ -5135,10 +5135,6 @@ impl UiHost for AppCoordinator {
         crate::global_hotkey::WORKS_FROM_OTHER_APPS
     }
 
-    fn offers_middle_click_autoscroll(&self) -> bool {
-        crate::middle_click_autoscroll::OFFERED
-    }
-
     fn webkit_passkey_access(&self) -> ardia_ui::settings::engines::PasskeyAccess {
         self.webkit_passkey_access_now()
     }

@@ -1006,7 +1006,7 @@ mod chromium {
         }
         gpui_platform::prewarm_metal();
         crate::launch_journey::mark_chromium();
-        let exit = engine.launch(&config.launch_options());
+        let exit = engine.launch(&crate::middle_click_autoscroll::launch_options(&config));
         let outcome = std::mem::replace(&mut *acquired.borrow_mut(), Acquired::Waiting);
         let (coordinator, booted) = match outcome {
             Acquired::Owned(coordinator, booted) => (coordinator, booted),
@@ -1169,7 +1169,6 @@ mod launch_session_counts {
             force_release_notes: false,
             kept_engine_dir: None,
             tab_freezing: true,
-            middle_click_autoscroll: false,
             safe_mode: false,
         }
     }

@@ -251,7 +251,6 @@ pub enum When {
     NoOfficialCli,
     OfficialAi,
     GlobalShortcut,
-    MiddleClickAutoscroll,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -269,7 +268,6 @@ pub struct System {
     pub official_cli_installed: bool,
     pub official_ai: bool,
     pub global_shortcut: bool,
-    pub middle_click_autoscroll: bool,
     pub top_tabs: Option<bool>,
 }
 
@@ -335,7 +333,6 @@ impl Row {
             When::NoOfficialCli => !system.official_cli_installed,
             When::OfficialAi => system.official_ai,
             When::GlobalShortcut => system.global_shortcut,
-            When::MiddleClickAutoscroll => system.middle_click_autoscroll,
             When::Always
             | When::Sidebar
             | When::TopTabs
@@ -386,8 +383,7 @@ impl Row {
             | When::OfficialCli
             | When::NoOfficialCli
             | When::OfficialAi
-            | When::GlobalShortcut
-            | When::MiddleClickAutoscroll => true,
+            | When::GlobalShortcut => true,
             When::Sidebar => !top,
             When::TopTabs => top,
             When::Glass => settings.interface_style == InterfaceStyle::Glass,
@@ -418,22 +414,8 @@ impl Row {
     }
 }
 
-pub const APP_ICON_PLACES: &str = if cfg!(target_os = "macos") {
-    "Shown in the Dock and the app switcher."
-} else {
-    "Shown on Ardia's windows, in the taskbar and the app switcher."
-};
-
-pub const AUTO_UPDATE_TITLE: &str = if cfg!(target_os = "linux") {
-    "Download updates automatically"
-} else {
-    "Install updates automatically"
-};
-const AUTO_UPDATE_EXPLAINS: &str = if cfg!(target_os = "linux") {
-    "Downloads updates in the background where Ardia can install them itself."
-} else {
-    "Installs updates on the next restart."
-};
+pub use super::platform_rows::{APP_ICON_PLACES, AUTO_UPDATE_TITLE};
+use super::platform_rows::{AUTO_UPDATE_EXPLAINS, MIDDLE_CLICK_AUTOSCROLL};
 
 const fn row(
     id: &'static str,
@@ -1205,7 +1187,7 @@ pub const ROWS: &[Row] = &[
     row("shortcuts.middleClickAutoscroll", Shortcuts, "Clicks", "Middle-click autoscroll", Toggle("middleClickAutoscroll"))
         .explains("Press the middle button on a page, then move the pointer to scroll. Click to stop. Takes effect after you quit and reopen Ardia.")
         .keys("autoscroll auto scroll middle click middle button wheel click scroll pan panning windows linux firefox")
-        .when(When::MiddleClickAutoscroll, ""),
+        .when(MIDDLE_CLICK_AUTOSCROLL, ""),
     row("advanced.showFullUrl", Advanced, "Browsing", "Show full URL in the address bar", Toggle("showFullUrl"))
         .says("Instead of the site alone.")
         .keys("address url https"),
@@ -1760,7 +1742,6 @@ mod tests {
             official_cli_installed: false,
             official_ai: true,
             global_shortcut: true,
-            middle_click_autoscroll: true,
             top_tabs: None,
         }
     }
@@ -1814,34 +1795,32 @@ mod tests {
             place("shortcuts.mouseGestures").map(|at| at + 1)
         );
         let settings = Settings::default();
-        let mac = mac_system();
-        assert!(r.shown_in(&settings, &mac));
-        for query in [
-            "autoscroll",
-            "middle click autoscroll",
-            "auto scroll",
-            "wheel click",
-            "panning",
-        ] {
-            assert!(
-                search_in(query, &settings, &mac)
-                    .iter()
-                    .any(|hit| hit.id == r.id),
-                "{query}"
-            );
+        let offered = cfg!(target_os = "macos");
+        for system in [mac_system(), linux_system(), windows_system()] {
+            assert_eq!(r.available_in(&system), offered);
+            assert_eq!(r.shown_in(&settings, &system), offered);
+            for query in [
+                "autoscroll",
+                "middle click autoscroll",
+                "auto scroll",
+                "wheel click",
+                "panning",
+            ] {
+                assert_eq!(
+                    search_in(query, &settings, &system)
+                        .iter()
+                        .any(|hit| hit.id == r.id),
+                    offered,
+                    "{query}"
+                );
+            }
         }
-        assert_eq!(
-            search_in("autoscroll", &settings, &mac)
-                .first()
-                .map(|hit| hit.id),
-            Some(r.id)
-        );
-        for other in [linux_system(), windows_system()] {
-            assert!(!r.available_in(&other) && !r.shown_in(&settings, &other));
-            assert!(
-                search_in("autoscroll", &settings, &other)
-                    .iter()
-                    .all(|hit| hit.id != r.id)
+        if offered {
+            assert_eq!(
+                search_in("autoscroll", &settings, &mac_system())
+                    .first()
+                    .map(|hit| hit.id),
+                Some(r.id)
             );
         }
     }
