@@ -50,6 +50,7 @@ const AUTOMATION: &[(&str, Decision)] = &[
     ("newIncognitoWindow", Decision::Run),
     ("newLittleArdia", Decision::Run),
     ("toggleOpenLinksInLittleArdia", Decision::Run),
+    ("searchWithLittleArdia", Decision::NeedsPerson),
     ("reopenClosedTab", Decision::Run),
     ("reopenClosedWindow", Decision::Run),
     ("restoreClosed", Decision::NeedsArgument),

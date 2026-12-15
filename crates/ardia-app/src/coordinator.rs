@@ -213,6 +213,7 @@ pub enum ShellEffect {
     ShowAbout,
     MinimizeAll,
     ArrangeInFront,
+    ToggleLittleSearch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3611,6 +3612,10 @@ impl UiHost for AppCoordinator {
         if let Err(problem) = self.run_command_at(command, None, Some(window), None) {
             log::debug!("{command} didn't run: {problem}");
         }
+    }
+
+    fn open_in_little_ardia(&self, url: String) {
+        self.open_little_ardia_from_search(url);
     }
 
     fn page_engine_command(&self, command: ardia_ui::host::PageEngineCommand) {

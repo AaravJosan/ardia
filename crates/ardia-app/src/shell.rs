@@ -155,6 +155,7 @@ pub struct Shell {
     windows_ran_out: bool,
     mode: ShellMode,
     utility: HashMap<UtilityWindowKind, AnyWindowHandle>,
+    little_search: Option<AnyWindowHandle>,
     menu_signature: Option<(u64, Option<ShortcutKey>)>,
     #[cfg(target_os = "macos")]
     menu_shortcuts: Option<(ShortcutKey, ardia_state::shortcuts::ShortcutMap)>,
@@ -190,6 +191,7 @@ impl Shell {
             windows_ran_out: false,
             mode,
             utility: HashMap::new(),
+            little_search: None,
             menu_signature: None,
             #[cfg(target_os = "macos")]
             menu_shortcuts: None,
@@ -706,6 +708,7 @@ impl Shell {
                 }
             }
             ShellEffect::ArrangeInFront => crate::app_commands::arrange_in_front(cx),
+            ShellEffect::ToggleLittleSearch => self.toggle_little_search(cx),
             ShellEffect::ShowAbout => {
                 crate::app_commands::show_about_panel(self.coordinator.config().background)
             }
@@ -972,6 +975,27 @@ impl Shell {
             opening,
             cx,
         );
+    }
+
+    fn toggle_little_search(&mut self, cx: &mut App) {
+        if let Some(handle) = self.little_search.take()
+            && ardia_ui::little_search::dismiss(handle, cx)
+        {
+            ardia_telemetry::counts::count("little_ardia_search_bar_toggled_closed");
+            return;
+        }
+        let background = self.coordinator.config().background;
+        let ui: Arc<dyn UiHost> = self.coordinator.clone();
+        match ardia_ui::little_search::open(ui, background, cx) {
+            Ok(handle) => {
+                ardia_telemetry::counts::count("little_ardia_search_bar_opens");
+                if !background {
+                    let _ = handle.update(cx, |_, window, _| window.activate_window());
+                }
+                self.little_search = Some(handle);
+            }
+            Err(problem) => log::warn!("the Little Ardia search bar didn't open: {problem}"),
+        }
     }
 
     fn show_utility(&mut self, kind: UtilityWindowKind, cx: &mut App) {

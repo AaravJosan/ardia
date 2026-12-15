@@ -498,6 +498,10 @@ impl AppCoordinator {
             BridgeCommand::App(Command::ToggleOpenLinksInLittleArdia) => {
                 self.toggle_setting("openLinksInLittleArdia")
             }
+            BridgeCommand::App(Command::SearchWithLittleArdia) => {
+                self.toggle_little_search();
+                ran
+            }
             BridgeCommand::App(Command::CloseTab) => {
                 let window = need_window()?;
                 if untargeted
