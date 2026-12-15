@@ -572,9 +572,7 @@ pub mod platform {
     }
 
     pub fn open_url(url: &str) {
-        if !crate::native_ui::shell::open_link(url) {
-            log::info!("the desktop couldn't open a sync link");
-        }
+        crate::native_ui::shell::open_link(url, super::owner_check::background());
     }
 
     pub fn backing_scale() -> f64 {
