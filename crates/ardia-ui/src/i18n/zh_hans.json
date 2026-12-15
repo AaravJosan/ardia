@@ -1219,7 +1219,7 @@
  "Nothing to install.": "没有需要安装的插件。",
  "Notifications": "通知",
  "Now": "现在",
- "Number keys count only the tabs you can see in the sidebar.": "数字键只计算侧边栏中可见的标签页。",
+ "Number keys count only the tabs you can see.": "数字键只计算可见的标签页。",
  "OAuth app client ID": "OAuth 应用客户端 ID",
  "Objects": "物体",
  "Off": "关闭",

@@ -972,7 +972,7 @@ pub const ROWS: &[Row] = &[
         .says("Page previews, a compact list of titles, or nothing at all while you switch.")
         .keys("tab switcher switcher compact list list thumbnails previews page previews pictures overlay hud none ctrl tab control tab"),
     row("tabs.numberKeysSkipCollapsedGroups", Tabs, "Switching tabs", "⌘1–9 skip collapsed groups", Toggle("numberKeysSkipCollapsedGroups"))
-        .explains("Number keys count only the tabs you can see in the sidebar.")
+        .explains("Number keys count only the tabs you can see.")
         .keys("cmd 1 cmd 9 number keys tab numbers collapsed group folder hidden tabs visible tabs select tab arc"),
     row("tabs.afterClosingTab", Tabs, "Switching tabs", "After closing a tab", Control::Custom(C::AfterClosing))
         .says("Go back to the previously active tab, or to the tab above or below (to the left or right across the top).")
