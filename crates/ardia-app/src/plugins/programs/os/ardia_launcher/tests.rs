@@ -31,6 +31,8 @@ fn the_installers_stub_counts_only_when_its_prefix_holds_ardia() {
         installed_launcher(&prefix.join("lib/ardia/ardia")),
         Some(target)
     );
+    symlink("lib/ardia/ardia-launch", prefix.join("AppRun")).unwrap();
+    assert!(installed_launcher(&prefix.join("lib/ardia/ardia")).is_none());
     let stub = root.join("usr/bin/ardia");
     executable(&stub, &installed_stub(&prefix));
     assert!(is_ardia_launcher(&stub));

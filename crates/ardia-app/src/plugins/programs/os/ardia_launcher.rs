@@ -18,7 +18,11 @@ pub fn installed_launcher(browser: &Path) -> Option<PathBuf> {
     if browser.file_name()? != BROWSER || !runtime.ends_with(RUNTIME) {
         return None;
     }
-    let entry = runtime.parent()?.parent()?.join("bin/ardia");
+    let prefix = runtime.parent()?.parent()?;
+    if prefix.join("AppRun").is_symlink() || Path::new("/.flatpak-info").is_file() {
+        return None;
+    }
+    let entry = prefix.join("bin/ardia");
     let launcher = launch_script(&entry)?;
     (launcher.parent()? == runtime).then_some(launcher)
 }
