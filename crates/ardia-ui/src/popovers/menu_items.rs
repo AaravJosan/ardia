@@ -441,6 +441,7 @@ pub const GROUP_SYMBOLS: &[(&str, &str)] = &[
 
 pub const SIDEBAR_SYMBOLS: &[(&str, &str)] = &[
     ("newTab", "plus.app"),
+    ("newEmptyTab", "square"),
     ("newTabInSplit", "rectangle.split.2x1"),
     ("newTabInContainer", "square.stack.3d.up"),
     ("reopen", "clock.arrow.circlepath"),
@@ -1882,13 +1883,29 @@ pub fn sidebar_menu_with(
     can_add_shared: bool,
 ) -> Vec<MenuEntry> {
     let active = state.active_tab(window.id.as_str()).is_some();
+    let new_empty_tab = state.new_tab_opens_bar().then(|| {
+        MenuItem::new("newEmptyTab", "New Empty Tab")
+            .icon(Icon::Square)
+            .msg(store(Action::NewTab {
+                window: window.id.clone(),
+                tab: NewTab {
+                    kept_empty: true,
+                    ..NewTab::default()
+                },
+            }))
+            .msg(Msg::Count("new_empty_tab_opens"))
+            .entry()
+    });
     sections(vec![
-        vec![
+        std::iter::once(
             MenuItem::new("newTab", "New Tab")
                 .icon(Icon::Plus)
                 .shortcut(hint(state, "newTab"))
                 .msg(Msg::command("newTab"))
                 .entry(),
+        )
+        .chain(new_empty_tab)
+        .chain([
             MenuItem::new("newTabInSplit", "New Tab in Split View")
                 .icon(Icon::Split)
                 .enabled(active)
@@ -1907,7 +1924,8 @@ pub fn sidebar_menu_with(
                     window: Some(window.id.clone()),
                 }))
                 .entry(),
-        ],
+        ])
+        .collect(),
         new_tab_container_entries(state, &window.id, &window.profile_id),
         vec![
             MenuItem::new("newGroup", "New Group")
