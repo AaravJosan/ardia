@@ -548,6 +548,7 @@ pub(crate) fn button_rect_in(
             size,
         ));
     }
+    let size = crate::sidebar::header::header_plate(compact).size;
     let centre = ardia_theme::layout::lights::center(layout.frame.inset, compact)[1];
     Some(Rect::new(
         sidebar.x + sidebar.w - HEADER_RIGHT - size,

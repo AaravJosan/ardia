@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::scale::px;
 use ardia_state::shortcuts::Platform;
 use ardia_state::windows::{Popover, WindowKind};
-use ardia_theme::layout::{lights, sidebar};
+use ardia_theme::layout::{lights, sidebar, toolbar};
 use gpui::{
     AnyElement, App, Element, FontWeight, GlobalElementId, InspectorElementId, LayoutId,
     MouseButton, ParentElement, Pixels, SharedString, Styled, TextRun, Window, div, prelude::*,
@@ -22,7 +22,7 @@ use crate::window::page_overlays::HistoryDirection;
 mod press_to_drag;
 
 pub use crate::sidebar::header_room::indicator_room;
-use crate::sidebar::header_room::{centred_indicator_room, centred_leading};
+use crate::sidebar::header_room::{centred_indicator_room, centred_leading, trailing_width};
 pub use press_to_drag::PressToDrag;
 
 pub const INDICATOR_X: f32 = 84.0;
@@ -38,7 +38,6 @@ pub fn indicator_font() -> f32 {
 pub const HEADER_RIGHT: f32 = 8.0;
 pub const DOWNLOADS_SIZE: f32 = 34.0;
 pub const DOWNLOADS_GLYPH: f32 = 16.0;
-pub const DOWNLOADS_RADIUS: f32 = 10.0;
 pub const DOWNLOADS_GAP: f32 = 2.0;
 pub const FOOTER_BAND_BOTTOM: f32 = 3.0;
 pub const TOOLS_PITCH: f32 = 35.0;
@@ -61,6 +60,20 @@ pub fn toggle_x(window_full_screen: bool) -> f32 {
     }
 }
 pub const TOOLS_RADIUS: f32 = 10.0;
+
+#[derive(Clone, Copy)]
+pub(crate) struct HeaderPlate {
+    pub size: f32,
+    radius: f32,
+}
+
+pub(crate) fn header_plate(compact: bool) -> HeaderPlate {
+    let row = toolbar::row(compact);
+    HeaderPlate {
+        size: INDICATOR_HEIGHT - (toolbar::REGULAR.button - row.button),
+        radius: INDICATOR_RADIUS - (toolbar::REGULAR.button_radius - row.button_radius),
+    }
+}
 
 pub fn footer_downloads_inset() -> f32 {
     FOOTER_BAND_BOTTOM + (sidebar::FOOTER_HEIGHT - FOOTER_BAND_BOTTOM - DOWNLOADS_SIZE) / 2.0
@@ -107,16 +120,11 @@ fn header_actions_crowded(c: &Chrome) -> bool {
     }
     let update = crate::sidebar::update_button::width(c, crate::sidebar::update_button::Fit::Icon);
     let downloads = if has_downloads(c) {
-        DOWNLOADS_SIZE
+        header_plate(c.state.settings.compact_toolbar).size
     } else {
         0.0
     };
-    let gap = if update > 0.0 && downloads > 0.0 {
-        crate::sidebar::update_button::GAP
-    } else {
-        0.0
-    };
-    INDICATOR_X + overhang + update + gap + downloads + header_menu_room(c) + HEADER_RIGHT
+    INDICATOR_X + overhang + trailing_width(update, downloads) + header_menu_room(c) + HEADER_RIGHT
         > c.layout.sidebar_width + 0.01
 }
 
@@ -387,14 +395,19 @@ impl Element for ByFit {
     }
 }
 
-fn indicator_plate(c: &Chrome, id: &'static str, incognito: bool) -> gpui::Stateful<gpui::Div> {
+fn indicator_plate(
+    c: &Chrome,
+    id: &'static str,
+    incognito: bool,
+    plate: HeaderPlate,
+) -> gpui::Stateful<gpui::Div> {
     let p = *c.p;
     let emit = c.emit.clone();
     div()
         .id(id)
         .flex_none()
-        .h(px(INDICATOR_HEIGHT))
-        .rounded(px(INDICATOR_RADIUS))
+        .h(px(plate.size))
+        .rounded(px(plate.radius))
         .flex()
         .items_center()
         .justify_center()
@@ -444,6 +457,10 @@ pub fn indicator_wanted(c: &Chrome) -> bool {
 }
 
 pub fn profile_indicator(c: &Chrome, room: f32) -> AnyElement {
+    profile_indicator_on(c, room, header_plate(false))
+}
+
+fn profile_indicator_on(c: &Chrome, room: f32, plate: HeaderPlate) -> AnyElement {
     let p = *c.p;
     let incognito = c.window.kind == WindowKind::Incognito;
     let wanted = indicator_wanted(c);
@@ -457,7 +474,7 @@ pub fn profile_indicator(c: &Chrome, room: f32) -> AnyElement {
         )
     };
     let color = if incognito { p.text } else { p.profile_name };
-    let named = indicator_plate(c, "profile-indicator", incognito)
+    let named = indicator_plate(c, "profile-indicator", incognito, plate)
         .debug_selector(|| "profile-indicator".into())
         .max_w(px(room.max(0.0)))
         .px(px(INDICATOR_PAD))
@@ -472,7 +489,7 @@ pub fn profile_indicator(c: &Chrome, room: f32) -> AnyElement {
                 .child(name.clone()),
         )
         .into_any_element();
-    let glyph = indicator_plate(c, "profile-indicator-icon", incognito)
+    let glyph = indicator_plate(c, "profile-indicator-icon", incognito, plate)
         .debug_selector(|| "profile-indicator-icon".into())
         .w(px(INDICATOR_ICON_WIDTH.min(room)))
         .child(icon(
@@ -516,6 +533,10 @@ fn toggle_downloads_panel(
 }
 
 pub fn downloads_button(c: &Chrome) -> AnyElement {
+    downloads_button_on(c, header_plate(false))
+}
+
+fn downloads_button_on(c: &Chrome, plate: HeaderPlate) -> AnyElement {
     let p = *c.p;
     let progress = c.state.downloads.active_progress();
     let open = c.window.chrome.downloads_open
@@ -526,8 +547,8 @@ pub fn downloads_button(c: &Chrome) -> AnyElement {
         .debug_selector(|| "downloads-button".into())
         .flex_none()
         .relative()
-        .size(px(DOWNLOADS_SIZE))
-        .rounded(px(DOWNLOADS_RADIUS))
+        .size(px(plate.size))
+        .rounded(px(plate.radius))
         .flex()
         .items_center()
         .justify_center()
@@ -924,6 +945,8 @@ pub fn header(c: &Chrome) -> AnyElement {
             })
             .into_any_element();
     }
+    let plate = header_plate(c.state.settings.compact_toolbar);
+    let downloads_width = if downloads_here { plate.size } else { 0.0 };
     let profile_shown = !ardia_theme::theme_look::hides("profile");
     let centred = c.window.is_full_screen() || c.layout.lights_in_toolbar();
     let sides = if centred { 2.0 } else { 1.0 };
@@ -942,9 +965,9 @@ pub fn header(c: &Chrome) -> AnyElement {
         dia_leading_overhang(c)
     };
     let buttons_room = if centred {
-        centred_indicator_room(c.layout.sidebar_width, downloads_here)
+        centred_indicator_room(c.layout.sidebar_width, downloads_width)
     } else {
-        indicator_room(c.layout.sidebar_width, downloads_here)
+        indicator_room(c.layout.sidebar_width, downloads_width)
     } - menu_room
         - overhang;
     let fit = crate::sidebar::update_button::fit_for(
@@ -967,24 +990,26 @@ pub fn header(c: &Chrome) -> AnyElement {
             } else {
                 0.0
             },
-            downloads_here,
+            downloads_width,
         )
     } else {
         INDICATOR_X + overhang
     };
     base.pl(px(leading))
         .pr(px(HEADER_RIGHT))
-        .pt(px(lights_y(c) - INDICATOR_HEIGHT / 2.0))
+        .pt(px(lights_y(c) - plate.size / 2.0))
         .flex()
         .items_start()
         .when(centred, |this| this.child(div().flex_1()))
-        .when(profile_shown, |this| this.child(profile_indicator(c, room)))
+        .when(profile_shown, |this| {
+            this.child(profile_indicator_on(c, room, plate))
+        })
         .child(div().flex_1())
         .when_some(update, |this, update| {
             this.child(
                 div()
                     .flex_none()
-                    .h(px(DOWNLOADS_SIZE))
+                    .h(px(plate.size))
                     .flex()
                     .items_center()
                     .when(downloads_here, |this| {
@@ -993,7 +1018,9 @@ pub fn header(c: &Chrome) -> AnyElement {
                     .child(update),
             )
         })
-        .when(downloads_here, |this| this.child(downloads_button(c)))
+        .when(downloads_here, |this| {
+            this.child(downloads_button_on(c, plate))
+        })
         .when(header_menu(c), |this| {
             this.child(
                 div()
@@ -1001,11 +1028,8 @@ pub fn header(c: &Chrome) -> AnyElement {
                     .relative()
                     .ml(px(DOWNLOADS_GAP))
                     .w(px(TOOLS_PLATE))
-                    .h(px(DOWNLOADS_SIZE))
-                    .children(header_menu_button(
-                        c,
-                        [TOOLS_PLATE / 2.0, DOWNLOADS_SIZE / 2.0],
-                    )),
+                    .h(px(plate.size))
+                    .children(header_menu_button(c, [TOOLS_PLATE / 2.0, plate.size / 2.0])),
             )
         })
         .into_any_element()

@@ -2,35 +2,35 @@ use super::{
     FIELD_BORDER, FIELD_CONTROL_BOX, FIELD_CONTROL_INSET, FIELD_EMPTY_LEFT, FIELD_INCOGNITO_ICON,
     FIELD_INCOGNITO_MARGIN, FIELD_TEXT_ALONE, FIELD_TEXT_GAP, FieldButtons, field_load_width,
 };
-use crate::sidebar::header::{DOWNLOADS_GAP, DOWNLOADS_SIZE, HEADER_RIGHT, INDICATOR_X};
+use crate::sidebar::header::{DOWNLOADS_GAP, HEADER_RIGHT, INDICATOR_X};
 
-fn downloads_room(downloads_in_header: bool) -> f32 {
-    if downloads_in_header {
-        DOWNLOADS_SIZE + DOWNLOADS_GAP
+fn downloads_room(downloads_width: f32) -> f32 {
+    if downloads_width > 0.0 {
+        downloads_width + DOWNLOADS_GAP
     } else {
         0.0
     }
 }
 
-pub fn indicator_room(sidebar_width: f32, downloads_in_header: bool) -> f32 {
-    sidebar_width - INDICATOR_X - HEADER_RIGHT - downloads_room(downloads_in_header)
+pub fn indicator_room(sidebar_width: f32, downloads_width: f32) -> f32 {
+    sidebar_width - INDICATOR_X - HEADER_RIGHT - downloads_room(downloads_width)
 }
 
-pub fn centred_indicator_room(sidebar_width: f32, downloads_in_header: bool) -> f32 {
-    sidebar_width - 2.0 * (HEADER_RIGHT + downloads_room(downloads_in_header))
+pub fn centred_indicator_room(sidebar_width: f32, downloads_width: f32) -> f32 {
+    sidebar_width - 2.0 * (HEADER_RIGHT + downloads_room(downloads_width))
 }
 
-pub fn trailing_width(update_width: f32, downloads_in_header: bool) -> f32 {
-    match (update_width > 0.0, downloads_in_header) {
-        (true, true) => update_width + crate::sidebar::update_button::GAP + DOWNLOADS_SIZE,
-        (true, false) => update_width,
-        (false, true) => DOWNLOADS_SIZE,
-        (false, false) => 0.0,
-    }
+pub fn trailing_width(update_width: f32, downloads_width: f32) -> f32 {
+    let gap = if update_width > 0.0 && downloads_width > 0.0 {
+        crate::sidebar::update_button::GAP
+    } else {
+        0.0
+    };
+    update_width + gap + downloads_width
 }
 
-pub fn centred_leading(update_width: f32, downloads_in_header: bool) -> f32 {
-    HEADER_RIGHT + trailing_width(update_width, downloads_in_header)
+pub fn centred_leading(update_width: f32, downloads_width: f32) -> f32 {
+    HEADER_RIGHT + trailing_width(update_width, downloads_width)
 }
 
 const FIELD_ADDRESS_MIN: f32 = 26.0;
@@ -82,18 +82,19 @@ pub(super) fn field_accessory_room(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sidebar::header::DOWNLOADS_SIZE;
 
     #[test]
     fn the_indicator_room_leaves_space_for_downloads_in_the_header() {
-        assert_eq!(indicator_room(240.0, false), 148.0);
-        assert_eq!(indicator_room(240.0, true), 112.0);
+        assert_eq!(indicator_room(240.0, 0.0), 148.0);
+        assert_eq!(indicator_room(240.0, DOWNLOADS_SIZE), 112.0);
     }
 
     #[test]
     fn in_full_screen_the_name_centres_on_the_sidebar_at_every_width() {
         for width in [150.0, 205.0, 240.0, 320.0, 400.0, 480.0] {
             for update_width in [0.0, 24.0, 70.0] {
-                for downloads in [false, true] {
+                for downloads in [0.0, DOWNLOADS_SIZE] {
                     let left = centred_leading(update_width, downloads);
                     let right = width - HEADER_RIGHT - trailing_width(update_width, downloads);
                     assert_eq!(
@@ -108,14 +109,14 @@ mod tests {
 
     #[test]
     fn the_centred_name_keeps_the_header_buttons_room_on_both_sides() {
-        assert_eq!(centred_indicator_room(240.0, false), 224.0);
-        assert_eq!(centred_indicator_room(240.0, true), 152.0);
-        assert_eq!(trailing_width(0.0, true), DOWNLOADS_SIZE);
+        assert_eq!(centred_indicator_room(240.0, 0.0), 224.0);
+        assert_eq!(centred_indicator_room(240.0, DOWNLOADS_SIZE), 152.0);
+        assert_eq!(trailing_width(0.0, DOWNLOADS_SIZE), DOWNLOADS_SIZE);
         assert_eq!(
-            trailing_width(24.0, true),
+            trailing_width(24.0, DOWNLOADS_SIZE),
             24.0 + crate::sidebar::update_button::GAP + DOWNLOADS_SIZE
         );
-        assert_eq!(trailing_width(0.0, false), 0.0);
+        assert_eq!(trailing_width(0.0, 0.0), 0.0);
     }
 
     #[test]
