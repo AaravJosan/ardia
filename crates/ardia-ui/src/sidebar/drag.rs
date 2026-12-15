@@ -3939,9 +3939,11 @@ pub fn arm_folder(s: &mut ActiveDrag, head: &TabId, since: Instant) -> bool {
 fn arm_folder_later(window: &str, head: TabId, since: Instant, win: &mut Window, cx: &mut App) {
     let key = window.to_owned();
     win.spawn(cx, async move |cx| {
-        cx.background_executor()
-            .timer(Duration::from_millis(FOLDER_HOLD_MS))
-            .await;
+        crate::sidebar::motion_clock::sleep_until(
+            cx.background_executor().clone(),
+            since + Duration::from_millis(FOLDER_HOLD_MS),
+        )
+        .await;
         let _ = cx.update(|window, _| {
             let armed = with_drag(&key, |s| arm_folder(s, &head, since));
             if armed {
@@ -5850,6 +5852,35 @@ pub(super) mod tests {
 
     fn with_active<R>(window: &str, f: impl FnOnce(&mut ActiveDrag) -> R) -> R {
         with_drag(window, |drag| Some(f(drag))).expect("active drag")
+    }
+
+    #[gpui::test]
+    fn folder_hold_waits_for_the_motion_clock(cx: &mut gpui::TestAppContext) {
+        use crate::sidebar::motion_clock;
+
+        let cx = cx.add_empty_window();
+        let window = "folder-hold";
+        let head = id("head");
+        let hold = Duration::from_millis(FOLDER_HOLD_MS);
+        motion_clock::step_by_hand();
+        let mut drag = test_row("dragged");
+        drag.aim.spot = Some(DropSpot::Tile(2));
+        drag.aim.over_tiles = true;
+        let since = drag.aim.folder.aim(&head, false).unwrap();
+        with_window(window, |s| s.phase.start(drag));
+        cx.update(|win, cx| arm_folder_later(window, head.clone(), since, win, cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(hold + Duration::from_millis(1));
+        cx.run_until_parked();
+        let early = live_spot(window);
+        motion_clock::advance(hold);
+        cx.executor().advance_clock(hold);
+        cx.run_until_parked();
+        motion_clock::run_freely();
+        let armed = live_spot(window);
+        crate::window::forget::forget_registered(window);
+        assert_eq!(early, Some(DropSpot::Tile(2)));
+        assert_eq!(armed, Some(DropSpot::Folder(head, 2)));
     }
 
     #[gpui::test]
