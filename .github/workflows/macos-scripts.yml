@@ -1,0 +1,131 @@
+name: macOS script tests
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/macos-scripts.yml"
+      - ".agents/skills/release/scripts/**"
+      - "scripts/ci/ensure-timeout.sh"
+      - "scripts/agent/await"
+      - "scripts/agent/ci-status"
+      - "scripts/agent/locked"
+      - "scripts/agent/locked.test.mjs"
+      - "scripts/agent/run"
+      - "scripts/agent/run.test.mjs"
+      - "scripts/lib/**"
+      - "scripts/gpui-checks.sh"
+      - "scripts/build-gpui-macos.sh"
+      - "scripts/build-gpui-macos.test.mjs"
+      - "scripts/gpui-ux-invariants.mjs"
+      - "scripts/gpui-ux-invariants.test.mjs"
+      - "scripts/verify-packaged-features.mjs"
+      - "scripts/verify-packaged-features.test.mjs"
+      - "scripts/verify-packaged-features-client.c"
+      - "scripts/symbolicate-crash.sh"
+      - "scripts/symbolicate-crash.test.mjs"
+      - "scripts/release/**"
+      - "scripts/symbols/**"
+      - "scripts/security/hostile-inputs.mjs"
+      - "scripts/test-lab/**"
+      - "scripts/linux/smoke-gpui.mjs"
+      - "scripts/benchmarks/desktop/speedometer.mjs"
+      - "scripts/benchmarks/desktop/speedometer.test.mjs"
+      - "scripts/benchmarks/desktop/pgo-train.mjs"
+      - "scripts/benchmarks/desktop/pgo-train.test.mjs"
+      - "packages/ardiacore/scripts/**"
+      - "packages/ardiacore/tests/engine-match.test.mjs"
+      - "packages/ardiacore/tests/video-upscaling.test.mjs"
+      - "packages/ardiacore/tests/invisible-window-pin.test.mjs"
+      - "packages/ardiacore/tests/invisible-window-pin.test.mm"
+      - "packages/ardiacore/tests/fixtures/ext/**"
+      - "engine/ardiacore/src/ardia/core/ac_invisible_window.h"
+      - "engine/ardiacore/src/ardia/core/ac_invisible_window.mm"
+      - "engine/ardiacore/src/ardia/core/ac_video_upscaling.mm"
+      - "engine/ardiacore/src/ardia/core/ardiacore_engine.mm"
+      - "engine/engine-key.sh"
+      - "engine/engine-key.py"
+      - "apps/browser/official-plugins.json"
+      - "crates/ardia-app/resources/**"
+      - "crates/ardia-app/Cargo.toml"
+      - "crates/ardia-app/build.rs"
+      - "third_party/gpui/gpui_macos/Cargo.toml"
+      - "third_party/gpui/gpui_platform/Cargo.toml"
+      - "version.env"
+      - "Cargo.toml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.vouch.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: vouch
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          retries: 3
+          script: |
+            const vouch = require(`${process.env.GITHUB_WORKSPACE}/.github/vouch/vouch.cjs`);
+            await vouch.gate({ github, context, core });
+
+  test:
+    needs: gate
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.gate.result == 'skipped' || (needs.gate.result == 'success' && needs.gate.outputs.run == 'true')) }}
+    runs-on: blacksmith-6vcpu-macos-27
+    timeout-minutes: 20
+    steps:
+      - name: Parallel checkout
+        run: git config --global checkout.workers 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: timeout, which Blacksmith's macOS image leaves out
+        run: scripts/ci/ensure-timeout.sh
+      - name: Run script tests on macOS
+        run: |
+          test "$(uname -s)" = Darwin
+          node --no-warnings --test \
+            scripts/agent/locked.test.mjs \
+            scripts/agent/run.test.mjs \
+            scripts/lib/pid.test.mjs \
+            scripts/lib/app-copy.test.mjs \
+            scripts/build-gpui-macos.test.mjs \
+            scripts/gpui-ux-invariants.test.mjs \
+            scripts/verify-packaged-features.test.mjs \
+            scripts/symbolicate-crash.test.mjs \
+            scripts/symbols/symbols.test.mjs \
+            scripts/test-lab/test-lab.test.mjs \
+            scripts/benchmarks/desktop/speedometer.test.mjs \
+            scripts/benchmarks/desktop/pgo-train.test.mjs \
+            scripts/release/appcast.test.mjs \
+            scripts/release/engine-checks.test.mjs \
+            scripts/release/feed-sh.test.mjs \
+            scripts/release/gpui-archive.test.mjs \
+            scripts/release/gpui-premain-dylibs.test.mjs \
+            scripts/release/gpui-smoke.test.mjs \
+            scripts/release/gpui-update-carryover.test.mjs \
+            scripts/release/macho-code-digest.test.mjs \
+            scripts/release/official-signatures.test.mjs \
+            scripts/release/smoke-harness.test.mjs \
+            packages/ardiacore/tests/engine-match.test.mjs \
+            packages/ardiacore/tests/video-upscaling.test.mjs \
+            packages/ardiacore/tests/invisible-window-pin.test.mjs

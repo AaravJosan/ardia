@@ -63,6 +63,7 @@ const GATED_WORKFLOWS = [
   "arch.yml",
   "linux.yml",
   "linux-engine-fixtures.yml",
+  "macos-scripts.yml",
   "windows.yml",
   "rust.yml",
   "gpui.yml",

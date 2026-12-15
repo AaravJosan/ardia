@@ -27,6 +27,7 @@ const BLACKSMITH_ALLOWED = {
     "windows-build": "blacksmith-8vcpu-windows-2025",
   },
   "ios.yml": { app: "blacksmith-6vcpu-macos-27", packages: "blacksmith-6vcpu-macos-27" },
+  "macos-scripts.yml": { test: "blacksmith-6vcpu-macos-27" },
   "mobile-core.yml": {
     rust: "blacksmith-8vcpu-ubuntu-2404",
     xcframework: "blacksmith-6vcpu-macos-27",

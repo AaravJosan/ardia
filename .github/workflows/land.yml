@@ -17,6 +17,7 @@ on:
       - iOS
       - Linux
       - Linux engine fixtures
+      - macOS script tests
       - Mobile core
       - Rust
       - Stale pull requests
