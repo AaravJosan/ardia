@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
+use std::time::Duration;
 
 pub(crate) const GENERIC_UI_FAMILY: &str = "system-ui";
 
@@ -154,13 +155,20 @@ fn gsettings_font(schema: &str) -> Option<String> {
     .into_iter()
     .map(Path::new)
     .find(|path| path.is_file())?;
-    let output = Command::new(gsettings)
+    let mut command = smol::process::Command::new(gsettings);
+    command
         .args(["get", schema, "font-name"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
+        .kill_on_drop(true);
+    let output = smol::block_on(smol::future::or(
+        async { command.output().await.ok() },
+        async {
+            smol::Timer::after(Duration::from_millis(250)).await;
+            None
+        },
+    ))
+    .filter(|output| output.status.success())?;
     pango_family(&String::from_utf8_lossy(&output.stdout))
 }
 
@@ -195,7 +203,9 @@ mod tests {
         use gpui::PlatformTextSystem;
         let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/linux/test-fonts.conf");
         if std::env::var_os("FONTCONFIG_FILE").as_deref() != Some(config.as_os_str()) {
-            let status = Command::new(std::env::current_exe().unwrap())
+            let exe = std::env::current_exe().unwrap();
+            let status = std::process::Command::new(&exe)
+                .env("XDG_CACHE_HOME", exe.parent().unwrap().join("test-cache"))
                 .arg("generic_families_resolve_to_installed_faces")
                 .env("FONTCONFIG_FILE", config)
                 .status()
@@ -204,9 +214,20 @@ mod tests {
             return;
         }
         let text = crate::linux::CosmicTextSystem::new("system-ui");
-        assert_eq!(text.all_font_names(), ["Lilex"]);
-        for name in [".SystemUIFont", "monospace", "Monospace", "Sans"] {
-            assert!(text.font_id(&gpui::font(name)).is_ok(), "{name}");
+        assert_eq!(text.all_font_names(), ["IBM Plex Sans", "Lilex"]);
+        let widths = |name| {
+            let id = text.font_id(&gpui::font(name)).unwrap();
+            ['i', 'W'].map(|ch| {
+                let glyph = text.glyph_for_char(id, ch).unwrap();
+                text.advance(id, glyph).unwrap().width
+            })
+        };
+        assert_ne!(widths("IBM Plex Sans"), widths("Lilex"));
+        for name in [".SystemUIFont", "Sans"] {
+            assert_eq!(widths(name), widths("IBM Plex Sans"), "{name}");
+        }
+        for name in ["monospace", "Monospace", "ui-monospace"] {
+            assert_eq!(widths(name), widths("Lilex"), "{name}");
         }
     }
 
