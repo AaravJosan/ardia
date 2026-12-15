@@ -735,7 +735,7 @@
         }
         break;
       case "rate":
-        if (el && typeof seconds === "number" && isFinite(seconds) && seconds >= 0.0625 && seconds <= 16) el.playbackRate = seconds;
+        if (el && !(timeline && incidentalSound(el, timeline)) && typeof seconds === "number" && isFinite(seconds) && seconds >= 0.0625 && seconds <= 16) el.playbackRate = seconds;
         break;
     }
     refreshNowPlaying();
