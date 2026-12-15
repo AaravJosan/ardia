@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, relative } from "node:path";
 import { test } from "node:test";
@@ -528,19 +528,88 @@ test("gpui.yml runs a main push only on its pull request paths, every release ta
   assert.match(workflow("release.yml"), /awk '\/\^    paths: &gpui\$\//, "release preflight reads the same path list to carry a run over");
 });
 
-test("the repository job starts on every test test:root runs and every repository file those tests name", () => {
+function rootTests() {
   const script = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")).scripts["test:root"];
   const tokens = script.trim().split(/\s+/);
   const globs = tokens.slice(tokens.indexOf("--test") + 1).filter((token) => !token.startsWith("-")).map((token) => token.replace(/^"|"$/g, ""));
-  const repo = changeFilters(workflow("checks.yml")).repo;
-  const runs = globs.flatMap((glob) => {
+  return globs.flatMap((glob) => {
     const fixed = glob.split("/").findIndex((part) => part.includes("*"));
     const dir = fixed < 0 ? posix.dirname(glob) : glob.split("/").slice(0, fixed).join("/");
     return filesUnder(dir, () => true).filter((path) => globPattern(glob).test(path));
   });
+}
+
+test("the repository job starts on every test test:root runs and every repository file those tests name", () => {
+  const repo = changeFilters(workflow("checks.yml")).repo;
+  const runs = rootTests();
   assert.ok(runs.length > 10, "test:root still finds its tests");
   for (const path of runs) assert.ok(matched(repo, path), `a change to ${path} runs the repository job`);
   assertRepoJobStartsOnNamedPaths(repo, runs);
+});
+
+function macTestFiles(name) {
+  const job = YAML.parse(workflow(name)).jobs.test;
+  assert.match(job["runs-on"], /macos/, `${name} runs its tests on macOS`);
+  const files = job.steps.map(({ run }) => run?.replace(/\\\n/g, "").match(/^node (?:--[\w-]+(?:=\S+)? )*--test (.+)$/m)?.[1]).find(Boolean);
+  assert.ok(files, `${name} runs its tests with node`);
+  return files.trim().split(/\s+/).filter((token) => !token.startsWith("-"));
+}
+
+function macScriptTests() {
+  return { listed: macTestFiles("macos-scripts.yml"), triggers: triggerPaths(workflow("macos-scripts.yml"), "pull_request") };
+}
+
+test("macOS script tests run every test:root file with a macOS branch", () => {
+  const { listed, triggers } = macScriptTests();
+  const macOnly = rootTests().filter((file) => /(?:process\.platform|platform\(\))\s*[!=]==\s*['"]darwin['"]/.test(repoFile(file)));
+  const excluded = {
+    "scripts/ci/promises.test.mjs": "the platform check is fixture text",
+    "scripts/linux/release-assets.test.mjs": "macOS only selects a shorter GnuPG temporary directory",
+    "engine/engine-key.test.mjs": "its macOS line checks the uname default, and AC_TARGET_OS=mac checks the macOS key on Linux",
+  };
+  const runElsewhere = { "scripts/benchmarks/desktop/quick-gate.test.mjs": "perf-gate.yml", "scripts/benchmarks/desktop/stable-gate.test.mjs": "perf-gate.yml" };
+  for (const [file, name] of Object.entries(runElsewhere)) {
+    assert.ok(macTestFiles(name).includes(file), `${name} runs ${file} on macOS`);
+    excluded[file] = `${name} runs it`;
+  }
+  assert.equal(new Set(listed).size, listed.length, "no macOS test file is listed twice");
+  for (const file of macOnly) assert.ok(listed.includes(file) !== Object.hasOwn(excluded, file), `${file} must be either run by macos-scripts.yml or excluded with a reason`);
+  for (const file of [...listed, ...Object.keys(excluded)]) assert.ok(macOnly.includes(file), `${file} is a test:root file with a macOS branch`);
+  for (const file of [...listed, ".github/workflows/macos-scripts.yml"]) assert.ok(matched(triggers, file), `a change to ${file} starts macos-scripts.yml`);
+});
+
+test("macOS script tests start on every repository file a listed test names, or exclude it with a reason", () => {
+  const { listed, triggers } = macScriptTests();
+  const excluded = {
+    ".github/workflows/agent-check.yml": "run's gh stub names it in a fake API answer",
+    "scripts/agent/pick-host": "run writes a stub over it in a scratch repository",
+    ".gitignore": "the tests write fixture ignores",
+    "scripts/release.sh": "symbolicate-crash checks packaging on Linux",
+    "scripts/publish-engine.sh": "symbolicate-crash checks uploads on Linux",
+    ".github/workflows/release.yml": "symbolicate-crash checks the release jobs on Linux",
+    ".github/release/unpack-build.py": "symbolicate-crash tests unpacking on Linux",
+    ".agents/guides/test-lab.md": "test-lab scans documentation on Linux",
+    "rust-toolchain.toml": "gpui-archive writes a fixture toolchain",
+    "packages/ardiacore/prebuilt-engines.tsv": "engine-match writes a fixture",
+    "engine/ardiacore/src/ardia/core/BUILD.gn": "invisible-window-pin reads its source on Linux",
+    "engine/ardiacore/src/ardia/core/ac_picture_in_picture.mm": "invisible-window-pin reads its source on Linux",
+  };
+  const named = new Set();
+  for (const file of listed) {
+    const literals = [...repoFile(file).matchAll(/(['"`])([\w.@/-]+)\1/g)].map((found) => found[2]).filter((path) => !path.startsWith("/") && !path.split("/").includes("node_modules"));
+    const folders = literals.filter((path) => path.includes("/") && statSync(join(REPO, path), { throwIfNoEntry: false })?.isDirectory());
+    for (const path of literals) {
+      for (const base of ["", posix.dirname(file), ...folders]) {
+        const candidate = join(REPO, base, path);
+        if (!statSync(candidate, { throwIfNoEntry: false })?.isFile()) continue;
+        const name = relative(REPO, realpathSync(candidate)).replaceAll("\\", "/");
+        if (name === ".git" || name.startsWith("../") || name.split("/").includes("node_modules")) continue;
+        named.add(name);
+        assert.ok(matched(triggers, name) || Object.hasOwn(excluded, name), `a change to ${name}, which ${file} names, starts macos-scripts.yml, or is excluded with the reason no macOS-only test reads it`);
+      }
+    }
+  }
+  for (const path of Object.keys(excluded)) assert.ok(named.has(path) && !matched(triggers, path), `${path} is still named and unwatched`);
 });
 
 test("the repository job isn't asked to start on a folder an install adds under a path a root test names", () => {
