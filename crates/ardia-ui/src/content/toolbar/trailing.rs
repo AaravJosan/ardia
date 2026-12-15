@@ -169,15 +169,14 @@ pub(super) fn trailing(
     layout: Trailing,
 ) -> AnyElement {
     let row = bar.row;
-    let controls = trailing_row(bar, tab, actions, items, "toolbar-trailing")
-        .on_mouse_down(MouseButton::Right, window_menu::control_press);
+    let controls = trailing_row(bar, tab, actions, items, "toolbar-trailing");
     let window = bar.c.window.id.as_str();
     let top = px(row.center - row.extension_button / 2.0);
     let key = Some(tab.id.as_str());
     if !slot_needed(SlotId::ToolbarTrailing, window, key)
         && !chrome_slots::shown_for(SlotId::ToolbarExtensions, window, key)
     {
-        return controls
+        return window_menu::guard(controls)
             .absolute()
             .right(px(layout.items_right))
             .top(top)
@@ -185,6 +184,7 @@ pub(super) fn trailing(
     }
     div()
         .id("plugin-toolbar-scroll")
+        .map(window_menu::guard)
         .debug_selector(|| "plugin-toolbar-scroll".into())
         .flex()
         .overflow_x_scroll()

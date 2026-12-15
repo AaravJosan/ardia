@@ -1025,11 +1025,8 @@ fn address(
     } else {
         field_text(c, ink, tab, hovered)
     };
-    let custom = slot_needed(
-        SlotId::ToolbarOmnibox,
-        c.window.id.as_str(),
-        Some(tab.id.as_str()),
-    );
+    let key = Some(tab.id.as_str());
+    let custom = slot_needed(SlotId::ToolbarOmnibox, window.as_str(), key);
     let field = div()
         .id("url-field")
         .a11y_button("Edit Address")
@@ -1236,10 +1233,11 @@ fn address(
         .top(px(toolbar::url_field_top(row)))
         .w(px(width.max(0.0)))
         .h(px(row.field))
+        .on_mouse_down(MouseButton::Right, window_menu::control_press)
         .child(chrome_slots::compose(
             SlotId::ToolbarOmnibox,
-            c.window.id.as_str(),
-            Some(tab.id.as_str()),
+            window.as_str(),
+            key,
             || field,
         ));
     (field.into_any_element(), overflow)

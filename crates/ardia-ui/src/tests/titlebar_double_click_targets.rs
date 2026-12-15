@@ -646,6 +646,54 @@ fn right_clicking_the_app_menu_on_the_strip_or_floating_sidebar_keeps_new_tab(
 
 #[cfg(target_os = "linux")]
 #[gpui::test]
+fn right_clicking_contributed_toolbar_controls_keeps_the_window_menu_closed(
+    cx: &mut TestAppContext,
+) {
+    use crate::chrome_slots::{self, Composition, Contribution, SlotId};
+    use gpui::prelude::*;
+
+    let browser = open(cx, &LAYOUTS[0]);
+    let controls = [
+        (SlotId::ToolbarTrailing, Composition::Append),
+        (SlotId::ToolbarLeading, Composition::Prepend),
+        (SlotId::ToolbarOmnibox, Composition::Prepend),
+        (SlotId::ToolbarExtensions, Composition::Append),
+    ];
+    let _handles = controls.map(|(slot, mode)| {
+        let selector = slot.as_str();
+        cx.update(|cx| {
+            chrome_slots::register(
+                Contribution::new("fixture", slot, mode, move |_, _| {
+                    gpui::div()
+                        .id(selector)
+                        .debug_selector(move || selector.into())
+                        .size(px(24.))
+                        .flex_none()
+                        .on_click(|_, _, _| {})
+                        .into_any_element()
+                }),
+                cx,
+            )
+        })
+    });
+    browser.redraw(cx);
+    for (slot, _) in controls {
+        let selector = slot.as_str();
+        let at = browser.bounds(cx, selector).expect(selector).center();
+        let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+        visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        visual.run_until_parked();
+        assert_eq!(visual.take_window_menu(), None, "{selector}");
+    }
+    let at = empty_band(&browser, cx, &LAYOUTS[0]);
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    visual.run_until_parked();
+    assert_eq!(visual.take_window_menu(), Some(at));
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
 fn right_clicking_top_bar_controls_does_not_open_the_window_menu(cx: &mut TestAppContext) {
     for layout in LAYOUTS {
         let browser = open(cx, layout);
