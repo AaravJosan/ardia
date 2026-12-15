@@ -499,7 +499,7 @@ let orphanedAt = 0;
 for (let i = 0; Date.now() - startedAt < 20000 && (!orphanedAt || Date.now() - orphanedAt < 200); i++) {
   if (!orphanedAt && process.ppid !== Number(parent)) orphanedAt = Date.now();
   mkdirSync(defaults, { recursive: true });
-  writeFileSync(join(defaults, "f" + (i % 100)), "x");
+  writeFileSync(join(defaults, "f" + (i % 4000)), "x");
   if (i === 0) writeSync(1, "writing\\n");
 }
 writeFileSync(done, "done");
