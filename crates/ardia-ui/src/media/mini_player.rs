@@ -8,7 +8,7 @@ use ardia_state::tabs::Tab;
 use ardia_theme::tokens::radius;
 use gpui::{
     AnyElement, App, Hsla, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, canvas, div, prelude::*,
+    StatefulInteractiveElement, Styled, Window, canvas, div,
 };
 
 use crate::host::UiHost;

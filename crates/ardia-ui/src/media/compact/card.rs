@@ -119,9 +119,10 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
     if picker.open {
         present |= ((1u32 << SPEEDS.len()) - 1) << RATE_SLOTS;
     }
-    let released = (0..SLOTS)
-        .filter(|slot| present & (1 << slot) == 0)
-        .fold(false, |changed, slot| holds(slot, false) || changed);
+    let mut released = false;
+    for slot in (0..SLOTS).filter(|slot| present & (1 << slot) == 0) {
+        released |= holds(slot, false);
+    }
     let icons = transport_icons(&session.now);
     let controls = placed.iter().map(|&(control, x)| {
         let under = covered(x) && control != Control::Volume;

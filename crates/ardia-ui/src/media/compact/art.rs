@@ -1,9 +1,9 @@
 use ardia_state::tabs::Tab;
 use ardia_theme::tokens::{radius, space};
 use gpui::{
-    AnyElement, Div, ElementId, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ObjectFit, ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledImage, div,
-    img, prelude::*, rgba,
+    AnyElement, Div, ElementId, FontWeight, InteractiveElement, MouseButton, ObjectFit,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledImage, div, img,
+    prelude::*, rgba,
 };
 
 use super::{Action, Hold, LIVE_DOT, Metrics, PLAY_GLYPH, act, focusable, session_title};

@@ -778,7 +778,7 @@ fn card(
     let emit = c.emit.clone();
     let back_tab = tab_id.clone();
     let close_host = Arc::clone(c.host);
-    let close_tab = tab_id.clone();
+    let close_tab = tab_id;
     let body = compact::card(
         c,
         Card {
