@@ -1392,16 +1392,17 @@ longer reached from the GPUI app.
 ### Desktop integration in the GPUI app
 
 - The default UI font follows GNOME, Cinnamon or MATE's `font-name` setting, or KDE's `[General]` font in
-  `kdeglobals`. Ardia also checks GTK 4 and GTK 3 `settings.ini` for `gtk-font-name`. If the selected family
-  is unavailable, Ardia tries fontconfig's `system-ui`, then IBM Plex Sans if installed. Fontconfig also resolves generic
-  families such as `monospace`. A theme can still select a specific family.
+  `kdeglobals`. Ardia also checks GTK 4 and GTK 3 `settings.ini` for `gtk-font-name`. Restart Ardia to pick
+  up a new desktop font. Fontconfig resolves aliases, substitutes missing families and handles generic names
+  such as `monospace`. If lookup fails, Ardia tries `system-ui`, then IBM Plex Sans if installed. A theme
+  can still select a specific family.
 - Email Page Location opens a draft through `xdg-open`. The shared desktop opener accepts normalized
   `mailto`, `https` and `http` URLs and skips the handoff in background mode. The sync callback uses the
   same opener, but Google Drive sign-in is still limited to configured macOS builds.
 - On Linux and Windows, Ctrl+H opens History, Ctrl+U shows page source, Ctrl+Shift+Delete opens the Clear
   Browsing Data dialog, and Ctrl+Shift+O opens Bookmarks. F3 and Ctrl+G find the next match. Add Shift for
   the previous match. Ctrl+Y is free for redo.
-- Right-click empty space in the toolbar or docked sidebar header to request the window manager's menu
+- Right-click empty space in the top toolbar or docked sidebar header to request the window manager's menu
   when Ardia draws the titlebar. The floating sidebar keeps its New Tab menu.
   The New Tab menu stays available in the docked header in full screen, with a desktop titlebar, or when the window
   manager reports no menu support.
