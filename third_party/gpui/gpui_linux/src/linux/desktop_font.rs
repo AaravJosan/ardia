@@ -79,7 +79,8 @@ pub(crate) fn pango_family(description: &str) -> Option<String> {
     {
         words.pop();
     }
-    let family = words.join(" ").trim_end_matches(',').trim().to_owned();
+    let names = words.join(" ");
+    let family = names.split(',').next()?.trim().to_owned();
     (!family.is_empty()).then_some(family)
 }
 
@@ -192,7 +193,18 @@ mod tests {
     #[test]
     fn generic_families_resolve_to_installed_faces() {
         use gpui::PlatformTextSystem;
+        let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/linux/test-fonts.conf");
+        if std::env::var_os("FONTCONFIG_FILE").as_deref() != Some(config.as_os_str()) {
+            let status = Command::new(std::env::current_exe().unwrap())
+                .arg("generic_families_resolve_to_installed_faces")
+                .env("FONTCONFIG_FILE", config)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
         let text = crate::linux::CosmicTextSystem::new("system-ui");
+        assert_eq!(text.all_font_names(), ["Lilex"]);
         for name in [".SystemUIFont", "monospace", "Monospace", "Sans"] {
             assert!(text.font_id(&gpui::font(name)).is_ok(), "{name}");
         }
@@ -203,6 +215,7 @@ mod tests {
         for (description, family) in [
             ("'Adwaita Sans 11'", "Adwaita Sans"),
             ("Inter Roman 11", "Inter"),
+            ("Inter, Noto Sans 11", "Inter"),
             ("Cantarell 11", "Cantarell"),
             ("Ubuntu Sans Medium 11", "Ubuntu Sans"),
             ("Noto Sans, Bold Italic 10", "Noto Sans"),
