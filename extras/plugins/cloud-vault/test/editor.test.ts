@@ -4,9 +4,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { Controller, VERIFICATION_SENT, VERIFY_EMAIL } from "../src/controller.ts";
+import { handleMessage } from "../src/bridge.ts";
 import { EMPTY_DRAFT, PanelState, draftOf, loginFromDraft, submitSignIn } from "../src/editor.ts";
 import type { PanelSource } from "../src/editor.ts";
 import type { Login } from "../src/items.ts";
+import { CryptoQueue } from "../src/rpc.ts";
+import { isUiSender } from "../ext/relay.js";
 import { FakeServer } from "./fakeServer.ts";
 import { backend, clock, fromFetch, memoryClipboard, memorySecrets, memoryStorage } from "./helpers.ts";
 
@@ -210,9 +213,72 @@ test("hydrating saved settings after mount updates server and email until the us
 
 test("plugin code infers host types instead of casting them", () => {
   const scanned = sources().filter(([path]) => path !== "test/editor.test.ts");
-  assert.ok(scanned.some(([path]) => path === "src/panel.tsx"));
+  assert.ok(scanned.some(([path]) => path === "src/settings.tsx"));
   for (const [path, text] of scanned) {
     assert.doesNotMatch(text, /as unknown as|as never\b/, path);
     assert.doesNotMatch(text, /type Tab = \{|as Tab\b/, path);
   }
+});
+
+test("idle auto-lock minutes can be updated while signed in without changing the server", async () => {
+  const { controller } = await ready();
+  assert.equal(controller.view().idleMinutes, 15);
+  assert.equal(await controller.configure("https://vault.test", 30), true);
+  assert.equal(controller.view().idleMinutes, 30);
+  assert.equal(await controller.configure("https://other.test", 30), false);
+  assert.match(controller.view().error ?? "", /sign out before changing the server/);
+});
+
+test("companion side panel UI bridge handles vault actions and rejects non-background callers", async () => {
+  const { controller } = await ready();
+  const queue = new CryptoQueue(() => {});
+  const replies: Record<number, unknown> = {};
+  const filled: string[] = [];
+  let openedSettings = 0;
+  const out = {
+    reply: (_client: number, requestId: number, payload: unknown) => {
+      replies[requestId] = payload;
+    },
+    notify: () => {},
+    offerFill: (itemId: string) => {
+      filled.push(itemId);
+    },
+    openSettings: () => {
+      openedSettings++;
+    },
+    activeUrl: () => "https://github.com/login",
+  };
+  await handleMessage({ client: 1, topic: "ui.state", payload: {}, source: "content", requestId: 1 }, controller, queue, out);
+  assert.deepEqual(replies[1], { ok: false, reason: "Cloud Vault only answers its companion" });
+
+  await handleMessage(
+    {
+      client: 1,
+      topic: "ui.save",
+      payload: { title: "GitHub", url: "https://github.com", username: "octo", password: "secret", totp: "" },
+      source: "background",
+      requestId: 2,
+    },
+    controller,
+    queue,
+    out,
+  );
+  const saved = replies[2] as { ok: boolean; savedId: string; forSite: string[]; items: { id: string }[] };
+  assert.equal(saved.ok, true);
+  assert.ok(saved.savedId);
+  assert.deepEqual(saved.forSite, [saved.savedId]);
+  assert.equal(saved.items.length, 1);
+
+  await handleMessage({ client: 1, topic: "ui.fill", payload: { itemId: saved.savedId }, source: "background", requestId: 3 }, controller, queue, out);
+  assert.deepEqual(filled, [saved.savedId]);
+
+  await handleMessage({ client: 1, topic: "ui.openSettings", payload: {}, source: "background", requestId: 4 }, controller, queue, out);
+  assert.equal(openedSettings, 1);
+
+  const prefixes = ["chrome-extension://abc/sidepanel.html", "chrome-extension://abc/options.html"];
+  assert.equal(isUiSender({ id: "abc", url: "chrome-extension://abc/sidepanel.html" }, "abc", prefixes), true);
+  assert.equal(isUiSender({ id: "abc", url: "chrome-extension://abc/options.html?from=panel" }, "abc", prefixes), true);
+  assert.equal(isUiSender({ id: "abc", url: "chrome-extension://abc/sidepanel.html", tab: { id: 1 } }, "abc", prefixes), false);
+  assert.equal(isUiSender({ id: "other", url: "chrome-extension://abc/sidepanel.html" }, "abc", prefixes), false);
+  assert.equal(isUiSender({ id: "abc", url: "https://github.com" }, "abc", prefixes), false);
 });

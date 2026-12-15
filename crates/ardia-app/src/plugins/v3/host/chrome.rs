@@ -104,6 +104,29 @@ pub fn module(ctx: &Arc<PluginCtx>) -> HostModule {
     let notify_ctx = Arc::clone(ctx);
     HostModule::new(MODULE)
         .doc("Adds views to Ardia's chrome slots and dock rails, and shows notifications.")
+        .sync_fn(
+            "slots",
+            Signature::new().returns("{ slot: string; layout: 'layers' | 'row' | 'column' }[]"),
+            |_| {
+                Ok(Value::Array(
+                    SlotId::ALL
+                        .iter()
+                        .map(|slot| {
+                            json!({
+                                "slot": slot.as_str(),
+                                "layout": if slot.layered() {
+                                    "layers"
+                                } else if slot.horizontal() {
+                                    "row"
+                                } else {
+                                    "column"
+                                }
+                            })
+                        })
+                        .collect(),
+                ))
+            },
+        )
         .async_fn(
             "registerSlot",
             Signature::new()

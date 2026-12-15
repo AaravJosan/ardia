@@ -1,5 +1,6 @@
 {
   "manifest": 3,
+  "apiVersion": 1,
   "id": "cloud-vault",
   "name": "Cloud Vault",
   "version": "1.0.0",
@@ -11,18 +12,12 @@
     "clipboard": true,
     "tabs": true,
     "chrome": true,
+    "uiOverrides": true,
     "extensions": true
   },
   "contributes": {
-    "docks": [
-      {
-        "id": "cloud-vault.panel",
-        "title": "Cloud Vault",
-        "edge": "right",
-        "view": "src/panel.tsx"
-      }
-    ],
     "commands": [
+      { "id": "cloud-vault.settings", "title": "Cloud Vault: Settings" },
       { "id": "cloud-vault.fill", "title": "Cloud Vault: Fill Login" },
       { "id": "cloud-vault.copy-totp", "title": "Cloud Vault: Copy Verification Code" },
       { "id": "cloud-vault.generate-password", "title": "Cloud Vault: Generate Password" },

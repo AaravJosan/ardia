@@ -235,8 +235,9 @@ Every item row on the server is `(user_id, item_id, kind, version, revision, del
 | `secrets` | Keep the session token in the keychain |
 | `clipboard` | Copy passwords and codes, and clear them after 30 s if still there |
 | `tabs` | Know the active tab's URL to rank and gate fills |
-| `chrome` | Commands and notifications |
-| `extensions` | The companion: WebCrypto engine and the page fill/save relay |
+| `chrome` | Commands, notifications, and plugin settings slot registration |
+| `uiOverrides` | Native plugin settings page at `ardia://plugin/cloud-vault/settings` |
+| `extensions` | The companion: WebCrypto engine, Chrome Side Panel, and the page fill/save relay |
 
 `storage` (always available) holds only settings and ciphertext. No `scripts`, `process`, `fs`, `cdp`,
 `browser`, `webview` or `privateWindows`: the plugin never appears in private windows.
@@ -259,9 +260,7 @@ also checks that its origin is unchanged and that it still has focus, and the co
 tab is still active and focused. Submitted logins are captured in memory (at
 most 3, wiped on lock) and offered in the panel as Save or Update.
 
-**Panel.** A right dock (`src/panel.tsx`) with sign-in, unlock (masked entry), search, per-site matches, item
-detail (fill, copy username, password, code, card number), an editor with the generator, capture prompts, sync
-status and Lock. All hooks live in the top view because nested function components share its hook list.
+**Settings & Chrome Side Panel.** Account sign-in, vault creation, server configuration, auto-lock timeout, and device revocation live in Cloud Vault's plugin settings (`src/settings.tsx`, registered into `settings.plugin`, `settings.section` for `profiles`, and `page.root` at `ardia://plugin/cloud-vault/settings`, plus `ext/options.html`). The daily vault UI is a Chrome Extension Side Panel (`ext/sidepanel.html`) triggered by clicking the Cloud Vault extension icon (`chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`), talking to the plugin VM exclusively through the companion background over Ardia's private bridge.
 
 **Lifecycle.** The VM has no timers, so the companion sends a `tick` every 15 s; ticks expire crypto jobs,
 clear the clipboard, lock after 15 idle minutes and sync every minute while unlocked. Every fill, query and
