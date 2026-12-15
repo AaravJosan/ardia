@@ -322,6 +322,92 @@ fn a_narrow_pane_drops_its_favicon_for_the_speaker_whether_hovered_or_not(cx: &m
     }
 }
 
+fn ghost_pane_marks(
+    browser: &Browser,
+    cx: &mut TestAppContext,
+    split: &str,
+    tab: &TabId,
+    muted: bool,
+) -> (bool, bool) {
+    let r = browser
+        .bounds(cx, selector("split-row", split))
+        .expect("the split row");
+    let edge = point(r.center().x, r.bottom() - px(1.));
+    let speaker = if muted {
+        "drag-ghost-pane-speaker-slash"
+    } else {
+        "drag-ghost-pane-speaker"
+    };
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    lift(&mut visual, edge, down(14.));
+    glide(&mut visual, edge + down(16.));
+    let marks = (
+        visual
+            .debug_bounds(selector("drag-ghost-pane-favicon", tab.as_str()))
+            .is_some(),
+        visual
+            .debug_bounds(selector(speaker, tab.as_str()))
+            .is_some(),
+    );
+    visual.simulate_keystrokes("escape");
+    visual.run_until_parked();
+    release(&mut visual, edge);
+    assert_eq!(browser.bounds(cx, selector("split-row", split)), Some(r));
+    marks
+}
+
+#[gpui::test]
+fn a_lifted_split_row_shows_the_favicon_and_speaker_its_panes_show(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let (browser, panes) = grouped_split(cx, 2, 160., &["Outer", "Inner"]);
+    let first = &panes[0];
+    let split = browser
+        .state()
+        .split_of(first.as_str())
+        .map(|s| s.id.clone())
+        .expect("a split");
+    super::tab_speaker::audible(&browser, cx, first);
+    super::tab_speaker::step(&browser, cx, crate::sidebar::tab_badge_motion::BADGE_MS);
+    let mut seen = std::collections::BTreeSet::new();
+    for muted in [false, true] {
+        browser.act(
+            cx,
+            Action::SetMuted {
+                tab: first.clone(),
+                muted,
+            },
+        );
+        super::tab_speaker::step(&browser, cx, crate::sidebar::tab_badge_motion::MUTE_SWAP_MS);
+        for width in 168..=220 {
+            hover(&browser, cx, point(px(1.), px(400.)));
+            super::support::apply_settings(
+                &browser,
+                cx,
+                ardia_state::settings::SettingsPatch::new().set("sidebarWidth", f64::from(width)),
+            );
+            browser.settle_rows(cx);
+            let row = (
+                browser
+                    .bounds(cx, selector("split-pane-favicon", first.as_str()))
+                    .is_some(),
+                browser
+                    .bounds(cx, selector("pane-mute", first.as_str()))
+                    .is_some(),
+            );
+            let ghost = ghost_pane_marks(&browser, cx, split.as_str(), first, muted);
+            assert_eq!(
+                ghost, row,
+                "the lifted pane's (favicon, speaker) match its row at sidebar width {width}, muted {muted}"
+            );
+            seen.insert(row);
+        }
+    }
+    assert_eq!(
+        seen.into_iter().collect::<Vec<_>>(),
+        vec![(false, false), (false, true), (true, false), (true, true)]
+    );
+}
+
 #[gpui::test]
 fn grouped_split_controls_close_only_the_nested_pane(cx: &mut TestAppContext) {
     let (browser, panes) = grouped_split(cx, 2, 160., &["Outer", "Inner"]);

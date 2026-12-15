@@ -1399,7 +1399,9 @@ fn attach_split_drag(
         let c = props.chrome().ink();
         let mut ghost = Ghost::new(&c, &lead, DragKind::Row, row_width, 0.0);
         ghost.count = ids.len();
-        ghost.art = Some(crate::sidebar::split_rules::ghost_panes(&c, &ids));
+        ghost.art = Some(crate::sidebar::split_rules::ghost_panes(
+            &c, &ids, row_width,
+        ));
         drag::begin(&window, &id, DragKind::Row, &begin_drops, grab, &ghost);
         hover_card::dismiss(&window, window_ref, cx);
         window_ref.refresh();
@@ -1487,8 +1489,34 @@ pub fn pane_leads(pane_width: f32, icon: f32, speaker: bool, shape: PaneShape) -
     }
 }
 
-pub fn pane_icon_gives_way(pane_width: f32, icon: f32, shape: PaneShape) -> bool {
-    !pane_leads(pane_width, icon, false, shape).favicon
+fn pane_close_room(pane_width: f32) -> f32 {
+    (pane_width - 2.0 * PANE_CLOSE_INSET).max(0.0)
+}
+
+pub fn fitted_pane_shape(pane_width: f32) -> PaneShape {
+    let mut shape = split_pane_shape();
+    shape.close_box = shape.close_box.min(pane_close_room(pane_width));
+    shape
+}
+
+pub fn split_pane_leads(pane_width: f32, icon: f32, speaker: bool) -> PaneLeads {
+    pane_leads(pane_width, icon, speaker, fitted_pane_shape(pane_width))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneSpeaker {
+    Playing,
+    Muted,
+}
+
+pub fn pane_speaker_of(c: &Chrome, tab: &Tab) -> Option<PaneSpeaker> {
+    if ardia_state::mute::mute_state(c.state, tab).is_some() {
+        Some(PaneSpeaker::Muted)
+    } else if tab.live.audible {
+        Some(PaneSpeaker::Playing)
+    } else {
+        None
+    }
 }
 
 pub fn split_pane_hover_key(window: &str) -> String {
@@ -1584,7 +1612,11 @@ fn attach_pane_drag(
         let mut picked = if drag.dragged() == &grip.key {
             let mut whole = Ghost::new(&c, &grip.first, DragKind::Row, grip.row_width, 0.0);
             whole.count = grip.panes.len();
-            whole.art = Some(crate::sidebar::split_rules::ghost_panes(&c, &grip.panes));
+            whole.art = Some(crate::sidebar::split_rules::ghost_panes(
+                &c,
+                &grip.panes,
+                grip.row_width,
+            ));
             whole.lead = (-offset, -PANE_INSET);
             drag::begin(&window, &grip.key, DragKind::Row, &grip.drops, grab, &whole);
             whole
@@ -1679,25 +1711,23 @@ fn split_pane(
     grip: PaneGrip,
 ) -> AnyElement {
     let current = c.is_active(&tab.id);
-    let mut shape = split_pane_shape();
+    let shape = fitted_pane_shape(pane_width);
     let hover_key = split_pane_hover_key(c.window.id.as_str());
     let redraw = crate::window::panes::redraw_part();
     let item = tab.id.as_str().to_owned();
     let hovered = row_look::is_hovered(&hover_key, &item);
     let closes = hovered && !c.renaming_tab(&tab.id);
-    let room = (pane_width - 2.0 * PANE_CLOSE_INSET).max(0.0);
-    shape.close_box = shape.close_box.min(room);
-    let leading = PANE_LEADING.min(room - shape.close_box);
+    let leading = PANE_LEADING.min(pane_close_room(pane_width) - shape.close_box);
     let icon_size = c.look.icon_points(PANE_ICON);
-    let mute = ardia_state::mute::mute_state(c.state, tab);
-    let speaker_shown = tab.live.audible || mute.is_some();
+    let sound = pane_speaker_of(c, tab);
+    let speaker_shown = sound.is_some();
     let speaker_frame = crate::sidebar::tab_badge_motion::speaker(
         c.window.id.as_str(),
         &tab.id,
         speaker_shown,
-        mute.is_some(),
+        sound == Some(PaneSpeaker::Muted),
     );
-    let leads = pane_leads(pane_width, icon_size, speaker_frame.visible(), shape);
+    let leads = split_pane_leads(pane_width, icon_size, speaker_frame.visible());
     let fill = split_pane_fill(tones, row_active, current);
     let (fade, fading) = if fill.hover.is_some() {
         row_look::hover_fade(&hover_key, &item)
@@ -1791,6 +1821,10 @@ fn split_pane(
             let lift = row_look::favicon_lift(c.look, &favicon);
             this.child(
                 div()
+                    .debug_selector({
+                        let id = tab.id.clone();
+                        move || format!("split-pane-favicon:{}", id.as_str())
+                    })
                     .flex_none()
                     .relative()
                     .mr(px(PANE_LABEL_GAP))
@@ -2444,8 +2478,8 @@ mod split_row_tests {
         assert!((two - (240.0 - 2.0 * PANE_INSET - PANE_GAP) / 2.0).abs() < 1e-4);
         let three = split_pane_width(240.0, 3);
         assert!(three < two);
-        assert!(!pane_icon_gives_way(two, PANE_ICON, shape));
-        assert!(pane_icon_gives_way(40.0, PANE_ICON, shape));
+        assert!(split_pane_leads(two, PANE_ICON, false).favicon);
+        assert!(!split_pane_leads(40.0, PANE_ICON, false).favicon);
     }
 }
 
