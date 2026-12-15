@@ -8,8 +8,8 @@ use ardia_state::tabs::Tab;
 use ardia_state::{BrowserState, TabId, WindowId};
 use ardia_theme::tokens::radius;
 use gpui::{
-    AnyElement, App, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div,
+    App, Div, InteractiveElement, MouseButton, ParentElement, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, prelude::*,
 };
 
 use crate::host::{HostCommand, UiHost};
@@ -172,7 +172,7 @@ fn send_rate(
     host: &Arc<dyn UiHost>,
     tab: &TabId,
     rate: f64,
-) -> impl Fn(&mut Window, &mut App) + 'static {
+) -> impl Fn(&mut Window, &mut App) + use<> {
     let (host, tab) = (Arc::clone(host), tab.clone());
     move |window, cx| {
         cx.stop_propagation();
@@ -181,46 +181,49 @@ fn send_rate(
     }
 }
 
-pub fn speed_chip(c: &Chrome, key: &str, tab: &TabId, rate: Option<f64>) -> Option<AnyElement> {
-    let rate = rate?;
-    let id = format!("{key}:speed");
-    let selector = id.clone();
+pub fn chip_id(key: &str) -> SharedString {
+    format!("{key}:speed").into()
+}
+
+pub fn speed_chip(c: &Chrome, key: &str, tab: &TabId, rate: f64, enabled: bool) -> Stateful<Div> {
+    let id = chip_id(key);
+    let selector = id.to_string();
     let group = SharedString::from(format!("{id}-hover"));
     let (hover, pressed) = (c.p.toolbar_hover, c.p.toolbar_pressed);
     let faster = send_rate(c.host, tab, cycled(rate, FASTER));
     let slower = send_rate(c.host, tab, cycled(rate, SLOWER));
-    Some(
-        div()
-            .id(SharedString::from(id))
-            .a11y_button(MENU_TITLE)
-            .debug_selector(move || selector)
-            .group(group.clone())
-            .flex_none()
-            .w(px(CHIP_WIDTH))
-            .h(px(CHIP_HEIGHT))
-            .rounded(px(radius::control()))
-            .flex()
-            .items_center()
-            .justify_center()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| pressed_scale(s.bg(pressed), press_scale::ICON))
-            .tooltip(tooltip(MENU_TITLE.into(), c.p))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, move |_, window, cx| slower(window, cx))
-            .on_click(move |_, window, cx| faster(window, cx))
-            .child(
-                div()
-                    .opacity(0.6)
-                    .group_hover(group, |s| s.opacity(1.0))
-                    .child(tabular_label(
-                        multiplier(rate),
-                        10.0,
-                        13.0,
-                        media_tokens(c).label,
-                    )),
-            )
-            .into_any_element(),
-    )
+    div()
+        .id(id)
+        .a11y_button(MENU_TITLE)
+        .aria_disabled(!enabled)
+        .debug_selector(move || selector)
+        .group(group.clone())
+        .flex_none()
+        .w(px(CHIP_WIDTH))
+        .h(px(CHIP_HEIGHT))
+        .rounded(px(radius::control()))
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(enabled, |this| {
+            this.hover(move |s| s.bg(hover))
+                .active(move |s| pressed_scale(s.bg(pressed), press_scale::ICON))
+                .tooltip(tooltip(MENU_TITLE.into(), c.p))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, move |_, window, cx| slower(window, cx))
+                .on_click(move |_, window, cx| faster(window, cx))
+        })
+        .child(
+            div()
+                .opacity(0.6)
+                .group_hover(group, |s| s.opacity(1.0))
+                .child(tabular_label(
+                    multiplier(rate),
+                    10.0,
+                    13.0,
+                    media_tokens(c).label,
+                )),
+        )
 }
 
 #[cfg(test)]
@@ -276,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn only_controllable_media_offers_a_speed_and_a_paused_rate_reads_as_normal() {
+    fn only_media_with_an_element_offers_a_speed_and_a_paused_rate_reads_as_normal() {
         assert_eq!(shown_rate(&playing(1.5)), Some(1.5));
         assert_eq!(shown_rate(&playing(0.0)), Some(1.0));
         let mut stopped = playing(1.5);

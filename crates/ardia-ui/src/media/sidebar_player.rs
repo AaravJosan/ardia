@@ -21,6 +21,7 @@ use crate::media::mini_player::{
     toggle_mute,
 };
 use crate::media::session::{MediaAction, Session, format_time, transport_icons};
+use crate::media::speed::{chip_id, shown_rate, speed_chip};
 use crate::media::volume::{
     PillLook, VolumePill, pill_held, pill_openness, prune_pills, volume_dragging,
 };
@@ -82,6 +83,7 @@ const AHEAD_HOLD: usize = PLAY_HOLD + 1;
 const PIP_HOLD: usize = AHEAD_HOLD + 1;
 const CLOSE_HOLD: usize = PIP_HOLD + 1;
 const PILL_HOLD: usize = CLOSE_HOLD + 1;
+const SPEED_HOLD: usize = PILL_HOLD + 1;
 const OPENER_HOLD: usize = u16::BITS as usize - 1;
 const VOLUME_HOLD: usize = OPENER_HOLD - 1;
 pub const SWITCH_MS: f32 = 160.0;
@@ -292,7 +294,7 @@ impl Motion {
         }
     }
 
-    pub fn keep_controls(&mut self, transport: bool, pip: bool) {
+    pub fn keep_controls(&mut self, transport: bool, pip: bool, speed: bool) {
         if !transport {
             for index in [BACK_HOLD, PLAY_HOLD, AHEAD_HOLD] {
                 self.hold_row(index, false);
@@ -300,6 +302,9 @@ impl Motion {
         }
         if !pip {
             self.hold_row(PIP_HOLD, false);
+        }
+        if !speed {
+            self.hold_row(SPEED_HOLD, false);
         }
     }
 
@@ -1069,6 +1074,7 @@ fn controls(
     let tokens = media_tokens(c);
     let icons = transport_icons(&session.now);
     let call = session.now.is_call(c.host.media_access(&tab.id));
+    let speed = shown_rate(session).filter(|_| !call);
     let playing = session.now.is_playing();
     let video = session.now.has_video || c.host.media_pip_open(&tab.id);
     let pip = c.host.media_pip_open(&tab.id);
@@ -1083,14 +1089,32 @@ fn controls(
         .px(px(ROW_INSET + 2.0))
         .flex()
         .flex_col()
-        .child(div().h(px(SEEK_ROW)).flex().opacity(r.seek).child(time_bar(
-            c.host,
-            format!("{key}:seek"),
-            &tab.id,
-            session,
-            tokens,
-            true,
-        )))
+        .child(
+            div()
+                .h(px(SEEK_ROW))
+                .flex()
+                .items_center()
+                .gap(px(space::XS))
+                .opacity(r.seek)
+                .child(time_bar(
+                    c.host,
+                    format!("{key}:seek"),
+                    &tab.id,
+                    session,
+                    tokens,
+                    true,
+                ))
+                .children(speed.map(|rate| {
+                    keyboard_switch(
+                        c,
+                        chip_id(key).into(),
+                        speed_chip(c, key, &tab.id, rate, enabled),
+                        enabled,
+                        radius::control(),
+                        hold(SPEED_HOLD),
+                    )
+                })),
+        )
         .child(
             div()
                 .h(px(CONTROLS_ROW))
@@ -1594,7 +1618,7 @@ fn card(
     let video = session.now.has_video || c.host.media_pip_open(&tab_id);
     with_motion(&motion_key, |m| {
         m.keep_rows(siblings.stacked, opens_by_keyboard);
-        m.keep_controls(!call, video);
+        m.keep_controls(!call, video, shown_rate(&session).is_some() && !call);
     });
     let show_time_left = shows_time_left(c, &tab_id, &session);
     let step = stepped(key, &motion_key, now, !show_time_left);
@@ -2096,19 +2120,19 @@ mod tests {
         let mut m = Motion::default();
         m.hold_row(CLOSE_HOLD, true);
         m.keep_rows(0, false);
-        m.keep_controls(false, false);
+        m.keep_controls(false, false, false);
         assert!(m.row_focused(), "close is always shown and keeps its hold");
         m.hold_row(CLOSE_HOLD, false);
         m.hold_row(PLAY_HOLD, true);
-        m.keep_controls(true, false);
+        m.keep_controls(true, false, false);
         assert!(m.row_focused(), "a shown play button keeps its hold");
-        m.keep_controls(false, true);
+        m.keep_controls(false, true, false);
         assert!(
             !m.row_focused(),
             "a call hides the transport and drops its hold"
         );
         m.hold_row(PIP_HOLD, true);
-        m.keep_controls(true, false);
+        m.keep_controls(true, false, false);
         assert!(
             !m.row_focused(),
             "Picture in Picture no longer shown drops its hold"

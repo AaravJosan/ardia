@@ -868,7 +868,7 @@ pub fn mini_player(
                                 false,
                             )),
                     )
-                    .children(speed_chip(c, &key, &tab.id, speed))
+                    .children(speed.map(|rate| speed_chip(c, &key, &tab.id, rate, true)))
                     .when(video, |this| this.child(pip_button(c, &key, &tab.id)))
                     .when(!call, |this| {
                         this.child(
