@@ -54,7 +54,7 @@ pub(crate) struct CosmicTextSystemState {
     /// Contains all already loaded fonts, including all faces. Indexed by `FontId`.
     pub(crate) loaded_fonts: Vec<LoadedFont>,
     loaded_font_ids_by_key: HashMap<LoadedFontKey, FontId>,
-    desktop_weights: HashMap<(FontId, Weight), FontId>,
+    variable_fonts: HashMap<(FontId, Weight), FontId>,
     pub(crate) synthetic_italic: crate::fast::synthetic_italic::Twins,
     /// Caches the `FontId`s associated with a specific family to avoid iterating the font database
     /// for every font face in a family.
@@ -67,13 +67,19 @@ pub(crate) struct CosmicTextSystemState {
 #[derive(Clone)] // crate::fast::synthetic_italic clones a face for its italic twin
 pub(crate) struct LoadedFont {
     pub(crate) font: Arc<CosmicTextFont>,
-    weight: Option<Weight>,
+    weight: Option<VariableWeight>,
     coords: SmallVec<[i16; 2]>,
     features: CosmicFontFeatures,
     pub(crate) is_known_emoji_font: bool,
     /// resolved at load time so `layout_line` shares one chain across faces.
     /// `Arc` keeps clone cheap on the per-run hot path.
     user_fallback_chain: Arc<[(FontId, SharedString)]>,
+}
+
+#[derive(Clone, Copy)]
+struct VariableWeight {
+    requested: Weight,
+    resolved: Weight,
 }
 
 struct FontMatchProperties {
@@ -165,7 +171,7 @@ impl CosmicTextSystem {
             cosmic_text::Style::Oblique => gpui::FontStyle::Oblique,
         };
         Ok((
-            gpui::FontWeight(font.weight.unwrap_or(face.weight).0 as f32),
+            gpui::FontWeight(font.weight.map_or(face.weight, |weight| weight.resolved).0 as f32),
             style,
         ))
     }
@@ -193,7 +199,7 @@ impl CosmicTextSystem {
             pending_glyph_images: HashMap::default(),
             loaded_fonts: Vec::new(),
             loaded_font_ids_by_key: HashMap::default(),
-            desktop_weights: HashMap::default(),
+            variable_fonts: HashMap::default(),
             synthetic_italic: crate::fast::synthetic_italic::Twins::default(),
             font_ids_by_family_cache: HashMap::default(),
             system_font_fallback: system_font_fallback.to_string(),
@@ -215,7 +221,7 @@ impl CosmicTextSystem {
             pending_glyph_images: HashMap::default(),
             loaded_fonts: Vec::new(),
             loaded_font_ids_by_key: HashMap::default(),
-            desktop_weights: HashMap::default(),
+            variable_fonts: HashMap::default(),
             synthetic_italic: crate::fast::synthetic_italic::Twins::default(),
             font_ids_by_family_cache: HashMap::default(),
             system_font_fallback: system_font_fallback.to_string(),
@@ -267,7 +273,7 @@ impl PlatformTextSystem for CosmicTextSystem {
         let ix = find_best_match(font, candidates, &state)?;
         let font_id = candidates[ix];
         let font_id = if cfg!(any(target_os = "linux", target_os = "freebsd")) {
-            state.desktop_weight(font_id, Weight(font.weight.0.round() as u16))
+            state.variable_font(font_id, Weight(font.weight.0.round() as u16))
         } else {
             font_id
         };
@@ -353,40 +359,37 @@ impl CosmicTextSystemState {
         &self.loaded_fonts[font_id.0]
     }
 
-    fn desktop_weight(&mut self, base: FontId, requested: Weight) -> FontId {
-        if let Some(&id) = self.desktop_weights.get(&(base, requested)) {
+    fn variable_font(&mut self, base: FontId, requested: Weight) -> FontId {
+        if let Some(&id) = self.variable_fonts.get(&(base, requested)) {
             return id;
         }
+        let id = self.load_variable_font(base, requested).unwrap_or(base);
+        self.variable_fonts.insert((base, requested), id);
+        id
+    }
+
+    fn load_variable_font(&mut self, base: FontId, requested: Weight) -> Option<FontId> {
         let tag = swash::Tag::from_be_bytes(*b"wght");
         let face = self.loaded_font(base);
         let variations = face.font.as_swash().variations();
-        let Some(axis) = variations.find_by_tag(tag) else {
-            return base;
-        };
+        let axis = variations.find_by_tag(tag)?;
         if axis.min_value() > axis.max_value() {
-            return base;
+            return None;
         }
         let value = (requested.0 as f32)
             .clamp(axis.min_value(), axis.max_value())
             .round();
-        if value == axis.default_value() && value == Weight::NORMAL.0 as f32 {
-            return base;
-        }
-        let weight = Weight(value as u16);
-        if let Some(&id) = self.desktop_weights.get(&(base, weight)) {
-            return id;
-        }
+        let resolved = Weight(value as u16);
         let mut instance = face.clone();
-        instance.weight = Some(weight);
+        instance.weight = Some(VariableWeight {
+            requested,
+            resolved,
+        });
         instance.coords = variations.normalized_coords([(tag, value)]).collect();
-        let Some(font) = self.font_system.get_font(instance.font.id(), weight) else {
-            return base;
-        };
-        instance.font = font;
+        instance.font = self.font_system.get_font(instance.font.id(), resolved)?;
         let id = FontId(self.loaded_fonts.len());
         self.loaded_fonts.push(instance);
-        self.desktop_weights.insert((base, weight), id);
-        id
+        Some(id)
     }
 
     fn font_match_properties(&self, font_id: FontId) -> Option<FontMatchProperties> {
@@ -408,7 +411,9 @@ impl CosmicTextSystemState {
                 font_id,
                 face.style,
             ),
-            weight: loaded_font.weight.unwrap_or(face.weight),
+            weight: loaded_font
+                .weight
+                .map_or(face.weight, |weight| weight.resolved),
             features: loaded_font.features.clone(),
             fallback_chain: Arc::clone(&loaded_font.user_fallback_chain),
         })
@@ -860,7 +865,7 @@ impl CosmicTextSystemState {
             };
 
             let primary_attrs = properties.attributes(run.font_id, &properties.primary_family_name);
-            let desktop_weight = self.loaded_font(run.font_id).weight;
+            let variable_weight = self.loaded_font(run.font_id).weight;
             let color_emoji_family =
                 SharedString::new_static(crate::fast::emoji_fonts::COLOR_EMOJI_FAMILY);
             let fallback_chain: SmallVec<[(FontId, SharedString); 4]> = properties
@@ -879,9 +884,15 @@ impl CosmicTextSystemState {
                             .metadata(font_id.0)
                             .family(Family::Name(family_name))
                     } else {
-                        let id = desktop_weight
-                            .map_or(*font_id, |weight| self.desktop_weight(*font_id, weight));
-                        properties.attributes(id, family_name)
+                        let Some(weight) = variable_weight else {
+                            return properties.attributes(*font_id, family_name);
+                        };
+                        let id = self.variable_font(*font_id, weight.requested);
+                        let resolved = self
+                            .loaded_font(id)
+                            .weight
+                            .map_or(weight.requested, |w| w.resolved);
+                        properties.attributes(id, family_name).weight(resolved)
                     }
                 })
                 .collect();
@@ -967,11 +978,11 @@ impl CosmicTextSystemState {
             let mut font_id = FontId(glyph.metadata);
             let mut loaded_font = self.loaded_font(font_id);
             if loaded_font.font.id() != glyph.font_id {
-                let desktop_weight = loaded_font.weight;
+                let variable_weight = loaded_font.weight;
                 match self.font_id_for_cosmic_id(glyph.font_id) {
                     std::result::Result::Ok(resolved_id) => {
-                        let resolved_id = desktop_weight.map_or(resolved_id, |weight| {
-                            self.desktop_weight(resolved_id, weight)
+                        let resolved_id = variable_weight.map_or(resolved_id, |_| {
+                            self.variable_font(resolved_id, glyph.font_weight)
                         });
                         font_id =
                             crate::fast::synthetic_italic::for_fallback(self, font_id, resolved_id);

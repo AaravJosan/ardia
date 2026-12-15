@@ -229,12 +229,25 @@ mod tests {
             }
             let font_id = text.font_id(&font).unwrap();
             assert_eq!(font_id, text.font_id(&font).unwrap());
-            let line = text.layout_line("Il", px(32.), &[gpui::FontRun { len: 2, font_id }]);
+            let sample = if explicit { "Ił" } else { "Il" };
+            let line = text.layout_line(
+                sample,
+                px(32.),
+                &[gpui::FontRun {
+                    len: sample.len(),
+                    font_id,
+                }],
+            );
             assert_eq!(line.runs.len(), 2);
             assert_eq!(line.runs[0].font_id, font_id);
             [0, 1].map(|i| {
                 let font_id = line.runs[i].font_id;
-                assert_eq!(text.font_weight_and_style(font_id).unwrap().0, weight);
+                let expected = if i == 0 {
+                    FontWeight(weight.0.min(700.))
+                } else {
+                    weight
+                };
+                assert_eq!(text.font_weight_and_style(font_id).unwrap().0, expected);
                 let params = RenderGlyphParams {
                     font_id,
                     glyph_id: line.runs[i].glyphs[0].id,
@@ -259,6 +272,10 @@ mod tests {
             let bold = render(family, FontWeight::BOLD, explicit);
             assert!(bold[0] > normal[0] && bold[1] > normal[1]);
         }
+        let bold = render(".SystemUIFont", FontWeight::BOLD, true);
+        let black = render(".SystemUIFont", FontWeight(900.), true);
+        assert_eq!(bold[0], black[0]);
+        assert!(black[1] > bold[1]);
     }
 
     #[test]
