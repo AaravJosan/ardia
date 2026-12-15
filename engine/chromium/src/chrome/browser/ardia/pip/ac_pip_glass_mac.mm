@@ -95,6 +95,7 @@ NSImage* Symbol(NSArray<NSString*>* names,
     self.wantsLayer = YES;
     self.layer.zPosition = kControlsLayerZ;
     self.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     self.accessibilityElement = NO;
     self.alphaValue = 0;
     _glassScrim = [[NSView alloc] initWithFrame:NSZeroRect];
