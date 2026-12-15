@@ -11,7 +11,9 @@ use gpui::{
 use crate::icon_picker::symbols::{SymbolWeight, symbol};
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::appear::{OriginX, Rise, rise};
-use crate::primitives::controls::{Checkbox, CloseButton, PillButton, glass_panel, tooltip};
+use crate::primitives::controls::{
+    ButtonKind, Checkbox, CloseButton, PushButton, glass_panel, tooltip,
+};
 use crate::primitives::shapes::IconTile;
 use crate::primitives::tokens::{line_height, type_size};
 use crate::scale::px;
@@ -285,8 +287,13 @@ pub fn pill(
     div()
         .debug_selector(move || selector)
         .child(
-            PillButton::new(ElementId::Name(id), title, c.p)
-                .primary(primary)
+            PushButton::new(ElementId::Name(id), title, c.p)
+                .kind(if primary {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Plain
+                })
+                .height(ardia_theme::tokens::pill_height::PROMPT)
                 .on_click(move |event, window, cx| on_click(event, window, cx)),
         )
         .into_any_element()

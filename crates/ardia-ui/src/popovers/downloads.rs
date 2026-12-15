@@ -19,8 +19,8 @@ use gpui::{PathBuilder, canvas};
 use crate::msg::{MenuTarget, Msg};
 use crate::popovers::context_menu::{MenuEntry, MenuItem, sections};
 use crate::primitives::controls::{
-    IconButton, panel_triangle_glass, popover, popover_tint, popover_triangle_material,
-    progress_bar, separator,
+    ButtonKind, IconButton, PushButton, panel_triangle_glass, popover, popover_tint,
+    popover_triangle_material, progress_bar, separator,
 };
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::virtual_list::{self, VirtualItem, virtual_list};
@@ -35,7 +35,6 @@ pub const HEADER: f32 = 24.0;
 pub const VISIBLE_ROWS: usize = 8;
 pub(super) const PROGRESS_MIN: f32 = 0.03;
 const ROW_BUTTON: f32 = 24.0;
-const TEXT_BUTTON_PAD: f32 = 8.0;
 const INK_INSET: f32 = panel::INSET + 1.0;
 const PAD_TOP: f32 = INK_INSET - 7.5;
 const PAD_BOTTOM: f32 = INK_INSET - 12.0;
@@ -184,27 +183,16 @@ fn text_button(
     msgs: Vec<Msg>,
     c: &Chrome,
 ) -> AnyElement {
-    let p = *p;
     let emit = c.emit.clone();
-    div()
-        .id(id.into())
-        .a11y_button(title)
-        .h(px(22.))
-        .px(px(TEXT_BUTTON_PAD))
-        .rounded(px(6.))
-        .flex()
-        .items_center()
-        .text_size(px(crate::primitives::tokens::type_size::small()))
-        .text_color(p.text_secondary)
-        .cursor_pointer()
-        .hover(move |style| style.bg(p.toolbar_hover))
+    let id: SharedString = id.into();
+    PushButton::new(id, title, p)
+        .kind(ButtonKind::Link)
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             for msg in msgs.iter().cloned() {
                 emit.send(msg, window, cx);
             }
         })
-        .child(title)
         .into_any_element()
 }
 
@@ -364,7 +352,7 @@ fn row(c: &Chrome, download: &Download) -> AnyElement {
             this.child(
                 div()
                     .flex()
-                    .mr(px(-TEXT_BUTTON_PAD))
+                    .gap(px(ardia_theme::tokens::space::ML))
                     .child(text_button(
                         format!("download-keep:{id}"),
                         "Keep",
@@ -933,7 +921,7 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
     let header = div()
         .h(px(HEADER))
         .pl(px(panel::INSET))
-        .pr(px(panel::INSET - TEXT_BUTTON_PAD))
+        .pr(px(panel::INSET))
         .flex()
         .items_center()
         .child(

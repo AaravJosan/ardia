@@ -60,6 +60,7 @@ scripts/ui-preview.mjs --watch layout fresh
 scripts/ui-preview.mjs --watch browser
 scripts/ui-preview.mjs --watch components
 scripts/ui-preview.mjs settings
+scripts/ui-preview.mjs --watch popovers
 scripts/ui-preview.mjs --watch ntp ask
 ```
 
@@ -93,6 +94,9 @@ Feedback and Badges & Keycaps. Patterns covers Sidebar, Site Controls, Toolbar, 
 Onboarding. Patterns compose the same production renderers with local example data. Use
 `#sidebar` to review the selected-tab pill and hover cards, `#toolbar` for floating navigation
 and `#site` for the interactive site popover. Expand individual controls there for edge cases.
+
+On macOS, `scripts/ui-preview.mjs popovers` builds only the Swift panel sources and opens Site Controls and Downloads side by side with sample data. Toggle Liquid Glass to compare the system material with the solid fill. The Camera, Pause, Clear and Reset controls change preview data only. Use the browser for end-to-end action and anchor checks.
+
 Keep actions, settings, form rows, onboarding choices and selection tiles on stable surfaces.
 Use glass for floating navigation, popovers and transient overlays. Group related navigation
 controls in one capsule. Keep tint experiments and merging diagnostics in the separate
