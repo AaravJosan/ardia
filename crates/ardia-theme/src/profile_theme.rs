@@ -1358,6 +1358,14 @@ impl Theme {
         self.roles.dark
     }
 
+    pub fn fit_row_fill_under_ink(&self, fill: RgbaColor) -> RgbaColor {
+        if !(self.dark() && self.adaptive_ink) {
+            return fill;
+        }
+        let ink = ink_at_contrast(&self.window_tint, true, SIDEBAR_TEXT_CONTRAST);
+        selection_under_ink(fill, ink, &self.window_tint)
+    }
+
     pub fn command_bar_selected(&self) -> RgbaColor {
         let given = self.roles.command_bar_selected;
         if given != tokens::roles(self.roles.dark).command_bar_selected {

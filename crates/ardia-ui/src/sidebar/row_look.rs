@@ -54,6 +54,11 @@ fn black(a: f32) -> Hsla {
     rgba(0, 0, 0, a)
 }
 
+fn theme_color(fill: Hsla) -> ardia_theme::RgbaColor {
+    let fill = Rgba::from(fill);
+    ardia_theme::RgbaColor::new(fill.r, fill.g, fill.b, fill.a)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SidebarTokens {
     pub multi_selected: Hsla,
@@ -149,6 +154,11 @@ pub fn tokens_for(look: &Look) -> SidebarTokens {
     if look.theme.adaptive_ink && look.theme.custom.is_some() {
         tokens.new_tab_label = look.p.text_secondary;
         tokens.new_tab_icon = look.p.icon;
+        if look.p.dark {
+            let fit = |fill| hsla(look.theme.fit_row_fill_under_ink(theme_color(fill)));
+            tokens.quiet_hover = fit(tokens.quiet_hover);
+            tokens.quiet_pressed = fit(tokens.quiet_pressed);
+        }
     }
     tokens
 }
@@ -246,10 +256,9 @@ pub fn favicon_lift(look: &Look, favicon: &Favicon) -> FaviconLift {
 
 pub fn surfaces_under(look: &Look, fills: &[Hsla]) -> [ardia_theme::RgbaColor; 2] {
     look.theme.window_tint.map(|tint| {
-        fills.iter().fold(tint.opaque(), |under, fill| {
-            let fill = Rgba::from(*fill);
-            ardia_theme::RgbaColor::new(fill.r, fill.g, fill.b, fill.a).over(under)
-        })
+        fills
+            .iter()
+            .fold(tint.opaque(), |under, fill| theme_color(*fill).over(under))
     })
 }
 
@@ -804,6 +813,32 @@ mod tests {
     fn the_close_button_is_concentric_with_the_row() {
         assert_eq!(chrome_radius(), 10.0);
         assert_eq!(close_radius(), 4.0);
+    }
+
+    #[test]
+    fn adaptive_dark_quiet_rows_keep_white_ink_readable() {
+        use ardia_theme::{ProfileTheme, RgbaColor};
+
+        let state = crate::mock::fresh_state();
+        let mut look = Look::new(&state, "missing", gpui::WindowAppearance::Dark);
+        let dark = RgbaColor::hex(0x1b1b1f);
+        look.theme.custom = Some(std::sync::Arc::new(ProfileTheme::starting(dark)));
+        look.theme.adaptive_ink = true;
+        look.theme.window_tint = [dark; 2];
+        let stock = tokens_for(&look);
+        assert_eq!(stock.quiet_hover, white(0.045));
+        assert_eq!(stock.quiet_pressed, white(0.1));
+        for rgb in [0x5a5959, 0x6a6a6a, 0x707070, 0x767676] {
+            look.theme.window_tint = [RgbaColor::hex(rgb); 2];
+            let tokens = tokens_for(&look);
+            for fill in [tokens.quiet_hover, tokens.quiet_pressed] {
+                let shown = surfaces_under(&look, &[fill])[0].quantized();
+                assert!(
+                    RgbaColor::WHITE.contrast_ratio(shown) >= 4.5,
+                    "{rgb:x} {fill:?}"
+                );
+            }
+        }
     }
 
     #[test]
