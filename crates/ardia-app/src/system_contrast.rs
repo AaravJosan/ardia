@@ -126,7 +126,7 @@ mod desktop {
                 kde_animation_factor: get(KDE_GLOBALS, "AnimationDurationFactor").and_then(|v| {
                     f64::try_from(v)
                         .ok()
-                        .or_else(|| <&str>::try_from(v).ok()?.parse().ok())
+                        .or_else(|| <&str>::try_from(v).ok()?.trim().parse().ok())
                 }),
             })
         }
@@ -136,10 +136,28 @@ mod desktop {
             use ashpd::zvariant::{OwnedValue, Str};
             let ns = Namespace::from([(
                 "AnimationDurationFactor".into(),
-                OwnedValue::from(Str::from("0")),
+                OwnedValue::from(Str::from(" 0 ")),
             )]);
             let settings = std::collections::HashMap::from([(KDE_GLOBALS.into(), ns)]);
             assert!(access_from_settings(&settings).reduce_motion);
+        }
+
+        #[test]
+        fn portal_values_override_gnome_motion_and_report_contrast() {
+            use ashpd::zvariant::OwnedValue;
+            let gnome = Namespace::from([("enable-animations".into(), OwnedValue::from(false))]);
+            let mut settings = std::collections::HashMap::from([(GNOME_INTERFACE.into(), gnome)]);
+            assert!(access_from_settings(&settings).reduce_motion);
+            settings.insert(
+                APPEARANCE.into(),
+                Namespace::from([
+                    ("contrast".into(), OwnedValue::from(1_u32)),
+                    ("reduced-motion".into(), OwnedValue::from(0_u32)),
+                ]),
+            );
+            let access = access_from_settings(&settings);
+            assert!(access.increase_contrast);
+            assert!(!access.reduce_motion);
         }
 
         fn send(coordinator: &Weak<AppCoordinator>, access: DesktopAccess) -> bool {
