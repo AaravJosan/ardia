@@ -35,20 +35,38 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
     var direction = ScrollDirection.Up
         private set
     private var anchor = 0.0
+    private var lastOffset = Double.NaN
+    private var lastMillis = 0L
+    private var endOffset: Double? = null
+    private var endExtension = 0
     private var settlesUntil = Long.MIN_VALUE
     private var fingerY = 0.0
     private var dragDirection: ScrollDirection? = null
 
     fun offer(offset: Double, atEnd: Boolean, nowMillis: Long): ScrollDirection? {
+        val elapsed = nowMillis - lastMillis
+        val velocity = if (lastOffset.isFinite() && elapsed in 1..250) (offset - lastOffset) * 1_000 / elapsed else 0.0
+        lastOffset = offset
+        lastMillis = nowMillis
         if (offset <= 0) {
+            endOffset = null
             anchor = 0.0
             return update(ScrollDirection.Up)
         }
-        val delta = offset - anchor
+        if (atEnd) {
+            endOffset = offset
+            endExtension = 0
+        }
+        val end = endOffset
+        if (end != null && offset in (end - 1)..(end + endExtension + 1)) {
+            anchor = offset
+            return update(ScrollDirection.Up)
+        }
+        endOffset = null
+        val delta = offset - anchor + velocity * PROJECTION_SECONDS
         val heading = if (delta > 0) ScrollDirection.Down else ScrollDirection.Up
         val movedByResize = nowMillis < settlesUntil && heading != dragDirection
-        val bouncedOffEnd = atEnd && heading == ScrollDirection.Up
-        if (movedByResize || bouncedOffEnd) {
+        if (movedByResize) {
             anchor = offset
             return null
         }
@@ -61,7 +79,8 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
         return null
     }
 
-    fun resized(nowMillis: Long) {
+    fun resized(nowMillis: Long, heightChange: Int) {
+        if (endOffset != null) endExtension = max(0, endExtension - heightChange)
         settlesUntil = nowMillis + resizeSettleMillis
         dragDirection = null
     }
@@ -82,23 +101,26 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
         dragDirection = null
     }
 
-    fun reset() {
-        direction = ScrollDirection.Up
-        anchor = 0.0
-    }
+    fun reset() = snapTo(0.0)
 
     fun snapTo(offset: Double) {
         direction = ScrollDirection.Up
-        anchor = offset
+        moveAnchor(offset)
     }
 
     fun moveAnchor(offset: Double) {
         anchor = offset
+        lastOffset = Double.NaN
+        endOffset = null
     }
 
     private fun update(next: ScrollDirection): ScrollDirection? {
         if (next == direction) return null
         direction = next
         return next
+    }
+
+    private companion object {
+        const val PROJECTION_SECONDS = 0.12
     }
 }

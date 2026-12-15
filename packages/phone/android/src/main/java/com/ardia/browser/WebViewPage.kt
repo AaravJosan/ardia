@@ -721,9 +721,10 @@ internal class WebViewPage(
             scrolled(web, scrollY)
         }
         web.addOnLayoutChangeListener { view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-            if (web === webView && (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)) viewMoved()
+            val heightChange = (bottom - top) - (oldBottom - oldTop)
+            if (web === webView && (right - left != oldRight - oldLeft || heightChange != 0)) viewMoved()
             engine.notePageSize(view, right - left, bottom - top)
-            if (bottom - top != oldBottom - oldTop) scrollTracker.resized(SystemClock.uptimeMillis())
+            if (heightChange != 0) scrollTracker.resized(SystemClock.uptimeMillis(), heightChange)
         }
         installNightShade(web, mutableState.value.url)
         val documents = if (engine.supportsDocumentStartScripts && engine.supportsMessageListener) {
@@ -1432,7 +1433,6 @@ internal class WebViewPage(
         if (scrollSource != scroll.scroller) {
             scrollSource = scroll.scroller
             scrollTracker.moveAnchor(scroll.offset)
-            return
         }
         val direction = scrollTracker.offer(scroll.offset, scroll.atEnd, SystemClock.uptimeMillis()) ?: return
         if (direction == mutableState.value.scrollDirection) return
