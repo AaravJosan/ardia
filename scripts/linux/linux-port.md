@@ -1401,8 +1401,9 @@ longer reached from the GPUI app.
 - On Linux and Windows, Ctrl+H opens History, Ctrl+U shows page source, Ctrl+Shift+Delete opens the Clear
   Browsing Data dialog, and Ctrl+Shift+O opens Bookmarks. F3 and Ctrl+G find the next match. Add Shift for
   the previous match. Ctrl+Y is free for redo.
-- Right-click the empty sidebar header to request the window manager's menu when Ardia draws the titlebar.
-  The New Tab menu stays available there in full screen, with a desktop titlebar, or when the window
+- Right-click empty space in the toolbar or docked sidebar header to request the window manager's menu
+  when Ardia draws the titlebar. The floating sidebar keeps its New Tab menu.
+  The New Tab menu stays available in the docked header in full screen, with a desktop titlebar, or when the window
   manager reports no menu support.
 - File reveal actions say **Show in Files** on Linux. Shortcut hints use the desktop's key names. The tab
   reorder haptics setting requires a haptic feedback provider. The Linux onboarding preview shows traffic
