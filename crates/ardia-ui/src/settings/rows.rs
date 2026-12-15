@@ -414,22 +414,8 @@ impl Row {
     }
 }
 
-pub const APP_ICON_PLACES: &str = if cfg!(target_os = "macos") {
-    "Shown in the Dock and the app switcher."
-} else {
-    "Shown on Ardia's windows, in the taskbar and the app switcher."
-};
-
-pub const AUTO_UPDATE_TITLE: &str = if cfg!(target_os = "linux") {
-    "Download updates automatically"
-} else {
-    "Install updates automatically"
-};
-const AUTO_UPDATE_EXPLAINS: &str = if cfg!(target_os = "linux") {
-    "Downloads updates in the background where Ardia can install them itself."
-} else {
-    "Installs updates on the next restart."
-};
+use super::platform_rows::{ADDRESS_BAR_ACTION, AUTO_UPDATE_EXPLAINS, MIDDLE_CLICK_AUTOSCROLL};
+pub use super::platform_rows::{APP_ICON_PLACES, AUTO_UPDATE_TITLE};
 
 const fn row(
     id: &'static str,
@@ -1080,6 +1066,9 @@ pub const ROWS: &[Row] = &[
     row("appearance.addressBarButtons", Appearance, "Toolbar", "Address bar buttons", Popup("addressBarButtons", ADDRESS_BAR_BUTTONS))
         .explains("Show on hover hides them until you point at the address bar.")
         .keys("hover always show always visible site controls split view bookmark copy url buttons icons extensions pinned extensions clean arc url bar location bar"),
+    row("appearance.addressBarAction", Appearance, "Toolbar", "Address bar quick action", Popup("addressBarAction", ADDRESS_BAR_ACTION))
+        .explains("The button at the end of the address bar.")
+        .keys("address bar quick action customize address bar address bar button page action bookmark copy url share find on page find in page star copy link pick choose picker arc url bar location bar"),
     row("appearance.minimalismMode", Appearance, "Toolbar", "Minimalism mode", Toggle("minimalismMode"))
         .explains("Just tabs and the page, no toolbar. ⌃⌘M toggles it.")
         .keys("minimal minimalism minimalist clean compact zen simple distraction free no toolbar hide toolbar search browser quiet focus"),
@@ -1198,6 +1187,10 @@ pub const ROWS: &[Row] = &[
     row("shortcuts.mouseGestures", Shortcuts, "Clicks", "Mouse gestures", Toggle("mouseGestures"))
         .explains("Hold the right button and draw on a page: ← Back, → Forward, ↑↓ Reload, ↓→ Close Tab, ←↑ Reopen Closed Tab, →↑ New Tab, ↑← and ↑→ switch tabs. A right-click without drawing still opens the menu.")
         .keys("mouse gesture gestures right click drag right drag draw edge vivaldi opera"),
+    row("shortcuts.middleClickAutoscroll", Shortcuts, "Clicks", "Middle-click autoscroll", Toggle("middleClickAutoscroll"))
+        .explains("Press the middle button on a page, then move the pointer to scroll. Click to stop. Takes effect after you quit and reopen Ardia.")
+        .keys("autoscroll auto scroll middle click middle button wheel click scroll pan panning windows linux firefox")
+        .when(MIDDLE_CLICK_AUTOSCROLL, ""),
     row("advanced.showFullUrl", Advanced, "Browsing", "Show full URL in the address bar", Toggle("showFullUrl"))
         .says("Instead of the site alone.")
         .keys("address url https"),
@@ -1326,6 +1319,14 @@ pub fn shown_keys(text: &str) -> gpui::SharedString {
 
 pub fn rows_for(pane: Pane) -> impl Iterator<Item = &'static Row> {
     ROWS.iter().filter(move |row| row.pane == pane)
+}
+
+pub fn address_bar_choice(settings: &Settings) -> (&'static str, &'static str) {
+    ADDRESS_BAR_ACTION
+        .iter()
+        .copied()
+        .find(|(value, _)| *value == settings.address_bar_action.key())
+        .unwrap_or(ADDRESS_BAR_ACTION[0])
 }
 
 pub fn toggle_title(key: &str) -> Option<&'static str> {
@@ -1782,6 +1783,57 @@ mod tests {
         search_in(row.title, settings, system)
             .iter()
             .any(|hit| hit.id == row.id)
+    }
+
+    #[test]
+    fn middle_click_autoscroll_sits_under_clicks_and_is_found_only_on_macos() {
+        let r = row("shortcuts.middleClickAutoscroll");
+        assert_eq!(
+            (r.pane, r.section, r.title),
+            (Pane::Shortcuts, "Clicks", "Middle-click autoscroll")
+        );
+        assert_eq!(
+            (r.control, r.explained),
+            (Control::Toggle("middleClickAutoscroll"), true)
+        );
+        assert!(
+            r.description
+                .ends_with("Takes effect after you quit and reopen Ardia.")
+        );
+        let place = |id: &str| ROWS.iter().position(|row| row.id == id);
+        assert_eq!(
+            place(r.id),
+            place("shortcuts.mouseGestures").map(|at| at + 1)
+        );
+        let settings = Settings::default();
+        let offered = cfg!(target_os = "macos");
+        for system in [mac_system(), linux_system(), windows_system()] {
+            assert_eq!(r.available_in(&system), offered);
+            assert_eq!(r.shown_in(&settings, &system), offered);
+            for query in [
+                "autoscroll",
+                "middle click autoscroll",
+                "auto scroll",
+                "wheel click",
+                "panning",
+            ] {
+                assert_eq!(
+                    search_in(query, &settings, &system)
+                        .iter()
+                        .any(|hit| hit.id == r.id),
+                    offered,
+                    "{query}"
+                );
+            }
+        }
+        if offered {
+            assert_eq!(
+                search_in("autoscroll", &settings, &mac_system())
+                    .first()
+                    .map(|hit| hit.id),
+                Some(r.id)
+            );
+        }
     }
 
     #[test]

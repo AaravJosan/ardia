@@ -4785,18 +4785,44 @@ mod tests {
             "bridge",
             json!({ "event": "permissionDismissed", "requestId": "r1" }),
         );
+        send(
+            &host,
+            "bridge",
+            json!({ "event": "extensionInstallPrompt", "profile": "", "prompt": { "requestId": "install1" } }),
+        );
+        assert_eq!(engine.events().open_prompts().len(), 1);
+        send(
+            &host,
+            "bridge",
+            json!({ "event": "extensionInstallDismissed", "requestId": "install1" }),
+        );
+        assert!(engine.events().open_prompts().is_empty());
         let drained = events.drain();
         assert!(
             matches!(&drained[0], EngineEvent::PermissionRequested { tab: Some(t), .. } if *t == tab)
         );
         assert_eq!(
-            drained[1..],
+            drained[1..3],
             [
                 EngineEvent::WindowCloseCancelled { window },
                 EngineEvent::PermissionDismissed {
                     request_id: "r1".into()
                 },
             ]
+        );
+        assert!(matches!(
+            &drained[3],
+            EngineEvent::ExtensionInstallPrompt {
+                profile: Some(p),
+                tab: None,
+                prompt
+            } if *p == profile && prompt.request_id == "install1"
+        ));
+        assert_eq!(
+            drained[4],
+            EngineEvent::ExtensionInstallDismissed {
+                request_id: "install1".into()
+            }
         );
         for dropped in [
             json!({ "event": "permissionRequest", "key": "t-gone", "request": {} }),
@@ -7192,6 +7218,7 @@ mod tests {
         );
         let good = table(ARDIA_ENGINE_API_VERSION, size, Some(table_host));
         let transport = unsafe { ApiTransport::new(good, EngineBackend::Windows) }.unwrap();
+        assert!(transport.speaks_v2());
         assert_eq!(transport.test_gate_refusal(), None);
         let engine = DesktopEngine::new(transport).unwrap();
         let second = unsafe { ApiTransport::new(good, EngineBackend::Windows) }.unwrap();
