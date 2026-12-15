@@ -118,6 +118,7 @@ jobs:
           restore-keys: |
             ${{ steps.gradle-key.outputs.key }}-
             gradle-phone-lab-
+            gradle-phone-
       - name: The phone app's dependencies
         run: (cd apps/phone && pnpm install --frozen-lockfile)
       - name: Wait for the Android SDK parts
