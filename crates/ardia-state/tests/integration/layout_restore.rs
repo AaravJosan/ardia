@@ -1152,3 +1152,84 @@ fn state_refusals_name_the_entry() {
     );
     assert_eq!(shared_pane, "splits[1]: a tab sits in one split at most");
 }
+
+#[test]
+fn a_split_of_a_loose_tab_and_a_tab_from_the_middle_of_a_group_keeps_the_group_whole() {
+    for (members, pairs, whole_groups) in [
+        (
+            vec![("x", 0), ("c", 0), ("s", 0)],
+            vec![(0, 3)],
+            vec![vec![2, 3, 4]],
+        ),
+        (
+            vec![("z", 0), ("c", 1), ("d", 1)],
+            vec![(0, 3)],
+            vec![vec![2, 3, 4], vec![3, 4]],
+        ),
+        (
+            vec![("g1", 0), ("c", 0), ("g3", 0)],
+            vec![(0, 2), (1, 3)],
+            vec![vec![2, 3, 4]],
+        ),
+        (vec![("c", 1), ("s", 0)], vec![(0, 2)], vec![vec![2, 3]]),
+        (
+            vec![("c", 1), ("d", 1), ("o", 0)],
+            vec![(0, 2), (1, 3)],
+            vec![vec![2, 3]],
+        ),
+    ] {
+        let mut w = World::new();
+        let win = w.open();
+        let mut groups = vec![LayoutGroup::default()];
+        if members.iter().any(|&(_, group)| group == 1) {
+            groups.push(LayoutGroup {
+                parent: Some(0),
+                ..LayoutGroup::default()
+            });
+        }
+        let mut tabs = vec![page("a.example"), page("b.example")];
+        tabs.extend(
+            members
+                .into_iter()
+                .map(|(name, group)| grouped(&format!("{name}.example"), group)),
+        );
+        let layout = SavedLayout {
+            tabs,
+            groups,
+            splits: pairs
+                .iter()
+                .map(|&(a, b)| LayoutSplit {
+                    id: None,
+                    orientation: Orientation::Horizontal,
+                    slots: vec![
+                        LayoutSlot::Pane { size: 0.5, tab: a },
+                        LayoutSlot::Pane { size: 0.5, tab: b },
+                    ],
+                })
+                .collect(),
+            ..SavedLayout::default()
+        };
+        let made = restore(&mut w, &win, layout, false)
+            .layout
+            .expect("restored");
+        check_invariants(&w.state);
+        let order = w.order(&win);
+        let position = |i: usize| {
+            order
+                .iter()
+                .position(|id| id == &made.tabs[i])
+                .expect("tab")
+        };
+        for (a, b) in pairs {
+            assert_eq!(position(a).abs_diff(position(b)), 1);
+        }
+        for group in whole_groups {
+            let mut spots: Vec<_> = group.into_iter().map(position).collect();
+            spots.sort_unstable();
+            assert!(
+                spots.windows(2).all(|pair| pair[1] == pair[0] + 1),
+                "{spots:?}"
+            );
+        }
+    }
+}
