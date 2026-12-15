@@ -132,7 +132,7 @@ struct DeckMoreMenu: View {
         ScrollView { menuContent }
           .scrollBounceBehavior(.basedOnSize)
       }
-      .frame(idealWidth: 300, idealHeight: 480)
+      .frame(idealWidth: 300, maxHeight: 480)
       .tint(.primary)
       .presentationCompactAdaptation(.popover)
       .onDisappear(perform: flushPending)

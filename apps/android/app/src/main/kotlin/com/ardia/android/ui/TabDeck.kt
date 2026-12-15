@@ -244,6 +244,7 @@ fun TabDeck(browser: Browser) {
             if (tabs.isEmpty()) {
                 DeckEmpty(
                     searching = query.isNotBlank(),
+                    hasGroups = groups.isNotEmpty(),
                     incognito = incognito,
                     onArchive = browser::openArchive,
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
