@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 
 pub(crate) const GENERIC_UI_FAMILY: &str = "system-ui";
 
-const PANGO_STYLE_WORDS: [&str; 24] = [
+const PANGO_STYLE_WORDS: [&str; 25] = [
     "thin",
     "ultra-light",
     "extra-light",
@@ -11,6 +11,7 @@ const PANGO_STYLE_WORDS: [&str; 24] = [
     "semi-light",
     "book",
     "regular",
+    "roman",
     "normal",
     "medium",
     "semi-bold",
@@ -32,7 +33,7 @@ const PANGO_STYLE_WORDS: [&str; 24] = [
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DesktopFamily {
-    Gnome,
+    GSettings(&'static str),
     Kde,
     Other,
 }
@@ -48,17 +49,12 @@ pub(crate) fn desktop_family(current_desktop: Option<&str>) -> DesktopFamily {
     let has = |wanted: &[&str]| names.iter().any(|name| wanted.contains(&name.as_str()));
     if has(&["kde", "plasma"]) {
         DesktopFamily::Kde
-    } else if has(&[
-        "gnome",
-        "unity",
-        "budgie",
-        "pantheon",
-        "cinnamon",
-        "x-cinnamon",
-        "mate",
-        "cosmic",
-    ]) {
-        DesktopFamily::Gnome
+    } else if has(&["cinnamon", "x-cinnamon"]) {
+        DesktopFamily::GSettings("org.cinnamon.desktop.interface")
+    } else if has(&["mate"]) {
+        DesktopFamily::GSettings("org.mate.interface")
+    } else if has(&["gnome", "unity", "budgie", "pantheon", "cosmic"]) {
+        DesktopFamily::GSettings("org.gnome.desktop.interface")
     } else {
         DesktopFamily::Other
     }
@@ -148,13 +144,17 @@ fn read_small(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-fn gsettings_font() -> Option<String> {
-    let gsettings = ["/usr/bin/gsettings", "/bin/gsettings"]
-        .into_iter()
-        .map(Path::new)
-        .find(|path| path.is_file())?;
+fn gsettings_font(schema: &str) -> Option<String> {
+    let gsettings = [
+        "/usr/bin/gsettings",
+        "/bin/gsettings",
+        "/run/current-system/sw/bin/gsettings",
+    ]
+    .into_iter()
+    .map(Path::new)
+    .find(|path| path.is_file())?;
     let output = Command::new(gsettings)
-        .args(["get", "org.gnome.desktop.interface", "font-name"])
+        .args(["get", schema, "font-name"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -174,7 +174,7 @@ pub(crate) fn desktop_ui_family() -> String {
     let config = config_home();
     let desktop = desktop_family(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref());
     let found = match desktop {
-        DesktopFamily::Gnome => gsettings_font(),
+        DesktopFamily::GSettings(schema) => gsettings_font(schema),
         DesktopFamily::Kde => config
             .as_deref()
             .and_then(|config| read_small(&config.join("kdeglobals")))
@@ -193,6 +193,7 @@ mod tests {
     fn reads_the_family_out_of_a_pango_description() {
         for (description, family) in [
             ("'Adwaita Sans 11'", "Adwaita Sans"),
+            ("Inter Roman 11", "Inter"),
             ("Cantarell 11", "Cantarell"),
             ("Ubuntu Sans Medium 11", "Ubuntu Sans"),
             ("Noto Sans, Bold Italic 10", "Noto Sans"),
@@ -229,9 +230,19 @@ mod tests {
 
     #[test]
     fn sorts_desktops_by_where_they_keep_their_font() {
-        assert_eq!(desktop_family(Some("ubuntu:GNOME")), DesktopFamily::Gnome);
+        assert_eq!(
+            desktop_family(Some("ubuntu:GNOME")),
+            DesktopFamily::GSettings("org.gnome.desktop.interface")
+        );
         assert_eq!(desktop_family(Some("KDE")), DesktopFamily::Kde);
-        assert_eq!(desktop_family(Some("X-Cinnamon")), DesktopFamily::Gnome);
+        assert_eq!(
+            desktop_family(Some("X-Cinnamon:GNOME")),
+            DesktopFamily::GSettings("org.cinnamon.desktop.interface")
+        );
+        assert_eq!(
+            desktop_family(Some("MATE")),
+            DesktopFamily::GSettings("org.mate.interface")
+        );
         assert_eq!(desktop_family(Some("Hyprland")), DesktopFamily::Other);
         assert_eq!(desktop_family(None), DesktopFamily::Other);
     }
