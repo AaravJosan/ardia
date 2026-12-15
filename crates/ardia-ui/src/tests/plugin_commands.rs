@@ -6,7 +6,7 @@ use gpui::TestAppContext;
 use parking_lot::Mutex;
 
 use super::support::Browser;
-use crate::keybindings::plugins::set_command_sink;
+use crate::keybindings::plugins::{PluginBinding, PluginKeymapRegistry, set_command_sink};
 use crate::plugins::commands::PluginCommandRegistry;
 
 const OWNER: &str = "plugin:youtube-summary";
@@ -107,7 +107,7 @@ fn a_released_plugin_leaves_no_command_bar_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_plugin_command_row_runs_from_little_ardia_too(cx: &mut TestAppContext) {
+fn little_ardia_runs_plugin_commands_from_rows_and_shortcuts(cx: &mut TestAppContext) {
     use crate::little_ardia::LittleArdiaWindowView;
     use crate::{OpenWindowTarget, UiHost, open_little_ardia_window};
     let host = crate::mock::MockUiHost::fresh();
@@ -147,6 +147,17 @@ fn a_plugin_command_row_runs_from_little_ardia_too(cx: &mut TestAppContext) {
         })
         .expect("the window is open");
     cx.run_until_parked();
+    assert_eq!(*fired.lock(), vec![(OWNER.to_owned(), COMMAND.to_owned())]);
+
+    fired.lock().clear();
+    let keys = "ctrl-alt-g s";
+    cx.update(|cx| {
+        let _binding = cx
+            .default_global::<PluginKeymapRegistry>()
+            .register(PluginBinding::new(OWNER, COMMAND, keys).unwrap())
+            .unwrap();
+    });
+    cx.simulate_keystrokes(handle.into(), keys);
     assert_eq!(*fired.lock(), vec![(OWNER.to_owned(), COMMAND.to_owned())]);
 }
 

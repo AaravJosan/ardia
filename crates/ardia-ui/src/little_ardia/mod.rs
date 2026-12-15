@@ -134,6 +134,13 @@ impl Focusable for LittleArdiaWindowView {
     }
 }
 
+fn private_for_plugins(state: &BrowserState, window_id: &str) -> bool {
+    crate::chrome_slots::private_window(window_id)
+        || state
+            .window(window_id)
+            .is_some_and(|w| w.profile_id.is_incognito())
+}
+
 impl LittleArdiaWindowView {
     pub fn new(
         host: Arc<dyn UiHost>,
@@ -149,6 +156,8 @@ impl LittleArdiaWindowView {
         let rename = cx.new(|cx| TextInput::new("", cx).labelled("Name"));
         let little_find = find::LittleFind::new(cx);
         let focus = cx.focus_handle();
+        let plugin_window_id = window_id.clone();
+        let plugin_store = Arc::clone(host.store());
         let subscriptions = vec![
             cx.on_focus(&focus, window, |_, window, cx| {
                 cx.defer_in(window, |this, window, cx| {
@@ -168,8 +177,18 @@ impl LittleArdiaWindowView {
                 crate::scale::sync(&this.state, cx);
             }),
             cx.observe_window_activation(window, |this, window, cx| {
+                crate::keybindings::plugins::note_window_activation(
+                    window.window_handle().window_id(),
+                    window.is_window_active(),
+                    cx,
+                );
                 this.sync(Topics::ALL, window, cx)
             }),
+            crate::keybindings::plugins::plugin_key_interceptor(
+                window,
+                move || private_for_plugins(&plugin_store.snapshot(), plugin_window_id.as_str()),
+                cx,
+            ),
             cx.on_release(|this, cx| this.release(cx)),
         ];
         let store = StoreLink::new(
@@ -773,11 +792,7 @@ impl LittleArdiaWindowView {
 
     fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if crate::plugins::commands::is_action(id) {
-            let private = crate::chrome_slots::private_window(self.window_id.as_str())
-                || self
-                    .state
-                    .window(self.window_id.as_str())
-                    .is_some_and(|w| w.profile_id.is_incognito());
+            let private = private_for_plugins(&self.state, self.window_id.as_str());
             crate::plugins::commands::run_action(id, private, cx);
             return;
         }

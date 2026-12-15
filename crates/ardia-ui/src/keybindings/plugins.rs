@@ -3,7 +3,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use ardia_state::shortcuts::Modifiers;
-use gpui::{App, Global};
+use gpui::{App, Context, Global, Subscription, Window};
 
 pub const CHORD_TIMEOUT: Duration = Duration::from_millis(1200);
 pub const MAX_CHORD_LEN: usize = 4;
@@ -248,6 +248,38 @@ pub fn set_command_sink(sink: Option<CommandSink>, cx: &mut App) {
 pub fn has_live_bindings(cx: &App) -> bool {
     cx.try_global::<PluginKeymapRegistry>()
         .is_some_and(|registry| !registry.is_empty())
+}
+
+pub(crate) fn plugin_key_interceptor<V: 'static>(
+    window: &Window,
+    private: impl Fn() -> bool + Clone + 'static,
+    cx: &mut Context<V>,
+) -> Subscription {
+    let me = window.window_handle().window_id();
+    let take_plugin_key = move |keystroke: &gpui::Keystroke, window: &Window, cx: &mut App| {
+        if window.window_handle().window_id() != me || !has_live_bindings(cx) {
+            return false;
+        }
+        dispatch_live_in(
+            Some(me),
+            Stroke::from_keystroke(keystroke),
+            crate::sidebar::motion_clock::now(),
+            private(),
+            cx,
+        )
+    };
+    let intercepted = {
+        let take_plugin_key = take_plugin_key.clone();
+        cx.intercept_keystrokes(move |event, window, cx| {
+            if !event.is_held && take_plugin_key(&event.keystroke, window, cx) {
+                cx.stop_propagation();
+            }
+        })
+    };
+    let before_page = cx.take_keys_before_native_views(move |event, window, cx| {
+        !event.is_held && take_plugin_key(&event.keystroke, window, cx)
+    });
+    Subscription::join(intercepted, before_page)
 }
 
 pub fn dispatch_live(stroke: Stroke, now: Instant, cx: &mut App) -> bool {
