@@ -1285,16 +1285,19 @@ impl AppCoordinator {
             if !self.translate_holds(tab, token) {
                 return;
             }
-            if self
-                .page_language(tab)
-                .await
-                .is_some_and(|(_, active)| active)
-            {
-                continue;
-            }
-            if self.translate_holds(tab, token) {
-                self.set_translate_state(tab, TranslateState::default());
-                self.detect_page_language(tab.clone());
+            match self.page_language(tab).await {
+                Some((_, true)) => continue,
+                _ if !self.translate_holds(tab, token) => return,
+                Some((_, false)) => {
+                    self.set_translate_state(tab, TranslateState::default());
+                    self.detect_page_language(tab.clone());
+                }
+                None => {
+                    self.revert_page(tab, true).await;
+                    if self.translate_state(tab).is_idle() {
+                        self.detect_page_language(tab.clone());
+                    }
+                }
             }
             return;
         }

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use ardia_app::translate::native::{Answer, Blocks, LanguageStatus, Translator};
 use ardia_app::translate::page::{PageOp, args_of, op_of};
@@ -113,6 +114,7 @@ struct Page {
     applied: Vec<(i64, Option<String>)>,
     reverted: usize,
     asked: Vec<Vec<Value>>,
+    follow_fails: bool,
 }
 
 struct Harness {
@@ -153,6 +155,9 @@ impl Harness {
             let args = args_of(expression);
             let mut page = fake.lock();
             let answer = match op {
+                PageOp::Next | PageOp::Sample if page.follow_fails => {
+                    return Err(ardia_engine::EngineError::Cancelled);
+                }
                 PageOp::Sample => json!({
                     "lang": "fr",
                     "text": if page.active {
@@ -211,6 +216,16 @@ impl Harness {
             if self.app.pump().rounds == 0 && self.app.poll_parked() == 0 {
                 break;
             }
+        }
+    }
+
+    fn pump_until(&self, done: impl Fn(&Harness) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(self) {
+            assert!(Instant::now() < deadline, "timed out waiting");
+            self.app.pump();
+            self.app.poll_parked();
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -570,4 +585,23 @@ fn show_original_drops_detection_of_the_translated_document() {
         ContextMenuTarget::Page("https://lemonde.fr/".into()),
     );
     assert_eq!(menu[0].id, "translatePage");
+}
+
+#[test]
+fn follow_reverts_the_page_when_sampling_fails() {
+    let h = Harness::new(false);
+    let tab = h.open("https://lemonde.fr/");
+    h.loaded(&tab);
+    h.app
+        .send(HostCommand::SiteAnswer(tab.clone(), SiteAnswer::Translate));
+    h.pump();
+    assert!(h.app.translate_view(&tab).translated);
+    let token = h.model.opened.lock()[0].clone();
+    let reverted = h.page.lock().reverted;
+
+    h.page.lock().follow_fails = true;
+    h.pump_until(|h| !h.app.translate_view(&tab).translated);
+    assert!(!h.page.lock().active);
+    assert_eq!(h.page.lock().reverted, reverted + 1);
+    assert_eq!(*h.model.cancelled.lock(), [token]);
 }
