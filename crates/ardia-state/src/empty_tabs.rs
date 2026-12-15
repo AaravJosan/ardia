@@ -2,6 +2,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::model::Millis;
 use crate::tabs::{Tab, TabSnapshot};
+use crate::windows::NewTabTarget;
 use crate::{ProfileId, TabId, WindowId};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,5 +85,19 @@ impl Tab {
 impl TabSnapshot {
     pub fn is_throwaway_empty(&self) -> bool {
         self.url.is_empty() && !self.empty.is_kept()
+    }
+}
+
+pub fn new_tab_bar_target(
+    aimed: Option<NewTabTarget>,
+    blank: Option<TabId>,
+    active: Option<&Tab>,
+) -> NewTabTarget {
+    match (aimed, blank) {
+        (Some(aimed), _) => aimed,
+        (None, Some(tab)) if active.is_some_and(|t| t.pin.is_none() && !t.kept_empty()) => {
+            NewTabTarget::Into(tab)
+        }
+        _ => NewTabTarget::List,
     }
 }
