@@ -174,6 +174,14 @@ pub struct PageGlide {
     pub overhang: f32,
 }
 
+impl PageGlide {
+    pub fn holding_bar(self, taken: f32, sliding: bool) -> Self {
+        Self {
+            overhang: self.overhang + if sliding { taken.max(0.0) } else { 0.0 },
+        }
+    }
+}
+
 pub fn collapsed_height(full: f32, height: f32) -> Option<f32> {
     (height < full - 0.25).then_some(height)
 }
@@ -438,6 +446,22 @@ mod tests {
             let held = card - toolbar + page_glide(full, height, true).overhang;
             assert_eq!(held, card - STRIP_HEIGHT, "toolbar at {height}");
         }
+    }
+
+    #[test]
+    fn a_sliding_share_bar_holds_the_page_at_its_bar_less_height() {
+        let (card, toolbar) = (800.0, 52.0);
+        let none = PageGlide::default();
+        assert_eq!(none.holding_bar(38.0, false), none);
+        assert_eq!(none.holding_bar(-4.0, true), none);
+        for step in 0..=3800 {
+            let bar = 38.0 * step as f32 / 3800.0;
+            let held = card - toolbar - bar + none.holding_bar(bar, true).overhang;
+            assert!((held - (card - toolbar)).abs() < 1e-3, "bar at {bar}");
+        }
+        let gliding = PageGlide { overhang: 10.0 };
+        assert_eq!(gliding.holding_bar(20.0, true).overhang, 30.0);
+        assert_eq!(gliding.holding_bar(20.0, false), gliding);
     }
 
     #[test]

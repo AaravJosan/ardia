@@ -236,16 +236,16 @@ fn assert_settled(browser: &Browser, cx: &mut TestAppContext) {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct PageFrame {
-    held: f32,
-    height: f32,
-    top: f32,
-    shown_top: f32,
-    shown_bottom: f32,
-    round_visible_clip: bool,
+pub(super) struct PageFrame {
+    pub(super) held: f32,
+    pub(super) height: f32,
+    pub(super) top: f32,
+    pub(super) shown_top: f32,
+    pub(super) shown_bottom: f32,
+    pub(super) round_visible_clip: bool,
 }
 
-fn page_frame(browser: &Browser, cx: &mut TestAppContext) -> PageFrame {
+pub(super) fn page_frame(browser: &Browser, cx: &mut TestAppContext) -> PageFrame {
     let held = f32::from(
         browser
             .bounds(cx, "page-held")
@@ -273,7 +273,7 @@ fn page_frame(browser: &Browser, cx: &mut TestAppContext) -> PageFrame {
     .expect("the window is open")
 }
 
-fn glide_frames(browser: &Browser, cx: &mut TestAppContext) -> Vec<PageFrame> {
+pub(super) fn glide_frames(browser: &Browser, cx: &mut TestAppContext) -> Vec<PageFrame> {
     let mut frames = vec![page_frame(browser, cx)];
     for _ in 0..40 {
         crate::sidebar::motion_clock::advance(GLIDE / 32);
@@ -287,7 +287,7 @@ fn glide_frames(browser: &Browser, cx: &mut TestAppContext) -> Vec<PageFrame> {
     frames
 }
 
-fn sizes(frames: &[PageFrame], size: impl Fn(&PageFrame) -> f32) -> Vec<f32> {
+pub(super) fn sizes(frames: &[PageFrame], size: impl Fn(&PageFrame) -> f32) -> Vec<f32> {
     let mut sizes: Vec<f32> = Vec::new();
     for frame in frames {
         if sizes.last() != Some(&size(frame)) {

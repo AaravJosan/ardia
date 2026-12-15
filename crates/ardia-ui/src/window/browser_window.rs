@@ -5578,10 +5578,12 @@ impl BrowserWindowView {
             now,
         );
         let share_bar = if page_full { 0.0 } else { share_bar };
+        let bare_page = layout.page().h;
         if share_bar > 0.0 {
             layout.toolbar += share_bar;
             self.layout = Some(layout);
         }
+        let page_glide = page_glide.holding_bar(bare_page - layout.page().h, share_moving);
         let panel_motion = crate::popovers::side_panel::appear(
             self.window_id.as_str(),
             self.host.side_panel(&self.window_id),

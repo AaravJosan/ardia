@@ -4,7 +4,9 @@ use gpui::AppContext as _;
 use gpui::TestAppContext;
 
 use super::support::MacGlass;
+use super::support::SteppedClock;
 use super::support::leaked;
+use super::toolbar_peek::{PageFrame, glide_frames, page_frame, sizes};
 use crate::media::session::{MediaAction, NowPlaying};
 use crate::mock::HostCall;
 use crate::tests::support::Browser;
@@ -299,6 +301,105 @@ fn a_shared_tab_shows_the_share_bar_until_dismissed(cx: &mut TestAppContext) {
         "dismissing the bar keeps the share going"
     );
     assert!(badge_on(&browser, cx, &capturer));
+}
+
+#[gpui::test]
+fn the_page_keeps_one_size_while_the_share_bar_slides(cx: &mut TestAppContext) {
+    let _stepped = SteppedClock::start();
+    let browser = Browser::open(cx);
+    let tab = browser.active();
+    let capturer = browser.new_tab(cx, "https://meet.example/room");
+    browser.act(cx, Action::ActivateTab { tab: tab.clone() });
+    browser.host.set_native_views(
+        tab.clone(),
+        Some(ardia_engine::NativeViewHandle(
+            0x4200_0300 as *mut std::ffi::c_void,
+        )),
+        None,
+    );
+    browser.redraw(cx);
+    let bare = page_frame(&browser, cx);
+    let card_bottom = bare.shown_bottom;
+
+    browser.host.set_share_bar(
+        &tab,
+        &capturer,
+        crate::media::share::TabShare {
+            id: 1,
+            switchable: true,
+            captured: tab.clone(),
+            origin: "https://meet.example".into(),
+            dismissed: Default::default(),
+        },
+    );
+    cx.run_until_parked();
+    let slide_in: Vec<PageFrame> = std::iter::once(bare)
+        .chain(glide_frames(&browser, cx))
+        .collect();
+    let barred = *slide_in.last().expect("a frame");
+    assert_eq!(
+        sizes(&slide_in, |frame| frame.height),
+        vec![bare.height, barred.height],
+        "the page changes size once as the share bar slides in: {slide_in:?}"
+    );
+    assert_eq!(
+        sizes(&slide_in, |frame| frame.held),
+        vec![bare.held, barred.held],
+        "the held page changes size once as the share bar slides in: {slide_in:?}"
+    );
+    assert!(
+        (bare.height - barred.height - crate::media::share::SHARE_BAR_HEIGHT).abs() < 0.5,
+        "the page gives the bar its height: {bare:?} {barred:?}"
+    );
+
+    browser.host.clear_share_bar(&tab);
+    cx.run_until_parked();
+    let slide_out: Vec<PageFrame> = std::iter::once(barred)
+        .chain(glide_frames(&browser, cx))
+        .collect();
+    assert_eq!(
+        sizes(&slide_out, |frame| frame.height),
+        vec![barred.height, bare.height],
+        "the page changes size once as the share bar slides out: {slide_out:?}"
+    );
+    assert_eq!(
+        sizes(&slide_out, |frame| frame.held),
+        vec![barred.held, bare.held],
+        "the held page changes size once as the share bar slides out: {slide_out:?}"
+    );
+    assert_eq!(*slide_out.last().expect("a frame"), bare);
+
+    assert!(!bare.round_visible_clip);
+    assert!(!barred.round_visible_clip);
+    for (name, frames) in [("in", &slide_in), ("out", &slide_out)] {
+        assert!(
+            frames
+                .iter()
+                .any(|frame| frame.height > frame.shown_bottom - frame.shown_top + 0.5),
+            "sliding {name} goes through clipped overhang frames: {frames:?}"
+        );
+        for frame in frames {
+            assert_eq!(
+                frame.top, frame.shown_top,
+                "the page's top edge follows the bar: {frame:?}"
+            );
+            assert!(
+                (frame.shown_bottom - card_bottom).abs() <= 0.5,
+                "the page reaches the card's bottom within a device pixel on every frame: {frame:?}"
+            );
+            if frame.height > frame.shown_bottom - frame.shown_top + 0.5 {
+                assert!(
+                    frame.round_visible_clip,
+                    "clipped overhang frames round the visible bottom corners: {frame:?}"
+                );
+            }
+        }
+    }
+    let tops: Vec<f32> = slide_in.iter().map(|frame| frame.top).collect();
+    assert!(
+        tops.windows(2).all(|pair| pair[1] >= pair[0]) && tops.first() < tops.last(),
+        "the page glides down with the bar: {tops:?}"
+    );
 }
 
 #[gpui::test]
