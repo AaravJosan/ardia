@@ -80,14 +80,11 @@ nonisolated final class FakeWeb: @unchecked Sendable {
   private let listener: NWListener
   private let routes = Mutex<[String: String]>([:])
   private let seen = Mutex<[String]>([])
-  private let loaderAgent: String
   private(set) var port: UInt16 = 0
 
   var requested: [String] { seen.withLock { $0 } }
 
-  @MainActor
   init() async throws {
-    loaderAgent = ResearchPageLoader.userAgent
     let parameters = NWParameters.tcp
     parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
     listener = try NWListener(using: parameters)
@@ -166,7 +163,7 @@ nonisolated final class FakeWeb: @unchecked Sendable {
       let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
       let host = lines.first { $0.lowercased().hasPrefix("host:") }.map { String($0.dropFirst(5)).trimmingCharacters(in: .whitespaces) } ?? ""
       let agent = lines.first { $0.lowercased().hasPrefix("user-agent:") }.map { String($0.dropFirst(11)).trimmingCharacters(in: .whitespaces) }
-      if agent == self.loaderAgent {
+      if agent == ResearchPageLoader.userAgent {
         self.seen.withLock { $0.append(host + path) }
       }
       let reply = self.routes.withLock { $0[host + path] } ?? Self.response("404 Not Found", "Content-Type: text/plain", "")
