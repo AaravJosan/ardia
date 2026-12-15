@@ -463,6 +463,47 @@ Log("stop_fn_(now)", 'x', 1'000);
         self.assertIn('const bool was_hidden =\n        !shown_in_browser && old_contents && ShownByHost(old_contents) == false;', replace)
         self.assertIn('} else if (hidden) {\n                NoteTabShownByHost(contents, false);\n              }', replace)
 
+    def test_hosted_link_previews_stay_in_the_page_and_still_clear_on_exit(self):
+        patch = (REPO / 'engine/patches/chromium-hosted-link-preview.patch').read_text()
+        applied = '\n'.join(line[1:] for line in patch.splitlines() if line.startswith((' ', '+')))
+        self.assertIn('chromium chromium-hosted-link-preview.patch linux,win',
+                      (REPO / 'engine/patches/series').read_text())
+        branch = applied.split('|| exited)) {', 1)[1].split('break;', 1)[0]
+        probe = r"""
+#include <cassert>
+#include <optional>
+
+struct GURL {};
+struct Bubble {
+  int moves = 0, exits = 0, clears = 0;
+  void MouseMoved(bool exited) { exited ? ++exits : ++moves; }
+  void SetURL(GURL) { ++clears; }
+};
+namespace ardiacore {
+std::optional<bool> ShownByHost(std::optional<bool> hosted) { return hosted; }
+}
+void dispatch(Bubble* status_bubble, std::optional<bool> source, bool exited) {
+""" + branch + r"""
+}
+int main() {
+  Bubble hosted, ordinary;
+  dispatch(&hosted, true, false);
+  dispatch(&hosted, false, false);
+  assert(!hosted.moves && !hosted.exits && !hosted.clears);
+  dispatch(&ordinary, std::nullopt, false);
+  assert(ordinary.moves == 1 && !ordinary.exits && !ordinary.clears);
+  dispatch(&hosted, true, true);
+  dispatch(&ordinary, std::nullopt, true);
+  assert(hosted.exits == 1 && hosted.clears == 1);
+  assert(ordinary.exits == 1 && ordinary.clears == 1);
+}
+"""
+        with tempfile.TemporaryDirectory(prefix='ardia-link-preview-') as directory:
+            binary = Path(directory) / 'preview'
+            subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++20', '-x', 'c++', '-', '-o', str(binary)],
+                           input=probe, text=True, check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_a_hosted_page_draws_no_contents_separator_above_its_page(self):
         patch = (REPO / 'engine/patches/chromium-linux-hosted-browser-windows.patch').read_text()
         self.assertNotIn(

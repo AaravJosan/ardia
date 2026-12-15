@@ -1,0 +1,23 @@
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -21,6 +21,7 @@
+ #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
+ #include "chrome/browser/devtools/devtools_window.h"
+ #include "ardia/core/ac_hooks.h"  // nogncheck
++#include "ardia/core/ac_host_visibility.h"  // nogncheck
+ #include "chrome/browser/file_select_helper.h"
+ #include "chrome/browser/headless/headless_mode_util.h"
+ #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
+@@ -937,9 +938,11 @@
+         static_cast<ContentsWebView*>(status_bubble_views->base_view());
+     if (source == anchor->GetWebContents() &&
+         (type == ui::EventType::kMouseMoved || exited)) {
+-      status_bubble->MouseMoved(exited);
+       if (exited) {
++        status_bubble->MouseMoved(true);
+         status_bubble->SetURL(GURL());
++      } else if (!ardiacore::ShownByHost(source).has_value()) {
++        status_bubble->MouseMoved(false);
+       }
+       break;
+     }
