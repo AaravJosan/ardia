@@ -601,6 +601,7 @@ fn follow_reverts_the_page_when_sampling_fails() {
 
     h.page.lock().follow_fails = true;
     h.pump_until(|h| !h.app.translate_view(&tab).translated);
+    h.pump();
     assert!(!h.page.lock().active);
     assert_eq!(h.page.lock().reverted, reverted + 1);
     assert_eq!(*h.model.cancelled.lock(), [token]);
