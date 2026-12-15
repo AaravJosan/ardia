@@ -535,6 +535,9 @@ impl Bin {
 }
 
 pub fn link_target_path(program: &Program, plugin: &str, places: &Places) -> PathBuf {
+    if let Some(launcher) = os::browser_launcher(&places.shadowable, &program.name) {
+        return launcher;
+    }
     places
         .plugin_store(plugin)
         .join(CURRENT)
@@ -649,10 +652,11 @@ fn link_one(
     let Ok(bin) = bin else {
         return Ok(LinkedOne::Kept);
     };
-    let target = os::path_bytes(&link_target_path(program, plugin, places));
+    let path = link_target_path(program, plugin, places);
+    let target = os::path_bytes(&path);
     let done = commit_link(bin, &program.name, &places.bin_dir, &target, &seen)?;
-    if matches!(done, LinkedOne::Written(_)) {
-        os::count_ardia_launcher_hidden(&places.shadowable, &program.name);
+    if matches!(done, LinkedOne::Written(_)) && !path.starts_with(&places.store) {
+        ardia_telemetry::counts::count("plugin_programs_left_to_ardia_launcher");
     }
     Ok(done)
 }

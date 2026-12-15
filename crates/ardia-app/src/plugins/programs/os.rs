@@ -208,14 +208,14 @@ mod imp {
         cfg!(target_os = "linux") && super::ardia_launcher::is_ardia_launcher(path)
     }
 
-    pub fn count_ardia_launcher_hidden(dirs: &[PathBuf], name: &str) {
-        if dirs
-            .iter()
-            .filter_map(|dir| shadowed(dir, name))
-            .any(|hidden| is_ardia_launcher(&hidden))
-        {
-            ardia_telemetry::counts::count("plugin_programs_linked_over_ardia_launcher");
+    pub fn browser_launcher(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
+        if !cfg!(target_os = "linux") || name != "ardia" {
+            return None;
         }
+        dirs.iter()
+            .filter_map(|dir| shadowed(dir, name))
+            .find_map(|path| super::ardia_launcher::launch_script(&path))
+            .or_else(|| super::ardia_launcher::installed_launcher(&std::env::current_exe().ok()?))
     }
 
     pub fn runnable_name(_path: &Path) -> bool {
@@ -417,7 +417,9 @@ mod imp {
         false
     }
 
-    pub fn count_ardia_launcher_hidden(_dirs: &[PathBuf], _name: &str) {}
+    pub fn browser_launcher(_dirs: &[PathBuf], _name: &str) -> Option<PathBuf> {
+        None
+    }
 
     pub fn without_links(path: &Path) -> bool {
         path.ancestors()

@@ -10,19 +10,34 @@ const INSTALLED_STUB_END: &str = "/lib/ardia/ardia-launch\" \"$@\"\n";
 const PACKAGED_STUB: &str = "#!/usr/bin/env sh\nardia_bin_dir=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nexec \"$ardia_bin_dir/../lib/ardia/ardia-launch\" \"$@\"\n";
 
 pub fn is_ardia_launcher(path: &Path) -> bool {
-    path.file_name().is_some_and(|name| name == BROWSER)
-        && (runs_launch_script(path)
-            || stub_target(path).is_some_and(|target| runs_launch_script(&target)))
+    launch_script(path).is_some()
 }
 
-fn runs_launch_script(path: &Path) -> bool {
-    std::fs::canonicalize(path).is_ok_and(|real| {
-        real.file_name().is_some_and(|name| name == LAUNCH_SCRIPT)
-            && real.is_file()
-            && real.parent().is_some_and(|runtime| {
-                runtime.ends_with(RUNTIME) && runtime.join(BROWSER).is_file()
-            })
-    })
+pub fn installed_launcher(browser: &Path) -> Option<PathBuf> {
+    let runtime = browser.parent()?;
+    if browser.file_name()? != BROWSER || !runtime.ends_with(RUNTIME) {
+        return None;
+    }
+    let entry = runtime.parent()?.parent()?.join("bin/ardia");
+    let launcher = launch_script(&entry)?;
+    (launcher.parent()? == runtime).then_some(launcher)
+}
+
+pub fn launch_script(path: &Path) -> Option<PathBuf> {
+    if path.file_name()? != BROWSER {
+        return None;
+    }
+    runtime_script(path).or_else(|| runtime_script(&stub_target(path)?))
+}
+
+fn runtime_script(path: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(path).ok()?;
+    let runtime = real.parent()?;
+    (real.file_name()? == LAUNCH_SCRIPT
+        && real.is_file()
+        && runtime.ends_with(RUNTIME)
+        && runtime.join(BROWSER).is_file())
+    .then_some(real)
 }
 
 fn stub_target(path: &Path) -> Option<PathBuf> {

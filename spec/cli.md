@@ -59,18 +59,16 @@ it." Installing it moves the link to the new copy and points `CLI/current` into 
 keep working (`usage_counts.plugin_adoptions_waiting` counts these). There's no uninstall from
 Settings; removing the link brings it back at the next launch.
 
-On Linux it's the same Command Line plugin wherever the catalog pins a `linux-x64` archive. A plugin's program is
-never put on PATH where it would hide a program of the same name in a system folder (`/usr/bin`, `/usr/local/bin`,
-`/bin`, ...), but Ardia's own browser launcher there isn't someone else's: `ardia` in a system folder that is a link
-to an Ardia runtime's `lib/ardia/ardia-launch` (the .deb and .rpm), or the stub `install.sh` or the tarball writes to
-exec it, is passed over, so `~/.local/bin/ardia` is linked and the old `~/.local/share/ardia/cli` install is taken
-over. Any other `ardia` there still keeps it off PATH. Where `~/.local/bin` comes first on PATH, `ardia` runs the
-command; the desktop entries start the browser by the launcher's full path. Where the launcher comes first, it hands a
-command word to the command only when `${ARDIA_CLI_HOME:-$XDG_DATA_HOME/ardia/cli}/current/bin/ardia` is an executable
-file (with `$HOME/.local/share` for an unset or relative `XDG_DATA_HOME`), which an old install taken over keeps
-pointing into the store; taking over never creates that link (`scripts/linux/linux-port.md`).
-`usage_counts.plugin_programs_linked_over_ardia_launcher` counts the links written while Ardia's launcher of the same
-name sits in a system folder, whichever of the two comes first on PATH.
+On Linux, installing Command Line keeps the browser and CLI available under the same name. When Ardia finds
+its packaged launcher in a system folder or under its own install prefix, it links `~/.local/bin/ardia` to the
+runtime's `lib/ardia/ardia-launch`. Both PATH orders and shells that cached the old path reach the same launcher.
+A different system program named `ardia` still blocks linking. Systems without Ardia's launcher keep a direct CLI link.
+
+Bare launches, URLs, files, `--incognito` and `--new-window` open the browser. A command such as `ardia tabs`
+runs the executable at `${ARDIA_CLI_HOME:-$XDG_DATA_HOME/ardia/cli}/current/bin/ardia` when available. Adoption
+points that old install at the plugin. On fresh installs the launcher falls back to
+`${ARDIA_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/ardia-gpui}/ProgramsV3/cli/current/bin/ardia`.
+`usage_counts.plugin_programs_left_to_ardia_launcher` counts links written to the browser launcher.
 
 While `cliControl` is on, `ardia` reaches Ardia two ways (`spec/automation.md`, `spec/control-socket.md`):
 - **The control socket** (`ArdiaControl.sock`, mode 0600) carries the owner's methods. It has no token: the server

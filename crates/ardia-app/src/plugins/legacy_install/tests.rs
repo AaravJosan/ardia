@@ -188,7 +188,7 @@ fn the_old_install_is_taken_over_its_old_versions_go_and_its_launcher_link_follo
 
 #[cfg(target_os = "linux")]
 #[test]
-fn the_old_install_is_taken_over_beside_ardias_own_launcher_in_a_system_folder() {
+fn the_old_install_is_taken_over_and_left_to_ardias_own_launcher_in_a_system_folder() {
     use crate::plugins::programs::tests::launcher_fixtures::runtime;
     let _started = crate::telemetry::test_client::start(true);
     let s = scratch();
@@ -206,10 +206,15 @@ fn the_old_install_is_taken_over_beside_ardias_own_launcher_in_a_system_folder()
         Some(s.places.plugin_store("cli").join(CURRENT))
     );
     assert!(!entry.folder().join("0.2.50").exists());
-    let target = link_target(&s.places.bin_dir.join("ardia")).unwrap();
+    assert_eq!(
+        std::fs::read_link(s.places.bin_dir.join("ardia")).unwrap(),
+        launch
+    );
     assert!(
-        target.starts_with(s.places.store.to_str().unwrap()),
-        "{target}"
+        std::fs::read_to_string(entry.launcher())
+            .unwrap()
+            .contains("ardia 0.7.0"),
+        "the launcher reaches the plugin's ardia through the old install's current link"
     );
 }
 

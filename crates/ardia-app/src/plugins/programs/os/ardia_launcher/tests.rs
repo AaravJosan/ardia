@@ -25,7 +25,12 @@ fn the_packages_link_to_the_launch_script_counts() {
 fn the_installers_stub_counts_only_when_its_prefix_holds_ardia() {
     let (_dir, root) = scratch();
     let prefix = root.join("opt/ardia-prefix");
-    runtime(&prefix);
+    let target = runtime(&prefix);
+    executable(&prefix.join("bin/ardia"), &installed_stub(&prefix));
+    assert_eq!(
+        installed_launcher(&prefix.join("lib/ardia/ardia")),
+        Some(target)
+    );
     let stub = root.join("usr/bin/ardia");
     executable(&stub, &installed_stub(&prefix));
     assert!(is_ardia_launcher(&stub));
