@@ -260,7 +260,9 @@ fn clicking_the_pencil_in_site_controls_reveals_the_address_bar_action_row(
         settings
             .read_with(cx, |v, _| v.detail().cloned())
             .expect("open"),
-        None
+        Some(Detail::Preferences(
+            crate::settings::subpages::Preferences::Toolbar
+        ))
     );
     assert_eq!(
         settings.read_with(cx, |v, _| v.flashed()).expect("open"),

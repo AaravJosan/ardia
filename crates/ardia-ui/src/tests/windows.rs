@@ -673,7 +673,12 @@ fn tab_layout_shows_the_front_window_and_private_window_drives_previews(cx: &mut
         )
     });
     assert_eq!((shown, side_row), (TabLayout::Top, false));
-    assert_eq!((hide_tabs, buttons), (None, None));
+    assert!(
+        hide_tabs
+            .as_deref()
+            .is_some_and(|text| text.contains("top edge"))
+    );
+    assert_eq!(buttons.as_deref(), Some("Hide Tabs in the toolbar."));
     s.reveal("tabs.buttons");
     assert!(s.has("check:showSidebarButton"));
     assert!(!s.has("check:showClearButton"));

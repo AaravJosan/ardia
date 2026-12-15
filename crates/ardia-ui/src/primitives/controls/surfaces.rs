@@ -489,6 +489,17 @@ pub fn hover_card_surface(p: &Palette) -> gpui::Div {
     card_surface(div().rounded(px(panel::RADIUS)), CardTone::Neutral, p)
 }
 
+pub(crate) fn theme_panel_fill(treatment: &ardia_theme::WindowTreatment) -> gpui::Hsla {
+    let size = crate::primitives::theme_bridge::NOMINAL_BACKDROP_SIZE;
+    crate::window::backdrop_fallback::FallbackBackdrop {
+        spec: crate::primitives::theme_bridge::backdrop_spec(treatment, true),
+        gradients: crate::primitives::theme_bridge::backdrop_gradients(treatment, size),
+        active: true,
+    }
+    .color_at([size[0] / 2.0, size[1] / 2.0], size)
+    .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -569,15 +580,4 @@ mod tests {
         assert!(dark_fill.l < 0.3 && dark_text.l > 0.9);
         assert!(light_fill.l > 0.9 && light_text.l < 0.3);
     }
-}
-
-pub(crate) fn theme_panel_fill(treatment: &ardia_theme::WindowTreatment) -> gpui::Hsla {
-    let size = crate::primitives::theme_bridge::NOMINAL_BACKDROP_SIZE;
-    crate::window::backdrop_fallback::FallbackBackdrop {
-        spec: crate::primitives::theme_bridge::backdrop_spec(treatment, true),
-        gradients: crate::primitives::theme_bridge::backdrop_gradients(treatment, size),
-        active: true,
-    }
-    .color_at([size[0] / 2.0, size[1] / 2.0], size)
-    .into()
 }

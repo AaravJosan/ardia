@@ -779,25 +779,20 @@ fn addresses_page(view: &SettingsWindowView, profile: &ProfileId) -> AnyElement 
             })
             .collect(),
     };
-    div()
-        .child(first_header(
-            &p,
-            "Addresses",
-            Some(SharedString::new_static(
-                "Names, addresses, email addresses and phone numbers.",
-            )),
-            Some(
-                button(
-                    view,
-                    "address-add",
-                    "Add Address…",
-                    cmd(format!("{COMMAND}address:new")),
-                )
-                .into_any_element(),
-            ),
-        ))
-        .child(group(&p, rows))
-        .into_any_element()
+    collection_card(
+        &p,
+        "Addresses",
+        Some(crate::i18n::t(
+            "Names, addresses, email addresses and phone numbers.",
+        )),
+        button(
+            view,
+            "address-add",
+            "Add Address…",
+            cmd(format!("{COMMAND}address:new")),
+        ),
+        rows,
+    )
 }
 
 fn now_year_month() -> (i32, u32) {

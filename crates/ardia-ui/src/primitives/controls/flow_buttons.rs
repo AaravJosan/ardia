@@ -1,6 +1,7 @@
 use super::{ButtonKind, push_look};
 use crate::look::Palette;
 use crate::primitives::a11y::Accessible;
+use crate::primitives::hover_fill::pressed_scale;
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::tokens::{DISABLED_OPACITY, THICK_HAIRLINE, capsule, press_scale, space};
 use crate::scale::px;
@@ -91,7 +92,7 @@ pub fn circle_button(
         Some(click) => this
             .cursor_pointer()
             .hover(move |s| s.bg(ink.button_hover))
-            .active(|s| s.scale(press_scale::ICON))
+            .active(|s| pressed_scale(s, press_scale::ICON))
             .on_click(click),
         None => this.opacity(DISABLED_OPACITY),
     })
@@ -124,7 +125,7 @@ pub fn primary_button(
         .when(!disabled, |this| {
             this.cursor_pointer()
                 .hover(move |s| s.bg(ink.primary_hover))
-                .active(|s| s.scale(press_scale::CONTROL))
+                .active(|s| pressed_scale(s, press_scale::CONTROL))
                 .on_click(on_click)
         })
         .font_weight(FontWeight::SEMIBOLD)
@@ -154,7 +155,7 @@ pub fn secondary_button(
     )
     .cursor_pointer()
     .hover(move |s| s.bg(hover))
-    .active(|s| s.scale(press_scale::CONTROL))
+    .active(|s| pressed_scale(s, press_scale::CONTROL))
     .on_click(on_click)
     .into_any_element()
 }
