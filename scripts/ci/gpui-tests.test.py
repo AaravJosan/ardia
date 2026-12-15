@@ -2211,6 +2211,106 @@ class WindowsArchiveTest(unittest.TestCase):
         self.assertEqual(listed_calls[0][1], {"ardia-state"})
         self.assertEqual(listed_calls[0][2], "package(=ardia-state)")
 
+    def test_unify_crates_works_for_macos_windows_build_and_linux_shadow_knockout(self):
+        macos_built = []
+        macos_listed = []
+        mac_out = self.root / "macos-unify.json"
+        with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
+            stack.enter_context(patch.object(
+                gpui, "build_all_tests",
+                side_effect=lambda flags, expected_harnesses=(), **k: (macos_built.append((flags, list(expected_harnesses))) or ({}, [])),
+            ))
+            stack.enter_context(patch.object(
+                gpui, "list_nextest",
+                side_effect=lambda flags, allowed_packages=None, custom_harnesses=(), filter_expr=None, partition=None: (
+                    macos_listed.append((allowed_packages, filter_expr)) or (
+                        {"rust-suites": {"ardia-ui::ardia_ui": {"package-name": "ardia-ui", "binary-name": "ardia_ui", "testcases": {"t_mac": {"ignored": False}}}}},
+                        {"ardia-ui/ardia_ui/t_mac"},
+                        set(),
+                        {("ardia-ui::ardia_ui", "t_mac"): "ardia-ui/ardia_ui/t_mac"},
+                        ["ardia-ui::ardia_ui"],
+                    )
+                ),
+            ))
+            stack.enter_context(patch.object(gpui, "discover_selectors", return_value={"ardia_ui": ({""}, set())}))
+            stack.enter_context(patch.object(gpui, "run_nextest", return_value={"ardia-ui/ardia_ui/t_mac"}))
+            gpui.run_macos(
+                ["ardia-ui"],
+                mac_out,
+                unify_packages=["ardia-ui", "gpui", "gpui_apple", "gpui_macos", "gpui_platform"],
+            )
+        self.assertIn("gpui_apple", macos_built[0][0])
+        self.assertEqual(macos_built[0][1], [])
+        self.assertEqual(macos_listed[0][0], {"ardia-ui"})
+        self.assertIn("package(=ardia-ui)", macos_listed[0][1])
+
+        win_dir = self.root / "win-unify-artifact"
+        kept_exe = self.root / "target" / "debug" / "deps" / "gpui_windows-1111111111111111.exe"
+        extra_exe = self.root / "target" / "debug" / "deps" / "ardia_state-2222222222222222.exe"
+        harness_exe = self.root / "target" / "debug" / "deps" / "attached_windows-3333333333333333.exe"
+        kept_exe.parent.mkdir(parents=True, exist_ok=True)
+        for p in (kept_exe, extra_exe, harness_exe):
+            p.write_bytes(b"exe")
+
+        def fake_win_build(flags, expected_harnesses=(), **kwargs):
+            self.assertIn("ardia-state", flags)
+            self.assertIn("ardia-app/attached-harness", flags)
+            return (
+                {
+                    ("gpui_platform", "attached_windows"): (harness_exe, self.root),
+                    ("ardia-app-host", "fake_engine"): (extra_exe, self.root),
+                },
+                [
+                    ("gpui_windows", "gpui_windows", ("lib",), kept_exe, self.root),
+                    ("ardia-state", "ardia_state", ("lib",), extra_exe, self.root),
+                ],
+            )
+
+        packed_files = []
+
+        def fake_pack(files, archive, root):
+            packed_files.extend(files)
+            archive.write_bytes(b"zst")
+            return ""
+
+        with patch.object(gpui, "build_all_tests", side_effect=fake_win_build), \
+                patch.object(gpui, "pack_windows_tests", side_effect=fake_pack), \
+                patch.object(gpui, "run_doctests") as win_doctests, \
+                contextlib.redirect_stdout(io.StringIO()):
+            gpui.build_windows_tests(
+                ["gpui_windows"],
+                win_dir,
+                run_harnesses="focused",
+                root=self.root,
+                unify_packages=["gpui_windows", "ardia-state", "ardia-app", "ardia-app-host", "gpui_platform"],
+            )
+        win_doctests.assert_not_called()
+        self.assertIn(kept_exe, packed_files)
+        self.assertIn(harness_exe, packed_files)
+        self.assertNotIn(extra_exe, packed_files)
+        manifest = json.loads((win_dir / gpui.WINDOWS_TESTS_MANIFEST).read_text())
+        self.assertEqual(manifest["packages"], ["gpui_windows"])
+        self.assertEqual(manifest["harnesses"], ["gpui_platform/attached_windows"])
+        self.assertEqual([entry[0] for entry in manifest["standard"]], ["gpui_windows"])
+        with patch.object(gpui, "unpack_windows_tests"):
+            gpui.load_windows_tests(win_dir, ["gpui_windows"], list(gpui.WINDOWS_PLATFORM_HARNESSES), root=self.root, require_doctests=False)
+
+        sk_exe = self.root / "target" / "debug" / "deps" / "shadow_knockout-4444444444444444"
+        sk_out = self.root / "linux-sk.json"
+        with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
+            stack.enter_context(patch.object(
+                gpui, "build_all_tests",
+                return_value=({("gpui_linux", "shadow_knockout"): (sk_exe, self.root)}, []),
+            ))
+            stack.enter_context(patch.object(
+                gpui, "list_nextest",
+                return_value=({"rust-suites": {}}, {"gpui_linux/shadow_knockout/t1"}, set(), {("gpui_linux::shadow_knockout", "t1"): "gpui_linux/shadow_knockout/t1"}, ["gpui_linux::shadow_knockout"]),
+            ))
+            stack.enter_context(patch.object(gpui, "run_nextest", return_value={"gpui_linux/shadow_knockout/t1"}))
+            stack.enter_context(patch.object(gpui, "run_doctests", return_value=(0, 0)))
+            gpui.run_linux(["gpui_linux"], sk_out)
+        self.assertEqual(json.loads(sk_out.read_text())["shadow_knockout_exe"], str(sk_exe))
+
 
 if __name__ == "__main__":
     unittest.main()

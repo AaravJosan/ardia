@@ -381,6 +381,79 @@ test("GPUI scope requires the harness tests to pass before planning without down
   }
 });
 
+test("GPUI lint (Linux) runs fmt, pattern lint and clippy in parallel and fails when any one fails", () => {
+  const step = workflow("gpui.yml").split("\n      - name: Rustfmt, pattern lint, and Clippy\n")[1].match(/        run: \|\n((?: {10}[^\n]*\n)+)/)[1];
+  const harness = [
+    'npm() { return 0; }',
+    'cargo() { echo "cargo $*"; return "$CHECK_RC"; }',
+    'function scripts/gpui-checks.sh {',
+    '  case "$*" in',
+    '    fmt) echo "fmt-out"; return "$FMT_RC" ;;',
+    '    lint) echo "lint-out"; return "$LINT_RC" ;;',
+    '    *clippy*) echo "clippy-out"; return "$CLIPPY_RC" ;;',
+    '    check) echo "check-out"; return "$CHECK_RC" ;;',
+    '  esac',
+    '}',
+    step,
+  ].join("\n");
+  for (const [fmt, lint, check, clippy] of [[0, 0, 0, 0], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+    const tmp = mkdtempSync(join(tmpdir(), "gpui-lint-test-"));
+    try {
+      const result = spawnSync("bash", ["-eo", "pipefail", "-c", harness], {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          RUNNER_TEMP: tmp,
+          FULL: "true",
+          RUN_CLIPPY: "true",
+          GPUI_CRATES: "ardia-state,ardia-ui",
+          FMT_RC: String(fmt),
+          LINT_RC: String(lint),
+          CHECK_RC: String(check),
+          CLIPPY_RC: String(clippy),
+        },
+      });
+      const ok = !fmt && !lint && !check && !clippy;
+      assert.equal(result.status === 0, ok, result.stdout + result.stderr);
+      assert.match(result.stdout, /fmt-out/);
+      assert.match(result.stdout, /lint-out/);
+      assert.match(result.stdout, /cargo check --locked --workspace --all-targets --exclude ardia-state --exclude ardia-ui/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+  for (const [full, runClippy, expectCheck, expectClippy] of [
+    ["false", "true", false, true],
+    ["false", "false", false, false],
+    ["true", "false", true, false],
+  ]) {
+    const tmp = mkdtempSync(join(tmpdir(), "gpui-lint-mode-"));
+    try {
+      const result = spawnSync("bash", ["-eo", "pipefail", "-c", harness], {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          RUNNER_TEMP: tmp,
+          FULL: full,
+          RUN_CLIPPY: runClippy,
+          GPUI_CRATES: runClippy === "true" ? "ardia-state" : "none",
+          FMT_RC: "0",
+          LINT_RC: "0",
+          CHECK_RC: "0",
+          CLIPPY_RC: "0",
+        },
+      });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, /fmt-out/);
+      assert.match(result.stdout, /lint-out/);
+      assert.equal(/check-out|cargo check/.test(result.stdout), expectCheck, result.stdout);
+      assert.equal(/clippy-out/.test(result.stdout), expectClippy, result.stdout);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
 test("GPUI aggregators allow planned skips and reject missing jobs and failed reports", () => {
   const text = workflow("gpui.yml");
   const check = (job, env, success) => {
