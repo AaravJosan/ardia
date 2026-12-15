@@ -476,7 +476,6 @@ Log("stop_fn_(now)", 'x', 1'000);
         configure = next(line for line in patch.splitlines() if 'bubble->SetStayInPage' in line)
         probe = r"""
 #include <cassert>
-#include <initializer_list>
 
 namespace gfx {
 struct Rect { int x, y, width, height; };
@@ -489,6 +488,7 @@ struct Bubble {
   Point top_left{272, 130}, position_{-1, 617};
   Size size_;
   gfx::Rect bounds{};
+  bool rtl = false, contains_mouse_ = false;
   int moves = 0;
 """ + added_code('bool stay_in_page_') + added_code('void SetStayInPage') + r"""
   void SetBounds(gfx::Rect rect) { bounds = rect; ++moves; }
@@ -502,69 +502,77 @@ struct Bubble {
 """ + added_code('status_bubble_->show_at_top_') + r"""
   }
   void Exit() {
+    contains_mouse_ = false;
 """ + added_code('if (left_content)') + r"""
   }
   void ReplaceExpandedLink(Point last_mouse_moved_location_) {
-    const bool contains_mouse_ = true;
 """ + added_code('if (is_expanded_ && !url.is_empty())') + r"""
   }
-  void AvoidMouse(Point location) { Move(location.left, location.top); }
   void Move(int x, int y) {
+    contains_mouse_ = true;
+    AvoidMouse({x, y});
+  }
+  void AvoidMouse(Point location) {
     const int kMousePadding = 20;
     auto* base_view_ = &page;
-    Point location{x, y}, relative_location{x, y - top_left.y() - position_.y()};
+    const int x = location.x() - top_left.x();
+    Point relative_location{rtl ? 881 - x : x - position_.x(),
+                            location.y() - top_left.y() - position_.y()};
 """ + added_code('const bool at_top') + r"""
     ++ordinary_moves;
   }
   int ordinary_moves = 0;
 };
-void check(bool normal, bool supports_strip, bool hosted) {
+void check(bool normal, bool supports_strip, bool hosted, bool rtl = false) {
   const auto GetIsNormalType = [=] { return normal; };
   const auto GetSupportsTabStrip = [=] { return supports_strip; };
   Bubble preview;
   auto* bubble = &preview;
 """ + configure[1:] + r"""
-  preview.Move(84, 769);
   if (!hosted) {
+    preview.Move(356, 769);
     assert(preview.ordinary_moves == 1 && !preview.moves);
     preview.Exit();
     assert(preview.bounds.y == 747);
     return;
   }
-  assert(!preview.ordinary_moves);
-  for (int x : {-1, 646}) {
-    preview.position_.left = x;
-    preview.Move(84, 769);
-    preview.RepositionPopup();
-    assert(preview.bounds.x == 272 + x && preview.bounds.y == 129);
-    const int moves = preview.moves;
-    preview.Move(84, 727);
-    preview.Move(84, 728);
-    assert(preview.moves == moves);
-    preview.Move(84, 721);
-    assert(preview.bounds.y == 747);
-    preview.Move(270, 769);
-    assert(preview.bounds.y == 747);
-    preview.ReplaceExpandedLink({84, 769});
-    assert(preview.bounds.y == 129);
-    const int moves_before_exit = preview.moves;
-    preview.Exit();
-    assert(preview.moves == moves_before_exit && preview.bounds.y == 129);
-    preview.size_.w = 480;
-    preview.RepositionPopup();
-    assert(preview.bounds.y == 129 && preview.bounds.width == 480);
-    preview.HideInstantly();
-    preview.size_.w = 236;
-    preview.RepositionPopup();
-    assert(preview.bounds.y == 747);
-  }
+  preview.rtl = rtl;
+  preview.position_.left = rtl ? 646 : -1;
+  const int x = rtl ? 1069 : 356;
+  preview.RepositionPopup();
+  preview.Move(x, 727);
+  assert(preview.bounds.y == 747);
+  preview.Move(x, 728);
+  assert(preview.bounds.x == (rtl ? 918 : 271) && preview.bounds.y == 129);
+  const int moves = preview.moves;
+  preview.Move(x, 724);
+  assert(preview.moves == moves);
+  preview.Move(x, 723);
+  assert(preview.bounds.y == 747);
+  preview.Move(rtl ? 883 : 542, 769);
+  assert(preview.bounds.y == 747);
+  preview.ReplaceExpandedLink({x, 769});
+  assert(preview.bounds.y == 129);
+  const int moves_before_exit = preview.moves;
+  preview.Exit();
+  preview.ReplaceExpandedLink({x, 400});
+  assert(preview.moves == moves_before_exit && preview.bounds.y == 129);
+  preview.size_.w = 480;
+  preview.RepositionPopup();
+  assert(preview.bounds.y == 129 && preview.bounds.width == 480);
+  preview.HideInstantly();
+  preview.size_.w = 236;
+  preview.RepositionPopup();
+  assert(preview.bounds.y == 747);
   preview.page.h = 90;
   preview.position_.top = 46;
-  preview.Move(84, 160);
+  preview.Move(x, 160);
   assert(!preview.show_at_top_);
+  assert(!preview.ordinary_moves);
 }
 int main() {
   check(true, false, true);
+  check(true, false, true, true);
   check(true, true, false);
   check(false, false, false);
 }
