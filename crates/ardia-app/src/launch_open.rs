@@ -360,7 +360,7 @@ mod tests {
     use ardia_state::windows::WindowKind;
     use serde_json::json;
 
-    use crate::coordinator::{AppCoordinator, CoordinatorConfig, ShellEffect};
+    use crate::coordinator::{AppCoordinator, CoordinatorConfig};
 
     fn app(patch: SettingsPatch) -> Arc<AppCoordinator> {
         let store = Arc::new(BrowserStore::in_memory(
@@ -919,6 +919,8 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_new_window_launch_opens_its_links_in_a_window_of_their_own() {
+        use crate::coordinator::ShellEffect;
+
         let _scope = crate::control_scope::ControlScope::isolated();
         let app = app(links_first());
         let before = windows(&app, WindowKind::Main).len();
