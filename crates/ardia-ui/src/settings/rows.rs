@@ -2,7 +2,7 @@ use crate::host::ProfileFlagKind as Flag;
 use crate::host::UtilityWindowKind;
 use crate::primitives::icons::Icon;
 use ardia_state::settings::{OnLaunch, Settings};
-use ardia_state::shortcuts::{Platform, key_text};
+
 #[cfg(test)]
 use std::collections::HashSet;
 
@@ -269,8 +269,7 @@ pub struct System {
     pub official_cli: bool,
     pub official_cli_installed: bool,
     pub official_ai: bool,
-    pub global_shortcut: bool,
-    pub haptics: bool,
+    pub input: InputCapabilities,
     pub top_tabs: Option<bool>,
 }
 
@@ -335,8 +334,8 @@ impl Row {
             When::OfficialCli => system.official_cli,
             When::NoOfficialCli => !system.official_cli_installed,
             When::OfficialAi => system.official_ai,
-            When::GlobalShortcut => system.global_shortcut,
-            When::Haptics => system.haptics,
+            When::GlobalShortcut => system.input.global_shortcut,
+            When::Haptics => system.input.haptics,
             When::Always
             | When::Sidebar
             | When::TopTabs
@@ -420,7 +419,9 @@ impl Row {
 }
 
 use super::platform_rows::{ADDRESS_BAR_ACTION, AUTO_UPDATE_EXPLAINS, MIDDLE_CLICK_AUTOSCROLL};
-pub use super::platform_rows::{APP_ICON_PLACES, AUTO_UPDATE_TITLE};
+pub use super::platform_rows::{
+    APP_ICON_PLACES, AUTO_UPDATE_TITLE, InputCapabilities, keys_for, shown_keys,
+};
 
 const fn row(
     id: &'static str,
@@ -809,7 +810,7 @@ pub const ROWS: &[Row] = &[
     row("profiles.siteSettings", Profiles, "This profile", "Site settings", Link(Act::Command(crate::settings::subpages::OPEN_SITES)))
         .says("Permissions, autoplay, notifications and zoom.")
         .keys("camera microphone location popups cookies javascript clear site data website settings site permissions autoplay notifications zoom levels permissions"),
-    row("profiles.themeColor", Profiles, "This profile", "Colour", Control::Custom(C::ProfileColour))
+    row("profiles.themeColor", Profiles, "This profile", "Color", Control::Custom(C::ProfileColour))
         .says("Pick a theme color and edit it: colors, intensity, blur, noise and direction.")
         .keys("theme theme colour theme color color gradient custom theme custom colour edit theme reset theme intensity pass-through blur noise grain direction tint"),
     row("profiles.containers", Profiles, "Containers", "Containers", Control::Custom(C::Containers))
@@ -1309,21 +1310,6 @@ pub fn custom_new_tab_url(typed: &str) -> Option<String> {
     ardia_state::new_tab_home::home_address(typed)
 }
 
-pub fn keys_for(text: &str, platform: Platform) -> String {
-    if platform.is_mac() {
-        return text.to_owned();
-    }
-    let text = text
-        .replace("⌃Tab", "Ctrl+Tab")
-        .replace("⌃1–⌃9", "⌥1–⌥9")
-        .replace("⌘Q", "Ctrl+Shift+Q");
-    key_text(&text, platform).into_owned()
-}
-
-pub fn shown_keys(text: &str) -> gpui::SharedString {
-    keys_for(crate::i18n::tr(text), Platform::current()).into()
-}
-
 pub fn rows_for(pane: Pane) -> impl Iterator<Item = &'static Row> {
     ROWS.iter().filter(move |row| row.pane == pane)
 }
@@ -1756,8 +1742,10 @@ mod tests {
             official_cli: true,
             official_cli_installed: false,
             official_ai: true,
-            global_shortcut: true,
-            haptics: true,
+            input: InputCapabilities {
+                global_shortcut: true,
+                haptics: true,
+            },
             top_tabs: None,
         }
     }

@@ -1205,44 +1205,37 @@ pub(super) fn frame_lights(scale: f32) -> Div {
         .debug_selector(|| "onboarding-preview-lights".into())
 }
 
-pub fn preview_draws_traffic_lights(platform: Platform, style: WindowButtons) -> bool {
-    platform == Platform::Mac || style == WindowButtons::TrafficLights
+fn preview_draws_traffic_lights(platform: Platform, style: WindowButtons) -> bool {
+    platform == Platform::Mac
+        || (platform == Platform::Linux && style == WindowButtons::TrafficLights)
 }
 
 fn lights_at(scale: f32, x: f32, y: f32) -> Div {
     use gpui::px;
     const COLORS: [u32; 3] = [0xFF5F57, 0xFEBC2E, 0x28C840];
-    let shown = if preview_draws_traffic_lights(
+    if !preview_draws_traffic_lights(
         crate::window::caption_buttons::platform(),
         crate::window::caption_buttons::style(),
     ) {
-        COLORS.len()
-    } else {
-        0
-    };
+        return div();
+    }
     div()
         .absolute()
         .left(px((x - 6.) * scale))
         .top(px((y - 6.) * scale))
         .w(px(52. * scale))
         .h(px(12. * scale))
-        .children(
-            COLORS
-                .into_iter()
-                .take(shown)
-                .enumerate()
-                .map(|(i, color)| {
-                    div()
-                        .absolute()
-                        .left(px(i as f32 * 20. * scale))
-                        .top_0()
-                        .size(px(12. * scale))
-                        .rounded_full()
-                        .bg(c(RgbaColor::hex(color)))
-                        .border(px(0.5))
-                        .border_color(c(RgbaColor::black(0.14)))
-                }),
-        )
+        .children(COLORS.into_iter().enumerate().map(|(i, color)| {
+            div()
+                .absolute()
+                .left(px(i as f32 * 20. * scale))
+                .top_0()
+                .size(px(12. * scale))
+                .rounded_full()
+                .bg(c(RgbaColor::hex(color)))
+                .border(px(0.5))
+                .border_color(c(RgbaColor::black(0.14)))
+        }))
 }
 
 fn favicon(k: Kit, t: Tab, size: f32) -> AnyElement {
