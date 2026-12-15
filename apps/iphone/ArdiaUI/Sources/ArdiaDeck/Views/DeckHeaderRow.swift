@@ -113,6 +113,8 @@ struct DeckMoreMenu: View {
   @State private var showing = false
   @State private var pending: ShellEvent?
   @State private var pendingEditor: DeckGroupEditor?
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .body) private var maxMenuWidth: CGFloat = 240
 
   var body: some View {
     Button {
@@ -132,7 +134,8 @@ struct DeckMoreMenu: View {
         ScrollView { menuContent }
           .scrollBounceBehavior(.basedOnSize)
       }
-      .frame(idealWidth: 300, maxHeight: 480)
+      .frame(maxHeight: 480)
+      .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
       .tint(.primary)
       .presentationCompactAdaptation(.popover)
       .onDisappear(perform: flushPending)
@@ -168,6 +171,7 @@ struct DeckMoreMenu: View {
       DeckMenuRow(title: "Settings", systemImage: "gearshape") { open(.present(.settings(page: nil))) }
     }
     .padding(.vertical, Spacing.hairline)
+    .frame(maxWidth: maxMenuWidth)
   }
 
   private func choose(_ mode: DeckLayoutMode) {

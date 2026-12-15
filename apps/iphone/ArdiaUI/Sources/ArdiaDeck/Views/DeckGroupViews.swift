@@ -37,6 +37,7 @@ struct DeckGroupMenuRow: View {
   let onRename: () -> Void
   let onUngroup: () -> Void
 
+  @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .body) private var glyph: CGFloat = 24
 
   var body: some View {
@@ -47,11 +48,18 @@ struct DeckGroupMenuRow: View {
             .fontWeight(.semibold)
             .frame(width: glyph)
             .accessibilityHidden(true)
-          Text(group.name)
-            .lineLimit(1)
-          Spacer(minLength: Spacing.small)
-          Text(TabGroupCopy.tabCount(group.tabIDs.count))
-            .foregroundStyle(.secondary)
+          let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: Spacing.small))
+          layout {
+            Text(group.name)
+              .lineLimit(1)
+              .frame(maxWidth: .infinity, alignment: .leading)
+            Text(TabGroupCopy.tabCount(group.tabIDs.count))
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
+              .layoutPriority(1)
+          }
         }
         .font(.body)
         .foregroundStyle(.primary)
