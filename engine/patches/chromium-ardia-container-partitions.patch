@@ -105,7 +105,7 @@
      RuntimeFeatureStateDocumentData* rfs_document_data_from_creator =
          RuntimeFeatureStateDocumentData::GetForCurrentDocument(creator_frame);
 +    if (!rfs_document_data_from_creator &&
-+        !creator_frame->has_committed_any_navigation_ &&
++        creator_frame->last_committed_url_.is_empty() &&
 +        !creator_frame->parent_ &&
 +        GetContentClient()->browser()->ShouldInheritStoragePartition(
 +            creator_frame->GetSiteInstance()
