@@ -15,7 +15,6 @@ use crate::media::compact::{Hold, focusable};
 use crate::media::mini_player::{MediaTokens, now_ms};
 use crate::media::session::{MediaAction, Session, format_time};
 use crate::primitives::a11y::{Accessible, Role};
-use crate::primitives::controls::slider_key;
 use crate::primitives::tokens::{line_height, type_size};
 use crate::scale::px;
 use crate::window::chrome::Chrome;
@@ -202,14 +201,20 @@ fn seek_by(host: &Arc<dyn UiHost>, tab: &TabId, duration: f64, key: &gpui::Keyst
     let Some(session) = host.media_session(tab) else {
         return false;
     };
-    let at = (session.now.position_at(now_ms()) / duration).clamp(0.0, 1.0) as f32;
-    let steps = (duration / KEY_STEP_SECONDS).round().max(1.0) as u32;
-    let Some(next) = slider_key(key, at, Some(steps)) else {
+    if key.modifiers.modified() {
         return false;
+    }
+    let at = session.now.position_at(now_ms());
+    let next = match key.key.as_str() {
+        "left" | "down" => at - KEY_STEP_SECONDS,
+        "right" | "up" => at + KEY_STEP_SECONDS,
+        "home" => 0.0,
+        "end" => duration,
+        _ => return false,
     };
     host.send(HostCommand::Media(
         tab.clone(),
-        MediaAction::SeekTo(f64::from(next) * duration),
+        MediaAction::SeekTo(next.clamp(0.0, duration)),
     ));
     true
 }

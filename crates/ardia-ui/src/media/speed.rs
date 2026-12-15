@@ -215,7 +215,7 @@ pub struct Shown {
     pub moving: bool,
 }
 
-pub fn picker(key: &str, tab: &TabId, allowed: bool, now: Instant) -> Shown {
+pub fn picker(key: &str, tab: &TabId, allowed: bool, wanted: bool, now: Instant) -> Shown {
     PICKERS.with_borrow_mut(|pickers| {
         let picker = pickers.entry(key.to_owned()).or_default();
         if picker.tab.as_ref() != Some(tab) {
@@ -224,7 +224,7 @@ pub fn picker(key: &str, tab: &TabId, allowed: bool, now: Instant) -> Shown {
                 ..Picker::default()
             };
         }
-        if !allowed {
+        if !allowed || (!wanted && picker.claim != Some(Claim::Rate)) {
             picker.open = false;
             picker.keyboard = false;
             picker.claim = None;

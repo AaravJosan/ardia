@@ -83,7 +83,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
     }
     let row = lay_out(width, m, rate.is_some(), &wanted_controls);
     let rate = rate.filter(|_| row.speed);
-    let picker = speed::picker(key, &tab.id, wanted && enabled && rate.is_some(), now);
+    let picker = speed::picker(key, &tab.id, enabled && rate.is_some(), wanted, now);
     let placed = &row.placed;
     let speed_x = row.speed_x(m);
     let open = pill_openness(key, &tab.id, now);
