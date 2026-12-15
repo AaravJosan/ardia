@@ -535,13 +535,12 @@ impl Bin {
 }
 
 pub fn link_target_path(program: &Program, plugin: &str, places: &Places) -> PathBuf {
-    if let Some(launcher) = os::browser_launcher(&places.shadowable, &program.name) {
-        return launcher;
-    }
-    places
-        .plugin_store(plugin)
-        .join(CURRENT)
-        .join(&program.path)
+    os::browser_launcher(&places.shadowable, &program.name).unwrap_or_else(|| {
+        places
+            .plugin_store(plugin)
+            .join(CURRENT)
+            .join(&program.path)
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
