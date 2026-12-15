@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from phone_app_icons import MAC, PARTS, ROOT, SOURCE
+from phone_app_icons import MAC, ROOT, SOURCE
 
 OUT = ROOT / "output/brand/ardia/final"
 UI = ROOT / "crates/ardia-ui/assets"
@@ -16,17 +16,24 @@ LZ = Image.Resampling.LANCZOS
 
 
 def desktop():
+    tile = Image.open(SOURCE / "app-icon.png").convert("RGBA")
     catalog = MAC / "AppIcon.appiconset"
     for entry in json.loads((catalog / "Contents.json").read_text())["images"]:
         size = int(entry["size"].split("x")[0]) * int(entry["scale"][0])
         shutil.copyfile(OUT / f"icon-{size}.png", catalog / entry["filename"])
-    for part in PARTS:
-        shutil.copyfile(MAC / f"AppIcon.icon/Assets/{part}-dark.png", MAC / f"AppIcon-Dev.icon/Assets/{part}.png")
     for target in (UI / "ntp-mark").glob("*.png"):
         profile, part = target.stem.split("-")
         prefix = "ntp-mark" if profile == "green" else f"ntp-mark-{profile}"
         shutil.copyfile(OUT / f"{prefix}-{part}@2x.png", target)
     shutil.copyfile(OUT / "new-tab-mark@2x.png", UI / "new-tab-mark.png")
+    tile_512 = tile.resize((512, 512), LZ)
+    for dest in (
+        UI / "app-icon.png",
+        UI / "onboarding/app-icon.png",
+        ROOT / "apps/browser/assets/app-icon.png",
+        ROOT / "extras/raycast-ardia/assets/icon.png",
+    ):
+        tile_512.save(dest)
     action = ROOT / "apps/phone/ios/Action/Assets.xcassets/AppIcon.appiconset/OpenInArdia.png"
     mask = Image.open(OUT / "new-tab-mark-512.png").resize((606, 606), LZ)
     image = Image.new("RGBA", (1024, 1024))
@@ -35,6 +42,13 @@ def desktop():
 
 
 def web():
+    tile = Image.open(SOURCE / "app-icon.png").convert("RGBA")
+    tile.resize((256, 256), LZ).save(ROOT / "apps/site/src/assets/app-icon.png")
+    shutil.copyfile(SOURCE / "app-icon.svg", ROOT / "apps/site/src/assets/app-icon.svg")
+    tile.resize((64, 64), LZ).save(ROOT / "apps/site/public/favicon.png")
+    tile.save(ROOT / "apps/site/public/favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
+    tile.resize((128, 128), LZ).save(ROOT / "apps/dashboard/public/app-icon.png")
+    tile.resize((64, 64), LZ).save(ROOT / "apps/dashboard/public/favicon.png")
     for folder in ("apps/docs", "apps/site/public"):
         shutil.copyfile(OUT / "apple-touch-icon.png", ROOT / folder / ("apple-icon.png" if folder == "apps/docs" else "apple-touch-icon.png"))
     shutil.copyfile(ROOT / "apps/site/public/favicon.ico", ROOT / "apps/docs/public/favicon.ico")

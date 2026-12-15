@@ -40,6 +40,7 @@ pub mod switch_tab;
 pub mod sync_api;
 pub mod theme_editor;
 pub mod window;
+pub mod winter_icon;
 
 #[cfg(test)]
 mod tests;

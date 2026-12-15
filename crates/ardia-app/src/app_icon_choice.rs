@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use ardia_theme::winter_icon::WinterIconThemeKey;
+
 pub const DEFAULTS_KEY: &str = "ACAppIcon";
 
 pub const PREVIEW_PIXELS: isize = 112;
@@ -196,6 +198,71 @@ pub fn taskbar_ico(id: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+static ACTIVE_THEME: Mutex<Option<WinterIconThemeKey>> = Mutex::new(None);
+
+fn active_theme_key() -> Option<WinterIconThemeKey> {
+    *ACTIVE_THEME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub fn theme_override_for(
+    saved: &'static str,
+    theme: Option<&str>,
+    bundle_icon: Option<&str>,
+    active_theme: Option<WinterIconThemeKey>,
+) -> Option<WinterIconThemeKey> {
+    if saved != "default" || bundle_icon == Some(DEV_BUNDLE_ICON) || restyles_icons(theme) {
+        None
+    } else {
+        active_theme
+    }
+}
+
+pub fn active_theme_override() -> Option<WinterIconThemeKey> {
+    theme_override_for(
+        current(),
+        platform::icon_theme().as_deref(),
+        platform::bundle_icon_name().as_deref(),
+        active_theme_key(),
+    )
+}
+
+fn active_theme_preview_png(side: u32) -> Option<Vec<u8>> {
+    let key = theme_override_for(
+        "default",
+        platform::icon_theme().as_deref(),
+        platform::bundle_icon_name().as_deref(),
+        active_theme_key(),
+    )?;
+    ardia_ui::winter_icon::rasterize_themed_mac_icon_png(key.accent(), key.dark, side)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn theme_override_png(size: u32) -> Option<Vec<u8>> {
+    let key = active_theme_override()?;
+    ardia_ui::winter_icon::rasterize_themed_mac_icon_png(key.accent(), key.dark, size)
+}
+
+pub fn sync_theme(seed: Option<(ardia_theme::RgbaColor, bool)>) {
+    let next = seed.map(|(color, dark)| WinterIconThemeKey::from_rgba(color, dark));
+    {
+        let mut slot = ACTIVE_THEME
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *slot == next {
+            return;
+        }
+        *slot = next;
+    }
+    if let Ok(mut cache) = previews().lock() {
+        cache.remove("default");
+    }
+    if shown() == "default" {
+        platform::show("default");
+    }
+}
+
 pub fn preview(id: &str) -> Option<Arc<gpui::Image>> {
     let variant = VARIANTS.iter().find(|variant| variant.id == id)?;
     if let Ok(cache) = previews().lock()
@@ -206,7 +273,8 @@ pub fn preview(id: &str) -> Option<Arc<gpui::Image>> {
     let side = PREVIEW_PIXELS as u32;
     let bytes = match variant.artwork {
         Some(bytes) => downscale_png(bytes, side).unwrap_or_else(|| bytes.to_vec()),
-        None => platform::bundle_icon_png()
+        None => active_theme_preview_png(side)
+            .or_else(platform::bundle_icon_png)
             .or_else(|| downscale_png(DEFAULT_ARTWORK, side))
             .unwrap_or_else(|| DEFAULT_ARTWORK.to_vec()),
     };
@@ -371,6 +439,9 @@ pub fn restore() {
 
 pub fn restyle() {
     ardia_telemetry::counts::count("app_icon_restyles");
+    if let Ok(mut cache) = previews().lock() {
+        cache.remove("default");
+    }
     platform::apply(shown(), None);
 }
 
@@ -500,14 +571,20 @@ mod platform {
         (path.extension().is_some_and(|ext| ext == "app")).then_some(path)
     }
 
+    const DOCK_ICON_PIXELS: u32 = 512;
+
+    fn image_from_png(bytes: &[u8]) -> Option<Retained<AnyObject>> {
+        let data = NSData::with_bytes(bytes);
+        let alloc: objc2::rc::Allocated<AnyObject> = unsafe { msg_send![class!(NSImage), alloc] };
+        unsafe { msg_send![alloc, initWithData: &*data] }
+    }
+
     fn image_of(id: &str) -> Option<Retained<AnyObject>> {
         let bytes = VARIANTS
             .iter()
             .find(|variant| variant.id == id)
             .and_then(|variant| variant.artwork)?;
-        let data = NSData::with_bytes(bytes);
-        let alloc: objc2::rc::Allocated<AnyObject> = unsafe { msg_send![class!(NSImage), alloc] };
-        unsafe { msg_send![alloc, initWithData: &*data] }
+        image_from_png(bytes)
     }
 
     fn resource_icon() -> Option<Retained<AnyObject>> {
@@ -570,6 +647,9 @@ mod platform {
     }
 
     fn set_app_icon(image: Option<&AnyObject>) {
+        if objc2::MainThreadMarker::new().is_none() {
+            return;
+        }
         let Some(app) = app() else {
             return;
         };
@@ -1016,8 +1096,19 @@ mod platform {
         LAUNCH_ICON.note_shown(id);
         match (id, LAUNCH_ICON.for_default()) {
             ("default", DefaultDock::LeaveUsersIcon) => {}
-            ("default", DefaultDock::Reset) => set_app_icon(None),
-            ("default", DefaultDock::BundleArtwork) => set_app_icon(resource_icon().as_deref()),
+            ("default", default_dock) => {
+                if let Some(bytes) = super::theme_override_png(DOCK_ICON_PIXELS)
+                    && let Some(image) = image_from_png(&bytes)
+                {
+                    set_app_icon(Some(&image));
+                    return;
+                }
+                match default_dock {
+                    DefaultDock::LeaveUsersIcon => {}
+                    DefaultDock::Reset => set_app_icon(None),
+                    DefaultDock::BundleArtwork => set_app_icon(resource_icon().as_deref()),
+                }
+            }
             _ => set_app_icon(image_of(id).as_deref()),
         }
     }
@@ -1582,6 +1673,69 @@ mod tests {
         assert_eq!(shown_for("plum", Some("ClearLight"), None), "default");
         assert_eq!(shown_for("plum", Some("RegularDark"), None), "plum");
         assert_eq!(shown_for("plum", None, Some(DEV_BUNDLE_ICON)), "default");
+    }
+
+    #[test]
+    fn theme_override_activates_only_for_regular_default_icon_and_updates_preview() {
+        static TEST_LOCK: Mutex<()> = Mutex::new(());
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        struct ResetTheme;
+        impl Drop for ResetTheme {
+            fn drop(&mut self) {
+                sync_theme(None);
+            }
+        }
+        let _reset = ResetTheme;
+
+        let green = ardia_theme::ProfileColor::Green.spec().swatch;
+        let plum = ardia_theme::ProfileColor::Plum.spec().swatch;
+        let key = WinterIconThemeKey::from_rgba(green, false);
+
+        assert_eq!(
+            theme_override_for("default", None, None, Some(key)),
+            Some(key)
+        );
+        assert_eq!(
+            theme_override_for("default", Some("RegularDark"), None, Some(key)),
+            Some(key)
+        );
+        assert_eq!(theme_override_for("midnight", None, None, Some(key)), None);
+        assert_eq!(
+            theme_override_for("default", Some("TintedDark"), None, Some(key)),
+            None
+        );
+        assert_eq!(
+            theme_override_for("default", Some("ClearLight"), None, Some(key)),
+            None
+        );
+        assert_eq!(
+            theme_override_for("default", None, Some(DEV_BUNDLE_ICON), Some(key)),
+            None
+        );
+        assert_eq!(theme_override_for("default", None, None, None), None);
+
+        sync_theme(None);
+        let uncustomized = preview("default").expect("default preview");
+        sync_theme(Some((green, false)));
+        let themed_green = preview("default").expect("green default preview");
+        sync_theme(Some((plum, true)));
+        let themed_plum_dark = preview("default").expect("plum dark default preview");
+
+        assert_ne!(uncustomized.bytes, themed_green.bytes);
+        assert_ne!(themed_green.bytes, themed_plum_dark.bytes);
+        if current() == "default"
+            && !restyles_icons(platform::icon_theme().as_deref())
+            && platform::bundle_icon_name().as_deref() != Some(DEV_BUNDLE_ICON)
+        {
+            assert_eq!(
+                active_theme_override(),
+                Some(WinterIconThemeKey::from_rgba(plum, true))
+            );
+            let dock_png = theme_override_png(128).expect("dock override png");
+            assert!(dock_png.starts_with(b"\x89PNG"));
+        }
     }
 
     #[cfg(not(target_os = "macos"))]

@@ -10,8 +10,8 @@ cp "$NM/@fontsource-variable/martian-mono/files/martian-mono-latin-wdth-normal.w
 ICON="$R/crates/ardia-app/resources/AppIcon.icon"
 ICTOOL="/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool"
 if [ -x "$ICTOOL" ]; then
-  "$ICTOOL" "$ICON" --export-image --output-file "$V/public/brand/app-icon.png" --platform macOS --rendition Default --width 512 --height 512 --scale 2 --design-generation 26 >/dev/null
-  "$ICTOOL" "$ICON" --export-image --output-file "$V/public/brand/app-icon-dark.png" --platform macOS --rendition Dark --width 512 --height 512 --scale 2 --design-generation 26 >/dev/null
+  "$ICTOOL" "$ICON" --export-image --output-file "$V/public/brand/app-icon.png" --platform macOS --rendition Default --width 512 --height 512 --scale 2 --design-generation 27 >/dev/null
+  "$ICTOOL" "$ICON" --export-image --output-file "$V/public/brand/app-icon-dark.png" --platform macOS --rendition Dark --width 512 --height 512 --scale 2 --design-generation 27 >/dev/null
 else
   cp "$R/crates/ardia-app/resources/AppIcon.appiconset/icon_512x512_2x.png" "$V/public/brand/app-icon.png"
   cp "$R/crates/ardia-app/resources/AppIcon.appiconset/icon_512x512_2x.png" "$V/public/brand/app-icon-dark.png"

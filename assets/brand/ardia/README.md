@@ -1,25 +1,24 @@
 # Ardia winter icons
 
-The winter mark has a glacier ridge (`#A8C8E2`), a spruce ridge (`#163846`) and a solstice sun (`#EEC15E`). Preserve the same silhouette and layer order in every palette. Keep the Dev build’s circuit board visible. Use the single-color silhouette for template images.
+The winter mark has a glacier ridge (`#A8C8E2`), a spruce ridge (`#163846`) and a solstice sun (`#EEC15E`). Preserve the same silhouette and layer order in every palette. `AppIcon-Dev.icon` uses the Obsidian Blueprint Liquid Glass theme (carbon-slate plate with subtle etched drafting grid, titanium-ice back ridge, deep spruce-cobalt front ridge, and copper-amber sun). Use the single-color silhouette for template images.
 
 ## Regeneration
 
-Use Python 3 with Pillow and WebP support on a Mac with Xcode 26 and Icon Composer. Run from the repository root.
+Use Python 3 with Pillow and WebP support on a Mac with Xcode 26+ and Icon Composer (`ictool --design-generation 27`). Run from the repository root.
 
 ```sh
-python3 assets/brand/ardia/build.py
-python3 assets/brand/ardia/install.py
-python3 assets/brand/ardia/phone_app_icons.py
+uv run --with pillow python3 assets/brand/ardia/phone_app_icons.py
+uv run --with pillow python3 assets/brand/ardia/build.py
+uv run --with pillow python3 assets/brand/ardia/install.py
+uv run --with pillow python3 assets/brand/ardia/phone_app_icons.py --report
 node --test apps/phone/scripts/appIconSet.test.mjs
 ```
 
-- The primary Icon Composer documents live in `crates/ardia-app/resources/AppIcon.icon` and `apps/phone/ios/App/AppIcon.icon`. Keep the light, dark and tinted layers in sync. The 1024 px reference exports in `source/` are the glass tile, the gradient mark and the flat mark. Refresh these first when changing the silhouette or primary colors.
-- `build.py` reads the original layer masks and writes the Mac sizes, opaque touch icon, monochrome glyph and separate New Tab animation layers at 1×, 2× and 3× to `output/brand/ardia/final/`.
-- `install.py` installs the Mac catalog, Dev layers, New Tab assets, iOS action icon, touch icons, docs favicons, Chromium product images, notification helper catalog and Windows ICO. Changing engine inputs takes effect in the next engine builds. Keep the Windows ICO sizes and Android adaptive safe area intact.
-- `phone_app_icons.py` renders all seven glass and seven minimal choices from the same palette definitions. It updates Mac alternates, iOS alternates, Android adaptive layers and Settings previews. The default Android launcher also has a vector fallback. Keep its gradients aligned with the React Native, Swift and Kotlin logo components. Keep the existing choice identifiers so saved preferences still resolve.
-- `python3 assets/brand/ardia/phone_app_icons.py --report` compares the centers of Mac and phone artwork without writing files. Check the edges visually at 16, 32 and 64 px. Check all four corners on phone previews. Phone tiles must be opaque so the OS can mask them.
-
-When changing the primary art, also check the site and dashboard headers, docs wordmarks, favicon, share cards, press kit, onboarding and Raycast icon. The site splits the sun and hills for animation. Keep their transparent bounds aligned.
+- The primary Icon Composer documents live in `crates/ardia-app/resources/AppIcon.icon` and `apps/phone/ios/App/AppIcon.icon` with vector `.svg` layers and matching 1024 px `.png` masks. Keep light, dark and tinted layers in sync. `source/app-icon.png` is captured from Apple’s native macOS 27 `IconServices` renderer (`actool` + `NSWorkspace.shared.icon(forFile:)`); `source/app-icon.svg` is its pure-vector Liquid Glass counterpart.
+- `phone_app_icons.py` compiles and renders all seven glass and seven minimal choices from the same palette definitions via native macOS 27 `IconServices` and `ictool --design-generation 27`. It writes `source/app-icon.png`, Mac alternates, iOS alternates, Android adaptive layers and Settings previews. Keep the existing choice identifiers so saved preferences still resolve.
+- `build.py` downsamples the native macOS 27 capture for `AppIcon.appiconset`, writes the opaque touch icon, monochrome glyph and separate New Tab animation layers at 1×, 2× and 3× to `output/brand/ardia/final/`.
+- `install.py` installs the Mac catalog, Dev SVG/PNG layers, New Tab and UI assets, site/docs/dashboard/Raycast icons, iOS action icon, Chromium product images, notification helper catalog and Windows ICO. Changing engine inputs takes effect in the next engine builds. Keep the Windows ICO sizes and Android adaptive safe area intact.
+- `uv run --with pillow python3 assets/brand/ardia/phone_app_icons.py --report` compares the centers of Mac and phone artwork without writing files. Check the edges visually at 16, 32 and 64 px. Check all four corners on phone previews. Phone tiles must be opaque so the OS can mask them.
 
 ## Chromium favicons
 

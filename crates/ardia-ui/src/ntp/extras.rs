@@ -441,7 +441,14 @@ fn check_in(
             leaving.report = true;
             start_leaving(&click_ui, leaving, window, cx);
         })
-        .child(img(app_icon()).flex_none().size(px(CHECK_IN_ICON)))
+        .child(
+            img(crate::winter_icon::themed_app_icon_svg(
+                layer.accent,
+                layer.dark,
+            ))
+            .flex_none()
+            .size(px(CHECK_IN_ICON)),
+        )
         .child(
             div()
                 .flex_1()
@@ -822,7 +829,7 @@ fn postcard(
     )
 }
 
-fn postage_stamp() -> AnyElement {
+fn postage_stamp(accent: RgbaColor) -> AnyElement {
     let frame = Hsla::from(rgba(0x1D1B1A33));
     let ring = Hsla::from(rgba(0x1D1B1A59));
     let label = Hsla::from(rgba(0x1D1B1A80));
@@ -838,7 +845,7 @@ fn postage_stamp() -> AnyElement {
                 .border_color(frame)
                 .rounded(px(6.))
                 .bg(gpui::white())
-                .child(img(app_icon()).size(px(54.))),
+                .child(img(crate::winter_icon::themed_app_icon_svg(accent, false)).size(px(54.))),
         )
         .child(
             div()
@@ -889,7 +896,13 @@ fn notes_page(
         .pr(px(8.))
         .flex()
         .flex_col()
-        .child(div().absolute().right_0().top_0().child(postage_stamp()))
+        .child(
+            div()
+                .absolute()
+                .right_0()
+                .top_0()
+                .child(postage_stamp(layer.accent)),
+        )
         .child(
             div()
                 .mr(px(PAGE_GUTTER))

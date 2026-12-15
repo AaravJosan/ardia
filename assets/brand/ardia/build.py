@@ -2,7 +2,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from phone_app_icons import MAC, PARTS, SOURCE, SUN, gradient, layer, mac_icon, silhouette
+from phone_app_icons import MAC, PARTS, SOURCE, SUN, capture_mac_icon, gradient, layer, silhouette
 
 OUT = Path("output/brand/ardia/final")
 OUT.mkdir(parents=True, exist_ok=True)
@@ -27,13 +27,14 @@ def fit(image, size, fraction, bottom=False):
     return result
 
 
+native_mac, _ = capture_mac_icon(MAC / "AppIcon.icon")
 tile = Image.open(SOURCE / "app-icon.png").convert("RGBA")
-square = gradient("F3F8FD DEEAF6")
+square = gradient("C5D9EA 9BB9D2")
 square.paste(tile, mask=tile)
 square.save(OUT / "tile-square-1024.png")
 square.resize((180, 180), LZ).save(OUT / "apple-touch-icon.png")
 for px in (16, 32, 64, 128, 180, 256, 512, 1024):
-    mac_icon(tile, px).save(OUT / f"icon-{px}.png")
+    native_mac.resize((px, px), LZ).save(OUT / f"icon-{px}.png")
 
 base = [Image.open(MAC / f"AppIcon.icon/Assets/{part}-light.png").convert("RGBA") for part in PARTS]
 mark = Image.open(SOURCE / "mark.png").convert("RGBA")
