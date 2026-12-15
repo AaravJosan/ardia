@@ -642,8 +642,17 @@ fn scratch_dir(tag: &str) -> std::path::PathBuf {
 
 fn drop_paths(cx: &mut TestAppContext, paths: &[std::path::PathBuf]) -> Vec<String> {
     let browser = Browser::open(cx);
-    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
     let at = gpui::point(gpui::px(600.), gpui::px(400.));
+    drop_paths_at(&browser, cx, paths, at)
+}
+
+fn drop_paths_at(
+    browser: &Browser,
+    cx: &mut TestAppContext,
+    paths: &[std::path::PathBuf],
+    at: gpui::Point<gpui::Pixels>,
+) -> Vec<String> {
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
     let paths = gpui::ExternalPaths(paths.iter().cloned().collect());
     visual.simulate_event(gpui::FileDropEvent::Entered {
         position: at,
@@ -671,6 +680,20 @@ fn a_crx_dropped_on_the_window_installs_it(cx: &mut TestAppContext) {
         drop_paths(cx, std::slice::from_ref(&crx)),
         vec![crx.to_string_lossy().into_owned()]
     );
+}
+
+#[gpui::test]
+fn a_crx_dropped_on_a_sidebar_tab_installs_without_opening_a_tab(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let at = super::support::tab_row(&browser, cx, &browser.active()).center();
+    let before = browser.tab_count();
+    let crx = scratch_dir("crx-row-drop").join("blocker.crx");
+    std::fs::write(&crx, b"Cr24").unwrap();
+    assert_eq!(
+        drop_paths_at(&browser, cx, std::slice::from_ref(&crx), at),
+        vec![crx.to_string_lossy().into_owned()]
+    );
+    assert_eq!(browser.tab_count(), before);
 }
 
 #[gpui::test]

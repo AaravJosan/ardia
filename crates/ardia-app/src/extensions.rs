@@ -2142,20 +2142,32 @@ impl AppCoordinator {
         }
     }
 
+    fn crx_install_error(&self, why: impl std::fmt::Display) {
+        self.notify(
+            ardia_state::windows::ToastKind::Error,
+            format!("Couldn't add the extension: {why}"),
+        );
+    }
+
     pub(crate) fn install_dropped_crx(&self, window: &WindowId, path: &str) {
-        let Some((profile, false)) = self.extension_profile(window) else {
-            return;
+        let Some((profile, private)) = self.extension_profile(window) else {
+            return self.crx_install_error("The window closed.");
         };
+        if private {
+            return self.crx_install_error("You can't add extensions in a private window.");
+        }
         self.stage_crx_install(&profile, None, path);
     }
 
     fn stage_crx_install(&self, profile: &ProfileId, tab: Option<EngineTabId>, path: &str) {
-        let (Some(_), Some(dir), Some(data)) = (
-            self.engine(),
-            self.service_profile_dir(profile),
-            self.config.data_dir.clone(),
-        ) else {
-            return;
+        if self.engine().is_none() {
+            return self.crx_install_error("The browser engine is unavailable.");
+        }
+        let Some(dir) = self.service_profile_dir(profile) else {
+            return self.crx_install_error("The profile folder is unavailable.");
+        };
+        let Some(data) = self.config.data_dir.clone() else {
+            return self.crx_install_error("The data folder is unavailable.");
         };
         let active = self.bridge.lock().crx_installs.clone();
         let Some(slot) = CrxInstallSlot::reserve(active) else {
@@ -2185,10 +2197,7 @@ impl AppCoordinator {
             }
         });
         if let Err(problem) = started {
-            self.notify(
-                ardia_state::windows::ToastKind::Error,
-                format!("Couldn't add the extension: {problem}"),
-            );
+            self.crx_install_error(problem);
         }
     }
 
@@ -2226,16 +2235,20 @@ impl AppCoordinator {
 
     pub(crate) fn install_crx_dropped_on_page(&self, tab: Option<EngineTabId>, paths: &[String]) {
         let Some(tab) = tab else {
-            return;
+            return self.crx_install_error("The tab closed.");
         };
         let Some((profile, _)) = self.page_drop_target(tab) else {
-            return;
+            return self.crx_install_error("Drop the file on a tab in a regular window.");
         };
         if paths.len() > 16 || paths.iter().map(String::len).sum::<usize>() > 128 * 1024 {
             ardia_telemetry::counts::count("dropped_crx_refused");
-            return;
+            return self.crx_install_error("Too many files or the file paths are too long.");
         }
-        for path in ardia_ui::host_data::crx_paths(paths) {
+        let paths = ardia_ui::host_data::crx_paths(paths);
+        if paths.is_empty() {
+            return self.crx_install_error("Choose only .crx files that exist on disk.");
+        }
+        for path in paths {
             ardia_telemetry::counts::count("dropped_crx_from_pages");
             self.stage_crx_install(&profile, Some(tab), &path);
         }
@@ -2250,23 +2263,17 @@ impl AppCoordinator {
     ) {
         let staged = match staged {
             Ok(staged) => staged,
-            Err(problem) => {
-                self.notify(
-                    ardia_state::windows::ToastKind::Error,
-                    format!("Couldn't add the extension: {problem}"),
-                );
-                return;
-            }
+            Err(problem) => return self.crx_install_error(problem),
         };
         let Some(engine) = self.engine() else {
-            return;
+            return self.crx_install_error("The browser engine is unavailable.");
         };
         let tab_id = if let Some(tab) = tab {
             let Some((owner, tab_id)) = self.page_drop_target(tab) else {
-                return;
+                return self.crx_install_error("The tab is no longer available.");
             };
             if &owner != profile {
-                return;
+                return self.crx_install_error("The tab changed profiles.");
             }
             Some(tab_id)
         } else {
@@ -2287,10 +2294,7 @@ impl AppCoordinator {
             match installed {
                 Ok(result) if result["canceled"].as_bool() == Some(true) => {}
                 Ok(_) => me.extensions_changed(Some(&folder)),
-                Err(problem) => me.notify(
-                    ardia_state::windows::ToastKind::Error,
-                    format!("Couldn't add the extension: {problem}"),
-                ),
+                Err(problem) => me.crx_install_error(problem),
             }
         });
     }

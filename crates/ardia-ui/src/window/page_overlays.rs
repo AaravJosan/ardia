@@ -598,6 +598,15 @@ pub fn is_crx_input(input: &str) -> bool {
     is_local_file_url(input) && input.to_ascii_lowercase().ends_with(".crx")
 }
 
+pub(crate) fn crx_drop(paths: &[std::path::PathBuf]) -> Option<Msg> {
+    let paths = paths
+        .iter()
+        .map(|path| path.to_str().map(str::to_owned))
+        .collect::<Option<Vec<_>>>()?;
+    let paths = crate::host_data::crx_paths(&paths);
+    (!paths.is_empty()).then_some(Msg::DropFiles(paths))
+}
+
 fn drop_files_on_new_tab(
     paths: &[std::path::PathBuf],
     tab: &TabId,
@@ -610,17 +619,16 @@ fn drop_files_on_new_tab(
     let emit = emit.clone();
     window
         .spawn(cx, async move |cx| {
-            let inputs = cx
+            let msg = cx
                 .background_executor()
-                .spawn(async move { dropped_inputs(&dropped_file_entries(&paths)) })
+                .spawn(async move {
+                    crx_drop(&paths).unwrap_or_else(|| {
+                        let inputs = dropped_inputs(&dropped_file_entries(&paths));
+                        Msg::PaneOverlay(PaneOverlayMsg::DropOnNewTab { tab, inputs })
+                    })
+                })
                 .await;
-            cx.update(|window, cx| {
-                emit.send(
-                    Msg::PaneOverlay(PaneOverlayMsg::DropOnNewTab { tab, inputs }),
-                    window,
-                    cx,
-                )
-            })
+            cx.update(|window, cx| emit.send(msg, window, cx))
         })
         .detach();
 }

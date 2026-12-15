@@ -2256,7 +2256,8 @@ pub fn file_drop(
     index: Option<usize>,
     paths: &gpui::ExternalPaths,
 ) -> Option<Msg> {
-    urls_drop(window, index, dropped_file_urls(paths.paths()), None, false)
+    crate::window::page_overlays::crx_drop(paths.paths())
+        .or_else(|| urls_drop(window, index, dropped_file_urls(paths.paths()), None, false))
 }
 
 pub fn carried_tabs(window: &str, tab: &TabId) -> Vec<TabId> {
