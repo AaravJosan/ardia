@@ -3810,6 +3810,20 @@
         "apps/server/test/platform.test.ts#oauth account linking revokes a pre-registered password"
       ],
       "detected": false
+    },
+    {
+      "id": "macos-user-activity:credentialExchange",
+      "source": "other-app",
+      "guard": "macOS Credential Exchange hands off ASCredentialExchangeActivity via NSUserActivity with an ASCredentialImportToken UUID. AppKit bridge.mm validates NSUUID or UUID-parsable NSString before emitting or cold-launch buffering (capped at 8); bridge_event.rs accepts credentialExchangeImport only on macOS (listed in MAC_ONLY_EVENTS) and requires a canonical 36-char ASCII UUID token. ArdiaCredentialExchange.swift imports via ASCredentialImportManager on macOS 26+, counts unknown/unsupported credential types instead of failing, and caps normalized output at 2,000 items and 4 MiB. credential_exchange.rs re-validates UUID tokens, enforces the 4 MiB byte cap and 2,000-item cap, stores at most 8 pending batches in memory with a 15-minute TTL, wipes secrets with zeroize on drop and after parsing, emits secret-free summaries only, and hands full batches once via take(). host/credential_exchange.rs rejects every call and suppresses events unless the plugin is enabled and explicitly declares capabilities.credentialExchange (never auto-granted by fullAccess).",
+      "checks": [
+        "crates/ardia-engine/src/macos/bridge.mm#EmitOrBufferCredentialToken",
+        "crates/ardia-engine/src/bridge_event.rs#fn valid_credential_exchange_token",
+        "crates/ardia-app/src/credential_exchange.rs#pub fn parse_and_validate_export",
+        "crates/ardia-app/src/credential_exchange.rs#pub fn valid_token",
+        "crates/ardia-app/src/plugins/v3/host/credential_exchange.rs#fn require_access",
+        "crates/ardia-app/src/plugins/v3/host/credential_exchange.rs#plugins_without_credential_exchange_capability_are_rejected"
+      ],
+      "detected": false
     }
   ]
 }

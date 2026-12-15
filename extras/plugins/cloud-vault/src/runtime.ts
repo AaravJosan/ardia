@@ -4,7 +4,7 @@ import { get as storageGet, set as storageSet } from "ardia/storage";
 import { readText, writeText } from "ardia/clipboard";
 import { active, activeChanged, open as openTab } from "ardia/tabs";
 import { message, disconnected, reply, broadcast } from "ardia/extensions";
-import { notify } from "ardia/chrome";
+import * as ardiaChrome from "ardia/chrome";
 import { current as currentTheme, changed as themeChanged } from "ardia/theme";
 import {
   spawn as procSpawn,
@@ -28,8 +28,17 @@ import { handleMessage, panelSnapshot } from "./bridge.ts";
 import type { BridgeMessage, ThemeSnapshot } from "./bridge.ts";
 import { Controller } from "./controller.ts";
 import type { HttpRequest, HttpResponse } from "./api.ts";
-import { IntegrationManager } from "./providers/index.ts";
-import type { ExecFn, ExecOptions, ExecResult, FsLike } from "./providers/index.ts";
+import { CredentialExchangeCoordinator, IntegrationManager } from "./providers/index.ts";
+import type {
+  CredentialExchangeHost,
+  CredentialExchangeStatus,
+  ExecFn,
+  ExecOptions,
+  ExecResult,
+  FsLike,
+  NativeCredentialExchangeBatch,
+  PendingCredentialImportSummary,
+} from "./providers/index.ts";
 import { CryptoQueue } from "./rpc.ts";
 
 const DEFAULT_EXEC_TIMEOUT_MS = 90_000;
@@ -199,6 +208,82 @@ export const integrations = new IntegrationManager({
   homeDir: readHomeDir(),
 });
 
+export const credentialExchange = new CredentialExchangeCoordinator({
+  controller,
+  integrations,
+  notify: (title, body) => {
+    ardiaChrome.notify(title, body).catch(() => {});
+  },
+  now: () => Date.now(),
+});
+
+async function openPluginSettings(): Promise<boolean> {
+  if (!("openSettings" in ardiaChrome) || typeof ardiaChrome.openSettings !== "function") {
+    return false;
+  }
+  try {
+    const result = await ardiaChrome.openSettings();
+    return result !== false;
+  } catch {
+    return false;
+  }
+}
+
+type CredentialExchangeEventSource = {
+  on?: (cb: (payload: unknown) => void) => (() => void) | void;
+  listen?: (cb: (payload: unknown) => void) => (() => void) | void;
+};
+
+type CredentialExchangeModule = {
+  status?: () => Promise<CredentialExchangeStatus>;
+  pending?: () => Promise<PendingCredentialImportSummary[]>;
+  take?: (id: string) => Promise<NativeCredentialExchangeBatch | null>;
+  dismiss?: (id: string) => Promise<boolean>;
+  received?: CredentialExchangeEventSource;
+  failed?: CredentialExchangeEventSource;
+  on?: (event: string, cb: (payload: unknown) => void) => (() => void) | void;
+};
+
+function subscribeExchangeEvent(
+  mod: CredentialExchangeModule,
+  name: "received" | "failed",
+  cb: (payload: unknown) => void,
+): (() => void) | void {
+  const source = name === "received" ? mod.received : mod.failed;
+  if (source && typeof source.on === "function") return source.on(cb);
+  if (source && typeof source.listen === "function") return source.listen(cb);
+  if (typeof mod.on === "function") return mod.on(name, cb);
+  return undefined;
+}
+
+async function loadCredentialExchangeHost(): Promise<CredentialExchangeHost | null> {
+  const loaded = (await import("ardia/credentialExchange").catch(() => null)) as CredentialExchangeModule | null;
+  if (
+    !loaded ||
+    typeof loaded.status !== "function" ||
+    typeof loaded.pending !== "function" ||
+    typeof loaded.take !== "function" ||
+    typeof loaded.dismiss !== "function"
+  ) {
+    return null;
+  }
+  const statusFn = loaded.status;
+  const pendingFn = loaded.pending;
+  const takeFn = loaded.take;
+  const dismissFn = loaded.dismiss;
+  return {
+    status: () => Promise.resolve(statusFn()),
+    pending: () => Promise.resolve(pendingFn()),
+    take: (id: string) => Promise.resolve(takeFn(id)),
+    dismiss: (id: string) => Promise.resolve(dismissFn(id)),
+    onReceived: (cb) => subscribeExchangeEvent(loaded, "received", (payload) => cb(payload as PendingCredentialImportSummary)),
+    onFailed: (cb) =>
+      subscribeExchangeEvent(loaded, "failed", (payload) =>
+        cb((payload ?? {}) as { id?: string; error?: string; reason?: string; message?: string }),
+      ),
+  };
+}
+
 export function companionReady(): boolean {
   return queue.ready;
 }
@@ -209,7 +294,18 @@ export function offerFill(itemId: string): void {
 
 function broadcastState(): void {
   try {
-    broadcast("panel.state", panelSnapshot(controller, queue, active()?.url ?? null, "", themeSnapshot(), integrations.statuses()));
+    broadcast(
+      "panel.state",
+      panelSnapshot(
+        controller,
+        queue,
+        active()?.url ?? null,
+        "",
+        themeSnapshot(),
+        integrations.statuses(),
+        credentialExchange.snapshot(),
+      ),
+    );
   } catch {}
 }
 
@@ -220,6 +316,7 @@ export function startRuntime(): void {
   wired = true;
   controller.subscribe(() => broadcastState());
   integrations.subscribe(() => broadcastState());
+  credentialExchange.subscribe(() => broadcastState());
   activeChanged.on(() => broadcastState());
   themeChanged.on(() => broadcastState());
   message.on((event: BridgeMessage) => {
@@ -230,12 +327,14 @@ export function startRuntime(): void {
         } catch {}
       },
       notify: (title, body) => {
-        notify(title, body).catch(() => {});
+        ardiaChrome.notify(title, body).catch(() => {});
       },
       offerFill,
+      openSettings: openPluginSettings,
       activeUrl: () => active()?.url ?? null,
       theme: themeSnapshot,
       providers: integrations,
+      credentialExchange,
     }).catch(() => {});
   });
   disconnected.on((event: { client: number }) => {
@@ -245,5 +344,7 @@ export function startRuntime(): void {
   controller
     .start()
     .then(() => integrations.start())
+    .then(() => loadCredentialExchangeHost())
+    .then((host) => (host ? credentialExchange.attachHost(host) : undefined))
     .catch(() => {});
 }

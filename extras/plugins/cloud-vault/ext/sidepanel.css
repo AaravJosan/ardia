@@ -569,6 +569,78 @@ select:focus-visible {
   border-color: color-mix(in srgb, var(--ardia-danger) 32%, var(--group-border));
 }
 
+.inline-banner-accent {
+  border-color: color-mix(in srgb, var(--form-accent) 34%, var(--group-border));
+  background: color-mix(in srgb, var(--form-accent) 7%, var(--group-fill));
+}
+
+.inline-banner-top {
+  margin-top: 12px;
+}
+
+.inline-banner-flush {
+  margin: 0;
+}
+
+.exchange-banner-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exchange-banner-item + .exchange-banner-item {
+  padding-top: 8px;
+  border-top: 1px solid var(--ardia-border);
+}
+
+.exchange-banner-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.exchange-banner-title {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--ardia-foreground);
+}
+
+.exchange-banner-sub {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--ardia-muted);
+}
+
+.status-pill-accent {
+  background: color-mix(in srgb, var(--form-accent) 16%, transparent);
+  color: var(--form-accent);
+}
+
+.exchange-callout {
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--ardia-surface);
+  border: 1px solid var(--group-border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.exchange-callout-title {
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 600;
+  color: var(--ardia-foreground);
+}
+
+.exchange-callout-body {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--ardia-muted);
+}
+
 .banner-copy {
   font-size: 12px;
   line-height: 16px;

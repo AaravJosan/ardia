@@ -28,6 +28,9 @@ export const UI_ACTIONS = new Set([
   "providers.importCsv",
   "providers.exportCsv",
   "providers.openApplePasswords",
+  "openSettings",
+  "importCredentialExchange",
+  "dismissCredentialExchange",
 ]);
 
 function originOf(url) {

@@ -1,9 +1,28 @@
 import { utf8 } from "../bytes.ts";
-import type { Login, VaultItem } from "../items.ts";
+import type { Controller } from "../controller.ts";
+import type { Address, Card, Login, Note, VaultItem } from "../items.ts";
 import { parseOrigin } from "../matching.ts";
 import { parseTotp } from "../totp.ts";
-import { LockedError } from "../vault.ts";
-import { formatApplePasswordsCsv, openApplePasswordsApp as openApplePasswords, parsePasswordsCsv } from "./applePasswords.ts";
+import { LockedError, StorageError } from "../vault.ts";
+import {
+  CREDENTIAL_EXCHANGE_MAX_BYTES,
+  CREDENTIAL_EXCHANGE_MAX_ITEMS,
+  formatApplePasswordsCsv,
+  formatCredentialExchangeSummary,
+  openApplePasswordsApp as openApplePasswords,
+  parseCredentialExchangeBatch,
+  parsePasswordsCsv,
+} from "./applePasswords.ts";
+import type {
+  CredentialExchangeHost,
+  CredentialExchangeImportResult,
+  CredentialExchangeSnapshot,
+  ExternalAddress,
+  ExternalCard,
+  ExternalNote,
+  NativeCredentialExchangeBatch,
+  PendingCredentialImportSummary,
+} from "./applePasswords.ts";
 import * as bitwarden from "./bitwarden.ts";
 import * as onepassword from "./onepassword.ts";
 import * as protonpass from "./protonpass.ts";
@@ -797,6 +816,392 @@ export class IntegrationManager {
     return this.lane.enqueue("apple-passwords", async () => this.reconcileAppleCsvUnlocked(csvText, options));
   }
 
+  private async fingerprintCard(card: Pick<Card, "title" | "holder" | "number" | "expiry" | "code" | "notes">): Promise<string> {
+    return this.sha256Hex(
+      JSON.stringify({
+        kind: "card",
+        title: card.title,
+        holder: card.holder,
+        number: card.number,
+        expiry: card.expiry,
+        code: card.code,
+        notes: card.notes ?? "",
+      }),
+    );
+  }
+
+  private async fingerprintAddress(
+    address: Pick<Address, "title" | "name" | "line1" | "line2" | "city" | "region" | "postcode" | "country" | "email" | "phone">,
+  ): Promise<string> {
+    return this.sha256Hex(
+      JSON.stringify({
+        kind: "address",
+        title: address.title,
+        name: address.name,
+        line1: address.line1,
+        line2: address.line2 ?? "",
+        city: address.city,
+        region: address.region,
+        postcode: address.postcode,
+        country: address.country,
+        email: address.email ?? "",
+        phone: address.phone ?? "",
+      }),
+    );
+  }
+
+  private async fingerprintNote(note: Pick<Note, "title" | "body">): Promise<string> {
+    return this.sha256Hex(
+      JSON.stringify({
+        kind: "note",
+        title: note.title,
+        body: note.body,
+      }),
+    );
+  }
+
+  async importCredentialExchangeBatch(
+    batch: NativeCredentialExchangeBatch,
+    options: { maxItems?: number } = {},
+  ): Promise<CredentialExchangeImportResult> {
+    return this.lane.enqueue("apple-passwords", async () => {
+      const epoch = this.deps.controller.epoch;
+      this.assertUnlocked(epoch);
+      const vault = this.deps.controller.vault!;
+      const persisted = this.state.providers["apple-passwords"];
+      const now = this.deps.now();
+      const maxItems =
+        typeof options.maxItems === "number" && Number.isFinite(options.maxItems) && options.maxItems > 0
+          ? Math.floor(options.maxItems)
+          : CREDENTIAL_EXCHANGE_MAX_ITEMS;
+
+      const parsed = parseCredentialExchangeBatch(batch, { maxItems }, now);
+      let added = 0;
+      let updated = 0;
+      let skipped = parsed.skipped;
+      let truncated = parsed.truncated;
+      let mutatedVault = false;
+      const claimedItemIds = new Set<string>();
+
+      const canAddAnother = (): boolean => vault.list().length < maxItems;
+
+      const saveSafely = async (
+        kind: "login" | "card" | "address" | "note",
+        payload: Login | Card | Address | Note,
+        existingId?: string,
+      ): Promise<VaultItem | null> => {
+        this.assertUnlocked(epoch);
+        if (!existingId && !canAddAnother()) {
+          truncated = true;
+          skipped++;
+          return null;
+        }
+        try {
+          const saved = await vault.save(kind, payload, existingId, false);
+          mutatedVault = true;
+          return saved;
+        } catch (error) {
+          if (error instanceof StorageError) {
+            truncated = true;
+            skipped++;
+            return null;
+          }
+          throw error;
+        }
+      };
+
+      const currentByKind = (kind: "login" | "card" | "address" | "note"): VaultItem[] =>
+        vault.list().filter((item) => item.kind === kind);
+
+      for (const ext of parsed.logins) {
+        this.assertUnlocked(epoch);
+        const adapted = toCloudLogin(ext, now);
+        const remoteFp = await this.fingerprintOf(adapted);
+        const existingEntry = persisted.entries[ext.externalId];
+        const mappedItem = existingEntry ? vault.items.get(existingEntry.itemId) : undefined;
+        const match =
+          existingEntry && mappedItem && mappedItem.kind === "login"
+            ? mappedItem
+            : currentByKind("login").find(
+                (candidate) => !claimedItemIds.has(candidate.id) && matchesCanonicalLogin(candidate.data as Login, adapted),
+              );
+
+        if (match) {
+          claimedItemIds.add(match.id);
+          const localLogin = match.data as Login;
+          const localFp = await this.fingerprintOf(localLogin);
+          if (localFp === remoteFp) {
+            persisted.entries[ext.externalId] = {
+              externalId: ext.externalId,
+              itemId: match.id,
+              fingerprint: remoteFp,
+              lastSyncedAt: now,
+            };
+            skipped++;
+          } else {
+            const saved = await saveSafely("login", toCloudLogin(ext, now, localLogin.lastUsedAt), match.id);
+            if (saved) {
+              persisted.entries[ext.externalId] = {
+                externalId: ext.externalId,
+                itemId: saved.id,
+                fingerprint: remoteFp,
+                lastSyncedAt: now,
+              };
+              updated++;
+            }
+          }
+          continue;
+        }
+
+        const saved = await saveSafely("login", adapted);
+        if (saved) {
+          claimedItemIds.add(saved.id);
+          persisted.entries[ext.externalId] = {
+            externalId: ext.externalId,
+            itemId: saved.id,
+            fingerprint: remoteFp,
+            lastSyncedAt: now,
+          };
+          added++;
+        }
+      }
+
+      const toCloudCard = (ext: ExternalCard): Card => ({
+        title: ext.title.slice(0, MAX_VAULT_TITLE),
+        holder: ext.holder.slice(0, MAX_VAULT_TITLE),
+        number: ext.number,
+        expiry: ext.expiry,
+        code: ext.code.slice(0, 4),
+        ...(ext.notes ? { notes: ext.notes.slice(0, MAX_VAULT_TEXT) } : {}),
+        updatedAt: ext.updatedAt,
+      });
+
+      for (const ext of parsed.cards) {
+        this.assertUnlocked(epoch);
+        const adapted = toCloudCard(ext);
+        const remoteFp = await this.fingerprintCard(adapted);
+        const existingEntry = persisted.entries[ext.externalId];
+        const mappedItem = existingEntry ? vault.items.get(existingEntry.itemId) : undefined;
+        const match =
+          existingEntry && mappedItem && mappedItem.kind === "card"
+            ? mappedItem
+            : currentByKind("card").find((candidate) => {
+                if (claimedItemIds.has(candidate.id)) return false;
+                const local = candidate.data as Card;
+                return local.number === adapted.number && local.expiry === adapted.expiry;
+              });
+
+        if (match) {
+          claimedItemIds.add(match.id);
+          const localFp = await this.fingerprintCard(match.data as Card);
+          if (localFp === remoteFp) {
+            persisted.entries[ext.externalId] = {
+              externalId: ext.externalId,
+              itemId: match.id,
+              fingerprint: remoteFp,
+              lastSyncedAt: now,
+            };
+            skipped++;
+          } else {
+            const saved = await saveSafely("card", adapted, match.id);
+            if (saved) {
+              persisted.entries[ext.externalId] = {
+                externalId: ext.externalId,
+                itemId: saved.id,
+                fingerprint: remoteFp,
+                lastSyncedAt: now,
+              };
+              updated++;
+            }
+          }
+          continue;
+        }
+
+        const saved = await saveSafely("card", adapted);
+        if (saved) {
+          claimedItemIds.add(saved.id);
+          persisted.entries[ext.externalId] = {
+            externalId: ext.externalId,
+            itemId: saved.id,
+            fingerprint: remoteFp,
+            lastSyncedAt: now,
+          };
+          added++;
+        }
+      }
+
+      const toCloudAddress = (ext: ExternalAddress): Address => ({
+        title: ext.title.slice(0, MAX_VAULT_TITLE),
+        name: ext.name.slice(0, MAX_VAULT_TITLE),
+        line1: ext.line1.slice(0, MAX_VAULT_TITLE),
+        ...(ext.line2 ? { line2: ext.line2.slice(0, MAX_VAULT_TITLE) } : {}),
+        city: ext.city.slice(0, MAX_VAULT_TITLE),
+        region: ext.region.slice(0, MAX_VAULT_TITLE),
+        postcode: ext.postcode.slice(0, 32),
+        country: ext.country.slice(0, 64),
+        ...(ext.email ? { email: ext.email.slice(0, 320) } : {}),
+        ...(ext.phone ? { phone: ext.phone.slice(0, 64) } : {}),
+        updatedAt: ext.updatedAt,
+      });
+
+      for (const ext of parsed.addresses) {
+        this.assertUnlocked(epoch);
+        const adapted = toCloudAddress(ext);
+        const remoteFp = await this.fingerprintAddress(adapted);
+        const existingEntry = persisted.entries[ext.externalId];
+        const mappedItem = existingEntry ? vault.items.get(existingEntry.itemId) : undefined;
+        const match =
+          existingEntry && mappedItem && mappedItem.kind === "address"
+            ? mappedItem
+            : currentByKind("address").find((candidate) => {
+                if (claimedItemIds.has(candidate.id)) return false;
+                const local = candidate.data as Address;
+                return (
+                  local.title.trim().toLowerCase() === adapted.title.trim().toLowerCase() &&
+                  local.line1.trim().toLowerCase() === adapted.line1.trim().toLowerCase() &&
+                  local.postcode.trim().toLowerCase() === adapted.postcode.trim().toLowerCase()
+                );
+              });
+
+        if (match) {
+          claimedItemIds.add(match.id);
+          const localFp = await this.fingerprintAddress(match.data as Address);
+          if (localFp === remoteFp) {
+            persisted.entries[ext.externalId] = {
+              externalId: ext.externalId,
+              itemId: match.id,
+              fingerprint: remoteFp,
+              lastSyncedAt: now,
+            };
+            skipped++;
+          } else {
+            const saved = await saveSafely("address", adapted, match.id);
+            if (saved) {
+              persisted.entries[ext.externalId] = {
+                externalId: ext.externalId,
+                itemId: saved.id,
+                fingerprint: remoteFp,
+                lastSyncedAt: now,
+              };
+              updated++;
+            }
+          }
+          continue;
+        }
+
+        const saved = await saveSafely("address", adapted);
+        if (saved) {
+          claimedItemIds.add(saved.id);
+          persisted.entries[ext.externalId] = {
+            externalId: ext.externalId,
+            itemId: saved.id,
+            fingerprint: remoteFp,
+            lastSyncedAt: now,
+          };
+          added++;
+        }
+      }
+
+      const toCloudNote = (ext: ExternalNote): Note => ({
+        title: ext.title.slice(0, MAX_VAULT_TITLE),
+        body: ext.body.slice(0, 32 * 1024),
+        updatedAt: ext.updatedAt,
+      });
+
+      for (const ext of parsed.notes) {
+        this.assertUnlocked(epoch);
+        const adapted = toCloudNote(ext);
+        const remoteFp = await this.fingerprintNote(adapted);
+        const existingEntry = persisted.entries[ext.externalId];
+        const mappedItem = existingEntry ? vault.items.get(existingEntry.itemId) : undefined;
+        const match =
+          existingEntry && mappedItem && mappedItem.kind === "note"
+            ? mappedItem
+            : currentByKind("note").find((candidate) => {
+                if (claimedItemIds.has(candidate.id)) return false;
+                const local = candidate.data as Note;
+                return local.title.trim().toLowerCase() === adapted.title.trim().toLowerCase();
+              });
+
+        if (match) {
+          claimedItemIds.add(match.id);
+          const localFp = await this.fingerprintNote(match.data as Note);
+          if (localFp === remoteFp) {
+            persisted.entries[ext.externalId] = {
+              externalId: ext.externalId,
+              itemId: match.id,
+              fingerprint: remoteFp,
+              lastSyncedAt: now,
+            };
+            skipped++;
+          } else {
+            const saved = await saveSafely("note", adapted, match.id);
+            if (saved) {
+              persisted.entries[ext.externalId] = {
+                externalId: ext.externalId,
+                itemId: saved.id,
+                fingerprint: remoteFp,
+                lastSyncedAt: now,
+              };
+              updated++;
+            }
+          }
+          continue;
+        }
+
+        const saved = await saveSafely("note", adapted);
+        if (saved) {
+          claimedItemIds.add(saved.id);
+          persisted.entries[ext.externalId] = {
+            externalId: ext.externalId,
+            itemId: saved.id,
+            fingerprint: remoteFp,
+            lastSyncedAt: now,
+          };
+          added++;
+        }
+      }
+
+      this.assertUnlocked(epoch);
+      persisted.lastSyncAt = now;
+      persisted.lastError = null;
+      persisted.connected = true;
+      if (!persisted.account || persisted.account === "CSV Import") {
+        persisted.account = parsed.exporterName;
+      }
+      await this.persist();
+      if (mutatedVault) {
+        await this.deps.controller.syncQuietly();
+        this.deps.controller.changed();
+      }
+      this.emit();
+
+      const summaryText = formatCredentialExchangeSummary({
+        exporterName: parsed.exporterName,
+        added,
+        updated,
+        skipped,
+        truncated,
+        unsupportedCounts: parsed.unsupportedCounts,
+      });
+
+      return {
+        batchId: batch.id,
+        exporterName: parsed.exporterName,
+        imported: added + updated,
+        added,
+        updated,
+        skipped,
+        truncated,
+        totalItemsInExport: parsed.totalItemsInExport,
+        unsupportedCounts: parsed.unsupportedCounts,
+        completedAt: now,
+        summaryText,
+        error: null,
+      };
+    });
+  }
+
   exportAppleCsv(): string {
     if (!this.deps.controller.unlockedNow() || !this.deps.controller.vault) {
       throw new LockedError("Unlock Cloud Vault before exporting logins");
@@ -923,5 +1328,258 @@ export class IntegrationManager {
         if (error instanceof LockedError) return;
       }
     }
+  }
+}
+
+export type CredentialExchangeCoordinatorDeps = {
+  controller: Controller;
+  integrations: IntegrationManager;
+  notify?: (title: string, body: string) => void;
+  now?: () => number;
+};
+
+export class CredentialExchangeCoordinator {
+  private controller: Controller;
+  private integrations: IntegrationManager;
+  private notify?: (title: string, body: string) => void;
+  private now: () => number;
+  private host: CredentialExchangeHost | null = null;
+  private supported = false;
+  private platform = "";
+  private maxItems = CREDENTIAL_EXCHANGE_MAX_ITEMS;
+  private maxBytes = CREDENTIAL_EXCHANGE_MAX_BYTES;
+  private pending: PendingCredentialImportSummary[] = [];
+  private lastResult: CredentialExchangeImportResult | null = null;
+  private lastError: string | null = null;
+  private listeners = new Set<() => void>();
+  private unsubs: Array<() => void> = [];
+  private draining: Promise<void> | null = null;
+  private drainAgain = false;
+
+  constructor(deps: CredentialExchangeCoordinatorDeps) {
+    this.controller = deps.controller;
+    this.integrations = deps.integrations;
+    this.notify = deps.notify;
+    this.now = deps.now ?? (() => Date.now());
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {}
+    }
+  }
+
+  snapshot(): CredentialExchangeSnapshot {
+    return {
+      supported: this.supported,
+      platform: this.platform,
+      maxItems: this.maxItems,
+      maxBytes: this.maxBytes,
+      pending: this.pending.map((entry) => ({
+        ...entry,
+        unsupportedCounts: { ...(entry.unsupportedCounts ?? {}) },
+      })),
+      lastResult: this.lastResult
+        ? {
+            ...this.lastResult,
+            unsupportedCounts: { ...this.lastResult.unsupportedCounts },
+          }
+        : null,
+      lastError: this.lastError,
+    };
+  }
+
+  async attachHost(host: CredentialExchangeHost): Promise<void> {
+    this.dispose();
+    this.host = host;
+    try {
+      const info = await host.status();
+      this.supported = Boolean(info?.supported);
+      this.platform = typeof info?.platform === "string" ? info.platform : "";
+      if (typeof info?.maxItems === "number" && Number.isFinite(info.maxItems) && info.maxItems > 0) {
+        this.maxItems = Math.floor(info.maxItems);
+      }
+      if (typeof info?.maxBytes === "number" && Number.isFinite(info.maxBytes) && info.maxBytes > 0) {
+        this.maxBytes = Math.floor(info.maxBytes);
+      }
+    } catch {
+      this.supported = false;
+    }
+
+    const unsubReceived = host.onReceived?.((summary) => {
+      if (summary && typeof summary.id === "string" && !this.pending.some((item) => item.id === summary.id)) {
+        this.pending = [...this.pending, summary];
+        this.lastError = null;
+        this.emit();
+      }
+      if (!this.controller.unlockedNow() && summary) {
+        const count = typeof summary.itemCount === "number" ? summary.itemCount : 0;
+        const source = summary.exporterName || "Apple Passwords";
+        this.notify?.(
+          `${source} import ready`,
+          `Unlock Cloud Vault to import ${count} item${count === 1 ? "" : "s"}.`,
+        );
+      }
+      void this.refresh().catch(() => {});
+    });
+    if (typeof unsubReceived === "function") this.unsubs.push(unsubReceived);
+
+    const unsubFailed = host.onFailed?.((event) => {
+      const reason =
+        typeof event?.error === "string" && event.error
+          ? event.error
+          : typeof event?.reason === "string" && event.reason
+            ? event.reason
+            : typeof event?.message === "string" && event.message
+              ? event.message
+              : "Apple Passwords export could not be imported.";
+      this.lastError = reason;
+      this.notify?.("Apple Passwords import failed", reason);
+      this.emit();
+    });
+    if (typeof unsubFailed === "function") this.unsubs.push(unsubFailed);
+
+    const unsubController = this.controller.subscribe(() => {
+      if (this.controller.unlockedNow() && this.pending.length > 0) {
+        void this.drainPending().catch(() => {});
+      }
+    });
+    this.unsubs.push(unsubController);
+
+    this.emit();
+    await this.refresh();
+  }
+
+  async refresh(): Promise<void> {
+    if (!this.host) return;
+    try {
+      const list = await this.host.pending();
+      this.pending = Array.isArray(list) ? list : [];
+    } catch {
+      return;
+    }
+    this.emit();
+    if (this.controller.unlockedNow() && this.pending.length > 0) {
+      await this.drainPending();
+    }
+  }
+
+  drainPending(): Promise<void> {
+    if (this.draining) {
+      this.drainAgain = true;
+      return this.draining;
+    }
+    const work = (async () => {
+      try {
+        do {
+          this.drainAgain = false;
+          const ids = this.pending.map((entry) => entry.id);
+          for (const id of ids) {
+            if (!this.controller.unlockedNow()) return;
+            await this.importBatch(id);
+          }
+        } while (this.drainAgain && this.controller.unlockedNow() && this.pending.length > 0);
+      } finally {
+        this.draining = null;
+      }
+    })();
+    this.draining = work;
+    return work;
+  }
+
+  async importBatch(id?: string): Promise<CredentialExchangeImportResult | null> {
+    if (!this.host) return null;
+    if (!this.controller.unlockedNow()) {
+      throw new LockedError("Unlock Cloud Vault to import from Apple Passwords");
+    }
+    const targets = id ? [id] : this.pending.map((entry) => entry.id);
+    if (targets.length === 0) return null;
+    let last: CredentialExchangeImportResult | null = null;
+    for (const targetId of targets) {
+      if (!this.controller.unlockedNow()) {
+        throw new LockedError("Unlock Cloud Vault to import from Apple Passwords");
+      }
+      const batch = await this.host.take(targetId);
+      if (!batch) {
+        this.pending = this.pending.filter((entry) => entry.id !== targetId);
+        this.emit();
+        continue;
+      }
+      try {
+        const result = await this.integrations.importCredentialExchangeBatch(batch, { maxItems: this.maxItems });
+        this.lastResult = result;
+        this.lastError = null;
+        this.pending = this.pending.filter((entry) => entry.id !== targetId);
+        this.controller.notice = result.summaryText;
+        this.controller.changed();
+        this.notify?.(`${result.exporterName} imported`, result.summaryText);
+        last = result;
+      } catch (error) {
+        if (error instanceof LockedError) {
+          this.emit();
+          throw error;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        this.lastError = message;
+        this.lastResult = {
+          batchId: batch.id,
+          exporterName: batch.exporterName || "Apple Passwords",
+          imported: 0,
+          added: 0,
+          updated: 0,
+          skipped: 0,
+          truncated: false,
+          totalItemsInExport: batch.totalItemsInExport ?? 0,
+          unsupportedCounts: { ...(batch.unsupportedCounts ?? {}) },
+          completedAt: this.now(),
+          summaryText: message,
+          error: message,
+        };
+        this.notify?.("Apple Passwords import failed", message);
+        this.emit();
+        throw error;
+      }
+    }
+    try {
+      const remaining = await this.host.pending();
+      if (Array.isArray(remaining)) this.pending = remaining;
+    } catch {}
+    this.emit();
+    return last;
+  }
+
+  async dismissBatch(id?: string): Promise<boolean> {
+    if (!this.host) return false;
+    const targets = id ? [id] : this.pending.map((entry) => entry.id);
+    if (targets.length === 0) return false;
+    let dismissedAny = false;
+    for (const targetId of targets) {
+      const ok = await this.host.dismiss(targetId);
+      if (ok) dismissedAny = true;
+      this.pending = this.pending.filter((entry) => entry.id !== targetId);
+    }
+    try {
+      const remaining = await this.host.pending();
+      if (Array.isArray(remaining)) this.pending = remaining;
+    } catch {}
+    this.emit();
+    return dismissedAny;
+  }
+
+  dispose(): void {
+    for (const unsub of this.unsubs) {
+      try {
+        unsub();
+      } catch {}
+    }
+    this.unsubs = [];
+    this.host = null;
   }
 }

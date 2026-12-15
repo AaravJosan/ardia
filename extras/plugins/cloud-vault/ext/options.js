@@ -1,5 +1,7 @@
 const root = document.getElementById("root");
 const SVG_NS = "http://www.w3.org/2000/svg";
+const PANEL_CACHE_KEY = "ardia.cloudVault.panelCache.v1";
+const CONNECT_DEFER_MS = 220;
 const VERIFY_EMAIL =
   "verify your email address with the link in your inbox, then sign in again to finish setting up your vault";
 const IDLE_CHOICES = [5, 15, 30, 60];
@@ -47,6 +49,8 @@ let localToastTimer = null;
 let dismissedToastKey = null;
 let lastThemeRevision = null;
 let lastRenderedToastKey = null;
+let showConnecting = false;
+let connectingTimer = null;
 
 const providerForms = {
   "1password": { account: "", autoPush: false },
@@ -246,17 +250,65 @@ function normalizedProviders() {
   });
 }
 
+function hydrateCachedTheme() {
+  try {
+    const raw = localStorage.getItem(PANEL_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && parsed.theme) {
+      applyTheme(parsed.theme);
+    }
+  } catch {}
+}
+
+function wipePanelCacheKeepTheme(themeOverride) {
+  try {
+    const raw = localStorage.getItem(PANEL_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    const source = themeOverride || snapshot?.theme || parsed?.theme;
+    if (source && typeof source === "object") {
+      const tokens = {};
+      if (source.tokens && typeof source.tokens === "object") {
+        for (const tokenKey of Object.keys(TOKEN_VARS)) {
+          const val = source.tokens[tokenKey];
+          if (typeof val === "string" && val.trim()) tokens[tokenKey] = val.trim();
+        }
+      }
+      localStorage.setItem(
+        PANEL_CACHE_KEY,
+        JSON.stringify({
+          version: 1,
+          theme: { dark: Boolean(source.dark), tokens, revision: typeof source.revision === "number" ? source.revision : 0 },
+        }),
+      );
+    } else {
+      localStorage.removeItem(PANEL_CACHE_KEY);
+    }
+  } catch {}
+}
+
 function applySnapshot(next) {
+  if (connectingTimer) {
+    clearTimeout(connectingTimer);
+    connectingTimer = null;
+  }
+  showConnecting = false;
   snapshot = next;
   if (next.theme) applyTheme(next.theme);
   if (next.providers) providersCache = next.providers;
   if (!serverEdited) serverValue = next.view.server || "";
   if (!emailEdited) emailValue = next.view.email || "";
-  if (next.view.phase !== "unlocked") devices = null;
+  if (next.view.phase !== "unlocked") {
+    devices = null;
+    wipePanelCacheKeepTheme(next.theme);
+  }
   render();
 }
 
 async function callUi(action, params = {}) {
+  if (action === "lock" || action === "signOut") {
+    wipePanelCacheKeepTheme();
+  }
   try {
     const reply = await chrome.runtime.sendMessage({ channel: "ui", action, params });
     if (reply && reply.providers) providersCache = reply.providers;
@@ -552,27 +604,35 @@ function renderAutoLockSection() {
 
 function renderProviderItem(provider) {
   const isOpen = expandedProvider === provider.key;
+  const cx = snapshot?.credentialExchange;
+  const cxSupported = Boolean(cx?.supported);
   const statusText = provider.connected
     ? "Connected"
     : provider.key === "apple-passwords"
-      ? "CSV"
+      ? cxSupported
+        ? "Native"
+        : "CSV"
       : provider.installed
         ? "Ready"
         : "Not Installed";
   const pillCls = provider.connected
     ? "status-pill status-pill-connected"
-    : !provider.installed && provider.key !== "apple-passwords"
-      ? "status-pill status-pill-warning"
-      : "status-pill";
+    : provider.key === "apple-passwords" && cxSupported
+      ? "status-pill status-pill-accent"
+      : !provider.installed && provider.key !== "apple-passwords"
+        ? "status-pill status-pill-warning"
+        : "status-pill";
   const detailParts = [];
   if (provider.account) detailParts.push(provider.account);
   if (provider.itemCount !== null && (provider.connected || provider.itemCount > 0)) {
     detailParts.push(`${provider.itemCount} item${provider.itemCount === 1 ? "" : "s"}`);
   }
-  if (provider.lastError) detailParts.push(provider.lastError);
+  if (provider.key === "apple-passwords" && cx?.lastResult?.summaryText) {
+    detailParts.push(cx.lastResult.summaryText);
+  } else if (provider.lastError) detailParts.push(provider.lastError);
   else if (provider.warning) detailParts.push(provider.warning);
   else if (provider.detail) detailParts.push(provider.detail);
-  else if (provider.key === "apple-passwords") detailParts.push(provider.watchedPath || "Import, export, or watch an Apple Passwords CSV");
+  else if (provider.key === "apple-passwords") detailParts.push(provider.watchedPath || "Export directly from Passwords or import CSV");
   else if (!provider.installed) detailParts.push("Install the CLI to connect");
   else if (!provider.connected) detailParts.push("Import logins and keep changes synced locally");
 
@@ -606,7 +666,63 @@ function renderProviderItem(provider) {
       },
     });
     const state = providerForms["apple-passwords"];
+    const phase = snapshot?.view?.phase || "signedOut";
+    const maxItemsLabel = (cx?.maxItems || 2000).toLocaleString("en-US");
+    const maxMiB = Math.max(1, Math.round((cx?.maxBytes || 4 * 1024 * 1024) / (1024 * 1024)));
+    const pendingList = Array.isArray(cx?.pending) ? cx.pending : [];
     body.push(
+      el("div", { className: "exchange-callout" }, [
+        el("div", { className: "exchange-callout-title", text: "File → Export All Items to App → Ardia Vault" }),
+        el("div", {
+          className: "exchange-callout-body",
+          text: `macOS 26+: natively imports up to ${maxItemsLabel} items (${maxMiB} MiB) including logins, verification codes, cards, addresses, and notes. On older macOS versions, use CSV import or watch below.`,
+        }),
+      ]),
+      pendingList.length > 0
+        ? el(
+            "div",
+            { className: "inline-banner inline-banner-accent inline-banner-flush" },
+            pendingList.map((entry) => {
+              const source = entry.exporterName || "Apple Passwords";
+              const count = typeof entry.itemCount === "number" ? entry.itemCount : 0;
+              const hints = [];
+              if (phase === "locked") hints.push("Unlock your vault above to import");
+              else if (phase === "signedOut") hints.push("Sign in above to import");
+              else hints.push("Ready to import into your vault");
+              const passkeys = entry.unsupportedCounts?.passkey || 0;
+              if (passkeys > 0) hints.push(`${passkeys} passkey${passkeys === 1 ? "" : "s"} unsupported`);
+              if (entry.truncated) hints.push("export reached 2,000 item limit");
+              return el("div", { className: "exchange-banner-item" }, [
+                el("div", { className: "exchange-banner-meta" }, [
+                  el("div", { className: "exchange-banner-title", text: `${source} sent ${count} item${count === 1 ? "" : "s"}` }),
+                  el("div", { className: "exchange-banner-sub", text: hints.join(" · ") }),
+                ]),
+                el("div", { className: "actions" }, [
+                  phase === "unlocked"
+                    ? button(
+                        "Import Now",
+                        async () => {
+                          const reply = await callUi("importCredentialExchange", { id: entry.id });
+                          if (reply && reply.ok && reply.result?.summaryText) {
+                            flashToast(reply.result.summaryText, "success");
+                          }
+                        },
+                        "primary",
+                      )
+                    : null,
+                  button(
+                    "Dismiss",
+                    async () => {
+                      const reply = await callUi("dismissCredentialExchange", { id: entry.id });
+                      if (reply && reply.ok) flashToast("Import dismissed", "muted");
+                    },
+                    "quiet",
+                  ),
+                ]),
+              ]);
+            }),
+          )
+        : null,
       fileInput,
       el("div", { className: "actions" }, [
         button("Import CSV", () => fileInput.click(), "primary", { icon: "upload" }),
@@ -1118,11 +1234,13 @@ function render() {
   );
 
   if (!snapshot) {
-    root.appendChild(
-      el("div", { className: "group-card options-form" }, [
-        el("div", { className: "setting-desc", text: "Connecting to Cloud Vault…" }),
-      ]),
-    );
+    if (showConnecting) {
+      root.appendChild(
+        el("div", { className: "group-card options-form" }, [
+          el("div", { className: "setting-desc", text: "Connecting to Cloud Vault…" }),
+        ]),
+      );
+    }
     const toast = renderToast();
     if (toast) root.appendChild(toast);
     return;
@@ -1136,6 +1254,15 @@ function render() {
   if (toast) root.appendChild(toast);
   restoreFocus(savedFocus);
 }
+
+hydrateCachedTheme();
+connectingTimer = setTimeout(() => {
+  connectingTimer = null;
+  if (!snapshot) {
+    showConnecting = true;
+    render();
+  }
+}, CONNECT_DEFER_MS);
 
 try {
   const port = chrome.runtime.connect({ name: "cloud-vault-ui" });

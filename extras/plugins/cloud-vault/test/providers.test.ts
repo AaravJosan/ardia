@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { handleMessage } from "../src/bridge.ts";
 import { fromBase64, fromUtf8 } from "../src/bytes.ts";
 import { Controller } from "../src/controller.ts";
-import type { Login } from "../src/items.ts";
+import type { Address, Card, Login, Note } from "../src/items.ts";
+import { CryptoQueue } from "../src/rpc.ts";
 import { LockedError } from "../src/vault.ts";
+import { UI_ACTIONS } from "../ext/relay.js";
 import {
   ALLOWED_BINARIES,
+  CredentialExchangeCoordinator,
   IntegrationManager,
   PROVIDERS_STATE_KEY,
   ProviderError,
@@ -18,12 +22,21 @@ import {
   looksWiped,
   onepassword,
   openApplePasswordsApp,
+  parseCredentialExchangeBatch,
   parsePasswordsCsv,
   protonpass,
   resolveBinary,
   sanitizeText,
 } from "../src/providers/index.ts";
-import type { ExecFn, ExecOptions, ExecResult, FsLike } from "../src/providers/index.ts";
+import type {
+  CredentialExchangeHost,
+  ExecFn,
+  ExecOptions,
+  ExecResult,
+  FsLike,
+  NativeCredentialExchangeBatch,
+  PendingCredentialImportSummary,
+} from "../src/providers/index.ts";
 import { FakeServer } from "./fakeServer.ts";
 import { backend, clock, fromFetch, memoryClipboard, memorySecrets, memoryStorage } from "./helpers.ts";
 
@@ -999,4 +1012,563 @@ test("Sync engine: anti-wipe circuit breaker, cross-provider dedup, and lock-epo
   assert.equal(JSON.stringify(await storage.get(PROVIDERS_STATE_KEY)), ledgerBeforeLock);
   await controller.unlock(MASTER_PASSWORD);
   assert.equal(controller.vault!.list().some((item) => item.data.title === "Should Not Write"), false);
+});
+
+test("Apple Passwords Credential Exchange: parser maps logins, TOTP, cards, addresses, notes, passkeys, and limits", () => {
+  const batch: NativeCredentialExchangeBatch = {
+    id: "batch-parse-1",
+    receivedAt: 1765790000000,
+    exporterName: "Apple Passwords",
+    exporterRelyingParty: "com.apple.Passwords",
+    formatVersion: "1.0",
+    truncated: false,
+    totalItemsInExport: 9,
+    unsupportedCounts: { "ssh-key": 1 },
+    accounts: [
+      {
+        id: "acct-1",
+        userName: "alice@icloud.com",
+        email: "alice@icloud.com",
+        fullName: "Alice Example",
+        items: [
+          {
+            id: "item-login-1",
+            title: "GitHub",
+            subtitle: "octo",
+            favorite: true,
+            createdAt: 1765700000,
+            updatedAt: 1765780000,
+            urls: ["https://github.com/login", "gist.github.com"],
+            tags: ["work", "dev"],
+            credentials: [
+              { type: "basic-auth", username: "octo", password: "gh-cx-password" },
+              {
+                type: "totp",
+                uri: "",
+                secretBase32: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+                period: 30,
+                digits: 6,
+                algorithm: "SHA1",
+                issuer: "GitHub",
+                username: "octo",
+              },
+              { type: "note", content: "Primary work account" },
+              {
+                type: "custom-fields",
+                fields: [{ label: "Recovery PIN", value: "9042", concealed: true }],
+              },
+              {
+                type: "passkey",
+                credentialId: "cred-123",
+                rpId: "github.com",
+                userName: "octo",
+                userDisplayName: "Octo",
+                userHandle: "handle-1",
+                keyBase64Url: "DO-NOT-STORE-PRIVATE-KEY",
+              },
+            ],
+          },
+          {
+            id: "item-totp-only",
+            title: "AWS MFA",
+            subtitle: "devops@example.com",
+            favorite: false,
+            createdAt: null,
+            updatedAt: 1765781000,
+            urls: ["https://signin.aws.amazon.com"],
+            tags: [],
+            credentials: [
+              {
+                type: "totp",
+                uri: VALID_TOTP_2,
+                secretBase32: "",
+                period: 30,
+                digits: 6,
+                algorithm: "SHA1",
+                issuer: "AWS",
+                username: "devops@example.com",
+              },
+            ],
+          },
+          {
+            id: "item-card-1",
+            title: "Sapphire Card",
+            subtitle: "",
+            favorite: true,
+            createdAt: null,
+            updatedAt: 1765782000,
+            urls: [],
+            tags: ["finance"],
+            credentials: [
+              {
+                type: "credit-card",
+                number: "4111 1111 1111 4242",
+                holderName: "Alice Example",
+                expiryMonth: "4",
+                expiryYear: "2029",
+                verificationNumber: "789",
+                brand: "Visa",
+              },
+            ],
+          },
+          {
+            id: "item-card-bad",
+            title: "Broken Card",
+            subtitle: "",
+            favorite: false,
+            createdAt: null,
+            updatedAt: null,
+            urls: [],
+            tags: [],
+            credentials: [
+              {
+                type: "credit-card",
+                number: "123",
+                holderName: "Alice",
+                expiryMonth: "99",
+                expiryYear: "2029",
+                verificationNumber: "1",
+                brand: "Visa",
+              },
+            ],
+          },
+          {
+            id: "item-addr-1",
+            title: "Home Address",
+            subtitle: "Alice Example",
+            favorite: false,
+            createdAt: null,
+            updatedAt: 1765783000,
+            urls: [],
+            tags: [],
+            credentials: [
+              {
+                type: "address",
+                street: "1 Infinite Loop\nApt 4B",
+                city: "Cupertino",
+                state: "CA",
+                zip: "95014",
+                country: "US",
+                phone: "+1-555-0100",
+                email: "alice@example.com",
+              },
+            ],
+          },
+          {
+            id: "item-note-1",
+            title: "Wi-Fi Codes",
+            subtitle: "",
+            favorite: false,
+            createdAt: null,
+            updatedAt: 1765784000,
+            urls: [],
+            tags: ["home"],
+            credentials: [
+              { type: "note", content: "Guest network: coffee-bean" },
+              { type: "custom-fields", fields: [{ label: "Router", value: "192.168.1.1", concealed: false }] },
+            ],
+          },
+          {
+            id: "item-passkey-only",
+            title: "Passkey Only Site",
+            subtitle: "alice",
+            favorite: false,
+            createdAt: null,
+            updatedAt: null,
+            urls: ["https://passkey.example"],
+            tags: [],
+            credentials: [
+              {
+                type: "passkey",
+                credentialId: "cred-only",
+                rpId: "passkey.example",
+                userName: "alice",
+                userDisplayName: "Alice",
+                userHandle: "handle-2",
+                keyBase64Url: "SECRET-PK-MATERIAL",
+              },
+            ],
+          },
+          {
+            id: "item-unknown-only",
+            title: "Hardware Token",
+            subtitle: "",
+            favorite: false,
+            createdAt: null,
+            updatedAt: null,
+            urls: [],
+            tags: [],
+            credentials: [{ type: "identity-document", docNumber: "X123" }],
+          },
+        ],
+      },
+    ],
+  };
+
+  const parsed = parseCredentialExchangeBatch(batch, undefined, 1765790000000);
+  assert.equal(parsed.logins.length, 2);
+  assert.equal(parsed.cards.length, 1);
+  assert.equal(parsed.addresses.length, 1);
+  assert.equal(parsed.notes.length, 1);
+  assert.equal(parsed.items.length, 5);
+  assert.equal(parsed.skipped, 3);
+  assert.equal(parsed.truncated, false);
+  assert.deepEqual(parsed.unsupportedCounts, { "ssh-key": 1, passkey: 2, "identity-document": 1 });
+
+  const gh = parsed.logins[0]!;
+  assert.equal(gh.title, "GitHub");
+  assert.equal(gh.username, "octo");
+  assert.equal(gh.password, "gh-cx-password");
+  assert.deepEqual(gh.urls, ["https://github.com/login", "https://gist.github.com"]);
+  assert.equal(gh.favorite, true);
+  assert.deepEqual(gh.tags, ["work", "dev"]);
+  assert.ok(gh.totp && gh.totp.startsWith("otpauth://totp/"));
+  assert.ok(gh.notes && gh.notes.includes("Primary work account"));
+  assert.ok(gh.notes && gh.notes.includes("Recovery PIN: 9042"));
+  assert.ok(gh.notes && gh.notes.includes("github.com"));
+  assert.equal(gh.notes?.includes("DO-NOT-STORE-PRIVATE-KEY"), false);
+
+  const aws = parsed.logins[1]!;
+  assert.equal(aws.title, "AWS MFA");
+  assert.equal(aws.password, "");
+  assert.equal(aws.totp, VALID_TOTP_2);
+
+  const card = parsed.cards[0]!;
+  assert.equal(card.number, "4111111111114242");
+  assert.equal(card.expiry, "04/29");
+  assert.equal(card.code, "789");
+  assert.equal(card.holder, "Alice Example");
+  assert.equal(card.brand, "Visa");
+
+  const addr = parsed.addresses[0]!;
+  assert.equal(addr.line1, "1 Infinite Loop");
+  assert.equal(addr.line2, "Apt 4B");
+  assert.equal(addr.city, "Cupertino");
+  assert.equal(addr.region, "CA");
+  assert.equal(addr.postcode, "95014");
+  assert.equal(addr.country, "US");
+  assert.equal(addr.email, "alice@example.com");
+  assert.equal(addr.phone, "+1-555-0100");
+
+  const note = parsed.notes[0]!;
+  assert.equal(note.title, "Wi-Fi Codes");
+  assert.ok(note.body.includes("Guest network: coffee-bean"));
+  assert.ok(note.body.includes("Router: 192.168.1.1"));
+
+  const capped = parseCredentialExchangeBatch(batch, { maxItems: 2 }, 1765790000000);
+  assert.equal(capped.items.length, 2);
+  assert.equal(capped.truncated, true);
+  assert.equal(capped.skipped, 6);
+});
+
+test("Apple Passwords Credential Exchange: dedup re-export, item cap, locked-to-unlock auto-drain, dismiss, and openSettings bridge", async () => {
+  const { controller, manager, time } = await setupHarness();
+  const notifications: Array<{ title: string; body: string }> = [];
+
+  const makeBatch = (id: string, ghPassword: string, itemIdSuffix = ""): NativeCredentialExchangeBatch => ({
+    id,
+    receivedAt: time.now(),
+    exporterName: "Apple Passwords",
+    exporterRelyingParty: "com.apple.Passwords",
+    formatVersion: "1.0",
+    truncated: false,
+    totalItemsInExport: 5,
+    unsupportedCounts: {},
+    accounts: [
+      {
+        id: "acct-main",
+        userName: "alice@icloud.com",
+        email: "alice@icloud.com",
+        fullName: "Alice Example",
+        items: [
+          {
+            id: `gh${itemIdSuffix}`,
+            title: "GitHub",
+            subtitle: "octo",
+            favorite: true,
+            createdAt: null,
+            updatedAt: time.now(),
+            urls: ["https://github.com"],
+            tags: [],
+            credentials: [
+              { type: "basic-auth", username: "octo", password: ghPassword },
+              { type: "totp", uri: VALID_TOTP_URI, secretBase32: "", period: 30, digits: 6, algorithm: "SHA1", issuer: "GitHub", username: "octo" },
+            ],
+          },
+          {
+            id: `card${itemIdSuffix}`,
+            title: "Travel Card",
+            subtitle: "",
+            favorite: false,
+            createdAt: null,
+            updatedAt: time.now(),
+            urls: [],
+            tags: [],
+            credentials: [
+              {
+                type: "credit-card",
+                number: "4111-1111-1111-4242",
+                holderName: "Alice Example",
+                expiryMonth: "08",
+                expiryYear: "28",
+                verificationNumber: "321",
+                brand: "Visa",
+              },
+            ],
+          },
+          {
+            id: `addr${itemIdSuffix}`,
+            title: "Office",
+            subtitle: "Alice Example",
+            favorite: false,
+            createdAt: null,
+            updatedAt: time.now(),
+            urls: [],
+            tags: [],
+            credentials: [
+              {
+                type: "address",
+                street: "500 Market St",
+                city: "San Francisco",
+                state: "CA",
+                zip: "94105",
+                country: "US",
+                phone: "",
+                email: "alice@work.test",
+              },
+            ],
+          },
+          {
+            id: `note${itemIdSuffix}`,
+            title: "Recovery Codes",
+            subtitle: "",
+            favorite: false,
+            createdAt: null,
+            updatedAt: time.now(),
+            urls: [],
+            tags: [],
+            credentials: [{ type: "note", content: "ABCD-1234" }],
+          },
+          {
+            id: `pk${itemIdSuffix}`,
+            title: "WebAuthn Only",
+            subtitle: "octo",
+            favorite: false,
+            createdAt: null,
+            updatedAt: time.now(),
+            urls: ["https://webauthn.test"],
+            tags: [],
+            credentials: [
+              {
+                type: "passkey",
+                credentialId: "cid-1",
+                rpId: "webauthn.test",
+                userName: "octo",
+                userDisplayName: "Octo",
+                userHandle: "h1",
+                keyBase64Url: "PRIVATE-KEY-NEVER-SAVED",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  const firstImport = await manager.importCredentialExchangeBatch(makeBatch("cx-1", "pw-v1"));
+  assert.equal(firstImport.added, 4);
+  assert.equal(firstImport.updated, 0);
+  assert.equal(firstImport.skipped, 1);
+  assert.equal(firstImport.unsupportedCounts.passkey, 1);
+  assert.ok(firstImport.summaryText.includes("Imported 4 items from Apple Passwords"));
+  assert.ok(firstImport.summaryText.includes("1 unsupported passkey"));
+  assert.equal(controller.vault!.list().length, 4);
+
+  const reExportSame = await manager.importCredentialExchangeBatch(makeBatch("cx-2", "pw-v1", "-fresh-id"));
+  assert.equal(reExportSame.added, 0);
+  assert.equal(reExportSame.updated, 0);
+  assert.equal(reExportSame.skipped, 5);
+  assert.equal(controller.vault!.list().length, 4);
+
+  const reExportUpdated = await manager.importCredentialExchangeBatch(makeBatch("cx-3", "pw-v2", "-fresh-id-2"));
+  assert.equal(reExportUpdated.added, 0);
+  assert.equal(reExportUpdated.updated, 1);
+  assert.equal(controller.vault!.list().length, 4);
+  const ghItem = controller.vault!.list().find((item) => item.kind === "login");
+  assert.equal((ghItem?.data as Login).password, "pw-v2");
+  const cardItem = controller.vault!.list().find((item) => item.kind === "card");
+  assert.equal((cardItem?.data as Card).expiry, "08/28");
+  const addrItem = controller.vault!.list().find((item) => item.kind === "address");
+  assert.equal((addrItem?.data as Address).city, "San Francisco");
+  const noteItem = controller.vault!.list().find((item) => item.kind === "note");
+  assert.equal((noteItem?.data as Note).body, "ABCD-1234");
+
+  const storedBatches = new Map<string, NativeCredentialExchangeBatch>();
+  const summaries = new Map<string, PendingCredentialImportSummary>();
+  const takenIds: string[] = [];
+  const dismissedIds: string[] = [];
+  let receivedListener: ((summary: PendingCredentialImportSummary) => void) | null = null;
+
+  const host: CredentialExchangeHost = {
+    async status() {
+      return { supported: true, platform: "macos-26", maxItems: 2000, maxBytes: 4 * 1024 * 1024 };
+    },
+    async pending() {
+      return [...summaries.values()];
+    },
+    async take(id: string) {
+      takenIds.push(id);
+      const batch = storedBatches.get(id) ?? null;
+      storedBatches.delete(id);
+      summaries.delete(id);
+      return batch;
+    },
+    async dismiss(id: string) {
+      dismissedIds.push(id);
+      storedBatches.delete(id);
+      return summaries.delete(id);
+    },
+    onReceived(cb) {
+      receivedListener = cb;
+      return () => {
+        receivedListener = null;
+      };
+    },
+  };
+
+  const coordinator = new CredentialExchangeCoordinator({
+    controller,
+    integrations: manager,
+    notify: (title, body) => {
+      notifications.push({ title, body });
+    },
+    now: time.now,
+  });
+  await coordinator.attachHost(host);
+  assert.equal(coordinator.snapshot().supported, true);
+
+  controller.lock();
+  assert.equal(controller.phase, "locked");
+
+  const queuedBatch: NativeCredentialExchangeBatch = {
+    id: "cx-locked-1",
+    receivedAt: time.now(),
+    exporterName: "Apple Passwords",
+    exporterRelyingParty: "com.apple.Passwords",
+    formatVersion: "1.0",
+    truncated: false,
+    totalItemsInExport: 1,
+    unsupportedCounts: {},
+    accounts: [
+      {
+        id: "acct-main",
+        userName: "alice@icloud.com",
+        email: "alice@icloud.com",
+        fullName: "Alice Example",
+        items: [
+          {
+            id: "queued-linear",
+            title: "Linear",
+            subtitle: "alice@co.test",
+            favorite: false,
+            createdAt: null,
+            updatedAt: time.now(),
+            urls: ["https://linear.app"],
+            tags: [],
+            credentials: [{ type: "basic-auth", username: "alice@co.test", password: "linear-secret" }],
+          },
+        ],
+      },
+    ],
+  };
+  const queuedSummary: PendingCredentialImportSummary = {
+    id: queuedBatch.id,
+    receivedAt: queuedBatch.receivedAt,
+    exporterName: "Apple Passwords",
+    exporterRelyingParty: "com.apple.Passwords",
+    formatVersion: "1.0",
+    accountCount: 1,
+    itemCount: 1,
+    supportedItemCount: 1,
+    unsupportedCounts: {},
+    truncated: false,
+    error: null,
+  };
+  storedBatches.set(queuedBatch.id, queuedBatch);
+  summaries.set(queuedBatch.id, queuedSummary);
+  receivedListener!(queuedSummary);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  assert.deepEqual(takenIds, []);
+  assert.equal(coordinator.snapshot().pending.length, 1);
+
+  const drained = deferred<void>();
+  const unsubDrain = coordinator.subscribe(() => {
+    if (coordinator.snapshot().pending.length === 0 && coordinator.snapshot().lastResult?.batchId === "cx-locked-1") {
+      drained.resolve();
+    }
+  });
+  await controller.unlock(MASTER_PASSWORD);
+  await drained.promise;
+  unsubDrain();
+
+  assert.deepEqual(takenIds, ["cx-locked-1"]);
+  assert.equal(coordinator.snapshot().pending.length, 0);
+  assert.equal(controller.vault!.list().some((item) => item.data.title === "Linear"), true);
+  assert.ok(notifications.some((n) => n.title.includes("Apple Passwords")));
+
+  controller.lock();
+  const dismissSummary: PendingCredentialImportSummary = { ...queuedSummary, id: "cx-dismiss-1" };
+  storedBatches.set("cx-dismiss-1", { ...queuedBatch, id: "cx-dismiss-1" });
+  summaries.set("cx-dismiss-1", dismissSummary);
+  await coordinator.refresh();
+  assert.equal(coordinator.snapshot().pending.length, 1);
+
+  assert.equal(UI_ACTIONS.has("openSettings"), true);
+  assert.equal(UI_ACTIONS.has("importCredentialExchange"), true);
+  assert.equal(UI_ACTIONS.has("dismissCredentialExchange"), true);
+
+  const queue = new CryptoQueue(() => {});
+  const replies: Record<number, unknown> = {};
+  let openSettingsCalls = 0;
+  const out = {
+    reply: (_client: number, requestId: number, payload: unknown) => {
+      replies[requestId] = payload;
+    },
+    notify: () => {},
+    openSettings: async () => {
+      openSettingsCalls++;
+      return true;
+    },
+    providers: manager,
+    credentialExchange: coordinator,
+  };
+
+  await handleMessage({ client: 1, topic: "ui.openSettings", payload: {}, source: "background", requestId: 10 }, controller, queue, out);
+  assert.deepEqual(replies[10], { ok: true, openedInApp: true });
+  assert.equal(openSettingsCalls, 1);
+
+  await handleMessage(
+    { client: 1, topic: "ui.openSettings", payload: {}, source: "background", requestId: 11 },
+    controller,
+    queue,
+    { reply: out.reply, notify: out.notify },
+  );
+  assert.deepEqual(replies[11], { ok: true, openedInApp: false });
+
+  await handleMessage(
+    { client: 1, topic: "ui.dismissCredentialExchange", payload: { id: "cx-dismiss-1" }, source: "background", requestId: 12 },
+    controller,
+    queue,
+    out,
+  );
+  const dismissReply = replies[12] as { ok: boolean; dismissed: boolean; credentialExchange: { pending: unknown[] } };
+  assert.equal(dismissReply.ok, true);
+  assert.equal(dismissReply.dismissed, true);
+  assert.deepEqual(dismissedIds, ["cx-dismiss-1"]);
+  assert.equal(dismissReply.credentialExchange.pending.length, 0);
+
+  coordinator.dispose();
+  manager.dispose();
 });

@@ -43,15 +43,46 @@ export * as protonpass from "./protonpass.ts";
 
 export {
   APPLE_CSV_HEADERS,
+  CREDENTIAL_EXCHANGE_MAX_BYTES,
+  CREDENTIAL_EXCHANGE_MAX_ITEMS,
   formatApplePasswordsCsv,
+  formatCredentialExchangeSummary,
   openApplePasswordsApp,
+  parseCredentialExchangeBatch,
   parseCsvRows,
   parsePasswordsCsv,
 } from "./applePasswords.ts";
+export type {
+  CredentialExchangeHost,
+  CredentialExchangeImportResult,
+  CredentialExchangeSnapshot,
+  CredentialExchangeStatus,
+  ExternalAddress,
+  ExternalCard,
+  ExternalItem,
+  ExternalLoginItem,
+  ExternalNote,
+  NativeCredential,
+  NativeCredentialAddress,
+  NativeCredentialBasicAuth,
+  NativeCredentialCreditCard,
+  NativeCredentialCustomFields,
+  NativeCredentialExchangeAccount,
+  NativeCredentialExchangeBatch,
+  NativeCredentialExchangeItem,
+  NativeCredentialNote,
+  NativeCredentialPasskey,
+  NativeCredentialTotp,
+  NativeCredentialUnknown,
+  ParsedCredentialExchangeBatch,
+  PendingCredentialImportSummary,
+} from "./applePasswords.ts";
 
 export {
+  CredentialExchangeCoordinator,
   IntegrationManager,
   PROVIDERS_STATE_KEY,
   PROVIDER_SYNC_EVERY_MS,
   looksWiped,
 } from "./syncEngine.ts";
+export type { CredentialExchangeCoordinatorDeps } from "./syncEngine.ts";

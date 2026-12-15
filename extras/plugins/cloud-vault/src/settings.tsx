@@ -1,12 +1,12 @@
 import type { ViewContext } from "ardia/ui";
 import { TextInput } from "ardia/widgets";
 import { isDark, changed as themeChanged } from "ardia/theme";
-import { companionReady, controller, integrations, startRuntime } from "./runtime.ts";
+import { companionReady, controller, credentialExchange, integrations, startRuntime } from "./runtime.ts";
 import { masked, maskedEdit, syncLabel } from "./mask.ts";
 import { PanelState, submitSignIn } from "./editor.ts";
 import { VERIFY_EMAIL } from "./controller.ts";
 import type { Device } from "./api.ts";
-import type { ProviderStatus } from "./providers/index.ts";
+import type { CredentialExchangeSnapshot, ProviderStatus } from "./providers/index.ts";
 
 const IDLE_CHOICES = [5, 15, 30, 60];
 
@@ -99,7 +99,27 @@ function SecretBox(props: {
   );
 }
 
-function providerSummary(provider: ProviderStatus): string {
+function appleExchangeSummary(provider: ProviderStatus, cx: CredentialExchangeSnapshot): string {
+  if (cx.lastError) return cx.lastError;
+  if (provider.lastError) return provider.lastError;
+  if (provider.warning) return provider.warning;
+  const maxItemsLabel = cx.maxItems.toLocaleString("en-US");
+  const maxMiB = Math.max(1, Math.round(cx.maxBytes / (1024 * 1024)));
+  const nativeHint = `In Apple Passwords (macOS 26+), choose File → Export All Items to App → Ardia Vault (up to ${maxItemsLabel} items / ${maxMiB} MiB: logins, verification codes, cards, addresses, notes). Older macOS: import or watch a CSV from the side panel.`;
+  if (cx.lastResult?.summaryText) {
+    return `${cx.lastResult.summaryText} · ${nativeHint}`;
+  }
+  if (provider.connected) {
+    const parts = [provider.account || provider.csvPath || "Connected"];
+    if (provider.itemCount > 0) parts.push(`${provider.itemCount} item${provider.itemCount === 1 ? "" : "s"}`);
+    if (provider.lastSyncAt) parts.push(syncLabel(provider.lastSyncAt, 0, Date.now()));
+    return `${parts.join(" · ")} · ${nativeHint}`;
+  }
+  return nativeHint;
+}
+
+function providerSummary(provider: ProviderStatus, cx: CredentialExchangeSnapshot): string {
+  if (provider.id === "apple-passwords") return appleExchangeSummary(provider, cx);
   if (provider.lastError) return provider.lastError;
   if (provider.warning) return provider.warning;
   if (provider.connected) {
@@ -108,27 +128,86 @@ function providerSummary(provider: ProviderStatus): string {
     if (provider.lastSyncAt) parts.push(syncLabel(provider.lastSyncAt, 0, Date.now()));
     return parts.join(" · ");
   }
-  if (provider.id === "apple-passwords") return "Import or watch a Passwords.app CSV export from the side panel or Extension Options.";
   return provider.installed ? "CLI detected on this Mac. Connect to import and keep logins in sync." : "CLI not found on this Mac.";
+}
+
+function pendingExchangeDescription(
+  pending: CredentialExchangeSnapshot["pending"][number],
+  phase: "signedOut" | "locked" | "unlocked",
+): string {
+  const source = pending.exporterName || "Apple Passwords";
+  const count = pending.itemCount;
+  const action =
+    phase === "unlocked"
+      ? "Ready to import into your vault."
+      : phase === "locked"
+        ? "Unlock your vault to import."
+        : "Sign in to Cloud Vault to import.";
+  const extras: string[] = [];
+  if (pending.truncated) extras.push("export reached item cap");
+  const passkeys = pending.unsupportedCounts?.passkey ?? 0;
+  if (passkeys > 0) extras.push(`${passkeys} passkey${passkeys === 1 ? "" : "s"} skipped`);
+  const extraText = extras.length > 0 ? ` (${extras.join(", ")})` : "";
+  return `${source} sent ${count} item${count === 1 ? "" : "s"}${extraText} — ${action}`;
 }
 
 function ProviderRows(props: {
   providers: ProviderStatus[];
+  cx: CredentialExchangeSnapshot;
+  phase: "signedOut" | "locked" | "unlocked";
   dark: boolean;
   unlocked: boolean;
   onNotice: (text: string) => void;
 }) {
-  const { providers, dark, unlocked, onNotice } = props;
+  const { providers, cx, phase, dark, unlocked, onNotice } = props;
   if (providers.length === 0) return null;
   return (
     <div class="flex flex-col w-full">
+      {cx.pending.map((entry) => (
+        <div key={entry.id} class="flex flex-col w-full">
+          <Divider />
+          <SettingsRow
+            title={`Pending import from ${entry.exporterName || "Apple Passwords"}`}
+            description={pendingExchangeDescription(entry, phase)}
+          >
+            <div class="flex flex-row items-center gap-[6px]">
+              {unlocked ? (
+                <PushButton
+                  label="Import Now"
+                  kind="primary"
+                  dark={dark}
+                  onClick={() => {
+                    credentialExchange
+                      .importBatch(entry.id)
+                      .then((res) => {
+                        if (res?.summaryText) onNotice(res.summaryText);
+                      })
+                      .catch((err: unknown) => onNotice(err instanceof Error ? err.message : String(err)));
+                  }}
+                />
+              ) : null}
+              <PushButton
+                label="Dismiss"
+                kind="destructive"
+                dark={dark}
+                onClick={() => {
+                  credentialExchange
+                    .dismissBatch(entry.id)
+                    .then(() => onNotice("Dismissed pending Apple Passwords import."))
+                    .catch((err: unknown) => onNotice(err instanceof Error ? err.message : String(err)));
+                }}
+              />
+            </div>
+          </SettingsRow>
+        </div>
+      ))}
       {providers.map((provider) => (
         <div key={provider.id} class="flex flex-col w-full">
           <Divider />
           <SettingsRow
             title={provider.name}
-            description={providerSummary(provider)}
-            dangerDescription={Boolean(provider.lastError)}
+            description={providerSummary(provider, cx)}
+            dangerDescription={Boolean(provider.lastError || (provider.id === "apple-passwords" && cx.lastError))}
           >
             {provider.id === "apple-passwords" ? (
               <PushButton
@@ -204,12 +283,14 @@ export default function CloudVaultSettings(_props: {}, cx: ViewContext<{}>) {
       rerender();
     });
     integrations.subscribe(() => rerender());
+    credentialExchange.subscribe(() => rerender());
     themeChanged.on((info: { dark: boolean }) => setDark(Boolean(info.dark)));
   }
   const state = panel.current;
   const view = controller.view();
   const phase = controller.phase;
   const providers = integrations.statuses();
+  const cxState = credentialExchange.snapshot();
 
   const submitAuth = (create: boolean) => {
     setLocalNotice(null);
@@ -379,7 +460,7 @@ export default function CloudVaultSettings(_props: {}, cx: ViewContext<{}>) {
           ))}
         </div>
       </SettingsRow>
-      <ProviderRows providers={providers} dark={dark} unlocked={phase === "unlocked"} onNotice={setLocalNotice} />
+      <ProviderRows providers={providers} cx={cxState} phase={phase} dark={dark} unlocked={phase === "unlocked"} onNotice={setLocalNotice} />
     </div>
   );
 }

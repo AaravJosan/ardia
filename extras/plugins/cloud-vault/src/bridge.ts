@@ -3,8 +3,15 @@ import { draftOf, loginFromDraft, submitSignIn } from "./editor.ts";
 import type { Draft } from "./editor.ts";
 import type { Login } from "./items.ts";
 import { hostLabel, syncLabel } from "./mask.ts";
-import type { ConnectInput, IntegrationManager, ProviderId, ProviderStatus } from "./providers/index.ts";
-import { PROVIDER_IDS } from "./providers/index.ts";
+import type {
+  ConnectInput,
+  CredentialExchangeCoordinator,
+  CredentialExchangeSnapshot,
+  IntegrationManager,
+  ProviderId,
+  ProviderStatus,
+} from "./providers/index.ts";
+import { CREDENTIAL_EXCHANGE_MAX_BYTES, CREDENTIAL_EXCHANGE_MAX_ITEMS, PROVIDER_IDS } from "./providers/index.ts";
 import type { CryptoQueue } from "./rpc.ts";
 
 export type ThemeSnapshot = {
@@ -25,9 +32,11 @@ export type BridgeOut = {
   reply(client: number, requestId: number, payload: unknown): void;
   notify(title: string, body: string): void;
   offerFill?(itemId: string): void;
+  openSettings?(): Promise<boolean> | boolean;
   activeUrl?(): string | null;
   theme?(): ThemeSnapshot;
   providers?: IntegrationManager;
+  credentialExchange?: Pick<CredentialExchangeCoordinator, "snapshot" | "importBatch" | "dismissBatch">;
 };
 
 const MAX_PANEL_ROWS = 200;
@@ -112,6 +121,16 @@ function hasConnectCredentials(input: ConnectInput): boolean {
   );
 }
 
+const DEFAULT_CREDENTIAL_EXCHANGE: CredentialExchangeSnapshot = {
+  supported: false,
+  platform: "",
+  maxItems: CREDENTIAL_EXCHANGE_MAX_ITEMS,
+  maxBytes: CREDENTIAL_EXCHANGE_MAX_BYTES,
+  pending: [],
+  lastResult: null,
+  lastError: null,
+};
+
 export function panelSnapshot(
   controller: Controller,
   queue: CryptoQueue,
@@ -119,6 +138,7 @@ export function panelSnapshot(
   query = "",
   theme?: ThemeSnapshot,
   providers?: ProviderStatus[],
+  credentialExchange?: CredentialExchangeSnapshot,
 ) {
   const view = controller.view();
   return {
@@ -132,6 +152,7 @@ export function panelSnapshot(
     forSite: activeUrl ? controller.broker.matches(activeUrl).map(({ item }) => item.id) : [],
     items: controller.list(query).slice(0, MAX_PANEL_ROWS),
     providers: providers ?? [],
+    credentialExchange: credentialExchange ?? DEFAULT_CREDENTIAL_EXCHANGE,
   };
 }
 
@@ -145,7 +166,8 @@ export async function handleMessage(event: BridgeMessage, controller: Controller
     if (event.requestId !== null) out.reply(event.client, event.requestId, value);
   };
   const currentUrl = () => out.activeUrl?.() ?? controller.deps.activeUrl();
-  const snapshot = (query = "") => panelSnapshot(controller, queue, currentUrl(), query, out.theme?.(), out.providers?.statuses());
+  const snapshot = (query = "") =>
+    panelSnapshot(controller, queue, currentUrl(), query, out.theme?.(), out.providers?.statuses(), out.credentialExchange?.snapshot());
   switch (event.topic) {
     case "crypto.wait":
       if (event.requestId !== null) queue.wait(event.client, event.requestId);
@@ -422,6 +444,44 @@ export async function handleMessage(event: BridgeMessage, controller: Controller
       try {
         const opened = await out.providers.openApplePasswordsApp();
         answer({ ok: opened, reason: opened ? undefined : "Couldn't open Apple Passwords." });
+      } catch (error) {
+        answer({ ok: false, reason: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
+    case "ui.openSettings": {
+      let openedInApp = false;
+      if (out.openSettings) {
+        try {
+          openedInApp = Boolean(await out.openSettings());
+        } catch {
+          openedInApp = false;
+        }
+      }
+      answer({ ok: true, openedInApp });
+      return;
+    }
+    case "ui.importCredentialExchange": {
+      if (!out.credentialExchange) {
+        answer({ ok: false, reason: "Apple Passwords Credential Exchange isn't available." });
+        return;
+      }
+      try {
+        const result = await out.credentialExchange.importBatch(optText(payload.id));
+        answer({ ...snapshot(), result });
+      } catch (error) {
+        answer({ ok: false, reason: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
+    case "ui.dismissCredentialExchange": {
+      if (!out.credentialExchange) {
+        answer({ ok: false, reason: "Apple Passwords Credential Exchange isn't available." });
+        return;
+      }
+      try {
+        const dismissed = await out.credentialExchange.dismissBatch(optText(payload.id));
+        answer({ ...snapshot(), dismissed });
       } catch (error) {
         answer({ ok: false, reason: error instanceof Error ? error.message : String(error) });
       }

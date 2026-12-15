@@ -81,7 +81,7 @@ while IFS= read -r -d '' code; do
   [[ "$details" == *"TeamIdentifier=U5L5T3NGVV"* && "$details" == *"Authority=Developer ID Application"* \
     && "$details" == *"Timestamp="* ]] || die "$code isn't Developer ID-signed with a timestamp"
   [[ "$(entitlements "$code")" != *get-task-allow* ]] || die "$code has get-task-allow"
-done < <(find "$app" \( -name "*.app" -o -name "*.framework" -o -name "*.dylib" -o -name "*.xpc" -o -name "*.plugin" \
+done < <(find "$app" \( -name "*.app" -o -name "*.appex" -o -name "*.framework" -o -name "*.dylib" -o -name "*.xpc" -o -name "*.plugin" \
   -o -path "*/Helpers/*" -type f -perm -u+x -o -path "*/MacOS/*" -type f \) -print0)
 if [ "$arch" != arm64 ]; then
   while IFS= read -r -d '' code; do

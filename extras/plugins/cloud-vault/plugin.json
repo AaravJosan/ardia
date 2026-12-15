@@ -14,7 +14,8 @@
     "clipboard": true,
     "tabs": true,
     "chrome": true,
-    "extensions": true
+    "extensions": true,
+    "credentialExchange": true
   },
   "contributes": {
     "commands": [

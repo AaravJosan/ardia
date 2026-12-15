@@ -25,7 +25,7 @@
   },
   "options_ui": {
     "page": "options.html",
-    "open_in_tab": false
+    "open_in_tab": true
   },
   "background": { "service_worker": "background.js", "type": "module" },
   "host_permissions": ["https://*/*", "http://localhost:*/*", "http://127.0.0.1:*/*"],
