@@ -24,7 +24,7 @@ impl CommandPanel {
         self.apply_field(cx);
     }
 
-    pub fn refresh_media_actions(
+    pub fn refresh_media(
         &mut self,
         state: &BrowserState,
         window: &WindowId,
