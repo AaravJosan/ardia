@@ -1359,6 +1359,35 @@ impl Tx<'_> {
         }
     }
 
+    pub(super) fn move_tab_to_little(&mut self, tab: TabId) -> Result<(), ActionError> {
+        let source = self
+            .s
+            .tabs
+            .get(&tab)
+            .ok_or(ActionError::Invalid("no tab to move to Little Ardia"))?;
+        if source.is_pinned()
+            || source.profile_id.is_incognito()
+            || self
+                .s
+                .windows
+                .get(&source.window_id)
+                .is_none_or(|w| w.kind != WindowKind::Main || !w.tab_ids.contains(&tab))
+        {
+            return Err(ActionError::Invalid(
+                "only unpinned tabs in regular windows can move to Little Ardia",
+            ));
+        }
+        let profile = source.profile_id.clone();
+        let created = self.open_window(WindowKind::LittleArdia, Some(profile), None, None)?;
+        let blank = self.s.windows[&created].tab_ids.clone();
+        self.remove_tabs(&blank, false);
+        self.move_tab(&tab, &created, usize::MAX)?;
+        self.focus_window(&created)?;
+        self.out.tab = Some(tab);
+        self.out.window = Some(created);
+        Ok(())
+    }
+
     pub(super) fn promote_little(&mut self, window: &WindowId) -> Result<(), ActionError> {
         let w = self.require_window(window)?;
         if w.kind != WindowKind::LittleArdia {

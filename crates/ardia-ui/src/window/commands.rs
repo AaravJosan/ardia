@@ -1605,6 +1605,12 @@ impl BrowserWindowView {
                     self.move_tabs_to_window(vec![tab], target, window, cx);
                 }
             }
+            Command::MoveTabToLittleArdia => {
+                if let Some(tab) = tab {
+                    self.host.dispatch(Action::MoveTabToLittleArdia { tab });
+                    self.on_store(ardia_state::Topics::ALL, window, cx);
+                }
+            }
             Command::ToolTour => {
                 let keys = crate::keybindings::hint(&self.state, "toggleSidebar");
                 crate::onboarding::tour::start_from_command(self.window_id.clone(), keys, cx);

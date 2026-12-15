@@ -557,6 +557,7 @@ impl<'a> Tx<'a> {
                 })
                 .map(|_| ()),
             Action::SwitchProfile { window, profile } => self.switch_profile(&window, &profile),
+            Action::MoveTabToLittleArdia { tab } => self.move_tab_to_little(tab),
             Action::PromoteLittleArdia { window } => self.promote_little(&window),
             Action::NewTab { window, tab } => self.new_tab(&window, tab).map(|_| ()),
             Action::ActivateTab { tab } => {

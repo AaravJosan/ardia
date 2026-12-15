@@ -796,6 +796,9 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
             items.push(command("New Window", "moveTabToWindow").arg("new").item());
             items
         }),
+        command("Move to Little Ardia", "moveTabToLittleArdia")
+            .key("o", OPT | CMD)
+            .item(),
     ]);
     if !context.bookmarks_hidden {
         tab_items.extend([

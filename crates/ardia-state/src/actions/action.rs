@@ -119,6 +119,9 @@ pub enum Action {
         window: WindowId,
         profile: ProfileId,
     },
+    MoveTabToLittleArdia {
+        tab: TabId,
+    },
     PromoteLittleArdia {
         window: WindowId,
     },

@@ -70,6 +70,7 @@ string_enum!(Command {
     DuplicateTab = "duplicateTab",
     MoveTabToProfile = "moveTabToProfile",
     MoveTabToWindow = "moveTabToWindow",
+    MoveTabToLittleArdia = "moveTabToLittleArdia",
     BookmarkPage = "bookmarkPage",
     AddBookmarkToFolder = "addBookmarkToFolder",
     OpenBookmark = "openBookmark",
@@ -620,6 +621,9 @@ pub const COMMANDS: &[CommandSpec] = &[
         .window_off(),
     spec(Command::MoveTabToProfile, "Move Tab to Profile").window_off(),
     spec(Command::MoveTabToWindow, "Move Tab to Window").window_off(),
+    spec(Command::MoveTabToLittleArdia, "Move Tab to Little Ardia")
+        .keys(&["⌥⌘O"])
+        .window_off(),
     spec(Command::BookmarkPage, "Add to Bookmarks…")
         .symbol("bookmark")
         .keys(&["⌘D"])

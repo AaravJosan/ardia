@@ -101,6 +101,7 @@ pub fn home(command: Command) -> CommandHome {
         | DuplicateTab
         | MoveTabToProfile
         | MoveTabToWindow
+        | MoveTabToLittleArdia
         | BookmarkPage
         | AddBookmarkToFolder
         | OpenBookmark

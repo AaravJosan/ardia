@@ -711,6 +711,9 @@ impl AppCoordinator {
                 }
                 ran
             }
+            BridgeCommand::App(Command::MoveTabToLittleArdia) => {
+                act(Action::MoveTabToLittleArdia { tab: need_tab()? })
+            }
             BridgeCommand::App(Command::MergeAllWindows) => {
                 let target = need_window()?;
                 let moving: Vec<TabId> = state

@@ -273,6 +273,7 @@ const LEAVES_THE_WINDOW: &[Command] = &[
     Command::NewWindow,
     Command::NewIncognitoWindow,
     Command::NewLittleArdia,
+    Command::MoveTabToLittleArdia,
     Command::ReopenClosedWindow,
     Command::CloseTab,
     Command::CloseAllTabs,

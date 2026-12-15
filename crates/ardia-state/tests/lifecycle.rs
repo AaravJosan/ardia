@@ -791,6 +791,22 @@ fn peeks_float_over_the_page_until_promoted_or_source_changes() {
 }
 
 #[test]
+fn little_ardia_takes_the_same_tab_but_refuses_pins() {
+    let mut e = Env::new();
+    let [pinned, page] = e.tabs(["pinned.com", "page.com"]);
+    e.pin(&pinned, TabPin::Row);
+    e.invalid(Action::MoveTabToLittleArdia { tab: pinned });
+    let out = e.act(Action::MoveTabToLittleArdia { tab: page.clone() });
+    let little = out.window.unwrap();
+    assert_eq!(e.s().windows[&little].kind, WindowKind::LittleArdia);
+    assert_eq!(e.w.order(&little), ids(&[&page]));
+    assert_eq!(e.s().focus_order[0], little);
+    assert_eq!(e.tab_of(&page).window_id, little);
+    assert_eq!(out.tab, Some(page));
+    e.check();
+}
+
+#[test]
 fn little_ardia_promotes_and_reopens_its_pages() {
     let mut e = Env::new();
     let little = e.open_win(WindowKind::LittleArdia, None, "link.com");

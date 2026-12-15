@@ -111,6 +111,7 @@ const AUTOMATION: &[(&str, Decision)] = &[
     ("duplicateTab", Decision::Run),
     ("moveTabToProfile", Decision::NeedsArgument),
     ("moveTabToWindow", Decision::NeedsArgument),
+    ("moveTabToLittleArdia", Decision::Run),
     ("bookmarkPage", Decision::Run),
     ("addBookmarkToFolder", Decision::NeedsArgument),
     ("openBookmark", Decision::NeedsArgument),
