@@ -96,6 +96,11 @@ pub fn forget_rest(key: &str) {
     RESTS.with_borrow_mut(|rests| rests.remove(key));
 }
 
+pub fn forget_rests(owner: &str) {
+    let prefix = format!("{owner}:");
+    RESTS.with_borrow_mut(|rests| rests.retain(|key, _| !key.starts_with(&prefix)));
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Fade {
     from: f32,
