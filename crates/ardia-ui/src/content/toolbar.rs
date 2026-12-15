@@ -2010,7 +2010,7 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
                 .child(button),
         );
     }
-    div()
+    crate::sidebar::header::window_drag(div())
         .id(SharedString::from(format!("toolbar:{key}")))
         .debug_selector(|| "toolbar".into())
         .on_scroll(crate::window::page_overlays::tab_swipe_handler(
@@ -2023,8 +2023,8 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
         .top_0()
         .w(px(pane.width))
         .h(px(row.height))
-        .on_mouse_down(MouseButton::Left, |event, window, _| {
-            crate::sidebar::header::titlebar_press(event, window)
+        .on_mouse_down(MouseButton::Right, |event, window, cx| {
+            crate::sidebar::header::window_menu::show(event, window, cx);
         })
         .child({
             let (top_left, top_right) = band_corners(c.layout.frame.radius);

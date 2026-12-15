@@ -536,7 +536,7 @@ fn only_the_second_of_two_back_to_back_presses_on_one_target_zooms() {
 
 #[test]
 fn right_clicking_a_linux_titlebar_ardia_draws_opens_the_desktops_window_menu() {
-    use crate::sidebar::header::desktop_owns_titlebar_menu;
+    use crate::sidebar::header::window_menu::desktop_owns_titlebar_menu;
     use ardia_state::shortcuts::Platform;
     assert!(desktop_owns_titlebar_menu(
         Platform::Linux,
@@ -568,22 +568,24 @@ fn right_clicking_a_linux_titlebar_ardia_draws_opens_the_desktops_window_menu() 
 
 #[cfg(target_os = "linux")]
 #[gpui::test]
-fn right_click_on_the_header_requests_a_window_menu_at_the_pointer(cx: &mut TestAppContext) {
-    let layout = LAYOUTS
-        .iter()
-        .find(|layout| layout.bars.contains(&"sidebar-header"))
-        .unwrap();
-    let browser = open(cx, layout);
-    let header = bar(&browser, cx, layout, "sidebar-header");
-    let position = point(header.center().x, header.origin.y + px(EDGE));
-    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
-    visual.simulate_event(MouseDownEvent {
-        button: MouseButton::Right,
-        position,
-        modifiers: Modifiers::none(),
-        click_count: 1,
-        first_mouse: false,
-    });
-    visual.run_until_parked();
-    assert_eq!(visual.take_window_menu(), Some(position));
+fn right_click_on_a_titlebar_requests_a_window_menu_at_the_pointer(cx: &mut TestAppContext) {
+    for layout in LAYOUTS {
+        let browser = open(cx, layout);
+        let position = if layout.bars.contains(&"sidebar-header") {
+            let header = bar(&browser, cx, layout, "sidebar-header");
+            point(header.center().x, header.origin.y + px(EDGE))
+        } else {
+            empty_band(&browser, cx, layout)
+        };
+        let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+        visual.simulate_event(MouseDownEvent {
+            button: MouseButton::Right,
+            position,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        visual.run_until_parked();
+        assert_eq!(visual.take_window_menu(), Some(position), "{}", layout.name);
+    }
 }

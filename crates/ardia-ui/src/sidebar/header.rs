@@ -20,6 +20,7 @@ use crate::window::chrome::Chrome;
 use crate::window::page_overlays::HistoryDirection;
 
 mod press_to_drag;
+pub mod window_menu;
 
 pub use crate::sidebar::header_room::indicator_room;
 use crate::sidebar::header_room::{centred_indicator_room, centred_leading};
@@ -273,27 +274,6 @@ pub fn titlebar_press(event: &gpui::MouseDownEvent, window: &mut gpui::Window) {
         TitlebarGesture::Drag => move_window_natively(window),
         TitlebarGesture::Rest => {}
     }
-}
-
-pub fn desktop_owns_titlebar_menu(
-    platform: ardia_state::shortcuts::Platform,
-    titled_by_desktop: bool,
-    full_screen: bool,
-    supports_menu: bool,
-) -> bool {
-    platform == ardia_state::shortcuts::Platform::Linux
-        && supports_menu
-        && !titled_by_desktop
-        && !full_screen
-}
-
-fn opens_desktop_window_menu(window: &gpui::Window) -> bool {
-    desktop_owns_titlebar_menu(
-        ardia_state::shortcuts::Platform::current(),
-        crate::window::caption_buttons::titled_by_desktop(window),
-        window.is_fullscreen(),
-        window.window_controls().window_menu,
-    )
 }
 
 pub fn window_drag(this: gpui::Div) -> gpui::Div {
@@ -900,10 +880,9 @@ pub fn header(c: &Chrome) -> AnyElement {
         .h(px(c.layout.header))
         .on_mouse_down(MouseButton::Right, {
             let emit = c.emit.clone();
+            let docked = c.layout.peek.is_none();
             move |event, window, cx| {
-                if opens_desktop_window_menu(window) {
-                    cx.stop_propagation();
-                    window.show_window_menu(event.position);
+                if docked && window_menu::show(event, window, cx) {
                     return;
                 }
                 emit.send(
