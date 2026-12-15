@@ -4083,8 +4083,7 @@ impl BrowserWindowView {
             return;
         }
         if crate::media::speed::close_pickers_in(self.window_id.as_str()) {
-            window.refresh();
-            return;
+            return window.refresh();
         }
         let active = self
             .state
