@@ -79,7 +79,7 @@ impl Tx<'_> {
         }
         let container = inherited_container.or_else(|| tab.container_id.take());
         tab.container_id = self.owned_container(&profile, container);
-        tab.kept_empty = (spec.kept_empty || tab.kept_empty) && tab.url.is_empty();
+        tab.keep_empty(spec.empty.max(tab.empty));
         if spec.pin.is_some() {
             tab.pin = spec.pin;
         }
@@ -663,7 +663,7 @@ impl Tx<'_> {
         let switching = crate::engines::typed_navigation_engine(self.s, &tab, &url)
             != crate::engines::tab_engine(self.s, id.as_str());
         if let Some(t) = self.tab_mut(id) {
-            t.kept_empty = false;
+            t.empty = crate::EmptyTab::Throwaway;
             if t.url.is_empty() {
                 t.set_url(url.clone());
             }

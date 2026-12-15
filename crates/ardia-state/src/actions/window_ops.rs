@@ -263,13 +263,10 @@ impl Tx<'_> {
             .cloned()
             .collect();
         let keeps = keeps_last
-            && w.tab_ids.iter().any(|t| {
-                self.s
-                    .tabs
-                    .get(t)
-                    .is_some_and(|t| !t.url.is_empty() || t.kept_empty)
-            });
-        if !keeps && regular.iter().all(|t| t.url.is_empty() && !t.kept_empty) {
+            && w.tab_ids
+                .iter()
+                .any(|t| self.s.tabs.get(t).is_some_and(|t| !t.is_throwaway_empty()));
+        if !keeps && regular.iter().all(|t| t.is_throwaway_empty()) {
             return None;
         }
         let active: HashSet<&TabId> = w.active_tab_ids.values().collect();
@@ -1101,7 +1098,7 @@ impl Tx<'_> {
                 self.s
                     .tabs
                     .get(*t)
-                    .is_some_and(|t| t.url.is_empty() && !t.kept_empty && !t.is_pinned())
+                    .is_some_and(|t| t.is_throwaway_empty() && !t.is_pinned())
             })
             .cloned()
             .collect();
@@ -1387,7 +1384,7 @@ impl Tx<'_> {
                         self.s
                             .tabs
                             .get(*t)
-                            .is_some_and(|t| t.url.is_empty() && !t.kept_empty && !t.is_pinned())
+                            .is_some_and(|t| t.is_throwaway_empty() && !t.is_pinned())
                     })
                     .cloned()
                     .collect();

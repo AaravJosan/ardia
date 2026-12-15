@@ -1889,7 +1889,7 @@ pub fn sidebar_menu_with(
             .msg(store(Action::NewTab {
                 window: window.id.clone(),
                 tab: NewTab {
-                    kept_empty: true,
+                    empty: ardia_state::EmptyTab::Kept,
                     ..NewTab::default()
                 },
             }))

@@ -1,3 +1,4 @@
+use crate::empty_tabs::EmptyTab;
 use crate::ids::{ContainerId, ProfileId, TabId, WindowId};
 use crate::json::{self, Fields};
 use crate::macros::string_enum;
@@ -100,11 +101,10 @@ pub struct Tab {
     pub url: String,
     #[serde(
         default,
-        skip_serializing_if = "json::is_false",
-        serialize_with = "json::serialize_true",
-        deserialize_with = "json::true_flag"
+        rename = "keptEmpty",
+        skip_serializing_if = "EmptyTab::is_throwaway"
     )]
-    pub kept_empty: bool,
+    pub empty: EmptyTab,
     #[serde(default, deserialize_with = "json::lenient")]
     pub title: String,
     #[serde(default, deserialize_with = "json::lenient")]
@@ -279,7 +279,7 @@ impl Tab {
             profile_generation,
             container_id,
             url,
-            kept_empty,
+            empty,
             title: _,
             favicon: _,
             pin,
@@ -313,7 +313,7 @@ impl Tab {
             && *profile_id == other.profile_id
             && *profile_generation == other.profile_generation
             && *container_id == other.container_id
-            && *kept_empty == other.kept_empty
+            && *empty == other.empty
             && *pin == other.pin
             && zoom.to_bits() == other.zoom.to_bits()
             && *custom_title == other.custom_title
@@ -353,7 +353,7 @@ impl Tab {
             profile_id,
             profile_generation: 0,
             url,
-            kept_empty: false,
+            empty: EmptyTab::Throwaway,
             title: String::new(),
             favicon: None,
             pin: None,
@@ -392,7 +392,7 @@ impl Tab {
 
     pub fn apply_snapshot(&mut self, snapshot: TabSnapshot, now: Millis) {
         self.url = snapshot.url;
-        self.kept_empty = snapshot.kept_empty && self.url.is_empty();
+        self.keep_empty(snapshot.empty);
         self.title = snapshot.title;
         self.favicon = snapshot.favicon;
         self.pin = snapshot.pin;
@@ -411,11 +411,6 @@ impl Tab {
             self.restored_at = Some(now);
         }
         self.extra = snapshot.extra;
-    }
-
-    pub fn set_url(&mut self, url: String) {
-        self.url = url;
-        self.kept_empty &= self.url.is_empty();
     }
 
     pub fn is_pinned(&self) -> bool {
@@ -524,7 +519,7 @@ impl Tab {
     pub fn snapshot(&self) -> TabSnapshot {
         TabSnapshot {
             url: self.url.clone(),
-            kept_empty: self.kept_empty,
+            empty: self.empty,
             title: self.title.clone(),
             favicon: self.favicon.clone(),
             pin: self.pin.clone(),
@@ -561,11 +556,10 @@ pub struct TabSnapshot {
     pub url: String,
     #[serde(
         default,
-        skip_serializing_if = "json::is_false",
-        serialize_with = "json::serialize_true",
-        deserialize_with = "json::true_flag"
+        rename = "keptEmpty",
+        skip_serializing_if = "EmptyTab::is_throwaway"
     )]
-    pub kept_empty: bool,
+    pub empty: EmptyTab,
     #[serde(default, deserialize_with = "json::lenient")]
     pub title: String,
     #[serde(default, deserialize_with = "json::lenient")]

@@ -71,7 +71,7 @@ fn parked_tile_tab(p: &ParkedTab, profile: &ProfileId) -> Tab {
         snap.url.clone(),
         snap.last_active_at.unwrap_or(0),
     );
-    tab.kept_empty = snap.kept_empty && tab.url.is_empty();
+    tab.keep_empty(snap.empty);
     tab.title = snap.title.clone();
     tab.favicon = snap.favicon.clone();
     tab.pin = Some(snap.pin.clone().unwrap_or(TabPin::TILE));

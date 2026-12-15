@@ -907,7 +907,7 @@ fn a_synced_pinned_group_copy_preserves_a_kept_empty_member() {
         .dispatch(Action::NewTab {
             window: other,
             tab: ardia_state::NewTab {
-                kept_empty: true,
+                empty: ardia_state::EmptyTab::Kept,
                 ..Default::default()
             },
         })
@@ -950,5 +950,5 @@ fn a_synced_pinned_group_copy_preserves_a_kept_empty_member() {
         .find(|t| t.url.is_empty())
         .expect("the kept member is copied into the group");
     assert_ne!(copied.id, kept);
-    assert!(copied.kept_empty);
+    assert!(copied.kept_empty());
 }

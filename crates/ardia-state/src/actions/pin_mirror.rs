@@ -822,10 +822,9 @@ impl Tx<'_> {
         let at_source = same_page(&src.url, &url);
         let id = self.ids.tab();
         let container = self.owned_container(profile, src.container_id.clone());
-        let mut t = Tab::new(id.clone(), window.clone(), profile.clone(), url, self.now);
+        let mut t = src.start_copy(id.clone(), window.clone(), profile.clone(), url, self.now);
         t.container_id = container;
         t.zoom = self.s.settings.page_zoom();
-        t.kept_empty = src.kept_empty && t.url.is_empty();
         t.title = if at_source {
             src.title.clone()
         } else {

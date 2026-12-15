@@ -533,7 +533,7 @@ impl Tx<'_> {
                 for at in std::iter::once(*first).chain(later.iter().copied()) {
                     let id = &w.tab_ids[at];
                     let tab = &self.s.tabs[id];
-                    if !tab.url.is_empty() || tab.is_pinned() || tab.kept_empty {
+                    if !tab.url.is_empty() || tab.is_pinned() || tab.kept_empty() {
                         let small = w.kind == WindowKind::LittleArdia;
                         let entry = if let Some(positions) = &mut positions
                             && tab.window_id == w.id

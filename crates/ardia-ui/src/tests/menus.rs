@@ -918,7 +918,7 @@ fn clicking_new_empty_tab_keeps_the_page_and_command_t_opens_a_new_tab(cx: &mut 
     let state = browser.state();
     let tab = &state.tabs[&kept];
     assert!(tab.url.is_empty());
-    assert!(tab.kept_empty);
+    assert!(tab.kept_empty());
     assert_eq!(sharing.taken("new_empty_tab_opens"), 1);
     assert!(!state.hidden_empty_card(tab));
     assert!(!crate::window::page_overlays::shows_empty_card(&state, tab));

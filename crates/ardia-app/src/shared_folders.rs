@@ -3035,7 +3035,7 @@ mod round_tests {
             .dispatch(Action::NewTab {
                 window,
                 tab: ardia_state::NewTab {
-                    kept_empty: true,
+                    empty: ardia_state::EmptyTab::Kept,
                     ..Default::default()
                 },
             })
@@ -3066,7 +3066,7 @@ mod round_tests {
             .tabs
             .get(&kept)
             .expect("reconcile preserves the kept tab");
-        assert!(tab.kept_empty);
+        assert!(tab.kept_empty());
         assert!(state.groups[&group].tab_ids.contains(&kept));
         assert_eq!(links_in(&store, &group).len(), 1);
     }

@@ -777,7 +777,7 @@ fn a_parked_kept_empty_top_app_stays_kept_when_profiles_start_sharing() {
         .act(Action::NewTab {
             window: home.clone(),
             tab: ardia_state::NewTab {
-                kept_empty: true,
+                empty: ardia_state::EmptyTab::Kept,
                 ..Default::default()
             },
         })
@@ -797,7 +797,8 @@ fn a_parked_kept_empty_top_app_stays_kept_when_profiles_start_sharing() {
     assert!(
         w.state.persisted.parked_pins[&ProfileId::default_profile()].tabs[0]
             .snapshot
-            .kept_empty
+            .empty
+            .is_kept()
     );
     share_top_apps(&mut w);
     let copied = w
@@ -806,7 +807,7 @@ fn a_parked_kept_empty_top_app_stays_kept_when_profiles_start_sharing() {
         .values()
         .find(|t| t.profile_id == work_profile && t.pin.is_some())
         .expect("the parked tile reaches the shown profile");
-    assert!(copied.kept_empty);
+    assert!(copied.kept_empty());
     assert!(copied.url.is_empty());
     assert!(!w.state.is_empty_card_tab(copied));
     check_invariants(&w.state);

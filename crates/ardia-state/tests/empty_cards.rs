@@ -230,19 +230,19 @@ fn kept_empty_tabs_remain_after_switching_away_and_page_updates_clear_the_flag()
             ..ardia_state::actions::PageUpdate::default()
         },
     });
-    assert!(!world.state.tabs[&kept].kept_empty);
+    assert!(!world.state.tabs[&kept].kept_empty());
     let page = world
         .act(Action::NewTab {
             window,
             tab: ardia_state::NewTab {
                 url: Some("https://page.test/".into()),
-                kept_empty: true,
+                empty: ardia_state::EmptyTab::Kept,
                 ..ardia_state::NewTab::default()
             },
         })
         .tab
         .unwrap();
-    assert!(!world.state.tabs[&page].kept_empty);
+    assert!(!world.state.tabs[&page].kept_empty());
 }
 
 #[test]
@@ -261,7 +261,7 @@ fn returning_a_kept_empty_pin_to_its_address_drops_the_flag() {
     });
     world.act(Action::ReturnToPinnedUrl { tab: kept.clone() });
     assert_eq!(world.state.tabs[&kept].url, "https://pinned.test/");
-    assert!(!world.state.tabs[&kept].kept_empty);
+    assert!(!world.state.tabs[&kept].kept_empty());
 }
 
 #[test]

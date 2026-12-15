@@ -1025,14 +1025,13 @@ pub fn pinned_state(
                 tab_ids.push(TabId::new(id.as_str()));
             } else if s.windows.contains_key(&window_id) {
                 let copy_id = new_tab_id();
-                let mut copy = Tab::new(
+                let mut copy = t.start_copy(
                     copy_id.clone(),
                     window_id.clone(),
                     profile.clone(),
                     t.url.clone(),
                     now,
                 );
-                copy.kept_empty = t.kept_empty && copy.url.is_empty();
                 copy.title = t.title.clone();
                 copy.favicon = t.favicon.clone();
                 copy.custom_title = t.custom_title.clone();

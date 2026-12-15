@@ -1887,9 +1887,7 @@ fn has_link(level: &TargetLevel) -> bool {
 }
 
 fn is_placeholder(t: Option<&Arc<Tab>>) -> bool {
-    t.is_some_and(|t| {
-        !t.kept_empty && !t.page.has_page() && (t.url.is_empty() || t.url == EMPTY_FOLDER_URL)
-    })
+    t.is_some_and(|t| !t.page.has_page() && (t.is_throwaway_empty() || t.url == EMPTY_FOLDER_URL))
 }
 
 pub struct FolderRemovals {

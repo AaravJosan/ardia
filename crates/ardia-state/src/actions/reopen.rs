@@ -61,9 +61,7 @@ impl Tx<'_> {
                 .cloned()
                 .collect();
             if !selected.iter().all(|t| {
-                !self.s.tabs[t].kept_empty
-                    && self.s.tabs[t].url.is_empty()
-                    && self.s.split_of(t.as_str()).is_none()
+                self.s.tabs[t].is_throwaway_empty() && self.s.split_of(t.as_str()).is_none()
             }) {
                 cleared = selected;
             }
@@ -359,8 +357,7 @@ impl Tx<'_> {
                 self.owned_container(&snapshot.profile_id, snapshot.container_id.clone());
             if let Some(t) = self.tab_mut(&first) {
                 t.container_id = container;
-                t.set_url(snapshot.url);
-                t.kept_empty = snapshot.kept_empty && t.url.is_empty();
+                t.set_url_keeping(snapshot.url, snapshot.empty);
                 t.title = snapshot.title;
                 t.favicon = snapshot.favicon;
                 t.muted = snapshot.muted;
@@ -382,8 +379,7 @@ impl Tx<'_> {
             .cloned()
         {
             if let Some(t) = self.tab_mut(&tile).filter(|t| !t.page.has_page()) {
-                t.set_url(entry.tab.url.clone());
-                t.kept_empty = entry.tab.kept_empty && t.url.is_empty();
+                t.set_url_keeping(entry.tab.url.clone(), entry.tab.empty);
                 t.title = entry.tab.title.clone();
                 t.favicon = entry.tab.favicon.clone();
                 t.muted = entry.tab.muted;

@@ -1067,7 +1067,7 @@ fn a_kept_empty_tab_uses_ardias_page_even_with_custom_and_extension_new_tabs() {
         .dispatch_action(Action::NewTab {
             window: window.clone(),
             tab: NewTab {
-                kept_empty: true,
+                empty: ardia_state::EmptyTab::Kept,
                 ..NewTab::default()
             },
         })
@@ -1079,7 +1079,7 @@ fn a_kept_empty_tab_uses_ardias_page_even_with_custom_and_extension_new_tabs() {
     assert_eq!(h.url(&tab), "");
     let state = h.app.store().snapshot();
     let listed = &state.tabs[&tab];
-    assert!(listed.kept_empty);
+    assert!(listed.kept_empty());
     assert!(!state.hidden_empty_card(listed));
     assert!(ardia_app::tab_lifecycle::new_tab_prewarms(
         &state,
@@ -1100,7 +1100,7 @@ fn a_kept_empty_tab_ignores_an_extension_page_that_arrives_later() {
         .dispatch_action(Action::NewTab {
             window: window.clone(),
             tab: NewTab {
-                kept_empty: true,
+                empty: ardia_state::EmptyTab::Kept,
                 ..NewTab::default()
             },
         })
@@ -1113,5 +1113,5 @@ fn a_kept_empty_tab_ignores_an_extension_page_that_arrives_later() {
     h.settle();
     assert_eq!(h.app.new_tab_home(&window).url, Some(dial_page()));
     assert_eq!(h.url(&tab), "");
-    assert!(h.app.store().snapshot().tabs[&tab].kept_empty);
+    assert!(h.app.store().snapshot().tabs[&tab].kept_empty());
 }
