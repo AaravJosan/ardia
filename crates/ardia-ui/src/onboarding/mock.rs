@@ -3682,28 +3682,36 @@ fn links(k: Kit, phase: f32, opts: &SceneOpts, little: bool) -> AnyElement {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_preview_draws_traffic_lights_only_where_the_window_wears_them() {
-        assert!(preview_draws_traffic_lights(
-            Platform::Mac,
-            WindowButtons::Native
-        ));
-        assert!(preview_draws_traffic_lights(
-            Platform::Linux,
-            WindowButtons::TrafficLights
-        ));
-        assert!(!preview_draws_traffic_lights(
-            Platform::Linux,
-            WindowButtons::Native
-        ));
-        assert!(!preview_draws_traffic_lights(
-            Platform::Linux,
-            WindowButtons::Hidden
-        ));
-        assert!(!preview_draws_traffic_lights(
-            Platform::Windows,
-            WindowButtons::Native
-        ));
+    #[gpui::test]
+    fn the_preview_draws_traffic_lights_only_where_the_window_wears_them(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::window::caption_buttons;
+        use gpui::{point, px, size};
+        use std::{cell::Cell, rc::Rc};
+
+        let visual = cx.add_empty_window();
+        let initial = caption_buttons::style();
+        for (platform, style, expected) in [
+            (Platform::Mac, WindowButtons::Native, 3),
+            (Platform::Windows, WindowButtons::Native, 0),
+            (Platform::Linux, WindowButtons::Native, 0),
+            (Platform::Linux, WindowButtons::Hidden, 0),
+            (Platform::Linux, WindowButtons::TrafficLights, 3),
+        ] {
+            caption_buttons::draw_as(Some(platform));
+            caption_buttons::set_style(style);
+            let dots = Rc::new(Cell::new(None));
+            let observed = dots.clone();
+            visual.draw(point(px(0.), px(0.)), size(px(100.), px(40.)), |_, _| {
+                frame_lights(1.).on_children_prepainted(move |children, _, _| {
+                    observed.set(Some(children.len()));
+                })
+            });
+            caption_buttons::set_style(initial);
+            caption_buttons::draw_as(None);
+            assert_eq!(dots.get(), Some(expected), "{platform:?} {style:?}");
+        }
     }
 
     #[test]
