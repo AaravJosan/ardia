@@ -1401,7 +1401,9 @@ longer reached from the GPUI app.
   same opener, but Google Drive sign-in is still limited to configured macOS builds.
 - On Linux and Windows, Ctrl+H opens History, Ctrl+U shows page source, Ctrl+Shift+Delete opens the Clear
   Browsing Data dialog, and Ctrl+Shift+O opens Bookmarks. F3 and Ctrl+G find the next match. Add Shift for
-  the previous match. Ctrl+Y is free for redo.
+  the previous match. Ctrl+Y is free for redo. These defaults apply in browser controls. A focused
+  Linux page gets the first chance to handle them. On Windows, these keys stay with the focused web
+  page so editors can use shortcuts such as Ctrl+U for underline.
 - Right-click empty space in the top toolbar or docked sidebar header to request the window manager's menu
   when Ardia draws the titlebar. The floating sidebar keeps its New Tab menu.
   The New Tab menu stays available in the docked header in full screen, with a desktop titlebar, or when the window
