@@ -1618,11 +1618,13 @@ impl AppCoordinator {
 
     pub(crate) fn boot_session(&self) {
         self.sync_control_server();
+        self.load_last_tab_policy();
         self.report_cli_active_tab();
         self.prewarm_automation_rules();
         self.recover_download_moves_at_launch();
         self.reclaim_dropped_crx_at_launch();
         crate::app_icon_choice::note_instance(self.config.scratch);
+        crate::system_probe::note_instance(self.config.scratch);
         #[cfg(not(target_os = "macos"))]
         {
             let me = self.weak();
@@ -5521,9 +5523,11 @@ impl UiHost for AppCoordinator {
         let coordinator = self.weak();
         crate::system_probe::cached_default_browser(move || {
             if let Some(coordinator) = coordinator.upgrade() {
-                coordinator
-                    .signal
-                    .emit(ardia_ui::host_data::HostTopics::SYNC);
+                coordinator.post(|coordinator| {
+                    coordinator
+                        .signal
+                        .emit(ardia_ui::host_data::HostTopics::SYNC);
+                });
             }
         })
     }
@@ -5542,9 +5546,11 @@ impl UiHost for AppCoordinator {
                     );
                 }
                 if let Some(coordinator) = coordinator.upgrade() {
-                    coordinator
-                        .signal
-                        .emit(ardia_ui::host_data::HostTopics::SYNC);
+                    coordinator.post(|coordinator| {
+                        coordinator
+                            .signal
+                            .emit(ardia_ui::host_data::HostTopics::SYNC);
+                    });
                 }
             });
         }
@@ -5555,9 +5561,11 @@ impl UiHost for AppCoordinator {
         let coordinator = self.weak();
         let item = crate::system_probe::cached_login_item(move || {
             if let Some(coordinator) = coordinator.upgrade() {
-                coordinator
-                    .signal
-                    .emit(ardia_ui::host_data::HostTopics::SYNC);
+                coordinator.post(|coordinator| {
+                    coordinator
+                        .signal
+                        .emit(ardia_ui::host_data::HostTopics::SYNC);
+                });
             }
         })?;
         Some(ardia_ui::LoginItemState {
@@ -5771,10 +5779,12 @@ impl UiHost for AppCoordinator {
     }
 
     fn set_open_at_login(&self, on: bool) {
-        if !self.config.background {
+        if !self.config.background && !self.config.scratch {
             crate::system_probe::set_open_at_login(on);
+        } else {
+            log::info!("open-at-login: refused in a background or scratch instance");
         }
-        crate::system_probe::forget_login_item();
+        crate::system_probe::reprobe_login_item();
         self.signal.emit(ardia_ui::host_data::HostTopics::SYNC);
     }
 
