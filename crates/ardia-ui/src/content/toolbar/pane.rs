@@ -16,6 +16,7 @@ use crate::primitives::a11y::Accessible;
 use crate::primitives::controls::IconButton;
 use crate::primitives::icons::{Icon, icon};
 use crate::scale::px;
+use crate::sidebar::header::window_menu;
 use crate::window::chrome::Chrome;
 use crate::window::layout::{ChromeLayout, Rect};
 
@@ -72,7 +73,7 @@ impl PaneBadges {
                 .id(id)
                 .debug_selector(move || id.into())
                 .flex_none()
-                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, window_menu::control_press)
                 .ml(px(margin))
                 .w(px(LOCK_WIDTH.min(height)))
                 .h(px(height))
@@ -282,7 +283,7 @@ pub(super) fn navigation_button(
         .absolute()
         .left(px(left))
         .top(px(row.center - row.button / 2.0))
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, window_menu::control_press)
         .child(
             IconButton::new("toolbar-navigation", Icon::Ellipsis, bar.c.p)
                 .selector("toolbar-navigation")
@@ -357,7 +358,7 @@ pub fn pane_controls(
         })
         .id(split_id)
         .debug_selector(move || format!("{split_id}:{split_selector}"))
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, window_menu::control_press)
         .a11y_button(title.clone())
         .flex_none()
         .size(px(look.square))
@@ -408,7 +409,7 @@ pub fn pane_controls(
         div()
             .flex_none()
             .debug_selector(move || format!("{close_id}:{close_selector}"))
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, window_menu::control_press)
             .child(
                 IconButton::new(close_id, Icon::XMark, c.p)
                     .square(look.square, look.radius)

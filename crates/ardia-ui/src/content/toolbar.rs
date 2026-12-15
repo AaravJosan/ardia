@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::primitives::a11y::Accessible;
 use crate::scale::px;
+use crate::sidebar::header::window_menu;
 use crate::sidebar::motion_clock;
 use ardia_state::omnibox::url::{breadcrumb_host, display_url};
 use ardia_state::settings::AddressBarButtons;
@@ -1867,7 +1868,7 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
             controls = controls.child(
                 div()
                     .debug_selector(|| "toolbar-sidebar".into())
-                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Right, window_menu::control_press)
                     .absolute()
                     .left(px(centers[0] - row.button / 2.0))
                     .top(px(row.center - row.button / 2.0))
@@ -2011,7 +2012,7 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
                 .child(button),
         );
     }
-    crate::sidebar::header::window_menu::toolbar(pane.upper)
+    window_menu::toolbar(pane.upper)
         .id(SharedString::from(format!("toolbar:{key}")))
         .debug_selector(|| "toolbar".into())
         .on_scroll(crate::window::page_overlays::tab_swipe_handler(

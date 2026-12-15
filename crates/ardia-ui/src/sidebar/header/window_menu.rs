@@ -10,13 +10,23 @@ pub fn desktop_owns_titlebar_menu(
     platform == Platform::Linux && supports_menu && !titled_by_desktop && !full_screen
 }
 
-pub fn show(event: &MouseDownEvent, window: &mut Window, cx: &mut App) -> bool {
-    if !desktop_owns_titlebar_menu(
+fn available(window: &Window) -> bool {
+    desktop_owns_titlebar_menu(
         Platform::current(),
         crate::window::caption_buttons::titled_by_desktop(window),
         window.is_fullscreen(),
         window.window_controls().window_menu,
-    ) {
+    )
+}
+
+pub fn control_press(_: &MouseDownEvent, window: &mut Window, cx: &mut App) {
+    if available(window) {
+        cx.stop_propagation();
+    }
+}
+
+pub fn show(event: &MouseDownEvent, window: &mut Window, cx: &mut App) -> bool {
+    if !available(window) {
         return false;
     }
     cx.stop_propagation();

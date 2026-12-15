@@ -14,6 +14,7 @@ use crate::primitives::a11y::Accessible;
 use crate::primitives::controls::{keyboard_focus, presses_focused_button};
 use crate::primitives::icons::{Icon, icon};
 use crate::scale::px;
+use crate::sidebar::header::window_menu;
 use crate::window::chrome::Chrome;
 
 pub const BUTTON: f32 = 16.0;
@@ -1230,8 +1231,7 @@ fn menu_element(
     let hover = p.toolbar_hover;
     placed_sized(Control::Menu.selector(), center, look.size, look.height)
         .id(id)
-        .occlude()
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, window_menu::control_press)
         .track_focus(&focus)
         .rounded(px(look.radius))
         .focus(move |style| style.bg(hover))

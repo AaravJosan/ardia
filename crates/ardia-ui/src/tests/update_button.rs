@@ -171,6 +171,19 @@ fn check(browser: &Browser, cx: &mut TestAppContext, label: &str) {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn right_clicking_update_does_not_open_the_window_menu(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    browser.host.set_pending_update(ready());
+    browser.redraw(cx);
+    let at = browser.bounds(cx, "update-button").expect("shown").center();
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
+    visual.run_until_parked();
+    assert_eq!(visual.take_window_menu(), None);
+}
+
 #[gpui::test]
 fn the_update_button_shows_only_while_an_update_waits(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);

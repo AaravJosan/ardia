@@ -7,6 +7,7 @@ use crate::msg::Msg;
 use crate::primitives::controls::IconButton;
 use crate::primitives::icons::Icon;
 use crate::scale::px;
+use crate::sidebar::header::window_menu;
 use crate::window::chrome::Chrome;
 use ardia_state::tabs::Tab;
 use ardia_state::windows::Popover;
@@ -214,7 +215,7 @@ pub(super) fn trailing_row(
     div()
         .id(id)
         .debug_selector(move || id.into())
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, window_menu::control_press)
         .h(px(row.extension_button))
         .flex()
         .items_center()
