@@ -1212,7 +1212,7 @@ fn menu_control(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let titlebar = c.layout.strip.is_none() && c.layout.peek.is_none();
+    let titlebar = c.layout.sidebar.is_some() && c.layout.peek.is_none();
     menu_element(c.emit, c.p, MenuLook::of(m), center, origin, window, cx)
         .when(titlebar, window_menu::guard)
         .into_any_element()
