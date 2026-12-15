@@ -65,7 +65,10 @@ public struct BrowsingRoot: View {
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
       session.didReceiveMemoryWarning()
     }
-    .onDisappear { session.parkLive() }
+    .onDisappear {
+      if let id = model.selectedTab?.id { session.existingTab(id)?.finishElementZap() }
+      session.parkLive()
+    }
     .onChange(of: model.shell.surface) { _, surface in
       if surface != .browsing { frozenOrder = nil }
     }
@@ -127,10 +130,16 @@ public struct BrowsingRoot: View {
         },
         onEvent: { event in barEvent(event, core: core, line: line, index: index, geometry: geometry) }
       ))
+      .opacity(page.isZapping ? 0 : 1)
+      .allowsHitTesting(!page.isZapping)
+      .accessibilityHidden(page.isZapping)
+      .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: page.isZapping)
       miniPlayerBeside(geometry: geometry, presentation: presentation, barPage: shown.state)
         .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: miniPlayerState(presentation: presentation))
       SaveOfferLayer(tab: tab, safeTop: safeTop)
       SummaryLayer(tab: tab)
+        .zIndex(5)
+      ElementZapLayer(tab: tab, geometry: geometry)
         .zIndex(5)
       PagerCatcher(pager: pager) { event in barEvent(event, core: core, line: line, index: index, geometry: geometry) }
         .zIndex(6)
@@ -140,6 +149,9 @@ public struct BrowsingRoot: View {
     .modifier(PageHandoff(page: page, tabID: core.id))
     .onChange(of: page.scrollDirection) { _, direction in
       if direction == .down { pillTapped = false }
+    }
+    .onChange(of: core.id) { previous, _ in
+      session.existingTab(previous)?.finishElementZap()
     }
     .onChange(of: core.id) {
       pillTapped = false
@@ -385,10 +397,11 @@ private struct DeckPose: ViewModifier {
     let progress = transition?.progress ?? 0
     let moves = pose != nil && !reduceMotion && screen.width > 0
     let frame = moves ? pose?.frame(at: progress) ?? CGRect(origin: .zero, size: screen) : CGRect(origin: .zero, size: screen)
-    let radius = moves ? pose?.corner(at: progress) ?? 0 : 0
+    let scale = moves ? frame.width / screen.width : 1
+    let radius = moves ? (pose?.corner(at: progress) ?? 0) / max(scale, 0.01) : 0
     content
       .clipShape(.rect(cornerRadius: radius, style: .continuous))
-      .scaleEffect(moves ? frame.width / screen.width : 1, anchor: .topLeading)
+      .scaleEffect(scale, anchor: .topLeading)
       .offset(x: frame.minX, y: frame.minY)
       .opacity(pose != nil && reduceMotion ? Double(1 - min(max(progress, 0), 1)) : 1)
   }

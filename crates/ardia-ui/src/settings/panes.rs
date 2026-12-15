@@ -27,7 +27,7 @@ use crate::primitives::virtual_list::{VirtualItem, virtual_list};
 use crate::settings::SettingsWindowView;
 use crate::settings::memo::{Listed, Memos, Same, SameArc, group_piece, wrapped};
 use crate::settings::rows::{self, Act, Control, Custom, Pane, Row, rows_for};
-use crate::settings::shortcut_rows::{command_rows, expanded_rows};
+use crate::settings::shortcut_rows::{command_rows, expanded_rows, menu_anchor};
 
 mod shortcut_names;
 
@@ -579,6 +579,21 @@ pub fn description(view: &SettingsWindowView, row: &Row) -> Option<SharedString>
                 ],
             ))
         }
+        "appearance.minimalismMode" => {
+            let platform = Platform::current();
+            let keys = view
+                .state
+                .shortcut_map(platform)
+                .primary("toggleMinimalism")
+                .map(|shortcut| {
+                    crate::i18n::tf(" {keys} toggles it.", &[("keys", &shortcut.format(platform))])
+                })
+                .unwrap_or_default();
+            Some(crate::i18n::tf(
+                "Just tabs and the page, no toolbar.{keys}",
+                &[("keys", &keys)],
+            ))
+        }
         "advanced.programControl" => view.host.program_control_note(),
         "tabs.buttons" if top_tabs(&view.state) => Some("Hide Tabs in the toolbar.".to_owned()),
         "tabs.newTabOpens" if settings.minimalism_mode => Some(
@@ -637,7 +652,11 @@ pub fn description(view: &SettingsWindowView, row: &Row) -> Option<SharedString>
         ),
         "general.engineMode" => Some(crate::settings::engines::mode_footer(view)),
         "general.openAtLogin" if view.login.is_some_and(|login| login.needs_approval) => Some(
-            "Allow it in System Settings › General › Login Items.".to_owned(),
+            if cfg!(windows) {
+                "Allow it in Windows Settings › Apps › Startup.".to_owned()
+            } else {
+                "Allow it in System Settings › General › Login Items.".to_owned()
+            },
         ),
         "profiles.icon"
         | "profiles.syncThisProfile"
@@ -1142,7 +1161,10 @@ fn setting_popup(
     key: &'static str,
     options: rows::Options,
 ) -> AnyElement {
-    let current = text_value(&view.state.settings, key);
+    let current = match key {
+        "addressBarAction" => rows::address_bar_choice(&view.state.settings).0.to_owned(),
+        _ => text_value(&view.state.settings, key),
+    };
     static_choice_popup(view, row, &current, options, 120., false, move |value| {
         vec![set(key, value.to_owned())]
     })
@@ -1358,9 +1380,9 @@ fn card_picture(
             ),
         },
         "appearance.interfaceStyle" => mw::style(&view.look, value == "glass"),
-        "appearance.ctrlTab" => mw::switcher_order(p, value),
-        "appearance.tabSwitcherView" => mw::switcher_view(p, value),
-        "appearance.afterClosingTab" => mw::after_closing(p, value, top, right),
+        "tabs.ctrlTab" => mw::switcher_order(p, value),
+        "tabs.tabSwitcherView" => mw::switcher_view(p, value),
+        "tabs.afterClosingTab" => mw::after_closing(p, value, top, right),
         "appearance.addressBar" => mw::address_bar(p, value),
         "appearance.commandBarPlacement" => {
             let address = if top {
@@ -1412,7 +1434,7 @@ fn cards(
         }))
         .into_any_element();
     let body = match row.id {
-        "appearance.ctrlTab" => match custom_ctrl_tab_note(view) {
+        "tabs.ctrlTab" => match custom_ctrl_tab_note(view) {
             Some(note) => div().child(body).child(note).into_any_element(),
             None => body,
         },
@@ -2228,7 +2250,7 @@ fn resolve_shortcuts(view: &SettingsWindowView) -> Vec<ResolvedShortcut> {
     let paths = menu_paths();
     let mut listed: Vec<ListedShortcut> = command_rows()
         .filter(|(_, id, _)| {
-            paths.contains_key(id.as_ref()) || (paths.is_empty() && !id.starts_with("std:"))
+            paths.contains_key(menu_anchor(id)) || (paths.is_empty() && !id.starts_with("std:"))
         })
         .chain(expanded_rows(&view.state))
         .map(|(position, id, title)| {
@@ -2242,7 +2264,7 @@ fn resolve_shortcuts(view: &SettingsWindowView) -> Vec<ResolvedShortcut> {
         .iter()
         .map(|(_, id, title, primary, shown)| {
             let path = paths
-                .get(menu_path_id(id))
+                .get(menu_path_id(menu_anchor(id)))
                 .cloned()
                 .unwrap_or_else(|| fallback_path(id));
             let conflicts = listed
@@ -3185,7 +3207,7 @@ fn custom_control(view: &SettingsWindowView, row: &'static Row, which: Custom) -
         Custom::TabCorners => tab_corners(view),
         Custom::CtrlTab => PushButton::new("ctrl-tab-choose", "Choose…", &view.look.p)
             .on_click(view.emit.click(Msg::Command(SharedString::new_static(
-                "settings:reveal:appearance.ctrlTab",
+                "settings:reveal:tabs.ctrlTab",
             ))))
             .into_any_element(),
         Custom::MemorySaver => {
@@ -3887,7 +3909,7 @@ fn resolve_key_hits(view: &SettingsWindowView) -> Vec<KeyHit> {
             let mut path = vec!["Shortcuts".to_owned()];
             path.extend(
                 paths
-                    .get(menu_path_id(&id))
+                    .get(menu_path_id(menu_anchor(&id)))
                     .cloned()
                     .unwrap_or_else(|| fallback_path(&id)),
             );

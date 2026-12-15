@@ -225,6 +225,7 @@ pub enum HostCommand {
     },
     StopFinding(TabId),
     ToggleDevTools(TabId),
+    DevToolsTool(TabId, DevToolsTool),
     ShowDevToolsPanel(TabId, DevToolsPanel),
     EnterPip(TabId),
     ToggleMediaPip(TabId),
@@ -567,6 +568,10 @@ pub trait UiHost: Send + Sync + 'static {
 
     fn run_app_command(&self, window_id: WindowId, command: &str) {
         let _ = (window_id, command);
+    }
+
+    fn open_in_little_ardia(&self, url: String) {
+        let _ = url;
     }
 
     fn back_to_new_tab(&self, tab_id: &TabId) -> bool {
@@ -1484,7 +1489,7 @@ pub struct OnboardingSystem {
 pub struct OnboardingSystemChoice {
     pub set_default: bool,
     pub trial: bool,
-    pub login: bool,
+    pub login: Option<bool>,
     pub dock: bool,
 }
 
@@ -1693,6 +1698,13 @@ pub struct OfficialPlugin {
     pub version: Option<String>,
     pub update: Option<String>,
     pub example: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DevToolsTool {
+    Console,
+    Network,
+    Inspect,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
