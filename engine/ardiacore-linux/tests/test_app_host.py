@@ -463,45 +463,64 @@ Log("stop_fn_(now)", 'x', 1'000);
         self.assertIn('const bool was_hidden =\n        !shown_in_browser && old_contents && ShownByHost(old_contents) == false;', replace)
         self.assertIn('} else if (hidden) {\n                NoteTabShownByHost(contents, false);\n              }', replace)
 
-    def test_hosted_link_previews_stay_in_the_page_and_still_clear_on_exit(self):
+    def test_hosted_link_previews_move_above_the_hovered_link(self):
         patch = (REPO / 'engine/patches/chromium-hosted-link-preview.patch').read_text()
-        applied = '\n'.join(line[1:] for line in patch.splitlines() if line.startswith((' ', '+')))
         self.assertIn('chromium chromium-hosted-link-preview.patch linux,win',
                       (REPO / 'engine/patches/series').read_text())
-        branch = applied.split('|| exited)) {', 1)[1].split('break;', 1)[0]
+        additions = [line[1:] for line in patch.splitlines() if line.startswith('+') and not line.startswith('+++')]
+        configure = next(line for line in additions if 'bubble->SetStayInPage' in line)
+        setter = next(line for line in additions if 'void SetStayInPage' in line)
+        avoid = '\n'.join(additions[additions.index('    if (stay_in_page_) {'):])
         probe = r"""
 #include <cassert>
-#include <optional>
+#include <initializer_list>
 
-struct GURL {};
-struct Bubble {
-  int moves = 0, exits = 0, clears = 0;
-  void MouseMoved(bool exited) { exited ? ++exits : ++moves; }
-  void SetURL(GURL) { ++clears; }
-};
-namespace ardiacore {
-std::optional<bool> ShownByHost(std::optional<bool> hosted) { return hosted; }
+namespace gfx {
+struct Rect { int x, y, width, height; };
 }
-void dispatch(Bubble* status_bubble, std::optional<bool> source, bool exited) {
-""" + branch + r"""
+struct Point { int x() const { return left; } int y() const { return top; } int left, top; };
+struct Size { int width() const { return 236; } int height() const { return 45; } };
+struct Bubble {
+  bool stay_in_page_ = false;
+  int offset_ = 0;
+  gfx::Rect bounds{};
+""" + setter + r"""
+  void SetBounds(gfx::Rect rect) { bounds = rect; }
+  void AvoidMouse(int x) {
+    const int kWindowMargin = 8, kBubblePaintMargin = 9;
+    Point top_left{272, 130}, position_{x, 617};
+    Size size_;
+    auto* popup_ = this;
+""" + avoid + r"""
+    offset_ = 20;
+  }
+};
+void check(bool normal, bool supports_strip, bool hosted) {
+  const auto GetIsNormalType = [=] { return normal; };
+  const auto GetSupportsTabStrip = [=] { return supports_strip; };
+  Bubble preview;
+  auto* bubble = &preview;
+""" + configure + r"""
+  for (int x : {-1, 646}) {
+    preview.AvoidMouse(x);
+    if (hosted) {
+      assert(preview.bounds.x == 272 + x && preview.bounds.y == 129);
+      assert(preview.offset_ == -618);
+    } else {
+      assert(!preview.bounds.width && preview.offset_ == 20);
+    }
+  }
 }
 int main() {
-  Bubble hosted, ordinary;
-  dispatch(&hosted, true, false);
-  dispatch(&hosted, false, false);
-  assert(!hosted.moves && !hosted.exits && !hosted.clears);
-  dispatch(&ordinary, std::nullopt, false);
-  assert(ordinary.moves == 1 && !ordinary.exits && !ordinary.clears);
-  dispatch(&hosted, true, true);
-  dispatch(&ordinary, std::nullopt, true);
-  assert(hosted.exits == 1 && hosted.clears == 1);
-  assert(ordinary.exits == 1 && ordinary.clears == 1);
+  check(true, false, true);
+  check(true, true, false);
+  check(false, false, false);
 }
 """
         with tempfile.TemporaryDirectory(prefix='ardia-link-preview-') as directory:
             binary = Path(directory) / 'preview'
-            subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++20', '-x', 'c++', '-', '-o', str(binary)],
-                           input=probe, text=True, check=True, timeout=30)
+            subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++20', '-Wall', '-Wextra', '-Werror',
+                            '-x', 'c++', '-', '-o', str(binary)], input=probe, text=True, check=True, timeout=30)
             subprocess.run([str(binary)], check=True, timeout=10)
 
     def test_a_hosted_page_draws_no_contents_separator_above_its_page(self):

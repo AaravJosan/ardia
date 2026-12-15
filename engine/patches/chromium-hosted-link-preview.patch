@@ -1,23 +1,47 @@
---- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-+++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-@@ -21,6 +21,7 @@
- #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
- #include "chrome/browser/devtools/devtools_window.h"
- #include "ardia/core/ac_hooks.h"  // nogncheck
-+#include "ardia/core/ac_host_visibility.h"  // nogncheck
- #include "chrome/browser/file_select_helper.h"
- #include "chrome/browser/headless/headless_mode_util.h"
- #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
-@@ -937,9 +938,11 @@
-         static_cast<ContentsWebView*>(status_bubble_views->base_view());
-     if (source == anchor->GetWebContents() &&
-         (type == ui::EventType::kMouseMoved || exited)) {
--      status_bubble->MouseMoved(exited);
-       if (exited) {
-+        status_bubble->MouseMoved(true);
-         status_bubble->SetURL(GURL());
-+      } else if (!ardiacore::ShownByHost(source).has_value()) {
-+        status_bubble->MouseMoved(false);
-       }
-       break;
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -2750,7 +2750,8 @@
+ std::vector<StatusBubble*> BrowserView::GetStatusBubbles() {
+   std::vector<StatusBubble*> status_bubbles;
+   for (auto* contents_web_view : GetAllVisibleContentsWebViews()) {
+-    if (StatusBubble* bubble = contents_web_view->GetStatusBubble()) {
++    if (auto* bubble = contents_web_view->GetStatusBubble()) {
++      bubble->SetStayInPage(GetIsNormalType() && !GetSupportsTabStrip());
+       status_bubbles.push_back(bubble);
      }
+   }
+--- a/chrome/browser/ui/views/status_bubble_views.h
++++ b/chrome/browser/ui/views/status_bubble_views.h
+@@ -49,6 +49,7 @@
+   ~StatusBubbleViews() override;
+
+   views::View* base_view() { return base_view_; }
++  void SetStayInPage(bool stay_in_page) { stay_in_page_ = stay_in_page; }
+
+   // Reposition the bubble's popup - as we are using a WS_POPUP for the bubble,
+   // we have to manually position it when the browser window moves.
+@@ -142,6 +143,7 @@
+
+   // Whether the view contains the mouse.
+   bool contains_mouse_ = false;
++  bool stay_in_page_ = false;
+
+   // How vertically offset the bubble is from its root position_.
+   int offset_ = 0;
+--- a/chrome/browser/ui/views/status_bubble_views.cc
++++ b/chrome/browser/ui/views/status_bubble_views.cc
+@@ -908,6 +908,14 @@
+   // status bubble, figure out where and how the bubble should be moved.
+   if (relative_location.y() > -kMousePadding &&
+       relative_location.x() < size_.width() + kMousePadding) {
++    if (stay_in_page_) {
++      const int top = kWindowMargin - kBubblePaintMargin;
++      offset_ = top - position_.y();
++      popup_->SetBounds(gfx::Rect(top_left.x() + position_.x(),
++                                  top_left.y() + top, size_.width(),
++                                  size_.height()));
++      return;
++    }
+     int offset = kMousePadding + relative_location.y();
+
+     // Make the movement non-linear.

@@ -477,7 +477,7 @@ a Windows build needs.
 | `chromium-hidden-document-pip-focus.patch` | applies | OS-neutral | The shared navigator shows Document Picture-in-Picture from hidden tabs without activating its window on Windows too (#9219). |
 | `chromium-extension-tab-opener.patch` | applies | OS-neutral | Windows reads the opener from the same strip at insertion. |
 | `chromium-hidden-window-navigate.patch` | applies | OS-neutral | Shared; keeps external navigations out of hidden internal windows when `g_ardia_hidden_from_extensions` is set (#8906), and stays a no-op while both hooks are null on Windows. |
-| `chromium-hosted-link-preview.patch` | applies (`linux,win`) | OS-neutral | Hosted tabs keep the link preview inside the page. Other windows retain Chromium’s pointer avoidance. |
+| `chromium-hosted-link-preview.patch` | applies (`linux,win`) | OS-neutral | Hosted tabs move the link preview to the top of the page when the pointer approaches it. Other windows retain Chromium’s pointer avoidance. |
 
 The plan (`series_win.py`) applies the shared patches marked "applies" in series order, followed by the
 [Windows-only patches](#windows-only-patches) in `series-win`. `test_patch_docs.py` fails when a
