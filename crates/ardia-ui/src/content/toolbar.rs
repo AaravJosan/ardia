@@ -603,94 +603,79 @@ fn popover_is(c: &Chrome, popover: &Popover) -> bool {
     c.window.chrome.popover.as_ref() == Some(popover)
 }
 
-fn page_button(bar: &Bar, tab: &Tab) -> AnyElement {
-    let c = bar.c;
-    let on_this_tab = |command: &'static str| {
-        let activate = (!c.is_active(&tab.id)).then(|| {
-            Msg::Store(ardia_state::Action::ActivateTab {
-                tab: tab.id.clone(),
-            })
-        });
-        activate
-            .into_iter()
-            .chain([Msg::command(command)])
-            .collect::<Vec<_>>()
-    };
-    let on_this_tab_find = |tab: &TabId| {
-        let activate = (!c.is_active(tab))
-            .then(|| Msg::Store(ardia_state::Action::ActivateTab { tab: tab.clone() }));
-        activate
-            .into_iter()
-            .chain([Msg::FindIn(tab.clone(), crate::msg::FindMsg::Open)])
-            .collect::<Vec<_>>()
-    };
+pub struct PageAction {
+    pub toolbar_id: &'static str,
+    pub field_id: &'static str,
+    pub glyph: Icon,
+    pub tip: SharedString,
+    pub command: &'static str,
+}
+
+pub fn page_action(c: &Chrome, tab: &Tab) -> PageAction {
+    use ardia_state::settings::AddressBarAction;
     let settings = &c.state.settings;
-    let action = match (
-        settings.address_bar_action,
-        settings.show_bookmarks,
-        crate::site::model::site_origin(&tab.url).is_some(),
-    ) {
-        (ardia_state::settings::AddressBarAction::Bookmark, true, _) => {
-            ardia_state::settings::AddressBarAction::Bookmark
-        }
-        (ardia_state::settings::AddressBarAction::Share, _, true) => {
-            ardia_state::settings::AddressBarAction::Share
-        }
-        (ardia_state::settings::AddressBarAction::FindOnPage, _, true) => {
-            ardia_state::settings::AddressBarAction::FindOnPage
-        }
-        _ => ardia_state::settings::AddressBarAction::CopyLink,
+    let on_site = crate::site::model::site_origin(&tab.url).is_some();
+    let action = |toolbar_id: &'static str,
+                  field_id: &'static str,
+                  glyph: Icon,
+                  title: &str,
+                  command: &'static str| PageAction {
+        toolbar_id,
+        field_id,
+        glyph,
+        tip: crate::content::find_bar::with_shortcut(
+            title,
+            crate::keybindings::hint(c.state, command),
+        ),
+        command,
     };
-    match action {
-        ardia_state::settings::AddressBarAction::Bookmark => {
-            let bookmarked = crate::bookmarks_bar::tab_is_bookmarked(c.state, tab);
-            bar.field(
+    match settings.address_bar_action {
+        AddressBarAction::Bookmark if settings.show_bookmarks => {
+            let (glyph, title) = if crate::bookmarks_bar::tab_is_bookmarked(c.state, tab) {
+                (Icon::BookmarkFill, "Edit Bookmark")
+            } else {
+                (Icon::Bookmark, "Bookmark This Page")
+            };
+            action(
                 "url-bookmark",
-                if bookmarked {
-                    Icon::BookmarkFill
-                } else {
-                    Icon::Bookmark
-                },
-                crate::content::find_bar::with_shortcut(
-                    if bookmarked {
-                        "Edit Bookmark"
-                    } else {
-                        "Bookmark This Page"
-                    },
-                    crate::keybindings::hint(c.state, "bookmarkPage"),
-                ),
-                false,
-                on_this_tab("bookmarkPage"),
+                "field-bookmark",
+                glyph,
+                title,
+                "bookmarkPage",
             )
         }
-        ardia_state::settings::AddressBarAction::Share => bar.field(
-            "url-share",
-            Icon::Share,
-            SharedString::new_static("Share…"),
-            false,
-            vec![Msg::Share(tab.id.clone())],
-        ),
-        ardia_state::settings::AddressBarAction::FindOnPage => bar.field(
+        AddressBarAction::Share if on_site && cfg!(target_os = "macos") => {
+            action("url-share", "field-share", Icon::Share, "Share…", "share")
+        }
+        AddressBarAction::FindOnPage if on_site => action(
             "url-find",
+            "field-find",
             Icon::Search,
-            crate::content::find_bar::with_shortcut(
-                "Find on Page",
-                crate::keybindings::hint(c.state, "findInPage"),
-            ),
-            false,
-            on_this_tab_find(&tab.id),
+            "Find on Page",
+            "findInPage",
         ),
-        ardia_state::settings::AddressBarAction::CopyLink => bar.field(
-            "url-copy",
-            Icon::Link,
-            crate::content::find_bar::with_shortcut(
-                "Copy URL",
-                crate::keybindings::hint(c.state, "copyUrl"),
-            ),
-            false,
-            on_this_tab("copyUrl"),
-        ),
+        _ => action("url-copy", "field-copy", Icon::Link, "Copy URL", "copyUrl"),
     }
+}
+
+fn page_button(bar: &Bar, tab: &Tab) -> AnyElement {
+    let c = bar.c;
+    let action = page_action(c, tab);
+    let activate = (!c.is_active(&tab.id)).then(|| {
+        Msg::Store(ardia_state::Action::ActivateTab {
+            tab: tab.id.clone(),
+        })
+    });
+    bar.field(
+        action.toolbar_id,
+        action.glyph,
+        action.tip,
+        false,
+        activate
+            .into_iter()
+            .chain([Msg::command(action.command)])
+            .collect(),
+    )
 }
 
 pub fn page_host_label(url: &str) -> String {

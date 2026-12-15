@@ -865,7 +865,7 @@ fn the_address_bar_action_picks_the_sidebar_fields_page_button(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn the_sidebar_fields_find_opens_on_the_fields_tab_under_a_peek(cx: &mut TestAppContext) {
+fn the_sidebar_fields_find_searches_the_visible_peek(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     browser.act(
         cx,
@@ -905,8 +905,13 @@ fn the_sidebar_fields_find_opens_on_the_fields_tab_under_a_peek(cx: &mut TestApp
             .find
             .clone()
     };
-    assert!(find_of(&tab).open, "the field's tab gets the find bar");
-    assert!(!find_of(&peek_tab).open, "the peek page stays unfound");
+    assert!(
+        find_of(&peek_tab).open,
+        "Find opens on the shown peek, like ⌘F"
+    );
+    browser.typed(cx, "needle");
+    assert_eq!(find_of(&peek_tab).query, "needle");
+    assert!(!find_of(&tab).open, "the covered page stays unfound");
 }
 
 #[gpui::test]

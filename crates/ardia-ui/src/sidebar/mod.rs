@@ -59,7 +59,6 @@ use std::time::Instant;
 use crate::content::toolbar::{sidebar_field_accessories, sidebar_field_extensions_shown};
 use crate::scale::px;
 use ardia_state::ProfileId;
-use ardia_state::settings::AddressBarAction;
 use ardia_state::windows::WindowKind;
 use ardia_theme::layout::sidebar;
 use gpui::{
@@ -812,75 +811,15 @@ fn field_page(c: &Chrome, show_incognito: bool) -> Vec<AnyElement> {
     );
     let mut trailing = Vec::new();
     if shown.page {
-        let settings = &c.state.settings;
-        let action = match (
-            settings.address_bar_action,
-            settings.show_bookmarks,
-            crate::site::model::site_origin(&tab.url).is_some(),
-        ) {
-            (ardia_state::settings::AddressBarAction::Bookmark, true, _) => {
-                AddressBarAction::Bookmark
-            }
-            (ardia_state::settings::AddressBarAction::Share, _, true) => AddressBarAction::Share,
-            (ardia_state::settings::AddressBarAction::FindOnPage, _, true) => {
-                AddressBarAction::FindOnPage
-            }
-            _ => AddressBarAction::CopyLink,
-        };
-        trailing.push(match action {
-            AddressBarAction::Bookmark => {
-                let bookmarked = crate::bookmarks_bar::tab_is_bookmarked(c.state, tab);
-                field_control(
-                    c,
-                    "field-bookmark",
-                    if bookmarked {
-                        Icon::BookmarkFill
-                    } else {
-                        Icon::Bookmark
-                    },
-                    false,
-                    crate::content::find_bar::with_shortcut(
-                        if bookmarked {
-                            "Edit Bookmark"
-                        } else {
-                            "Bookmark This Page"
-                        },
-                        crate::keybindings::hint(c.state, "bookmarkPage"),
-                    ),
-                    Msg::command("bookmarkPage"),
-                )
-            }
-            AddressBarAction::Share => field_control(
-                c,
-                "field-share",
-                Icon::Share,
-                false,
-                SharedString::new_static("Share…"),
-                Msg::Share(tab.id.clone()),
-            ),
-            AddressBarAction::FindOnPage => field_control(
-                c,
-                "field-find",
-                Icon::Search,
-                false,
-                crate::content::find_bar::with_shortcut(
-                    "Find on Page",
-                    crate::keybindings::hint(c.state, "findInPage"),
-                ),
-                Msg::FindIn(tab.id.clone(), crate::msg::FindMsg::Open),
-            ),
-            AddressBarAction::CopyLink => field_control(
-                c,
-                "field-copy",
-                Icon::Link,
-                false,
-                crate::content::find_bar::with_shortcut(
-                    "Copy URL",
-                    crate::keybindings::hint(c.state, "copyUrl"),
-                ),
-                Msg::command("copyUrl"),
-            ),
-        });
+        let action = crate::content::toolbar::page_action(c, tab);
+        trailing.push(field_control(
+            c,
+            action.field_id,
+            action.glyph,
+            false,
+            action.tip,
+            Msg::command(action.command),
+        ));
     }
     if shown.site_controls {
         trailing.push(

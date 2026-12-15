@@ -414,8 +414,8 @@ impl Row {
     }
 }
 
+use super::platform_rows::{ADDRESS_BAR_ACTION, AUTO_UPDATE_EXPLAINS, MIDDLE_CLICK_AUTOSCROLL};
 pub use super::platform_rows::{APP_ICON_PLACES, AUTO_UPDATE_TITLE};
-use super::platform_rows::{AUTO_UPDATE_EXPLAINS, MIDDLE_CLICK_AUTOSCROLL};
 
 const fn row(
     id: &'static str,
@@ -641,12 +641,6 @@ pub const COMMAND_BAR_PLACES: Cards = &[
     ),
 ];
 const ADDRESS_BAR_BUTTONS: Options = &[("hover", "Show on hover"), ("always", "Always show")];
-const ADDRESS_BAR_ACTION: Options = &[
-    ("copyLink", "Copy Link"),
-    ("bookmark", "Bookmark"),
-    ("share", "Share"),
-    ("findOnPage", "Find on Page"),
-];
 const MINIMALISM_PINNED_ICONS: Options = &[("letters", "Letters"), ("logos", "Site Logos")];
 pub const BOOKMARKS_BAR: Options = &[
     ("always", "Always"),
