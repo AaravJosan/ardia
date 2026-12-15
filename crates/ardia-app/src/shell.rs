@@ -363,8 +363,8 @@ impl Shell {
                 self.onboarding_waits = Some(kind);
             }
             ShellEffect::OpenUtility(kind) => self.open_utility(kind, cx),
-            ShellEffect::OpenOnboardingPicker { activate } => {
-                self.show_utility(UtilityWindowKind::Onboarding, activate, cx)
+            ShellEffect::OpenOnboardingPicker => {
+                self.show_utility(UtilityWindowKind::Onboarding, false, cx)
             }
             ShellEffect::UtilityCommand { kind, command } => {
                 if let Some(handle) = self.utility.get(&kind).copied() {
@@ -2843,10 +2843,7 @@ mod tests {
         shell.utility.insert(UtilityWindowKind::Settings, settings);
         app.open_onboarding_picker();
         let handoff = app.take_effects();
-        assert_eq!(
-            handoff,
-            vec![crate::ShellEffect::OpenOnboardingPicker { activate: false }]
-        );
+        assert_eq!(handoff, vec![crate::ShellEffect::OpenOnboardingPicker]);
         intro
             .update(cx, |_, window, _| window.remove_window())
             .unwrap();

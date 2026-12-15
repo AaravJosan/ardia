@@ -407,6 +407,16 @@ mod macos {
 
         let little_again = rig.open_little_ardia();
         run.check("Little Ardia opens again", little_again.is_some());
+        if let (Some(settings), Some(little)) = (settings.as_deref(), little_again.as_deref()) {
+            run.check(
+                "Settings already open rises to the floating level when Little Ardia opens",
+                level(settings) == FLOATING_LEVEL,
+            );
+            run.check(
+                "Little Ardia opened after Settings still floats",
+                level(little) == FLOATING_LEVEL,
+            );
+        }
         let intro = rig.open_intro_stand_in();
         run.check("the Intro stand-in opens at the screen-cover level", {
             intro

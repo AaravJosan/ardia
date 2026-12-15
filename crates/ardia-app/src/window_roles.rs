@@ -138,6 +138,7 @@ pub fn mark_browser_window(
         .unwrap_or(false);
     if kept {
         ardia_ui::sidebar::strip_drag::note_window_floating(window, true);
+        settle_utilities(true, cx);
     }
 }
 
@@ -159,7 +160,9 @@ pub fn float_utility(window: &mut gpui::Window, kind: UtilityWindowKind) {
 }
 
 pub fn floating_browser_open(coordinator: &AppCoordinator, cx: &mut gpui::App) -> bool {
-    coordinator.gpui_windows().into_iter().any(|handle| {
+    let windows: Vec<gpui::AnyWindowHandle> =
+        coordinator.bridge.lock().gpui.values().copied().collect();
+    windows.into_iter().any(|handle| {
         handle
             .update(cx, |_, window, _| {
                 crate::window_frames::utility_native(window).is_some_and(floats_above_other_apps)
@@ -170,6 +173,10 @@ pub fn floating_browser_open(coordinator: &AppCoordinator, cx: &mut gpui::App) -
 
 pub fn restack_utilities(coordinator: &AppCoordinator, cx: &mut gpui::App) {
     let floating = floating_browser_open(coordinator, cx);
+    settle_utilities(floating, cx);
+}
+
+fn settle_utilities(floating: bool, cx: &mut gpui::App) {
     let utilities = UTILITIES.with_borrow(Clone::clone);
     let closed: Vec<gpui::AnyWindowHandle> = utilities
         .into_iter()

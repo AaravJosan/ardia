@@ -136,9 +136,7 @@ pub enum ShellEffect {
         token: Option<String>,
     },
     OpenUtility(UtilityWindowKind),
-    OpenOnboardingPicker {
-        activate: bool,
-    },
+    OpenOnboardingPicker,
     UtilityCommand {
         kind: UtilityWindowKind,
         command: String,
@@ -2350,10 +2348,6 @@ impl AppCoordinator {
         self.bridge.lock().gpui.get(window).copied()
     }
 
-    pub fn gpui_windows(&self) -> Vec<AnyWindowHandle> {
-        self.bridge.lock().gpui.values().copied().collect()
-    }
-
     pub fn cast_routes(&self) -> Vec<CastRoute> {
         self.bridge.lock().cast_routes.clone()
     }
@@ -3892,7 +3886,7 @@ impl UiHost for AppCoordinator {
     }
 
     fn open_onboarding_picker(&self) {
-        self.effect(ShellEffect::OpenOnboardingPicker { activate: false });
+        self.effect(ShellEffect::OpenOnboardingPicker);
     }
 
     fn open_utility_window(&self, kind: UtilityWindowKind) {
