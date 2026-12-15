@@ -215,19 +215,25 @@ mod tests {
         }
         let text = crate::linux::CosmicTextSystem::new("system-ui");
         assert_eq!(text.all_font_names(), ["IBM Plex Sans", "Lilex"]);
-        let widths = |name| {
+        let widths = |text: &crate::linux::CosmicTextSystem, name| {
             let id = text.font_id(&gpui::font(name)).unwrap();
             ['i', 'W'].map(|ch| {
                 let glyph = text.glyph_for_char(id, ch).unwrap();
                 text.advance(id, glyph).unwrap().width
             })
         };
-        assert_ne!(widths("IBM Plex Sans"), widths("Lilex"));
+        let aliased = crate::linux::CosmicTextSystem::new("Desktop Alias");
+        assert_eq!(widths(&aliased, ".SystemUIFont"), widths(&text, "Lilex"));
+        assert_ne!(widths(&text, "IBM Plex Sans"), widths(&text, "Lilex"));
         for name in [".SystemUIFont", "Sans"] {
-            assert_eq!(widths(name), widths("IBM Plex Sans"), "{name}");
+            assert_eq!(
+                widths(&text, name),
+                widths(&text, "IBM Plex Sans"),
+                "{name}"
+            );
         }
         for name in ["monospace", "Monospace", "ui-monospace"] {
-            assert_eq!(widths(name), widths("Lilex"), "{name}");
+            assert_eq!(widths(&text, name), widths(&text, "Lilex"), "{name}");
         }
     }
 

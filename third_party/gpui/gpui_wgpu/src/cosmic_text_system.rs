@@ -122,7 +122,12 @@ impl CosmicTextSystemState {
             "cursive" => "cursive",
             "fantasy" => "fantasy",
             _ if requested != ".SystemUIFont" || installed(name) => return Cow::Borrowed(name),
-            _ => "system-ui",
+            _ => {
+                if let Some(alias) = configured_family(name).filter(|family| installed(family)) {
+                    return Cow::Owned(alias);
+                }
+                "system-ui"
+            }
         };
         if let Some(family) = configured_family(generic).filter(|family| installed(family)) {
             return Cow::Owned(family);
