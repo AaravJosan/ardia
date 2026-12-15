@@ -501,8 +501,8 @@ fn settings_shortcuts_detect_mouse_conflicts_regardless_of_modifier_order(cx: &m
     s.cx.run_until_parked();
     let downloads = s.shortcut("downloads").unwrap();
     let search = s.shortcut("searchTabs").unwrap();
-    assert_eq!(downloads.conflicts, [search.title]);
-    assert_eq!(search.conflicts, [downloads.title]);
+    assert_eq!(downloads.conflicts, [(search.id, search.title)]);
+    assert_eq!(search.conflicts, [(downloads.id, downloads.title)]);
     assert!(s.shortcut("newTab").unwrap().conflicts.is_empty());
     s.update(|view, window, cx| {
         view.shortcut_filter = crate::settings::panes::ShortcutFilter::Conflicts;

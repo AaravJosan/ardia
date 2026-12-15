@@ -590,14 +590,6 @@ impl PageCtx {
     }
 }
 
-fn bookmark_profile(profile: &ProfileId) -> ProfileId {
-    if profile.is_incognito() {
-        profile.incognito_original()
-    } else {
-        profile.clone()
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 struct RowData {
     id: BookmarkId,
@@ -673,7 +665,7 @@ pub struct BookmarksPage {
 
 impl BookmarksPage {
     pub fn new(c: &Chrome, tab: &ardia_state::tabs::Tab, initial_query: &str) -> Self {
-        let profile = bookmark_profile(&tab.profile_id);
+        let profile = tab.profile_id.suggestion_source();
         BookmarksPage {
             tab: tab.id.clone(),
             window: tab.window_id.clone(),

@@ -39,8 +39,8 @@ use ardia_state::shortcuts::{Key, Modifiers, Platform, Shortcut};
 use ardia_state::{Action, BrowserState, Interest, Topics};
 use ardia_theme::layout::lights;
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, IntoElement, Keystroke, MouseButton,
-    ParentElement, Render, SharedString, Styled, Subscription, Window, div, prelude::*,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, Keystroke, MouseButton, SharedString,
+    Subscription, Window, div, prelude::*,
 };
 
 use crate::host::UiHost;
@@ -105,13 +105,10 @@ pub const SETTINGS_SIZE: [f32; 2] = [900., 660.];
 pub const SETTINGS_MIN_SIZE: [f32; 2] = [720.0, 480.0];
 
 pub fn shortcut_of(keystroke: &Keystroke) -> Option<Shortcut> {
-    shortcut_of_on(ardia_state::shortcuts::Platform::current(), keystroke)
+    shortcut_of_on(Platform::current(), keystroke)
 }
 
-pub fn shortcut_of_on(
-    platform: ardia_state::shortcuts::Platform,
-    keystroke: &Keystroke,
-) -> Option<Shortcut> {
+pub fn shortcut_of_on(platform: Platform, keystroke: &Keystroke) -> Option<Shortcut> {
     let name = keystroke.key.as_str();
     let key = match name {
         "up" => Key::Up,
@@ -1773,7 +1770,7 @@ impl SettingsWindowView {
                 return;
             };
             cx.stop_propagation();
-            let keys = shortcut.format(ardia_state::shortcuts::Platform::current());
+            let keys = shortcut.format(Platform::current());
             let _ = view.update(cx, |view, cx| {
                 view.key_searching = false;
                 view.interceptor = None;

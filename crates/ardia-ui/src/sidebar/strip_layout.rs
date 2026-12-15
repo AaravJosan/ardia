@@ -64,9 +64,7 @@ pub fn new_tab_room(show_tab_menu_button: bool) -> f32 {
     }
 }
 
-pub fn tab_radius() -> f32 {
-    crate::sidebar::row_look::chrome_radius()
-}
+pub use crate::sidebar::row_look::chrome_radius as tab_radius;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SelectedGrid {

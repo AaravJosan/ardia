@@ -4402,29 +4402,7 @@ impl UiHost for AppCoordinator {
     }
 
     fn arc_themes(&self) -> futures::channel::oneshot::Receiver<Vec<ardia_ui::ArcThemeChoice>> {
-        let (answer, reply) = futures::channel::oneshot::channel();
-        let home = crate::import::user_home();
-        let spawned = std::thread::Builder::new()
-            .name("arc-themes".into())
-            .spawn(move || {
-                let spaces = home
-                    .map(|home| crate::arc_themes::read_spaces(&home))
-                    .unwrap_or_default();
-                let choices = spaces
-                    .into_iter()
-                    .map(|space| ardia_ui::ArcThemeChoice {
-                        title: space.title(),
-                        swatch: crate::arc_themes::accent_rgb(&space.theme),
-                        id: space.id,
-                        theme: space.theme,
-                    })
-                    .collect();
-                let _ = answer.send(choices);
-            });
-        if let Err(error) = spawned {
-            log::warn!("couldn't start the Arc theme reader: {error}");
-        }
-        reply
+        crate::arc_themes::choices()
     }
 
     fn page_favicon(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::RenderImage>> {

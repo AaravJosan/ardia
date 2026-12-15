@@ -170,6 +170,9 @@ pub(crate) use pinned_site_icons::pinned_site_mark;
 pub use pinned_site_icons::{PinnedFace, pinned_tile_face};
 
 mod data_uri;
+mod page_icon;
+pub use page_icon::PageKind;
+use page_icon::{page_icon, shows_page_icon};
 mod svg_variables;
 pub use data_uri::{
     cached_data_theme, cached_data_uri, decode_data_uri, prime_data_uri, start_data_uri_decoder,
@@ -515,51 +518,6 @@ fn looks_like_emoji(text: &str) -> bool {
     (!first.is_ascii() || text.contains('\u{20E3}')) && text.chars().count() <= 8
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PageKind {
-    NewTab,
-    History,
-    Bookmarks,
-    Downloads,
-    #[cfg(any(debug_assertions, feature = "preview"))]
-    Components,
-    Plugin,
-}
-
-impl PageKind {
-    pub fn icon(self) -> Icon {
-        match self {
-            PageKind::NewTab => Icon::ArdiaMark,
-            PageKind::History => Icon::History,
-            PageKind::Bookmarks => Icon::Bookmark,
-            PageKind::Downloads => Icon::ArrowDownCircle,
-            #[cfg(any(debug_assertions, feature = "preview"))]
-            PageKind::Components => Icon::Grid,
-            PageKind::Plugin => Icon::Puzzle,
-        }
-    }
-}
-
-fn page_icon(url: &str) -> Option<Icon> {
-    let (scheme, address) = url.trim().split_once("://")?;
-    if !scheme.eq_ignore_ascii_case("ardia") {
-        return None;
-    }
-    let host = address.split(['/', '?', '#']).next()?;
-    Some(match host.to_ascii_lowercase().as_str() {
-        "history" => PageKind::History.icon(),
-        "bookmarks" => PageKind::Bookmarks.icon(),
-        "downloads" => PageKind::Downloads.icon(),
-        "plugin" => PageKind::Plugin.icon(),
-        #[cfg(any(debug_assertions, feature = "preview"))]
-        "design-system" => PageKind::Components.icon(),
-        "settings" => Icon::Gear,
-        "extensions" => Icon::PuzzleExtension,
-        "flags" => Icon::Flag,
-        _ => return None,
-    })
-}
-
 pub fn favicon_of(
     url: &str,
     favicon: Option<&str>,
@@ -804,13 +762,6 @@ pub fn page_favicon_of(host: &dyn UiHost, profile: &ProfileId, page: &str) -> Op
         Some(inker) => Favicon::Template { image, inker },
         None => Favicon::Image(image),
     })
-}
-
-fn shows_page_icon(favicon: &Favicon) -> bool {
-    matches!(
-        favicon,
-        Favicon::Remote { .. } | Favicon::Site(_) | Favicon::Letter(_) | Favicon::Glyph(_)
-    )
 }
 
 pub fn resolve_tab_favicon(

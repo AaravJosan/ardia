@@ -2,7 +2,7 @@ use super::*;
 use crate::primitives::controls::{
     ButtonKind, IconButton, KeyCap, MenuRow, PopUp, PushButton, Segmented, Select, Toggle,
     ToggleLook, popover, progress_bar, progress_ring, section_label, separator, spinner,
-    tooltip_above_plate_raw,
+    surface_popover, tooltip_above_plate_raw,
 };
 use crate::primitives::list::{self, ListRow, Row, row_metrics};
 use crate::primitives::sheets::{
@@ -92,7 +92,7 @@ impl Gallery {
                     .destructive(true)
                     .on_click(local_action(cx, |s| s.menu_action = Some("Remove Tab"))),
             );
-        let sort = popover("gallery-menu-sort", p.glass, width, p)
+        let sort = surface_popover("gallery-menu-sort", p.glass, width, p)
             .max_w_full()
             .child(section_label("Sort by", p))
             .children(
