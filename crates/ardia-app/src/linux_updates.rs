@@ -728,6 +728,11 @@ impl Backend {
         self.worker.ready(channel)
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_ready_for_test(&self, channel: UpdateChannel, ready: Ready) {
+        self.worker.state().lock().ready = Some((channel, ready));
+    }
+
     pub fn forget_ready(&self) {
         self.worker.forget_ready(|_, _| true);
     }

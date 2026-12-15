@@ -3039,6 +3039,20 @@ mod tests {
         up.cycle_finished(true, None);
         assert_eq!(pending_update(), Some(PendingUpdate::ready("0.2.54")));
         assert_eq!(phase(&up.switch), Some(P::Ready));
+
+        *driver.ivars().shown_channel.borrow_mut() = Some("nightly".into());
+        driver.dismiss_for_channel_switch(STABLE);
+        assert_eq!(pending_update(), None);
+        unsafe {
+            let _: () = msg_send![
+                &*driver,
+                showInstallingUpdateWithApplicationTerminated: Bool::NO,
+                retryTerminatingApplication: &*retry
+            ];
+        }
+        assert!(!driver.has_ready_or_retry());
+        assert!(!driver.retry_termination());
+        assert_eq!(pending_update(), None);
         NOTED.with(|noted| noted.borrow_mut().clear());
     }
 

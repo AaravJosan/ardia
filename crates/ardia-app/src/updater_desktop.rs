@@ -383,6 +383,12 @@ pub(crate) fn deliver(
         Session::Failed(failure) => {
             super::clear_install_when_ready_for(Some(session_id));
             note_desktop_failed(failure.downloading(), failure.describe(), session_id);
+            if let Some(ready) = backend.ready(channel) {
+                #[cfg(target_os = "linux")]
+                remember_offer(channel, install, &ready.offer, true);
+                #[cfg(windows)]
+                remember_offer(channel, &ready.offer, true);
+            }
         }
     }
     settle_now();
@@ -1111,6 +1117,8 @@ mod tests {
         )));
         super::super::set_install_when_ready_for(Some(session_a));
 
+        let ready = ready_in(downloads.path());
+        backend.set_ready_for_test(UpdateChannel::Stable, ready.clone());
         let sparkle = Sparkle {
             backend: backend.clone(),
         };
@@ -1132,14 +1140,32 @@ mod tests {
             &backend,
             current_channel(),
             session_a,
-            install,
-            Session::Ready(ready_in(downloads.path())),
+            install.clone(),
+            Session::Ready(ready),
             false,
         );
         assert!(super::super::install_when_ready_for(Some(session_b)));
         assert!(super::super::take_install_when_ready_for(Some(session_b)));
         assert!(!super::super::install_when_ready());
 
+        set_pending(Some(ardia_ui::host::PendingUpdate::downloading(
+            "0.2.100",
+            50,
+            Some(100),
+        )));
+        deliver(
+            &backend,
+            current_channel(),
+            session_b,
+            install,
+            Session::Failed(crate::windows_updates::Failure::Checksum),
+            false,
+        );
+        assert_eq!(
+            super::super::pending_update(),
+            Some(ardia_ui::host::PendingUpdate::ready("0.2.99"))
+        );
+        kind::clear_found();
         super::super::NOTED.with(|noted| noted.borrow_mut().clear());
         set_pending(None);
     }

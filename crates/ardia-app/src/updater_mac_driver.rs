@@ -431,7 +431,7 @@ define_class!(
                     channel: current_channel(),
                     version: shown,
                 });
-            } else {
+            } else if self.session_compatible() {
                 *self.ivars().retry_termination.borrow_mut() = Some(retry.copy());
                 set_pending(Some(PendingUpdate::ready(version)));
                 note_later(SwitchEvent::Ready {
