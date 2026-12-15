@@ -447,14 +447,32 @@ fn a_dragged_split_row_ghost_shows_its_panes_not_a_count(cx: &mut TestAppContext
 #[gpui::test]
 fn a_dragged_split_row_keeps_pane_favicons_only_when_they_fit(cx: &mut TestAppContext) {
     let (browser, panes) = grouped_split(cx, 2, 160., &["Outer", "Inner"]);
+    assert_dragged_pane_icons(&browser, cx, &panes, &[(160., 0, 0), (240., 2, 0)]);
+}
+
+#[gpui::test]
+fn a_dragged_split_row_keeps_the_speaker_when_the_favicon_gives_way(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let (browser, panes) = grouped_split(cx, 2, 198., &["Outer", "Inner"]);
+    super::tab_speaker::audible(&browser, cx, &panes[0]);
+    super::tab_speaker::step(&browser, cx, crate::sidebar::tab_badge_motion::BADGE_MS);
+    assert_dragged_pane_icons(&browser, cx, &panes, &[(198., 1, 1), (240., 2, 1)]);
+}
+
+fn assert_dragged_pane_icons(
+    browser: &Browser,
+    cx: &mut TestAppContext,
+    panes: &[TabId],
+    cases: &[(f64, usize, usize)],
+) {
     let split = browser
         .state()
         .split_of(panes[0].as_str())
         .map(|s| s.id.clone())
         .expect("a split");
-    for (width, expected) in [(160., 0), (240., 2)] {
+    for &(width, favicons, speakers) in cases {
         super::support::apply_settings(
-            &browser,
+            browser,
             cx,
             ardia_state::settings::SettingsPatch::new().set("sidebarWidth", width),
         );
@@ -464,13 +482,30 @@ fn a_dragged_split_row_keeps_pane_favicons_only_when_they_fit(cx: &mut TestAppCo
             .expect("the split row");
         let edge = point(row.center().x, row.bottom() - px(1.));
         let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
-        let resting = visual.update(|window, _| window.debug_bounds_count("split-pane-favicon"));
-        assert_eq!(resting, expected, "resting row at sidebar width {width}");
+        let resting = visual.update(|window, _| {
+            let speakers = panes
+                .iter()
+                .filter(|id| {
+                    window
+                        .debug_bounds(selector("pane-mute", id.as_str()))
+                        .is_some()
+                })
+                .count();
+            (window.debug_bounds_count("split-pane-favicon"), speakers)
+        });
+        assert_eq!(
+            resting,
+            (favicons, speakers),
+            "resting row at sidebar width {width}"
+        );
         lift(&mut visual, edge, down(14.));
         glide(&mut visual, edge + down(20.));
         assert!(visual.debug_bounds("drag-ghost-panes").is_some());
         assert_eq!(
-            visual.update(|window, _| window.debug_bounds_count("drag-ghost-pane-favicon")),
+            visual.update(|window, _| (
+                window.debug_bounds_count("drag-ghost-pane-favicon"),
+                window.debug_bounds_count("drag-ghost-pane-speaker"),
+            )),
             resting,
             "ghost at sidebar width {width}"
         );
