@@ -98,3 +98,17 @@
      if (base::FeatureList::IsEnabled(features::kPrecomputeSiteInfo)) {
        instance->SetSiteInfoAndOriginalUrl(site_info, url_info.url);
      } else {
+--- a/content/browser/renderer_host/render_frame_host_manager.cc
++++ b/content/browser/renderer_host/render_frame_host_manager.cc
+@@ -1840,6 +1840,11 @@
+   // we simply keep the PolicyContainerHost that was previously active.
+   speculative_rfh->SetPolicyContainerForEarlyCommitAfterCrash(
+       current_frame_host()->policy_container_host()->Clone());
++  if (!RuntimeFeatureStateDocumentData::GetForCurrentDocument(
++          speculative_rfh)) {
++    RuntimeFeatureStateDocumentData::CreateForCurrentDocument(
++        speculative_rfh, blink::RuntimeFeatureStateContext());
++  }
+ 
+   if (request->HasWebUI()) {
+     // If a WebUI has been created for the NavigationRequest, set it on the
