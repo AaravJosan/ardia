@@ -88,7 +88,7 @@ impl ThemeTarget {
     pub fn detail(&self) -> String {
         match self.stored.as_deref() {
             Some(stored) if stored.dark.is_some() => format!(
-                "Separate light and dark looks. Editing keeps the {} one.",
+                "Editing the {} look.",
                 if self.edits_dark() { "dark" } else { "light" }
             ),
             stored => preset_label(self.preset, stored.is_some()),
@@ -250,7 +250,7 @@ fn preview_page_fill(dark: bool) -> Hsla {
     }
 }
 
-pub fn with_separate_looks(target: &ThemeTarget, on: bool) -> Option<ProfileTheme> {
+fn with_separate_looks(target: &ThemeTarget, on: bool) -> Option<ProfileTheme> {
     let mut theme = target.look();
     theme.dark = on.then(|| theme.shown(true, target.source()).look.look);
     target.kept(theme)
@@ -258,7 +258,8 @@ pub fn with_separate_looks(target: &ThemeTarget, on: bool) -> Option<ProfileThem
 
 fn appearance_row(
     emit: &Emit,
-    target: Rc<ThemeTarget>,
+    host: &Arc<dyn UiHost>,
+    target: &ThemeTarget,
     editing: &ProfileTheme,
     shown: &ShownLook,
     p: &Palette,
@@ -320,18 +321,25 @@ fn appearance_row(
     let show_switch = target.follows_app || editing.mode == ThemeMode::Auto || separate;
     let separate_looks = show_switch.then(|| {
         let emit = emit.clone();
+        let host = Arc::clone(host);
+        let profile = target.profile.clone();
         let label = crate::i18n::t("Separate light and dark looks");
         let toggle = Toggle::new("theme-separate-looks", separate, p)
             .label(label)
             .native(true)
             .on_toggle(move |value, window, cx| {
-                let next = with_separate_looks(&target, value);
+                let state = host.store().snapshot();
+                let system_dark = crate::look::system_dark(window.appearance());
+                let Some(live) = ThemeTarget::from_state(&state, &profile, system_dark) else {
+                    return;
+                };
+                let next = with_separate_looks(&live, value);
                 ardia_telemetry::counts::count(if value {
                     "theme_editor_separate_looks_on"
                 } else {
                     "theme_editor_separate_looks_off"
                 });
-                emit.send(store_theme(&target.profile, next), window, cx);
+                emit.send(store_theme(&profile, next), window, cx);
             });
         div()
             .flex()
@@ -493,7 +501,7 @@ pub fn editor(
     }
     .render_full(
         preview(&shown),
-        appearance_row(emit, target, &editing, &shown, p),
+        appearance_row(emit, host, &target, &editing, &shown, p),
     )
 }
 
@@ -614,25 +622,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn separate_looks_copy_the_preset_and_keep_only_the_light_look_when_disabled() {
+    fn separate_looks_start_from_what_each_appearance_shows_and_drop_the_dark_one_when_off() {
         let preset = ProfileColor::Green;
         let mut target = ThemeTarget {
             profile: ProfileId::new("work"),
             stored: None,
-            original: shared::preset_starting_theme(preset.spec().swatch),
+            original: ProfileTheme::starting(preset.spec().swatch),
             preset,
-            follows_app: false,
+            follows_app: true,
             app_dark: true,
         };
-        let mut theme = with_separate_looks(&target, true).unwrap();
-        assert_eq!(theme.dark.as_ref(), Some(&theme.look));
-        target.stored = Some(Arc::new(theme.clone()));
+        let mut pale =
+            shared::preset_starting_theme(ardia_theme::RgbaColor::new(1.0, 1.0, 0.9, 1.0));
+        pale.look.intensity = 1.0;
+        pale.look.translucency = 0.0;
+        target.stored = Some(Arc::new(pale.clone()));
+        assert!(!pale.look.readable_dark(true));
+        let split = with_separate_looks(&target, true).unwrap();
+        for dark in [true, false] {
+            assert_eq!(
+                split.shown(dark, LookSource::App),
+                pale.shown(dark, LookSource::App)
+            );
+        }
+        target.stored = Some(Arc::new(split));
+        assert_eq!(with_separate_looks(&target, false), Some(pale));
+        target.stored = None;
+        let untouched = with_separate_looks(&target, true);
+        target.stored = untouched.map(Arc::new);
         assert_eq!(with_separate_looks(&target, false), None);
-
-        theme.look.intensity = 0.3;
-        let light = theme.resolved(false);
-        target.stored = Some(Arc::new(theme));
-        assert_eq!(with_separate_looks(&target, false), Some(light));
     }
 
     #[test]

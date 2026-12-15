@@ -399,7 +399,7 @@ pub const METHODS: &[SocketMethod] = &[
                 json!({
                     "profile": schema::profile(),
                     "color": schema::one_of(&["plum", "blue", "purple", "pink", "red", "orange", "yellow", "green", "neutral"], "Its theme colour; switching brings back the edits you made to that colour"),
-                    "theme": {"type": ["string", "object", "null"], "description": "Use #rrggbb to start a theme, a theme object as profiles.list shows with an optional 'dark' field for a separate dark-mode look, or null to reset the colour to its original"}
+                    "theme": {"type": ["string", "object", "null"], "description": "An edit of the theme colour: a #rrggbb to start one from, a theme object as profiles.list shows (its optional dark field holds a separate look for dark mode), or null to reset the colour to its original"}
                 }),
                 &["profile"],
             )
