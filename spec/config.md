@@ -64,6 +64,8 @@ Ardia never creates the folder. `ardia config init` does, or the user does.
   size scales the sidebar's text, favicons and row metrics, a theme's `metrics` included; the rest of the app keeps
   its sizes. Settings has a slider (Left, Right, Up, Down, Home and End step it once it has keyboard focus), a menu
   of every size, and a reset button.
+- `newGroupsPinned` (`true`) puts new groups in Pinned. Set it to `false` to create them in the regular tab list.
+  Groups made from pinned tabs stay pinned. Nested groups follow their parent.
 - `shortcuts` maps a command id from the command catalog to one shortcut, written `cmd+shift+t` (modifiers
   `cmd`/`command`, `opt`/`option`/`alt`, `ctrl`/`control`, `shift`, `fn`, then one key: a character, `f1`–`f20`,
   `space`, `tab`, `return`, `escape`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`,

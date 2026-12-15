@@ -35,6 +35,7 @@ pub const CONFIG_SETTING_KEYS: &[&str] = &[
     "extendWebsiteColor",
     "cmdClickCreatesTabGroup",
     "optShiftClickOpensInGroup",
+    "newGroupsPinned",
     "peekModifier",
     "peekLinksToOtherSites",
     "newTabLinksOpenIn",

@@ -55,6 +55,7 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("extendWebsiteColor", "must be true or false"),
     ("cmdClickCreatesTabGroup", "must be true or false"),
     ("optShiftClickOpensInGroup", "must be true or false"),
+    ("newGroupsPinned", "must be true or false"),
     ("peekModifier", "must be alt, shift or off"),
     ("peekLinksToOtherSites", "must be true or false"),
     ("newTabLinksOpenIn", "must be tab, peek or littleArdia"),

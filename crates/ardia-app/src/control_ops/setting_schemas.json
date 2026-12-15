@@ -466,6 +466,15 @@
   "synced": true
  },
  {
+  "key": "newGroupsPinned",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": true,
+  "writable": true,
+  "synced": true
+ },
+ {
   "key": "peekModifier",
   "schema": {
    "type": "string",

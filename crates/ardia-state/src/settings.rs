@@ -405,6 +405,7 @@ settings! {
     extend_website_color: "extendWebsiteColor" => bool = true, any, true;
     cmd_click_creates_tab_group: "cmdClickCreatesTabGroup" => bool = false, any, true;
     opt_shift_click_opens_in_group: "optShiftClickOpensInGroup" => bool = true, any, true;
+    new_groups_pinned: "newGroupsPinned" => bool = true, any, true;
     peek_modifier: "peekModifier" => PeekModifier = PeekModifier::Shift, any, true;
     peek_links_to_other_sites: "peekLinksToOtherSites" => bool = true, any, true;
     new_tab_links_open_in: "newTabLinksOpenIn" => NewTabLinksOpenIn = NewTabLinksOpenIn::Peek, any, true;

@@ -2075,7 +2075,7 @@ impl BrowserWindowView {
                 None => Action::GroupTabs {
                     tabs: vec![active, tab.clone()],
                     name: String::new(),
-                    pinned: true,
+                    pinned: self.state.settings.new_groups_pinned,
                 },
             };
             self.host.dispatch(joining);
