@@ -377,15 +377,14 @@ impl BrowserWindowView {
         }
     }
 
-    fn start_zoom_timer(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn start_zoom_timer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.site.zoom_hovered {
             self.site.zoom_timer = None;
             return;
         }
-        self.site.zoom_timer = Some(cx.spawn_in(_window, async move |view, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(model::ZOOM_BUBBLE_CLOSE_MS))
-                .await;
+        let close_at = motion_clock::now() + Duration::from_millis(model::ZOOM_BUBBLE_CLOSE_MS);
+        self.site.zoom_timer = Some(cx.spawn_in(window, async move |view, cx| {
+            motion_clock::sleep_until(cx.background_executor().clone(), close_at).await;
             let _ = view.update_in(cx, |view, window, cx| {
                 view.site.zoom_timer = None;
                 if !view.site.zoom_bubble {
