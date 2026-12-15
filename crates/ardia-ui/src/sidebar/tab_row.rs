@@ -1791,6 +1791,7 @@ fn split_pane(
             let lift = row_look::favicon_lift(c.look, &favicon);
             this.child(
                 div()
+                    .debug_selector(|| "split-pane-favicon".into())
                     .flex_none()
                     .relative()
                     .mr(px(PANE_LABEL_GAP))
