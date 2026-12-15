@@ -108,18 +108,28 @@ pub(super) fn inline(
     let row = row.children(before).child(base);
     if cfg!(target_os = "linux") && slot == SlotId::ToolbarRoot {
         return row
-            .children(after.map(|control| {
-                gpui::div()
-                    .flex_none()
-                    .on_mouse_down(
-                        gpui::MouseButton::Right,
-                        crate::sidebar::header::window_menu::control_press,
-                    )
-                    .child(control)
+            .children(toolbar_controls(after).map(|controls| {
+                controls.on_mouse_down(
+                    gpui::MouseButton::Right,
+                    crate::sidebar::header::window_menu::control_press,
+                )
             }))
             .into_any_element();
     }
     row.children(after).into_any_element()
+}
+
+fn toolbar_controls(controls: impl Iterator<Item = gpui::AnyElement>) -> Option<gpui::Div> {
+    use gpui::prelude::*;
+    let mut controls = controls.peekable();
+    controls.peek()?;
+    Some(
+        gpui::div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .children(controls),
+    )
 }
 
 fn leading_controls(
@@ -127,8 +137,7 @@ fn leading_controls(
     controls: impl Iterator<Item = gpui::AnyElement>,
 ) -> Option<gpui::AnyElement> {
     use gpui::prelude::*;
-    let mut controls = controls.peekable();
-    controls.peek()?;
+    let controls = toolbar_controls(controls)?;
     Some(
         gpui::div()
             .id(id)
@@ -138,13 +147,7 @@ fn leading_controls(
             .flex()
             .overflow_x_scroll()
             .on_scroll(|_, _, cx| cx.stop_propagation())
-            .child(
-                gpui::div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .children(controls),
-            )
+            .child(controls)
             .into_any_element(),
     )
 }
