@@ -941,7 +941,7 @@ mod tests {
     }
 
     #[test]
-    fn linux_keeps_the_keys_chrome_on_linux_taught_people() {
+    fn desktop_browser_shortcuts_leave_ctrl_y_free_for_redo() {
         for platform in [Platform::Linux, Platform::Windows] {
             let map = ShortcutMap::resolve(&default_sources(platform, &[]), &IndexMap::new());
             for (keys, command) in [
@@ -952,6 +952,7 @@ mod tests {
                 ("F3", "findNext"),
                 ("⇧F3", "findPrevious"),
                 ("⌘G", "findNext"),
+                ("⇧⌘G", "findPrevious"),
             ] {
                 assert_eq!(
                     map.command_for(&glyph(keys)),

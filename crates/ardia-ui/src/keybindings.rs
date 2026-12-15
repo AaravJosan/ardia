@@ -1025,6 +1025,12 @@ mod tests {
         };
         for (keys, id) in [
             ("ctrl-j", "downloads"),
+            ("ctrl-h", "showHistory"),
+            ("ctrl-u", "viewSource"),
+            ("ctrl-shift-delete", "clearBrowsingData"),
+            ("ctrl-shift-o", "manageBookmarks"),
+            ("f3", "findNext"),
+            ("shift-f3", "findPrevious"),
             ("f6", "focusCommandBar"),
             ("ctrl-f", "findInPage"),
             ("ctrl-t", "newTab"),
