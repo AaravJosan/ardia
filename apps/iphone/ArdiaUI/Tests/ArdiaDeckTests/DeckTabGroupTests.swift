@@ -26,6 +26,17 @@ struct DeckTabGroupTests {
     #expect(TabGroupLayout.scoped([group], to: ["a", "c"]).isEmpty)
   }
 
+  @Test func `a rejected group submission reports the failure`() throws {
+    let (app, _, deck) = Self.fixture()
+    let editor = DeckGroupEditor.create(tabIDs: ["closed"], suggested: "News")
+    deck.groupEditor = editor
+    deck.commitGroupEditor(editor, name: "Reading")
+    #expect(deck.groups.isEmpty)
+    let toast = try #require(app.toasts.current)
+    #expect(toast.title == TabGroupCopy.createFailed)
+    #expect(toast.outcome == .error)
+  }
+
   @Test func `creating, renaming and changing membership never closes a tab`() throws {
     let (app, source, deck) = Self.fixture()
     deck.createTabGroup(name: "  ", tabIDs: ["a", "c"])

@@ -102,6 +102,7 @@ nonisolated public enum TabGroupCopy {
   public static let name = String(localized: "Name")
   public static let save = String(localized: "Save")
   public static let create = String(localized: "Create")
+  public static let createFailed = String(localized: "Couldn’t create the tab group.")
   public static let cancel = String(localized: "Cancel")
   public static let nothingToTidy = String(localized: "Nothing to Tidy")
   public static let tidyHint = String(localized: "Groups tabs from the same site. Nothing is closed.")

@@ -551,7 +551,10 @@ extension DeckModel: TabGrouping {
   }
 
   public func createTabGroup(name: String, tabIDs: [String]) {
-    guard applyGroups(.createGroup(name: name, tabIDs: tabIDs)) else { return }
+    guard applyGroups(.createGroup(name: name, tabIDs: tabIDs)) else {
+      app.toasts.show(Toast(key: "deckGroupCreateFailed", title: TabGroupCopy.createFailed, tone: .warning, outcome: .error))
+      return
+    }
     app.haptics.play(.commit)
   }
 
