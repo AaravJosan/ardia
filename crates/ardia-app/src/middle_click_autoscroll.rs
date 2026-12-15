@@ -31,7 +31,12 @@ pub fn launch_options(config: &LaunchConfig) -> LaunchOptions {
 
 pub fn remember(data_dir: &Path, on: bool) -> std::io::Result<bool> {
     let marker = data_dir.join(MARKER);
-    if marker.is_file() == on {
+    let enabled = match marker.metadata() {
+        Ok(metadata) => metadata.is_file(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+    };
+    if enabled == on {
         return Ok(false);
     }
     if on {
@@ -82,6 +87,8 @@ mod tests {
         assert!(!chosen(dir.path(), &config));
         assert!(remember(dir.path(), true).expect("kept"));
         assert!(dir.path().join(MARKER).is_file());
+        #[cfg(unix)]
+        assert!(remember(&dir.path().join(MARKER), false).is_err());
         assert_eq!(chosen(dir.path(), &config), OFFERED);
         assert!(!remember(dir.path(), true).expect("kept"));
         assert!(remember(dir.path(), false).expect("dropped"));
