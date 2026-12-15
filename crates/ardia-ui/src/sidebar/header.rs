@@ -790,6 +790,7 @@ fn header_tools(c: &Chrome, show_incognito: bool) -> Vec<AnyElement> {
         out.push(
             div()
                 .debug_selector(|| "arc-sidebar-toggle".into())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .absolute()
                 .left(px(toggle_place.left))
                 .top(px(toggle_place.top))

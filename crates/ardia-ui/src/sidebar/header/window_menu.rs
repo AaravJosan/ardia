@@ -23,3 +23,14 @@ pub fn show(event: &MouseDownEvent, window: &mut Window, cx: &mut App) -> bool {
     window.show_window_menu(event.position);
     true
 }
+
+pub fn toolbar(upper: bool) -> gpui::Div {
+    use gpui::{InteractiveElement, MouseButton, div};
+    let bar = super::window_drag(div());
+    if !upper {
+        return bar;
+    }
+    bar.on_mouse_down(MouseButton::Right, |event, window, cx| {
+        show(event, window, cx);
+    })
+}

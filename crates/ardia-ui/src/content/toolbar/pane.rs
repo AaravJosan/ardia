@@ -281,6 +281,7 @@ pub(super) fn navigation_button(
         .absolute()
         .left(px(left))
         .top(px(row.center - row.button / 2.0))
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .child(
             IconButton::new("toolbar-navigation", Icon::Ellipsis, bar.c.p)
                 .selector("toolbar-navigation")
@@ -355,6 +356,7 @@ pub fn pane_controls(
         })
         .id(split_id)
         .debug_selector(move || format!("{split_id}:{split_selector}"))
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .a11y_button(title.clone())
         .flex_none()
         .size(px(look.square))
@@ -405,6 +407,7 @@ pub fn pane_controls(
         div()
             .flex_none()
             .debug_selector(move || format!("{close_id}:{close_selector}"))
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
                 IconButton::new(close_id, Icon::XMark, c.p)
                     .square(look.square, look.radius)

@@ -1867,6 +1867,7 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
             controls = controls.child(
                 div()
                     .debug_selector(|| "toolbar-sidebar".into())
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .absolute()
                     .left(px(centers[0] - row.button / 2.0))
                     .top(px(row.center - row.button / 2.0))
@@ -2010,7 +2011,7 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
                 .child(button),
         );
     }
-    crate::sidebar::header::window_drag(div())
+    crate::sidebar::header::window_menu::toolbar(pane.upper)
         .id(SharedString::from(format!("toolbar:{key}")))
         .debug_selector(|| "toolbar".into())
         .on_scroll(crate::window::page_overlays::tab_swipe_handler(
@@ -2023,9 +2024,6 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
         .top_0()
         .w(px(pane.width))
         .h(px(row.height))
-        .on_mouse_down(MouseButton::Right, |event, window, cx| {
-            crate::sidebar::header::window_menu::show(event, window, cx);
-        })
         .child({
             let (top_left, top_right) = band_corners(c.layout.frame.radius);
             Band {

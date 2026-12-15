@@ -214,6 +214,7 @@ pub(super) fn trailing_row(
     div()
         .id(id)
         .debug_selector(move || id.into())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .h(px(row.extension_button))
         .flex()
         .items_center()

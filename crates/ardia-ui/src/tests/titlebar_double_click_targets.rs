@@ -589,3 +589,25 @@ fn right_click_on_a_titlebar_requests_a_window_menu_at_the_pointer(cx: &mut Test
         assert_eq!(visual.take_window_menu(), Some(position), "{}", layout.name);
     }
 }
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn right_clicking_hide_tabs_does_not_open_the_window_menu(cx: &mut TestAppContext) {
+    for (layout, selector) in [
+        (&LAYOUTS[0], "toolbar-sidebar"),
+        (&LAYOUTS[2], "arc-sidebar-toggle"),
+    ] {
+        let browser = open(cx, layout);
+        let position = bar(&browser, cx, layout, selector).center();
+        let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+        visual.simulate_event(MouseDownEvent {
+            button: MouseButton::Right,
+            position,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        visual.run_until_parked();
+        assert_eq!(visual.take_window_menu(), None, "{}", layout.name);
+    }
+}
