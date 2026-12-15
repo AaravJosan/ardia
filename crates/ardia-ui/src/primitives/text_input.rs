@@ -776,7 +776,7 @@ pub fn text_field_style(look: &Look) -> InputStyle {
 }
 
 pub fn multiline_text_field(input: &Entity<TextInput>, p: &Palette, invalid: bool) -> gpui::Div {
-    multiline_field_box(p, invalid).child(input.clone())
+    multiline_field_box(input, p, invalid).child(input.clone())
 }
 
 pub const SECURE_BULLET: char = '\u{2022}';

@@ -787,7 +787,7 @@ fn label(text: &'static str, ctx: &BarCtx) -> AnyElement {
 }
 
 fn field_box(field: &Entity<TextInput>, name: &'static str, ctx: &BarCtx) -> AnyElement {
-    crate::primitives::controls::text_field_box(&ctx.p, false)
+    crate::primitives::controls::text_field_box(field, &ctx.p, false)
         .debug_selector(move || format!("bookmark-dialog-field:{name}"))
         .child(div().flex_1().min_w_0().child(field.clone()))
         .into_any_element()

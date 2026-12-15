@@ -550,7 +550,7 @@ fn run_case(cx: &mut TestAppContext, case: Case) {
         name,
         field_selector: bar.field,
         watched_selectors,
-        glass_field: case.glass && *bar == SIDEBAR,
+        glass_field: case.glass,
         button_selector: case.hover_fill.then_some(target_selector),
     };
     let mut film = Film {

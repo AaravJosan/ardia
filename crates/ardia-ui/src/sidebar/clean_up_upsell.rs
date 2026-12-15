@@ -12,7 +12,7 @@ use gpui::{
 };
 
 use crate::msg::{Emit, Msg};
-use crate::primitives::controls::{CloseButton, CloseLook, PillButton, PillSize};
+use crate::primitives::controls::{CloseButton, PillButton};
 use crate::primitives::icons::{Icon, icon};
 use crate::window::chrome::Chrome;
 
@@ -246,7 +246,7 @@ pub fn upsell(c: &Chrome) -> Option<AnyElement> {
                     )
                     .child(
                         div().my(px(-4.0)).mr(px(-4.0)).child(
-                            CloseButton::new("clean-up-not-now", CloseLook::Panel, c.p)
+                            CloseButton::new("clean-up-not-now", c.p)
                                 .tooltip("Not Now")
                                 .on_click(|_, window, _| {
                                     ardia_telemetry::counts::count("clean_up_suggestion_not_now");
@@ -272,7 +272,6 @@ pub fn upsell(c: &Chrome) -> Option<AnyElement> {
                         PillButton::new("clean-up-now", "Clean Up Now", c.p)
                             .chip()
                             .primary(true)
-                            .size(PillSize::M)
                             .on_click(move |_, window, cx| {
                                 ardia_telemetry::counts::count("clean_up_suggestion_once");
                                 send_all(&now_emit, once.clone(), window, cx);
@@ -282,7 +281,6 @@ pub fn upsell(c: &Chrome) -> Option<AnyElement> {
                     .child(
                         PillButton::new("clean-up-daily", "Auto Clean Up", c.p)
                             .chip()
-                            .size(PillSize::M)
                             .on_click(move |_, window, cx| {
                                 ardia_telemetry::counts::count("clean_up_suggestion_daily");
                                 send_all(

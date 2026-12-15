@@ -1915,13 +1915,13 @@ fn member(c: &Chrome, m: &Member, ctx: &StripCtx) -> Option<AnyElement> {
     }
 }
 
-fn group_close(c: &Chrome, id: &GroupId) -> Option<(&'static str, &'static str, Msg)> {
+fn group_close(c: &Chrome, id: &GroupId) -> Option<(Icon, &'static str, Msg)> {
     let root =
         ardia_state::groups::root(&c.state.groups, id.as_str()).unwrap_or_else(|| id.clone());
     let pinned = c.state.group(root.as_str()).is_some_and(|g| g.pinned);
     if !pinned {
         return Some((
-            "xmark.square",
+            Icon::XMark,
             "Close Group",
             Msg::Store(Action::CloseGroup { group: id.clone() }),
         ));
@@ -1933,7 +1933,7 @@ fn group_close(c: &Chrome, id: &GroupId) -> Option<(&'static str, &'static str, 
     });
     open.then(|| {
         (
-            "minus.square",
+            Icon::Minus,
             "Unload Tabs",
             Msg::Stores(ardia_state::group_unload::unload_group(
                 c.state,
@@ -2230,32 +2230,29 @@ fn strip_group(c: &Chrome, g: GroupView, ctx: &StripCtx, measures: &Measures) ->
                     .h(px(ITEM_HEIGHT))
                     .flex()
                     .items_center()
-                    .child(div().w(px(0.5)).h(px(GROUP_DIVIDER_LENGTH)).bg(divider))
-                    .when_some(group_close(c, id), |this, (symbol, tip, msg)| {
-                        let (hover, pressed) = (p.tab_hover, p.tab_pressed);
+                    .gap(px(GROUP_CLOSE_CENTRE
+                        - GROUP_DIVIDER_WIDTH
+                        - CLOSE_BOX / 2.0))
+                    .child(
+                        div()
+                            .w(px(GROUP_DIVIDER_WIDTH))
+                            .h(px(GROUP_DIVIDER_LENGTH))
+                            .bg(divider),
+                    )
+                    .when_some(group_close(c, id), |this, (glyph, tip, msg)| {
                         this.child(
-                            div()
-                                .id(SharedString::from(format!("strip-group-close:{id}")))
-                                .debug_selector(|| "strip-group-close".into())
-                                .size(px(24.))
-                                .rounded(px(6.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .hover(move |s| s.bg(hover))
-                                .active(move |s| s.bg(pressed))
-                                .tooltip(tooltip(tip.into(), c.p))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(c.emit.click(msg))
-                                .child(
-                                    crate::primitives::icons::symbol_icon(
-                                        symbol,
-                                        Icon::XMark,
-                                        9.,
-                                        p.icon,
-                                    )
-                                    .weight(crate::icon_picker::symbols::SymbolWeight::Semibold),
-                                ),
+                            IconButton::new(
+                                SharedString::from(format!("strip-group-close:{id}")),
+                                glyph,
+                                c.p,
+                            )
+                            .glyph(CLOSE_GLYPH)
+                            .square(CLOSE_BOX, tab_close_radius())
+                            .centres_ink()
+                            .color(p.icon)
+                            .tooltip(tip, c.p)
+                            .selector("strip-group-close")
+                            .on_click(c.emit.click(msg)),
                         )
                     }),
             )

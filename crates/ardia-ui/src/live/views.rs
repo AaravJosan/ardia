@@ -280,7 +280,7 @@ pub fn calendar_preview(
                     .with_animation(
                         "calendar-refresh-spin",
                         Animation::new(Duration::from_millis(
-                            ardia_theme::motion::SPINNER_PERIOD_MS,
+                            ardia_theme::motion::CALENDAR_REFRESH_PERIOD_MS,
                         ))
                         .repeat(),
                         |d, t| d.opacity(0.6 + 0.4 * (1.0 - t)),

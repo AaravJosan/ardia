@@ -254,15 +254,16 @@ impl Render for LettersView {
         let p = self.p;
         let draft = self.input.read(cx).text().to_owned();
         let pill = |id: &'static str, title: &'static str, primary: bool| {
+            let height = ardia_theme::tokens::pill_height::CHIP;
             let fill: Hsla = if primary { p.accent } else { p.control };
             let ink: Hsla = if primary { p.on_accent } else { p.text };
             div()
                 .id(id)
                 .a11y_button(title)
                 .debug_selector(move || format!("tile-letters-{id}"))
-                .h(px(24.))
-                .px(px(12.))
-                .rounded(px(12.))
+                .h(px(height))
+                .px(px(ardia_theme::tokens::space::L))
+                .rounded(px(ardia_theme::tokens::capsule(height)))
                 .bg(fill)
                 .text_color(ink)
                 .text_size(px(crate::primitives::tokens::type_size::small()))
@@ -297,7 +298,7 @@ impl Render for LettersView {
                     .text_color(p.text)
                     .child(crate::i18n::t("Tile Letters")),
             )
-            .child(text_field_box(&p, false).child(self.input.clone()))
+            .child(text_field_box(&self.input, &p, false).child(self.input.clone()))
             .child(
                 div()
                     .debug_selector(|| format!("tile-letters-site:{}", self.site_letter))

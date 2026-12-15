@@ -11,9 +11,7 @@ use gpui::{
 use crate::icon_picker::symbols::{SymbolWeight, symbol};
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::appear::{OriginX, Rise, rise};
-use crate::primitives::controls::{
-    Checkbox, CloseButton, CloseLook, PillButton, glass_panel, tooltip,
-};
+use crate::primitives::controls::{Checkbox, CloseButton, PillButton, glass_panel, tooltip};
 use crate::primitives::shapes::IconTile;
 use crate::primitives::tokens::{line_height, type_size};
 use crate::scale::px;
@@ -314,7 +312,7 @@ pub fn prompt_popover(
                     .top(px(PANEL_CLOSE_OFFSET))
                     .right(px(PANEL_CLOSE_OFFSET))
                     .child(
-                        CloseButton::new("prompt-dismiss", CloseLook::Panel, p)
+                        CloseButton::new("prompt-dismiss", p)
                             .on_click(move |event, window, cx| close(event, window, cx)),
                     ),
             )
@@ -732,7 +730,7 @@ pub fn tile(
     let selector = id.to_string();
     let corner = match shape {
         TileShape::Tile => radius::tile(),
-        TileShape::Capsule => height / 2.0,
+        TileShape::Capsule => ardia_theme::tokens::capsule(height),
     };
     let hover = if quiet { p.row_hover } else { t.tile_hover };
     let pressed = if quiet {

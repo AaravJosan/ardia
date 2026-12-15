@@ -58,6 +58,8 @@ try {
   }
 } catch {}
 const lines = fs.readFileSync(0, "utf8").split("\n").filter(Boolean);
+const design = require("./tools/lint-rules/design-system.cjs");
+const changed = design.changedLines();
 const counts = {};
 let errors = 0, warnings = 0, held = 0, allowedCount = 0;
 for (const line of lines) {
@@ -68,13 +70,14 @@ for (const line of lines) {
   counts[m.ruleId] = (counts[m.ruleId] || 0) + 1;
   const name = (m.lines.match(/\bstatic\s+(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/) || [])[1];
   const allow = name && allowed.get(`${m.ruleId} ${m.file}::${name}`);
-  if (allow) {
+  const regression = design.regression(m, changed);
+  if (!regression && allow) {
     allow.used = true;
     allowedCount += 1;
-  } else if (pending.has(key)) {
+  } else if (!regression && pending.has(key)) {
     held += 1;
     console.log(`pending[${m.ruleId}]: ${where}  ${first}\n  (${pending.get(key)})`);
-  } else if (m.severity === "error") {
+  } else if (regression || m.severity === "error") {
     errors += 1;
     console.log(`error[${m.ruleId}]: ${m.message}\n  --> ${where}  ${first}\n  = ${m.note || ""}\n`);
   } else {

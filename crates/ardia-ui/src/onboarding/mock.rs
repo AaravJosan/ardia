@@ -1592,10 +1592,7 @@ fn new_tab_page(k: Kit, top: f32, width: f32) -> AnyElement {
                 .flex_row()
                 .gap(px(space::XL * s))
                 .children(TABS.iter().take(6).map(|tb| {
-                    div()
-                        .size(px(46.0 * s))
-                        .rounded(px(radius::panel() * s))
-                        .bg(c(t.pinned_resting))
+                    k.paint_surface(div().size(px(46.0 * s)), radius::panel())
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1664,7 +1661,7 @@ fn window_state(k: Kit, v: &Values, frame: f32, slots: Slots) -> AnyElement {
                 )
                 .child(
                     fill()
-                        .top(px(lerp(v.addr, 0.0, ROW_TOP_WITH_FIELD - ROW_TOP) * s))
+                        .top(px(appearance::sidebar_rows_offset(v.addr) * s))
                         .child(rows_el),
                 )
                 .child(
@@ -2127,7 +2124,7 @@ fn suggestion_list(k: Kit, t: &Tracker, rows: &[Suggestion], ms: f32) -> AnyElem
 fn selected_url(k: Kit) -> AnyElement {
     div()
         .flex_shrink(1.)
-        .rounded(px(radius::HAIR * k.g.s))
+        .rounded(px(radius::CONTROL * k.g.s))
         .bg(c(k.look.t.selection))
         .child(k.label(
             TITLE,
@@ -2317,7 +2314,11 @@ fn cmdl_field(k: Kit, t: &Tracker, opts: &SceneOpts) -> AnyElement {
             k,
             trip.rect,
             trip.scale,
-            if field { radius::panel() } else { radius::HERO },
+            if field {
+                radius::panel()
+            } else {
+                radius::SHEET
+            },
             vec![
                 input_row(k, if field { 40.0 } else { 52.0 }, vec![selected_url(k)]),
                 divider(k),
@@ -2364,7 +2365,7 @@ fn cmdl_centred(k: Kit, t: &Tracker, opts: &SceneOpts, fresh: bool) -> AnyElemen
         .child(panel(
             pk,
             rect,
-            radius::HERO,
+            radius::SHEET,
             vec![
                 input_row(pk, 52.0, field),
                 divider(pk),

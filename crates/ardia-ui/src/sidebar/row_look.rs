@@ -189,6 +189,21 @@ pub fn close_radius() -> f32 {
     concentric(chrome_radius(), (sidebar::row_height() - CLOSE_BOX) / 2.0)
 }
 
+pub fn close_button(
+    id: impl Into<gpui::ElementId>,
+    glyph: crate::primitives::icons::Icon,
+    tip: impl Into<gpui::SharedString>,
+    p: &crate::look::Palette,
+) -> crate::primitives::controls::IconButton {
+    crate::primitives::controls::IconButton::new(id, glyph, p)
+        .glyph(CLOSE_GLYPH)
+        .square(CLOSE_BOX, close_radius())
+        .centres_ink()
+        .color(p.icon)
+        .fills(p.toolbar_hover, p.toolbar_pressed)
+        .tooltip(tip, p)
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RowMarks {
     pub faded: bool,
@@ -712,7 +727,12 @@ mod tests {
         let favicon = Favicon::Image(image);
         let grey_sidebar = [ardia_theme::RgbaColor::hex(0x606060); 2];
         assert_eq!(favicon_lift_on(&look, &favicon, grey_sidebar).chip, None);
-        let pill = surfaces_under(&look, &[gpui::rgb(0x141617).into()]);
+        let pill = surfaces_under(
+            &look,
+            &[crate::primitives::theme_bridge::hsla(
+                ardia_theme::tokens::selected_pill(true).0,
+            )],
+        );
         assert_eq!(
             pill.map(|surface| surface.to_u8()),
             [[0x14, 0x16, 0x17, 255]; 2]

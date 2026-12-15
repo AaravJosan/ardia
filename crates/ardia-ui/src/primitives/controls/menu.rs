@@ -11,6 +11,11 @@ use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::icons::{Icon, icon};
 
 use super::*;
+use crate::primitives::tokens::{concentric, line_height, radius, space, spacing};
+
+pub(super) fn choice_inset() -> f32 {
+    spacing(space::XS)
+}
 
 enum MenuIcon {
     Glyph(Icon),
@@ -29,6 +34,7 @@ pub struct MenuRow {
     trailing: Option<SharedString>,
     destructive: bool,
     checked: bool,
+    choice: Option<bool>,
     disabled: bool,
     selected: bool,
     detail: Option<SharedString>,
@@ -72,6 +78,7 @@ impl MenuRow {
             trailing: None,
             destructive: false,
             checked: false,
+            choice: None,
             disabled: false,
             selected: false,
             detail: None,
@@ -136,6 +143,11 @@ impl MenuRow {
         self
     }
 
+    pub(super) fn choice(mut self, checked: bool) -> Self {
+        self.choice = Some(checked);
+        self.check_column(true).checked(checked)
+    }
+
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
@@ -161,7 +173,11 @@ impl RenderOnce for MenuRow {
         let pressable = !self.disabled && self.on_click.is_some();
         let focus = keyboard_focus(&self.id, pressable, window, cx);
         let focused = pressable && focus.is_focused(window);
-        let ink = if self.destructive {
+        let compact = self.choice.is_some();
+        let highlighted = compact && (self.selected || focused);
+        let ink = if highlighted {
+            p.on_accent
+        } else if self.destructive {
             p.destructive
         } else {
             p.text
@@ -181,10 +197,16 @@ impl RenderOnce for MenuRow {
         );
         let swatch = self.swatch.filter(|_| !has_glyph && !check_in_slot);
         let title = self.title.clone();
-        div().px(px(panel::ROW_INSET)).child(
+        let inset = if compact {
+            choice_inset()
+        } else {
+            panel::ROW_INSET
+        };
+        div().px(px(inset)).child(
             keyboard_only(div().id(self.id), &focus)
                 .debug_selector(move || selector.to_string())
                 .a11y_raw(Role::MenuItem, title)
+                .when_some(self.choice, |row, checked| row.aria_selected(checked))
                 .aria_disabled(self.disabled)
                 .min_h(px(panel::ROW_HEIGHT))
                 .when(self.disabled, |this| {
@@ -199,7 +221,16 @@ impl RenderOnce for MenuRow {
                 .gap(px(panel::ICON_GAP))
                 .text_size(px(crate::primitives::tokens::type_size::body()))
                 .text_color(ink)
-                .when(!self.disabled, |this| match self.glass_fill {
+                .when(compact, |this| {
+                    this.min_h(px(line_height::body() + spacing(space::M)))
+                        .line_height(px(line_height::body()))
+                        .px(px(spacing(space::S)))
+                        .gap(px(spacing(space::S)))
+                        .rounded(px(concentric(radius::panel(), inset)))
+                        .when(highlighted, |this| this.bg(p.form_accent))
+                        .cursor_pointer()
+                })
+                .when(!compact && !self.disabled, |this| match self.glass_fill {
                     Some(glass) => this
                         .relative()
                         .group(crate::primitives::glass_states::GLASS_CONTROL_GROUP)
@@ -240,7 +271,7 @@ impl RenderOnce for MenuRow {
                                                     .child(icon(
                                                         Icon::Check,
                                                         panel::ICON_SIZE,
-                                                        p.text,
+                                                        if compact { ink } else { p.text },
                                                     )),
                                             )
                                         }),
@@ -297,7 +328,11 @@ impl RenderOnce for MenuRow {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .py(px(MENU_ROW_TEXT_PAD))
+                        .py(px(if compact {
+                            spacing(space::XXS)
+                        } else {
+                            MENU_ROW_TEXT_PAD
+                        }))
                         .flex()
                         .flex_col()
                         .child(
@@ -310,7 +345,7 @@ impl RenderOnce for MenuRow {
                             this.child(
                                 div()
                                     .text_size(px(menu_row_detail_size()))
-                                    .text_color(p.text_secondary)
+                                    .text_color(if highlighted { ink } else { p.text_secondary })
                                     .line_clamp(2)
                                     .child(detail),
                             )

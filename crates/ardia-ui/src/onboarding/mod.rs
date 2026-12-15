@@ -1,3 +1,4 @@
+use crate::primitives::controls::flow_buttons;
 pub mod copy;
 mod entry;
 pub mod flow;
@@ -577,7 +578,6 @@ impl OnboardingWindowView {
                 parts::panel(&ink)
                     .id("onboarding-theme-card")
                     .p(px(ardia_theme::tokens::space::XL)),
-                "onboarding-theme-card-face".into(),
                 parts::CardState::Editor,
                 &ink,
             )
@@ -1099,24 +1099,28 @@ impl OnboardingWindowView {
         } else {
             "Mute intro music"
         };
-        let mute_button =
-            parts::circle_button("onboarding-intro-mute", mute_label, &ink, Some(mute))
-                .tooltip(crate::primitives::controls::tooltip(
-                    mute_label.into(),
-                    &self.look.p,
-                ))
-                .child(crate::icon_picker::symbols::symbol(
-                    self.host.as_ref(),
-                    if muted {
-                        "speaker.slash.fill"
-                    } else {
-                        "speaker.wave.3.fill"
-                    },
-                    13.,
-                    20.,
-                    crate::icon_picker::symbols::SymbolWeight::Medium,
-                    ink.no_thanks_text,
-                ));
+        let mute_button = flow_buttons::circle_button(
+            "onboarding-intro-mute",
+            mute_label,
+            &ink.actions,
+            Some(mute),
+        )
+        .tooltip(crate::primitives::controls::tooltip(
+            mute_label.into(),
+            &self.look.p,
+        ))
+        .child(crate::icon_picker::symbols::symbol(
+            self.host.as_ref(),
+            if muted {
+                "speaker.slash.fill"
+            } else {
+                "speaker.wave.3.fill"
+            },
+            13.,
+            20.,
+            crate::icon_picker::symbols::SymbolWeight::Medium,
+            ink.actions.no_thanks_text,
+        ));
         let skip = self.listen(cx, |this, _, cx| this.skip_intro(cx));
         div()
             .id("onboarding-intro")
@@ -1184,11 +1188,11 @@ impl OnboardingWindowView {
                     .absolute()
                     .right(px(intro::INSET))
                     .bottom(px(intro::INSET))
-                    .child(parts::secondary_button(
+                    .child(flow_buttons::secondary_button(
                         "onboarding-intro-skip",
                         "Skip",
                         false,
-                        &ink,
+                        &ink.actions,
                         skip,
                     )),
             )

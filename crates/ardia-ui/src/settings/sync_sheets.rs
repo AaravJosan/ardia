@@ -7,8 +7,8 @@ use ardia_state::ProfileId;
 use ardia_state::profiles::Profile;
 use ardia_theme::ProfileColor;
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, HighlightStyle, Image, IntoElement, ParentElement,
-    SharedString, Styled, StyledText, UnderlineStyle, Window, div, prelude::*,
+    AnyElement, Context, Entity, HighlightStyle, Image, IntoElement, ParentElement, SharedString,
+    Styled, StyledText, UnderlineStyle, Window, div, prelude::*,
 };
 
 use crate::host::{Confirmation, NativeMenuItem};
@@ -1049,14 +1049,6 @@ pub fn saved_label(path: &str) -> String {
     }
 }
 
-fn warning_fill(dark: bool) -> gpui::Hsla {
-    if dark {
-        gpui::rgba(0xff9f0a1f).into()
-    } else {
-        gpui::rgba(0xff95001a).into()
-    }
-}
-
 fn recovery_kit_sheet(
     view: &SettingsWindowView,
     preview: Option<Arc<Image>>,
@@ -1088,7 +1080,7 @@ fn recovery_kit_sheet(
                 .mt(px(space::XL))
                 .p(px(space::ML))
                 .rounded(px(radius::panel()))
-                .bg(warning_fill(view.look.dark))
+                .bg(p.warning.opacity(if p.dark { 0.12 } else { 0.1 }))
                 .flex()
                 .gap(px(space::M))
                 .child(div().flex_none().size(px(16.)).flex().items_center().justify_center().child(icon(Icon::from_symbol("exclamationmark.triangle.fill").unwrap_or(Icon::ExclamationCircleFill), 12., p.warning)))
@@ -1835,35 +1827,7 @@ fn header(
     detail: Option<String>,
     action: Option<AnyElement>,
 ) -> AnyElement {
-    div()
-        .mt(px(crate::settings::panes::SECTION_TOP))
-        .mb(px(6.))
-        .px(px(6.))
-        .flex()
-        .items_end()
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(crate::primitives::tokens::type_size::body()))
-                        .line_height(px(crate::primitives::tokens::line_height::body()))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .when_some(detail, |this, detail| {
-                    this.child(
-                        div()
-                            .mt(px(4.))
-                            .text_size(px(crate::primitives::tokens::type_size::small()))
-                            .line_height(px(crate::primitives::tokens::line_height::body()))
-                            .text_color(p.text_secondary)
-                            .child(SharedString::from(detail)),
-                    )
-                }),
-        )
+    crate::primitives::list::group_header(p, title, detail.map(Into::into))
         .children(action)
         .into_any_element()
 }

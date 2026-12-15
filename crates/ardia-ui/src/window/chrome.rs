@@ -333,6 +333,16 @@ impl TabHoverCard {
         use crate::sidebar::hover_card::{HEADER, PAD, WIDTH};
         use crate::sidebar::row_look::SPACE_XS;
         let p = &self.p;
+        let address = if p.glass {
+            p.text.opacity(0.84)
+        } else {
+            p.text_secondary
+        };
+        let detail = if p.glass {
+            p.text.opacity(0.76)
+        } else {
+            p.text_tertiary
+        };
         let full_url = self.full_url;
         div()
             .w(px(WIDTH))
@@ -374,7 +384,7 @@ impl TabHoverCard {
                         .mt(px(SPACE_XS))
                         .text_size(px(crate::primitives::tokens::type_size::caption()))
                         .line_height(px(crate::primitives::tokens::line_height::caption()))
-                        .text_color(p.text_secondary)
+                        .text_color(address)
                         .when(full_url, |d| d.line_clamp(2))
                         .when(!full_url, |d| d.truncate())
                         .child(self.address.clone()),
@@ -385,7 +395,7 @@ impl TabHoverCard {
                     div()
                         .mt(px(crate::sidebar::row_look::SPACE_XXS))
                         .text_size(px(crate::primitives::tokens::type_size::caption()))
-                        .text_color(p.text_tertiary)
+                        .text_color(detail)
                         .truncate()
                         .child(line),
                 )
@@ -411,13 +421,13 @@ impl TabHoverCard {
                                 .child(crate::primitives::icons::icon(
                                     crate::primitives::icons::Icon::MoonZzz,
                                     10.,
-                                    p.text_tertiary,
+                                    detail,
                                 )),
                         )
                         .child(
                             div()
                                 .text_size(px(crate::primitives::tokens::type_size::caption()))
-                                .text_color(p.text_tertiary)
+                                .text_color(detail)
                                 .child(crate::i18n::t("This tab needs to reload")),
                         ),
                 )

@@ -193,7 +193,7 @@ fn folder_group(view: &SettingsWindowView, folder: &LiveFolder) -> AnyElement {
     let id = folder.id.clone();
     let mut rows = vec![
         RowSpec::new(SharedString::from(format!("live-folder:{id}")))
-            .title(folder.name.clone())
+            .title_verbatim(folder.name.clone())
             .description(Some(folder_line(view, folder)))
             .control(
                 div()
@@ -254,7 +254,6 @@ fn folder_group(view: &SettingsWindowView, folder: &LiveFolder) -> AnyElement {
                                     &p,
                                 )
                                 .label(title)
-                                .native(true)
                                 .on_toggle(
                                     move |on, window, cx| {
                                         emit.send(
@@ -327,7 +326,6 @@ fn github_session_row(view: &SettingsWindowView) -> AnyElement {
                 .child(
                     Toggle::new(SharedString::from("account:github"), !session_off, &p)
                         .label(LiveSourceId::Github.name())
-                        .native(true)
                         .on_toggle(move |on, window, cx| {
                             emit.send(
                                 command("githubSession", if on { "true" } else { "false" }),
@@ -468,7 +466,8 @@ pub fn blocks(view: &SettingsWindowView) -> Vec<Block> {
             &p,
             vec![
                 RowSpec::new("live-folders-none")
-                    .title(crate::i18n::t("No live folders yet"))
+                    .title("No live folders yet")
+                    .description(Some("Right-click the sidebar and choose New Live Folder."))
                     .render(view),
             ],
         )
@@ -493,22 +492,12 @@ pub fn blocks(view: &SettingsWindowView) -> Vec<Block> {
     vec![
         block(
             vec!["automations.liveFolders"],
-            section_header(
-                view,
-                Some("automations.liveFolders"),
-                "Live folders",
-                Some("Right-click the sidebar and choose New Live Folder."),
-            ),
+            section_header(view, Some("automations.liveFolders"), "Live folders", None),
         ),
         block(vec![], folders_element),
         block(
             vec![],
-            section_header(
-                view,
-                None,
-                "Connected accounts",
-                Some("Live folders read from these accounts."),
-            ),
+            section_header(view, None, "Connected accounts", None),
         ),
         block(
             vec![

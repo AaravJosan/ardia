@@ -33,7 +33,6 @@ use folder_icon::ghost_folder_art;
 pub(crate) use folder_icon::{folder_or_icon, folder_or_icon_ajar, sidebar_folder};
 
 use crate::msg::{MenuTarget, Msg, RenameTarget};
-use crate::primitives::controls::IconButton;
 use crate::primitives::fade_label::fade_label;
 use crate::primitives::favicon::favicon_of;
 use crate::primitives::icons::Icon;
@@ -295,21 +294,21 @@ fn hover_slot(c: &Chrome, group: &TabGroup, renaming: bool) -> AnyElement {
                     )),
                 ),
             };
-            IconButton::new(row_id("group-close", group.id.as_str()), glyph, c.p)
-                .selector("group-close")
-                .glyph(10.)
-                .square(HOVER_SLOT, 6.)
-                .color(c.p.icon)
-                .fills(c.p.toolbar_hover, c.p.toolbar_pressed)
-                .tooltip(tip, c.p)
-                .on_click({
-                    let click = c.emit.click(msg);
-                    move |e, w, cx| {
-                        cx.stop_propagation();
-                        click(e, w, cx);
-                    }
-                })
-                .into_any_element()
+            crate::sidebar::row_look::close_button(
+                row_id("group-close", group.id.as_str()),
+                glyph,
+                tip,
+                c.p,
+            )
+            .selector("group-close")
+            .on_click({
+                let click = c.emit.click(msg);
+                move |e, w, cx| {
+                    cx.stop_propagation();
+                    click(e, w, cx);
+                }
+            })
+            .into_any_element()
         });
     let rest = (!renaming)
         .then(|| MeetingLabel {

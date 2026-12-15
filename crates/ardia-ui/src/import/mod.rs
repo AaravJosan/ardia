@@ -25,7 +25,7 @@ use crate::look::{Look, ui_font};
 use crate::msg::{Emit, Msg};
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{
-    ButtonKind, Checkbox, MenuRow, PopUp, PushButton, popover, spinner,
+    ButtonKind, Checkbox, MenuRow, PopUp, PushButton, RadioLook, popover, radio, spinner,
 };
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::pop_up_menu::{self, PopUpChoice};
@@ -923,17 +923,6 @@ fn command(text: String) -> Msg {
     Msg::Command(SharedString::from(text))
 }
 
-fn radio(on: bool, p: &crate::look::Palette) -> gpui::AnyElement {
-    div()
-        .flex_none()
-        .size(px(16.))
-        .rounded_full()
-        .border(px(if on { 5.0 } else { 1.0 }))
-        .border_color(if on { p.form_accent } else { p.control_border })
-        .bg(if on { gpui::white() } else { p.control })
-        .into_any_element()
-}
-
 fn selectable(selected: bool, p: &crate::look::Palette) -> gpui::Div {
     let selected_fill = p.form_accent.opacity(0x26 as f32 / 255.0);
     div()
@@ -967,7 +956,7 @@ fn browser_row(view: &ImportWindowView, browser: &ImportBrowser) -> gpui::AnyEle
             view.emit
                 .click(command(format!("import:source:{}", browser.id))),
         )
-        .child(radio(selected, &p))
+        .child(radio(selected, RadioLook::Form, &p))
         .child(
             div()
                 .size(px(32.))

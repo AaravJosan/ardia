@@ -1,0 +1,409 @@
+use super::*;
+use crate::primitives::controls::{
+    Badge, BadgeSize, BadgeTone, ButtonKind, CloseButton, IconButton, KEY_CAP_HEIGHT, KeyCap,
+    PUSH_HEIGHT, PillButton, PushButton, STEPPER_HEIGHT, STEPPER_WIDTH, StepperButton,
+};
+use crate::primitives::shapes::{Divider, HoverSlot, IconTile, IconTileSize};
+use ardia_theme::tokens::{icon_button, pill_height};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ButtonState {
+    Enabled,
+    Disabled,
+    Loading,
+}
+
+fn push_examples(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
+    let kinds = [
+        ("Secondary", "Cancel", ButtonKind::Plain),
+        ("Primary", "Save", ButtonKind::Primary),
+        ("Destructive", "Remove", ButtonKind::Destructive),
+        ("Link", "View details", ButtonKind::Link),
+    ];
+    let controls = row()
+        .justify_around()
+        .children(kinds.map(|(name, label, kind)| {
+            sample(
+                name,
+                PushButton::new(name, label, p)
+                    .kind(kind)
+                    .disabled(state == ButtonState::Disabled)
+                    .loading(state == ButtonState::Loading)
+                    .on_click(Gallery::activate(cx, label)),
+                p,
+            )
+        }));
+    group(
+        p,
+        "Action buttons",
+        format!("{PUSH_HEIGHT} pt high"),
+        controls,
+    )
+}
+
+fn push_sizes(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
+    let heights = [
+        (
+            "Settings",
+            "Add",
+            PUSH_HEIGHT,
+            ButtonKind::Plain,
+            Some(Icon::Plus),
+        ),
+        (
+            "Alert",
+            "Confirm",
+            crate::alert::BUTTON_HEIGHT,
+            ButtonKind::Primary,
+            None,
+        ),
+    ];
+    let examples =
+        row()
+            .justify_around()
+            .children(heights.map(|(name, label, height, kind, glyph)| {
+                stack()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .h(px(crate::alert::BUTTON_HEIGHT))
+                            .child(
+                                PushButton::new(name, label, p)
+                                    .kind(kind)
+                                    .when_some(glyph, |button, icon| button.icon(icon))
+                                    .height(height)
+                                    .disabled(state == ButtonState::Disabled)
+                                    .loading(state == ButtonState::Loading)
+                                    .on_click(Gallery::activate(cx, label)),
+                            ),
+                    )
+                    .child(caption(p, format!("{name}  ·  {height} pt")))
+            }));
+    group(p, "Button sizes", "Settings and alerts", examples)
+}
+
+fn pill_examples(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
+    let examples = [
+        ("Chip", "Later", false, true),
+        ("Primary chip", "Done", true, true),
+        ("Prompt", "Back", false, false),
+        ("Primary prompt", "Continue", true, false),
+    ];
+    let controls = row()
+        .justify_around()
+        .children(examples.map(|(name, label, primary, chip)| {
+            sample(
+                name,
+                PillButton::new(label, label, p)
+                    .when(chip, PillButton::chip)
+                    .primary(primary)
+                    .keyboard()
+                    .disabled(state == ButtonState::Disabled)
+                    .loading(state == ButtonState::Loading)
+                    .on_click(Gallery::activate(cx, label)),
+                p,
+            )
+        }));
+    group(
+        p,
+        "Chips and prompts",
+        format!(
+            "Chips  {} pt    Prompts  {} pt",
+            pill_height::CHIP,
+            pill_height::PROMPT
+        ),
+        controls,
+    )
+}
+
+fn bar_examples(state: ButtonState, look: &Look, cx: &Context<Gallery>) -> Div {
+    let p = &look.p;
+    let disabled = state == ButtonState::Disabled;
+    let loading = state == ButtonState::Loading;
+    let controls = row()
+        .justify_around()
+        .child(sample(
+            "Leading icon",
+            PillButton::bar("gallery-bar-open", "Open a tab or file", look)
+                .leading(Icon::ArrowUpRight)
+                .disabled(disabled)
+                .loading(loading)
+                .on_click(Gallery::activate(cx, "Open a tab or file")),
+            p,
+        ))
+        .child(sample(
+            "Icon only",
+            IconButton::new("gallery-bar-dictate", Icon::Mic, p)
+                .bar(look)
+                .tooltip("Dictate", p)
+                .disabled(disabled)
+                .loading(loading)
+                .on_click(Gallery::activate(cx, "Dictate")),
+            p,
+        ))
+        .child(sample(
+            "Primary",
+            PillButton::bar("gallery-bar-go", "Go", look)
+                .primary(true)
+                .trailing(Icon::Return)
+                .disabled(disabled)
+                .loading(loading)
+                .on_click(Gallery::activate(cx, "Go")),
+            p,
+        ));
+    group(
+        p,
+        "Command bar controls",
+        format!("{} pt  ·  Liquid Glass or outline", pill_height::BAR),
+        controls,
+    )
+}
+
+fn icon_sizes(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
+    let sizes = [
+        ("XS", icon_button::XS),
+        ("S", icon_button::S),
+        ("M", icon_button::M),
+        ("L", icon_button::L),
+        ("Toolbar", icon_button::TOOLBAR),
+    ];
+    let controls = row().justify_around().children(sizes.map(|(name, size)| {
+        stack()
+            .items_center()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(icon_button::TOOLBAR.box_size))
+                    .child(
+                        IconButton::new(name, Icon::Gear, p)
+                            .disabled(state == ButtonState::Disabled)
+                            .loading(state == ButtonState::Loading)
+                            .size(size)
+                            .tooltip(format!("Preferences · {name}"), p)
+                            .on_click(Gallery::activate(cx, name)),
+                    ),
+            )
+            .child(caption(
+                p,
+                format!("{name}  ·  {} / {}", size.box_size, size.glyph),
+            ))
+    }));
+    group(p, "Icon sizes", "Target / glyph in points", controls)
+}
+
+fn icon_states(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
+    let button = |label: &'static str, glyph| {
+        IconButton::new(label, glyph, p)
+            .disabled(state == ButtonState::Disabled)
+            .loading(state == ButtonState::Loading)
+            .tooltip(label, p)
+            .on_click(Gallery::activate(cx, label))
+    };
+    let toolbar = |label, glyph| button(label, glyph).size(icon_button::TOOLBAR);
+    let controls = row().justify_around().children([
+        sample("Default", button("History", Icon::History), p),
+        sample("Toolbar", toolbar("Bookmark", Icon::Bookmark), p),
+        sample(
+            "Toggled",
+            toolbar("Pinned", Icon::PinFill).toggled(Some(p.toolbar_pressed)),
+            p,
+        ),
+        sample(
+            "Capsule",
+            toolbar("Play", Icon::Play)
+                .capsule()
+                .toggled(Some(p.toolbar_pressed)),
+            p,
+        ),
+    ]);
+    group(p, "Icon states", "Hover for tooltips", controls)
+}
+
+fn close_example(p: &Palette, cx: &Context<Gallery>) -> Div {
+    button_group(
+        p,
+        "Close button",
+        "Dismiss a panel",
+        row().justify_center().child(
+            CloseButton::new("gallery-close", p)
+                .tooltip("Dismiss panel")
+                .on_click(Gallery::activate(cx, "Dismiss panel")),
+        ),
+    )
+}
+
+fn badge_examples(p: &Palette) -> Div {
+    let styles = [
+        ("Neutral", BadgeTone::Neutral),
+        ("Accent", BadgeTone::Accent),
+        ("Chip", BadgeTone::Chip),
+    ];
+    let controls = row().justify_around().children(styles.map(|(name, tone)| {
+        sample(
+            name,
+            row()
+                .gap(px(space::S))
+                .child(Badge::new("3", p).tone(tone).small())
+                .child(Badge::new("12", p).tone(tone)),
+            p,
+        )
+    }));
+    group(
+        p,
+        "Badges",
+        format!(
+            "Small {} pt  ·  Medium {} pt",
+            BadgeSize::S.metrics().0,
+            BadgeSize::M.metrics().0
+        ),
+        controls,
+    )
+}
+
+fn key_examples(p: &Palette) -> Div {
+    let controls = row().justify_around().children([
+        sample("Assigned", KeyCap::new("⌘T", p), p),
+        sample("Hovered", KeyCap::new("⇧⌘A", p).hovered(true), p),
+        sample("Named key", KeyCap::new("⌥Space", p), p),
+        sample("Editing", KeyCap::new("Type Shortcut", p).editing(true), p),
+        sample("Empty", KeyCap::new("—", p).empty(true), p),
+    ]);
+    group(p, "Keycaps", format!("{KEY_CAP_HEIGHT} pt high"), controls)
+}
+
+impl Gallery {
+    pub(super) fn action_status(&self, p: &Palette) -> Div {
+        match self.last {
+            Some(name) => row()
+                .debug_selector(|| "gallery-activated".into())
+                .child(icon(Icon::Check, type_size::small(), p.success))
+                .child(caption(p, format!("{name} · Preview only"))),
+            None => caption(p, "Actions only affect these examples."),
+        }
+    }
+
+    pub(super) fn stepper_examples(&self, p: &Palette, cx: &Context<Self>) -> Div {
+        let controls = row()
+            .justify_around()
+            .child(sample(
+                "Live",
+                row()
+                    .child(
+                        StepperButton::new("decrease", Icon::Minus, "Decrease", p)
+                            .disabled(self.step == 0)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.step -= 1;
+                                cx.notify();
+                            })),
+                    )
+                    .child(self.step.to_string())
+                    .child(
+                        StepperButton::new("increase", Icon::Plus, "Increase", p)
+                            .disabled(self.step == 10)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.step += 1;
+                                cx.notify();
+                            })),
+                    ),
+                p,
+            ))
+            .child(sample(
+                "Disabled",
+                row()
+                    .child(
+                        StepperButton::new("decrease-off", Icon::Minus, "Decrease unavailable", p)
+                            .disabled(true),
+                    )
+                    .child(
+                        StepperButton::new("increase-off", Icon::Plus, "Increase unavailable", p)
+                            .disabled(true),
+                    ),
+                p,
+            ));
+        button_group(
+            p,
+            "Stepper",
+            format!("{STEPPER_WIDTH} × {STEPPER_HEIGHT} pt"),
+            controls,
+        )
+    }
+
+    fn button_states(&self, p: &Palette, cx: &Context<Self>) -> Div {
+        let states = Segmented::new("gallery-button-state", self.button_state as usize, p)
+            .option("Enabled", None)
+            .option("Disabled", None)
+            .option("Loading", None)
+            .on_select(cx.processor(|this, index, _, cx| {
+                this.button_state = match index {
+                    1 => ButtonState::Disabled,
+                    2 => ButtonState::Loading,
+                    _ => ButtonState::Enabled,
+                };
+                this.last = None;
+                cx.notify();
+            }));
+        row()
+            .justify_between()
+            .child(states)
+            .child(self.action_status(p))
+    }
+
+    pub(super) fn buttons(&self, look: &Look, cx: &Context<Self>) -> Div {
+        let p = &look.p;
+        stack()
+            .debug_selector(|| "gallery-buttons".into())
+            .gap(px(space::XXL))
+            .child(self.button_states(p, cx))
+            .child(push_examples(self.button_state, p, cx))
+            .child(pill_examples(self.button_state, p, cx))
+            .child(bar_examples(self.button_state, look, cx))
+            .child(push_sizes(self.button_state, p, cx))
+    }
+
+    pub(super) fn icons(&self, p: &Palette, cx: &Context<Self>) -> Div {
+        stack()
+            .debug_selector(|| "gallery-icons".into())
+            .gap(px(space::XXL))
+            .child(self.button_states(p, cx))
+            .child(icon_sizes(self.button_state, p, cx))
+            .child(icon_states(self.button_state, p, cx))
+            .child(row().child(close_example(p, cx)))
+            .child(group(
+                p,
+                "Icon tiles and hover slots",
+                "Standard and large tiles  ·  Rest and hover",
+                row()
+                    .justify_around()
+                    .children(
+                        [IconTileSize::M, IconTileSize::L]
+                            .map(|size| IconTile::new(Icon::Globe, p).size(size)),
+                    )
+                    .child(Divider::vertical(p).length(space::HUGE))
+                    .child(
+                        HoverSlot::new(true)
+                            .content_width()
+                            .align_start()
+                            .rest(caption(p, "Tab"))
+                            .hover(caption(p, "Close tab")),
+                    )
+                    .children([false, true].map(|hovered| {
+                        HoverSlot::new(hovered)
+                            .width(space::XXXL)
+                            .rest(icon(Icon::Tabs, type_size::body(), p.icon))
+                            .hover(icon(Icon::XMark, type_size::body(), p.icon))
+                    })),
+            ))
+            .child(self.action_status(p))
+    }
+
+    pub(super) fn badges(&self, p: &Palette) -> Div {
+        stack()
+            .debug_selector(|| "gallery-badges".into())
+            .gap(px(space::XXL))
+            .child(badge_examples(p))
+            .child(key_examples(p))
+    }
+}

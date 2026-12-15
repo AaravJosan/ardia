@@ -422,7 +422,13 @@ fn autofill_and_settings_commands_open_their_target_subpages(cx: &mut TestAppCon
         ("autofill:creditCard", Pane::Profiles, Some(Detail::Cards)),
         ("keyboardShortcuts", Pane::Shortcuts, None),
         ("managePlugins", Pane::Plugins, None),
-        ("openSettings:engines", Pane::Advanced, None),
+        (
+            "openSettings:engines",
+            Pane::Advanced,
+            Some(Detail::Preferences(
+                crate::settings::subpages::Preferences::WebEngine,
+            )),
+        ),
     ] {
         send(&browser, cx, Msg::command(command));
         cx.run_until_parked();

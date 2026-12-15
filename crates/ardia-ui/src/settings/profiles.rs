@@ -9,8 +9,8 @@ use ardia_state::profiles::Profile;
 use ardia_state::{Action, ProfileId};
 use ardia_theme::motion::Spring;
 use gpui::{
-    AnyElement, App, Bounds, DispatchPhase, ElementId, Entity, FocusHandle, FontWeight, Hsla,
-    IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, MouseUpEvent, OngoingScroll,
+    AnyElement, App, Bounds, DispatchPhase, ElementId, Entity, FocusHandle, Hsla, IntoElement,
+    KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, MouseUpEvent, OngoingScroll,
     ParentElement, Pixels, Point, RenderOnce, ScrollHandle, SharedString, Styled, Window, canvas,
     deferred, div, point, prelude::*, rgba,
 };
@@ -45,8 +45,7 @@ pub const DRAG_SLOP: f32 = 3.0;
 pub const LAYOUT_SLACK: f32 = 0.5;
 pub const HEAD_BADGE: f32 = 64.0;
 pub const HEAD_GAP: f32 = 10.0;
-pub const HEAD_NAME_LINE: f32 = 18.0;
-pub const HEAD_LINE_GAP: f32 = 1.0;
+
 pub const STACK_DOT: f32 = 14.0;
 pub const THUMB_SPRING: Spring = Spring::SPLIT_SIZE;
 pub const BADGE_ANCHOR: &str = "profile-head-badge";
@@ -119,7 +118,11 @@ pub fn description(view: &SettingsWindowView, id: &str) -> Option<String> {
     let profile = selected_profile(view)?;
     let sharing = profile_circles::shared_with(state, &profile).len() > 1;
     match id {
-        "profiles.icon" => Some(icon_title(state.profile(profile.as_str())?.icon.as_deref())),
+        "profiles.icon" => state
+            .profile(profile.as_str())?
+            .icon
+            .as_deref()
+            .map(|icon| icon_title(Some(icon))),
         "profiles.syncThisProfile" if sharing => Some(
             "Its tabs sync here; the data it shares syncs with the profile that owns it."
                 .to_owned(),
@@ -241,7 +244,6 @@ fn row_toggle(
                 &view.look.p,
             )
             .label(label)
-            .native(true)
             .disabled(disabled)
             .on_toggle(move |value, window, cx| send_all(&emit, msgs(value), window, cx)),
         )
@@ -322,10 +324,10 @@ pub fn shared_data_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
         &p,
         "profile-shared-data".to_owned(),
         Some(color_stack(&colors, p.dark)),
-        SharedString::new_static("Shared data"),
-        Some(format!(
-            "{} share Cookies, Passwords, Extensions, Bookmarks, and History. Each keeps its own tabs.",
-            list_of(&names, "and")
+        SharedString::new_static(crate::i18n::t("Shared data")),
+        Some(crate::i18n::tf(
+            "{profiles} share cookies, passwords, extensions, bookmarks and history. Each keeps its own tabs.",
+            &[("profiles", &list_of(&names, "and"))],
         )),
         None,
     )]
@@ -398,10 +400,16 @@ pub fn sync_tab_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
         &p,
         "setting:profiles.syncTabs".to_owned(),
         None,
-        SharedString::new_static("Sync All Open Tabs"),
+        SharedString::new_static(crate::i18n::t("Sync All Open Tabs")),
         Some(
-            "Every open tab in this profile, not just pinned ones, is the same on all your Macs."
-                .to_owned(),
+            if tabs_type {
+                crate::i18n::t(
+                    "Every open tab in this profile, not just pinned ones, is the same on all your devices.",
+                )
+            } else {
+                crate::i18n::t("Turn on Open Tabs under What syncs in General settings to use this.")
+            }
+            .to_owned(),
         ),
         Some(toggle),
     )]
@@ -481,24 +489,10 @@ pub fn head(view: &SettingsWindowView) -> Option<AnyElement> {
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(HEAD_LINE_GAP))
-                    .child(
-                        div()
-                            .text_size(px(crate::primitives::tokens::type_size::title()))
-                            .line_height(px(HEAD_NAME_LINE))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
-                            .child(found.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(crate::primitives::tokens::type_size::small()))
-                            .line_height(px(crate::primitives::tokens::line_height::small()))
-                            .text_color(p.text_secondary)
-                            .child(crate::settings::panes::profile_stats(view, &profile)),
-                    ),
+                    .text_size(px(crate::primitives::tokens::type_size::small()))
+                    .line_height(px(crate::primitives::tokens::line_height::small()))
+                    .text_color(p.text_secondary)
+                    .child(crate::settings::panes::profile_stats(view, &profile)),
             )
             .into_any_element(),
     )

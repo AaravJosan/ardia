@@ -4356,6 +4356,15 @@ impl UiHost for AppCoordinator {
         cfg!(target_os = "macos").then(|| self.native_menu(items))
     }
 
+    fn show_popup_menu(
+        &self,
+        items: Vec<ardia_ui::NativeMenuItem>,
+        bounds: gpui::Bounds<gpui::Pixels>,
+    ) -> Option<futures::channel::oneshot::Receiver<Option<String>>> {
+        self.native_menus()
+            .then(|| self.native_menu_at(items, Some(bounds)))
+    }
+
     fn native_menus(&self) -> bool {
         cfg!(target_os = "macos")
     }

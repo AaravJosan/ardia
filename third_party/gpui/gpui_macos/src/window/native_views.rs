@@ -9,7 +9,7 @@
 
 use super::{
     MacWindowState,
-    composited_groups::{CompositedLayout, PreparedGroup},
+    composited_groups::{CompositedLayout, PreparedGroup, ShownSurfaces},
     convert_mouse_position, current_capslock, current_modifiers,
     gesture_forwarding::GestureMonitor,
     layout_writes::{self, Writer},
@@ -703,6 +703,7 @@ pub(super) unsafe fn attach(
         let _: () = msg_send![&*container, setClipsToBounds: true];
         let _: () = msg_send![&*container, setAutoresizesSubviews: Bool::NO];
         CornerShape::Square.apply(&container);
+        anchor_to_metal(&container, true);
         container.setHidden(true);
         if held_elsewhere {
             for placeholder in &placeholders {
@@ -891,6 +892,9 @@ pub(super) struct Layout {
     glass: GlassLayout,
     effects: EffectLayout,
     composited: CompositedLayout,
+    surfaces: ShownSurfaces,
+    reuse_surfaces: bool,
+    has_groups: bool,
     scale_factor: f64,
     gpui_frame: [f64; 4],
     pub(super) gesture_started: Option<f64>,
@@ -933,7 +937,7 @@ impl Layout {
         }
     }
 
-    pub(super) fn changes_shown_materials(&self, state: &MacWindowState, scene: &Scene) -> bool {
+    pub(super) fn changes_shown_materials(&self, state: &MacWindowState) -> bool {
         if self.promoted != state.native_views.promoted
             || state
                 .backdrop
@@ -941,9 +945,7 @@ impl Layout {
                 .is_some_and(|backdrop| backdrop.holes_changed(&self.backdrop_holes))
             || !self.placements.is_empty()
             || self.traffic_light.is_some()
-            || !self.composited.is_empty()
-            || !state.composited_groups.is_idle()
-            || (!scene.groups.is_empty() && !scene.composited_groups().is_empty())
+            || (!self.reuse_surfaces && (!state.composited_groups.is_idle() || self.has_groups))
         {
             return true;
         }
@@ -970,13 +972,25 @@ impl Layout {
         &mut self,
         state: &MacWindowState,
         scene: &Scene,
-        composited: &[PreparedGroup],
+        composited: Vec<PreparedGroup>,
     ) {
+        if self.reuse_surfaces {
+            let shown = &state.composited_groups.surfaces.groups;
+            if shown
+                .iter()
+                .map(|g| (g.group.key, g.pixels))
+                .eq(composited.iter().map(|g| (g.group.key, g.pixels)))
+            {
+                return;
+            }
+            self.reuse_surfaces = false;
+            self.idle = false;
+        }
         if composited.is_empty() {
             return;
         }
         let containers = CompositedLayout::new(
-            composited,
+            &composited,
             self.scale_factor,
             self.gpui_frame,
             state.composited_groups.preparations(),
@@ -995,7 +1009,12 @@ impl Layout {
         );
         let effects = std::mem::take(&mut self.effects);
         self.material_order.take();
-        self.effects = effects.composited(composited, &containers, &scene.visual_effect_regions);
+        self.effects = effects.composited(&composited, &containers, &scene.visual_effect_regions);
+        self.surfaces = ShownSurfaces {
+            groups: composited,
+            scale: self.scale_factor,
+            frame: self.gpui_frame,
+        };
         self.composited = containers;
         self.idle = false;
     }
@@ -1046,12 +1065,21 @@ fn has_overlay_above(scene: &Scene, order: DrawOrder, bounds: Bounds<ScaledPixel
         })
 }
 
+pub(super) fn anchor_to_metal(view: &NSView, in_host: bool) {
+    use objc2_app_kit::NSAutoresizingMaskOptions;
+    view.setAutoresizingMask(if in_host {
+        NSAutoresizingMaskOptions::ViewMinYMargin
+    } else {
+        NSAutoresizingMaskOptions::empty()
+    });
+}
+
 /// Works out which attached views the scene moves, shows, hides, or restacks.
 pub(super) fn plan_layout(
     state: &MacWindowState,
     scene: &Scene,
     places_every_view: bool,
-    composited: &[PreparedGroup],
+    groups: &[gpui::CompositedGroup],
 ) -> Layout {
     let scale_factor = state.scale_factor() as f64;
     // SAFETY: The GPUI view is live for as long as the window state.
@@ -1092,25 +1120,17 @@ pub(super) fn plan_layout(
         gpui_frame,
     )
     .with_holes(&scene.native_holes, scale_factor, gpui_frame);
-    let containers = CompositedLayout::new(
-        composited,
-        scale_factor,
-        gpui_frame,
-        state.composited_groups.preparations(),
-        |[x, y, width, height]| {
-            let rect = NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
-            let gpui_view = unsafe { &*state.native_view.as_ptr().cast::<NSView>() };
-            let host = unsafe { gpui_view.superview() };
-            let converted = gpui_view.convertRect_toView(rect, host.as_deref());
-            [
-                converted.origin.x,
-                converted.origin.y,
-                converted.size.width,
-                converted.size.height,
-            ]
-        },
-    );
-    let effects = effects.composited(composited, &containers, &scene.visual_effect_regions);
+    let has_groups = !groups.is_empty();
+    let reuse_surfaces = has_groups
+        && !places_every_view
+        && !state
+            .composited_groups
+            .surfaces
+            .changes(groups, scale_factor, gpui_frame);
+    let containers = CompositedLayout {
+        planned_after: state.composited_groups.preparations(),
+        ..Default::default()
+    };
     let effects_idle = state
         .visual_effects
         .as_ref()
@@ -1120,13 +1140,14 @@ pub(super) fn plan_layout(
         && glass_idle
         && effects.is_empty()
         && effects_idle
-        && containers.is_empty()
-        && state.composited_groups.is_idle()
+        && (reuse_surfaces || state.composited_groups.is_idle())
     {
         return Layout {
             scale_factor,
             gpui_frame,
             idle: true,
+            reuse_surfaces,
+            has_groups,
             ..Layout::default()
         };
     }
@@ -1135,6 +1156,8 @@ pub(super) fn plan_layout(
             glass,
             effects,
             composited: containers,
+            reuse_surfaces,
+            has_groups,
             scale_factor,
             gpui_frame,
             ..Layout::default()
@@ -1200,6 +1223,9 @@ pub(super) fn plan_layout(
         glass,
         effects,
         composited: containers,
+        reuse_surfaces,
+        has_groups,
+        surfaces: ShownSurfaces::default(),
         scale_factor,
         gpui_frame,
         gesture_started: None,
@@ -1382,12 +1408,17 @@ fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layo
         }
     };
     let mut composited = std::mem::take(&mut window_state.lock().composited_groups);
-    let composited_before = composited.placed_keys();
+    let composited_before = (!layout.reuse_surfaces).then(|| composited.placed_keys());
     let effect_units = match (host, effects) {
         (Some(host), Some(mut effects))
-            if !(layout.effects.is_empty() && effects.is_idle() && composited.is_idle()) =>
+            if !(layout.effects.is_empty()
+                && effects.is_idle()
+                && (layout.reuse_surfaces || composited.is_idle())) =>
         {
             let units = with_disabled_actions(|| {
+                if layout.reuse_surfaces {
+                    return effects.sync(&layout.effects, &host, gpui_ns_view, &[], fullscreen);
+                }
                 let containers = composited.place(&layout.composited, &host, gpui_ns_view);
                 let units = effects.sync(
                     &layout.effects,
@@ -1398,6 +1429,7 @@ fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layo
                 );
                 drop(containers);
                 composited.retire_unplaced(&layout.composited);
+                composited.surfaces = layout.surfaces;
                 units
             });
             super::restore_visual_effects(window_state, Some(effects));
@@ -1410,7 +1442,8 @@ fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layo
             Vec::new()
         }
     };
-    let composited_changed = composited.placed_keys() != composited_before;
+    let composited_changed =
+        composited_before.is_some_and(|before| composited.placed_keys() != before);
     window_state.lock().composited_groups = composited;
     if composited_changed {
         window_state.lock().native_views.stacked.clear();

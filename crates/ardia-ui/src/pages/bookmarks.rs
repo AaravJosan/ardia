@@ -43,7 +43,6 @@ pub const MENU_WIDTH: f32 = 240.0;
 const ROW_SELECTED_DARK: f32 = 0x59 as f32 / 255.0;
 const ROW_SELECTED_LIGHT: f32 = 0x33 as f32 / 255.0;
 const DROP_TARGET_ALPHA: f32 = 0x40 as f32 / 255.0;
-const SELECTED_CHEVRON: f32 = 0xCC as f32 / 255.0;
 
 pub fn row_selected(p: &Palette) -> Hsla {
     p.form_accent.opacity(if p.dark {
@@ -1013,13 +1012,15 @@ pub fn tree_row(
 ) -> AnyElement {
     let p = *p;
     let id: ElementId = id.into();
-    let chevron_ink = if selected {
-        gpui::white().opacity(SELECTED_CHEVRON)
-    } else {
-        p.text_secondary
-    };
+    let fill = crate::primitives::list::list_row_fill(
+        selected,
+        crate::primitives::list::SelectedTone::Row,
+        &p,
+    );
+    let selector = format!("bookmarks-folder:{}", row.title);
     div()
         .id(id.clone())
+        .debug_selector(move || selector)
         .h(px(height))
         .rounded(px(radius::control()))
         .flex()
@@ -1027,7 +1028,7 @@ pub fn tree_row(
         .pl(px(space::XS + row.depth as f32 * model::TREE_INDENT))
         .pr(px(space::M))
         .cursor_pointer()
-        .when(selected, |this| this.bg(p.form_accent))
+        .when_some(fill, |this, fill| this.bg(fill))
         .when(!selected, |this| {
             this.hover(move |style| style.bg(p.row_hover))
         })
@@ -1055,7 +1056,7 @@ pub fn tree_row(
                         },
                         model::TREE_CHEVRON,
                         model::TREE_CHEVRON_BOX,
-                        chevron_ink,
+                        p.text_secondary,
                     ))
                 }),
         )
@@ -1071,7 +1072,7 @@ pub fn tree_row(
                     "folder",
                     model::TREE_FOLDER_ICON,
                     model::TREE_FOLDER_BOX,
-                    if selected { p.on_accent } else { p.icon },
+                    p.icon,
                 )),
         )
         .child(
@@ -1081,7 +1082,7 @@ pub fn tree_row(
                 .ml(px(space::S))
                 .truncate()
                 .text_size(px(crate::primitives::tokens::type_size::body()))
-                .text_color(if selected { p.on_accent } else { p.text })
+                .text_color(p.text)
                 .child(SharedString::from(row.title.clone())),
         )
         .into_any_element()

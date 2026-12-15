@@ -515,6 +515,51 @@ fn looks_like_emoji(text: &str) -> bool {
     (!first.is_ascii() || text.contains('\u{20E3}')) && text.chars().count() <= 8
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PageKind {
+    NewTab,
+    History,
+    Bookmarks,
+    Downloads,
+    #[cfg(any(debug_assertions, feature = "preview"))]
+    Components,
+    Plugin,
+}
+
+impl PageKind {
+    pub fn icon(self) -> Icon {
+        match self {
+            PageKind::NewTab => Icon::ArdiaMark,
+            PageKind::History => Icon::History,
+            PageKind::Bookmarks => Icon::Bookmark,
+            PageKind::Downloads => Icon::ArrowDownCircle,
+            #[cfg(any(debug_assertions, feature = "preview"))]
+            PageKind::Components => Icon::Grid,
+            PageKind::Plugin => Icon::Puzzle,
+        }
+    }
+}
+
+fn page_icon(url: &str) -> Option<Icon> {
+    let (scheme, address) = url.trim().split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("ardia") {
+        return None;
+    }
+    let host = address.split(['/', '?', '#']).next()?;
+    Some(match host.to_ascii_lowercase().as_str() {
+        "history" => PageKind::History.icon(),
+        "bookmarks" => PageKind::Bookmarks.icon(),
+        "downloads" => PageKind::Downloads.icon(),
+        "plugin" => PageKind::Plugin.icon(),
+        #[cfg(any(debug_assertions, feature = "preview"))]
+        "design-system" => PageKind::Components.icon(),
+        "settings" => Icon::Gear,
+        "extensions" => Icon::PuzzleExtension,
+        "flags" => Icon::Flag,
+        _ => return None,
+    })
+}
+
 pub fn favicon_of(
     url: &str,
     favicon: Option<&str>,
@@ -553,7 +598,9 @@ fn lookup_favicon(
     }
     let letter = host_initial(url);
     let site = site_icon(url);
-    let fallback = fallback_favicon(site, letter);
+    let fallback = page_icon(url)
+        .map(Favicon::Glyph)
+        .unwrap_or_else(|| fallback_favicon(site, letter));
     match favicon.map(str::trim).filter(|f| !f.is_empty()) {
         Some(data) if data.starts_with("data:") => {
             data_image(data).map(Favicon::Image).unwrap_or(fallback)
@@ -1309,8 +1356,16 @@ mod tests {
         );
         assert_eq!(
             favicon_of("ardia://history", None, None, "History"),
-            Favicon::Glyph(Icon::Globe),
-            "pages without a web host get the globe, as in the old app"
+            Favicon::Glyph(Icon::History),
+            "Ardia's own pages show what they are instead of a globe"
+        );
+        assert_eq!(
+            favicon_of("ardia://settings/appearance", None, None, "Appearance"),
+            Favicon::Glyph(Icon::Gear)
+        );
+        assert_eq!(
+            favicon_of("ardia://welcome", None, None, "Welcome"),
+            Favicon::Glyph(Icon::Globe)
         );
         assert_eq!(
             favicon_of("http://192.168.1.4/", None, None, "router"),

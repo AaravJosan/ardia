@@ -385,7 +385,6 @@ pub fn auto_update(view: &SettingsWindowView) -> AnyElement {
                 .label(
                     crate::settings::rows::find("general.autoUpdate").map_or("", |row| row.title),
                 )
-                .native(true)
                 .disabled(!ready)
                 .on_toggle(move |on, window, cx| {
                     emit.send(command(&format!("auto:{on}")), window, cx)
@@ -452,8 +451,12 @@ pub fn status_element(view: &SettingsWindowView) -> Option<AnyElement> {
                 .w(px(PROGRESS_BAR_WIDTH))
                 .max_w_full()
                 .child(
-                    crate::primitives::shapes::progress_track(value, &view.look.p)
-                        .height(PROGRESS_BAR_HEIGHT),
+                    crate::primitives::controls::progress_bar(
+                        value,
+                        view.look.p.progress_track,
+                        view.look.p.accent,
+                    )
+                    .height(PROGRESS_BAR_HEIGHT),
                 )
         });
     Some(

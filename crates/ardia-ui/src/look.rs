@@ -13,6 +13,7 @@ use gpui::{BackdropLayerSpec, Hsla, WindowAppearance};
 
 use crate::primitives::glass::{GlassLook, panel_glass_tint};
 use crate::primitives::theme_bridge::{backdrop_spec, backdrop_spec_sized, hsla};
+use crate::primitives::tokens::typography::PanelText;
 
 pub const UI_FONT: &str = ".SystemUIFont";
 
@@ -107,6 +108,7 @@ pub struct Palette {
     pub text_selected: Hsla,
     pub tab_selected_text: Hsla,
     pub text_secondary: Hsla,
+    pub panel_text: PanelText,
     pub text_tertiary: Hsla,
     pub placeholder: Hsla,
     pub icon: Hsla,
@@ -201,9 +203,18 @@ pub struct Palette {
     pub tooltip_shadow: Hsla,
     pub glass_panel_tint: Hsla,
     pub glass: bool,
+    pub theme_panel: Hsla,
 }
 
 impl Palette {
+    pub fn canvas(&self) -> Hsla {
+        if self.dark {
+            self.panel.blend(hsla(tokens::DESIGN_CANVAS_SHADE))
+        } else {
+            self.panel
+        }
+    }
+
     pub fn new(theme: &Theme, treatment: &WindowTreatment, profile_name: RgbaColor) -> Self {
         let roles: &ColorRoles = &theme.roles;
         let dia: &DiaTokens = tokens::dia(roles.dark);
@@ -224,6 +235,7 @@ impl Palette {
             text_selected: c(theme.row_selected_text),
             tab_selected_text: c(roles.tab_selected_text),
             text_secondary: c(roles.text_secondary),
+            panel_text: PanelText::resolve(roles, theme.high_contrast_text),
             text_tertiary: c(roles.text_tertiary),
             placeholder: c(roles.placeholder),
             icon: c(roles.icon),
@@ -323,6 +335,7 @@ impl Palette {
             })),
             glass_panel_tint: c(panel_glass_tint(theme, roles.panel, 0.0)),
             glass: false,
+            theme_panel: crate::primitives::controls::theme_panel_fill(treatment),
             tooltip_shadow: c(RgbaColor::black(if roles.dark {
                 TOOLTIP_SHADOW_DARK
             } else {
@@ -416,6 +429,25 @@ fn shown_profile(state: &BrowserState, window: &str) -> Option<Arc<Profile>> {
 }
 
 impl Look {
+    #[cfg(any(debug_assertions, feature = "preview"))]
+    pub(crate) fn gallery(theme: Theme, glass_tint: Option<f64>) -> Self {
+        use ardia_state::settings::InterfaceStyle;
+        let mut state = BrowserState::default();
+        let settings = Arc::make_mut(&mut state.settings);
+        settings.interface_style = InterfaceStyle::Classic;
+        if let Some(tint) = glass_tint.filter(|_| !theme.high_contrast_text) {
+            settings.interface_style = InterfaceStyle::Glass;
+            settings.glass_tint_with_theme = tint > 0.;
+            settings.glass_tint_amount = tint;
+        }
+        let appearance = if theme.dark() {
+            WindowAppearance::Dark
+        } else {
+            WindowAppearance::Light
+        };
+        Self::with_theme(&state, LookKey::of(&state, "", appearance), theme, false)
+    }
+
     pub fn new(state: &BrowserState, window: &str, appearance: WindowAppearance) -> Self {
         Look::built(state, window, appearance, true)
     }

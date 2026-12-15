@@ -1570,19 +1570,6 @@ impl Theme {
         )
     }
 
-    pub fn idle_go_fill(&self) -> RgbaColor {
-        backdrop_over(self.roles.go_button_idle, self.roles.ntp_bar_solid)
-    }
-
-    pub fn quiet_go_label(&self) -> RgbaColor {
-        let stock = self.stock_roles();
-        self.readable_ink(
-            self.quiet_ink(),
-            self.idle_go_fill(),
-            backdrop_over(stock.go_button_idle, stock.ntp_bar_solid),
-        )
-    }
-
     pub fn selected_tab_glow(&self, level: SelectedTabGlow) -> Glow {
         let (opacity, spread) = match level {
             SelectedTabGlow::Full => (1.0, 1.0),

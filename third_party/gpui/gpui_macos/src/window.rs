@@ -89,6 +89,7 @@ pub(crate) mod hosted;
 pub(crate) mod key_appearance;
 pub(crate) mod layout_writes;
 use layout_writes::Writer;
+pub mod glass_controls;
 mod liquid_glass;
 pub(crate) mod native_views;
 mod snapshot;
@@ -822,6 +823,7 @@ pub(crate) struct MacWindowState {
     films_while_hidden: bool,
     unpresented_frames: u32,
     layouts_held_for_present: u64,
+    pending_drawable_size: Option<Size<DevicePixels>>,
     deferred_presents:
         deferred_presents::DeferredPresents<renderer::DeferredPresent, native_views::Layout>,
     deferred_present_delivery: Option<deferred_presents::DeferredPresentDelivery>,
@@ -1333,6 +1335,13 @@ impl MacWindowState {
             DevicePixels(objc2_metal::MTLTexture::width(&*texture) as i32),
             DevicePixels(objc2_metal::MTLTexture::height(&*texture) as i32),
         );
+        if !self.drawable_parking.is_parked()
+            && self
+                .pending_drawable_size
+                .is_some_and(|expected| !first_frame::drawable_fits(drawable_size, expected))
+        {
+            return false;
+        }
         drawable_parking::update_can_draw(
             &mut self.drawable_parking,
             &mut self.renderer,
@@ -1388,6 +1397,14 @@ impl MacWindowState {
     }
 
     fn set_drawable_size(&mut self, drawable_size: Size<DevicePixels>) {
+        self.pending_drawable_size = Some(drawable_size);
+        if let Some(glass) = &mut self.liquid_glass {
+            glass.invalidate_frames();
+        }
+        if let Some(effects) = &mut self.visual_effects {
+            effects.invalidate_frames();
+        }
+        self.deferred_presents.invalidate_geometry();
         if let Some(drawable_size) = self.drawable_parking.resize(drawable_size) {
             self.renderer.update_drawable_size(drawable_size);
         }
@@ -1834,6 +1851,7 @@ impl MacWindow {
                 films_while_hidden,
                 unpresented_frames: 0,
                 layouts_held_for_present: 0,
+                pending_drawable_size: None,
                 deferred_presents: Default::default(),
                 deferred_present_delivery: None,
                 cached_view_frame: Cell::new(None),
@@ -2065,12 +2083,14 @@ impl MacWindow {
             native_views::apply_layout(&self.0, native_view_layout);
             return false;
         }
-        let follows_deferred_presents = this.deferred_presents.holds_layouts();
+        let groups = scene.composited_groups();
+        let needs_full_layout =
+            this.pending_drawable_size.is_some() || this.deferred_presents.holds_layouts();
         let mut native_view_layout =
-            native_views::plan_layout(&this, scene, follows_deferred_presents, &[]);
-        let material_changes = follows_deferred_presents
+            native_views::plan_layout(&this, scene, needs_full_layout, &groups);
+        let material_changes = needs_full_layout
             || this.traffic_light_requests.pending().is_some()
-            || native_view_layout.changes_shown_materials(&this, scene);
+            || native_view_layout.changes_shown_materials(&this);
         let metal_frames = match &this.frame_source {
             FrameSource::Metal(metal_frames) => Some(metal_frames.clone()),
             FrameSource::DisplayLink(_) => None,
@@ -2105,24 +2125,18 @@ impl MacWindow {
             this.pending_material_motion = onset;
             this.renderer.set_presents_with_transaction(true);
         }
-        let (drawable, composited, mut this) =
-            if this.renderer.is_display_link_attached() && (onset || scene.groups.is_empty()) {
-                (
-                    frame_drawable::FrameDrawable::Supplied,
-                    composited_groups::Prepared::none(),
-                    this,
-                )
-            } else {
-                drop(this);
-                let drawable = self.usable_drawable(frame_drawable::next_drawable(&self.0));
-                let composited = if onset {
-                    composited_groups::Prepared::none()
-                } else {
-                    self.prepare_composited(scene, &drawable)
-                };
-                (drawable, composited, self.0.lock())
-            };
-        native_view_layout.apply_composited(&this, scene, &composited.groups);
+        let resizing = this.pending_drawable_size.is_some();
+        drop(this);
+        let mut drawable = self.usable_drawable(frame_drawable::next_drawable(&self.0));
+        if resizing
+            && let frame_drawable::FrameDrawable::Acquired(acquired) = &drawable
+            && !self.0.lock().update_can_draw(acquired)
+        {
+            drawable = frame_drawable::FrameDrawable::Unavailable;
+        }
+        let composited = self.prepare_composited(&groups, &drawable);
+        let mut this = self.0.lock();
+        native_view_layout.apply_composited(&this, scene, composited.groups);
         native_view_layout.set_traffic_light(this.traffic_light_requests.for_frame());
         if this.in_frame_callback
             && let Some(metal_frames) = &metal_frames
@@ -2162,7 +2176,7 @@ impl MacWindow {
 
     fn prepare_composited(
         &self,
-        scene: &gpui::Scene,
+        groups: &[gpui::CompositedGroup],
         drawable: &frame_drawable::FrameDrawable,
     ) -> composited_groups::Prepared {
         let frame_size = match drawable {
@@ -2209,7 +2223,7 @@ impl MacWindow {
             this.composited_groups
                 .layers_for(groups, &main, scale_factor, window)
         };
-        composited_groups::prepare(scene, acquire)
+        composited_groups::prepare(groups, acquire)
     }
 
     fn usable_drawable(
@@ -2251,6 +2265,7 @@ impl MacWindow {
             _ => this.renderer.draw(scene).is_some(),
         };
         if drew {
+            this.pending_drawable_size = None;
             crate::fast::anchored_popup::drawn(&this);
             this.unpresented_frames = 0;
             let needs_idle_park = this.note_idle_park_activity();

@@ -24,6 +24,7 @@ pub struct ConnectSheet {
     pub device: Option<DeviceCode>,
 }
 
+pub const NO_BROWSER_WINDOW: &str = "Open a browser window first";
 pub const GITHUB_HELP: &str = "Paste a personal access token (classic: \"repo\" and \"read:org\" scopes; fine-grained: read access to pull requests, checks and metadata).";
 pub const GITHUB_OAUTH_HELP: &str = "Or sign in with your own GitHub OAuth app (Settings \u{203a} Developer settings \u{203a} OAuth Apps, with Device Flow enabled).";
 pub const DEVICE_HELP: &str = "Enter this code on GitHub (it's on your clipboard), then approve Ardia. This sheet closes when you're signed in.";
@@ -230,7 +231,7 @@ pub fn go(
     }
     if sheet.source == LiveSourceId::Gdrive && view.state.main_window_for(None).is_none() {
         if let Some(sheet) = view.automations.connect_sheet.as_mut() {
-            sheet.error = Some("Open a browser window first".into());
+            sheet.error = Some(NO_BROWSER_WINDOW.into());
         }
         return;
     }
@@ -274,7 +275,11 @@ pub fn device_open(view: &mut SettingsWindowView, cx: &mut Context<SettingsWindo
     else {
         return;
     };
-    if let Some(window) = view.state.main_window_for(None).cloned() {
+    let window = view.state.main_window_for(None).cloned();
+    if let Some(sheet) = view.automations.connect_sheet.as_mut() {
+        sheet.error = window.is_none().then(|| NO_BROWSER_WINDOW.to_owned());
+    }
+    if let Some(window) = window {
         view.host.dispatch(ardia_state::Action::NewTab {
             window,
             tab: ardia_state::NewTab {
@@ -308,9 +313,9 @@ pub fn submit(
 fn help(view: &SettingsWindowView, text: &'static str) -> AnyElement {
     div()
         .text_size(px(crate::primitives::tokens::type_size::small()))
-        .line_height(px(17.))
+        .line_height(px(crate::primitives::tokens::line_height::small()))
         .text_color(view.look.p.text_secondary)
-        .child(text)
+        .child(crate::i18n::t(text))
         .into_any_element()
 }
 
@@ -396,7 +401,7 @@ fn body(view: &SettingsWindowView, sheet: &ConnectSheet, cx: &gpui::App) -> Vec<
                         .mt(px(16.))
                         .text_center()
                         .font_family(crate::look::mono_font())
-                        .text_size(px(22.))
+                        .text_size(px(crate::primitives::tokens::type_size::display()))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(SharedString::from(device.user_code.clone()))
                         .into_any_element(),
@@ -525,7 +530,7 @@ pub fn sheet(view: &SettingsWindowView, sheet: &ConnectSheet, cx: &gpui::App) ->
             this.child(
                 crate::primitives::sheets::sheet_note(p.destructive)
                     .debug_selector(|| "connect-error".into())
-                    .child(error),
+                    .child(crate::i18n::shared(error.into())),
             )
         })
         .into_any_element()

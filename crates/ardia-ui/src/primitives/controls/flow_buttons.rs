@@ -1,0 +1,190 @@
+use super::{ButtonKind, push_look};
+use crate::look::Palette;
+use crate::primitives::a11y::Accessible;
+use crate::primitives::icons::{Icon, icon};
+use crate::primitives::tokens::{DISABLED_OPACITY, THICK_HAIRLINE, capsule, press_scale, space};
+use crate::scale::px;
+use gpui::{
+    AnyElement, App, ClickEvent, FontWeight, Hsla, IntoElement, ParentElement, SharedString,
+    Styled, Window, div, prelude::*,
+};
+
+pub const BUTTON_HEIGHT: f32 = 36.;
+const DISABLED_FILL_ALPHA: f32 = 0.16;
+pub type Click = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Colors {
+    pub primary: Hsla,
+    pub primary_hover: Hsla,
+    pub primary_text: Hsla,
+    pub button: Hsla,
+    pub button_hover: Hsla,
+    pub button_text: Hsla,
+    pub outlined_hover: Hsla,
+    pub no_thanks_border: Hsla,
+    pub no_thanks_text: Hsla,
+    pub glass: bool,
+}
+
+impl Colors {
+    pub fn new(p: &Palette) -> Self {
+        let primary = push_look(p, ButtonKind::Primary);
+        let plain = push_look(p, ButtonKind::Plain);
+        Self {
+            primary: primary.rest.unwrap_or(p.text),
+            primary_hover: primary.hover.unwrap_or(p.text),
+            primary_text: primary.ink,
+            button: plain.rest.unwrap_or(p.prompt_fill),
+            button_hover: plain.hover.unwrap_or(p.prompt_fill_hover),
+            button_text: plain.ink,
+            outlined_hover: p.prompt_fill,
+            no_thanks_border: p.control_border,
+            no_thanks_text: p.text,
+            glass: false,
+        }
+    }
+}
+
+fn button(face: gpui::Div, id: SharedString, title: SharedString) -> gpui::Stateful<gpui::Div> {
+    let selector = id.to_string();
+    face.id(id)
+        .a11y_button(title)
+        .debug_selector(move || selector)
+}
+
+fn glass_or_fill(face: gpui::Div, fill: Hsla, glass: bool) -> gpui::Div {
+    if glass {
+        face.glass_surface(gpui::GlassSurfaceStyle::default())
+    } else {
+        face.bg(fill)
+    }
+}
+
+fn button_face() -> gpui::Div {
+    div()
+        .h(px(BUTTON_HEIGHT))
+        .rounded(px(capsule(BUTTON_HEIGHT)))
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(crate::primitives::tokens::type_size::body()))
+}
+
+pub fn circle_button(
+    id: impl Into<SharedString>,
+    title: &'static str,
+    ink: &Colors,
+    on_click: Option<Click>,
+) -> gpui::Stateful<gpui::Div> {
+    let ink = *ink;
+    button(
+        glass_or_fill(button_face(), ink.button, ink.glass),
+        id.into(),
+        title.into(),
+    )
+    .aria_disabled(on_click.is_none())
+    .flex_none()
+    .w(px(BUTTON_HEIGHT))
+    .map(|this| match on_click {
+        Some(click) => this
+            .cursor_pointer()
+            .hover(move |s| s.bg(ink.button_hover))
+            .active(|s| s.scale(press_scale::ICON))
+            .on_click(click),
+        None => this.opacity(DISABLED_OPACITY),
+    })
+}
+
+pub fn primary_button(
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    arrow: bool,
+    disabled: bool,
+    ink: &Colors,
+    on_click: Click,
+) -> AnyElement {
+    let ink = *ink;
+    let title = title.into();
+    let label = if disabled {
+        ink.primary.opacity(DISABLED_OPACITY)
+    } else {
+        ink.primary_text
+    };
+    button(button_face(), id.into(), title.clone())
+        .aria_disabled(disabled)
+        .px(px(space::XXL))
+        .gap(px(space::S))
+        .bg(if disabled {
+            ink.primary.opacity(DISABLED_FILL_ALPHA)
+        } else {
+            ink.primary
+        })
+        .when(!disabled, |this| {
+            this.cursor_pointer()
+                .hover(move |s| s.bg(ink.primary_hover))
+                .active(|s| s.scale(press_scale::CONTROL))
+                .on_click(on_click)
+        })
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(label)
+        .child(title)
+        .when(arrow, |this| this.child(icon(Icon::ArrowRight, 11., label)))
+        .into_any_element()
+}
+
+pub fn secondary_button(
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    filled: bool,
+    ink: &Colors,
+    on_click: Click,
+) -> AnyElement {
+    let title = title.into();
+    let hover = if filled {
+        ink.button_hover
+    } else {
+        ink.outlined_hover
+    };
+    button(
+        secondary_button_face(title.clone(), filled, ink),
+        id.into(),
+        title,
+    )
+    .cursor_pointer()
+    .hover(move |s| s.bg(hover))
+    .active(|s| s.scale(press_scale::CONTROL))
+    .on_click(on_click)
+    .into_any_element()
+}
+
+pub fn secondary_button_face(title: SharedString, filled: bool, ink: &Colors) -> gpui::Div {
+    let face = button_face().px(px(space::XL));
+    if ink.glass {
+        face.glass_surface(gpui::GlassSurfaceStyle::default())
+    } else {
+        face.when(filled, |this| this.bg(ink.button))
+            .when(!filled, |this| {
+                this.border(px(THICK_HAIRLINE))
+                    .border_color(ink.no_thanks_border)
+            })
+    }
+    .font_weight(FontWeight::MEDIUM)
+    .text_color(if filled || ink.glass {
+        ink.button_text
+    } else {
+        ink.no_thanks_text
+    })
+    .child(title)
+}
+
+pub fn back_button(
+    id: impl Into<SharedString>,
+    ink: &Colors,
+    on_click: Option<Click>,
+) -> AnyElement {
+    circle_button(id, "Back", ink, on_click)
+        .child(icon(Icon::ChevronLeft, 12., ink.button_text))
+        .into_any_element()
+}

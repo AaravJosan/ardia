@@ -1,3 +1,4 @@
+use crate::primitives::controls::flow_buttons;
 use ardia_state::Action;
 use ardia_state::actions::ProfilePatch;
 use ardia_state::settings::SettingsPatch;
@@ -229,20 +230,20 @@ impl OnboardingWindowView {
                     this.after_step(before, window, cx);
                 });
                 Some(vec![
-                    parts::back_button("onboarding-setup-back", &ink, None),
-                    parts::primary_button(
+                    flow_buttons::back_button("onboarding-setup-back", &ink.actions, None),
+                    flow_buttons::primary_button(
                         "onboarding-setup-continue",
                         "Continue",
                         true,
                         false,
-                        &ink,
+                        &ink.actions,
                         go_on,
                     ),
-                    parts::secondary_button(
+                    flow_buttons::secondary_button(
                         "onboarding-setup-review",
                         "Review Each Step",
                         false,
-                        &ink,
+                        &ink.actions,
                         review,
                     ),
                 ])
@@ -252,13 +253,13 @@ impl OnboardingWindowView {
                 let back = self.listen(cx, |this, window, cx| this.close_setup_code(window, cx));
                 let apply = self.listen(cx, |this, window, cx| this.apply_setup_code(window, cx));
                 Some(vec![
-                    parts::back_button("onboarding-setup-back", &ink, Some(back)),
-                    parts::primary_button(
+                    flow_buttons::back_button("onboarding-setup-back", &ink.actions, Some(back)),
+                    flow_buttons::primary_button(
                         "onboarding-setup-apply",
                         "Apply Code",
                         false,
                         empty,
-                        &ink,
+                        &ink.actions,
                         apply,
                     ),
                 ])

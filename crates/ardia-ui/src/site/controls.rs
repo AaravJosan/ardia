@@ -8,7 +8,7 @@ use ardia_theme::tokens::space;
 use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div, prelude::*};
 
 use crate::msg::{MenuTarget, Msg};
-use crate::primitives::controls::{PillButton, StepperButton, TextButton, TextLook, glass_panel};
+use crate::primitives::controls::{ButtonKind, PillButton, PushButton, StepperButton, glass_panel};
 use crate::primitives::favicon::render_favicon;
 use crate::primitives::icons::Icon;
 use crate::primitives::tokens::type_size;
@@ -264,12 +264,8 @@ fn extensions_section(c: &Chrome, spec: &PanelSpec, columns: usize) -> Vec<AnyEl
     let manage = div()
         .debug_selector(|| "site-extensions-manage".into())
         .child(
-            TextButton::new("site-extensions-manage", "Manage", c.p)
-                .look(TextLook::Link)
-                .pad(0.)
-                .pad_y(0.)
-                .height(crate::primitives::tokens::line_height::caption())
-                .text_size(ardia_theme::tokens::TypeSize::Caption)
+            PushButton::new("site-extensions-manage", "Manage", c.p)
+                .kind(ButtonKind::Link)
                 .on_click({
                     let click = emit_click(c, spec.manage.clone());
                     move |event, window, cx| click(event, window, cx)
@@ -300,7 +296,7 @@ pub fn site_controls_panel(
     ui: &SiteUi,
     tab: &Tab,
     data: &SitePanel,
-    place: PanelPlace,
+    max_height: f32,
 ) -> AnyElement {
     let p = c.p;
     let spec = panel_spec(c, ui, tab, data);
@@ -398,10 +394,14 @@ pub fn site_controls_panel(
             .into_any_element(),
     );
     let content = div().flex().flex_col().pt(px(panel::INSET)).children(body);
-    let panel = glass_panel("site-controls", c.look.glass, panel::RADIUS, p)
+    glass_panel("site-controls", c.look.glass, panel::RADIUS, p)
         .debug_selector(|| "site-controls".into())
+        .when(c.look.glass, |panel| {
+            panel.p(px(crate::primitives::controls::POPOVER_BORDER))
+        })
         .w(px(SITE_PANEL_WIDTH))
-        .max_h(px(c.layout.height - place.top - panel::POPOVER_MARGIN))
+        .max_w_full()
+        .max_h(px(max_height))
         .flex()
         .flex_col()
         .text_color(p.text)
@@ -412,12 +412,7 @@ pub fn site_controls_panel(
                 .overflow_y_scroll()
                 .track_scroll(&ui.controls_scroll)
                 .child(content),
-        );
-    div()
-        .absolute()
-        .left(px(place.left))
-        .top(px(place.top))
-        .child(panel)
+        )
         .into_any_element()
 }
 

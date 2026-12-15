@@ -48,6 +48,7 @@ pub const NATIVE_TOOLTIP_WARM_DELAY: Duration = Duration::from_millis(270);
 pub const GPUI_TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 pub const TOOLTIP_WARM_WINDOW: Duration = Duration::from_millis(1000);
 pub const NATIVE_TOOLTIP_HEIGHT: f32 = 20.;
+pub const NATIVE_TOOLTIP_MAX_WIDTH: f32 = 260.;
 pub const NATIVE_TOOLTIP_PAD_X: f32 = 6.;
 pub const NATIVE_TOOLTIP_RADIUS: f32 = 5.;
 pub const NATIVE_TOOLTIP_TEXT: f32 = 11.;
@@ -108,6 +109,13 @@ impl TooltipView {
         Self::with_glass_raw(crate::i18n::shared(text), dark, glass, glass_tint)
     }
 
+    #[cfg(any(debug_assertions, feature = "preview"))]
+    pub(crate) fn preview(text: SharedString, p: &Palette) -> Self {
+        let mut tip = Self::with_glass(text, p.surface_dark, p.glass, p.glass_panel_tint);
+        tip.reveal_at = motion_clock::now();
+        tip
+    }
+
     pub fn with_glass_raw(text: SharedString, dark: bool, glass: bool, glass_tint: Hsla) -> Self {
         let now = motion_clock::now();
         let (fill, color) = native_tooltip_colors(dark);
@@ -164,10 +172,13 @@ impl Render for TooltipView {
             .child(
                 div()
                     .relative()
-                    .h(px(NATIVE_TOOLTIP_HEIGHT))
+                    .min_h(px(NATIVE_TOOLTIP_HEIGHT))
+                    .max_w(px(NATIVE_TOOLTIP_MAX_WIDTH))
+                    .py(px(ardia_theme::tokens::space::XXS))
                     .px(px(NATIVE_TOOLTIP_PAD_X))
                     .flex()
-                    .items_center()
+                    .flex_col()
+                    .justify_center()
                     .rounded(px(NATIVE_TOOLTIP_RADIUS))
                     .when(shown, |this| {
                         this.child(crate::content::web_slot::page_hole(NATIVE_TOOLTIP_RADIUS))
@@ -188,8 +199,14 @@ impl Render for TooltipView {
                     )
                     .text_size(px(NATIVE_TOOLTIP_TEXT))
                     .text_color(self.color)
-                    .whitespace_nowrap()
-                    .child(self.text.clone()),
+                    .child(
+                        div()
+                            .debug_selector(|| "tooltip-text".into())
+                            .w_full()
+                            .min_w_0()
+                            .whitespace_normal()
+                            .child(self.text.clone()),
+                    ),
             )
     }
 }
@@ -223,7 +240,7 @@ pub fn tooltip_raw(
 }
 
 pub const POPOVER_MATERIAL: VisualEffectMaterial = VisualEffectMaterial::Menu;
-pub const POPOVER_BORDER: f32 = 0.5;
+pub const POPOVER_BORDER: f32 = crate::primitives::tokens::hairline::PANEL;
 
 pub fn material_layer(
     material: VisualEffectMaterial,
@@ -291,12 +308,19 @@ pub fn surface(glass: bool, radius: f32, p: &Palette) -> gpui::Div {
 
 pub type PagePanel = crate::content::web_slot::PageHoleShell<gpui::Stateful<gpui::Div>>;
 
+#[derive(Clone, Copy)]
+enum PanelGlass {
+    Underlay,
+    Surface,
+}
+
 fn panel_shell(
     id: impl Into<ElementId>,
     glass: bool,
     radius: f32,
     p: &Palette,
     occlude: bool,
+    backing: PanelGlass,
 ) -> PagePanel {
     let shell = div()
         .id(id)
@@ -306,12 +330,17 @@ fn panel_shell(
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
     let shell = if glass {
-        shell
+        let shell = shell
             .shadow(crate::primitives::glass::glass_shadow(
                 crate::primitives::glass::GlassShadowSize::Panel,
             ))
-            .shadow_outside_only()
-            .child(
+            .shadow_outside_only();
+        match backing {
+            PanelGlass::Surface => shell.glass_surface(gpui::GlassSurfaceStyle {
+                tint: Some(p.glass_panel_tint),
+                ..Default::default()
+            }),
+            PanelGlass::Underlay => shell.child(
                 liquid_glass()
                     .id(crate::primitives::glass::PANEL_GLASS_ID)
                     .absolute()
@@ -319,7 +348,8 @@ fn panel_shell(
                     .rounded(px(radius))
                     .style(LiquidGlassStyle::Regular)
                     .tint(gpui::Rgba::from(p.glass_panel_tint)),
-            )
+            ),
+        }
     } else {
         shell
             .bg(p.popover_fill)
@@ -332,7 +362,7 @@ fn panel_shell(
 }
 
 pub fn glass_panel(id: impl Into<ElementId>, glass: bool, radius: f32, p: &Palette) -> PagePanel {
-    panel_shell(id, glass, radius, p, true)
+    panel_shell(id, glass, radius, p, true, PanelGlass::Underlay)
 }
 
 pub fn hover_glass_panel(
@@ -341,11 +371,28 @@ pub fn hover_glass_panel(
     radius: f32,
     p: &Palette,
 ) -> PagePanel {
-    panel_shell(id, glass, radius, p, false)
+    panel_shell(id, glass, radius, p, false, PanelGlass::Underlay)
 }
 
 pub fn popover(id: impl Into<ElementId>, glass: bool, width: f32, p: &Palette) -> PagePanel {
-    glass_panel(id, glass, panel::RADIUS, p)
+    menu_layout(glass_panel(id, glass, panel::RADIUS, p), width, p)
+}
+
+pub fn surface_popover(
+    id: impl Into<ElementId>,
+    glass: bool,
+    width: f32,
+    p: &Palette,
+) -> PagePanel {
+    menu_layout(
+        panel_shell(id, glass, panel::RADIUS, p, true, PanelGlass::Surface),
+        width,
+        p,
+    )
+}
+
+fn menu_layout(shell: PagePanel, width: f32, p: &Palette) -> PagePanel {
+    shell
         .w(px(width))
         .flex()
         .flex_col()
@@ -357,7 +404,7 @@ pub fn separator(p: &Palette) -> impl IntoElement {
     div()
         .mx(px(panel::INSET))
         .my(px(panel::SEPARATOR_GAP))
-        .h(px(0.5))
+        .h(px(crate::primitives::tokens::border::DIVIDER))
         .bg(p.divider)
 }
 
@@ -416,10 +463,19 @@ pub fn hover_card(width: f32, p: &Palette) -> gpui::Div {
     hover_card_surface(p).w(px(width))
 }
 
-pub fn hover_card_surface(p: &Palette) -> gpui::Div {
-    div()
-        .rounded(px(panel::RADIUS))
-        .bg(p.panel)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardTone {
+    Neutral,
+    Theme,
+}
+
+pub fn card_surface<E: Styled>(element: E, tone: CardTone, p: &Palette) -> E {
+    let fill = match tone {
+        CardTone::Neutral => p.panel,
+        CardTone::Theme => p.theme_panel,
+    };
+    element
+        .bg(fill)
         .border(px(0.5))
         .border_color(p.panel_border)
         .shadow(vec![shadow(
@@ -427,6 +483,10 @@ pub fn hover_card_surface(p: &Palette) -> gpui::Div {
             CARD_SHADOW_Y,
             CARD_SHADOW_RADIUS,
         )])
+}
+
+pub fn hover_card_surface(p: &Palette) -> gpui::Div {
+    card_surface(div().rounded(px(panel::RADIUS)), CardTone::Neutral, p)
 }
 
 #[cfg(test)]
@@ -509,4 +569,15 @@ mod tests {
         assert!(dark_fill.l < 0.3 && dark_text.l > 0.9);
         assert!(light_fill.l > 0.9 && light_text.l < 0.3);
     }
+}
+
+pub(crate) fn theme_panel_fill(treatment: &ardia_theme::WindowTreatment) -> gpui::Hsla {
+    let size = crate::primitives::theme_bridge::NOMINAL_BACKDROP_SIZE;
+    crate::window::backdrop_fallback::FallbackBackdrop {
+        spec: crate::primitives::theme_bridge::backdrop_spec(treatment, true),
+        gradients: crate::primitives::theme_bridge::backdrop_gradients(treatment, size),
+        active: true,
+    }
+    .color_at([size[0] / 2.0, size[1] / 2.0], size)
+    .into()
 }

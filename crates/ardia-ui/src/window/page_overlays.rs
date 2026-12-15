@@ -87,7 +87,6 @@ pub const CONTROL_PILL_MOTION: Duration = Duration::from_millis(150);
 pub const CONTROL_PILL_HEIGHT: f32 = 32.0;
 pub const CONTROL_PILL_BOTTOM: f32 = 12.0;
 pub const CONTROL_DOT: f32 = 20.0;
-pub const CONTROL_STOP_HEIGHT: f32 = 24.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NavigationStep {
@@ -1444,12 +1443,10 @@ fn handoff_pill(c: &Chrome, page: Rect, tab: &TabId, card: &HandoffCard) -> AnyE
     let cancel = PillButton::new("handoff-pill-cancel", "Cancel", p)
         .chip()
         .keyboard()
-        .height(CONTROL_STOP_HEIGHT)
         .on_click(c.emit.click(answer(false)));
     let done = PillButton::new("handoff-pill-done", "Done", p)
         .chip()
         .keyboard()
-        .height(CONTROL_STOP_HEIGHT)
         .on_click(c.emit.click(answer(true)));
     let width = HANDOFF_PILL_WIDTH.min((page.w - 2.0 * space::L).max(0.0));
     let left = (page.x + page.w - width - space::L).max(page.x);
@@ -1729,9 +1726,7 @@ fn control_pill(
     let (lead, name, rest) = control_line(control.caller.as_ref());
     let line = format!("{lead}{name}{rest}");
     let stop_button = {
-        let button = PillButton::new("control-pill-stop", "Stop", c.p)
-            .chip()
-            .height(CONTROL_STOP_HEIGHT);
+        let button = PillButton::new("control-pill-stop", "Stop", c.p).chip();
         if live {
             button.on_click(
                 c.emit

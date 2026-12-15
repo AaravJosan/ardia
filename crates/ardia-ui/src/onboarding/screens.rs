@@ -1,3 +1,4 @@
+use crate::primitives::controls::flow_buttons;
 use std::collections::HashSet;
 
 use ardia_state::omnibox::url::host_of;
@@ -744,7 +745,7 @@ impl OnboardingWindowView {
                 .a11y(Role::RadioButton, label)
                 .a11y_toggled(selected)
                 .flex_1()
-                .h(px(parts::BUTTON_HEIGHT))
+                .h(px(flow_buttons::BUTTON_HEIGHT))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1461,7 +1462,11 @@ impl OnboardingWindowView {
         }
         let back = (!self.flow.is_first(fcx))
             .then(|| self.listen(cx, |this, window, cx| this.back(window, cx)));
-        let mut out = vec![parts::back_button("onboarding-back", &ink, back)];
+        let mut out = vec![flow_buttons::back_button(
+            "onboarding-back",
+            &ink.actions,
+            back,
+        )];
         let title = match id {
             QuestionId::Pins => match self.chosen_pins().len() {
                 0 => "Continue".to_owned(),
@@ -1482,34 +1487,34 @@ impl OnboardingWindowView {
         out.push(
             div()
                 .debug_selector(|| "onboarding-next".into())
-                .child(parts::primary_button(
+                .child(flow_buttons::primary_button(
                     "onboarding-next",
                     title,
                     id == QuestionId::Outro,
                     disabled,
-                    &ink,
+                    &ink.actions,
                     next,
                 ))
                 .into_any_element(),
         );
         if id == QuestionId::Outro && !self.flow.redo {
             let tour = self.listen(cx, |this, window, cx| this.finish_with_tour(window, cx));
-            out.push(parts::secondary_button(
+            out.push(flow_buttons::secondary_button(
                 "onboarding-tour",
                 "Take the Tour",
                 false,
-                &ink,
+                &ink.actions,
                 tour,
             ));
         }
         if id == QuestionId::Plugins {
             if !self.plugins_settled() {
                 let skip = self.listen(cx, |this, window, cx| this.skip_plugins(window, cx));
-                out.push(parts::secondary_button(
+                out.push(flow_buttons::secondary_button(
                     "onboarding-skip",
                     "Skip",
                     false,
-                    &ink,
+                    &ink.actions,
                     skip,
                 ));
             }
@@ -1518,11 +1523,11 @@ impl OnboardingWindowView {
             let skip = self.listen(cx, move |this, window, cx| {
                 this.skip(whole_step, window, cx)
             });
-            out.push(parts::secondary_button(
+            out.push(flow_buttons::secondary_button(
                 "onboarding-skip",
                 "Skip",
                 false,
-                &ink,
+                &ink.actions,
                 skip,
             ));
         }
@@ -1580,7 +1585,7 @@ pub fn key_cap(keys: &str, ink: &Ink) -> AnyElement {
         .min_w(px(22.))
         .px(px(space::S))
         .rounded(px(radius::control() + 1.))
-        .bg(ink.button)
+        .bg(ink.actions.button)
         .border(px(1.))
         .border_color(ink.row_border)
         .flex()

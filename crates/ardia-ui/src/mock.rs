@@ -411,6 +411,7 @@ struct Recorded {
     settings_revision: u64,
     settings_replies: Vec<(String, Result<serde_json::Value, String>)>,
     profile_flags: HashMap<ProfileId, crate::host::ProfileFlags>,
+    preview_popups: bool,
     menu_pick: Option<Option<String>>,
     held_menus: Option<Vec<futures::channel::oneshot::Sender<Option<String>>>>,
     native_menu_open: bool,
@@ -1171,6 +1172,11 @@ impl MockUiHost {
 
     pub fn set_downloads(&self, downloads: Option<crate::host::DownloadSettings>) {
         self.recorded.lock().downloads = downloads;
+    }
+
+    #[cfg(all(feature = "preview", target_os = "macos"))]
+    pub fn enable_preview_popups(&self) {
+        self.recorded.lock().preview_popups = true;
     }
 
     pub fn set_menu_pick(&self, pick: Option<Option<String>>) {
@@ -2716,9 +2722,40 @@ impl UiHost for MockUiHost {
         Some(reply)
     }
 
+    fn show_popup_menu(
+        &self,
+        items: Vec<NativeMenuItem>,
+        _bounds: gpui::Bounds<gpui::Pixels>,
+    ) -> Option<futures::channel::oneshot::Receiver<Option<String>>> {
+        #[cfg(all(feature = "preview", target_os = "macos"))]
+        if self.recorded.lock().preview_popups {
+            let (answer, reply) = futures::channel::oneshot::channel();
+            let (ids, options): (Vec<_>, Vec<_>) = items
+                .into_iter()
+                .map(|item| {
+                    (
+                        item.id,
+                        gpui_macos::PopupOption {
+                            title: item.title,
+                            symbol: item.symbol,
+                            checked: item.checked,
+                            enabled: item.enabled,
+                            separator: item.separator,
+                        },
+                    )
+                })
+                .unzip();
+            gpui_macos::show_popup(options, _bounds, move |index| {
+                let _ = answer.send(index.and_then(|i| ids.get(i).cloned()));
+            });
+            return Some(reply);
+        }
+        self.show_menu(items)
+    }
+
     fn native_menus(&self) -> bool {
         let recorded = self.recorded.lock();
-        recorded.menu_pick.is_some() || recorded.held_menus.is_some()
+        recorded.preview_popups || recorded.menu_pick.is_some() || recorded.held_menus.is_some()
     }
 
     fn native_menu_open(&self) -> bool {

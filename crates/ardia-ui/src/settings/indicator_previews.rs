@@ -1,5 +1,5 @@
 use ardia_state::settings::ContainerIndicator;
-use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div, hsla};
+use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div};
 
 use crate::look::Palette;
 use crate::scale::px;
@@ -8,9 +8,8 @@ use crate::sidebar::row_look::{ContainerMark, container_wash_inset};
 
 const TAB_HEIGHT: f32 = 14.0;
 const TAB_WIDTH: f32 = 34.0;
-const TAB_RADIUS: f32 = 4.0;
+const TAB_RADIUS: f32 = crate::primitives::tokens::radius::CONTROL;
 const LINE_INSET: f32 = 3.0;
-const CONTAINER_HUE: f32 = 0.08;
 
 fn tab(base: Hsla, style: Option<ContainerIndicator>) -> AnyElement {
     let body = div()
@@ -24,7 +23,9 @@ fn tab(base: Hsla, style: Option<ContainerIndicator>) -> AnyElement {
         Some(style) => body
             .child(container_wash_inset(
                 ContainerMark {
-                    color: hsla(CONTAINER_HUE, 0.85, 0.55, 1.0),
+                    color: crate::primitives::theme_bridge::hsla(
+                        ardia_theme::ProfileColor::Orange.spec().swatch,
+                    ),
                     style,
                 },
                 TAB_RADIUS,

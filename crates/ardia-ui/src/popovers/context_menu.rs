@@ -1486,6 +1486,7 @@ struct MenuList {
     p: Palette,
     emit: Emit,
     takes_focus: bool,
+    browser_owned: bool,
     placement: Option<(ardia_state::WindowId, MenuTarget)>,
 }
 
@@ -1521,7 +1522,7 @@ impl RenderOnce for MenuList {
             keys.update(cx, |keys, _| sync_scrolls(&mut keys.scrolls, &path));
         }
         if self.takes_focus {
-            slots::focus_menu(&keys, &self.emit, window, cx);
+            slots::focus_menu(&keys, &self.emit, self.browser_owned, window, cx);
         }
         let composed = self.placement.is_some();
         let (focus, highlight) = {

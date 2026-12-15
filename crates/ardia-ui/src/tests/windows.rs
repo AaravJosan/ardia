@@ -441,6 +441,84 @@ fn onboarding_pin_suggestions_follow_history_while_visible(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn settings_reset_requires_consent_and_clears_keyboard_and_mouse_together(cx: &mut TestAppContext) {
+    let mut s = Win::settings_on(cx, "settings-pane:Shortcuts");
+    s.bind("newTab", "⌘⇧9");
+    s.dispatch(Action::UpdateSettings {
+        patch: ardia_state::settings::SettingsPatch::new().set(
+            "mouseShortcuts",
+            serde_json::json!({"downloads":["mouse:middle"]}),
+        ),
+        from_sync: false,
+    });
+    let before = s.cfg();
+    assert!(!before.shortcuts.is_empty() && !before.mouse_shortcuts.is_empty());
+    s.host.set_confirm_answer(false);
+    s.click("shortcuts-reset-all");
+    assert_eq!(s.cfg().shortcuts, before.shortcuts);
+    assert_eq!(s.cfg().mouse_shortcuts, before.mouse_shortcuts);
+    s.host.set_confirm_answer(true);
+    s.click("shortcuts-reset-all");
+    assert!(s.cfg().shortcuts.is_empty() && s.cfg().mouse_shortcuts.is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn settings_invalid_address_keeps_the_last_valid_page(cx: &mut TestAppContext) {
+    let mut s = Win::settings_on(cx, "settings-pane:Tabs");
+    s.reveal("tabs.newTabUrl");
+    s.replace_field("new-tab-url", "example.org");
+    s.keys("enter");
+    assert_eq!(s.cfg().new_tab_url, "example.org");
+    s.replace_field("new-tab-url", "javascript:alert(1)");
+    s.keys("enter");
+    let row = crate::settings::rows::find("tabs.newTabUrl").unwrap();
+    assert!(
+        s.read(|v| crate::settings::panes::description(v, row))
+            .is_some()
+    );
+    s.click("settings-pane:General");
+    assert_eq!(s.cfg().new_tab_url, "example.org");
+}
+
+#[gpui::test]
+fn settings_shortcuts_detect_mouse_conflicts_regardless_of_modifier_order(cx: &mut TestAppContext) {
+    let mut s = Win::settings_on(cx, "settings-pane:Shortcuts");
+    s.host
+        .store()
+        .dispatch(Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new().set(
+                "mouseShortcuts",
+                serde_json::json!({
+                    "downloads":["mouse:middle", "shift", "command"],
+                    "searchTabs":["mouse:middle", "command", "shift"],
+                    "newTab":["mouse:middle", "shift"]
+                }),
+            ),
+            from_sync: false,
+        })
+        .unwrap();
+    s.cx.run_until_parked();
+    let downloads = s.shortcut("downloads").unwrap();
+    let search = s.shortcut("searchTabs").unwrap();
+    assert_eq!(downloads.conflicts, [search.title]);
+    assert_eq!(search.conflicts, [downloads.title]);
+    assert!(s.shortcut("newTab").unwrap().conflicts.is_empty());
+    s.update(|view, window, cx| {
+        view.shortcut_filter = crate::settings::panes::ShortcutFilter::Conflicts;
+        view.handle(
+            crate::msg::Msg::command("settings:revealKeys:⌘T"),
+            window,
+            cx,
+        );
+        assert_eq!(
+            view.shortcut_filter,
+            crate::settings::panes::ShortcutFilter::All
+        );
+    });
+}
+
+#[gpui::test]
 fn shortcuts_list_and_conflicts_follow_the_active_keyboard_layout(cx: &mut TestAppContext) {
     let mut s = Win::settings_on(cx, "settings-pane:Shortcuts");
     let listed = |s: &mut Win<'_, SettingsWindowView>, q: &str, id: &str| {
@@ -595,8 +673,10 @@ fn tab_layout_shows_the_front_window_and_private_window_drives_previews(cx: &mut
         )
     });
     assert_eq!((shown, side_row), (TabLayout::Top, false));
-    assert!(hide_tabs.is_some_and(|t| t.contains("top edge")));
-    assert_eq!(buttons.as_deref(), Some("Hide Tabs in the toolbar."));
+    assert_eq!((hide_tabs, buttons), (None, None));
+    s.reveal("tabs.buttons");
+    assert!(s.has("check:showSidebarButton"));
+    assert!(!s.has("check:showClearButton"));
 }
 
 #[gpui::test]
@@ -909,7 +989,14 @@ fn settings_profile_contrast_and_download_policy_behave_correctly(cx: &mut TestA
 fn shortcut_recorder_captures_keyboard_mouse_and_ignores_other_windows(cx: &mut TestAppContext) {
     fn record_new_tab(cx: &mut TestAppContext) -> Win<'_, SettingsWindowView> {
         let mut s = Win::settings_on(cx, "settings-pane:Shortcuts");
+        s.click("shortcuts-search");
+        s.typed("new tab");
         s.click("shortcut:newTab");
+        assert_eq!(
+            s.read(|v| v.recording().map(ToString::to_string))
+                .as_deref(),
+            Some("newTab")
+        );
         s
     }
     let rec = |s: &Win<'_, SettingsWindowView>| s.read(|v| v.recording().map(ToString::to_string));
@@ -1066,13 +1153,22 @@ fn settings_slash_hint_tracks_interface_style_and_focus(cx: &mut TestAppContext)
     VisualTestContext::from_window(s.handle.into(), s.cx).composite_mac_glass(true);
     crate::look::note_liquid_glass_available(true);
     let hint = s.bounds("settings-search-hint").expect("slash hint");
+    let field = s.bounds("settings-search").unwrap();
     let has_glass = |s: &mut Win<SettingsWindowView>| {
+        assert_eq!(s.bounds("settings-search"), Some(field));
         s.update(|_, window, _| {
-            window
-                .rendered_scene()
-                .liquid_glass_regions
+            let scene = window.rendered_scene();
+            let center = hint.scale(window.scale_factor()).center();
+            assert!(
+                !scene
+                    .liquid_glass_regions
+                    .iter()
+                    .any(|region| region.bounds.contains(&center))
+            );
+            scene
+                .groups
                 .iter()
-                .any(|region| region.bounds == hint.inset(px(1.)).scale(window.scale_factor()))
+                .any(|group| group.surface.is_some() && group.bounds.contains(&center))
         })
     };
     for style in ["classic", "glass", "classic"] {
@@ -1084,8 +1180,10 @@ fn settings_slash_hint_tracks_interface_style_and_focus(cx: &mut TestAppContext)
         assert_eq!(has_glass(&mut s), style == "glass");
         if style == "glass" {
             s.keys("/");
-            assert!(!has_glass(&mut s));
+            assert!(!s.has("settings-search-hint"));
+            assert!(has_glass(&mut s));
             s.keys("escape");
+            assert_eq!(s.bounds("settings-search-hint"), Some(hint));
             assert!(has_glass(&mut s));
         }
     }
@@ -1107,6 +1205,10 @@ fn settings_slash_keeps_focus_inside_a_sheet(cx: &mut TestAppContext) {
 fn settings_slash_leaves_both_shortcut_capture_modes_in_charge(cx: &mut TestAppContext) {
     for selector in ["shortcut:newTab", "shortcuts-key-search"] {
         let mut s = Win::settings_on(cx, "settings-pane:Shortcuts");
+        if selector == "shortcut:newTab" {
+            s.click("shortcuts-search");
+            s.typed("new tab");
+        }
         s.click(selector);
         assert!(!s.has("settings-search-hint"));
         s.keys("/");
@@ -1616,7 +1718,9 @@ fn onboarding_setup_code_keeps_the_primary_action_in_place(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn onboarding_card_glass_follows_the_inside_of_the_border(cx: &mut TestAppContext) {
+fn onboarding_choices_become_native_glass_surfaces_with_stable_bounds_when_glass_is_enabled(
+    cx: &mut TestAppContext,
+) {
     use super::support::MacGlass;
 
     let _clock = SteppedClock::start();
@@ -1641,16 +1745,22 @@ fn onboarding_card_glass_follows_the_inside_of_the_border(cx: &mut TestAppContex
         o.update(|_, window, _| {
             let scale = window.scale_factor();
             let inside = card.inset(px(1.)).scale(scale);
-            let glass = window
-                .rendered_scene()
-                .liquid_glass_regions
-                .iter()
-                .find(|region| region.bounds == inside)
-                .expect("glass inset by the card border");
-            assert_eq!(
-                glass.corner_radius,
-                px(ardia_theme::tokens::radius::panel() - 1.).scale(scale)
+            let scene = window.rendered_scene();
+            assert!(
+                !scene
+                    .liquid_glass_regions
+                    .iter()
+                    .any(|region| region.bounds.intersects(&inside))
             );
+            let face = card.scale(scale);
+            let close = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.0 - b.0).abs() <= 1.;
+            assert!(scene.groups.iter().any(|group| {
+                group.surface.is_some()
+                    && close(group.bounds.origin.x, face.origin.x)
+                    && close(group.bounds.origin.y, face.origin.y)
+                    && close(group.bounds.size.width, face.size.width)
+                    && close(group.bounds.size.height, face.size.height)
+            }));
         });
     }
 }

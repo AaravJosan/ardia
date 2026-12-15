@@ -1,12 +1,13 @@
-use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div, prelude::*, relative, rgb};
+use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::radius;
+use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div, prelude::*, relative};
 
 use crate::look::Palette;
-use crate::primitives::icons::{Icon, icon};
 use crate::scale::px;
 
-pub const CHROME_RADIUS: f32 = 10.0;
-pub const TILE_RADIUS: f32 = 8.0;
-pub const CARD_INNER_RADIUS: f32 = 11.0;
+pub const CHROME_RADIUS: f32 = radius::CHROME;
+pub const TILE_RADIUS: f32 = radius::TILE;
+pub const CARD_INNER_RADIUS: f32 = radius::PANEL - crate::primitives::tokens::THICK_HAIRLINE;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
@@ -91,7 +92,6 @@ const SWITCHER_ROWS: [f32; 4] = [0.8, 0.65, 0.9, 0.55];
 const SWITCHER_ROW_LIT: usize = 1;
 const SWITCHER_ROW: f32 = 9.;
 const RESULT_LINES: [f32; 2] = [0.9, 0.6];
-const PAGE_LINES: [f32; 5] = [0.9, 0.75, 0.85, 0.6, 0.8];
 const PREVIEW_SCALE: f32 = 0.5;
 const GAP: f32 = 4.;
 const SWITCHER_CARD: f32 = 24.;
@@ -100,12 +100,6 @@ const LINE: f32 = 4.;
 const LIT_BORDER: f32 = 1.5;
 const LIT_ALPHA: f32 = 0x33 as f32 / 255.;
 const FAINT_ALPHA: f32 = 0x59 as f32 / 255.;
-const PAGE_PAD: f32 = 6.;
-const BELOW_TOOLBAR: f32 = 22.;
-const SCROLL_MARK: f32 = 10.;
-const STRIP: f32 = 3.;
-const STRIP_TOP: f32 = 3.;
-const STRIP_INSET: f32 = 3.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
@@ -120,31 +114,14 @@ pub struct Look {
 
 impl Look {
     pub fn settings(p: &Palette) -> Look {
-        let dark = p.dark;
         Look {
-            window: if dark {
-                rgb(0x2A2A2C).into()
-            } else {
-                rgb(0xE9E9EB).into()
-            },
-            bar: if dark {
-                gpui::hsla(0., 0., 1., 0.22)
-            } else {
-                gpui::hsla(0., 0., 0., 0.16)
-            },
-            page: if dark {
-                gpui::hsla(0., 0., 1., 0.08)
-            } else {
-                gpui::hsla(0., 0., 1., 1.)
-            },
+            window: p.canvas().blend(p.control),
+            bar: p.row_selected,
+            page: p.control,
             field: None,
             accent: Some(p.form_accent),
             edge: None,
-            closed: Some(if dark {
-                gpui::hsla(0., 0., 1., 0.25)
-            } else {
-                gpui::hsla(0., 0., 0., 0.2)
-            }),
+            closed: Some(p.icon_disabled),
         }
     }
 
@@ -567,50 +544,6 @@ pub fn command_bar(p: &Palette, placement: &str, address_bar: &str) -> AnyElemen
         .render()
 }
 
-pub fn scroll_toolbar(p: &Palette, hides: bool) -> AnyElement {
-    let look = Look::settings(p).plain();
-    let text = div()
-        .absolute()
-        .size_full()
-        .flex()
-        .flex_col()
-        .gap(px(GAP))
-        .px(px(PAGE_PAD))
-        .pt(px(if hides { STRIP_TOP } else { BELOW_TOOLBAR }))
-        .when(hides, |this| {
-            this.child(
-                div()
-                    .h(px(STRIP))
-                    .mx(px(-PAGE_PAD + STRIP_INSET))
-                    .mb(px(GAP))
-                    .rounded(px(STRIP / 2.))
-                    .bg(look.bar),
-            )
-        })
-        .children(
-            PAGE_LINES
-                .into_iter()
-                .map(move |width| line(width, look.bar)),
-        )
-        .when(hides, |this| {
-            this.child(
-                div()
-                    .absolute()
-                    .right(px(PAGE_PAD))
-                    .bottom(px(PAGE_PAD))
-                    .child(icon(Icon::ArrowDown, SCROLL_MARK, p.text_tertiary)),
-            )
-        })
-        .into_any_element();
-    let window = MiniWindow::new(Layout::Side, look, LARGE).bars(&SHORT_TAB_ROWS);
-    let window = if hides {
-        window
-    } else {
-        window.field(Field::Toolbar, true)
-    };
-    window.overlay(text).render()
-}
-
 pub fn tab_layout(p: &Palette, top: bool, right: bool) -> AnyElement {
     let rows: &[f32] = if top {
         &[1., 1., 1.]
@@ -629,19 +562,11 @@ pub fn tab_layout(p: &Palette, top: bool, right: bool) -> AnyElement {
 }
 
 pub fn mode(dark: bool, corners: (f32, f32)) -> AnyElement {
-    let (window, line, page): (Hsla, Hsla, Hsla) = if dark {
-        (
-            rgb(0x2B2226).into(),
-            gpui::hsla(0., 0., 1., 0.2),
-            rgb(0x1A1618).into(),
-        )
-    } else {
-        (
-            rgb(0xEDE6EA).into(),
-            gpui::hsla(0., 0., 0., 0.12),
-            rgb(0xFFFFFF).into(),
-        )
-    };
+    let roles = ardia_theme::tokens::roles(dark);
+    let page = super::theme_section::preview_page_fill(dark);
+    let tint = hsla(ardia_theme::ProfileColor::Plum.spec().swatch);
+    let window = page.blend(tint.opacity(0.16));
+    let line = hsla(roles.row_selected);
     MiniWindow::new(
         Layout::Side,
         Look {
@@ -661,19 +586,10 @@ pub fn mode(dark: bool, corners: (f32, f32)) -> AnyElement {
 
 pub fn style(look: &crate::look::Look, glass: bool) -> AnyElement {
     let p = &look.p;
-    let (backdrop, tile, stroke): (Hsla, Hsla, Hsla) = if p.dark {
-        (
-            rgb(0x4A3A3E).into(),
-            gpui::hsla(0., 0., 1., 0.1),
-            gpui::hsla(0., 0., 1., 0.14),
-        )
-    } else {
-        (
-            rgb(0xE6CED2).into(),
-            gpui::hsla(0., 0., 0., 0.05),
-            gpui::hsla(0., 0., 0., 0.2),
-        )
-    };
+    let tint = hsla(ardia_theme::ProfileColor::Plum.spec().swatch);
+    let backdrop = p.canvas().blend(tint.opacity(0.3));
+    let tile = p.toolbar_hover;
+    let stroke = p.popover_border;
     let tiles = div()
         .flex_1()
         .flex()
@@ -685,7 +601,12 @@ pub fn style(look: &crate::look::Look, glass: bool) -> AnyElement {
                 .flex_1()
                 .h(px(30.))
                 .rounded(px(TILE_RADIUS));
-            if glass {
+            if glass && look.glass {
+                tile_div.glass_surface(gpui::GlassSurfaceStyle {
+                    tint: (index == 0).then_some(tint.opacity(0.3)),
+                    ..Default::default()
+                })
+            } else if glass {
                 let state = if index == 0 {
                     crate::primitives::glass::GlassState::Active
                 } else {

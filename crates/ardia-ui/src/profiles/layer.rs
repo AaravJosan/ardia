@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ardia_state::{Action, ProfileId, ProfilePatch, WindowId};
 use ardia_theme::ProfileColor;
-use ardia_theme::tokens::{radius, space};
+use ardia_theme::tokens::{radius, space, swatch};
 use gpui::{
     AnyElement, Context, Entity, IntoElement, MouseButton, ParentElement, Render, SharedString,
     Styled, Subscription, Window, deferred, div, prelude::*,
@@ -14,11 +14,13 @@ use crate::icon_picker::{
     tokens as picker,
 };
 use crate::look::{Look, Palette};
-use crate::primitives::controls::{ButtonKind, PushButton, Toggle};
+use crate::primitives::controls::{
+    ButtonKind, PushButton, RadioLook, Toggle, profile_swatch, radio,
+};
 use crate::primitives::text_input::{InputEvent, TextInput, focus_input};
 use crate::profiles::create::{
-    self, CreateForm, SHEET_WIDTH, SUBTITLE, SWATCH_GAP, TITLE, chosen_name, selected_group,
-    share_description, share_title,
+    self, CreateForm, SHEET_WIDTH, SUBTITLE, TITLE, chosen_name, selected_group, share_description,
+    share_title,
 };
 use crate::profiles::{PROFILE_SYMBOLS, tokens, unused_profile_color};
 use crate::scale::px;
@@ -474,10 +476,10 @@ impl PeopleLayer {
         let single = groups.len() == 1;
         let form = sheet.form.clone();
         let selected = selected_group(&groups, form.share_with.as_ref()).map(|g| g.data_id.clone());
-        let swatches = div().flex().flex_wrap().gap(px(SWATCH_GAP)).children(
+        let swatches = div().flex().flex_wrap().gap(px(swatch::GAP)).children(
             ProfileColor::ALL.into_iter().map(|color| {
-                create::swatch(color, form.color == color)
-                    .id(SharedString::from(format!("create-color:{}", color.key())))
+                let id = format!("create-color:{}", color.key());
+                profile_swatch(id, color, form.color == color)
                     .debug_selector(move || format!("create-color:{}", color.key()))
                     .on_click(cx.listener(move |layer, _, _, cx| {
                         if let Some(sheet) = layer.create.as_mut() {
@@ -487,17 +489,14 @@ impl PeopleLayer {
                     }))
             }),
         );
-        let toggle = Toggle::new("create-share", form.share, p).on_toggle({
-            let weak = cx.entity().downgrade();
-            move |on, _, cx| {
-                let _ = weak.update(cx, |layer, cx| {
-                    if let Some(sheet) = layer.create.as_mut() {
-                        sheet.form.share = on;
-                        cx.notify();
-                    }
-                });
-            }
-        });
+        let toggle = Toggle::new("create-share", form.share, p).on_toggle(cx.processor(
+            |layer, on, _, cx| {
+                if let Some(sheet) = layer.create.as_mut() {
+                    sheet.form.share = on;
+                    cx.notify();
+                }
+            },
+        ));
         let share_row = div()
             .min_h(px(40.))
             .px(px(space::L))
@@ -556,7 +555,7 @@ impl PeopleLayer {
                                     cx.notify();
                                 }
                             }))
-                            .child(create::radio(on, p))
+                            .child(radio(on, RadioLook::Compact, p))
                             .child(create::color_stack(
                                 &create::group_swatches(&state, group),
                                 p.dark,

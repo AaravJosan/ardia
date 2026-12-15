@@ -13,6 +13,7 @@ use gpui::{
 use crate::primitives::controls::shadow;
 use crate::primitives::favicon::render_favicon;
 use crate::primitives::icons::{Icon, icon};
+use crate::primitives::theme_bridge::hsla;
 use crate::sidebar::{list_motion, row_look, scroll_edge};
 use crate::window::chrome::Chrome;
 
@@ -406,17 +407,6 @@ pub fn selected_row_pill(c: &Chrome) -> Option<AnyElement> {
     let travel = pose.travel;
     let scale_now = pose.scale;
     let running = transition.running(now, still);
-    let tokens_dark = c.p.dark;
-    let fill: Hsla = if tokens_dark {
-        gpui::rgb(0x141617).into()
-    } else {
-        Hsla::white()
-    };
-    let stroke = if tokens_dark {
-        Hsla::white().opacity(0.1)
-    } else {
-        Hsla::black().opacity(0.1)
-    };
     let width = PAD_LEFT + ICON + ICON_GAP + ARROW + PAD_RIGHT;
     let x = f32::from(view.center().x) - width * scale / 2.0;
     let y = match side {
@@ -425,48 +415,74 @@ pub fn selected_row_pill(c: &Chrome) -> Option<AnyElement> {
     } + travel * scale;
     let marks = row_look::row_marks(c.state, &tab);
     let favicon = c.favicon(&tab);
-    let lift =
-        row_look::favicon_lift_on(c.look, &favicon, row_look::surfaces_under(c.look, &[fill]));
     let reveal_handle = handle;
     let reveal_key = window_key;
     let reveal_tab = listed.unwrap_or_else(|| tab.id.clone());
-    let face = div()
-        .id("selected-row-pill")
-        .a11y_button(match side {
-            Side::Below => "Scroll down to the selected tab",
-            Side::Above => "Scroll up to the selected tab",
-        })
-        .debug_selector(|| "selected-row-pill".into())
-        .occlude()
+    let face = pill_face("selected-row-pill", side, c.look, &favicon, marks)
         .when(c.layout.sidebar.is_none(), |this| {
             this.on_drop::<crate::bookmarks_bar::BarDrag>(
                 crate::bookmarks_bar::drop_on_floating_sidebar(c),
             )
         })
+        .opacity(opacity)
+        .scale(scale_now)
+        .on_click(move |_, window, _| {
+            ardia_telemetry::counts::count("selected_row_pill_presses");
+            reveal(&reveal_handle, &reveal_key, &reveal_tab);
+            window.refresh();
+        })
+        .when(running, |d| d.child(crate::sidebar::tab_row::frame_pump()))
+        .children(quiet_wake);
+    Some(
+        deferred(
+            anchored()
+                .position_mode(AnchoredPositionMode::Window)
+                .position(point(gpui::px(x), gpui::px(y)))
+                .child(face),
+        )
+        .with_priority(1)
+        .into_any_element(),
+    )
+}
+
+pub(crate) fn pill_face(
+    id: &'static str,
+    side: Side,
+    look: &crate::look::Look,
+    favicon: &crate::primitives::favicon::Favicon,
+    marks: row_look::RowMarks,
+) -> gpui::Stateful<gpui::Div> {
+    let p = &look.p;
+    let tokens_dark = p.dark;
+    let (fill, stroke) = ardia_theme::tokens::selected_pill(tokens_dark);
+    let fill = hsla(fill);
+    let stroke = hsla(stroke);
+    let lift = row_look::favicon_lift_on(look, favicon, row_look::surfaces_under(look, &[fill]));
+    div()
+        .id(id)
+        .a11y_button(match side {
+            Side::Below => "Scroll down to the selected tab",
+            Side::Above => "Scroll up to the selected tab",
+        })
+        .debug_selector(move || id.into())
+        .occlude()
         .h(px(HEIGHT))
         .pl(px(PAD_LEFT))
         .pr(px(PAD_RIGHT))
-        .rounded(px(HEIGHT / 2.0))
+        .rounded(px(crate::primitives::tokens::capsule(HEIGHT)))
         .bg(fill)
-        .border(px(0.5))
+        .border(px(crate::primitives::tokens::HAIRLINE))
         .border_color(stroke)
         .shadow(vec![shadow(
             Hsla::black().opacity(if tokens_dark { 0.3 } else { 0.1 }),
             2.,
             12.,
         )])
-        .opacity(opacity)
-        .scale(scale_now)
         .flex()
         .items_center()
         .gap(px(ICON_GAP))
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, _| {
-            ardia_telemetry::counts::count("selected_row_pill_presses");
-            reveal(&reveal_handle, &reveal_key, &reveal_tab);
-            window.refresh();
-        })
         .child(
             div()
                 .relative()
@@ -474,7 +490,7 @@ pub fn selected_row_pill(c: &Chrome) -> Option<AnyElement> {
                     d.opacity(marks.icon_opacity(&lift))
                 })
                 .children(row_look::favicon_chip(&lift, ICON))
-                .child(render_favicon(&favicon, ICON, c.p)),
+                .child(render_favicon(favicon, ICON, p)),
         )
         .child(
             div()
@@ -489,21 +505,9 @@ pub fn selected_row_pill(c: &Chrome) -> Option<AnyElement> {
                         Side::Below => Icon::ArrowDown,
                     },
                     ARROW,
-                    c.p.text_secondary,
+                    p.text_secondary,
                 )),
         )
-        .when(running, |d| d.child(crate::sidebar::tab_row::frame_pump()))
-        .children(quiet_wake);
-    Some(
-        deferred(
-            anchored()
-                .position_mode(AnchoredPositionMode::Window)
-                .position(point(gpui::px(x), gpui::px(y)))
-                .child(face),
-        )
-        .with_priority(1)
-        .into_any_element(),
-    )
 }
 
 pub fn reveal_offset(

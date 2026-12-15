@@ -689,7 +689,7 @@ fn speaker(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
             tab,
             SpeakerBadge {
                 id: "row-mute",
-                size: (slot_w, slot_h),
+                size: (row_look::CLOSE_BOX, row_look::CLOSE_BOX),
                 radius: row_look::close_radius(),
                 backing: None,
             },
@@ -761,14 +761,13 @@ pub fn close_control(c: &Chrome, tab: &Tab) -> CloseControl {
 
 pub fn close_button(c: &Chrome, tab: &Tab) -> IconButton {
     let control = close_control(c, tab);
-    IconButton::new(row_id("close", tab.id.as_str()), control.glyph, c.p)
-        .glyph(row_look::CLOSE_GLYPH)
-        .square(row_look::CLOSE_BOX, row_look::close_radius())
-        .centres_ink()
-        .color(c.p.icon)
-        .fills(c.p.toolbar_hover, c.p.toolbar_pressed)
-        .tooltip(control.tooltip, c.p)
-        .on_click(c.emit.click(Msg::PressTabClose(tab.id.clone())))
+    row_look::close_button(
+        row_id("close", tab.id.as_str()),
+        control.glyph,
+        control.tooltip,
+        c.p,
+    )
+    .on_click(c.emit.click(Msg::PressTabClose(tab.id.clone())))
 }
 
 fn close_slot(c: &Chrome, tab: &Tab, active: bool, renaming: bool, hovered: bool) -> AnyElement {

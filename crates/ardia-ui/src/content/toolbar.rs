@@ -779,7 +779,11 @@ fn field_text(c: &Chrome, ink: &ToolbarInk, tab: &Tab, hovered: bool) -> AnyElem
                     .debug_selector(|| "url-trail-shown".into())
                     .min_w_0()
                     .truncate()
-                    .text_color(ink.secondary)
+                    .text_color(if c.look.glass {
+                        ink.text.opacity(0.78)
+                    } else {
+                        ink.secondary
+                    })
                     .child(SharedString::from(trail)),
             )
         })
@@ -809,6 +813,9 @@ pub fn dark_site_glass(ink: &ToolbarInk) -> bool {
         None => ink.text.l > 0.5,
     }
 }
+
+mod address_glass;
+use address_glass::address_glass;
 
 pub fn glass_lit(ink: &ToolbarInk, look: &crate::look::Look) -> Hsla {
     let lift = crate::primitives::theme_bridge::hsla(crate::primitives::glass::painted_glass_lift(
@@ -1057,19 +1064,7 @@ fn address(
         .cursor_pointer()
         .when(hovered && !c.look.glass, |this| this.bg(ink.pill))
         .when(c.look.glass, |this| {
-            this.bg(if hovered {
-                glass_lit(ink, c.look)
-            } else {
-                glass_rest(ink)
-            })
-            .when(dark_site_glass(ink), |this| {
-                this.shadow(crate::primitives::glass::surface_edge_glow())
-                    .children(crate::primitives::glass::surface_rim(
-                        true,
-                        row.field_radius,
-                        crate::primitives::glass::SURFACE_GLASS_RIM_DARK,
-                    ))
-            })
+            this.child(address_glass(ink, c.look, row.field_radius, hovered))
         })
         .on_hover(move |hovered, window, cx| emit.send(Msg::UrlHover(*hovered), window, cx))
         .map(|field| {
