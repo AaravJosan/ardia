@@ -110,6 +110,7 @@ pub enum TranslateOrigin {
     ButtonMenu,
     SiteControls,
     PageMenu,
+    AppMenu,
 }
 
 pub struct TranslateBook {
@@ -434,6 +435,7 @@ pub fn origin_name(origin: TranslateOrigin) -> &'static str {
         TranslateOrigin::ButtonMenu => "button_menu",
         TranslateOrigin::SiteControls => "site_controls",
         TranslateOrigin::PageMenu => "page_menu",
+        TranslateOrigin::AppMenu => "app_menu",
     }
 }
 
@@ -722,6 +724,7 @@ impl AppCoordinator {
         if let Some(token) = ended {
             self.translator().cancel(&token);
         }
+        self.note_menu_change();
         self.signal.emit(HostTopics::SITE);
     }
 
@@ -913,18 +916,26 @@ impl AppCoordinator {
         }
     }
 
-    pub(crate) fn translate_page_menu_item(&self, tab: &TabId) -> Option<(&'static str, String)> {
-        let translator = self.translator();
-        if !translator.available() {
+    pub(crate) fn translate_page_menu_id(&self, tab: &TabId) -> Option<&'static str> {
+        if !self.translator().available() {
             return None;
         }
         let current = self.translate_state(tab);
         if !current.is_idle() {
-            return Some((PAGE_MENU_SHOW_ORIGINAL, "Show Original".to_owned()));
+            return Some(PAGE_MENU_SHOW_ORIGINAL);
         }
-        current.source()?;
-        let target = translator.language_name(&self.default_target());
-        Some((PAGE_MENU_TRANSLATE, format!("Translate to {target}")))
+        current.source().map(|_| PAGE_MENU_TRANSLATE)
+    }
+
+    pub(crate) fn translate_page_menu_item(&self, tab: &TabId) -> Option<(&'static str, String)> {
+        let id = self.translate_page_menu_id(tab)?;
+        let title = if id == PAGE_MENU_SHOW_ORIGINAL {
+            "Show Original".to_owned()
+        } else {
+            let target = self.language_name(&self.default_target());
+            format!("Translate to {target}")
+        };
+        Some((id, title))
     }
 
     pub(crate) fn translate_page_menu_command(self: &Arc<Self>, tab: TabId, item: &str) -> bool {

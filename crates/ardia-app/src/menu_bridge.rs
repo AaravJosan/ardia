@@ -866,6 +866,18 @@ impl AppCoordinator {
                 self.toggle_reader_in(&need_tab()?);
                 ran
             }
+            BridgeCommand::App(Command::TranslatePage) => {
+                let tab = need_tab()?;
+                self.with_arc(|me| {
+                    me.translate_page_to(tab, None, crate::translate::TranslateOrigin::AppMenu)
+                });
+                ran
+            }
+            BridgeCommand::App(Command::ShowOriginal) => {
+                let tab = need_tab()?;
+                self.with_arc(|me| me.show_original(tab));
+                ran
+            }
             BridgeCommand::App(Command::CaptureVisiblePage) => {
                 self.capture_visible_page_in(&need_tab()?)?;
                 ran

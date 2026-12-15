@@ -78,6 +78,8 @@ string_enum!(Command {
     ToggleMute = "toggleMute",
     TogglePageEngine = "togglePageEngine",
     ToggleReader = "toggleReader",
+    TranslatePage = "translatePage",
+    ShowOriginal = "showOriginal",
     ToggleAdaptiveDarkMode = "toggleAdaptiveDarkMode",
     ToggleAdaptiveDarkModeForSite = "toggleAdaptiveDarkModeForSite",
     Downloads = "downloads",
@@ -641,6 +643,12 @@ pub const COMMANDS: &[CommandSpec] = &[
         .symbol("doc.plaintext")
         .keys(&["⌥⌘R"])
         .page(),
+    spec(Command::TranslatePage, "Translate Page")
+        .symbol("translate")
+        .page(),
+    spec(Command::ShowOriginal, "Show Original")
+        .symbol("translate")
+        .page(),
     spec(Command::ToggleAdaptiveDarkMode, "Adaptive Dark Mode")
         .bar("Toggle Adaptive Dark Mode")
         .symbol("circle.lefthalf.filled")
@@ -858,7 +866,11 @@ impl Command {
             SavePage | InstallPageAsApp | OpenInApp | PrintWithSystemDialog
         ) || matches!(
             self,
-            ToggleReader | ToggleAdaptiveDarkModeForSite | FindInPage
+            ToggleReader
+                | TranslatePage
+                | ShowOriginal
+                | ToggleAdaptiveDarkModeForSite
+                | FindInPage
         ) || matches!(
             self,
             FindAndReplace | UseSelectionForFind | FindNext | FindPrevious

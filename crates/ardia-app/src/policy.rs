@@ -725,6 +725,9 @@ impl AppCoordinator {
                 let reader = self.reader_status_of(&t.id);
                 reader.active || reader.available
             }),
+            crate::translate::PAGE_MENU_TRANSLATE | crate::translate::PAGE_MENU_SHOW_ORIGINAL => {
+                tab.and_then(|t| self.translate_page_menu_id(&t.id)) == Some(command)
+            }
             "closeTabGroup" => tab.is_some_and(|t| state.group_of(t.id.as_str()).is_some()),
             "switchProfile" => arg.is_some_and(|profile| state.profile(profile).is_some()),
             "nextProfile" | "previousProfile" => state.profile_order.len() > 1,

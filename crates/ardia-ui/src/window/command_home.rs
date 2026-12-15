@@ -34,6 +34,8 @@ pub fn home(command: Command) -> CommandHome {
         | ArrangeInFront
         | CaptureVisiblePage
         | CaptureFullPage
+        | TranslatePage
+        | ShowOriginal
         | SearchWithLittleArdia => CommandHome::App,
         Undo | Redo if !cfg!(target_os = "macos") => CommandHome::App,
         Undo | Redo | Cut | Copy | Paste | PasteAndMatchStyle | SelectAll => CommandHome::Platform,

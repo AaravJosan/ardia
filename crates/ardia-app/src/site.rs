@@ -366,7 +366,7 @@ impl AppCoordinator {
         panel
     }
 
-    fn with_arc(&self, run: impl FnOnce(Arc<AppCoordinator>)) {
+    pub(crate) fn with_arc(&self, run: impl FnOnce(Arc<AppCoordinator>)) {
         if let Some(me) = self.weak().upgrade() {
             run(me);
         }

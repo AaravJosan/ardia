@@ -658,6 +658,8 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
             command("Show Reader", "toggleReader")
                 .key("r", OPT | CMD)
                 .item(),
+            command("Translate Page", "translatePage").item(),
+            command("Show Original", "showOriginal").item(),
             sep(),
             command("Zoom to Actual Size", "zoomReset")
                 .key("0", CMD)
