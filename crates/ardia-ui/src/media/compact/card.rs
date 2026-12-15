@@ -106,7 +106,8 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
     };
     let tools = reveal * (1.0 - picker.openness) * (1.0 - seek);
     let pressable = enabled && reveal >= PRESSABLE;
-    let resting_pressable = pressable || (enabled && settled_under_pointer(key, reveal));
+    let settled = settled_under_pointer(key, reveal);
+    let resting_pressable = pressable || (enabled && settled);
     let free = pressable && !picker.open;
     let rates = speed::rate_layout(m, width);
     let hold = |slot: usize| -> Option<Hold> {

@@ -210,7 +210,7 @@ const fn spec(command: Command, title: &'static str) -> CommandSpec {
     }
 }
 
-const fn variant(arg: &'static str, title: &'static str) -> Variant {
+pub(crate) const fn variant(arg: &'static str, title: &'static str) -> Variant {
     Variant {
         arg,
         title,
@@ -637,11 +637,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec(Command::PlaybackSpeed, "Playback Speed")
         .symbol("gauge.with.needle")
         .page()
-        .variants(&[
-            variant("faster", "Speed Up Playback"),
-            variant("slower", "Slow Down Playback"),
-            variant("normal", "Normal Playback Speed"),
-        ]),
+        .variants(crate::mute::PLAYBACK_SPEEDS),
     spec(Command::TogglePageEngine, "Open Page in WebKit"),
     spec(Command::ToggleReader, "Show Reader")
         .bar("Toggle Reading Mode")
