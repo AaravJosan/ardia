@@ -3326,10 +3326,7 @@ impl EntityInputHandler for TextInput {
             ));
         }
         let Some(line) = self.viewport.layout() else {
-            return Some(Bounds::new(
-                point(bounds.left(), bounds.top()),
-                size(px(0.), bounds.size.height),
-            ));
+            return Some(Bounds::new(bounds.origin, size(px(0.), bounds.size.height)));
         };
         let range = self.range_from_utf16(&range_utf16);
         Some(Bounds::from_corners(
@@ -4600,6 +4597,11 @@ mod tests {
                 );
             })
         });
+        cx.run_until_parked();
+        let painted = cx.update(|window, cx| {
+            input.update(cx, |i, cx| i.bounds_for_range(0..0, bounds, window, cx))
+        });
+        assert_eq!(painted.map(|b| b.origin), Some(bounds.origin));
     }
 
     #[gpui::test]
