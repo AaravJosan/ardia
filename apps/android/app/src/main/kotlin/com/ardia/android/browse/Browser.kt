@@ -40,14 +40,17 @@ import com.ardia.mobile.TabsSnapshot
 import com.ardia.mobile.Transition
 import com.ardia.phone.NativePictureInPicture
 import java.lang.ref.WeakReference
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -62,7 +65,7 @@ data class SearchSession(val origin: SearchOrigin, val text: String, val editsTa
 
 enum class LibrarySection { History, Bookmarks, ReadingList, Downloads }
 
-data class LinkMenu(val tabId: String, val target: PressTarget)
+data class LinkMenu(val tabId: String, val target: PressTarget, val isPrivate: Boolean = false, val inPeek: Boolean = false)
 
 class Browser(
     private val context: Context,
@@ -101,6 +104,9 @@ class Browser(
 
     private val shownPageState = MutableStateFlow<Page?>(null)
     val shownPage: StateFlow<Page?> = shownPageState.asStateFlow()
+
+    private val peekState = MutableStateFlow<Peek?>(null)
+    val peek: StateFlow<Peek?> = peekState.asStateFlow()
 
     private val noticeFlow = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val notices = noticeFlow.asSharedFlow()
@@ -242,6 +248,13 @@ class Browser(
         carryEngineMediaSettings(store, PageMediaSettingsStore(context).current)
         scope.launch { store.settingValues.map(::mediaSettingsOf).distinctUntilChanged().collect(::setMediaSettings) }
         runAutoArchive()
+        scope.launch {
+            combine(store.snapshot, surfaceState) { snapshot, surface -> snapshot to surface }.collect { (snapshot, surface) ->
+                val peek = peekState.value ?: return@collect
+                val ids = buildSet { snapshot.open.forEach { add(it.id) }; snapshot.privates.forEach { add(it.id) } }
+                if (!LinkPeek.keepsOpen(peek.sourceTabId, snapshot.selectedId, ids, surface == Surface.Browsing)) endPeek(lingers = false)
+            }
+        }
         val selected = store.snapshot.value.selected()
         if (selected != null) {
             incognitoState.value = selected.isPrivate
@@ -298,6 +311,7 @@ class Browser(
 
     private fun showTabKeepingLine(id: String) {
         val tab = tab(id) ?: return
+        peekState.value?.let { if (!LinkPeek.keepsOpenOnShow(it.sourceTabId, id)) endPeek(lingers = false) }
         if (store.snapshot.value.selectedId != id) store.apply(TabAction.Select(id))
         incognitoState.value = tab.isPrivate
         closeTransient()
@@ -321,6 +335,7 @@ class Browser(
     }
 
     fun showDeck() {
+        endPeek(lingers = false)
         val page = shownPageState.value
         if (page != null) {
             capture(page)
@@ -348,6 +363,7 @@ class Browser(
     }
 
     fun showStart() {
+        endPeek(lingers = false)
         closeTransient()
         surfaceState.value = Surface.Start
         shownPageState.value = null
@@ -443,11 +459,20 @@ class Browser(
         showTab(id)
     }
 
-    fun openTab(url: String, origin: TabOrigin, isPrivate: Boolean, select: Boolean = true, after: String? = store.snapshot.value.selectedId, spaceId: String? = null): String? {
+    fun openTab(
+        url: String,
+        origin: TabOrigin,
+        isPrivate: Boolean,
+        select: Boolean = true,
+        after: String? = store.snapshot.value.selectedId,
+        spaceId: String? = null,
+        title: String? = null,
+        savedState: ByteArray? = null,
+    ): String? {
         val insertAfter = if (!isPrivate && tab(after)?.isPrivate == true) null else after
         val request = OpenRequest(
             url = url,
-            title = null,
+            title = title,
             origin = origin,
             isPrivate = isPrivate,
             after = insertAfter,
@@ -460,8 +485,14 @@ class Browser(
         val opened = change.opened ?: return null
         NativeTelemetry.countPublic(Counted.TabsOpened, opened.isPrivate)
         val kind = if (origin == TabOrigin.LINK) VisitKind.Link else VisitKind.Typed
-        val page = engine.open(opened.id, PageSetup.fresh(url, kind, isPrivate = opened.isPrivate))
+        val setup = if (savedState == null) {
+            PageSetup.fresh(url, kind, isPrivate = opened.isPrivate)
+        } else {
+            PageSetup(url = url, title = title.orEmpty(), isPrivate = opened.isPrivate, savedState = savedState, firstVisit = kind)
+        }
+        val page = engine.open(opened.id, setup)
         watch(page)
+        if (savedState != null) recordCarriedVisit(opened.id, page, url, title.orEmpty(), transitionOf(kind))
         if (select) showTab(opened.id)
         return opened.id
     }
@@ -483,6 +514,7 @@ class Browser(
     }
 
     fun closeTab(id: String) {
+        if (peekState.value?.sourceTabId == id) endPeek(lingers = false)
         val wasSelected = store.snapshot.value.selectedId == id
         val tab = tab(id)
         store.apply(TabAction.Close(id))
@@ -599,7 +631,7 @@ class Browser(
 
     fun back(): Boolean {
         if (NativePictureInPicture.isFullscreenShowing) {
-            val active = shownPageState.value?.fullscreen?.value
+            val active = shownPageState.value?.fullscreen?.value ?: peekState.value?.page?.fullscreen?.value
             if (active != null) active.exit() else NativePictureInPicture.hideFullscreen("back")
             return true
         }
@@ -610,6 +642,10 @@ class Browser(
         }
         if (linkMenuState.value != null) {
             linkMenuState.value = null
+            return true
+        }
+        if (peekState.value != null) {
+            closePeek()
             return true
         }
         if (pageMenuState.value) {
@@ -738,6 +774,7 @@ class Browser(
     suspend fun clearOnLeaving() {
         if (!store.flag(SettingKey.CLEAR_DATA_ON_EXIT)) return
         NativeTelemetry.count(Counted.DataClearedOnLeaving)
+        endPeek(lingers = false)
         reading.closeResearch()
         reading.closeReader()
         reading.closeSummary()
@@ -792,17 +829,7 @@ class Browser(
             launch {
                 page.events.collect { event -> handle(id, page, event) }
             }
-            launch {
-                var shown: FullscreenVideo? = null
-                page.fullscreen.drop(1).collect { video ->
-                    if (video != null) {
-                        NativePictureInPicture.showFullscreen(hostActivity?.get(), video, id)
-                        shown = video
-                    } else {
-                        NativePictureInPicture.endFullscreen(shown, "the page left fullscreen")
-                    }
-                }
-            }
+            launch { followFullscreen(id, page) }
             launch {
                 var previousIcon: String? = null
                 var icon: String? = null
@@ -817,6 +844,18 @@ class Browser(
                         }
                         describe(id, page, title, icon, theme)
                     }
+            }
+        }
+    }
+
+    private suspend fun followFullscreen(id: String, page: Page) {
+        var shown: FullscreenVideo? = null
+        page.fullscreen.drop(1).collect { video ->
+            if (video != null) {
+                NativePictureInPicture.showFullscreen(hostActivity?.get(), video, id)
+                shown = video
+            } else {
+                NativePictureInPicture.endFullscreen(shown, "the page left fullscreen")
             }
         }
     }
@@ -850,7 +889,7 @@ class Browser(
             }
             is PageEvent.OpenWindow -> openPopup(page, event.popup)
             is PageEvent.Download -> downloads.ask(event.download)
-            is PageEvent.LongPress -> linkMenuState.value = LinkMenu(id, event.target)
+            is PageEvent.LongPress -> linkMenuState.value = LinkMenu(id, event.target, page.isPrivate)
             PageEvent.CloseRequested -> closeTab(id)
             is PageEvent.ExternalAppMissing -> notice("No app can open this link")
             is PageEvent.ProcessEnded -> Log.w(TAG, "page $id process ended: ${event.outcome}")
@@ -883,7 +922,8 @@ class Browser(
 
     private fun openPopup(opener: Page, popup: PopupRequest) {
         val url = popup.url ?: "about:blank"
-        val request = OpenRequest(url, null, TabOrigin.LINK, opener.isPrivate, opener.id, true, null, null, null)
+        val after = LinkPeek.popupParent(opener.id, peekState.value?.takeIf { it.id == opener.id }?.sourceTabId)
+        val request = OpenRequest(url, null, TabOrigin.LINK, opener.isPrivate, after, true, null, null, null)
         val change = store.apply(TabAction.Open(request)) ?: return
         val opened = change.opened ?: return
         val page = runCatching { engine.openPopup(opened.id, popup) }.getOrNull() ?: run {
@@ -899,6 +939,93 @@ class Browser(
         linkMenuState.value = null
         val id = openTab(url, TabOrigin.LINK, privately, select = !background)
         if (background && id != null) notice(if (privately) "Opened in a new Incognito tab" else "Opened in a new tab")
+    }
+
+    fun peekLink(menu: LinkMenu, url: String) {
+        linkMenuState.value = null
+        val source = tab(menu.tabId) ?: return
+        if (!LinkPeek.opens(source.id, store.snapshot.value.selectedId, surfaceState.value == Surface.Browsing)) return
+        endPeek(lingers = false)
+        val id = LinkPeek.ID_PREFIX + UUID.randomUUID()
+        val page = runCatching { engine.open(id, PageSetup.fresh(url, VisitKind.Link, isPrivate = source.isPrivate)) }.getOrNull()
+        if (page == null) {
+            notice("Couldn’t peek this link")
+            return
+        }
+        watchPeek(page)
+        peekState.value = Peek(id, source.id, source.isPrivate, url, page)
+        engine.show(id)
+    }
+
+    fun closePeek() {
+        endPeek(lingers = true)
+    }
+
+    fun openPeekAsTab() {
+        val peek = peekState.value ?: return
+        val state = peek.page.state.value
+        val promotion = LinkPeek.promotion(peek.url, peek.sourceTabId, peek.isPrivate, state.url, state.title)
+        val saved = peek.page.saveState()
+        peekState.value = null
+        val id = runCatching {
+            openTab(promotion.url, TabOrigin.LINK, promotion.isPrivate, select = true, after = promotion.after, title = promotion.title, savedState = saved)
+        }.getOrNull()
+        forgetPage(peek.id)
+        if (id == null) {
+            notice("Couldn’t open this page in a tab")
+            reshowAfterPeek(peek)
+        }
+    }
+
+    private fun endPeek(lingers: Boolean) {
+        val peek = peekState.value ?: return
+        peekState.value = null
+        watches.remove(peek.id)?.cancel()
+        if (lingers) {
+            scope.launch {
+                delay(LinkPeek.LINGER_MILLIS)
+                forgetPage(peek.id)
+            }
+            reshowAfterPeek(peek)
+        } else {
+            forgetPage(peek.id)
+        }
+    }
+
+    private fun reshowAfterPeek(peek: Peek) {
+        if (surfaceState.value != Surface.Browsing || store.snapshot.value.selectedId != peek.sourceTabId) return
+        val page = shownPageState.value?.takeIf { it.id == peek.sourceTabId } ?: return
+        if (engine.existing(page.id) == null) return
+        engine.open(page.id, PageSetup(url = page.state.value.url, isPrivate = page.isPrivate))
+        engine.show(page.id)
+    }
+
+    private fun watchPeek(page: Page) {
+        val id = page.id
+        watches.remove(id)?.cancel()
+        watches[id] = scope.launch {
+            launch { page.events.collect { event -> handlePeek(page, event) } }
+            launch { followFullscreen(id, page) }
+        }
+    }
+
+    private fun handlePeek(page: Page, event: PageEvent) {
+        when (event) {
+            is PageEvent.Visited -> Unit
+            is PageEvent.OpenWindow -> openPopup(page, event.popup)
+            is PageEvent.Download -> downloads.ask(event.download)
+            is PageEvent.LongPress -> linkMenuState.value = LinkMenu(page.id, event.target, page.isPrivate, inPeek = true)
+            PageEvent.CloseRequested -> if (peekState.value?.id == page.id) closePeek()
+            is PageEvent.ExternalAppMissing -> notice("No app can open this link")
+            is PageEvent.ProcessEnded -> Log.w(TAG, "peek ${page.id} process ended: ${event.outcome}")
+        }
+    }
+
+    private fun recordCarriedVisit(id: String, page: Page, url: String, title: String, transition: Transition) {
+        val navigation = (navigations[id] ?: 0L) + 1
+        navigations[id] = navigation
+        committed[id] = url
+        commit(id, page, navigation, url, title, transition)
     }
 
     fun openExternally(url: String) {
