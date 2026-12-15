@@ -2169,8 +2169,7 @@ impl AppCoordinator {
     }
 
     pub fn focus_platform_window(&self) {
-        let window = self.platform_window();
-        self.focus_browser_window(window.as_ref());
+        self.focus_browser_window(self.platform_window().as_ref());
     }
 
     pub fn command_window(&self, state: &ardia_state::BrowserState) -> Option<WindowId> {
@@ -3605,7 +3604,8 @@ impl UiHost for AppCoordinator {
     }
 
     fn run_app_command(&self, window: WindowId, command: &str) {
-        if let Err(problem) = self.run_command_at(command, None, Some(window), None) {
+        let target = Some(window).filter(|w| w.as_str() != ardia_ui::little_search::WINDOW_ID);
+        if let Err(problem) = self.run_command_at(command, None, target, None) {
             log::debug!("{command} didn't run: {problem}");
         }
     }

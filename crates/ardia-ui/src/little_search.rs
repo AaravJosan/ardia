@@ -19,6 +19,7 @@ use crate::omnibox::{
     CommandPanel, Disposition, IndexReady, Outcome, PanelKey, PanelRequest, SUGGESTION_LIMIT,
     Variant,
 };
+use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::text_input::{AcceptCompletion, Backspace, InputEvent, TextInput};
 use crate::scale::px;
@@ -333,7 +334,11 @@ impl LittleSearchView {
                 Outcome::Stay
             }
             PanelKey::Tab => {
+                let before = (self.panel.scope.clone(), self.panel.typed().to_owned());
                 self.panel.tab_key(&state, &self.window_id, false, now, cx);
+                if (self.panel.scope.clone(), self.panel.typed().to_owned()) != before {
+                    self.request_providers(window, cx);
+                }
                 Outcome::Stay
             }
             PanelKey::LeaveScope => {
@@ -382,11 +387,8 @@ impl LittleSearchView {
                     .after_removal(&state, &self.window_id, ardia_state::store::now_ms(), cx);
             }
             Outcome::Command(id) => {
-                let target = self.state.focus_order.first().cloned();
                 self.dismiss(window, cx);
-                if let Some(target) = target {
-                    self.host.run_app_command(target, &id);
-                }
+                self.host.run_app_command(self.window_id.clone(), &id);
             }
             Outcome::Stay
             | Outcome::Go { .. }
@@ -462,9 +464,11 @@ impl LittleSearchView {
             Suggestion::Search { .. } | Suggestion::Provider { .. } => Icon::Search,
             _ => Icon::Globe,
         };
-        let hint = crate::omnibox::labels::row_hint(s);
+        let spoken = subtitle.iter().fold(title.clone(), |a, b| a + " — " + b);
         div()
             .id(("little-search-row", index))
+            .a11y(Role::ListBoxOption, spoken)
+            .aria_selected(selected)
             .h(px(ROW_HEIGHT))
             .mx(px(LIST_PADDING))
             .px(px(12.0))
@@ -514,7 +518,7 @@ impl LittleSearchView {
                             .child(SharedString::from(subtitle))
                     })),
             )
-            .children(hint.map(|hint| {
+            .children(crate::omnibox::labels::row_hint(s).map(|hint| {
                 div()
                     .flex_none()
                     .text_size(px(crate::omnibox::view::font_small()))
