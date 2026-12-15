@@ -1,10 +1,4 @@
-//! Blocked pop-ups belong to the document that blocked them. Chromium's blocker forgets its list
-//! when a tab commits another document and WebKit keeps its list per history item, so the rows
-//! `PromptBook` mirrors for the tab have to go at the same moment. Left behind, they name the
-//! old site in the prompt, make the next blocked pop-up look like a later one (the prompt then
-//! never opens) and send "Always Deny" to the old site.
-
-use ardia_engine::Services;
+use ardia_engine::{EngineTabId, Services};
 use ardia_state::windows::Popover;
 use ardia_state::{Action, TabId};
 use ardia_ui::host_data::HostTopics;
@@ -47,9 +41,6 @@ impl AppCoordinator {
             let Some(me) = me.upgrade() else {
                 return;
             };
-            // The reply can land after the tab moved on: its rows are gone by then, and a list
-            // opened for them would sit empty and keep the next page's first pop-up from opening
-            // it. Rows of another site belong to a block that asks for itself.
             let still_listed = me
                 .bridge
                 .lock()
@@ -70,12 +61,20 @@ impl AppCoordinator {
         });
     }
 
-    /// The tab committed another document: the pop-ups its last one blocked are no longer
-    /// listed, and a list that shows them closes.
-    pub(crate) fn drop_blocked_popups_of_left_document(&self, tab: &TabId) {
-        if !self.bridge.lock().prompts.forget_popups(tab) {
-            return;
+    pub(crate) fn drop_prompts_of_left_document(
+        &self,
+        tab: Option<&TabId>,
+        chromium_page: Option<EngineTabId>,
+    ) {
+        self.drop_app_link_asks_of_left_document(tab, chromium_page);
+        if let Some(tab) = tab {
+            self.drop_blocked_popups_of_left_document(tab);
         }
+    }
+
+    fn drop_blocked_popups_of_left_document(&self, tab: &TabId) {
+        let forgot = self.bridge.lock().prompts.forget_popups(tab);
+        let mut closed = false;
         if let Some(window) = self.window_of(tab) {
             let listed_open = self
                 .store
@@ -89,8 +88,11 @@ impl AppCoordinator {
                     window,
                     popover: None,
                 });
+                closed = true;
             }
         }
-        self.signal.emit(HostTopics::SITE);
+        if forgot || closed {
+            self.signal.emit(HostTopics::SITE);
+        }
     }
 }

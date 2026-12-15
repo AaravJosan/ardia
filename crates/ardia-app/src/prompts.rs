@@ -319,8 +319,6 @@ impl PromptBook {
         self.popups.get(tab).map_or(&[], Vec::as_slice)
     }
 
-    /// Forgets the tab's blocked pop-ups, as the blocker does when the tab commits another
-    /// document. True when there were any.
     pub fn forget_popups(&mut self, tab: &TabId) -> bool {
         self.popups
             .remove(tab)

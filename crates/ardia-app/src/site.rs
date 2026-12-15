@@ -1451,6 +1451,25 @@ mod tests {
             None,
             "a settings reply that lands after the page moved on opens no empty list"
         );
+        block("only", "https://here.example");
+        assert_eq!(popover(), Some(Popover::BlockedPopups));
+        world.app.open_blocked_popup(&tab, "only", false);
+        assert!(held().is_empty());
+        assert_eq!(popover(), Some(Popover::BlockedPopups));
+        world
+            .engine
+            .emit(EngineEvent::DocumentCommitted { tab: page });
+        settle();
+        assert_eq!(
+            popover(),
+            None,
+            "a list whose last row was opened one by one closes with its page"
+        );
+        block("wk", "https://here.example");
+        assert_eq!(held(), ["wk"]);
+        world.app.drop_prompts_of_left_document(Some(&tab), None);
+        assert!(held().is_empty());
+        assert_eq!(popover(), None);
     }
 
     #[test]
