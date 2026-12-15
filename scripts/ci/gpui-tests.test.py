@@ -1479,7 +1479,8 @@ class ScopeTest(unittest.TestCase):
             for name in names
         ]
         metadata = {"packages": packages, "workspace_members": list(names)}
-        with patch.object(self.planner.subprocess, "check_output", return_value=json.dumps(metadata)):
+        with patch.object(self.planner, "tomllib", None), \
+                patch.object(self.planner.subprocess, "check_output", return_value=json.dumps(metadata)):
             discovered = self.planner.cargo_packages()
         self.assertEqual({package["name"] for package in discovered.values()}, set(names))
         for scope in (
@@ -2105,6 +2106,84 @@ class WindowsArchiveTest(unittest.TestCase):
             gpui.run_gpui_windows_checks(standard)
         with self.assertRaisesRegex(ValueError, "found 0"):
             gpui.run_gpui_windows_checks(standard[1:])
+
+    def test_tomllib_workspace_packages_match_cargo_metadata_and_unify_crates_exclude_foreign_dirty_only(self):
+        spec = importlib.util.spec_from_file_location("gpui_plan_verify", Path(__file__).with_name("gpui-plan.py"))
+        planner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(planner)
+        discovered = planner.cargo_packages()
+        self.assertIn("crates/ardia-app", discovered)
+        self.assertIn("third_party/gpui/gpui", discovered)
+        with patch.object(planner, "tomllib", None):
+            from_cargo = planner.cargo_packages()
+        self.assertEqual(set(discovered), set(from_cargo))
+        for rel, entry in discovered.items():
+            self.assertEqual(entry["name"], from_cargo[rel]["name"])
+            expected_deps = {str(Path(d["path"]).resolve()) for d in from_cargo[rel]["dependencies"] if d.get("path")}
+            actual_deps = {str(Path(d["path"]).resolve()) for d in entry["dependencies"] if d.get("path")}
+            self.assertEqual(actual_deps, expected_deps, rel)
+        scoped = planner.plan(discovered, ["crates/ardia-state/src/lib.rs"])
+        full = planner.plan(discovered, [], full=True)
+        self.assertEqual(scoped["linux_unify_crates_csv"], full["linux_crates_csv"])
+        mixed = planner.plan(discovered, ["crates/ardia-engine/src/windows.rs", "crates/ardia-ui/src/lib.rs"])
+        self.assertIn("gpui", mixed["macos_unify_crates_csv"].split(","))
+        self.assertIn("gpui_apple", mixed["macos_unify_crates_csv"].split(","))
+        self.assertNotIn("ardia-engine", mixed["macos_unify_crates_csv"].split(","))
+
+    def test_prune_stale_executables_removes_only_superseded_same_stem_binaries(self):
+        deps = self.root / "target" / "debug" / "deps"
+        deps.mkdir(parents=True)
+        active = deps / "ardia_app-0123456789abcdef"
+        stale = deps / "ardia_app-fedcba9876543210"
+        active_win = deps / "ardia_ui-1111111111111111.exe"
+        stale_win = deps / "ardia_ui-2222222222222222.exe"
+        rlib = deps / "libardia_app-fedcba9876543210.rlib"
+        rmeta = deps / "libardia_app-fedcba9876543210.rmeta"
+        unrelated = deps / "other_bin-3333333333333333"
+        for item, size in ((active, 100), (stale, 2048), (active_win, 100), (stale_win, 4096), (rlib, 512), (rmeta, 256), (unrelated, 512)):
+            item.write_bytes(b"x" * size)
+        with contextlib.redirect_stdout(io.StringIO()):
+            count, reclaimed = gpui.prune_stale_executables([active, active_win])
+        self.assertEqual(count, 2)
+        self.assertEqual(reclaimed, 2048 + 4096)
+        self.assertTrue(active.exists())
+        self.assertTrue(active_win.exists())
+        self.assertFalse(stale.exists())
+        self.assertFalse(stale_win.exists())
+        self.assertTrue(rlib.exists())
+        self.assertTrue(rmeta.exists())
+        self.assertTrue(unrelated.exists())
+
+    def test_unify_crates_builds_full_feature_set_while_running_only_selected_packages(self):
+        built_flags = []
+        listed_calls = []
+
+        def fake_build(flags, expected_harnesses=(), **kwargs):
+            built_flags.append((flags, list(expected_harnesses)))
+            return {}, []
+
+        def fake_list(flags, allowed_packages=None, custom_harnesses=(), filter_expr=None, partition=None):
+            listed_calls.append((flags, allowed_packages, filter_expr))
+            return {"rust-suites": {}}, {"ardia-state/ardia_state/t1"}, set(), {("ardia-state::ardia_state", "t1"): "ardia-state/ardia_state/t1"}, ["ardia-state::ardia_state"]
+
+        output = self.root / "linux-unify.json"
+        with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
+            stack.enter_context(patch.object(gpui, "build_all_tests", side_effect=fake_build))
+            stack.enter_context(patch.object(gpui, "list_nextest", side_effect=fake_list))
+            stack.enter_context(patch.object(gpui, "run_nextest", return_value={"ardia-state/ardia_state/t1"}))
+            stack.enter_context(patch.object(gpui, "run_doctests", return_value=(1, 0)))
+            gpui.run_linux(
+                ["ardia-state"],
+                output,
+                run_harnesses=False,
+                unify_packages=["ardia-state", "ardia-app", "gpui", "gpui_linux", "gpui_platform"],
+            )
+        self.assertIn("gpui", built_flags[0][0])
+        self.assertIn("ardia-app/attached-harness", built_flags[0][0])
+        self.assertIn("gpui_platform/x11", built_flags[0][0])
+        self.assertEqual(built_flags[0][1], [])
+        self.assertEqual(listed_calls[0][1], {"ardia-state"})
+        self.assertEqual(listed_calls[0][2], "package(=ardia-state)")
 
 
 if __name__ == "__main__":

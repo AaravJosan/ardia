@@ -271,7 +271,7 @@ test("gpui.yml uploads a dmg of the selected macOS bundle and GPUI crates requir
   const text = workflow("gpui.yml");
   const bundle = text.match(/^  bundle:\n((?: {4}[^\n]*\n|\n)+)/m)?.[1];
   assert.ok(bundle, "gpui.yml has a bundle job");
-  assert.match(bundle, /hdiutil create -quiet -volname "\$volume" -srcfolder "\$RUNNER_TEMP\/gpui-app\/Ardia\.app" -srcfolder "\$readme" -ov -format UDZO "\$DMG"/);
+  assert.match(bundle, /hdiutil create -quiet -volname "\$volume" -srcfolder "\$RUNNER_TEMP\/gpui-app\/Ardia\.app" -srcfolder "\$readme" -ov -format UDZO -imagekey zlib-level=1 "\$DMG"/);
   assert.match(bundle, /^          volume="Ardia-PR-\$PR"$/m);
   assert.match(bundle, /^          built=\$\(git rev-parse HEAD\)\n/m, "the README names the merge commit the checkout built, not only the head");
   assert.match(bundle, /^          Ardia Dev for pull request \$PR: built from \$built, its head$/m);
@@ -365,19 +365,19 @@ test("gpui.yml builds the Windows tests once, runs them in shards by the plan's 
   }
 });
 
-test("GPUI scope requires both the harness tests and the pinned toolchain before planning", () => {
+test("GPUI scope requires the harness tests to pass before planning without downloading rustup", () => {
   const scope = workflow("gpui.yml").split("\n      - id: scope\n")[1].match(/        run: \|\n((?: {10}[^\n]*\n)+)/)[1];
+  assert.doesNotMatch(scope, /rustup\.sh/, "gpui-plan.py reads Cargo.toml directly with tomllib");
   const commands = [
-    'function scripts/ci/rustup.sh { return "$INSTALL_STATUS"; }',
     'python3() { if [ "$2" = scripts/ci/gpui-tests.test.py ]; then return "$TEST_STATUS"; fi; echo "$*"; }',
     scope,
   ].join("\n");
-  for (const [install, tests] of [[0, 0], [0, 2], [3, 0], [3, 2]]) {
+  for (const tests of [0, 2]) {
     const result = spawnSync("bash", ["-eo", "pipefail", "-c", commands], {
-      encoding: "utf8", env: { GITHUB_EVENT_NAME: "push", INSTALL_STATUS: String(install), TEST_STATUS: String(tests) },
+      encoding: "utf8", env: { GITHUB_EVENT_NAME: "push", TEST_STATUS: String(tests) },
     });
-    assert.equal(result.status === 0, !install && !tests, result.stderr);
-    assert.equal(result.stdout.trim(), install || tests ? "" : "-I scripts/ci/gpui-plan.py --full");
+    assert.equal(result.status === 0, !tests, result.stderr);
+    assert.equal(result.stdout.trim(), tests ? "" : "-I scripts/ci/gpui-plan.py --full");
   }
 });
 
