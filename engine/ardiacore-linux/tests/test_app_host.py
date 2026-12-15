@@ -463,7 +463,7 @@ Log("stop_fn_(now)", 'x', 1'000);
         self.assertIn('const bool was_hidden =\n        !shown_in_browser && old_contents && ShownByHost(old_contents) == false;', replace)
         self.assertIn('} else if (hidden) {\n                NoteTabShownByHost(contents, false);\n              }', replace)
 
-    def test_hosted_link_previews_move_above_the_hovered_link(self):
+    def test_hosted_link_previews_move_to_the_top_of_the_page(self):
         patch = (REPO / 'engine/patches/chromium-hosted-link-preview.patch').read_text()
         self.assertIn('chromium chromium-hosted-link-preview.patch linux',
                       (REPO / 'engine/patches/series').read_text().splitlines())
@@ -489,7 +489,7 @@ struct Bubble {
   Size size_;
   gfx::Rect bounds{};
   bool rtl = false, contains_mouse_ = false;
-  int moves = 0;
+  int moves = 0, ordinary_moves = 0;
 """ + added_code('bool stay_in_page_') + added_code('void SetStayInPage') + r"""
   void SetBounds(gfx::Rect rect) { bounds = rect; ++moves; }
   void RepositionPopup() {
@@ -508,9 +508,10 @@ struct Bubble {
   void ReplaceExpandedLink(Point last_mouse_moved_location_) {
 """ + added_code('if (is_expanded_ && !url.is_empty())') + r"""
   }
-  void Move(int x, int y) {
+  void CheckMove(int x, int y, int expected_y) {
     contains_mouse_ = true;
     AvoidMouse({x, y});
+    assert(bounds.y == expected_y);
   }
   void AvoidMouse(Point location) {
     const int kMousePadding = 20;
@@ -521,7 +522,6 @@ struct Bubble {
 """ + added_code('const bool at_top') + r"""
     ++ordinary_moves;
   }
-  int ordinary_moves = 0;
 };
 void check(bool normal, bool supports_strip, bool hosted, bool rtl = false) {
   const auto GetIsNormalType = [=] { return normal; };
@@ -530,7 +530,7 @@ void check(bool normal, bool supports_strip, bool hosted, bool rtl = false) {
   auto* bubble = &preview;
 """ + configure[1:] + r"""
   if (!hosted) {
-    preview.Move(356, 769);
+    preview.CheckMove(356, 769, 0);
     assert(preview.ordinary_moves == 1 && !preview.moves);
     preview.Exit();
     assert(preview.bounds.y == 747);
@@ -540,34 +540,35 @@ void check(bool normal, bool supports_strip, bool hosted, bool rtl = false) {
   preview.position_.left = rtl ? 646 : -1;
   const int x = rtl ? 1069 : 356;
   preview.RepositionPopup();
-  preview.Move(x, 727);
-  assert(preview.bounds.y == 747);
-  preview.Move(x, 728);
-  assert(preview.bounds.x == (rtl ? 918 : 271) && preview.bounds.y == 129);
+  constexpr int top = 129, bottom = 747;
+  preview.CheckMove(x, 727, bottom);
+  preview.CheckMove(x, 728, top);
+  assert(preview.bounds.x == (rtl ? 918 : 271));
   const int moves = preview.moves;
-  preview.Move(x, 724);
+  preview.CheckMove(x, 724, top);
   assert(preview.moves == moves);
-  preview.Move(x, 723);
-  assert(preview.bounds.y == 747);
-  preview.Move(rtl ? 883 : 542, 769);
-  assert(preview.bounds.y == 747);
+  preview.CheckMove(x, 723, bottom);
+  preview.CheckMove(rtl ? 897 : 527, 769, bottom);
+  preview.CheckMove(rtl ? 898 : 526, 769, top);
+  preview.CheckMove(rtl ? 894 : 530, 769, top);
+  preview.CheckMove(rtl ? 893 : 531, 769, bottom);
   preview.ReplaceExpandedLink({x, 769});
-  assert(preview.bounds.y == 129);
+  assert(preview.bounds.y == top);
   const int moves_before_exit = preview.moves;
   preview.Exit();
   preview.ReplaceExpandedLink({x, 400});
-  assert(preview.moves == moves_before_exit && preview.bounds.y == 129);
+  assert(preview.moves == moves_before_exit && preview.bounds.y == top);
   preview.size_.w = 480;
   preview.RepositionPopup();
-  assert(preview.bounds.y == 129 && preview.bounds.width == 480);
+  assert(preview.bounds.y == top && preview.bounds.width == 480);
   preview.HideInstantly();
   preview.size_.w = 236;
   preview.RepositionPopup();
-  assert(preview.bounds.y == 747);
+  assert(preview.bounds.y == bottom);
   preview.page.h = 90;
   preview.position_.top = 46;
-  preview.Move(x, 160);
-  assert(!preview.show_at_top_);
+  preview.RepositionPopup();
+  preview.CheckMove(x, 160, 176);
   assert(!preview.ordinary_moves);
 }
 int main() {
