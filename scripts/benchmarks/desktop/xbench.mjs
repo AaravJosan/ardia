@@ -651,9 +651,10 @@ async function makeTemplate(name) {
     writeFileSync(join(dir, "home/data/onboarding.json"), JSON.stringify({ version: 1, completedAt: 1 }));
   }
   log(`making ${name}'s template profile`);
-  const app = await new Instance(name, dir).launch(null);
+  const app = new Instance(name, dir);
   let version;
   try {
+    await app.launch(null);
     version = await app.ready();
     await app.hold(3000);
     await app.cdp.call("Target.createTarget", { url: pageUrl("seed") });

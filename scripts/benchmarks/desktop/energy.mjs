@@ -569,8 +569,9 @@ async function makeTemplate(name) {
     writeFileSync(join(dir, "home/data/onboarding.json"), JSON.stringify({ version: 1, completedAt: 1 }));
   }
   log(`making ${name}'s template profile`);
-  const app = await new Instance(name, dir, "visible").launch();
+  const app = new Instance(name, dir, "visible");
   try {
+    await app.launch();
     await app.hold(3000);
     await app.cdp.call("Target.createTarget", { url: "https://en.wikipedia.org/wiki/Main_Page" });
     await app.hold(90_000);
