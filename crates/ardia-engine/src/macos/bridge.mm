@@ -1372,6 +1372,32 @@ bool Listening() {
   return Decide(@{@"question" : @"listening"}, false);
 }
 
+bool FrontWindowIsFullScreen(ArdiaCoreProfile *profile) {
+  NSArray<ArdiaCoreWindow *> *windows = [Windows() liveObjects];
+  for (NSWindow *window in NSApp.orderedWindows)
+    for (ArdiaCoreWindow *core in windows)
+      if (core.window == window && core.activeProfile == profile)
+        return (window.styleMask & NSWindowStyleMaskFullScreen) || core.actedFullScreen;
+  return false;
+}
+
+void ChromeMakesAppWindow(ArdiaCoreProfile *profile) {
+  static bool joinFullScreenSpace = false;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    Class chromeWindow = NSClassFromString(@"NativeWidgetMacNSWindow");
+    ardia_runtime::ReplaceMethod(chromeWindow, @selector(setCollectionBehavior:), ^id(IMP original) {
+      return ^(NSWindow *window, NSWindowCollectionBehavior behavior) {
+        if (joinFullScreenSpace && !window.visible && (behavior & NSWindowCollectionBehaviorFullScreenPrimary))
+          behavior = (behavior & ~NSWindowCollectionBehaviorFullScreenPrimary) | NSWindowCollectionBehaviorFullScreenAuxiliary;
+        ((void (*)(id, SEL, NSWindowCollectionBehavior))original)(window, @selector(setCollectionBehavior:), behavior);
+      };
+    });
+  });
+  joinFullScreenSpace = FrontWindowIsFullScreen(profile);
+  dispatch_async(dispatch_get_main_queue(), ^{ joinFullScreenSpace = false; });
+}
+
 }
 
 @implementation ABEngineDelegate
@@ -1419,6 +1445,7 @@ bool Listening() {
 }
 
 - (ArdiaCoreWindow *)engineWindowForNewBrowserOfProfile:(ArdiaCoreProfile *)profile type:(NSString *)type {
+  if ([type isEqualToString:@"app"]) ChromeMakesAppWindow(profile);
   const uint64_t profileId = ProfileIdent(profile);
   const uint64_t answer = Hosted() && gHost.new_window ? gHost.new_window(gHost.context, profileId, type.UTF8String ?: "") : 0;
   if (!answer) return nil;
