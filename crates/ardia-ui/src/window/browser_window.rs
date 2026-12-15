@@ -5572,12 +5572,12 @@ impl BrowserWindowView {
             layout.toolbar += bookmarks_bar;
             self.layout = Some(layout);
         }
-        let share_tab = state
+        let active_id = state
             .active_tab(self.window_id.as_str())
             .map(|tab| tab.id.clone());
         let (share_bar, share_moving) = crate::media::share::bar_height(
             self.window_id.as_str(),
-            share_tab
+            active_id
                 .as_ref()
                 .is_some_and(|tab| self.host.share_bar(tab).is_some()),
             now,
@@ -5618,9 +5618,6 @@ impl BrowserWindowView {
         } else {
             layout.reserve_side_panel_room(extension_room);
         }
-        let active_id = state
-            .active_tab(self.window_id.as_str())
-            .map(|tab| tab.id.clone());
         let panel_card = layout.card;
         let dock_holds = self.dock_holds_page(now);
         let held_page = self.prepare_held_page(
@@ -6124,7 +6121,7 @@ impl BrowserWindowView {
                 share_bar,
                 developer_bar,
                 collapsed_toolbar: collapsed_toolbar.is_some(),
-                share_tab,
+                share_tab: active_id.clone(),
             },
             cx,
         );
