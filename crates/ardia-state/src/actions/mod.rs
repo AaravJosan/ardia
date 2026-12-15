@@ -680,6 +680,11 @@ impl<'a> Tx<'a> {
             Action::MarkPageMade { tab, engine } => self
                 .edit_tab(&tab, Topics::TABS, false, |t| t.page.made_by = engine)
                 .map(|_| ()),
+            Action::MarkNewTabPage { tab } => self
+                .edit_tab(&tab, Topics::LIVE, true, |t| {
+                    t.live.shows_new_tab_page = true
+                })
+                .map(|_| ()),
             Action::RequestAgain { tab } => self
                 .edit_tab(&tab, Topics::LIVE, true, |t| {
                     if t.page.has_page() {

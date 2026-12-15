@@ -287,6 +287,9 @@ impl AppCoordinator {
 
     pub(crate) fn note_new_tab_page_opened(&self, tab: &TabId, choice: &NewTabChoice) {
         self.bridge.lock().new_tab_pages.note_opened(tab, choice);
+        if choice.url.is_some() {
+            self.dispatch_quietly(Action::MarkNewTabPage { tab: tab.clone() });
+        }
     }
 
     pub(crate) fn note_typed_new_tab_page(&self, tab: &TabId, input: &str) {

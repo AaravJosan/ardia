@@ -16,7 +16,7 @@ use crate::profiles::Profile;
 use crate::settings::{AddressBar, Appearance, OnLaunch, Settings, SettingsMeta};
 use crate::shortcuts::{Platform, ShortcutMap, default_sources};
 use crate::splits::{MAX_SPLIT_PANES, SplitView};
-use crate::tabs::{Tab, url_label};
+use crate::tabs::Tab;
 use crate::windows::{BrowserWindow, WindowKind};
 use ardia_theme::{LookSource, PageFrame, Theme};
 use indexmap::IndexMap;
@@ -809,11 +809,11 @@ impl BrowserState {
                 .any(|g| g.pinned && g.window_id == w.id && g.profile_id == w.profile_id)
     }
 
-    fn shows_new_tab_home(&self, tab: &Tab) -> bool {
-        tab.pin.is_none()
-            && self.split_of(tab.id.as_str()).is_none()
-            && crate::new_tab_home::home_url(&self.settings)
-                .is_some_and(|home| url_label(&home) == url_label(&tab.url))
+    fn closes_like_empty_card(&self, tab: &Tab) -> bool {
+        self.is_empty_card_tab(tab)
+            || (tab.live.shows_new_tab_page
+                && tab.pin.is_none()
+                && self.split_of(tab.id.as_str()).is_none())
     }
 
     pub fn leaves_empty_window(&self, tab: &TabId) -> bool {
@@ -829,7 +829,7 @@ impl BrowserState {
         if self.last_tab_keeps_window {
             return self.closing_closes_window(tab);
         }
-        let empty_card = self.is_empty_card_tab(listed) || self.shows_new_tab_home(listed);
+        let empty_card = self.closes_like_empty_card(listed);
         if !empty_card && self.pinned_items_remain_without(tab) {
             return self.closing_closes_window(tab);
         }

@@ -84,6 +84,7 @@ pub struct TabLive {
     pub peek: bool,
     pub fullscreen: bool,
     pub navigation: Option<String>,
+    pub shows_new_tab_page: bool,
     pub discarded: bool,
     pub opened_by_page: bool,
 }
@@ -239,7 +240,7 @@ pub fn single_line(text: &str) -> String {
     out.trim().to_owned()
 }
 
-pub(crate) fn url_label(url: &str) -> String {
+fn url_label(url: &str) -> String {
     let rest = match url.find("://") {
         Some(at)
             if url[..at]

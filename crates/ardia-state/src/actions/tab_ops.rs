@@ -672,6 +672,7 @@ impl Tx<'_> {
             t.page.made_by = made_by;
             t.page.request(&url);
             t.chrome_opened = false;
+            t.live.shows_new_tab_page = false;
             t.live.navigation = Some(url);
             t.live.progress = 0.0;
         }

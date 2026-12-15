@@ -742,12 +742,8 @@ fn leaves_empty_window_matches_reducer_for_cold_top_app() {
 }
 
 #[test]
-fn closing_redirected_new_tab_home_with_a_sleeping_top_app_closes_the_window() {
-    let (mut w, win, blank) = world_with(Some(
-        SettingsPatch::new()
-            .set("newTabOpens", "page")
-            .set("newTabUrl", "example.com"),
-    ));
+fn closing_a_redirected_new_tab_page_closes_the_window_with_a_sleeping_top_app() {
+    let (mut w, win, blank) = world_with(Some(SettingsPatch::new().set("newTabOpens", "page")));
     let t = open_named(&mut w, &win, &["app", "page"]);
     pin_tabs(&mut w, &t[..1], TabPin::TILE);
     load_tabs(&mut w, &t[1..]);
@@ -759,15 +755,22 @@ fn closing_redirected_new_tab_home_with_a_sleeping_top_app_closes_the_window() {
     close_tab(&mut w, &t[1], !leaves);
     assert!(w.state.windows.contains_key(&win));
     let landed = w.active(&win);
-    assert!(w.state.is_empty_card_tab(&w.state.tabs[&landed]));
+    w.act(Action::MarkNewTabPage {
+        tab: landed.clone(),
+    });
     w.act(Action::Navigate {
         tab: landed.clone(),
         input: "https://example.com".into(),
     });
+    assert!(w.state.leaves_empty_window(&landed));
+
+    w.act(Action::MarkNewTabPage {
+        tab: landed.clone(),
+    });
     w.act(Action::UpdatePage {
         tab: landed.clone(),
         update: PageUpdate {
-            url: Some("https://www.example.com/".into()),
+            url: Some("https://mail.example.org/inbox".into()),
             ..PageUpdate::default()
         },
     });
