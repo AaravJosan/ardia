@@ -17,6 +17,7 @@ use crate::widgets::{NativeWidgetRegistry, WidgetContext, WidgetEmitter};
 
 pub type ImagePolicy = Arc<dyn Fn(&ImageKind) -> bool + Send + Sync>;
 pub type ImageLoader = Arc<dyn Fn(ImageKind) -> Option<gpui::ImageSource> + Send + Sync>;
+pub type ImageTracker = Arc<dyn Fn(gpui::EntityId, Vec<ImageKind>, &mut App) + Send + Sync>;
 
 pub struct Materializer<'a> {
     pub snapshot: &'a Arc<Snapshot>,

@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ardia_shell::materialize::{ImageKind, ImageLoader, MAX_LOCAL_IMAGE_BYTES};
+use ardia_shell::materialize::{ImageKind, ImageLoader, ImageTracker, MAX_LOCAL_IMAGE_BYTES};
 use futures::AsyncReadExt as _;
 use gpui::{
-    App, Asset, Global, Image, ImageCacheError, ImageFormat, ImageSource, RenderImage, SharedUri,
-    SvgRenderer, Window,
+    App, Asset, EntityId, Global, Image, ImageCacheError, ImageFormat, ImageSource, RenderImage,
+    SharedUri, SvgRenderer, Window,
 };
 use http_client::AsyncBody;
 use parking_lot::Mutex;
@@ -252,12 +252,9 @@ impl Hash for PluginImageSource {
     }
 }
 
-type DrawPass = (u64, u64);
-
 struct CachedEntry {
     seq: u64,
     last_used: Instant,
-    drawn: DrawPass,
     handle: PluginImageSource,
 }
 
@@ -271,18 +268,44 @@ struct OwnerImageCache {
     next_seq: u64,
     order: BTreeMap<u64, PluginImageKey>,
     entries: HashMap<PluginImageKey, CachedEntry>,
-    refused_this_pass: bool,
+    views: HashMap<EntityId, HashSet<PluginImageKey>>,
+    active: HashMap<PluginImageKey, usize>,
+    refused: bool,
     pending_retry: Option<u64>,
 }
 
 impl OwnerImageCache {
+    fn set_view_images(&mut self, view: EntityId, keys: HashSet<PluginImageKey>) {
+        let previous = self.views.remove(&view).unwrap_or_default();
+        for key in previous.difference(&keys) {
+            if let Some(count) = self.active.get_mut(key) {
+                *count -= 1;
+                if *count == 0 {
+                    self.active.remove(key);
+                }
+            }
+        }
+        for key in keys.difference(&previous) {
+            *self.active.entry(key.clone()).or_default() += 1;
+        }
+        if !keys.is_empty() {
+            self.views.insert(view, keys);
+        }
+    }
+
+    fn oldest_inactive(&self) -> Option<&CachedEntry> {
+        self.order
+            .values()
+            .find(|key| !self.active.contains_key(*key))
+            .and_then(|key| self.entries.get(key))
+    }
+
     fn record(
         &mut self,
         source: &PluginImageSource,
         cap: usize,
         now: Instant,
         min_age: Duration,
-        drawn: DrawPass,
     ) -> RecordOutcome {
         let key = source.key();
         let seq = self.next_seq;
@@ -291,25 +314,22 @@ impl OwnerImageCache {
             self.order.remove(&entry.seq);
             entry.seq = seq;
             entry.last_used = now;
-            entry.drawn = drawn;
             self.order.insert(seq, key);
             return RecordOutcome::Accepted(Vec::new());
         }
         let mut evicted = Vec::new();
         while self.entries.len() >= cap {
-            let oldest_stale = self
-                .order
-                .first_key_value()
-                .and_then(|(_, oldest_key)| self.entries.get(oldest_key))
-                .is_some_and(|entry| now.saturating_duration_since(entry.last_used) >= min_age);
-            if !oldest_stale {
-                self.refused_this_pass = true;
+            let Some(oldest) = self
+                .oldest_inactive()
+                .filter(|entry| now.saturating_duration_since(entry.last_used) >= min_age)
+            else {
+                self.refused = true;
                 return RecordOutcome::Full;
-            }
-            let Some((_, oldest_key)) = self.order.pop_first() else {
-                break;
             };
-            if let Some(removed) = self.entries.remove(&oldest_key) {
+            let seq = oldest.seq;
+            if let Some(key) = self.order.remove(&seq)
+                && let Some(removed) = self.entries.remove(&key)
+            {
                 evicted.push(removed.handle);
             }
         }
@@ -319,41 +339,27 @@ impl OwnerImageCache {
             CachedEntry {
                 seq,
                 last_used: now,
-                drawn,
                 handle: source.removal_handle(),
             },
         );
         RecordOutcome::Accepted(evicted)
     }
 
-    fn retry_after_pass(
-        &mut self,
-        pass: u64,
-        idle_windows: &HashSet<u64>,
-        now: Instant,
-        min_age: Duration,
-    ) -> Option<Duration> {
-        if !std::mem::take(&mut self.refused_this_pass) || self.pending_retry.is_some() {
+    fn retry_wait(&mut self, now: Instant, min_age: Duration, token: u64) -> Option<Duration> {
+        if !self.refused || self.pending_retry.is_some() {
             return None;
         }
-        let oldest = self
-            .order
-            .first_key_value()
-            .and_then(|(_, oldest_key)| self.entries.get(oldest_key))?;
-        let (window, drawn_pass) = oldest.drawn;
-        if drawn_pass >= pass || idle_windows.contains(&window) {
-            return None;
-        }
-        let wait = min_age.saturating_sub(now.saturating_duration_since(oldest.last_used));
-        self.pending_retry = Some(pass);
-        Some(wait)
+        let age = now.saturating_duration_since(self.oldest_inactive()?.last_used);
+        self.pending_retry = Some(token);
+        Some(min_age.saturating_sub(age))
     }
 
-    fn retry_due(&mut self, pass: u64) -> bool {
-        if self.pending_retry != Some(pass) {
+    fn retry_due(&mut self, token: u64) -> bool {
+        if self.pending_retry != Some(token) {
             return false;
         }
         self.pending_retry = None;
+        self.refused = false;
         true
     }
 
@@ -368,69 +374,49 @@ impl OwnerImageCache {
 #[derive(Default)]
 struct CachedPluginImages {
     by_owner: HashMap<String, OwnerImageCache>,
-    pass: u64,
-    pass_windows: HashSet<u64>,
+    next_retry: u64,
 }
 
 impl Global for CachedPluginImages {}
 
 impl CachedPluginImages {
-    fn register(
-        &mut self,
-        owner: &str,
-        source: &PluginImageSource,
-        now: Instant,
-        window: u64,
-    ) -> RecordOutcome {
-        self.pass_windows.insert(window);
-        let drawn = (window, self.pass);
+    fn register(&mut self, owner: &str, source: &PluginImageSource, now: Instant) -> RecordOutcome {
         self.by_owner.entry(owner.to_owned()).or_default().record(
             source,
             MAX_CACHED_IMAGES_PER_OWNER,
             now,
             MIN_IMAGE_EVICT_AGE,
-            drawn,
         )
     }
 }
 
-fn close_image_pass(cx: &mut App) {
-    let open_windows = cx.windows();
+fn schedule_image_retry(owner: &str, cx: &mut App) {
     let now = cx.background_executor().now();
     let images = cx.default_global::<CachedPluginImages>();
-    let pass = images.pass;
-    images.pass += 1;
-    let drew = std::mem::take(&mut images.pass_windows);
-    let idle_windows: HashSet<u64> = open_windows
-        .iter()
-        .map(|handle| handle.window_id().as_u64())
-        .filter(|window| !drew.contains(window))
-        .collect();
-    let retries: Vec<_> = images
+    let token = images.next_retry;
+    let Some(wait) = images
         .by_owner
-        .iter_mut()
-        .filter_map(|(owner, cache)| {
-            cache
-                .retry_after_pass(pass, &idle_windows, now, MIN_IMAGE_EVICT_AGE)
-                .map(|wait| (owner.clone(), wait))
-        })
-        .collect();
-    for (owner, wait) in retries {
-        cx.spawn(async move |cx| {
-            cx.background_executor().timer(wait).await;
-            cx.update(|cx| {
-                let due = cx
-                    .default_global::<CachedPluginImages>()
-                    .by_owner
-                    .get_mut(&owner)
-                    .is_some_and(|cache| cache.retry_due(pass));
-                if due {
-                    cx.refresh_windows();
-                }
-            });
-        })
-        .detach();
-    }
+        .get_mut(owner)
+        .and_then(|cache| cache.retry_wait(now, MIN_IMAGE_EVICT_AGE, token))
+    else {
+        return;
+    };
+    images.next_retry += 1;
+    let owner = owner.to_owned();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(wait).await;
+        cx.update(|cx| {
+            let due = cx
+                .default_global::<CachedPluginImages>()
+                .by_owner
+                .get_mut(&owner)
+                .is_some_and(|cache| cache.retry_due(token));
+            if due {
+                cx.refresh_windows();
+            }
+        });
+    })
+    .detach();
 }
 
 pub(super) fn release_owner_assets(owner: &str, cx: &mut App) {
@@ -636,15 +622,9 @@ fn net_host_matches(host: &str, declared: &str) -> bool {
 
 fn custom_source(owner: String, source: PluginImageSource) -> ImageSource {
     ImageSource::Custom(Arc::new(move |window: &mut Window, cx: &mut App| {
-        let window_id = window.window_handle().window_id().as_u64();
         let now = cx.background_executor().now();
         let images = cx.default_global::<CachedPluginImages>();
-        let opens_pass = images.pass_windows.is_empty();
-        let outcome = images.register(&owner, &source, now, window_id);
-        if opens_pass {
-            cx.defer(close_image_pass);
-        }
-        match outcome {
+        match images.register(&owner, &source, now) {
             RecordOutcome::Accepted(evicted) => {
                 for old in evicted {
                     cx.remove_asset::<PluginImageAsset>(&old);
@@ -652,11 +632,46 @@ fn custom_source(owner: String, source: PluginImageSource) -> ImageSource {
                 }
                 window.use_asset::<PluginImageAsset>(&source, cx)
             }
-            RecordOutcome::Full => Some(Err(ImageCacheError::Other(Arc::new(anyhow::anyhow!(
-                "plugin image cache limit reached"
-            ))))),
+            RecordOutcome::Full => {
+                schedule_image_retry(&owner, cx);
+                Some(Err(ImageCacheError::Other(Arc::new(anyhow::anyhow!(
+                    "plugin image cache limit reached"
+                )))))
+            }
         }
     }))
+}
+
+fn http_url(uri: &SharedUri) -> Option<url::Url> {
+    let parsed = url::Url::parse(uri.as_ref()).ok()?;
+    matches!(parsed.scheme(), "http" | "https").then_some(parsed)
+}
+
+pub(super) fn plugin_image_tracker(ctx: &PluginCtx) -> ImageTracker {
+    let token = ctx.runtime_token;
+    let owner = ctx.owner();
+    Arc::new(move |view, kinds, cx| {
+        let keys = kinds
+            .into_iter()
+            .filter_map(|kind| match kind {
+                ImageKind::Inline(image) => Some(PluginImageKey::Inline(token, image.id())),
+                ImageKind::Uri(uri) => http_url(&uri).map(|_| PluginImageKey::Uri(token, uri)),
+                ImageKind::File(path) => Some(PluginImageKey::File(token, path)),
+                ImageKind::Asset(_) => None,
+            })
+            .collect::<HashSet<_>>();
+        let images = cx.default_global::<CachedPluginImages>();
+        let cache = if keys.is_empty() {
+            let Some(cache) = images.by_owner.get_mut(&owner) else {
+                return;
+            };
+            cache
+        } else {
+            images.by_owner.entry(owner.clone()).or_default()
+        };
+        cache.set_view_images(view, keys);
+        schedule_image_retry(&owner, cx);
+    })
 }
 
 pub(super) fn plugin_image_loader(
@@ -690,10 +705,7 @@ pub(super) fn plugin_image_loader(
         )),
         ImageKind::Uri(uri) => {
             let allowed = net_hosts.as_ref()?;
-            let parsed = url::Url::parse(uri.as_ref()).ok()?;
-            if !matches!(parsed.scheme(), "http" | "https") {
-                return None;
-            }
+            let parsed = http_url(&uri)?;
             if !allowed.is_empty()
                 && !parsed
                     .host_str()
@@ -849,12 +861,13 @@ mod tests {
         };
 
         let t0 = Instant::now();
-        let min_age = Duration::from_secs(2);
-        let window = 1;
-        let none_idle = HashSet::new();
+        let min_age = MIN_IMAGE_EVICT_AGE;
+        let view = EntityId::from(1);
+        let other = EntityId::from(2);
         let mut cache = OwnerImageCache::default();
+        cache.set_view_images(view, HashSet::from([src1.key(), src3.key()]));
         assert!(matches!(
-            cache.record(&src1, 2, t0, min_age, (window, 0)),
+            cache.record(&src1, 2, t0, min_age),
             RecordOutcome::Accepted(evicted) if evicted.is_empty()
         ));
         assert_eq!(Arc::strong_count(&img1), 2);
@@ -864,54 +877,43 @@ mod tests {
         assert_eq!(Arc::strong_count(&img1), 1);
 
         assert!(matches!(
-            cache.record(&src2, 2, t0, min_age, (window, 0)),
+            cache.record(&src2, 2, t0, min_age),
             RecordOutcome::Accepted(evicted) if evicted.is_empty()
         ));
-        assert!(matches!(
-            cache.record(&src3, 2, t0, min_age, (window, 0)),
-            RecordOutcome::Full
-        ));
-        assert_eq!(cache.retry_after_pass(0, &none_idle, t0, min_age), None);
-
         let t_swap = t0 + Duration::from_millis(500);
-        let other_window = 2;
         assert!(matches!(
-            cache.record(&src3, 2, t_swap, min_age, (other_window, 1)),
+            cache.record(&src3, 2, t_swap, min_age),
             RecordOutcome::Full
         ));
         assert_eq!(
-            cache.retry_after_pass(1, &HashSet::from([window]), t_swap, min_age),
-            None
-        );
-        assert!(matches!(
-            cache.record(&src3, 2, t_swap, min_age, (window, 1)),
-            RecordOutcome::Full
-        ));
-        assert_eq!(
-            cache.retry_after_pass(1, &none_idle, t_swap, min_age),
+            cache.retry_wait(t_swap, min_age, 1),
             Some(Duration::from_millis(1500))
         );
-        assert!(matches!(
-            cache.record(&src3, 2, t_swap, min_age, (window, 2)),
-            RecordOutcome::Full
-        ));
-        assert_eq!(cache.retry_after_pass(2, &none_idle, t_swap, min_age), None);
-        assert!(!OwnerImageCache::default().retry_due(1));
-        assert!(!cache.retry_due(2));
+        assert_eq!(cache.retry_wait(t_swap, min_age, 2), None);
+        assert!(!cache.retry_due(0));
         assert!(cache.retry_due(1));
-        assert!(!cache.retry_due(1));
+        assert_eq!(cache.retry_wait(t_swap, min_age, 2), None);
 
         let t_later = t0 + Duration::from_secs(3);
         assert!(matches!(
-            cache.record(&src2, 2, t_later, min_age, (window, 3)),
-            RecordOutcome::Accepted(evicted) if evicted.is_empty()
+            cache.record(&src3, 2, t_later, min_age),
+            RecordOutcome::Accepted(evicted) if evicted.as_slice() == std::slice::from_ref(&src2)
         ));
-        match cache.record(&src3, 2, t_later, min_age, (window, 3)) {
-            RecordOutcome::Accepted(evicted) => {
-                assert_eq!(evicted.len(), 1);
-                assert!(evicted[0] == handle1);
-            }
-            RecordOutcome::Full => panic!("expected stale image eviction"),
-        }
+        cache.set_view_images(other, HashSet::from([handle1.key()]));
+        assert!(matches!(
+            cache.record(&src2, 2, t_later, min_age),
+            RecordOutcome::Full
+        ));
+        assert_eq!(cache.retry_wait(t_later, min_age, 2), None);
+        cache.set_view_images(view, HashSet::from([src3.key()]));
+        assert_eq!(cache.retry_wait(t_later, min_age, 2), None);
+        cache.set_view_images(other, HashSet::new());
+        assert_eq!(cache.retry_wait(t_later, min_age, 2), Some(Duration::ZERO));
+        assert!(!cache.retry_due(1));
+        assert!(cache.retry_due(2));
+        assert!(matches!(
+            cache.record(&src2, 2, t_later, min_age),
+            RecordOutcome::Accepted(evicted) if evicted == [handle1]
+        ));
     }
 }

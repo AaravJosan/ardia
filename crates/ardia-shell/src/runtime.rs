@@ -533,6 +533,7 @@ pub struct RuntimeConfig {
     pub host_modules: Vec<HostModule>,
     pub widgets: Arc<NativeWidgetRegistry>,
     pub image_loader: Option<crate::materialize::ImageLoader>,
+    pub image_tracker: Option<crate::materialize::ImageTracker>,
     pub thread_name: String,
     pub diagnostics: Arc<Diagnostics>,
     carry: Option<Carry>,
@@ -548,6 +549,7 @@ impl RuntimeConfig {
             host_modules: Vec::new(),
             widgets: Arc::new(NativeWidgetRegistry::new()),
             image_loader: None,
+            image_tracker: None,
             thread_name: "ardia-shell".to_owned(),
             diagnostics: Arc::new(Diagnostics::new()),
             carry: None,
@@ -596,6 +598,11 @@ impl RuntimeConfig {
         self
     }
 
+    pub fn image_tracker(mut self, tracker: crate::materialize::ImageTracker) -> Self {
+        self.image_tracker = Some(tracker);
+        self
+    }
+
     pub fn on_exit(mut self, callback: impl FnOnce() + Send + 'static) -> Self {
         self.on_exit = Some(Box::new(callback));
         self
@@ -610,6 +617,7 @@ struct Inner {
     stats: Arc<RuntimeStats>,
     widgets: Arc<NativeWidgetRegistry>,
     image_loader: Option<crate::materialize::ImageLoader>,
+    image_tracker: Option<crate::materialize::ImageTracker>,
     host: Arc<HostRegistry>,
     palette: RwLock<Arc<ThemePalette>>,
     next_view: AtomicU64,
@@ -713,6 +721,7 @@ impl ShellRuntime {
                 stats,
                 widgets: config.widgets,
                 image_loader: config.image_loader,
+                image_tracker: config.image_tracker,
                 host,
                 palette: RwLock::new(config.palette),
                 next_view: AtomicU64::new(1),
@@ -744,6 +753,10 @@ impl ShellRuntime {
 
     pub fn image_loader(&self) -> Option<&crate::materialize::ImageLoader> {
         self.inner.image_loader.as_ref()
+    }
+
+    pub fn image_tracker(&self) -> Option<&crate::materialize::ImageTracker> {
+        self.inner.image_tracker.as_ref()
     }
 
     pub fn host(&self) -> &Arc<HostRegistry> {

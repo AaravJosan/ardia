@@ -549,6 +549,7 @@ impl Manager {
                 image_budget,
                 Arc::clone(&self.file_image_limiter),
             ))
+            .image_tracker(super::image_loader::plugin_image_tracker(&ctx))
             .carry(crate::counted::stamp, crate::counted::deliver_stamped);
         config.thread_name = format!("ardia-plugin-{id}");
         let started_palette = self.palette.read().clone();

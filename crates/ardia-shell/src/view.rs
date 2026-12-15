@@ -6,10 +6,13 @@ use gpui::{
     AnyElement, Context, FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
+use parking_lot::Mutex;
 use serde_json::json;
 
 use crate::engine::{ErrorKind, ViewId};
-use crate::materialize::{MaterializeStats, Materializer, modifiers_payload};
+use crate::materialize::{
+    ImageKind, ImageLoader, MaterializeStats, Materializer, modifiers_payload,
+};
 use crate::runtime::{Mailbox, MountSpec, ShellRuntime, ViewFailure, ViewUpdate};
 use crate::snapshot::Snapshot;
 
@@ -66,6 +69,11 @@ impl ShellView {
     ) -> Self {
         let mailbox = Arc::new(Mailbox::new(waker));
         let view = runtime.mount(spec.clone(), mailbox.clone());
+        if let Some(tracker) = runtime.image_tracker().cloned() {
+            let id = cx.entity_id();
+            cx.on_release(move |_, cx| tracker(id, Vec::new(), cx))
+                .detach();
+        }
         Self {
             runtime,
             view,
@@ -171,14 +179,28 @@ impl ShellView {
         let started = Instant::now();
         let palette = self.runtime.palette();
         let sink = self.runtime.event_sink(self.view);
+        let loader = self.runtime.image_loader();
+        let tracker = self.runtime.image_tracker();
+        let images = tracker.map(|_| Arc::new(Mutex::new(Vec::new())));
+        let recording = loader.zip(images.as_ref()).map(|(loader, images)| {
+            let loader = Arc::clone(loader);
+            let images = Arc::clone(images);
+            Arc::new(move |kind: ImageKind| {
+                images.lock().push(kind.clone());
+                loader(kind)
+            }) as ImageLoader
+        });
         let materializer = Materializer {
             snapshot,
             widgets: self.runtime.widgets(),
             palette: &palette,
             sink: &sink,
-            image_loader: self.runtime.image_loader(),
+            image_loader: recording.as_ref().or(loader),
         };
         let (element, stats) = materializer.build(window, cx);
+        if let Some((tracker, images)) = tracker.zip(images) {
+            tracker(cx.entity_id(), std::mem::take(&mut *images.lock()), cx);
+        }
         self.metrics.last_materialize = started.elapsed();
         self.runtime
             .diagnostics()
@@ -296,6 +318,11 @@ impl Drop for ShellView {
 impl Render for ShellView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.metrics.gpui_renders += 1;
+        if !matches!(self.state, ViewState::Live(_))
+            && let Some(tracker) = self.runtime.image_tracker()
+        {
+            tracker(cx.entity_id(), Vec::new(), cx);
+        }
         match self.state.clone() {
             ViewState::Loading => div().size_full().into_any_element(),
             ViewState::Live(snapshot) => self.render_live(&snapshot, window, cx),
