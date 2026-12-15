@@ -55,6 +55,7 @@ pub(crate) struct CosmicTextSystemState {
     pub(crate) loaded_fonts: Vec<LoadedFont>,
     loaded_font_ids_by_key: HashMap<LoadedFontKey, FontId>,
     variable_fonts: HashMap<(FontId, Weight), FontId>,
+    fallback_faces: HashMap<cosmic_text::FontMatchAttrs, Option<(FontId, Weight)>>,
     pub(crate) synthetic_italic: crate::fast::synthetic_italic::Twins,
     /// Caches the `FontId`s associated with a specific family to avoid iterating the font database
     /// for every font face in a family.
@@ -200,6 +201,7 @@ impl CosmicTextSystem {
             loaded_fonts: Vec::new(),
             loaded_font_ids_by_key: HashMap::default(),
             variable_fonts: HashMap::default(),
+            fallback_faces: HashMap::default(),
             synthetic_italic: crate::fast::synthetic_italic::Twins::default(),
             font_ids_by_family_cache: HashMap::default(),
             system_font_fallback: system_font_fallback.to_string(),
@@ -222,6 +224,7 @@ impl CosmicTextSystem {
             loaded_fonts: Vec::new(),
             loaded_font_ids_by_key: HashMap::default(),
             variable_fonts: HashMap::default(),
+            fallback_faces: HashMap::default(),
             synthetic_italic: crate::fast::synthetic_italic::Twins::default(),
             font_ids_by_family_cache: HashMap::default(),
             system_font_fallback: system_font_fallback.to_string(),
@@ -421,6 +424,94 @@ impl CosmicTextSystemState {
         })
     }
 
+    fn fallback_face(&mut self, attrs: &Attrs<'_>) -> Option<(FontId, Weight)> {
+        let key = cosmic_text::FontMatchAttrs::from(attrs);
+        if let Some(&face) = self.fallback_faces.get(&key) {
+            return face;
+        }
+        let db = self.font_system.db();
+        let face = db
+            .query(&cosmic_text::fontdb::Query {
+                families: &[attrs.family],
+                weight: attrs.weight,
+                stretch: attrs.stretch,
+                style: attrs.style,
+            })
+            .and_then(|id| {
+                let weight = self.font_system.db().face(id)?.weight;
+                let base = self.font_id_for_cosmic_id(id).ok()?;
+                let font = self.variable_font(base, attrs.weight);
+                Some((
+                    font,
+                    self.loaded_font(font).weight.map_or(weight, |w| w.resolved),
+                ))
+            });
+        self.fallback_faces.insert(key, face);
+        face
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn apply_han_fallback(
+        &mut self,
+        text: &str,
+        offset: usize,
+        attrs: &Attrs<'_>,
+        list: &mut AttrsList,
+    ) {
+        use cosmic_text::{Fallback, PlatformFallback};
+        use unicode_script::{Script, UnicodeScript};
+
+        let primary = FontId(attrs.metadata);
+        if self.loaded_font(primary).weight.is_none()
+            || !text.chars().any(|ch| {
+                !ch.is_ascii()
+                    && ch.script() == Script::Han
+                    && !charmap_covers(&self.loaded_fonts, primary, ch)
+            })
+        {
+            return;
+        }
+        let Some(&family) = PlatformFallback
+            .script_fallback(Script::Han, self.font_system.locale())
+            .first()
+        else {
+            return;
+        };
+        let fallback = attrs.clone().family(Family::Name(family));
+        let Some((font, weight)) = self.fallback_face(&fallback) else {
+            return;
+        };
+        if weight == attrs.weight {
+            return;
+        }
+        let fallback = fallback.weight(weight);
+        for (start, cluster) in text.grapheme_indices(true) {
+            if let Some(ch) = cluster.chars().next()
+                && ch.script() == Script::Han
+                && !charmap_covers(&self.loaded_fonts, primary, ch)
+                && charmap_covers(&self.loaded_fonts, font, ch)
+            {
+                let start = offset + start;
+                list.add_span(start..start + cluster.len(), &fallback);
+            }
+        }
+    }
+
+    fn configured_fallback<'a>(&mut self, primary: FontId, attrs: Attrs<'a>) -> Attrs<'a> {
+        if !cfg!(any(target_os = "linux", target_os = "freebsd")) {
+            return attrs;
+        }
+        let requested = self
+            .loaded_font(primary)
+            .weight
+            .map_or(attrs.weight, |w| w.requested);
+        let attrs = attrs.weight(requested);
+        match self.fallback_face(&attrs) {
+            Some((id, weight)) => attrs.metadata(id.0).weight(weight),
+            None => attrs,
+        }
+    }
+
     fn prewarm_fonts(&mut self, font_ids: &[FontId]) {
         for &font_id in font_ids {
             let Some(properties) = self.font_match_properties(font_id) else {
@@ -431,7 +522,10 @@ impl CosmicTextSystemState {
             self.font_system.get_font_matches(&primary_attributes);
 
             for (fallback_id, fallback_name) in &*properties.fallback_chain {
-                let fallback_attributes = properties.attributes(*fallback_id, fallback_name);
+                let fallback_attributes = self.configured_fallback(
+                    font_id,
+                    properties.attributes(*fallback_id, fallback_name),
+                );
                 self.font_system.get_font_matches(&fallback_attributes);
             }
         }
@@ -441,6 +535,7 @@ impl CosmicTextSystemState {
     fn add_fonts(&mut self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         self.font_ids_by_family_cache.clear();
         self.variable_fonts.clear();
+        self.fallback_faces.clear();
         self.color_emoji_font = None;
         let db = self.font_system.db_mut();
         for bytes in fonts {
@@ -868,10 +963,6 @@ impl CosmicTextSystemState {
             };
 
             let primary_attrs = properties.attributes(run.font_id, &properties.primary_family_name);
-            let fallback_weight = self
-                .loaded_font(run.font_id)
-                .weight
-                .map_or(properties.weight, |w| w.requested);
             let color_emoji_family =
                 SharedString::new_static(crate::fast::emoji_fonts::COLOR_EMOJI_FAMILY);
             let fallback_chain: SmallVec<[(FontId, SharedString); 4]> = properties
@@ -890,12 +981,10 @@ impl CosmicTextSystemState {
                             .metadata(font_id.0)
                             .family(Family::Name(family_name))
                     } else {
-                        let id = self.variable_font(*font_id, fallback_weight);
-                        let resolved = self
-                            .loaded_font(id)
-                            .weight
-                            .map_or(fallback_weight, |w| w.resolved);
-                        properties.attributes(id, family_name).weight(resolved)
+                        self.configured_fallback(
+                            run.font_id,
+                            properties.attributes(*font_id, family_name),
+                        )
                     }
                 })
                 .collect();
@@ -929,6 +1018,15 @@ impl CosmicTextSystemState {
                     Some(ix) => &fallback_attrs[ix],
                 };
                 attrs_list.add_span(span.start..span.end, attrs);
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                if span.slot.is_none() && !text[span.start..span.end].is_ascii() {
+                    self.apply_han_fallback(
+                        &text[span.start..span.end],
+                        span.start,
+                        attrs,
+                        &mut attrs_list,
+                    );
+                }
             }
             offs = run_end;
         }
