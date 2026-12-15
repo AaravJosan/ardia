@@ -343,34 +343,7 @@ impl Tx<'_> {
                 ))
             });
         if entry.small && !entry.tab.profile_id.is_incognito() {
-            let profile =
-                Some(entry.tab.profile_id.clone()).filter(|p| self.s.profiles.contains_key(p));
-            let initial_url = (!entry.tab.url.is_empty()).then(|| entry.tab.url.clone());
-            let window = self.open_window(WindowKind::LittleArdia, profile, initial_url, None)?;
-            let first = self.s.windows[&window]
-                .tab_ids
-                .first()
-                .cloned()
-                .ok_or(ActionError::Invalid("Little Ardia has no page"))?;
-            let snapshot = entry.tab.clone();
-            let container =
-                self.owned_container(&snapshot.profile_id, snapshot.container_id.clone());
-            if let Some(t) = self.tab_mut(&first) {
-                t.container_id = container;
-                t.set_url_keeping(snapshot.url, snapshot.empty);
-                t.title = snapshot.title;
-                t.favicon = snapshot.favicon;
-                t.muted = snapshot.muted;
-                t.zoom = snapshot.zoom;
-                t.page = TabPage {
-                    kind: PageKind::Idle,
-                    wake,
-                    nav: None,
-                    nav_seq: 0,
-                    made_by: None,
-                };
-            }
-            return Ok(first);
+            return self.restore_into_little(entry, wake);
         }
         if let Some(tile) = entry
             .tab_id

@@ -343,3 +343,33 @@ fn escape_does_not_remove_a_kept_empty_split_pane() {
     assert_kept(&world, &kept);
     assert_eq!(world.state.split_of(kept.as_str()).unwrap().pane_count(), 2);
 }
+
+#[test]
+fn a_kept_empty_tab_reopened_into_little_ardia_shows_no_command_bar() {
+    let mut world = World::new();
+    let window = world.open();
+    set(&mut world, "newTabOpens", "commandBar");
+    let kept = kept_tab(&mut world, &window);
+    let little = world
+        .act(Action::OpenWindow {
+            kind: ardia_state::windows::WindowKind::LittleArdia,
+            profile: None,
+            url: Some("https://little.test/".into()),
+            frame: None,
+        })
+        .window
+        .unwrap();
+    world.act(Action::MoveTab {
+        tab: kept.clone(),
+        window: little,
+        index: 0,
+    });
+    world.close(&[&kept]);
+    let reopened = world
+        .act(Action::ReopenClosed { window: None })
+        .tab
+        .unwrap();
+    assert_kept(&world, &reopened);
+    let shown_in = world.state.tabs[&reopened].window_id.clone();
+    assert!(!world.state.windows[&shown_in].chrome.command_bar.open);
+}
