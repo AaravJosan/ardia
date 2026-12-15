@@ -10,8 +10,8 @@ use gpui::{
 
 use super::art::{Art, art, title_row};
 use super::{
-    Action, Control, GLYPH, PRESSABLE, Glyph, Hold, Holds, PLAY_SLOT, RATE_SLOTS, SEEK_DIM, SLOTS, SPEED_SLOT,
-    VOLUME_SLOT, act, button, focusable, lay_out, metrics, pill_reach, session_artist,
+    Action, Control, GLYPH, Glyph, Hold, Holds, PLAY_SLOT, PRESSABLE, RATE_SLOTS, SEEK_DIM, SLOTS,
+    SPEED_SLOT, VOLUME_SLOT, act, button, focusable, lay_out, metrics, pill_reach, session_artist,
     session_title,
 };
 use crate::HostCommand;
