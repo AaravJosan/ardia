@@ -141,7 +141,7 @@ impl KeyHistory {
         }
     }
 
-    fn reopened(&mut self, tabs: &[(TabId, TabId)], reopened: Reopened) {
+    fn rename_tabs(&mut self, tabs: &[(TabId, TabId)]) {
         let redo = self.redo.iter_mut().filter_map(|step| match step {
             Redoable::Move(moved) => Some(moved),
             Redoable::Close(_) => None,
@@ -152,6 +152,9 @@ impl KeyHistory {
                 moved.after.rename_tab(old, new);
             }
         }
+    }
+
+    fn reopened(&mut self, reopened: Reopened) {
         self.redo.push(Redoable::Close(reopened));
     }
 }
@@ -317,6 +320,10 @@ impl AppCoordinator {
             .record(before, &state, Instant::now());
     }
 
+    pub(crate) fn rename_tabs_in_moves(&self, tabs: &[(TabId, TabId)]) {
+        self.key_history.lock().rename_tabs(tabs);
+    }
+
     pub fn undo_or_reopen_closed_tab(&self) {
         let state = self.store().snapshot();
         let front = crate::menu_bridge::focused_window(&state);
@@ -345,9 +352,7 @@ impl AppCoordinator {
         match self.dispatch_action(Action::ReopenClosed { window }) {
             Ok(outcome) => {
                 if let Some(reopened) = outcome.reopened {
-                    self.key_history
-                        .lock()
-                        .reopened(&outcome.reopened_tabs, reopened);
+                    self.key_history.lock().reopened(reopened);
                     ardia_telemetry::counts::count("undo_key_reopens");
                 }
             }
@@ -553,7 +558,7 @@ mod tests {
         }
         let mut history = KeyHistory::default();
         for _ in 0..2 {
-            history.reopened(&[], reopen(&mut state, &ids));
+            history.reopened(reopen(&mut state, &ids));
         }
         (state, ids, history)
     }
@@ -611,7 +616,7 @@ mod tests {
         );
         act(&mut state, &ids, close(&tab));
         let mut history = KeyHistory::default();
-        history.reopened(&[], reopen(&mut state, &ids));
+        history.reopened(reopen(&mut state, &ids));
         assert!(history.next_redo(&state).is_some());
     }
 
@@ -699,10 +704,8 @@ mod tests {
         let Some(Reopened::Tab(returned)) = back else {
             panic!("reopened {back:?}");
         };
-        history.reopened(
-            &[(second.clone(), returned.clone())],
-            Reopened::Tab(returned.clone()),
-        );
+        history.rename_tabs(&[(second.clone(), returned.clone())]);
+        history.reopened(Reopened::Tab(returned.clone()));
         for expected in shapes.iter().rev() {
             let step = history.next_move_back(&state).expect("a move to undo");
             act(&mut state, &ids, step);

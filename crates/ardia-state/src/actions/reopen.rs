@@ -332,6 +332,18 @@ impl Tx<'_> {
         entry: &ClosedTab,
         requested: Option<&WindowId>,
     ) -> Result<TabId, ActionError> {
+        let tab = self.place_restored_tab(entry, requested)?;
+        self.out
+            .reopened_tabs
+            .extend(entry.tab_id.clone().map(|old| (old, tab.clone())));
+        Ok(tab)
+    }
+
+    fn place_restored_tab(
+        &mut self,
+        entry: &ClosedTab,
+        requested: Option<&WindowId>,
+    ) -> Result<TabId, ActionError> {
         let sync_key = self.free_sync_key_of_cleaned(entry);
         self.closed_mut().remove(entry.id.as_str());
         let wake = entry
@@ -804,13 +816,7 @@ impl Tx<'_> {
             .ok_or(ActionError::Invalid("nothing was closed recently"))?;
         let closed = Arc::clone(&self.s.closed);
         let reopened = match closed.newest(|e| e.id() == &id) {
-            Some(ClosedEntry::Tab(entry)) => {
-                let tab = self.restore_tab(entry, window)?;
-                self.out
-                    .reopened_tabs
-                    .extend(entry.tab_id.clone().map(|old| (old, tab.clone())));
-                Reopened::Tab(tab)
-            }
+            Some(ClosedEntry::Tab(entry)) => Reopened::Tab(self.restore_tab(entry, window)?),
             Some(ClosedEntry::Window(entry)) => {
                 Reopened::Window(self.restore_window(entry, WindowRestore::History)?)
             }

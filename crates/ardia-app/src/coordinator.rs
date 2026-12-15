@@ -1921,6 +1921,9 @@ impl AppCoordinator {
             _ => None,
         };
         let outcome = self.store.dispatch(action)?;
+        if !outcome.reopened_tabs.is_empty() {
+            self.rename_tabs_in_moves(&outcome.reopened_tabs);
+        }
         if let Some((from, at)) = click
             && let Some(shown) = self.store.snapshot().active_tab(from.window_id.as_str())
             && shown.id != from.id

@@ -704,6 +704,59 @@ fn reopening_closed_tabs_and_pending_restore_navigation() {
 }
 
 #[test]
+fn undo_reaches_a_tabs_older_move_after_reopening_outside_undo() {
+    let _scope = ardia_app::control_scope::ControlScope::isolated();
+    for from_history in [false, true] {
+        let h = Harness::new();
+        let window = h.window();
+        h.patch_settings(SettingsPatch::new().set("undoReopensClosedTab", true));
+        let a = h.open(&window, "https://a.example/");
+        let b = h.open(&window, "https://b.example/");
+        let c = h.open(&window, "https://c.example/");
+        h.app
+            .dispatch_action(Action::MoveTabs {
+                tabs: vec![c.clone()],
+                window: window.clone(),
+                before: Some(a.clone()),
+            })
+            .unwrap();
+        h.app
+            .dispatch_action(Action::CloseTabs {
+                tabs: vec![c.clone()],
+                last_closes_window: false,
+            })
+            .unwrap();
+        h.pump();
+        let reopen = if from_history {
+            Action::RestoreClosed {
+                id: h.state().closed.tabs.last().unwrap().id.clone(),
+                window: Some(window.clone()),
+            }
+        } else {
+            Action::ReopenClosed {
+                window: Some(window.clone()),
+            }
+        };
+        h.app.dispatch_action(reopen).unwrap();
+        h.pump();
+        let reopened = h.tab_with_url("https://c.example/");
+        assert_ne!(reopened, c);
+        assert!(h.state().windows[&window].tab_ids.ends_with(&[
+            reopened.clone(),
+            a.clone(),
+            b.clone()
+        ]));
+        h.app.undo_or_reopen_closed_tab();
+        h.pump();
+        assert!(
+            h.state().windows[&window]
+                .tab_ids
+                .ends_with(&[a, b, reopened])
+        );
+    }
+}
+
+#[test]
 fn undo_reaches_a_folders_older_moves_after_the_folder_closes_and_comes_back() {
     let _scope = ardia_app::control_scope::ControlScope::isolated();
     for (pinned, nested) in [(false, false), (true, false), (false, true), (true, true)] {
