@@ -77,10 +77,16 @@ pub(crate) fn pango_family(description: &str) -> Option<String> {
         .trim_end_matches(',')
         .split_whitespace()
         .collect();
-    while words
-        .last()
-        .is_some_and(|word| word.starts_with('#') || (word.starts_with('@') && word.contains('=')))
-    {
+    let mut saw_features = false;
+    let mut saw_variations = false;
+    while let Some(word) = words.last() {
+        if !saw_features && word.starts_with('#') {
+            saw_features = true;
+        } else if !saw_variations && word.starts_with('@') && word.contains('=') {
+            saw_variations = true;
+        } else {
+            break;
+        }
         words.pop();
     }
     if words
@@ -461,6 +467,9 @@ mod tests {
             ("Inter 11 #kern,liga", "Inter"),
             ("Inter 11 #kern @wght=600", "Inter"),
             ("Studio #1 11", "Studio #1"),
+            ("Studio #1 #kern", "Studio #1"),
+            ("Studio #1 @wght=600 #kern", "Studio #1"),
+            ("Studio @test=1 @wght=600", "Studio @test=1"),
             (
                 "Inter Semi-Expanded 12px @wdth=90,wght=500 #liga=0",
                 "Inter",
@@ -493,6 +502,10 @@ mod tests {
     fn reads_gtk_font_name_from_the_settings_group() {
         let settings = "[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-font-name = \"Inter 10\"\n";
         assert_eq!(gtk_settings_family(settings).as_deref(), Some("Inter"));
+        assert_eq!(
+            gtk_settings_family("[Settings]\ngtk-font-name=Studio #1 #kern=1").as_deref(),
+            Some("Studio #1")
+        );
         assert_eq!(
             gtk_settings_family("[Other]\ngtk-font-name=Inter 10\n"),
             None
