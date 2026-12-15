@@ -1,4 +1,7 @@
 pub mod plugins;
+mod reserved;
+
+pub use reserved::{MENU_RESERVED, is_reserved, is_reserved_on};
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -49,51 +52,6 @@ pub const fn safe_mode_keys_on(platform: Platform) -> &'static str {
         "ctrl-alt-shift-r"
     }
 }
-
-const RESERVED: &[&str] = &[
-    SAFE_MODE_COMMAND,
-    PAGE_ESCAPE_COMMAND,
-    "newTab",
-    "closeTab",
-    "newWindow",
-    "newIncognitoWindow",
-    "newLittleArdia",
-    "reopenClosedTab",
-    "focusCommandBar",
-    "nextTab",
-    "previousTab",
-    "selectTab",
-    "selectLastTab",
-    "switchProfile",
-    "nextProfile",
-    "previousProfile",
-    "openSettings",
-    "std:closeWindow:",
-];
-
-pub const MENU_RESERVED: &[&str] = &[
-    "newTab",
-    "newWindow",
-    "newIncognitoWindow",
-    "newLittleArdia",
-    "closeTab",
-    "closeWindow",
-    "reopenClosedTab",
-    "quit",
-    "focusCommandBar",
-    "nextTab",
-    "previousTab",
-    "selectTab",
-    "selectLastTab",
-    "toggleSidebar",
-    "tabSwitcher",
-    "nextProfile",
-    "previousProfile",
-    "searchTabs",
-    "copyUrl",
-    "devTools",
-    "toggleDevTools",
-];
 
 const UNDO_HISTORY: &[&str] = &["std:undo:", "std:redo:"];
 
@@ -461,22 +419,6 @@ pub fn resolve_bindings_on<'a>(
         .map(|(id, stored)| (id.clone(), stored.clone()))
         .collect();
     ShortcutMap::resolve_on(sources, &overrides, layer)
-}
-
-pub fn is_reserved(id: &str) -> bool {
-    is_reserved_on(Platform::current(), id)
-}
-
-pub fn is_reserved_on(platform: Platform, id: &str) -> bool {
-    let base = id.split_once(':').map_or(id, |(base, _)| base);
-    if RESERVED.contains(&id) || RESERVED.contains(&base) {
-        return true;
-    }
-    let menu_name = id
-        .strip_prefix("std:")
-        .and_then(|rest| rest.strip_suffix(':'))
-        .unwrap_or(base);
-    !platform.is_mac() && MENU_RESERVED.contains(&menu_name)
 }
 
 pub fn handled_by_platform(id: &str) -> bool {
@@ -1523,6 +1465,14 @@ mod tests {
                 .map(|id| id.to_string())
         };
         for (keys, id) in [
+            ("ctrl-h", "showHistory"),
+            ("ctrl-u", "viewSource"),
+            ("ctrl-shift-delete", "clearBrowsingData"),
+            ("ctrl-shift-o", "manageBookmarks"),
+            ("ctrl-g", "findNext"),
+            ("ctrl-shift-g", "findPrevious"),
+            ("f3", "findNext"),
+            ("shift-f3", "findPrevious"),
             ("ctrl-shift-a", "searchTabs"),
             ("ctrl-t", "newTab"),
             ("ctrl-w", "closeTab"),
