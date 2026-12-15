@@ -294,10 +294,7 @@ fn check_now_turns_into_the_update_button_while_an_update_waits(cx: &mut TestApp
             .iter()
             .any(|call| matches!(call, HostCall::Update(_)))
     );
-    host.set_pending_update(Some(crate::host::PendingUpdate {
-        version: "0.3.0 Nightly 3".into(),
-        downloaded: true,
-    }));
+    host.set_pending_update(Some(crate::host::PendingUpdate::ready("0.3.0 Nightly 3")));
     assert!(shown(cx, handle.into(), "updates-check-now:install"));
     assert!(!shown(cx, handle.into(), "updates-check-now:check"));
     send(cx, handle, "settings:updates:check");
@@ -334,11 +331,8 @@ fn the_status_line_names_the_update_the_button_installs(cx: &mut TestAppContext)
         }),
         ..checked.clone()
     }));
-    let mut update = PendingUpdate {
-        version: "0.3.0 Nightly 3".into(),
-        downloaded: true,
-    };
-    host.set_pending_update(Some(update.clone()));
+    let update = PendingUpdate::ready("0.3.0 Nightly 3");
+    host.set_pending_update(Some(update));
     let window = settings(cx, host.clone()).into();
     assert!(shown(cx, window, "updates-check-now:install"));
     assert!(shown(
@@ -354,14 +348,35 @@ fn the_status_line_names_the_update_the_button_installs(cx: &mut TestAppContext)
         "updates-status:Couldn't check Nightly. Try Check Now."
     ));
     host.set_updater(Some(checked));
-    update.downloaded = false;
-    host.set_pending_update(Some(update));
+    host.set_pending_update(Some(PendingUpdate::downloading(
+        "0.3.0 Nightly 3",
+        38_400_000,
+        Some(91_200_000),
+    )));
+    assert!(shown(
+        cx,
+        window,
+        "updates-status:Downloading Ardia 0.3.0 Nightly 3… 42% (38.4 of 91.2 MB)"
+    ));
+    assert!(shown(cx, window, "updates-progress-bar"));
+    host.set_pending_update(Some(PendingUpdate::extracting(
+        "0.3.0 Nightly 3",
+        Some(0.65),
+    )));
+    assert!(shown(
+        cx,
+        window,
+        "updates-status:Preparing Ardia 0.3.0 Nightly 3… 65%"
+    ));
+    assert!(shown(cx, window, "updates-progress-bar"));
+    host.set_pending_update(Some(PendingUpdate::available("0.3.0 Nightly 3")));
     assert!(shown(cx, window, "updates-check-now:install"));
     assert!(shown(
         cx,
         window,
         "updates-status:Ardia 0.3.0 Nightly 3 is available."
     ));
+    assert!(!shown(cx, window, "updates-progress-bar"));
 }
 
 fn click_segment(
@@ -768,6 +783,38 @@ fn what_it_gets_always_lists_the_plugins_access(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_first_agent_task_requires_an_active_linked_official_command(cx: &mut TestAppContext) {
+    use crate::plugins::model::{PluginPrograms, ProgramsStatus};
+    let (host, handle) = plugins_pane(cx);
+    let mut listed = details();
+    listed[0].programs = vec!["ardia".into()];
+    host.set_plugin_details(listed.clone());
+    click(cx, handle.into(), "official:cli");
+    assert!(!shown(cx, handle.into(), "plugin-agent-task"));
+    host.set_plugin_programs(vec![PluginPrograms {
+        plugin: "cli".into(),
+        title: "Command Line".into(),
+        programs: vec!["ardia".into()],
+        status: ProgramsStatus::Linked {
+            linked: vec!["ardia".into()],
+            refused: vec![],
+            bin_dir: "~/.local/bin".into(),
+        },
+    }]);
+    handle.update(cx, |_, _, cx| cx.notify()).expect("open");
+    assert!(shown(cx, handle.into(), "plugin-agent-task"));
+    listed[0].active = false;
+    host.set_plugin_details(listed.clone());
+    handle.update(cx, |_, _, cx| cx.notify()).expect("open");
+    assert!(!shown(cx, handle.into(), "plugin-agent-task"));
+    listed[0].active = true;
+    listed[0].official = false;
+    host.set_plugin_details(listed);
+    handle.update(cx, |_, _, cx| cx.notify()).expect("open");
+    assert!(!shown(cx, handle.into(), "plugin-agent-task"));
+}
+
+#[gpui::test]
 fn the_command_line_page_holds_the_control_pill_switch_and_the_programs_you_let_in(
     cx: &mut TestAppContext,
 ) {
@@ -993,17 +1040,18 @@ fn a_ctrl_tab_taken_in_shortcuts_says_so_and_can_be_given_back(cx: &mut TestAppC
     let host = MockUiHost::fresh();
     let handle = settings(cx, host.clone());
     let window: gpui::AnyWindowHandle = handle.into();
-    let appearance = |cx: &mut TestAppContext| {
+    let switching_tabs = |cx: &mut TestAppContext| {
         handle
-            .update(cx, |view, _, cx| {
-                view.go_to(Pane::Appearance, cx);
-                view.reveal("appearance.ctrlTab", cx);
-            })
+            .update(cx, |view, _, cx| view.reveal("appearance.ctrlTab", cx))
             .expect("open");
         cx.run_until_parked();
+        assert_eq!(
+            handle.read_with(cx, |view, _| view.pane()).expect("open"),
+            Pane::Tabs
+        );
     };
-    appearance(cx);
-    assert!(shown(cx, window, "card:appearance.ctrlTab:recent"));
+    switching_tabs(cx);
+    assert!(shown(cx, window, "card:tabs.ctrlTab:recent"));
     assert!(!shown(cx, window, "ctrl-tab-custom-note"));
     handle
         .update(cx, |view, _, cx| view.reveal("appearance.addressBar", cx))
@@ -1029,7 +1077,7 @@ fn a_ctrl_tab_taken_in_shortcuts_says_so_and_can_be_given_back(cx: &mut TestAppC
         from_sync: false,
     });
     cx.run_until_parked();
-    appearance(cx);
+    switching_tabs(cx);
     assert!(shown(cx, window, "ctrl-tab-custom-note"));
     assert_eq!(
         description(cx).as_deref(),
@@ -1041,7 +1089,7 @@ fn a_ctrl_tab_taken_in_shortcuts_says_so_and_can_be_given_back(cx: &mut TestAppC
         "{:?}",
         host.store().snapshot().settings.shortcuts
     );
-    appearance(cx);
+    switching_tabs(cx);
     assert!(!shown(cx, window, "ctrl-tab-custom-note"));
 }
 

@@ -16,8 +16,9 @@ export const FAQ: Question[] = [
     more: { path: "cli/", label: "Explore the ardia CLI." },
   },
   {
-    question: "Which devices can I use?",
-    answer: "The desktop app runs on Mac, Windows and Linux. The downloads page lists processor requirements and preview builds. On iPhone and iPad, join TestFlight. On Android, download the signed APK.",
+    question: "Which platforms does Ardia run on?",
+    answer:
+      "Ardia runs on macOS (Apple Silicon and Intel, macOS 14 Sonoma+), Windows 10 and 11 (x64 and Arm64), Linux (x86-64 on Wayland and X11), iPhone and iPad (TestFlight), and Android (signed APK).",
     more: { path: "downloads/", label: "Download for your platform." },
   },
   {
@@ -35,8 +36,9 @@ export const FAQ: Question[] = [
     answer: "No. Ardia encrypts your data end to end and syncs it through iCloud Drive or a folder you choose. You control where the synced files live.",
   },
   {
-    question: "What does the browser send to Ardia?",
-    answer: "A daily version check helps us count active copies without assigning a permanent ID. Update logs contain the version, day and first-install flag. Crash reports and feature counts are opt-in and exclude your sites and searches.",
+    question: "What does it collect?",
+    answer:
+      "Once a day, Ardia sends one anonymous version ping with no lasting ID so we know how many copies are active. Update checks log only the version, day and first-install flag. Crash reports and feature counts are on by default after first setup on desktop. They never include your sites or searches. You can turn them off in Settings › General.",
   },
   {
     question: "What does this website collect?",
