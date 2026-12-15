@@ -16,7 +16,9 @@ fn the_packages_link_to_the_launch_script_counts() {
     std::fs::create_dir_all(root.join("usr/bin")).unwrap();
     symlink("../lib/ardia/ardia-launch", root.join("usr/bin/ardia")).unwrap();
     assert!(is_ardia_launcher(&root.join("usr/bin/ardia")));
-    assert!(is_ardia_launcher(&launch));
+    let alias = root.join("usr/bin/x-www-browser");
+    symlink(&launch, &alias).unwrap();
+    assert!(!is_ardia_launcher(&alias));
 }
 
 #[test]

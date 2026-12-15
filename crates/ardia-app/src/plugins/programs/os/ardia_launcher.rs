@@ -10,7 +10,9 @@ const INSTALLED_STUB_END: &str = "/lib/ardia/ardia-launch\" \"$@\"\n";
 const PACKAGED_STUB: &str = "#!/usr/bin/env sh\nardia_bin_dir=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nexec \"$ardia_bin_dir/../lib/ardia/ardia-launch\" \"$@\"\n";
 
 pub fn is_ardia_launcher(path: &Path) -> bool {
-    runs_launch_script(path) || stub_target(path).is_some_and(|target| runs_launch_script(&target))
+    path.file_name().is_some_and(|name| name == BROWSER)
+        && (runs_launch_script(path)
+            || stub_target(path).is_some_and(|target| runs_launch_script(&target)))
 }
 
 fn runs_launch_script(path: &Path) -> bool {
