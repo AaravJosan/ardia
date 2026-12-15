@@ -264,7 +264,7 @@ test("a hold whose command is gone is broken by the next caller, not waited out 
       process.kill(-holder.pid, "SIGKILL");
     } catch {}
   });
-  await until(() => existsSync(holderFile) && /^pid \d+/.test(readFileSync(holderFile, "utf8")), 10_000, "the holder to record its command");
+  await until(() => existsSync(holderFile) && /^keeper /m.test(readFileSync(holderFile, "utf8")), 10_000, "the holder to record its command");
   const recorded = Number(readFileSync(holderFile, "utf8").split(" ")[1]);
   const inner = Number(spawnSync("ps", ["-o", "ppid=", "-p", String(recorded)], { encoding: "utf8" }).stdout.trim());
   process.kill(inner, "SIGSTOP");
@@ -286,7 +286,7 @@ test("a busy lock whose command is alive is waited for, never broken", { skip: !
       process.kill(-holder.pid, "SIGKILL");
     } catch {}
   });
-  await until(() => existsSync(holderFile) && /^pid \d+/.test(readFileSync(holderFile, "utf8")), 10_000, "the holder to record its command");
+  await until(() => existsSync(holderFile) && /^keeper /m.test(readFileSync(holderFile, "utf8")), 10_000, "the holder to record its command");
   const next = spawnSync(locked, ["perflab", "--wait", "3", "--", "echo", "GOT-IT"], { env: { ...env, AC_LOCKED_SLICE: "1" }, encoding: "utf8", timeout: 60_000 });
   assert.equal(next.status, 75, next.stderr);
   assert.doesNotMatch(next.stdout, /GOT-IT/);
@@ -310,7 +310,7 @@ test("a cargo slot held for a command that is gone is broken by the next caller 
       process.kill(-holder.pid, "SIGKILL");
     } catch {}
   });
-  await until(() => existsSync(holderFile) && /^pid \d+/.test(readFileSync(holderFile, "utf8")), 10_000, "the slot holder to record its command");
+  await until(() => existsSync(holderFile) && /^keeper /m.test(readFileSync(holderFile, "utf8")), 10_000, "the slot holder to record its command");
   const recorded = Number(readFileSync(holderFile, "utf8").split(" ")[1]);
   const inner = Number(spawnSync("ps", ["-o", "ppid=", "-p", String(recorded)], { encoding: "utf8" }).stdout.trim());
   process.kill(inner, "SIGSTOP");
@@ -319,6 +319,20 @@ test("a cargo slot held for a command that is gone is broken by the next caller 
   assert.equal(next.status, 0, next.stderr);
   assert.match(next.stdout, /GOT-IT/);
   assert.match(next.stderr, /cargo-build-1 was still held for a command that is gone/);
+});
+
+test("a --take interrupted just after mkdir can still be released (#10119)", { skip: !canLock && "needs lockf or flock" }, (t) => {
+  const { root, env } = lockRoot(t);
+  writeFileSync(join(root, "mkdir"), '#!/bin/bash\n/bin/mkdir "$@" || exit 1\nif [[ ${!#} == *.lock ]]; then kill -TERM "$PPID" && touch "$AC_LOCK_ROOT/signalled"; fi\n', { mode: 0o755 });
+  const options = { env, encoding: "utf8", timeout: 20_000 };
+  const take = spawnSync(locked, ["perflab", "--take", "who", "--wait", "5"], { ...options, env: { ...env, PATH: `${root}:${env.PATH}` } });
+  assert.equal(existsSync(join(root, "signalled")), true, take.stderr);
+  assert.notEqual(take.status, 0, take.stderr);
+  const release = spawnSync(locked, ["perflab", "--release", "who"], options);
+  assert.equal(release.status, 0, release.stderr);
+  const next = spawnSync(locked, ["perflab", "--take", "other", "--wait", "3"], options);
+  assert.equal(next.status, 0, next.stderr);
+  assert.equal(spawnSync(locked, ["perflab", "--release", "other"], options).status, 0);
 });
 
 test("--take keeps waiting past one slice for a lock a live command holds", { skip: !canLock && "needs lockf or flock" }, async (t) => {
@@ -370,7 +384,7 @@ test("recovery leaves alone a holder that took the lock after the dead one", { s
       process.kill(-holder.pid, "SIGKILL");
     } catch {}
   });
-  await until(() => existsSync(holderFile) && /^pid \d+/.test(readFileSync(holderFile, "utf8")), 10_000, "the holder to record its command");
+  await until(() => existsSync(holderFile) && /^keeper /m.test(readFileSync(holderFile, "utf8")), 10_000, "the holder to record its command");
   const live = Number(readFileSync(holderFile, "utf8").split(" ")[1]);
   const result = spawnSync(
     "bash",

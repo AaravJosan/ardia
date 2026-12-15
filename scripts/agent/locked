@@ -149,7 +149,7 @@ now() { date +%s; }
 pid_alive() { local why; [[ "$1" =~ ^[1-9][0-9]{0,9}$ ]] && (( $1 <= 2147483647 )) || return 1; why=$(LC_ALL=C; kill -0 "$1" 2>&1) || [[ "$why" == *"Operation not permitted"* ]]; }
 
 field() { awk -v n="$1" '{print $n; exit}' "$holder" 2>/dev/null; }
-taken_by() { [[ "$(field 1)" == take && "$(field 3)" == "$1" ]]; }
+taken_by() { [[ -d "$legacy" && "$(field 1)" == take && "$(field 3)" == "$1" ]]; }
 renew() { edit_in_place "1s/^take [0-9]*/take $(($(now) + ttl * 60))/" "$holder"; }
 
 describe() {
@@ -445,8 +445,8 @@ rw_timeout() { local left=$((deadline - $(now))); ((left < 1)) && left=1; echo "
 
 if [[ -n "$release" ]]; then
   if taken_by "$release"; then
-    rm -f "$holder"
-    rmdir "$legacy" 2>/dev/null
+    rmdir "$legacy" 2>/dev/null || { echo "locked: cannot remove $legacy" >&2; exit 1; }
+    rm -f "$holder" || exit 1
     echo "locked: released $name" >&2
     exit 0
   fi
@@ -469,21 +469,34 @@ if [[ -n "$as" ]] && taken_by "$as"; then
   exit $status
 fi
 
-while ! mkdir "$legacy" 2>/dev/null; do
+while :; do
+  if [[ ! -d "$legacy" ]]; then
+    rm -f "$holder" || exit 1
+    if [[ -n "$take" ]]; then
+      echo "take $(($(now) + ttl * 60)) $take since $(date '+%H:%M:%S')" >"$holder" || exit 1
+    else
+      echo "pid $$" >"$holder" || exit 1
+    fi
+    mkdir "$legacy" 2>/dev/null && break
+    rm -f "$holder"
+  fi
   stale=""
-  case "$(field 1)" in
+  snapshot=$(cat "$holder" 2>/dev/null)
+  read -r kind first third _ <<<"$snapshot"
+  case "$kind" in
     pid)
-      pid=$(field 2)
-      pid_alive "$pid" || stale="its holder (pid $pid) has exited"
+      if ! pid_alive "$first"; then
+        inner=$(awk '$1 == "keeper" {print $3; exit}' <<<"$snapshot")
+        pid_alive "$inner" || stale="its holder (pid $first${inner:+, inner pid $inner}) has exited"
+      fi
       ;;
     take)
-      [[ $(now) -gt $(field 2) ]] && stale="$(field 3)'s take expired"
+      [[ $(now) -gt $first ]] && stale="$third's take expired"
       ;;
   esac
   if [[ -n "$stale" ]]; then
     echo "locked: removing stale $legacy: $stale" >&2
-    rm -f "$holder"
-    rm -rf "$legacy"
+    rm -rf "$legacy" || exit 1
     continue
   fi
   if [[ $(now) -ge $deadline ]]; then
@@ -492,10 +505,8 @@ while ! mkdir "$legacy" 2>/dev/null; do
   fi
   exit 77
 done
-rm -f "$holder"
 
 if [[ -n "$take" ]]; then
-  echo "take $(($(now) + ttl * 60)) $take since $(date '+%H:%M:%S')" >"$holder"
   echo "locked: $name taken by $take for ${ttl} min; run its commands with --as $take, then --release $take" >&2
   exit 0
 fi
