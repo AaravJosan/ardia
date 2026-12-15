@@ -978,7 +978,7 @@ jobs:
             sha256sum "$out/Ardia-$VERSION-linux-$CPU.tar.xz" | cut -d" " -f1 > "$RUNNER_TEMP/install-flatpak/tar.sha256"
             if [ "${{ steps.prep.outputs.has_loader }}" = true ]; then
               [ -d "$out/flatpak-repo" ] || { echo "::error::package.py --flatpak-repo left no Flatpak repository at $out/flatpak-repo"; exit 1; }
-              mv "$out/flatpak-repo" "$RUNNER_TEMP/install-flatpak/flatpak-repo"
+              tar -cf "$RUNNER_TEMP/install-flatpak/flatpak-repo.tar" -C "$out" flatpak-repo
             else
               : > "$RUNNER_TEMP/install-flatpak/no-flatpak-loader"
             fi
@@ -1227,6 +1227,9 @@ jobs:
               ) >"$logs/flathub-lint.log" 2>&1 &
               flathub_pid=$!
               flatpak_pid=""
+              if [ -f "$pkg/flatpak-repo.tar" ]; then
+                tar -xf "$pkg/flatpak-repo.tar" -C "$pkg"
+              fi
               if [ -d "$pkg/flatpak-repo" ]; then
                 flatpak_args=(--cpu "$CPU" "$pkg/flatpak-repo")
                 flatpak_limit=15m
