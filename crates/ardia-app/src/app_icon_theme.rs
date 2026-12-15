@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use ardia_state::store::Topics;
+use ardia_state::actions::Topics;
 use ardia_theme::RgbaColor;
 use ardia_theme::winter_icon::WinterIconThemeKey;
 
