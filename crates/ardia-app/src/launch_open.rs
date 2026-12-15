@@ -927,7 +927,7 @@ mod tests {
         app.take_launch(&["--incognito".to_owned()], links.clone());
         app.take_launch(&["--new-window".to_owned()], links.clone());
         settle(&app);
-        assert_eq!(incognito_urls(&app), [links.clone()]);
+        assert_eq!(incognito_urls(&app), std::slice::from_ref(&links));
         assert_eq!(windows(&app, WindowKind::Main).last().unwrap().1, links);
     }
 
