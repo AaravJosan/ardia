@@ -235,13 +235,14 @@ export function useCardPlacement(id: string, g: DeckGeometry, motion: DeckMotion
       launcher: m.role === "launcher",
       growing,
       restLeft: deckLeading(g, m.relative),
+      rest: growing ? now.scaleProgress : 1,
     };
   }, [g, id]);
   const cardLayer = useAnimatedStyle(() => ({ zIndex: placed.value.z }));
   const overCardLayer = useAnimatedStyle(() => ({ zIndex: placed.value.z + 1 }));
   const cardCorner = useAnimatedStyle(() => {
     const p = placed.value.pose;
-    const corner = p.corner + restCorner - g.cardCorner;
+    const corner = p.corner + (restCorner - g.cardCorner) * placed.value.rest;
     return { borderRadius: placed.value.launcher ? restCorner : corner / Math.max(p.scale, 0.01) };
   }, [g, restCorner]);
   const cardMotion = useAnimatedStyle(() => {
@@ -585,7 +586,7 @@ export function OpeningCard({ tab, geometry: g, centerX, centerY, growsAtMount =
   const host = display(tab.url).host;
   const title = tabCardTitle(tab, host);
   const start = { translateX: centerX - g.width / 2, translateY: centerY - g.height / 2, scale: frame.startScale, cornerRadius: g.cardCorner / frame.startScale };
-  const to = grown ? { translateX: 0, translateY: 0, scale: full, cornerRadius: g.cardCorner / full } : start;
+  const to = grown ? { translateX: 0, translateY: 0, scale: full, cornerRadius: endsSquare ? 0 : g.screenCorner / full } : start;
   return (
     <MotionView
       testID="openingCard"
