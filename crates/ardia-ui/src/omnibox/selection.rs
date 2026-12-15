@@ -1,8 +1,6 @@
-use ardia_state::{BrowserState, WindowId};
-
 use super::CommandPanel;
-use crate::host::UiHost;
 use crate::primitives::list::wrapped_step;
+use crate::window::browser_window::BrowserWindowView;
 
 impl CommandPanel {
     pub(super) fn set_selection(&mut self, selected: Option<usize>) {
@@ -23,18 +21,16 @@ impl CommandPanel {
         self.set_selection(Some(index.min(self.result.items.len() - 1)));
         self.apply_field(cx);
     }
+}
 
-    pub fn refresh_media(
-        &mut self,
-        state: &BrowserState,
-        window: &WindowId,
-        host: &dyn UiHost,
-        cx: &mut gpui::App,
-    ) {
-        if self.open && crate::media::speed::note_command_media(state, window, host) {
-            self.actions.clear();
-            if self.queries_index() {
-                self.rebuild_for_remote(state, window, ardia_state::store::now_ms(), cx);
+impl BrowserWindowView {
+    pub(crate) fn refresh_command_media(&mut self, cx: &mut gpui::App) {
+        let (state, window) = (&self.state, &self.window_id);
+        if self.panel.open && crate::media::speed::note_command_media(state, window, &*self.host) {
+            self.panel.actions.clear();
+            if self.panel.queries_index() {
+                let now = ardia_state::store::now_ms();
+                self.panel.rebuild_for_remote(state, window, now, cx);
             }
         }
     }

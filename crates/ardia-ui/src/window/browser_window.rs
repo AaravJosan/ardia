@@ -880,8 +880,7 @@ impl BrowserWindowView {
                 self.page_swipes(window, cx);
                 self.user_zooms(window, cx);
                 self.refocus_committed_pages(window, cx);
-                self.panel
-                    .refresh_media(&self.state, &self.window_id, self.host.as_ref(), cx);
+                self.refresh_command_media(cx);
             }
             cx.notify();
         }

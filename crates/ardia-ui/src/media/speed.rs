@@ -163,6 +163,11 @@ pub fn command_msg(tab: TabId, session: Option<&Session>, step: &str) -> Option<
     Some(Msg::PlaybackSpeed { tab, rate })
 }
 
+pub fn command_step(host: &dyn UiHost, tab: Option<TabId>, step: Option<&str>) -> Option<Msg> {
+    let tab = tab?;
+    command_msg(tab.clone(), host.media_session(&tab).as_ref(), step?)
+}
+
 fn send_rate(
     host: &Arc<dyn UiHost>,
     tab: &TabId,
