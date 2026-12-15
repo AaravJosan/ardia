@@ -175,8 +175,7 @@ fn plural(n: usize, word: &str) -> String {
 fn is_empty_card(state: &BrowserState, tab: &TabId) -> bool {
     state.tab(tab.as_str()).is_some_and(|t| {
         t.pin.is_none()
-            && t.url.is_empty()
-            && t.live.navigation.is_none()
+            && ((t.url.is_empty() && t.live.navigation.is_none()) || t.live.shows_new_tab_page)
             && state.split_of(tab.as_str()).is_none()
     })
 }

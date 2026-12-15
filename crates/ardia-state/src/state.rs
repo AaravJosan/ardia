@@ -809,7 +809,7 @@ impl BrowserState {
                 .any(|g| g.pinned && g.window_id == w.id && g.profile_id == w.profile_id)
     }
 
-    fn closes_like_empty_card(&self, tab: &Tab) -> bool {
+    pub(crate) fn closes_like_empty_card(&self, tab: &Tab) -> bool {
         self.is_empty_card_tab(tab)
             || (tab.live.shows_new_tab_page
                 && tab.pin.is_none()

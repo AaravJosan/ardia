@@ -918,7 +918,7 @@ impl Tx<'_> {
         self.s
             .tabs
             .get(id)
-            .is_some_and(|t| self.s.is_empty_card_tab(t))
+            .is_some_and(|t| self.s.closes_like_empty_card(t))
     }
 
     pub(super) fn most_recent<'t>(&self, ids: impl Iterator<Item = &'t TabId>) -> Option<TabId> {
