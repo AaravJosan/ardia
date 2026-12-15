@@ -1110,7 +1110,7 @@ impl Tx<'_> {
         }
     }
 
-    fn numbered_tabs(&self, window: &WindowId, eligible: &dyn Fn(&Tab) -> bool) -> Vec<TabId> {
+    fn numbered_tabs(&self, window: &WindowId, header_stops: bool) -> Vec<TabId> {
         let Some(w) = self.s.windows.get(window) else {
             return Vec::new();
         };
@@ -1178,7 +1178,7 @@ impl Tx<'_> {
             self.numbered_row(
                 entry,
                 active.as_ref(),
-                eligible,
+                header_stops,
                 &children_of,
                 &split_of_tab,
                 &mut out,
@@ -1187,10 +1187,9 @@ impl Tx<'_> {
         out
     }
 
-    fn latest_of(&self, ids: &[TabId], eligible: &dyn Fn(&Tab) -> bool) -> Option<TabId> {
+    fn latest_of(&self, ids: &[TabId]) -> Option<TabId> {
         ids.iter()
             .filter_map(|t| self.s.tabs.get(t))
-            .filter(|t| eligible(t))
             .fold(None::<&Arc<Tab>>, |best, t| match best {
                 Some(b) if t.last_active_at <= b.last_active_at => Some(b),
                 _ => Some(t),
@@ -1202,7 +1201,7 @@ impl Tx<'_> {
         &self,
         entry: &NumberedEntry,
         active: Option<&TabId>,
-        eligible: &dyn Fn(&Tab) -> bool,
+        header_stops: bool,
         children_of: &HashMap<&GroupId, Vec<&TabGroup>>,
         split_of_tab: &HashMap<TabId, SplitId>,
         out: &mut Vec<TabId>,
@@ -1218,7 +1217,7 @@ impl Tx<'_> {
                     .unwrap_or_default();
                 if let Some(active) = active.filter(|a| panes.contains(a)) {
                     out.push(active.clone());
-                } else if let Some(last) = self.latest_of(&panes, eligible) {
+                } else if let Some(last) = self.latest_of(&panes) {
                     out.push(last);
                 }
             }
@@ -1229,7 +1228,7 @@ impl Tx<'_> {
                 let entries = self.group_entries(g, children_of, split_of_tab);
                 if !group.collapsed {
                     for e in &entries {
-                        self.numbered_row(e, active, eligible, children_of, split_of_tab, out);
+                        self.numbered_row(e, active, header_stops, children_of, split_of_tab, out);
                     }
                     return;
                 }
@@ -1239,27 +1238,29 @@ impl Tx<'_> {
                     .iter()
                     .filter(|e| held.iter().any(|t| self.entry_holds(e, t)))
                     .collect();
-                let on_screen: HashSet<TabId> =
-                    kept.iter().flat_map(|e| self.entry_tabs(e)).collect();
-                let members: Vec<TabId> = group
-                    .tab_ids
-                    .iter()
-                    .filter(|t| self.s.tabs.contains_key(*t))
-                    .cloned()
-                    .collect();
-                let hidden: Vec<TabId> = members
-                    .iter()
-                    .filter(|t| !on_screen.contains(*t))
-                    .cloned()
-                    .collect();
-                let header = if hidden.is_empty() {
-                    self.latest_of(&members, eligible)
-                } else {
-                    self.latest_of(&hidden, eligible)
-                };
-                out.extend(header);
+                if header_stops {
+                    let on_screen: HashSet<TabId> =
+                        kept.iter().flat_map(|e| self.entry_tabs(e)).collect();
+                    let members: Vec<TabId> = group
+                        .tab_ids
+                        .iter()
+                        .filter(|t| self.s.tabs.contains_key(*t))
+                        .cloned()
+                        .collect();
+                    let hidden: Vec<TabId> = members
+                        .iter()
+                        .filter(|t| !on_screen.contains(*t))
+                        .cloned()
+                        .collect();
+                    let header = if hidden.is_empty() {
+                        self.latest_of(&members)
+                    } else {
+                        self.latest_of(&hidden)
+                    };
+                    out.extend(header);
+                }
                 for e in kept {
-                    self.numbered_row(e, active, eligible, children_of, split_of_tab, out);
+                    self.numbered_row(e, active, header_stops, children_of, split_of_tab, out);
                 }
             }
         }
@@ -1268,9 +1269,8 @@ impl Tx<'_> {
     pub(super) fn cycle(&mut self, window: &WindowId, delta: i32) -> Result<(), ActionError> {
         let w = self.require_window(window)?;
         let active = w.active_tab().cloned();
-        let eligible = |_: &Tab| true;
         let rows: Vec<TabId> = self
-            .numbered_tabs(window, &eligible)
+            .numbered_tabs(window, true)
             .into_iter()
             .filter(|t| self.s.tabs.contains_key(t))
             .collect();
@@ -1281,7 +1281,6 @@ impl Tx<'_> {
                     .iter()
                     .filter(|t| owners.get(*t) == Some(group))
                     .filter_map(|t| self.s.tabs.get(t))
-                    .filter(|t| eligible(t))
                     .fold(None::<&Arc<Tab>>, |best, t| match best {
                         Some(b) if t.last_active_at <= b.last_active_at => Some(b),
                         _ => Some(t),
@@ -1349,7 +1348,7 @@ impl Tx<'_> {
     }
 
     fn numbered_pick(&self, window: &WindowId, index: Option<usize>) -> Option<TabId> {
-        let view = self.numbered_tabs(window, &|_| true);
+        let view = self.numbered_tabs(window, !self.s.settings.number_keys_skip_collapsed_groups);
         match index {
             Some(i) => view.get(i).cloned(),
             None => view.last().cloned(),

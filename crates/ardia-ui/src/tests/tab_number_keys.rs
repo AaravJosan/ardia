@@ -1,8 +1,8 @@
 use ardia_state::model::TabPin;
-use ardia_state::{Action, PageUpdate, TabId};
+use ardia_state::{Action, GroupPatch, PageUpdate, TabId};
 use gpui::TestAppContext;
 
-use super::support::Browser;
+use super::support::{Browser, setting};
 use crate::mock::HostCall;
 
 fn pin(browser: &Browser, cx: &mut TestAppContext, tab: &TabId, pin: TabPin) {
@@ -105,6 +105,40 @@ fn a_number_key_back_to_a_top_app_under_the_command_bar_only_switches_to_it(
         assert_eq!(url_of(&browser, &tile), "https://mail.example/thread/42");
         assert_eq!(reloads(&browser, &tile), 0);
     }
+}
+
+#[gpui::test]
+fn number_keys_can_skip_a_collapsed_group(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    setting(&browser, cx, "numberKeysSkipCollapsedGroups", true);
+    let hidden = browser.active();
+    let first = browser.new_tab(cx, "https://example.com/first");
+    browser.new_tab(cx, "https://example.com/last");
+    browser.act(
+        cx,
+        Action::CreateGroup {
+            tabs: vec![hidden.clone()],
+            name: "Work".into(),
+        },
+    );
+    let group = browser
+        .state()
+        .group_of(hidden.as_str())
+        .expect("the group")
+        .id
+        .clone();
+    browser.act(
+        cx,
+        Action::UpdateGroup {
+            group,
+            patch: GroupPatch {
+                collapsed: Some(true),
+                ..Default::default()
+            },
+        },
+    );
+    browser.keys(cx, "cmd-1");
+    assert_eq!(browser.active(), first);
 }
 
 #[gpui::test]

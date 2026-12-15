@@ -971,6 +971,9 @@ pub const ROWS: &[Row] = &[
     row("tabs.tabSwitcherView", Tabs, "Switching tabs", "Tab switcher shows", CardChoice("tabSwitcherView", SWITCHER_VIEWS))
         .says("Page previews, a compact list of titles, or nothing at all while you switch.")
         .keys("tab switcher switcher compact list list thumbnails previews page previews pictures overlay hud none ctrl tab control tab"),
+    row("tabs.numberKeysSkipCollapsedGroups", Tabs, "Switching tabs", "⌘1–9 skip collapsed groups", Toggle("numberKeysSkipCollapsedGroups"))
+        .explains("Number keys count only the tabs you can see in the sidebar.")
+        .keys("cmd 1 cmd 9 number keys tab numbers collapsed group folder hidden tabs visible tabs select tab arc"),
     row("tabs.afterClosingTab", Tabs, "Switching tabs", "After closing a tab", Control::Custom(C::AfterClosing))
         .says("Go back to the previously active tab, or to the tab above or below (to the left or right across the top).")
         .keys("close tab closing closing tab closing a tab tab closing tab close after closing after close close behavior close behaviour cmd w next tab previous tab tab above tab to the left tab below tab to the right neighbour neighbor adjacent adjacent tab last used previously active focus select activate mru arc chrome firefox"),

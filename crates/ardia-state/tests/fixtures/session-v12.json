@@ -888,6 +888,7 @@
   "newTabOpens": "page",
   "newTabPosition": "bottom",
   "newTabUrl": "",
+  "numberKeysSkipCollapsedGroups": false,
   "offerWebKitForProtectedVideo": true,
   "omniboxProviders": [],
   "openLinksInLittleArdia": true,
