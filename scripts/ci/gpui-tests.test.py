@@ -2114,12 +2114,38 @@ class WindowsArchiveTest(unittest.TestCase):
         discovered = planner.cargo_packages()
         self.assertIn("crates/ardia-app", discovered)
         self.assertIn("third_party/gpui/gpui", discovered)
+        app_deps = {Path(d["path"]).name for d in discovered["crates/ardia-app"]["dependencies"] if d.get("path")}
+        self.assertTrue({"ardia-ui", "ardia-state", "gpui"} <= app_deps)
+        ws = self.root / "ws"
+        (ws / "crates" / "a" / "src").mkdir(parents=True)
+        (ws / "crates" / "b" / "src").mkdir(parents=True)
+        (ws / "crates" / "skip" / "src").mkdir(parents=True)
+        (ws / "Cargo.toml").write_text(
+            '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\nexclude = ["crates/skip"]\n'
+            '[workspace.dependencies]\na = { path = "crates/a" }\n',
+            encoding="utf-8",
+        )
+        (ws / "crates" / "a" / "Cargo.toml").write_text('[package]\nname = "a"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8")
+        (ws / "crates" / "a" / "src" / "lib.rs").write_text("", encoding="utf-8")
+        (ws / "crates" / "b" / "Cargo.toml").write_text(
+            '[package]\nname = "b"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\na.workspace = true\n',
+            encoding="utf-8",
+        )
+        (ws / "crates" / "b" / "src" / "lib.rs").write_text("", encoding="utf-8")
+        (ws / "crates" / "skip" / "Cargo.toml").write_text('[package]\nname = "skip"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8")
+        (ws / "crates" / "skip" / "src" / "lib.rs").write_text("", encoding="utf-8")
+        (ws / "Cargo.lock").write_text(
+            'version = 4\n\n[[package]]\nname = "a"\nversion = "0.1.0"\n\n'
+            '[[package]]\nname = "b"\nversion = "0.1.0"\ndependencies = ["a"]\n',
+            encoding="utf-8",
+        )
+        via_toml = planner.cargo_packages(ws)
         with patch.object(planner, "tomllib", None):
-            from_cargo = planner.cargo_packages()
-        self.assertEqual(set(discovered), set(from_cargo))
-        for rel, entry in discovered.items():
-            self.assertEqual(entry["name"], from_cargo[rel]["name"])
-            expected_deps = {str(Path(d["path"]).resolve()) for d in from_cargo[rel]["dependencies"] if d.get("path")}
+            via_cargo = planner.cargo_packages(ws)
+        self.assertEqual(set(via_toml), set(via_cargo))
+        for rel, entry in via_toml.items():
+            self.assertEqual(entry["name"], via_cargo[rel]["name"])
+            expected_deps = {str(Path(d["path"]).resolve()) for d in via_cargo[rel]["dependencies"] if d.get("path")}
             actual_deps = {str(Path(d["path"]).resolve()) for d in entry["dependencies"] if d.get("path")}
             self.assertEqual(actual_deps, expected_deps, rel)
         scoped = planner.plan(discovered, ["crates/ardia-state/src/lib.rs"])
