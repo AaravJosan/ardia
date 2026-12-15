@@ -210,7 +210,7 @@ public final class ShellDeckSource: DeckSource {
       let grouped = Set(groups.flatMap(\.tabIDs))
       var fresh: [(site: String, ids: [String])] = []
       for tab in side where !grouped.contains(tab.id) && tab.isWeb && !tab.host.isEmpty {
-        let site = TabGroupCopy.suggestedName(host: tab.host).lowercased()
+        let site = TabGroupCopy.siteKey(host: tab.host)
         if let id = existing[site], let at = groups.firstIndex(where: { $0.id == id }) {
           groups[at].tabIDs.append(tab.id)
           changed = true
@@ -222,7 +222,7 @@ public final class ShellDeckSource: DeckSource {
       }
       for entry in fresh where entry.ids.count >= 2 {
         let id = UUID().uuidString
-        groups.append(TabGroupEntry(id: id, name: entry.site.prefix(1).uppercased() + entry.site.dropFirst(), isPrivate: isPrivate, tabIDs: entry.ids))
+        groups.append(TabGroupEntry(id: id, name: TabGroupCopy.suggestedName(host: entry.site), isPrivate: isPrivate, tabIDs: entry.ids))
         tidySites[id] = entry.site
         changed = true
       }

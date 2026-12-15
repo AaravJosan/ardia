@@ -58,10 +58,21 @@ class TabGroupLayoutTest {
         val outcome = groups.tidy(ids, 10L)
         assertEquals(1u, outcome.created)
         val after = TabGroupLayout.scoped(groups.list(), ids)
-        assertEquals(listOf(ids[0], ids[2]), TabGroupLayout.newlyGrouped(before, after))
+        val tidied = TabGroupLayout.newlyGrouped(before, after)
+        assertEquals(listOf(ids[0], ids[2]), tidied.keys.toList())
         assertEquals("Github", after.single().name)
         assertTrue(groups.removeTabs(listOf(ids[0], ids[2])))
         assertTrue(groups.list().isEmpty())
         assertEquals(4, tabs.snapshot().open.size)
+    }
+
+    @Test
+    fun undoingTidyLeavesTabsMovedToAnotherGroupAfterwards() {
+        val tidied = mapOf("a" to "tidy", "b" to "tidy", "c" to "tidy")
+        val now = listOf(
+            TabGroup(id = "tidy", name = "Github", collapsed = false, isPrivate = false, tabIds = listOf("b")),
+            TabGroup(id = "mine", name = "Mine", collapsed = false, isPrivate = false, tabIds = listOf("a")),
+        )
+        assertEquals(listOf("b"), TabGroupLayout.stillTidied(now, tidied))
     }
 }

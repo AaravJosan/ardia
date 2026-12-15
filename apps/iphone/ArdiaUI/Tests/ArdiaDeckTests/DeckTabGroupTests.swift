@@ -77,6 +77,32 @@ struct DeckTabGroupTests {
     #expect(deck.groups.map(\.name) == ["Mine"])
   }
 
+  @Test func `undoing tidy keeps a tab the user moved to another group since`() throws {
+    let (app, _, deck) = Self.fixture()
+    deck.createTabGroup(name: "Mine", tabIDs: ["a"])
+    deck.tidyTabs(["b", "d", "e"])
+    let mine = try #require(deck.groups.first { $0.name == "Mine" })
+    let toast = try #require(app.toasts.current)
+    deck.addTabs(["b"], toGroup: mine.id)
+    try #require(toast.action).perform()
+    #expect(deck.groups.map(\.name) == ["Mine"])
+    #expect(deck.groups.first?.tabIDs == ["a", "b"])
+  }
+
+  @Test func `tidy keys sites by full hostname and keeps www with the bare host`() throws {
+    let tabs = [
+      CoreTab(id: "a", url: "https://example.com/a", title: "A", isPrivate: false, lastActiveMs: 1),
+      CoreTab(id: "b", url: "https://example.org/b", title: "B", isPrivate: false, lastActiveMs: 2),
+      CoreTab(id: "c", url: "https://www.example.com/c", title: "C", isPrivate: false, lastActiveMs: 3),
+    ]
+    let (_, _, deck) = DeckTabCleanupTests.fixture(tabs, selected: "a")
+    deck.tidyTabs(["a", "b", "c"])
+    let group = try #require(deck.groups.first)
+    #expect(deck.groups.count == 1)
+    #expect(group.tabIDs == ["a", "c"])
+    #expect(group.name == "Example")
+  }
+
   @Test func `tidy with nothing related says so and changes nothing`() throws {
     let (app, _, deck) = Self.fixture()
     deck.tidyTabs(["a", "d"])

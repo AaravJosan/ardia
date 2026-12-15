@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 
 use crate::tab_groups::{
@@ -13,8 +13,8 @@ struct LiveTab {
     is_private: bool,
 }
 
-fn checked_ids(tab_ids: &[String]) -> StoreResult<()> {
-    if tab_ids.len() > MOST_GROUP_TABS {
+fn checked_ids(tab_ids: &[String], live: usize) -> StoreResult<()> {
+    if tab_ids.len() > MOST_GROUP_TABS.max(live) {
         return Err(StoreError::Invalid("tab ids"));
     }
     tab_ids.iter().try_for_each(|id| check_id(id))
@@ -35,12 +35,18 @@ impl Store {
     }
 
     fn chosen<'a>(live: &'a [LiveTab], tab_ids: &[String]) -> Vec<&'a LiveTab> {
+        let by_id: HashMap<&str, &LiveTab> =
+            live.iter().map(|tab| (tab.id.as_str(), tab)).collect();
         let mut seen = HashSet::new();
         tab_ids
             .iter()
             .filter(|id| seen.insert(id.as_str()))
-            .filter_map(|id| live.iter().find(|tab| tab.id == *id))
+            .filter_map(|id| by_id.get(id.as_str()).copied())
             .collect()
+    }
+
+    fn live_ids(live: &[LiveTab]) -> HashSet<&str> {
+        live.iter().map(|tab| tab.id.as_str()).collect()
     }
 
     fn view_of(live: &[LiveTab], groups: &GroupsData) -> Vec<TabGroup> {
@@ -57,7 +63,7 @@ impl Store {
         live: &[LiveTab],
         touched: &[String],
     ) -> StoreResult<()> {
-        let live_ids: HashSet<&str> = live.iter().map(|tab| tab.id.as_str()).collect();
+        let live_ids = Self::live_ids(live);
         let mut touched: HashSet<String> = touched.iter().cloned().collect();
         let removed = groups.prune(&live_ids, &mut touched);
         let kept: Vec<StoredGroup> = groups
@@ -88,8 +94,9 @@ impl Store {
 
     #[must_use]
     pub fn tab_groups(&self) -> Vec<TabGroup> {
+        let groups = self.groups.read();
         let live = self.live_tabs();
-        Self::view_of(&live, &self.groups.read())
+        Self::view_of(&live, &groups)
     }
 
     fn group_view(live: &[LiveTab], groups: &GroupsData, id: &str) -> StoreResult<TabGroup> {
@@ -105,8 +112,9 @@ impl Store {
         tab_ids: &[String],
         now: i64,
     ) -> StoreResult<TabGroup> {
-        checked_ids(tab_ids)?;
+        let mut groups = self.groups.write();
         let live = self.live_tabs();
+        checked_ids(tab_ids, live.len())?;
         let chosen = Self::chosen(&live, tab_ids);
         let first = chosen.first().ok_or(StoreError::Invalid("tab ids"))?;
         let is_private = first.is_private;
@@ -121,8 +129,7 @@ impl Store {
         } else {
             cleaned
         };
-        let mut groups = self.groups.write();
-        if groups.groups.len() >= MOST_GROUPS {
+        if groups.live_count(&Self::live_ids(&live)) >= MOST_GROUPS {
             return Err(StoreError::Invalid("groups"));
         }
         let leaving: HashSet<&str> = members.iter().map(String::as_str).collect();
@@ -148,8 +155,8 @@ impl Store {
         if name.is_empty() {
             return Err(StoreError::Invalid("name"));
         }
-        let live = self.live_tabs();
         let mut groups = self.groups.write();
+        let live = self.live_tabs();
         let Some(group) = groups.find_mut(id) else {
             return Ok(false);
         };
@@ -164,8 +171,8 @@ impl Store {
 
     pub fn set_tab_group_collapsed(&self, id: &str, collapsed: bool) -> StoreResult<bool> {
         check_id(id)?;
-        let live = self.live_tabs();
         let mut groups = self.groups.write();
+        let live = self.live_tabs();
         let Some(group) = groups.find_mut(id) else {
             return Ok(false);
         };
@@ -179,9 +186,9 @@ impl Store {
 
     pub fn add_to_tab_group(&self, id: &str, tab_ids: &[String]) -> StoreResult<bool> {
         check_id(id)?;
-        checked_ids(tab_ids)?;
-        let live = self.live_tabs();
         let mut groups = self.groups.write();
+        let live = self.live_tabs();
+        checked_ids(tab_ids, live.len())?;
         let Some(group) = groups.find(id) else {
             return Ok(false);
         };
@@ -205,9 +212,9 @@ impl Store {
     }
 
     pub fn remove_from_tab_groups(&self, tab_ids: &[String]) -> StoreResult<bool> {
-        checked_ids(tab_ids)?;
-        let live = self.live_tabs();
         let mut groups = self.groups.write();
+        let live = self.live_tabs();
+        checked_ids(tab_ids, live.len())?;
         let leaving: HashSet<&str> = tab_ids.iter().map(String::as_str).collect();
         let touched = groups.detach(&leaving);
         if touched.is_empty() {
@@ -219,8 +226,8 @@ impl Store {
 
     pub fn ungroup_tab_group(&self, id: &str) -> StoreResult<bool> {
         check_id(id)?;
-        let live = self.live_tabs();
         let mut groups = self.groups.write();
+        let live = self.live_tabs();
         let Some(group) = groups.find_mut(id) else {
             return Ok(false);
         };
@@ -230,10 +237,12 @@ impl Store {
     }
 
     pub fn tidy_tabs(&self, tab_ids: &[String], now: i64) -> StoreResult<TidyOutcome> {
-        checked_ids(tab_ids)?;
-        let live = self.live_tabs();
-        let chosen = Self::chosen(&live, tab_ids);
         let mut groups = self.groups.write();
+        let live = self.live_tabs();
+        checked_ids(tab_ids, live.len())?;
+        let chosen = Self::chosen(&live, tab_ids);
+        let live_ids = Self::live_ids(&live);
+        let mut live_groups = groups.live_count(&live_ids);
         let mut outcome = TidyOutcome::default();
         let mut touched: Vec<String> = Vec::new();
         for is_private in [false, true] {
@@ -253,9 +262,14 @@ impl Store {
                 .filter(|g| g.members.iter().any(|m| shown.contains(m.as_str())))
                 .filter_map(|g| g.site.clone().map(|site| (g.id.clone(), site)))
                 .collect();
+            let grouped: HashSet<&str> = groups
+                .groups
+                .iter()
+                .flat_map(|g| g.members.iter().map(String::as_str))
+                .collect();
             let loose: Vec<TidyTab<'_>> = side
                 .iter()
-                .filter(|tab| groups.group_of(&tab.id).is_none())
+                .filter(|tab| !grouped.contains(tab.id.as_str()))
                 .map(|tab| TidyTab {
                     id: &tab.id,
                     url: &tab.url,
@@ -272,9 +286,10 @@ impl Store {
                 }
             }
             for (site, name, members) in plan.new_groups {
-                if groups.groups.len() >= MOST_GROUPS {
+                if live_groups >= MOST_GROUPS {
                     break;
                 }
+                live_groups += 1;
                 let id = ids::new_id();
                 outcome.tabs = outcome
                     .tabs
@@ -293,6 +308,9 @@ impl Store {
             }
         }
         if touched.is_empty() {
+            if live_groups < groups.groups.len() {
+                self.save_groups(&mut groups, &live, &[])?;
+            }
             return Ok(outcome);
         }
         self.save_groups(&mut groups, &live, &touched)?;
@@ -305,6 +323,7 @@ impl Store {
 mod tests {
     use std::sync::Arc;
 
+    use crate::tab_groups::{MOST_GROUP_TABS, MOST_GROUPS};
     use crate::{OpenRequest, Store, TabAction, TabOrigin};
 
     fn open_store(dir: &std::path::Path) -> Store {
@@ -406,5 +425,49 @@ mod tests {
                 .any(|g| g.id == tidied.id && g.tab_ids.contains(&later))
         );
         assert_eq!(store.snapshot().open.len(), 7);
+    }
+
+    #[test]
+    fn groups_left_empty_by_closed_tabs_do_not_count_toward_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = open_store(dir.path());
+        for now in 0..MOST_GROUPS {
+            let now = i64::try_from(now).unwrap();
+            let id = open_tab(&store, "https://private.example/", true, now);
+            store.create_tab_group("P", &[id], now).unwrap();
+        }
+        let a = open_tab(&store, "https://github.com/a", false, 600);
+        let b = open_tab(&store, "https://github.com/b", false, 601);
+        assert!(
+            store
+                .create_tab_group("Full", std::slice::from_ref(&a), 602)
+                .is_err()
+        );
+        store.apply(TabAction::CloseAllPrivate, 603).unwrap();
+        assert_eq!(store.tab_groups(), []);
+        let outcome = store.tidy_tabs(&[a.clone(), b.clone()], 604).unwrap();
+        assert_eq!((outcome.created, outcome.tabs), (1, 2));
+        store.remove_from_tab_groups(&[a.clone(), b]).unwrap();
+        store.create_tab_group("Mine", &[a], 605).unwrap();
+        assert_eq!(store.tab_groups().len(), 1);
+    }
+
+    #[test]
+    fn tidy_and_undo_cover_a_deck_larger_than_the_usual_id_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = open_store(dir.path());
+        let ids: Vec<String> = (0..=MOST_GROUP_TABS)
+            .map(|now| {
+                let now = i64::try_from(now).unwrap();
+                open_tab(&store, "https://same.example/", true, now)
+            })
+            .collect();
+        let outcome = store.tidy_tabs(&ids, 9_000).unwrap();
+        assert_eq!(outcome.created, 1);
+        assert_eq!(usize::try_from(outcome.tabs).unwrap(), ids.len());
+        assert!(store.remove_from_tab_groups(&ids).unwrap());
+        assert_eq!(store.tab_groups(), []);
+        let too_many: Vec<String> = ids.iter().chain(&ids).cloned().collect();
+        assert!(store.tidy_tabs(&too_many, 9_001).is_err());
     }
 }

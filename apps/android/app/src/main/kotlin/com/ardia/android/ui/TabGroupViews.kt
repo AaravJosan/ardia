@@ -67,14 +67,19 @@ sealed interface GroupNaming {
 @Composable
 internal fun GroupNameDialog(browser: Browser, naming: GroupNaming, onDismiss: () -> Unit) {
     var name by remember(naming) { mutableStateOf(naming.initial) }
+    var failed by remember(naming) { mutableStateOf(false) }
     val creating = naming is GroupNaming.Create
     val confirm = {
         val trimmed = name.trim()
-        when (naming) {
+        val done = when (naming) {
             is GroupNaming.Create -> browser.createTabGroup(trimmed.ifEmpty { naming.initial }, listOf(naming.tabId))
-            is GroupNaming.Rename -> if (trimmed.isNotEmpty()) browser.renameTabGroup(naming.groupId, trimmed)
+            is GroupNaming.Rename -> {
+                if (trimmed.isNotEmpty()) browser.renameTabGroup(naming.groupId, trimmed)
+                true
+            }
         }
-        onDismiss()
+        failed = !done
+        if (done) onDismiss()
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -83,11 +88,17 @@ internal fun GroupNameDialog(browser: Browser, naming: GroupNaming, onDismiss: (
         text = {
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = { name = it; failed = false },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 shape = Corners.field,
                 label = { Text(TabGroupWords.name) },
+                isError = failed,
+                supportingText = if (failed) {
+                    { Text(TabGroupWords.createFailed) }
+                } else {
+                    null
+                },
             )
         },
         confirmButton = {

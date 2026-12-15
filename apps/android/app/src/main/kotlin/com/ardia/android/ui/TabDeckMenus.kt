@@ -53,8 +53,8 @@ import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.LibrarySection
 import com.ardia.android.browse.TabGroupWords
-import com.ardia.android.browse.removeFromTabGroups
 import com.ardia.android.browse.tidyTabs
+import com.ardia.android.browse.undoTidy
 import com.ardia.android.browse.closeDuplicateTabs
 import com.ardia.android.browse.duplicateTabIds
 import com.ardia.android.browse.recentlyClosedTabs
@@ -115,11 +115,13 @@ internal fun DeckTopBar(browser: Browser, incognito: Boolean, groups: List<TabGr
                             val grouped = browser.tidyTabs(tabIds)
                             scope.launch {
                                 undo.currentSnackbarData?.dismiss()
-                                if (grouped.isEmpty()) {
+                                if (grouped == null) {
+                                    undo.showSnackbar(TabGroupWords.tidyFailed)
+                                } else if (grouped.isEmpty()) {
                                     undo.showSnackbar(TabGroupWords.nothingToTidy)
                                 } else {
                                     val result = undo.showSnackbar(TabGroupWords.grouped(grouped.size), DeckMenuWords.undo, duration = SnackbarDuration.Long)
-                                    if (result == SnackbarResult.ActionPerformed) browser.removeFromTabGroups(grouped)
+                                    if (result == SnackbarResult.ActionPerformed) browser.undoTidy(grouped)
                                 }
                             }
                         })

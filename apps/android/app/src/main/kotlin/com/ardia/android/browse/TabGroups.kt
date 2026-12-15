@@ -45,9 +45,17 @@ object TabGroupLayout {
         }
     }
 
-    fun newlyGrouped(before: List<TabGroup>, after: List<TabGroup>): List<String> {
+    fun newlyGrouped(before: List<TabGroup>, after: List<TabGroup>): Map<String, String> {
         val was = before.flatMapTo(HashSet()) { it.tabIds }
-        return after.flatMap { it.tabIds }.filter { it !in was }
+        val grouped = LinkedHashMap<String, String>()
+        after.forEach { group -> group.tabIds.filter { it !in was }.forEach { grouped.putIfAbsent(it, group.id) } }
+        return grouped
+    }
+
+    fun stillTidied(groups: List<TabGroup>, tidied: Map<String, String>): List<String> {
+        val groupOf = HashMap<String, String>()
+        groups.forEach { group -> group.tabIds.forEach { groupOf.putIfAbsent(it, group.id) } }
+        return tidied.filter { (tabId, groupId) -> groupOf[tabId] == groupId }.keys.toList()
     }
 
     fun suggestedName(host: String): String {
@@ -80,6 +88,8 @@ object TabGroupWords {
     const val save = "Save"
     const val cancel = "Cancel"
     const val nothingToTidy = "Nothing to tidy"
+    const val tidyFailed = "Couldn’t tidy tabs"
+    const val createFailed = "Couldn’t create the group"
     const val groupMenu = "Group"
 
     fun addTo(name: String): String = "Add to $name"
@@ -108,9 +118,14 @@ fun Browser.expandGroupOf(tabId: String?) {
     setTabGroupCollapsed(group.id, false)
 }
 
-fun Browser.tidyTabs(tabIds: List<String>): List<String> {
+fun Browser.tidyTabs(tabIds: List<String>): Map<String, String>? {
     val before = TabGroupLayout.scoped(store.groups.value, tabIds)
-    val tidied = store.changeGroups { it.tidy(tabIds, System.currentTimeMillis()).groupIds.isNotEmpty() }
-    if (!tidied) return emptyList()
+    val outcome = store.attemptGroups { it.tidy(tabIds, System.currentTimeMillis()) } ?: return null
+    if (outcome.groupIds.isEmpty()) return emptyMap()
     return TabGroupLayout.newlyGrouped(before, TabGroupLayout.scoped(store.groups.value, tabIds))
+}
+
+fun Browser.undoTidy(tidied: Map<String, String>) {
+    val still = TabGroupLayout.stillTidied(store.groups.value, tidied)
+    if (still.isNotEmpty()) removeFromTabGroups(still)
 }

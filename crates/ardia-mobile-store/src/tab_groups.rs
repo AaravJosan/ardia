@@ -153,10 +153,11 @@ pub fn plan_tidy(loose: &[TidyTab<'_>], tidy_groups: &[(String, String)]) -> Tid
 
 impl GroupsData {
     #[must_use]
-    pub fn group_of(&self, tab_id: &str) -> Option<&StoredGroup> {
+    pub fn live_count(&self, live: &HashSet<&str>) -> usize {
         self.groups
             .iter()
-            .find(|g| g.members.iter().any(|m| m == tab_id))
+            .filter(|g| g.members.iter().any(|m| live.contains(m.as_str())))
+            .count()
     }
 
     #[must_use]

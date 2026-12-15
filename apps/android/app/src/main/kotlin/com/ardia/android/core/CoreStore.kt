@@ -132,15 +132,17 @@ class CoreStore private constructor(
 
     private fun readGroups(): List<TabGroup> = runCatching { tabGroups.list() }.getOrDefault(emptyList())
 
-    fun changeGroups(change: (TabGroups) -> Boolean): Boolean {
-        val changed = try {
+    fun changeGroups(change: (TabGroups) -> Boolean): Boolean = attemptGroups(change) ?: false
+
+    fun <T> attemptGroups(change: (TabGroups) -> T): T? {
+        val result = try {
             change(tabGroups)
         } catch (error: CoreException) {
             Log.w(TAG, "tab groups change failed: $error")
-            false
+            null
         }
         groupState.value = readGroups()
-        return changed
+        return result
     }
 
     private fun refreshAll() {

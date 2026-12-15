@@ -81,7 +81,6 @@ import androidx.compose.ui.zIndex
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.TabGroupLayout
 import com.ardia.android.browse.TabGroupWords
-import com.ardia.android.browse.expandGroupOf
 import com.ardia.android.browse.parseTone
 import com.ardia.android.theme.LocalAppDark
 import com.ardia.android.theme.LocalMaterialDesign
@@ -222,7 +221,6 @@ fun TabDeck(browser: Browser) {
     var query by remember(incognito) { mutableStateOf("") }
     val allGroups by browser.store.groups.collectAsState()
     var naming by remember { mutableStateOf<GroupNaming?>(null) }
-    LaunchedEffect(Unit) { browser.expandGroupOf(browser.store.snapshot.value.selectedId) }
     val all = remember(snapshot, incognito) { browser.visibleTabs(incognito) }
     val ordered = remember(all, grid) { if (grid) all.sortedBy { it.position } else all }
     val groups = remember(ordered, allGroups) { TabGroupLayout.scoped(allGroups, ordered.map { it.id }) }

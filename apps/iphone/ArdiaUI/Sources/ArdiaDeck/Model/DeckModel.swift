@@ -501,6 +501,12 @@ extension DeckModel {
     return true
   }
 
+  private func undoTidy(_ tidied: [String: String]) {
+    let still = TabGroupLayout.stillTidied(source.snapshot.groups, tidied: tidied)
+    guard !still.isEmpty else { return }
+    removeTabsFromGroups(still)
+  }
+
   public func requestNewGroup(with tab: DeckTab) {
     groupEditor = .create(tabIDs: [tab.id], suggested: TabGroupCopy.suggestedName(host: tab.host))
   }
@@ -575,7 +581,7 @@ extension DeckModel: TabGrouping {
   public func tidyTabs(_ tabIDs: [String]) {
     let before = TabGroupLayout.scoped(source.snapshot.groups, to: tabIDs)
     let tidied = applyGroups(.tidy(tabIDs: tabIDs))
-    let added = tidied ? TabGroupLayout.newlyGrouped(before: before, after: TabGroupLayout.scoped(source.snapshot.groups, to: tabIDs)) : []
+    let added = tidied ? TabGroupLayout.newlyGrouped(before: before, after: TabGroupLayout.scoped(source.snapshot.groups, to: tabIDs)) : [:]
     guard !added.isEmpty else {
       app.toasts.show(Toast(key: "deckTidy", title: TabGroupCopy.nothingToTidy, systemImage: "sparkles"))
       return
@@ -585,7 +591,7 @@ extension DeckModel: TabGrouping {
       key: "deckTidy",
       title: TabGroupCopy.grouped(added.count),
       systemImage: "sparkles",
-      action: Toast.Action(title: DeckCopy.undo) { [weak self] in self?.removeTabsFromGroups(added) }
+      action: Toast.Action(title: DeckCopy.undo) { [weak self] in self?.undoTidy(added) }
     ))
   }
 }

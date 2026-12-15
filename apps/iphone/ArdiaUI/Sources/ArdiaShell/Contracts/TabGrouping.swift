@@ -58,9 +58,21 @@ nonisolated public enum TabGroupLayout {
     return slots
   }
 
-  public static func newlyGrouped(before: [TabGroupEntry], after: [TabGroupEntry]) -> [String] {
+  public static func newlyGrouped(before: [TabGroupEntry], after: [TabGroupEntry]) -> [String: String] {
     let was = Set(before.flatMap(\.tabIDs))
-    return after.flatMap(\.tabIDs).filter { !was.contains($0) }
+    var grouped: [String: String] = [:]
+    for group in after {
+      for id in group.tabIDs where !was.contains(id) && grouped[id] == nil { grouped[id] = group.id }
+    }
+    return grouped
+  }
+
+  public static func stillTidied(_ groups: [TabGroupEntry], tidied: [String: String]) -> [String] {
+    var groupOf: [String: String] = [:]
+    for group in groups {
+      for id in group.tabIDs where groupOf[id] == nil { groupOf[id] = group.id }
+    }
+    return tidied.keys.filter { groupOf[$0] == tidied[$0] }.sorted()
   }
 }
 
@@ -100,6 +112,11 @@ nonisolated public enum TabGroupCopy {
 
   public static func tabCount(_ count: Int) -> String {
     count == 1 ? String(localized: "1 tab") : String(localized: "\(count) tabs")
+  }
+
+  public static func siteKey(host: String) -> String {
+    let lower = host.lowercased()
+    return lower.hasPrefix("www.") ? String(lower.dropFirst(4)) : lower
   }
 
   public static func suggestedName(host: String) -> String {
