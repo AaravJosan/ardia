@@ -371,6 +371,7 @@ fn chromium_group_tokens_survive_closing_and_reopening_a_group_or_window() {
                 group: id.clone(),
                 patch: ardia_state::GroupPatch {
                     chromium_group_id: Some(token.into()),
+                    auto_ungroup: Some(close_window && id == &outer),
                     ..Default::default()
                 },
             });
@@ -390,6 +391,10 @@ fn chromium_group_tokens_survive_closing_and_reopening_a_group_or_window() {
                 Some(token)
             );
         }
+        assert_eq!(
+            w.state.groups[&named(&w, "Outer")].auto_ungroup,
+            close_window
+        );
         check_invariants(&w.state);
     }
 }

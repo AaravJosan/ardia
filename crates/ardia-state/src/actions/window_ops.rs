@@ -288,6 +288,7 @@ impl Tx<'_> {
                 color: g.color,
                 collapsed: g.collapsed,
                 pinned: false,
+                auto_ungroup: g.auto_ungroup && g.pinned_opener_id.is_none(),
                 created_at: g.created_at,
                 parent_id: g.parent_id.clone(),
                 tab_indexes: g.tab_ids.iter().filter_map(index_of).collect(),

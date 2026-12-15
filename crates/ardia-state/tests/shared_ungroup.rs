@@ -275,6 +275,29 @@ fn once_per_window_and_one_page(w: &World, windows: &[WindowId]) {
 }
 
 #[test]
+fn updating_auto_ungroup_reaches_existing_pinned_copies() {
+    let mut w = World::new();
+    let origin = window_at(&mut w, &site("one"), None);
+    let group = group_by_names(&mut w, &origin, &["one"], "Reading");
+    let key = key_of(&w, &group);
+    share(&mut w, true);
+    w.open();
+    let copies = pinned_copies(&w, &key);
+    assert_eq!(copies.len(), 2);
+
+    w.act(Action::UpdateGroup {
+        group,
+        patch: GroupPatch {
+            auto_ungroup: Some(true),
+            ..GroupPatch::default()
+        },
+    });
+    for id in copies {
+        assert!(w.state.groups[&id].auto_ungroup);
+    }
+}
+
+#[test]
 fn shared_ungroup_and_unpin_from_either_window_keep_tabs_in_every_window() {
     for (unpinning, from_mirror) in [(false, false), (false, true), (true, false), (true, true)] {
         let (mut w, f) = folder(3, true);

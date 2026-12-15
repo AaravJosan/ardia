@@ -191,6 +191,13 @@ pub struct ClosedWindowGroup {
     pub collapsed: bool,
     #[serde(default, deserialize_with = "json::lenient")]
     pub pinned: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "json::is_false",
+        serialize_with = "json::serialize_true",
+        deserialize_with = "json::true_flag"
+    )]
+    pub auto_ungroup: bool,
     #[serde(default, deserialize_with = "json::millis")]
     pub created_at: Millis,
     #[serde(

@@ -675,6 +675,7 @@ impl Tx<'_> {
             group.color = g.color;
             restore_token(&mut group, &g.id);
             group.collapsed = g.collapsed;
+            group.auto_ungroup = g.auto_ungroup;
             renamed.push((g.id.clone(), gid.clone()));
             groups.insert(gid, Arc::new(group));
         }

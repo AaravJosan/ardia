@@ -52,13 +52,13 @@ impl Tx<'_> {
                     self.now,
                 );
                 g.collapsed = src.group.collapsed;
-                g.auto_ungroup = src.group.auto_ungroup;
                 g
             });
             g.pin_key = key_field(id.as_str(), key);
             g.name = src.group.name.clone();
             g.icon = src.group.icon.clone();
             g.color = src.group.color;
+            g.auto_ungroup = src.group.auto_ungroup;
             g.pinned = false;
             g.tab_ids = members.iter().chain(outside.iter()).cloned().collect();
             g.parent_id = src.parent.as_ref().and_then(|p| group_of.get(p).cloned());

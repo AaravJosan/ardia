@@ -506,10 +506,11 @@ fn signature_items(x: &Section, items: &[Item]) -> Vec<String> {
             let spec = &x.groups[&key];
             let g = &spec.group;
             lines.push(format!(
-                "G{key}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
+                "G{key}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
                 g.name,
                 g.icon.as_deref().unwrap_or(""),
                 g.color.map(|c| format!("{c:?}")).unwrap_or_default(),
+                g.auto_ungroup,
                 spec.parent.as_deref().unwrap_or(""),
             ));
         }
@@ -623,8 +624,9 @@ pub(crate) fn union(sections: &[Section], same_pages: bool) -> Section {
             .flat_map(|v| v.tab_ids())
             .collect();
         for (key, g) in &x.groups {
-            if !spec.groups.contains_key(key) {
-                spec.groups.insert(key.clone(), g.clone());
+            let stored = spec.groups.entry(key.clone()).or_insert_with(|| g.clone());
+            if g.group.auto_ungroup && !stored.group.auto_ungroup {
+                Arc::make_mut(&mut stored.group).auto_ungroup = true;
             }
         }
         let mut anchor: Option<usize> = None;
@@ -1008,6 +1010,7 @@ impl Tx<'_> {
             g.name = src.group.name.clone();
             g.icon = src.group.icon.clone();
             g.color = src.group.color;
+            g.auto_ungroup = src.group.auto_ungroup;
             g.pinned = true;
             g.tab_ids = tab_ids.clone();
             g.parent_id = src.parent.as_ref().and_then(|p| group_of.get(p).cloned());
