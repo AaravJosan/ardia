@@ -15,10 +15,12 @@ const universal = join(dir, "universal");
 
 if (onMac) {
   const source = join(dir, "universal.c");
+  const entitlements = join(dir, "universal.entitlements");
   writeFileSync(source, "int main(void) { return 0; }\n");
+  writeFileSync(entitlements, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>`);
   const built = spawnSync("xcrun", ["clang", "-arch", "x86_64", "-arch", "arm64", "-arch", "arm64e", "-o", universal, source], { encoding: "utf8" });
   assert.equal(built.status, 0, built.stderr);
-  const signed = spawnSync("codesign", ["--force", "--sign", "-", universal], { encoding: "utf8" });
+  const signed = spawnSync("codesign", ["--force", "--sign", "-", "--entitlements", entitlements, universal], { encoding: "utf8" });
   assert.equal(signed.status, 0, signed.stderr);
 }
 
@@ -147,10 +149,11 @@ test("a universal file's arch table must match its slices", { skip: !onMac && "n
 });
 
 test("signing a universal file again leaves every slice's digest as it was", { skip: !onMac && "needs codesign" }, () => {
-  const copy = join(dir, "resigned-true");
+  const copy = join(dir, "resigned-universal");
   copyFileSync(universal, copy);
   const before = digest(copy);
   assert.equal(spawnSync("codesign", ["--force", "--sign", "-", "--identifier", "com.ardia.digest-test", copy]).status, 0);
+  assert.notEqual(readFileSync(copy).length, readFileSync(universal).length, "signing must change the slices' __LINKEDIT");
   const after = digest(copy);
   assert.equal(after.status, 0, after.stderr);
   assert.equal(after.stdout, before.stdout);
