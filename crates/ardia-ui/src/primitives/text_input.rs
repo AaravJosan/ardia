@@ -3325,7 +3325,12 @@ impl EntityInputHandler for TextInput {
                 origin + point(right, start.y + wrapped.line_height()),
             ));
         }
-        let line = self.viewport.layout()?;
+        let Some(line) = self.viewport.layout() else {
+            return Some(Bounds::new(
+                point(bounds.left(), bounds.top()),
+                size(px(0.), bounds.size.height),
+            ));
+        };
         let range = self.range_from_utf16(&range_utf16);
         Some(Bounds::from_corners(
             point(
@@ -4580,6 +4585,21 @@ mod tests {
         assert_eq!(input.read_with(cx, |i, _| i.selection.clone()), 1..3);
         input.update(cx, |i, cx| i.kill_paragraph_end(cx));
         assert_eq!(text_of(&input, cx), "a");
+    }
+
+    #[gpui::test]
+    fn bounds_for_range_anchors_composition_before_the_first_repaint(cx: &mut TestAppContext) {
+        let (input, cx) = field(cx, false);
+        let bounds = Bounds::new(point(px(24.), px(36.)), size(px(180.), px(28.)));
+        cx.update(|window, cx| {
+            input.update(cx, |i, cx| {
+                i.replace_and_mark_text_in_range(None, "n", Some(1..1), window, cx);
+                assert_eq!(
+                    i.bounds_for_range(0..1, bounds, window, cx),
+                    Some(Bounds::new(bounds.origin, size(px(0.), bounds.size.height)))
+                );
+            })
+        });
     }
 
     #[gpui::test]
