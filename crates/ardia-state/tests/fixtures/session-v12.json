@@ -923,6 +923,7 @@
   "showFullUrl": false,
   "showFullUrlInTabHoverMenu": false,
   "showProfileDots": true,
+  "showProfileName": false,
   "showSelectionSearch": true,
   "showSidebarButton": true,
   "showTabHoverMenu": true,

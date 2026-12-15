@@ -59,6 +59,7 @@ use std::time::Instant;
 use crate::content::toolbar::{sidebar_field_accessories, sidebar_field_extensions_shown};
 use crate::scale::px;
 use ardia_state::ProfileId;
+use ardia_state::profiles::Profile;
 use ardia_state::windows::WindowKind;
 use ardia_theme::layout::sidebar;
 use gpui::{
@@ -201,6 +202,7 @@ struct PageSnapKey {
     dark: bool,
     glass: bool,
     balanced_top_apps: bool,
+    profile_header: Option<(String, Option<String>, [u32; 4])>,
     new_tab_at_top: bool,
     pinned_shown: bool,
     new_tab_shown: bool,
@@ -1136,9 +1138,17 @@ fn docked_for(key: &str) -> bool {
     DOCKED.with(|d| d.borrow().get(key).copied().unwrap_or(false))
 }
 
+fn named_profile<'a>(c: &'a Chrome, profile: &ProfileId) -> Option<&'a Profile> {
+    if !c.state.settings.show_profile_name {
+        return None;
+    }
+    c.state.profile(profile.as_str()).map(AsRef::as_ref)
+}
+
 fn page(c: &Chrome, profile: &ProfileId, page_height: f32, top_apps_anchored: bool) -> AnyElement {
     let sections = c.sections;
     let key = format!("{}:{profile}", c.window.id);
+    let named = named_profile(c, profile);
     let handle = scroll_edge::handle(&key);
     let span = span_of(&handle);
     let inner = sidebar_inner_width(c);
@@ -1256,13 +1266,19 @@ fn page(c: &Chrome, profile: &ProfileId, page_height: f32, top_apps_anchored: bo
                                 tile_grid(c, profile, inner, drag::GridPlace::Scrolling)
                             }))
                         })
+                        .when_some(named, |this, profile| {
+                            this.when(has_tiles && !fixed, |this| {
+                                this.child(div().flex_none().h(px(TILES_TO_LIST)))
+                            })
+                            .child(header::profile_name(c, profile, &key))
+                        })
                         .child(crate::window::parts::inline_while(scrolling, || {
                             rows(
                                 c,
                                 sections,
                                 profile,
                                 !docked,
-                                has_tiles.then_some(fixed),
+                                (has_tiles && named.is_none()).then_some(fixed),
                                 (&key, &handle),
                                 (page_height - player_height).max(0.0),
                             )
@@ -1763,6 +1779,14 @@ fn pages(
                 dark,
                 glass,
                 balanced_top_apps: c.state.settings.balanced_top_apps,
+                profile_header: named_profile(c, &profile).map(|p| {
+                    let accent = ardia_theme::profile_accent(p.look());
+                    (
+                        p.name.clone(),
+                        p.icon.clone(),
+                        color_bits(crate::primitives::theme_bridge::hsla(accent)),
+                    )
+                }),
                 new_tab_at_top: new_tab_at_top(c),
                 pinned_shown: pinned_shown(),
                 new_tab_shown: new_tab_shown(),

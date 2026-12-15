@@ -115,6 +115,7 @@ pub const CONFIG_SETTING_KEYS: &[&str] = &[
     "spacesFollowAppearance",
     "adaptTextToColor",
     "showProfileDots",
+    "showProfileName",
     "mouseButtonsSwitchProfiles",
     "shortcuts",
     "mouseShortcuts",

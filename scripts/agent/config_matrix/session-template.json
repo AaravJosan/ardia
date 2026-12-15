@@ -129,6 +129,7 @@
   "adaptTextToColor": true,
   "defaultProfileId": "default",
   "showProfileDots": true,
+  "showProfileName": false,
   "mouseButtonsSwitchProfiles": true,
   "shortcuts": {},
   "mouseShortcuts": {},

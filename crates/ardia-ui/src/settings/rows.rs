@@ -872,6 +872,10 @@ pub const ROWS: &[Row] = &[
     row("profiles.showProfileDots", Profiles, "All profiles", "Show the profile switcher in the sidebar", Toggle("showProfileDots"))
         .explains("A dot for each profile, or its icon if you gave it one.")
         .keys("dots pager profile switcher page dots sidebar footer hide show profile dots spaces space icons profile dots switcher emoji symbol arc profile icons"),
+    row("profiles.showProfileName", Profiles, "All profiles", "Show the profile's name above the tabs", Toggle("showProfileName"))
+        .explains("With its icon, between Top Apps and pinned tabs, like Arc.")
+        .keys("space name profile name title header label current space which space arc sidebar")
+        .when(When::Sidebar, ""),
     row("profiles.mouseButtonsSwitchProfiles", Profiles, "All profiles", "Switch profiles with the mouse's back and forward buttons", Toggle("mouseButtonsSwitchProfiles"))
         .explains("Over the sidebar. Over the page they still go back and forward.")
         .keys("mouse mouse buttons side buttons back button forward button button 4 button 5 thumb buttons next profile previous profile spaces switch spaces arc logitech mx master"),

@@ -443,6 +443,55 @@ pub fn indicator_wanted(c: &Chrome) -> bool {
     ) || (c.window.kind != WindowKind::Incognito && c.state.profile_order.len() >= 2)
 }
 
+pub(super) fn profile_name(
+    c: &Chrome,
+    profile: &ardia_state::profiles::Profile,
+    key: &str,
+) -> AnyElement {
+    let id = profile.id.clone();
+    let emit = c.emit.clone();
+    let open = move |position, window: &mut Window, cx: &mut App| {
+        emit.send(
+            Msg::Menu(Some((MenuTarget::ProfileItem(id.clone()), position))),
+            window,
+            cx,
+        );
+    };
+    let name = SharedString::from(profile.name.clone());
+    super::tab_row::row_shell(
+        super::tab_row::row_id("sidebar-profile-name", key),
+        c,
+        false,
+        false,
+        0.0,
+    )
+    .a11y_raw(crate::primitives::a11y::Role::Button, name.clone())
+    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    .on_mouse_down(MouseButton::Right, {
+        let open = open.clone();
+        move |event, window, cx| {
+            cx.stop_propagation();
+            open(event.position, window, cx);
+        }
+    })
+    .on_click(move |event, window, cx| open(event.position(), window, cx))
+    .child(crate::profiles::profile_badge(
+        c.host.as_ref(),
+        profile,
+        super::row_look::icon_size(c),
+    ))
+    .child(
+        div()
+            .min_w_0()
+            .truncate()
+            .text_size(px(super::row_look::title_size(c)))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(c.p.profile_name)
+            .child(name),
+    )
+    .into_any_element()
+}
+
 pub fn profile_indicator(c: &Chrome, room: f32) -> AnyElement {
     let p = *c.p;
     let incognito = c.window.kind == WindowKind::Incognito;

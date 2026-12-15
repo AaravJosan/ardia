@@ -5003,10 +5003,18 @@ pub fn pin_slot_overlay(c: &Chrome) -> Option<AnyElement> {
     let (gap, _) = pin_gap_now(&window, crate::sidebar::motion_clock::now());
     let lit = with_drag(&window, |s| s.aim.over_tiles && s.aim.tiles.pin_slot());
     let first_row_top = c.layout.first_row_top;
-    let region_height = if lit {
-        first_row_top + sidebar::pinned_tile_height()
+    let header_height = if super::named_profile(c, &c.window.profile_id).is_some() {
+        let key = format!("{}:{}", c.window.id, c.window.profile_id);
+        let scroll = super::scroll_edge::handle(&key);
+        (sidebar::row_height() - super::scroll_edge::span_of(&scroll).offset).max(0.0)
     } else {
-        first_row_top - sidebar::row_gap()
+        0.0
+    };
+    let list_edge = first_row_top + header_height - sidebar::row_gap();
+    let region_height = if lit {
+        list_edge.max(first_row_top + sidebar::pinned_tile_height())
+    } else {
+        list_edge
     };
     let tokens = row_look::tokens_of(c);
     let emit = c.emit.clone();
