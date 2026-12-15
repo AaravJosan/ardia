@@ -465,8 +465,8 @@ Log("stop_fn_(now)", 'x', 1'000);
 
     def test_hosted_link_previews_move_above_the_hovered_link(self):
         patch = (REPO / 'engine/patches/chromium-hosted-link-preview.patch').read_text()
-        self.assertIn('chromium chromium-hosted-link-preview.patch linux,win',
-                      (REPO / 'engine/patches/series').read_text())
+        self.assertIn('chromium chromium-hosted-link-preview.patch linux',
+                      (REPO / 'engine/patches/series').read_text().splitlines())
 
         def added_code(marker):
             hunk, = (part for part in patch.split('\n@@ ')[1:] if marker in part)
@@ -547,8 +547,9 @@ void check(bool normal, bool supports_strip, bool hosted) {
     assert(preview.bounds.y == 747);
     preview.ReplaceExpandedLink({84, 769});
     assert(preview.bounds.y == 129);
+    const int moves_before_exit = preview.moves;
     preview.Exit();
-    assert(preview.bounds.y == 129);
+    assert(preview.moves == moves_before_exit && preview.bounds.y == 129);
     preview.size_.w = 480;
     preview.RepositionPopup();
     assert(preview.bounds.y == 129 && preview.bounds.width == 480);
