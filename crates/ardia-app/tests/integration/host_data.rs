@@ -14,7 +14,7 @@ use ardia_engine::{
 use ardia_state::actions::{Action, NewTab};
 use ardia_state::settings::SettingsPatch;
 use ardia_state::tabs::FindState;
-use ardia_state::windows::{Popover, WindowKind};
+use ardia_state::windows::{CommandBarState, Popover, WindowKind};
 use ardia_state::{PageUpdate, ProfileId, TabId, WindowId};
 use ardia_ui::host::ExtensionCommand;
 use ardia_ui::host_data::{
@@ -510,6 +510,20 @@ fn incognito_popup_reorder_and_side_panel_extensions() {
     h.app.dispatch(Action::SetPopover {
         window: window.clone(),
         popover: Some(Popover::Downloads),
+    });
+    assert!(h.app.extension_popup(&window).is_none());
+    h.engine.emit(EngineEvent::ExtensionActionShortcut {
+        tab: h.app.engine_tab(&tab),
+        shortcut: json!({ "extensionId": "alpha" }),
+    });
+    h.app.pump();
+    assert!(h.app.extension_popup(&window).is_some());
+    h.app.dispatch(Action::SetCommandBar {
+        window: window.clone(),
+        state: CommandBarState {
+            open: true,
+            ..CommandBarState::default()
+        },
     });
     assert!(h.app.extension_popup(&window).is_none());
 

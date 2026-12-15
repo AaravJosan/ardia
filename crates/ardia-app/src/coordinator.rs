@@ -4797,12 +4797,13 @@ impl UiHost for AppCoordinator {
     }
 
     fn dispatch(&self, action: Action) {
-        if let Action::SetPopover {
-            window,
-            popover: Some(_),
-        } = &action
-        {
-            self.close_popup(window);
+        match &action {
+            Action::SetPopover {
+                window,
+                popover: Some(_),
+            } => self.close_popup(window),
+            Action::SetCommandBar { window, state } if state.open => self.close_popup(window),
+            _ => {}
         }
         if let Action::ActivateTab { tab } = &action {
             crate::launch_journey::note_switch_asked(&self.store.snapshot(), tab);
