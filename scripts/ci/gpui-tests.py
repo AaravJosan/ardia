@@ -979,10 +979,13 @@ def run_linux(packages, output, *, run_harnesses=False, shard=(1, 1), unify_pack
         doctests, ignored_doctests = run_lanes(lanes, beside=lambda: run_doctests(pkg_flags))
     else:
         run_lanes(lanes)
+    extra = {"shard": [index, count], "listed": sorted(listed)}
+    if ("gpui_linux", "shadow_knockout") in executables:
+        extra["shadow_knockout_exe"] = str(executables[("gpui_linux", "shadow_knockout")][0])
     finish_portable(
         f"linux {index}/{count}", output, run_here, expected, ignored if first else set(),
         passed, doctests, ignored_doctests,
-        extra={"shard": [index, count], "listed": sorted(listed)},
+        extra=extra,
     )
 
 

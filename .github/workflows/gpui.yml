@@ -313,8 +313,13 @@ jobs:
       - name: Linux shadow knockout
         if: needs.plan.outputs.run_linux_os == 'true' && contains(format(',{0},', needs.plan.outputs.linux_crates_csv), ',gpui_linux,')
         run: |
-          read -ra profile <<<"$GPUI_TEST_PROFILE"
-          cargo test --locked "${profile[@]}" -p gpui_linux --test shadow_knockout 2>&1 | tee "$RUNNER_TEMP/linux-shadow-knockout.log"
+          exe=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("shadow_knockout_exe", ""))' "$RUNNER_TEMP/linux-1.json")
+          if [ -n "$exe" ] && [ -x "$exe" ]; then
+            "$exe" 2>&1 | tee "$RUNNER_TEMP/linux-shadow-knockout.log"
+          else
+            read -ra profile <<<"$GPUI_TEST_PROFILE"
+            cargo test --locked "${profile[@]}" -p gpui_linux --test shadow_knockout 2>&1 | tee "$RUNNER_TEMP/linux-shadow-knockout.log"
+          fi
           grep -q "test result: ok. 2 passed" "$RUNNER_TEMP/linux-shadow-knockout.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -622,6 +627,12 @@ jobs:
         with:
           cache_prefix: gpui-lint-windows-xwin-v1
           lock_hash: ${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          cache_path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+            ${{ runner.temp }}/cargo-xwin
           components: clippy
           target: x86_64-pc-windows-msvc
       - name: Wait for cross-compile tools
@@ -675,6 +686,12 @@ jobs:
           lock: ${{ steps.env.outputs.lock }}
           save: ${{ steps.env.outputs.save }}
           main_scope: ${{ steps.env.outputs.main_scope }}
+          cache_path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+            ${{ runner.temp }}/cargo-xwin
 
   windows-build:
     name: GPUI Windows (x64) build
