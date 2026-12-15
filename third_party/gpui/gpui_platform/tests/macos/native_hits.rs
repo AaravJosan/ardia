@@ -95,6 +95,9 @@ pub(super) fn run() {
         }));
         scene.finish();
         window.draw(&scene);
+        assert!(run_main_queue_until(|| {
+            window.debug_state()["renderer"]["deferred_presents_pending"] == 0
+        }));
         let siblings = subviews(&*embedded);
         let index = |view| siblings.iter().position(|v| *v == view).unwrap();
         let hit = |view: *mut AnyObject, point: Point| -> *mut AnyObject {
