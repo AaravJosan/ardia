@@ -1391,29 +1391,23 @@ longer reached from the GPUI app.
 
 ### Desktop integration in the GPUI app
 
-- **Fonts.** The UI font is the desktop's own: GNOME's `org.gnome.desktop.interface font-name` (through
-  `gsettings`), KDE's `[General] font=` in `kdeglobals`, else `gtk-font-name` in GTK 4 or 3 `settings.ini`, else
-  fontconfig's `system-ui` (`gpui_linux/src/linux/desktop_font.rs`). The text system resolves generic names
-  (`system-ui`, `sans-serif`, `monospace`, `serif`) through fontconfig and falls back to IBM Plex Sans only when no
-  family is installed (`gpui_wgpu/src/cosmic_text_system.rs`). Monospace text uses `monospace`, not Menlo.
-- **Links to other apps.** Web and mail links (`https`, `http`, `mailto`) go to the desktop's handler through
-  `xdg-open` (`native_ui::shell::open_link`). Anything else, such as `file:`, `javascript:` or the Mac's
-  `x-apple.systempreferences:`, is refused, and the link is handed off in its normalized form so spaces or a
-  leading `-` never reach the opener. Email Page Location and the Google Drive sign-in use it.
-- **Shortcuts.** On Linux and Windows History is Ctrl+H (Ctrl+Y stays redo), View Source Ctrl+U, Clear Browsing Data
-  Ctrl+Shift+Delete, Bookmarks Ctrl+Shift+O, and Find Next and Previous are Ctrl+G and F3 with Shift, as in Chrome.
-  Hints written with Mac glyphs in Settings and Little Ardia are rewritten for the current platform.
-- **Window menu.** Right-clicking the sidebar header of a window Ardia draws its own titlebar for opens the
-  compositor's window menu, as a native titlebar would. With a desktop titlebar or in full screen the header keeps
-  the New Tab menu.
-- **Words.** Reveal actions read Show in Files on Linux, Show in Finder on the Mac and Show in File Explorer on
-  Windows (`ardia_state::platform_copy::SHOW_IN_FILE_MANAGER`).
-- **Accessibility settings.** High contrast and reduced motion follow the desktop through the settings portal
-  (`org.freedesktop.appearance` `contrast` and `reduced-motion`), with GNOME's `enable-animations` and KDE's
-  `AnimationDurationFactor` as fallbacks, live (`system_contrast.rs`, ashpd on a counted thread).
-- **Rows that do nothing here.** Tab reorder haptics shows only where a haptic performer is installed (the Mac).
-- **Onboarding.** The preview window draws traffic lights only on the Mac or when the window buttons are set to
-  traffic lights.
+- The default UI font follows GNOME, Cinnamon or MATE's `font-name` setting, or KDE's `[General]` font in
+  `kdeglobals`. Ardia also checks GTK 4 and GTK 3 `settings.ini` for `gtk-font-name`. If the selected family
+  is unavailable, Ardia tries fontconfig's `system-ui`, then IBM Plex Sans. Fontconfig also resolves generic
+  families such as `monospace`. A theme can still select a specific family.
+- Email Page Location and Google Drive sign-in hand normalized `mailto`, `https` and `http` URLs to
+  `xdg-open`. The opener rejects other schemes and skips the handoff in background mode.
+- On Linux and Windows, Ctrl+H opens History, Ctrl+U shows page source, Ctrl+Shift+Delete clears browsing
+  data via the dialog, and Ctrl+Shift+O opens Bookmarks. F3 and Ctrl+G find the next match. Add Shift for
+  the previous match. Ctrl+Y is free for redo.
+- Right-click the empty sidebar header to request the window manager's menu when Ardia draws the titlebar.
+  In full screen or with a desktop titlebar, the same click opens the New Tab menu.
+- File reveal actions say **Show in Files** on Linux. Shortcut hints use the desktop's key names. The tab
+  reorder haptics setting requires a haptic feedback provider. The Linux onboarding preview shows traffic
+  lights only if that button style is selected.
+- Ardia reads `contrast` and `reduced-motion` from the settings portal's `org.freedesktop.appearance`
+  namespace. Older portals can expose GNOME's `enable-animations` or KDE's `AnimationDurationFactor`.
+  Ardia follows portal change signals. Desktops that omit a signal may require a restart.
 
 ### Windows, focus and input
 
@@ -3143,7 +3137,7 @@ These were open at the time of the PR.
   a fullscreen window to another output can save the old output.
 - **Closing the last window during a download** shows Chromium's own download dialog, not an Ardia dialog.
 - **Window menu.** It has no Arrange in Front, Keep on Top or Profiles submenu.
-- **GPUI app on Linux.** The chrome is opaque: no compositor blur behind the sidebar yet. The About item and a full
+- **GPUI app on Linux.** The sidebar is opaque and lacks compositor blur. The About item and a full
   app menu are missing, the portal's accent color isn't followed, and Alt+1 to 9 switch profiles where Chrome
   jumps to a tab.
 - **Window corner radius.** `ArdiaAppWindows.windowCornerRadius` answers a fixed 19 (`shellMethods.ts`), the Mac's
