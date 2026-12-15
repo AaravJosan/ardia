@@ -3275,14 +3275,15 @@ the whole page as a PDF, opened at the part that was on screen (#4706).
 ## App Icon
 
 Settings › Appearance › App Icon offers the Mac's fourteen icons (#5723) under the Mac's ids, so `setting_app_icon`
-reads the same on every platform: a Paint | Minimal switch, and under it that style's seven (Default, Midnight,
-Daylight, Plum, Ocean, Mono, Noir; the minimal ones are `<id>-flat`). The row and the page appear only where the
+reads the same on every platform: a Glass | Paint switch, and under it that style's seven (Default, Midnight,
+Daylight, Plum, Ocean, Mono, Noir; the painted ones keep `<id>-flat` ids for backwards compatibility). The row and the page appear only where the
 native side offers more than the default.
 
 - **One list, checked.** The Mac's `VARIANTS` (`crates/ardia-app/src/app_icon_choice.rs`) is the source, and
   `apps/phone/scripts/appIconSet.test.mjs` fails when the phone's catalog, the iPhone's alternates and build setting,
   Android's aliases and adaptive icons, or the Settings pictures list anything else.
-- **The Mac and phone choices share winter palettes** rendered by `python3 assets/brand/ardia/phone_app_icons.py`, which prints
+- **The Mac and phone choices share palettes**: `python3 assets/brand/ardia/phone_app_icons.py` renders the seven
+  Liquid Glass choices while leaving the seven committed classic Painted (`*-flat`) assets intact, and prints
   how closely each icon matches (`assets/brand/ardia/README.md`).
 - **The system holds the icon in use.** `ArdiaPhoneAppIcon` (`choices`, `current`, `choose`) reads it from the
   system; the app stores only Android's wanted id. Settings moves the ring on the press and puts it back, with the
@@ -3292,8 +3293,8 @@ native side offers more than the default.
   the primary stays the Icon Composer `AppIcon.icon`. An alternate is one picture, so unlike the default it doesn't
   follow the Home Screen's dark and tinted looks.
 - **Android.** One launcher `activity-alias` per icon ("System entry points on Android"), each an adaptive icon: a
-  gradient plate, the hills and sun as a 432 px WebP, and a themed-icon layer the glass icons share and the minimal
-  ones share. Default also keeps a vector fallback.
+  gradient plate, the hills and sun as a 432 px WebP, and the shared `@drawable/ic_launcher_monochrome` themed-icon
+  layer. Default also keeps a vector fallback.
   - **The switch waits until the app is left.** Android removes every task whose launch intent names a component
     that gets disabled (`RecentTasks.cleanupDisabledPackageTasksLocked`), `DONT_KILL_APP` or not, and a task opened
     from the launcher names the alias: switching on the tap closed Ardia on the POCO F4. So `choose` saves the id
