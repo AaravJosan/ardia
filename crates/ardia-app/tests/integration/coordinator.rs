@@ -1013,6 +1013,87 @@ fn little_ardia_promotion_hooks_and_air_traffic_routing() {
     }
 }
 
+const ATTACHMENT: &str = "https://cdn.example/attachments/report.pdf";
+
+fn little_ardia_waiting_on(h: &Harness, url: &str) -> (WindowId, EngineTabId) {
+    h.app.open_url(url);
+    h.pump();
+    let little = h.windows(WindowKind::LittleArdia);
+    assert_eq!(little.len(), 1);
+    let engine_tab = h.live(&h.active(&little[0]));
+    h.engine.set_awaiting_first_document(engine_tab, true);
+    (little[0].clone(), engine_tab)
+}
+
+fn became_download(h: &Harness, tab: EngineTabId) {
+    h.engine.emit(EngineEvent::NavigationBecameDownload {
+        tab,
+        url: ATTACHMENT.into(),
+    });
+    h.pump();
+}
+
+fn popover_of(h: &Harness, window: &WindowId) -> Option<Popover> {
+    h.state()
+        .window(window.as_str())
+        .and_then(|w| w.chrome.popover.clone())
+}
+
+#[test]
+fn a_link_from_another_app_that_becomes_a_download_leaves_no_empty_little_ardia_window() {
+    let h = Harness::new();
+    let main = h.window();
+    let (_, engine_tab) = little_ardia_waiting_on(&h, ATTACHMENT);
+    became_download(&h, engine_tab);
+    downloading(&h);
+    assert!(
+        h.windows(WindowKind::LittleArdia).is_empty(),
+        "the window opened for the download closes"
+    );
+    assert_eq!(h.windows(WindowKind::Main), vec![main.clone()]);
+    assert_eq!(
+        popover_of(&h, &main),
+        Some(Popover::Downloads),
+        "the download shows in the window that draws the Downloads panel"
+    );
+}
+
+#[test]
+fn a_download_started_before_its_navigation_is_reported_still_shows_in_a_main_window() {
+    let h = Harness::new();
+    let main = h.window();
+    let (little, engine_tab) = little_ardia_waiting_on(&h, ATTACHMENT);
+    downloading(&h);
+    assert_eq!(
+        popover_of(&h, &little),
+        None,
+        "Little Ardia never draws the Downloads panel"
+    );
+    assert_eq!(popover_of(&h, &main), Some(Popover::Downloads));
+    became_download(&h, engine_tab);
+    assert!(h.windows(WindowKind::LittleArdia).is_empty());
+}
+
+#[test]
+fn a_page_in_little_ardia_that_starts_a_download_stays_open() {
+    let h = Harness::new();
+    let (little, engine_tab) = little_ardia_waiting_on(&h, "https://docs.example/");
+    h.engine.set_awaiting_first_document(engine_tab, false);
+    became_download(&h, engine_tab);
+    assert_eq!(h.windows(WindowKind::LittleArdia), vec![little]);
+}
+
+#[test]
+fn a_download_navigation_in_a_main_window_tab_leaves_the_tab_alone() {
+    let h = Harness::new();
+    let main = h.window();
+    let tab = h.open(&main, "https://files.example/");
+    let engine_tab = h.live(&tab);
+    h.engine.set_awaiting_first_document(engine_tab, true);
+    became_download(&h, engine_tab);
+    assert!(h.state().tab(tab.as_str()).is_some());
+}
+
 #[test]
 fn a_new_default_page_zoom_reaches_the_engine_and_new_tabs_push_no_stale_zoom() {
     let _scope = ardia_app::control_scope::ControlScope::isolated();

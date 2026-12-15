@@ -1,15 +1,16 @@
 use std::path::{Path, PathBuf};
 
-use ardia_engine::{DownloadItem, Services};
+use ardia_engine::{DownloadItem, EngineTabId, Services, TabInfo};
 use ardia_state::actions::Action;
 use ardia_state::downloads::Download;
-use ardia_state::windows::Popover;
-use ardia_state::{BrowserState, WindowId};
+use ardia_state::windows::{Popover, WindowKind};
+use ardia_state::{BrowserState, TabId, WindowId};
 use serde_json::Value;
 
 use crate::coordinator::AppCoordinator;
 use crate::counted::Counted;
 use crate::events_pump::state_download;
+use crate::last_window::QUITS_WITH_LAST_WINDOW;
 
 pub const SCRATCH_DOWNLOADS: &str = "Downloads";
 
@@ -63,7 +64,11 @@ pub fn downloads_panel_opens_for(
     if before.is_some() && !held {
         return None;
     }
-    let window = state.focus_order.first()?;
+    let window = state.focus_order.iter().find(|window| {
+        state
+            .window(window.as_str())
+            .is_some_and(|shown| shown.kind != WindowKind::LittleArdia)
+    })?;
     let chrome = &state.window(window.as_str())?.chrome;
     if chrome.popover.is_some()
         || !ardia_state::downloads::download_visible_in(state, listed, window)
@@ -71,6 +76,26 @@ pub fn downloads_panel_opens_for(
         return None;
     }
     Some((window.clone(), held))
+}
+
+pub fn closes_little_ardia_for_download(
+    state: &BrowserState,
+    tab: &TabId,
+    info: &TabInfo,
+    quits_with_last_window: bool,
+) -> bool {
+    if info.closed || !info.committed_initial {
+        return false;
+    }
+    let Some(window) = state
+        .tab(tab.as_str())
+        .and_then(|listed| state.window(listed.window_id.as_str()))
+    else {
+        return false;
+    };
+    window.kind == WindowKind::LittleArdia
+        && matches!(window.tab_ids.as_slice(), [only] if only == tab)
+        && !(quits_with_last_window && state.windows.len() == 1)
 }
 
 pub fn listed_items(answer: &Value) -> Vec<DownloadItem> {
@@ -159,6 +184,32 @@ impl AppCoordinator {
         );
         self.note_download_for_hooks(&download);
         self.note_downloads_without_windows();
+    }
+
+    pub(crate) fn tab_became_download(&self, engine_tab: EngineTabId) {
+        let Some(tab) = self.state_tab(engine_tab) else {
+            return;
+        };
+        let Some(info) = self
+            .engine()
+            .and_then(|engine| engine.tab_info(engine_tab).ok())
+        else {
+            return;
+        };
+        if !closes_little_ardia_for_download(
+            &self.store().snapshot(),
+            &tab,
+            &info,
+            QUITS_WITH_LAST_WINDOW,
+        ) {
+            return;
+        }
+        log::info!("a link in Little Ardia became a download, so its empty window closes");
+        ardia_telemetry::counts::count("little_ardia_download_closes");
+        self.dispatch_quietly(Action::CloseTabs {
+            tabs: vec![tab],
+            last_closes_window: true,
+        });
     }
 
     pub(crate) fn open_downloads_panel_for(&self, before: Option<&Download>, incoming: &Download) {
@@ -426,6 +477,83 @@ mod tests {
             None,
             "nothing opens for a download the list didn't take"
         );
+    }
+
+    fn open_little_ardia(app: &AppCoordinator) -> (WindowId, TabId) {
+        let little = app
+            .dispatch_action(Action::OpenWindow {
+                kind: WindowKind::LittleArdia,
+                profile: None,
+                url: Some("https://dl.example/page".into()),
+                frame: None,
+            })
+            .expect("opened")
+            .window
+            .expect("a window");
+        let tab = app
+            .store()
+            .snapshot()
+            .window(little.as_str())
+            .and_then(|w| w.tab_ids.first().cloned())
+            .expect("its tab");
+        (little, tab)
+    }
+
+    #[test]
+    fn the_panel_opens_in_a_window_that_draws_it_not_in_little_ardia() {
+        let (app, main, profile) = panel_app();
+        let (little, _) = open_little_ardia(&app);
+        assert_eq!(
+            app.store().snapshot().focus_order.first(),
+            Some(&little),
+            "Little Ardia is the window in front"
+        );
+        see(&app, row("one", &profile, json!({})));
+        assert_eq!(popover(&app, &little), None);
+        assert_eq!(popover(&app, &main), Some(Popover::Downloads));
+    }
+
+    #[test]
+    fn only_a_little_ardia_window_that_never_loaded_a_page_closes_for_a_download() {
+        let (app, main, _) = panel_app();
+        let (little, tab) = open_little_ardia(&app);
+        let never_loaded = TabInfo {
+            committed_initial: true,
+            ..TabInfo::default()
+        };
+        let closes = |info: &TabInfo, tab: &TabId, quits: bool| {
+            closes_little_ardia_for_download(&app.store().snapshot(), tab, info, quits)
+        };
+        assert!(closes(&never_loaded, &tab, true));
+        assert!(closes(&never_loaded, &tab, false));
+        let loaded = TabInfo {
+            committed_initial: false,
+            ..never_loaded.clone()
+        };
+        assert!(!closes(&loaded, &tab, false), "a page is showing");
+        let gone = TabInfo {
+            closed: true,
+            ..never_loaded.clone()
+        };
+        assert!(!closes(&gone, &tab, false), "the tab is already closed");
+        let main_tab = app
+            .store()
+            .snapshot()
+            .active_tab(main.as_str())
+            .map(|tab| tab.id.clone())
+            .expect("the main window's tab");
+        assert!(
+            !closes(&never_loaded, &main_tab, false),
+            "a main window's tab is left to its owner"
+        );
+        app.dispatch_quietly(Action::CloseWindow { window: main });
+        assert_eq!(app.store().snapshot().windows.len(), 1);
+        assert!(
+            !closes(&never_loaded, &tab, true),
+            "closing the last window would quit Ardia before the download is listed"
+        );
+        assert!(closes(&never_loaded, &tab, false));
+        assert!(app.store().snapshot().window(little.as_str()).is_some());
     }
 
     #[test]
