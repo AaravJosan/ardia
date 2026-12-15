@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use ardia_theme::winter_icon::WinterIconThemeKey;
+use crate::app_icon_theme::{active_theme_preview_png, downscale_png, shrink_premultiplied};
 
 pub const DEFAULTS_KEY: &str = "ACAppIcon";
 
@@ -133,47 +133,24 @@ fn previews() -> &'static Mutex<HashMap<&'static str, Arc<gpui::Image>>> {
     PREVIEWS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub fn shrink_premultiplied(image: &image::RgbaImage, pixels: u32) -> image::RgbaImage {
-    if image.width() == pixels && image.height() == pixels {
-        return image.clone();
+pub(crate) fn clear_default_preview() {
+    if let Ok(mut cache) = previews().lock() {
+        cache.remove("default");
     }
-    let mut premultiplied = image.clone();
-    for pixel in premultiplied.pixels_mut() {
-        let alpha = u32::from(pixel[3]);
-        for channel in &mut pixel.0[..3] {
-            *channel = ((u32::from(*channel) * alpha + 127) / 255) as u8;
-        }
-    }
-    let mut shrunk = image::imageops::resize(
-        &premultiplied,
-        pixels,
-        pixels,
-        image::imageops::FilterType::Triangle,
-    );
-    for pixel in shrunk.pixels_mut() {
-        let alpha = u32::from(pixel[3]);
-        if alpha == 0 {
-            pixel.0 = [0; 4];
-            continue;
-        }
-        for channel in &mut pixel.0[..3] {
-            *channel = ((u32::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
-        }
-    }
-    shrunk
 }
 
-fn downscale_png(bytes: &[u8], pixels: u32) -> Option<Vec<u8>> {
-    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-    use image::{ColorType, ImageEncoder};
+pub(crate) fn platform_icon_theme() -> Option<String> {
+    platform::icon_theme()
+}
 
-    let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
-    let resized = shrink_premultiplied(&decoded.to_rgba8(), pixels);
-    let mut out = Vec::new();
-    PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Adaptive)
-        .write_image(resized.as_raw(), pixels, pixels, ColorType::Rgba8.into())
-        .ok()?;
-    Some(out)
+pub(crate) fn platform_bundle_icon_name() -> Option<String> {
+    platform::bundle_icon_name()
+}
+
+pub(crate) fn show_default() {
+    if shown() == "default" {
+        platform::show("default");
+    }
 }
 
 pub const TASKBAR_ICON_SIDES: [u32; 7] = [16, 20, 24, 32, 48, 64, 256];
@@ -196,71 +173,6 @@ pub fn taskbar_ico(id: &str) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     IcoEncoder::new(&mut out).encode_images(&frames).ok()?;
     Some(out)
-}
-
-static ACTIVE_THEME: Mutex<Option<WinterIconThemeKey>> = Mutex::new(None);
-
-fn active_theme_key() -> Option<WinterIconThemeKey> {
-    *ACTIVE_THEME
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-pub fn theme_override_for(
-    saved: &'static str,
-    theme: Option<&str>,
-    bundle_icon: Option<&str>,
-    active_theme: Option<WinterIconThemeKey>,
-) -> Option<WinterIconThemeKey> {
-    if saved != "default" || bundle_icon == Some(DEV_BUNDLE_ICON) || restyles_icons(theme) {
-        None
-    } else {
-        active_theme
-    }
-}
-
-pub fn active_theme_override() -> Option<WinterIconThemeKey> {
-    theme_override_for(
-        current(),
-        platform::icon_theme().as_deref(),
-        platform::bundle_icon_name().as_deref(),
-        active_theme_key(),
-    )
-}
-
-fn active_theme_preview_png(side: u32) -> Option<Vec<u8>> {
-    let key = theme_override_for(
-        "default",
-        platform::icon_theme().as_deref(),
-        platform::bundle_icon_name().as_deref(),
-        active_theme_key(),
-    )?;
-    ardia_ui::winter_icon::rasterize_themed_mac_icon_png(key.accent(), key.dark, side)
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn theme_override_png(size: u32) -> Option<Vec<u8>> {
-    let key = active_theme_override()?;
-    ardia_ui::winter_icon::rasterize_themed_mac_icon_png(key.accent(), key.dark, size)
-}
-
-pub fn sync_theme(seed: Option<(ardia_theme::RgbaColor, bool)>) {
-    let next = seed.map(|(color, dark)| WinterIconThemeKey::from_rgba(color, dark));
-    {
-        let mut slot = ACTIVE_THEME
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if *slot == next {
-            return;
-        }
-        *slot = next;
-    }
-    if let Ok(mut cache) = previews().lock() {
-        cache.remove("default");
-    }
-    if shown() == "default" {
-        platform::show("default");
-    }
 }
 
 pub fn preview(id: &str) -> Option<Arc<gpui::Image>> {
@@ -1097,7 +1009,7 @@ mod platform {
         match (id, LAUNCH_ICON.for_default()) {
             ("default", DefaultDock::LeaveUsersIcon) => {}
             ("default", default_dock) => {
-                if let Some(bytes) = super::theme_override_png(DOCK_ICON_PIXELS)
+                if let Some(bytes) = crate::app_icon_theme::theme_override_png(DOCK_ICON_PIXELS)
                     && let Some(image) = image_from_png(&bytes)
                 {
                     set_app_icon(Some(&image));
@@ -1673,69 +1585,6 @@ mod tests {
         assert_eq!(shown_for("plum", Some("ClearLight"), None), "default");
         assert_eq!(shown_for("plum", Some("RegularDark"), None), "plum");
         assert_eq!(shown_for("plum", None, Some(DEV_BUNDLE_ICON)), "default");
-    }
-
-    #[test]
-    fn theme_override_activates_only_for_regular_default_icon_and_updates_preview() {
-        static TEST_LOCK: Mutex<()> = Mutex::new(());
-        let _guard = TEST_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        struct ResetTheme;
-        impl Drop for ResetTheme {
-            fn drop(&mut self) {
-                sync_theme(None);
-            }
-        }
-        let _reset = ResetTheme;
-
-        let green = ardia_theme::ProfileColor::Green.spec().swatch;
-        let plum = ardia_theme::ProfileColor::Plum.spec().swatch;
-        let key = WinterIconThemeKey::from_rgba(green, false);
-
-        assert_eq!(
-            theme_override_for("default", None, None, Some(key)),
-            Some(key)
-        );
-        assert_eq!(
-            theme_override_for("default", Some("RegularDark"), None, Some(key)),
-            Some(key)
-        );
-        assert_eq!(theme_override_for("midnight", None, None, Some(key)), None);
-        assert_eq!(
-            theme_override_for("default", Some("TintedDark"), None, Some(key)),
-            None
-        );
-        assert_eq!(
-            theme_override_for("default", Some("ClearLight"), None, Some(key)),
-            None
-        );
-        assert_eq!(
-            theme_override_for("default", None, Some(DEV_BUNDLE_ICON), Some(key)),
-            None
-        );
-        assert_eq!(theme_override_for("default", None, None, None), None);
-
-        sync_theme(None);
-        let uncustomized = preview("default").expect("default preview");
-        sync_theme(Some((green, false)));
-        let themed_green = preview("default").expect("green default preview");
-        sync_theme(Some((plum, true)));
-        let themed_plum_dark = preview("default").expect("plum dark default preview");
-
-        assert_ne!(uncustomized.bytes, themed_green.bytes);
-        assert_ne!(themed_green.bytes, themed_plum_dark.bytes);
-        if current() == "default"
-            && !restyles_icons(platform::icon_theme().as_deref())
-            && platform::bundle_icon_name().as_deref() != Some(DEV_BUNDLE_ICON)
-        {
-            assert_eq!(
-                active_theme_override(),
-                Some(WinterIconThemeKey::from_rgba(plum, true))
-            );
-            let dock_png = theme_override_png(128).expect("dock override png");
-            assert!(dock_png.starts_with(b"\x89PNG"));
-        }
     }
 
     #[cfg(not(target_os = "macos"))]

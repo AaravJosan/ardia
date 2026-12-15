@@ -1328,34 +1328,7 @@ impl AppCoordinator {
 
     pub(crate) fn theme_stale(&self) {
         self.theme_bell.ring();
-        if self.is_started() {
-            if self.side.is_owner() {
-                self.sync_app_icon_theme();
-            } else {
-                self.post(|coordinator| coordinator.sync_app_icon_theme());
-            }
-        }
-    }
-
-    fn app_icon_theme_seed(&self) -> Option<(ardia_theme::RgbaColor, bool)> {
-        let state = self.store.snapshot();
-        let system_dark = self.system_dark();
-        let profile_id = self
-            .command_window(&state)
-            .and_then(|id| state.window(id.as_str()))
-            .filter(|window| window.kind != ardia_state::windows::WindowKind::Incognito)
-            .map(|window| window.profile_id.clone())
-            .unwrap_or_else(|| state.last_active_profile());
-        let profile = state.profiles.get(&profile_id)?;
-        let look = profile.look();
-        let dark = state
-            .profile_theme(&profile_id, false, system_dark, false)
-            .dark();
-        ardia_theme::winter_icon::theme_seed(&look, dark)
-    }
-
-    pub(crate) fn sync_app_icon_theme(&self) {
-        crate::app_icon_choice::sync_theme(self.app_icon_theme_seed());
+        self.sync_app_icon_on_stale(self.side.is_owner());
     }
 
     pub fn set_waker(&self, waker: impl Fn() + Send + Sync + 'static) {
@@ -1570,33 +1543,21 @@ impl AppCoordinator {
         {
             self.post(|coordinator| coordinator.report_cli_active_tab());
         }
-        if update.changes.topics.intersects(Topics::SETTINGS) {
+        let topics = update.changes.topics;
+        if topics.intersects(Topics::SETTINGS) {
             self.post(|coordinator| coordinator.sync_control_server());
             self.post(|coordinator| coordinator.note_lifecycle_settings());
             let hides = update.state.settings.hide_toolbar_while_scrolling;
             self.post(move |coordinator| coordinator.sync_page_scroll_direction(hides));
         }
-        if update
-            .changes
-            .topics
-            .intersects(Topics::SETTINGS | Topics::PROFILES)
-        {
+        if topics.intersects(Topics::SETTINGS | Topics::PROFILES) {
             self.post(|coordinator| coordinator.sync_user_scripts());
         }
-        if self.is_started()
-            && update
-                .changes
-                .topics
-                .intersects(Topics::PROFILES | Topics::SETTINGS | Topics::FOCUS | Topics::WINDOWS)
-        {
-            self.post(|coordinator| coordinator.sync_app_icon_theme());
-        }
-        if update.changes.topics.intersects(Topics::BOOKMARKS)
-            && self.bookmarks_need_push(&update.state)
-        {
+        self.sync_app_icon_on_update(topics);
+        if topics.intersects(Topics::BOOKMARKS) && self.bookmarks_need_push(&update.state) {
             self.post(|coordinator| coordinator.push_engine_bookmarks());
         }
-        if update.changes.topics.intersects(Topics::TABS) {
+        if topics.intersects(Topics::TABS) {
             self.note_tabs_for_file_arms(&update.state);
             self.end_closed_handoffs();
         }
@@ -1638,10 +1599,7 @@ impl AppCoordinator {
                 }
             });
         }
-        self.after_first_windows(|coordinator| {
-            crate::app_icon_choice::restore();
-            coordinator.sync_app_icon_theme();
-        });
+        self.after_first_windows(AppCoordinator::restore_app_icon);
         crate::system_probe::prewarm_login_item();
         let launch_consent = crate::counted::token();
         crate::system_probe::prewarm_default_browser_then(move |is_default| {
