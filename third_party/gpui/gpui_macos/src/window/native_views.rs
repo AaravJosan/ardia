@@ -759,6 +759,10 @@ fn container_class() -> &'static AnyClass {
                 sel!(performKeyEquivalent:),
                 container_perform_key_equivalent as extern "C" fn(_, Sel, *mut AnyObject) -> Bool,
             );
+            decl.add_method(
+                sel!(cursorUpdate:),
+                container_cursor_update as extern "C" fn(_, Sel, *mut AnyObject),
+            );
         }
         decl.register()
     })
@@ -767,6 +771,8 @@ fn container_class() -> &'static AnyClass {
 extern "C" fn defer_hit_to_gpui(_: &AnyObject, _: Sel, _: NSPoint) -> *mut AnyObject {
     ptr::null_mut()
 }
+
+extern "C" fn container_cursor_update(_: &AnyObject, _: Sel, _: *mut AnyObject) {}
 
 /// Keeps a key equivalent from the native view inside, which AppKit would
 /// otherwise offer it whether or not the view has keyboard input. The window
