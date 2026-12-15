@@ -72,6 +72,7 @@ impl PaneBadges {
                 .id(id)
                 .debug_selector(move || id.into())
                 .flex_none()
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .ml(px(margin))
                 .w(px(LOCK_WIDTH.min(height)))
                 .h(px(height))

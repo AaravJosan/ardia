@@ -235,6 +235,7 @@ pub fn update_button(c: &Chrome, fit: Fit) -> Option<AnyElement> {
                 )))
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, _, _| {
                 host.update_command(crate::host::UpdateCommand::Install);
             })

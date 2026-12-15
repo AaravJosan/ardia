@@ -1230,15 +1230,15 @@ fn menu_element(
     let hover = p.toolbar_hover;
     placed_sized(Control::Menu.selector(), center, look.size, look.height)
         .id(id)
+        .occlude()
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .track_focus(&focus)
         .rounded(px(look.radius))
         .focus(move |style| style.bg(hover))
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
             if presses_focused_button(&event.keystroke) {
                 cx.stop_propagation();
-                let anchor = drawn.get().map_or(laid_out, |bounds| {
-                    gpui::point(bounds.left(), bounds.bottom())
-                });
+                let anchor = drawn.get().map_or(laid_out, |b| b.bottom_left());
                 opens.send(Msg::Menu(Some((MenuTarget::App, anchor))), window, cx);
             }
         })

@@ -592,22 +592,36 @@ fn right_click_on_a_titlebar_requests_a_window_menu_at_the_pointer(cx: &mut Test
 
 #[cfg(target_os = "linux")]
 #[gpui::test]
-fn right_clicking_hide_tabs_does_not_open_the_window_menu(cx: &mut TestAppContext) {
-    for (layout, selector) in [
-        (&LAYOUTS[0], "toolbar-sidebar"),
-        (&LAYOUTS[2], "arc-sidebar-toggle"),
-    ] {
+fn right_clicking_top_bar_controls_does_not_open_the_window_menu(cx: &mut TestAppContext) {
+    for layout in LAYOUTS {
         let browser = open(cx, layout);
-        let position = bar(&browser, cx, layout, selector).center();
-        let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
-        visual.simulate_event(MouseDownEvent {
-            button: MouseButton::Right,
-            position,
-            modifiers: Modifiers::none(),
-            click_count: 1,
-            first_mouse: false,
-        });
-        visual.run_until_parked();
-        assert_eq!(visual.take_window_menu(), None, "{}", layout.name);
+        let area = top_bar_area(&browser, cx, layout);
+        let mut targets = pressable_inside(&browser, cx, area);
+        for selector in layout.unlabelled {
+            targets.push(Target {
+                label: (*selector).to_owned(),
+                bounds: bar(&browser, cx, layout, selector),
+            });
+        }
+        assert!(!targets.is_empty());
+        for target in targets {
+            let browser = open(cx, layout);
+            let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+            visual.simulate_event(MouseDownEvent {
+                button: MouseButton::Right,
+                position: target.bounds.center(),
+                modifiers: Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            });
+            visual.run_until_parked();
+            assert_eq!(
+                visual.take_window_menu(),
+                None,
+                "{} {}",
+                layout.name,
+                target.label
+            );
+        }
     }
 }
