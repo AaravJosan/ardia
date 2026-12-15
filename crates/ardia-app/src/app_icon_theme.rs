@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ardia_state::actions::Topics;
 use ardia_theme::RgbaColor;
@@ -10,7 +10,34 @@ use crate::app_icon_choice::{
 };
 use crate::coordinator::AppCoordinator;
 
-static ACTIVE_THEME: Mutex<Option<WinterIconThemeKey>> = Mutex::new(None);
+static ACTIVE_THEME: AtomicU64 = AtomicU64::new(0);
+
+const THEME_PRESENT_BIT: u64 = 1 << 32;
+
+fn pack_theme(key: Option<WinterIconThemeKey>) -> u64 {
+    match key {
+        Some(key) => {
+            THEME_PRESENT_BIT
+                | (u64::from(key.r) << 24)
+                | (u64::from(key.g) << 16)
+                | (u64::from(key.b) << 8)
+                | u64::from(key.dark)
+        }
+        None => 0,
+    }
+}
+
+fn unpack_theme(bits: u64) -> Option<WinterIconThemeKey> {
+    if bits & THEME_PRESENT_BIT == 0 {
+        return None;
+    }
+    Some(WinterIconThemeKey {
+        r: ((bits >> 24) & 0xFF) as u8,
+        g: ((bits >> 16) & 0xFF) as u8,
+        b: ((bits >> 8) & 0xFF) as u8,
+        dark: (bits & 1) != 0,
+    })
+}
 
 pub(crate) fn shrink_premultiplied(image: &image::RgbaImage, pixels: u32) -> image::RgbaImage {
     if image.width() == pixels && image.height() == pixels {
@@ -56,9 +83,7 @@ pub(crate) fn downscale_png(bytes: &[u8], pixels: u32) -> Option<Vec<u8>> {
 }
 
 fn active_theme_key() -> Option<WinterIconThemeKey> {
-    *ACTIVE_THEME
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    unpack_theme(ACTIVE_THEME.load(Ordering::Acquire))
 }
 
 pub(crate) fn theme_override_for(
@@ -101,15 +126,9 @@ pub(crate) fn theme_override_png(size: u32) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn sync_theme(seed: Option<(RgbaColor, bool)>) {
-    let next = seed.map(|(color, dark)| WinterIconThemeKey::from_rgba(color, dark));
-    {
-        let mut slot = ACTIVE_THEME
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if *slot == next {
-            return;
-        }
-        *slot = next;
+    let next = pack_theme(seed.map(|(color, dark)| WinterIconThemeKey::from_rgba(color, dark)));
+    if ACTIVE_THEME.swap(next, Ordering::AcqRel) == next {
+        return;
     }
     clear_default_preview();
     show_default();
@@ -164,6 +183,8 @@ impl AppCoordinator {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use super::*;
     use crate::app_icon_choice::preview;
 
