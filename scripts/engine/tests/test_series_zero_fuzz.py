@@ -176,7 +176,8 @@ class StrictApply(Fixture):
         f = make_patch(os.path.join(self.patches, "f.d"), "f.patch", "chrome/f.cc", ORIGINAL, grown)
         g = make_patch(os.path.join(self.patches, "g.d"), "g.patch", "chrome/g.cc", ORIGINAL, edited(ORIGINAL, l3="x\n"))
         both = os.path.join(self.patches, "both.patch")
-        pathlib.Path(both).write_text(pathlib.Path(f).read_text() + pathlib.Path(g).read_text())
+        append = "@@ -40,0 +43,1 @@\n+last line\n"
+        pathlib.Path(both).write_text(pathlib.Path(f).read_text() + append + pathlib.Path(g).read_text())
         return FakeStep("both", both)
 
     def test_a_missing_file_is_the_only_problem_when_the_other_hunks_land_where_their_headers_say(self):
@@ -191,7 +192,7 @@ class StrictApply(Fixture):
         [result] = self.run_tree([self.two_file_step()])
         self.assertEqual(len(result.problems), 1, result.problems)
         self.assertEqual([(path, number, offset) for path, number, _, offset in result.offsets],
-                         [("chrome/f.cc", 1, 1), ("chrome/f.cc", 2, 1)])
+                         [("chrome/f.cc", 1, 1), ("chrome/f.cc", 2, 1), ("chrome/f.cc", 3, 1)])
         failing, warned, moves = checker.judge([("linux", [result])], strict={"both"})
         self.assertEqual((failing, warned, moves), ({}, {}, {}))
 

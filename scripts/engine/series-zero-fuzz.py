@@ -84,10 +84,11 @@ split_hunks = series_base.split_hunks
 
 
 def alone(hunk):
-    head = re.match(r"^@@ -(\d+)((?:,\d+)?) \+\d+((?:,\d+)?) @@", hunk[0])
+    head = re.match(r"^@@ -(\d+)(,\d+)? \+(\d+)(?:,\d+)? @@", hunk[0])
     if not head:
         return hunk
-    return [f"@@ -{head.group(1)}{head.group(2)} +{head.group(1)}{head.group(3)} @@" + hunk[0][head.end():]] + hunk[1:]
+    start = int(head.group(1)) + (1 if head.group(2) == ",0" else 0)
+    return [hunk[0][:head.start(3)] + str(start) + hunk[0][head.end(3):]] + hunk[1:]
 
 
 def failing_hunks(patch, tree):
