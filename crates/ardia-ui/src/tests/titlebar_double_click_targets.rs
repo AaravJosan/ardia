@@ -654,6 +654,7 @@ fn right_clicking_contributed_toolbar_controls_keeps_the_window_menu_closed(
 
     let browser = open(cx, &LAYOUTS[0]);
     let controls = [
+        (SlotId::ToolbarRoot, Composition::Append),
         (SlotId::ToolbarTrailing, Composition::Append),
         (SlotId::ToolbarLeading, Composition::Prepend),
         (SlotId::ToolbarOmnibox, Composition::Prepend),
@@ -679,11 +680,14 @@ fn right_clicking_contributed_toolbar_controls_keeps_the_window_menu_closed(
     browser.redraw(cx);
     for (slot, _) in controls {
         let selector = slot.as_str();
-        let at = browser.bounds(cx, selector).expect(selector).center();
-        let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
-        visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
-        visual.run_until_parked();
-        assert_eq!(visual.take_window_menu(), None, "{selector}");
+        let bounds = browser.bounds(cx, selector).expect(selector);
+        let edge = bounds.bottom_right() - point(px(EDGE), px(EDGE));
+        for at in [bounds.center(), edge] {
+            let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+            visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+            visual.run_until_parked();
+            assert_eq!(visual.take_window_menu(), None, "{selector} at {at:?}");
+        }
     }
     let at = empty_band(&browser, cx, &LAYOUTS[0]);
     let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);

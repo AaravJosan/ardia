@@ -105,10 +105,21 @@ pub(super) fn inline(
             .children(leading_controls("toolbar-append", after))
             .into_any_element();
     }
-    row.children(before)
-        .child(base)
-        .children(after)
-        .into_any_element()
+    let row = row.children(before).child(base);
+    if cfg!(target_os = "linux") && slot == SlotId::ToolbarRoot {
+        return row
+            .children(after.map(|control| {
+                gpui::div()
+                    .flex_none()
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        crate::sidebar::header::window_menu::control_press,
+                    )
+                    .child(control)
+            }))
+            .into_any_element();
+    }
+    row.children(after).into_any_element()
 }
 
 fn leading_controls(
