@@ -171,6 +171,7 @@ pub enum HostCall {
         pinned: bool,
     },
     CloseExtensionPopup(WindowId),
+    FocusSidePanel(WindowId, ardia_engine::ViewToken),
     RemoveExtension {
         window: WindowId,
         extension: String,
@@ -2154,6 +2155,9 @@ impl UiHost for MockUiHost {
             }
             ExtensionCommand::InstallCrx { window, path } => {
                 self.record(HostCall::InstallCrx { window, path });
+            }
+            ExtensionCommand::FocusSidePanel(window, view) => {
+                self.record(HostCall::FocusSidePanel(window, view));
             }
             ExtensionCommand::Move { .. }
             | ExtensionCommand::ToggleSidePanel { .. }

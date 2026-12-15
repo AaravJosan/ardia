@@ -3866,6 +3866,9 @@ impl UiHost for AppCoordinator {
                 window,
                 extension_id,
             } => self.flip_side_panel(&window, &extension_id),
+            ExtensionCommand::FocusSidePanel(window, view) => {
+                self.focus_side_panel(&window, view);
+            }
             ExtensionCommand::CloseSidePanel(window) => self.close_side_panel_on_tab(&window),
             ExtensionCommand::ResolveInstall {
                 request_id,

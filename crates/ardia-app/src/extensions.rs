@@ -1558,6 +1558,39 @@ impl AppCoordinator {
         self.bridge.lock().side_panels.contains_key(window)
     }
 
+    fn side_panel_handle(&self, tab: EngineTabId) -> Option<ardia_engine::NativeViewHandle> {
+        self.side()?
+            .borrow()
+            .views
+            .get(&tab)
+            .map(ardia_engine::NativeView::handle)
+    }
+
+    pub(crate) fn focus_side_panel(
+        &self,
+        window: &WindowId,
+        asked: ardia_engine::ViewToken,
+    ) -> Option<()> {
+        let tab = self
+            .bridge
+            .lock()
+            .side_panels
+            .get(window)
+            .filter(|entry| !entry.hidden)
+            .and_then(|entry| entry.engine_tab);
+        let Some(tab) = tab.filter(|tab| {
+            self.side_panel_handle(*tab)
+                .is_some_and(|view| view.token() == asked)
+        }) else {
+            ardia_telemetry::counts::count("extension_side_panel_focus_dropped_for_replaced");
+            return None;
+        };
+        if let Err(problem) = self.engine()?.tab_command(tab, TabCommand::Focus) {
+            log::debug!("the extension side panel on {window} couldn't take focus: {problem}");
+        }
+        Some(())
+    }
+
     pub(crate) fn side_panel_view(
         &self,
         window: &WindowId,
@@ -1611,14 +1644,7 @@ impl AppCoordinator {
             })
             .filter(|title| !title.is_empty())
             .unwrap_or_else(|| "Extension".to_owned());
-        let view = entry.engine_tab.and_then(|engine_tab| {
-            self.side().and_then(|side| {
-                side.borrow()
-                    .views
-                    .get(&engine_tab)
-                    .map(ardia_engine::NativeView::handle)
-            })
-        });
+        let view = entry.engine_tab.and_then(|tab| self.side_panel_handle(tab));
         Some(ardia_ui::host_data::SidePanelView {
             extension_id: entry.extension_id,
             title,
