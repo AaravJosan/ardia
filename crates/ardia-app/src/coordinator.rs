@@ -5321,8 +5321,8 @@ impl UiHost for AppCoordinator {
                 pinned,
             } => self.pin_extension(&window, &extension_id, pinned),
             ExtensionCommand::ClosePopup(window) => self.close_popup(&window),
-            ExtensionCommand::FocusPopup(window) => {
-                self.focus_popup(&window);
+            ExtensionCommand::FocusPopup(window, view) => {
+                self.focus_popup(&window, view);
             }
             ExtensionCommand::Remove {
                 window,

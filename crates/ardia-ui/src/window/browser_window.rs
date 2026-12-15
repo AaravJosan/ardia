@@ -149,7 +149,7 @@ pub struct BrowserWindowView {
     pub(crate) split_empty: crate::content::split_empty::SplitEmptyPanes,
     pub(crate) natives: NativeViews,
     pub(crate) popup_natives: NativeViews,
-    keyed_popup: Option<(ardia_engine::NativeViewHandle, gpui::FocusHandle)>,
+    popup_keys: popup_focus::PopupKeys,
     pub(crate) backdrop: BackdropDriver,
     pub(crate) ui: ChromeUi,
     pub(crate) dock: Motion,
@@ -555,7 +555,7 @@ impl BrowserWindowView {
             split_empty: Default::default(),
             natives: NativeViews::default(),
             popup_natives: NativeViews::default(),
-            keyed_popup: None,
+            popup_keys: Default::default(),
             backdrop: BackdropDriver::default(),
             ui: ChromeUi {
                 profile_alpha: 1.0,

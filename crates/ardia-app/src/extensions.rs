@@ -12,6 +12,7 @@ use crate::coordinator::AppCoordinator;
 
 mod actions;
 mod changes;
+mod popup_focus;
 
 pub(crate) use actions::PendingExtension;
 
@@ -1577,14 +1578,6 @@ impl AppCoordinator {
             size: entry.size,
             sized: entry.sized,
         })
-    }
-
-    pub(crate) fn focus_popup(&self, window: &WindowId) -> Option<()> {
-        let tab = self.bridge.lock().popups.get(window)?.engine_tab;
-        if let Err(problem) = self.engine()?.tab_command(tab, TabCommand::Focus) {
-            log::debug!("the extension popup on {window} couldn't take focus: {problem}");
-        }
-        Some(())
     }
 
     pub(crate) fn close_popup(&self, window: &WindowId) {
