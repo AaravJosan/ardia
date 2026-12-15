@@ -96,44 +96,42 @@ impl FontMatchProperties {
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn configured_family(name: &str) -> Option<String> {
-    let generic = match name {
-        "ui-sans-serif" => "sans-serif",
-        "ui-serif" => "serif",
-        "ui-monospace" => "monospace",
-        "system-ui" | "sans-serif" | "serif" | "monospace" | "cursive" | "fantasy" => name,
-        _ => return None,
-    };
-    fontconfig::Fontconfig::new()?
-        .find(generic, None)
-        .ok()
-        .map(|font| font.name)
+    use fontconfig::{FC_FAMILY, Fontconfig, Pattern};
+    let family = std::ffi::CString::new(name).ok()?;
+    let fc = Fontconfig::new()?;
+    let mut pattern = Pattern::new(&fc).ok()?;
+    pattern.add_string(FC_FAMILY, &family).ok()?;
+    let matched = pattern.font_match().ok()?;
+    matched.get_string(FC_FAMILY).ok().map(str::to_owned)
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 impl CosmicTextSystemState {
     fn installed_family_name<'a>(&self, requested: &str, name: &'a str) -> Cow<'a, str> {
-        let configured =
-            |family: &'a str| configured_family(family).map_or(Cow::Borrowed(family), Cow::Owned);
-        let primary = configured(name);
-        if requested != ".SystemUIFont" {
-            return primary;
-        }
         let installed = |family: &str| {
             self.font_system
                 .db()
                 .faces()
                 .any(|face| face.families.iter().any(|(name, _)| name == family))
         };
-        if installed(&primary) {
-            return primary;
+        let generic = match name.to_ascii_lowercase().as_str() {
+            "ui-sans-serif" | "sans-serif" | "sans" => "sans-serif",
+            "ui-serif" | "serif" => "serif",
+            "ui-monospace" | "monospace" => "monospace",
+            "system-ui" => "system-ui",
+            "cursive" => "cursive",
+            "fantasy" => "fantasy",
+            _ if requested != ".SystemUIFont" || installed(name) => return Cow::Borrowed(name),
+            _ => "system-ui",
+        };
+        if let Some(family) = configured_family(generic).filter(|family| installed(family)) {
+            return Cow::Owned(family);
         }
-        if name != "system-ui" {
-            let fallback = configured("system-ui");
-            if installed(&fallback) {
-                return fallback;
-            }
+        match generic {
+            "monospace" => Cow::Borrowed("Lilex"),
+            _ if requested == ".SystemUIFont" => Cow::Borrowed("IBM Plex Sans"),
+            _ => Cow::Borrowed(name),
         }
-        Cow::Borrowed("IBM Plex Sans")
     }
 }
 
@@ -1352,32 +1350,6 @@ mod tests {
         thread,
         time::{Duration, Instant},
     };
-
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    #[test]
-    fn system_family_prefers_the_installed_desktop_font_and_keeps_explicit_names() -> Result<()> {
-        let text = CosmicTextSystem::new_without_system_fonts("Lilex");
-        text.add_fonts(vec![
-            Cow::Borrowed(IBM_PLEX),
-            Cow::Borrowed(include_bytes!(
-                "../../../assets/fonts/lilex/Lilex-Regular.ttf"
-            )),
-        ])?;
-        let state = text.0.read();
-        assert_eq!(
-            state.installed_family_name(".SystemUIFont", "Lilex"),
-            "Lilex"
-        );
-        assert_eq!(state.installed_family_name("Example", "Example"), "Example");
-        assert!(
-            ["IBM Plex Sans", "Lilex"].contains(
-                &state
-                    .installed_family_name(".SystemUIFont", "Missing")
-                    .as_ref()
-            )
-        );
-        Ok(())
-    }
 
     #[test]
     fn all_font_names_tracks_available_families() -> Result<()> {

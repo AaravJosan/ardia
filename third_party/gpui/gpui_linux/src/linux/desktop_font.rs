@@ -190,6 +190,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn generic_families_resolve_to_installed_faces() {
+        use gpui::PlatformTextSystem;
+        let text = crate::linux::CosmicTextSystem::new("system-ui");
+        for name in [".SystemUIFont", "monospace", "Monospace", "Sans"] {
+            assert!(text.font_id(&gpui::font(name)).is_ok(), "{name}");
+        }
+    }
+
+    #[test]
     fn reads_the_family_out_of_a_pango_description() {
         for (description, family) in [
             ("'Adwaita Sans 11'", "Adwaita Sans"),
