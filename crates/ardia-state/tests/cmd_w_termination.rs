@@ -742,6 +742,43 @@ fn leaves_empty_window_matches_reducer_for_cold_top_app() {
 }
 
 #[test]
+fn closing_redirected_new_tab_home_with_a_sleeping_top_app_closes_the_window() {
+    let (mut w, win, blank) = world_with(Some(
+        SettingsPatch::new()
+            .set("newTabOpens", "page")
+            .set("newTabUrl", "example.com"),
+    ));
+    let t = open_named(&mut w, &win, &["app", "page"]);
+    pin_tabs(&mut w, &t[..1], TabPin::TILE);
+    load_tabs(&mut w, &t[1..]);
+    set_page_kind(&mut w, &t[..1], PageKind::Asleep, false);
+    w.close(&[&blank]);
+    activate_seq(&mut w, &[&t[1]]);
+    let leaves = w.state.leaves_empty_window(&t[1]);
+    assert!(leaves);
+    close_tab(&mut w, &t[1], !leaves);
+    assert!(w.state.windows.contains_key(&win));
+    let landed = w.active(&win);
+    assert!(w.state.is_empty_card_tab(&w.state.tabs[&landed]));
+    w.act(Action::Navigate {
+        tab: landed.clone(),
+        input: "https://example.com".into(),
+    });
+    w.act(Action::UpdatePage {
+        tab: landed.clone(),
+        update: PageUpdate {
+            url: Some("https://www.example.com/".into()),
+            ..PageUpdate::default()
+        },
+    });
+    let leaves = w.state.leaves_empty_window(&landed);
+    assert!(!leaves);
+    close_tab(&mut w, &landed, !leaves);
+    assert!(!w.state.windows.contains_key(&win));
+    check_invariants(&w.state);
+}
+
+#[test]
 fn a_private_window_follows_the_normal_window_rule_for_its_last_tab() {
     for bar in [true, false] {
         let mut w = World::new();

@@ -239,7 +239,7 @@ pub fn single_line(text: &str) -> String {
     out.trim().to_owned()
 }
 
-fn url_label(url: &str) -> String {
+pub(crate) fn url_label(url: &str) -> String {
     let rest = match url.find("://") {
         Some(at)
             if url[..at]
