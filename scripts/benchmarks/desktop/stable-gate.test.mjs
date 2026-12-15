@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -21,10 +21,6 @@ esac
 case "$*" in
   *"--only prepare"*) exit "\${SG_PREP_STATUS:-0}" ;;
 esac
-if [ -n "$SG_ROUND_PID" ]; then
-  printf '%s\n' "$$" > "$SG_ROUND_PID"
-  exec sleep 120
-fi
 exit "\${SG_ROUND_STATUS:-0}"
 `;
 
@@ -50,6 +46,7 @@ function withGate({ candidate = ["0.2.51", true], control = ["0.2.50", false], a
     const script = join(repo, "scripts/benchmarks/desktop/stable-gate.sh");
     mkdirSync(dirname(script), { recursive: true });
     copyFileSync(join(here, "stable-gate.sh"), script);
+    copyFileSync(join(here, "gate-cancel.sh"), join(dirname(script), "gate-cancel.sh"));
     copyFileSync(join(here, "stable-gate-previous.mjs"), join(dirname(script), "stable-gate-previous.mjs"));
     executable(join(repo, "scripts/agent/unregister-builds"), "#!/bin/sh\nexit 0\n");
     executable(join(repo, "scripts/agent/locked"), `#!/bin/sh\nprintf '%s\\n' "$*" > "${join(scratch, "locked.args")}"\nexit 75\n`);
@@ -82,11 +79,11 @@ function withGate({ candidate = ["0.2.51", true], control = ["0.2.50", false], a
 test("the gate runs under the perflab lock, waiting GATE_LOCK_WAIT seconds, with every argument passed on", macOnly, () => {
   withGate({ locked: false, args: (c) => [c.candidate, "--control", c.control, "--control-bundle", c.bundle, "--rounds", "3"] }, ({ run, lockArgs, calls, candidate, control, bundle, scratch, log }) => {
     assert.equal(run.status, 75, log);
-    assert.equal(lockArgs, `perflab --wait 3600 -- env STABLE_GATE_LOCKED=1 ${join(scratch, "repo/scripts/benchmarks/desktop/stable-gate.sh")} ${candidate} --control ${control} --control-bundle ${bundle} --rounds 3`);
+    assert.equal(lockArgs, `perflab --wait 3600 -- python3 -I -c import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:]) env STABLE_GATE_LOCKED=1 ${join(scratch, "repo/scripts/benchmarks/desktop/stable-gate.sh")} ${candidate} --control ${control} --control-bundle ${bundle} --rounds 3`);
     assert.deepEqual(calls, []);
   });
   withGate({ locked: false, env: { GATE_LOCK_WAIT: "60" }, args: (c) => [c.candidate] }, ({ lockArgs }) => {
-    assert.match(lockArgs, /^perflab --wait 60 -- env STABLE_GATE_LOCKED=1 /);
+    assert.match(lockArgs, /^perflab --wait 60 -- python3 -I -c .* env STABLE_GATE_LOCKED=1 /);
   });
 });
 
@@ -231,54 +228,4 @@ test("the previous stable is found past whole pages of engine, Windows and Andro
   assert.equal(await findPreviousStable("0.2.51", async (page) => (page === 1 ? filler(1) : [])), "");
   assert.equal(await findPreviousStable("0.2.51", async () => filler(9), { maxPages: 3 }), "");
   await assert.rejects(findPreviousStable("0.2.51", async () => ({ message: "API rate limit exceeded" })), /isn't a list/);
-});
-
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-test("INT or TERM from the lock stops the running bench's whole group, sweeps its app instances and only then exits", macOnly, async () => {
-  for (const [signal, code] of [["SIGTERM", 143], ["SIGINT", 130]]) {
-    const scratch = mkdtempSync("/tmp/sgs-");
-    try {
-      const repo = join(scratch, "repo");
-      const script = join(repo, "scripts/benchmarks/desktop/stable-gate.sh");
-      mkdirSync(dirname(script), { recursive: true });
-      copyFileSync(join(here, "stable-gate.sh"), script);
-      copyFileSync(join(here, "stable-gate-previous.mjs"), join(dirname(script), "stable-gate-previous.mjs"));
-      executable(join(repo, "scripts/agent/unregister-builds"), "#!/bin/sh\nexit 0\n");
-      execFileSync("git", ["init", "-q", repo]);
-      executable(join(scratch, "bin", "node"), BENCH_STUB);
-      const candidate = fakeApp(join(scratch, "candidate"), "0.2.52");
-      const control = fakeApp(join(scratch, "control"), "0.2.51");
-      const out = join(scratch, "o");
-      const calls = join(scratch, "calls");
-      const roundPid = join(scratch, "round.pid");
-      const gate = spawn("bash", [script, candidate, "--control", control, "--out", out], {
-        env: { PATH: `${join(scratch, "bin")}:${process.env.PATH}`, HOME: scratch, SG_CALLS: calls, STABLE_GATE_LOCKED: "1", SG_ROUND_PID: roundPid },
-      });
-      let stderr = "";
-      gate.stderr.on("data", (d) => (stderr += d));
-      const exited = new Promise((resolve) => gate.on("exit", (status, how) => resolve({ status, how })));
-      for (let i = 0; i < 200 && !existsSync(roundPid); i++) await new Promise((r) => setTimeout(r, 100));
-      assert.ok(existsSync(roundPid), `${signal}: round 1 never started: ${stderr}`);
-      const bench = Number(readFileSync(roundPid, "utf8").trim());
-      assert.ok(alive(bench), `${signal}: the bench isn't running`);
-      gate.kill(signal);
-      const { status } = await exited;
-      assert.equal(status, code, `${signal}: ${stderr}`);
-      assert.ok(!alive(bench), `${signal}: the bench (pid ${bench}) still runs after the gate exited`);
-      assert.match(stderr, new RegExp(`stopped by ${signal}; the bench and its app instances are gone`));
-      const recorded = readFileSync(calls, "utf8").trim().split("\n");
-      assert.match(recorded.at(-1), new RegExp(`bench-sweep\\.mjs stop --under ${join(realpathSync(scratch), "o").replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`), recorded.join("\n"));
-      assert.ok(!recorded.some((line) => /gate-verdict/.test(line)), recorded.join("\n"));
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
-  }
 });
