@@ -357,7 +357,7 @@ pub fn mini_player(
             .w(px(WIDTH))
             .h(px(HEIGHT))
             .child(animating(moving))
-            .child(release_on_blur(key.clone(), release))
+            .child(release_on_blur(key, release))
             .on_hover(move |hovered, window, _| {
                 with_reveal(&hover_key, |r| r.hovered = *hovered);
                 window.refresh();
