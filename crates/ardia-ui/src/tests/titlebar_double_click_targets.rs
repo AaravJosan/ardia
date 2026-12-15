@@ -592,6 +592,35 @@ fn right_click_on_a_titlebar_requests_a_window_menu_at_the_pointer(cx: &mut Test
 
 #[cfg(target_os = "linux")]
 #[gpui::test]
+fn right_click_without_a_window_menu_keeps_the_sidebar_new_tab_menu(cx: &mut TestAppContext) {
+    for (layout, selector, opens_new_tab) in [
+        (&LAYOUTS[0], "toolbar-sidebar", false),
+        (&LAYOUTS[2], "arc-sidebar-toggle", true),
+    ] {
+        let browser = open(cx, layout);
+        let at = browser
+            .bounds(cx, selector)
+            .expect("visible toggle")
+            .center();
+        let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+        visual.set_window_controls(gpui::WindowControls {
+            window_menu: false,
+            ..Default::default()
+        });
+        visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        visual.run_until_parked();
+        assert_eq!(visual.take_window_menu(), None);
+        let menu = browser.view(cx, |view| view.ui.menu.clone());
+        assert_eq!(
+            menu,
+            opens_new_tab.then_some((crate::msg::MenuTarget::NewTab, at)),
+            "{selector}"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
 fn right_clicking_top_bar_controls_does_not_open_the_window_menu(cx: &mut TestAppContext) {
     for layout in LAYOUTS {
         let browser = open(cx, layout);

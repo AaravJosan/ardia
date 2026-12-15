@@ -1156,6 +1156,13 @@ impl VisualTestContext {
     }
 
     #[allow(missing_docs)]
+    pub fn set_window_controls(&self, controls: crate::WindowControls) {
+        self.cx
+            .test_window(self.window)
+            .set_window_controls(controls)
+    }
+
+    #[allow(missing_docs)]
     pub fn take_window_resize_edges(&self) -> Vec<crate::ResizeEdge> {
         self.cx.test_window(self.window).take_resize_edges()
     }

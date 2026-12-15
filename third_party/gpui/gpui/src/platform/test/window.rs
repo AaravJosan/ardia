@@ -60,6 +60,7 @@ pub(crate) struct TestWindowState {
     titlebar_double_clicks: usize,
     minimizes: usize,
     window_menu: Option<Point<Pixels>>,
+    window_controls: crate::WindowControls,
     resize_edges: Vec<ResizeEdge>,
     maximized: bool,
     virtual_keyboard_dismissals: usize,
@@ -165,6 +166,7 @@ impl TestWindow {
             titlebar_double_clicks: 0,
             minimizes: 0,
             window_menu: None,
+            window_controls: crate::WindowControls::default(),
             resize_edges: Vec::new(),
             maximized: false,
             virtual_keyboard_dismissals: 0,
@@ -347,6 +349,10 @@ impl TestWindow {
 
     pub fn take_window_menu(&self) -> Option<Point<Pixels>> {
         self.0.lock().window_menu.take()
+    }
+
+    pub fn set_window_controls(&self, controls: crate::WindowControls) {
+        self.0.lock().window_controls = controls;
     }
 
     pub fn take_resize_edges(&self) -> Vec<ResizeEdge> {
@@ -1043,6 +1049,10 @@ impl PlatformWindow for TestWindow {
 
     fn show_window_menu(&self, position: Point<Pixels>) {
         self.0.lock().window_menu = Some(position);
+    }
+
+    fn window_controls(&self) -> crate::WindowControls {
+        self.0.lock().window_controls
     }
 
     fn start_window_move(&self) {}
