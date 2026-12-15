@@ -25,10 +25,12 @@ public final class WebSession {
   @ObservationIgnored public var haptics: Haptics?
   @ObservationIgnored public var isInspectable = false
   @ObservationIgnored weak var model: AppModel?
+  @ObservationIgnored private var liveOwnerID: UUID?
   @ObservationIgnored private var tabs: [String: WebTab] = [:]
   @ObservationIgnored private var privateStore: WKWebsiteDataStore?
   @ObservationIgnored private var nowPlaying: NowPlayingBridge?
   @ObservationIgnored public var loginVault: any LoginVault = UnconnectedLoginVault()
+  @ObservationIgnored public var hiddenElements: any HiddenElementStore = UnconnectedHiddenElementStore()
   @ObservationIgnored public var summarizer: (any PageSummarizing)?
   @ObservationIgnored public var sites: SiteStore?
   @ObservationIgnored public var opensAppLinks: () -> Bool = { false }
@@ -117,12 +119,13 @@ public final class WebSession {
   public var liveTab: WebTab? { liveTabID.flatMap { tabs[$0] } }
 
   @discardableResult
-  public func show(_ core: CoreTab) -> WebTab {
+  public func show(_ core: CoreTab, owner: UUID? = nil) -> WebTab {
     let next = tab(for: core)
     if liveTabID != core.id {
       liveTab?.park()
       liveTabID = core.id
     }
+    liveOwnerID = owner
     next.makeLive()
     enforceLoadedLimit()
     prefetchNeighbours(of: core)
@@ -136,8 +139,10 @@ public final class WebSession {
     snapshots.prefetch(neighbours)
   }
 
-  public func parkLive() {
+  public func parkLive(owner: UUID? = nil) {
+    if let owner, liveOwnerID != owner { return }
     liveTab?.park()
+    liveOwnerID = nil
   }
 
   public func sync(with snapshot: CoreTabsSnapshot) {
@@ -445,5 +450,7 @@ extension WebSession: PageCommands {
   public func summarize() { selected?.summarize() }
   public var pageHasApp: Bool { selected?.pageApp != nil }
   public func openInApp() { selected?.openInApp() }
+  public func startHidingItems() { selected?.startElementZap() }
+  public func showHiddenItems() { selected?.showHiddenItems() }
 }
 #endif

@@ -59,7 +59,8 @@ struct DeckSurface: View {
             thumbnails: thumbnails,
             hiddenID: hiddenID,
             openingID: openingTab?.id,
-            openingProgress: transition.progress,
+            openingProgress: openingTab == nil ? 0 : transition.progress,
+            tuckReveal: transition.tuckReveal,
             shift: shift,
             morph: morph,
             actions: actions
@@ -185,10 +186,15 @@ private struct DeckChromeLayer: View {
 
   var body: some View {
     let chrome = chromeOpacity
-    DeckChrome(deck: deck, geometry: geometry, onIncognito: onIncognito, onNewTab: onNewTab)
-      .opacity(chrome)
+    let bar = barOpacity
+    DeckChrome(deck: deck, geometry: geometry, onIncognito: onIncognito, onNewTab: onNewTab, headerOpacity: chrome, barOpacity: bar)
       .allowsHitTesting(chrome > 0.99)
       .accessibilityHidden(chrome < 0.99)
+  }
+
+  private var barOpacity: CGFloat {
+    guard let bar = transition.bar else { return chromeOpacity }
+    return bar.handed ? 1 : 0
   }
 
   private var chromeOpacity: CGFloat {
