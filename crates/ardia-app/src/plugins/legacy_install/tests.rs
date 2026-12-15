@@ -191,7 +191,8 @@ fn the_old_install_is_taken_over_its_old_versions_go_and_its_launcher_link_follo
 fn the_old_install_is_taken_over_and_left_to_ardias_own_launcher_in_a_system_folder() {
     use crate::plugins::programs::tests::launcher_fixtures::runtime;
     let _started = crate::telemetry::test_client::start(true);
-    let s = scratch();
+    let mut s = scratch();
+    s.places.confined = None;
     let launch = runtime(&s.root.join("usr"));
     std::fs::create_dir_all(s.root.join("system")).unwrap();
     symlink(&launch, s.root.join("system/ardia")).unwrap();
@@ -207,7 +208,7 @@ fn the_old_install_is_taken_over_and_left_to_ardias_own_launcher_in_a_system_fol
     );
     assert!(!entry.folder().join("0.2.50").exists());
     assert_eq!(
-        std::fs::read_link(s.places.bin_dir.join("ardia")).unwrap(),
+        std::fs::canonicalize(s.places.bin_dir.join("ardia")).unwrap(),
         launch
     );
     assert!(

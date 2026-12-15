@@ -61,7 +61,8 @@ Settings; removing the link brings it back at the next launch.
 
 On Linux, installing Command Line keeps the browser and CLI available under the same name. When Ardia finds
 its packaged launcher in a system folder or under its own install prefix, it links `~/.local/bin/ardia` to the
-runtime's `lib/ardia/ardia-launch`. Both PATH orders and shells that cached the old path reach the same launcher.
+runtime's `lib/ardia/ardia-launch` through `ProgramsV3/cli/.browser-launcher`. Moving the install updates that
+managed link. An isolated `cliBinDir` links directly to its own CLI. Both PATH orders and shells that cached the old path reach the same launcher.
 A different system program named `ardia` still blocks linking. Systems without Ardia's launcher keep a direct CLI link.
 
 Bare launches, URLs, files, `--incognito` and `--new-window` open the browser. A command such as `ardia tabs`

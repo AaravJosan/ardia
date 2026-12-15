@@ -303,6 +303,9 @@ pub fn launcher_owner(target: &[u8], store: &Path) -> Option<String> {
         return None;
     }
     let parts: Vec<&[u8]> = target[base.len()..].split(|b| *b == b'/').collect();
+    if cfg!(target_os = "linux") && parts == [b"cli".as_slice(), launcher::BROWSER.as_bytes()] {
+        return Some("cli".to_owned());
+    }
     if parts.len() < 3
         || parts
             .iter()
@@ -534,15 +537,6 @@ impl Bin {
     }
 }
 
-pub fn link_target_path(program: &Program, plugin: &str, places: &Places) -> PathBuf {
-    os::browser_launcher(&places.shadowable, &program.name).unwrap_or_else(|| {
-        places
-            .plugin_store(plugin)
-            .join(CURRENT)
-            .join(&program.path)
-    })
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Seen {
     Absent,
@@ -592,7 +586,7 @@ fn check_link(
         ));
     }
     let path = places.bin_dir.join(&program.name);
-    let target = link_target_path(program, plugin, places);
+    let target = launcher::target(program, plugin, places);
     let Some(present) = bin.exists(&program.name) else {
         return Err(refusal(
             format!("{} couldn't be checked", path.display()),
@@ -651,13 +645,7 @@ fn link_one(
     let Ok(bin) = bin else {
         return Ok(LinkedOne::Kept);
     };
-    let path = link_target_path(program, plugin, places);
-    let target = os::path_bytes(&path);
-    let done = commit_link(bin, &program.name, &places.bin_dir, &target, &seen)?;
-    if matches!(done, LinkedOne::Written(_)) && !path.starts_with(&places.store) {
-        ardia_telemetry::counts::count("plugin_programs_left_to_ardia_launcher");
-    }
-    Ok(done)
+    launcher::commit(bin, program, plugin, places, &seen)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1468,6 +1456,10 @@ fn withdraw_locked(plugin: &str, places: &Places) {
     if !is_real_folder(&plugin_store) {
         return;
     }
+    #[cfg(target_os = "linux")]
+    if plugin == "cli" {
+        pointer::remove(&plugin_store, launcher::BROWSER);
+    }
     for link in [CURRENT, PREVIOUS] {
         pointer::remove(&plugin_store, link);
     }
@@ -1536,6 +1528,7 @@ pub fn withdraw_all_but(
     }
 }
 
+mod launcher;
 mod os;
 
 #[cfg(test)]

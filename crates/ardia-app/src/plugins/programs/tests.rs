@@ -227,7 +227,7 @@ fn both_path_orders_reach_ardias_own_launcher() {
             .unwrap_or(0)
     };
     counted();
-    let s = scratch();
+    let mut s = scratch();
     let in_bin = |s: &Scratch| std::fs::symlink_metadata(bin_entry(s, "ardia")).is_ok();
     let managed = |s: &Scratch| {
         std::fs::read_to_string(s.places.plugin_store("cli").join(CURRENT).join("bin/ardia"))
@@ -244,19 +244,35 @@ fn both_path_orders_reach_ardias_own_launcher() {
     let launch = runtime(&s.root.join("usr"));
     std::fs::create_dir_all(&system).unwrap();
     std::os::unix::fs::symlink(&launch, system.join("ardia")).unwrap();
+    let isolated = install_version(&s, "cli", "0.9.1", &["ardia"]).unwrap();
+    assert!(isolated.refused.is_empty());
+    assert!(run_from_path(&s, "ardia").contains("ardia 0.9.1"));
+    s.places.confined = None;
     let left = install_version(&s, "cli", "1.0.0", &["ardia"]).unwrap();
     assert_eq!(left.linked, vec!["ardia".to_owned()]);
     assert!(left.refused.is_empty(), "{:?}", left.refused);
-    assert_eq!(std::fs::read_link(bin_entry(&s, "ardia")).unwrap(), launch);
+    assert_eq!(
+        std::fs::canonicalize(bin_entry(&s, "ardia")).unwrap(),
+        launch
+    );
     assert!(managed(&s).contains("ardia 1.0.0"));
     assert_eq!(counted(), 1);
     std::fs::remove_file(system.join("ardia")).unwrap();
-    executable(&system.join("ardia"), &installed_stub(&s.root.join("usr")));
+    std::fs::remove_file(&launch).unwrap();
+    let launch = runtime(&s.root.join("new-prefix"));
+    executable(
+        &system.join("ardia"),
+        &installed_stub(&s.root.join("new-prefix")),
+    );
     let stub = install_version(&s, "cli", "1.1.0", &["ardia"]).unwrap();
     assert_eq!(stub.linked, vec!["ardia".to_owned()]);
-    assert_eq!(std::fs::read_link(bin_entry(&s, "ardia")).unwrap(), launch);
+    assert_eq!(
+        std::fs::canonicalize(bin_entry(&s, "ardia")).unwrap(),
+        launch
+    );
     assert!(managed(&s).contains("ardia 1.1.0"));
-    std::fs::remove_file(bin_entry(&s, "ardia")).unwrap();
+    withdraw("cli", &s.places, false);
+    assert!(!in_bin(&s));
     write_script(
         &bin_entry(&s, "ardia"),
         "someone else's ardia in the bin folder",
