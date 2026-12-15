@@ -406,6 +406,71 @@ fn a_stalled_switch_finishes_a_late_glide_after_an_earlier_glide_expired(cx: &mu
     switch_whose_sidebar_draws_late(cx, true);
 }
 
+fn switch_without_a_glide_after_an_old_one_expired(cx: &mut TestAppContext) -> Browser {
+    use crate::sidebar::active_indicator::GLIDE_MS;
+    use std::time::Duration;
+
+    let (browser, _, second) = two_pages(cx);
+    elapse_without_frame(cx, SWITCH_HOLD_MAX);
+    browser.redraw(cx);
+    start_an_unfinished_glide(browser.window.as_str(), "earlier-switch");
+    elapse_without_frame(cx, Duration::from_millis(GLIDE_MS * 2));
+    browser.host.set_page_frame(second.clone(), drawn(27));
+    cx.update(|cx| cx.set_reduce_motion(true));
+    browser.act(cx, Action::ActivateTab { tab: second });
+    cx.update(|cx| cx.set_reduce_motion(false));
+    browser
+}
+
+#[gpui::test]
+fn an_expired_glide_from_an_earlier_switch_does_not_redraw_at_the_activate_wake(
+    cx: &mut TestAppContext,
+) {
+    use crate::sidebar::list_motion::pass;
+    use std::time::Duration;
+
+    let browser = switch_without_a_glide_after_an_old_one_expired(cx);
+    let window = browser.window.as_str();
+    let passes_after_switch = pass(window);
+    elapse_without_frame(cx, SWITCH_ACTIVATE_AFTER + Duration::from_millis(20));
+    assert_eq!(
+        pass(window),
+        passes_after_switch,
+        "a glide that ended before the switch began needs no redraw"
+    );
+    crate::sidebar::motion_clock::run_freely();
+}
+
+#[gpui::test]
+fn a_glide_that_ends_before_its_deferred_check_still_gets_its_closing_frame(
+    cx: &mut TestAppContext,
+) {
+    use crate::sidebar::active_indicator::GLIDE_MS;
+    use crate::sidebar::list_motion::pass;
+    use std::time::Duration;
+
+    let browser = switch_without_a_glide_after_an_old_one_expired(cx);
+    let window = browser.window.as_str();
+    elapse_without_frame(cx, SWITCH_ACTIVATE_AFTER + Duration::from_millis(20));
+    let before_plain_redraw = pass(window);
+    browser.redraw(cx);
+    let plain_redraw = pass(window) - before_plain_redraw;
+
+    start_an_unfinished_glide(window, "stalled-glide");
+    crate::sidebar::motion_clock::advance(Duration::from_millis(GLIDE_MS * 2));
+    let before_stalled_redraw = pass(window);
+    browser.redraw(cx);
+    assert!(
+        pass(window) - before_stalled_redraw > plain_redraw,
+        "a glide that ran out while the frame that started it was stalled still gets its closing frame"
+    );
+
+    let after_closing_frame = pass(window);
+    elapse_without_frame(cx, Duration::from_millis(GLIDE_MS));
+    assert_eq!(pass(window), after_closing_frame);
+    crate::sidebar::motion_clock::run_freely();
+}
+
 #[gpui::test]
 fn a_stalled_switch_into_a_split_row_finishes_the_sidebar_glide(cx: &mut TestAppContext) {
     use crate::sidebar::active_indicator::{GLIDE_MS, current_vertical_glide};

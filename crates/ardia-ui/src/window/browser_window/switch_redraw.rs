@@ -11,15 +11,25 @@ use crate::window::switch_hold::{SWITCH_ACTIVATE_AFTER, SWITCH_HOLD_MAX};
 pub(super) struct SwitchRedraw {
     task: Option<Task<()>>,
     glide_watch: Option<Instant>,
+    glide_closed: Option<Instant>,
 }
 
 fn glide_limit(hold_limit: Instant) -> Instant {
     hold_limit + Duration::from_millis(GLIDE_MS) + MOTION_END_SLACK
 }
 
+impl SwitchRedraw {
+    fn open_glide_end(&self, window_id: &str) -> Option<Instant> {
+        glide_deadline(window_id)
+            .map(|end| end + MOTION_END_SLACK)
+            .filter(|end| self.glide_closed.is_none_or(|closed| *end > closed))
+    }
+}
+
 impl BrowserWindowView {
     pub(super) fn schedule_switch_redraw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let start = motion_clock::now();
+        self.switch_redraw.glide_closed = Some(start + MOTION_END_SLACK);
         self.run_switch_redraw(
             start + SWITCH_ACTIVATE_AFTER,
             start + SWITCH_HOLD_MAX,
@@ -50,11 +60,13 @@ impl BrowserWindowView {
             self.switch_redraw.glide_watch = None;
             return;
         }
-        let Some(end) = glide_deadline(self.window_id.as_str()).map(|end| end + MOTION_END_SLACK)
-        else {
+        let Some(end) = self.switch_redraw.open_glide_end(self.window_id.as_str()) else {
             return;
         };
-        if end > now && end <= limit {
+        if end <= now {
+            self.switch_redraw.glide_closed = Some(end);
+            window.draw_this_turn();
+        } else if end <= limit {
             self.run_switch_redraw(end, hold_limit, window, cx);
         }
     }
@@ -78,9 +90,12 @@ impl BrowserWindowView {
                     }
                     let now = motion_clock::now();
                     let held = this.switch_hold.is_some();
-                    let glide =
-                        glide_deadline(this.window_id.as_str()).map(|end| end + MOTION_END_SLACK);
-                    if held || glide.is_some_and(|end| end <= now) {
+                    let glide = this.switch_redraw.open_glide_end(this.window_id.as_str());
+                    let glide_ended = glide.filter(|end| *end <= now);
+                    if glide_ended.is_some() {
+                        this.switch_redraw.glide_closed = glide_ended;
+                    }
+                    if held || glide_ended.is_some() {
                         window.draw_this_turn();
                     }
                     let hold_wake = (held && now < hold_limit).then_some(hold_limit);
