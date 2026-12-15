@@ -76,8 +76,13 @@ pub(crate) fn pango_family(description: &str) -> Option<String> {
     let mut words: Vec<&str> = description
         .trim_end_matches(',')
         .split_whitespace()
-        .take_while(|word| !word.starts_with(['@', '#']) || !word.contains('='))
         .collect();
+    while words
+        .last()
+        .is_some_and(|word| word.starts_with('#') || (word.starts_with('@') && word.contains('=')))
+    {
+        words.pop();
+    }
     if words
         .last()
         .is_some_and(|last| last.trim_end_matches("px").parse::<f32>().is_ok())
@@ -444,6 +449,11 @@ mod tests {
             ("Ubuntu Sans Medium 11", "Ubuntu Sans"),
             ("Noto Sans, Bold Italic 10", "Noto Sans"),
             ("Lilex 11 @wght=600", "Lilex"),
+            ("Inter 11 #kern", "Inter"),
+            ("Inter 11 #kern=1", "Inter"),
+            ("Inter 11 #kern,liga", "Inter"),
+            ("Inter 11 #kern @wght=600", "Inter"),
+            ("Studio #1 11", "Studio #1"),
             (
                 "Inter Semi-Expanded 12px @wdth=90,wght=500 #liga=0",
                 "Inter",
