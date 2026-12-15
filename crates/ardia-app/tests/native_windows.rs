@@ -451,7 +451,7 @@ mod macos {
         run.check(
             "Little Ardia answers both its title and its floating subrole",
             reads(little, "Little page")
-                && subrole_of(handle(little)).as_deref() == Some("AXSystemFloatingWindow"),
+                && subrole_of(handle(little)).as_deref() == Some("AXFloatingWindow"),
         );
         name(first, "Moved on");
         run.check(
