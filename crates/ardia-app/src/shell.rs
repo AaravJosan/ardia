@@ -181,6 +181,13 @@ mod downloads;
 mod menu;
 mod utility;
 
+pub(crate) const INPUT_WINDOWS: [&str; 4] = [
+    crate::synthetic_input::SETTINGS_WINDOW,
+    crate::synthetic_input::ONBOARDING_WINDOW,
+    crate::synthetic_input::RECORDING_PILL_WINDOW,
+    ardia_ui::little_search::WINDOW_ID,
+];
+
 pub use downloads::DownloadsQuestion;
 
 impl Shell {
@@ -495,7 +502,9 @@ impl Shell {
             }
             ShellEffect::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             ShellEffect::SyntheticInput { window, steps } => {
-                let found = if window.as_str() == crate::synthetic_input::SETTINGS_WINDOW {
+                let found = if window.as_str() == ardia_ui::little_search::WINDOW_ID {
+                    self.little_search
+                } else if window.as_str() == crate::synthetic_input::SETTINGS_WINDOW {
                     cx.windows().into_iter().find(|handle| {
                         handle
                             .downcast::<ardia_ui::settings::SettingsWindowView>()

@@ -106,7 +106,7 @@ fn options(background: bool, cx: &App) -> WindowOptions {
         titlebar: Some(TitlebarOptions {
             title: Some(WINDOW_TITLE.into()),
             appears_transparent: true,
-            traffic_light_position: Some(gpui::point(gpui::px(-200.), gpui::px(-200.))),
+            traffic_light_position: None,
         }),
         window_background: WindowBackgroundAppearance::Transparent,
         focus: !background,
@@ -128,6 +128,8 @@ pub fn open(
 ) -> anyhow::Result<AnyWindowHandle> {
     crate::scale::sync(&host.store().snapshot(), cx);
     let handle = cx.open_window(options(background, cx), move |window, cx| {
+        #[cfg(target_os = "macos")]
+        window.set_native_titlebar_visibility(false);
         cx.new(|cx| LittleSearchView::new(host, window, cx))
     })?;
     Ok(handle.into())
