@@ -54,6 +54,7 @@ import {
   permanentControlError,
   pollUntil,
   runFeatureChecks,
+  SETTINGS_PROBE,
   stillLoading,
   seedSession,
   startFixture,
@@ -235,6 +236,8 @@ test("Settings needs the localized bundle to render its main view", () => {
   assert.equal(judgeSettingsPage({ ...rendered, main: false }).ok, false);
   assert.equal(judgeSettingsPage({ ...rendered, readyState: "loading" }).ok, false);
   assert.equal(judgeSettingsPage({ ...rendered, url: "about:blank" }).ok, false);
+  const errored = judgeSettingsPage({ ...rendered, errorPage: true });
+  assert.deepEqual([errored.ok, errored.detail], [false, "url chrome://settings/, readyState complete, settings-main rendered, an error page"]);
 });
 
 test("Linux package roots, runtimes and launchers identify the same resource pack", () => {
@@ -798,6 +801,17 @@ function runProbe(manager) {
   return vm.runInNewContext(EXTENSIONS_PROBE, { document, location: { href: "chrome://extensions/" } });
 }
 
+test("the Settings page probe reports a Chromium error page so it fails instead of being retried", () => {
+  const settingsDocument = (errorNode) => ({ readyState: "complete", querySelector: (selector) => (selector === "#main-frame-error, .neterror" ? errorNode : null) });
+  const errorFrame = element("div", [], null, { id: "main-frame-error" });
+  const neterror = vm.runInNewContext(SETTINGS_PROBE, { document: settingsDocument(errorFrame), location: { href: "chrome://settings/" } });
+  const chromeError = vm.runInNewContext(SETTINGS_PROBE, { document: settingsDocument(null), location: { href: "chrome-error://chromewebdata/" } });
+  const blank = vm.runInNewContext(SETTINGS_PROBE, { document: settingsDocument(null), location: { href: "chrome://settings/" } });
+  assert.deepEqual([neterror.errorPage, chromeError.errorPage, blank.errorPage], [true, true, false]);
+  assert.equal(judgeSettingsPage(neterror).ok, false);
+  assert.equal(stillLoading({ ...chromeError, readyState: "interactive" }), false);
+});
+
 test("the extensions page probe reads text and items through nested shadow roots", () => {
   const items = element("extensions-item-list", [], fragment([text("No extensions found"), element("extensions-item", [], fragment([text("Dark Reader")]))]));
   const toolbar = element("extensions-toolbar", [], fragment([text("Extensions"), element("style", [text(".x{}")])]));
@@ -1033,6 +1047,7 @@ test("a WebUI page that never finishes loading fails at the shared deadline as s
 for (const [label, page, check] of [
   ["a loaded Settings page without settings-main", { url: "chrome://settings/", readyState: "complete", main: false }, checkSettingsPage],
   ["an extensions error page", { url: "chrome-error://chromewebdata/", readyState: "interactive", manager: false, errorPage: true }, checkExtensionsPage],
+  ["a Settings error page", { url: "chrome-error://chromewebdata/", readyState: "interactive", main: false, errorPage: true }, checkSettingsPage],
 ]) {
   test(`${label} fails at once instead of being opened again`, async () => {
     const devtools = await silentDevtools({ answers: { ...shot, "Runtime.evaluate": { result: { value: page } } } });
@@ -1041,6 +1056,26 @@ for (const [label, page, check] of [
       const verdict = await check({ cdpPort: devtools.port, out, deadline: Date.now() + 8000, attemptMs: 300, retryMs: 50 });
       assert.deepEqual([verdict.ok, verdict.final], [false, true]);
       assert.equal(opened(devtools.seen), 1);
+    } finally {
+      await devtools.close();
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const [label, page, check] of [
+  ["a Settings error page", { url: "chrome-error://chromewebdata/", readyState: "interactive", main: false, errorPage: true }, checkSettingsPage],
+  ["an extensions error page", { url: "chrome-error://chromewebdata/", readyState: "interactive", manager: false, errorPage: true }, checkExtensionsPage],
+]) {
+  test(`${label} ends its wait on the first probe instead of polling until the attempt times out`, async () => {
+    const devtools = await silentDevtools({ answers: { ...shot, "Runtime.evaluate": { result: { value: page } } } });
+    const out = mkdtempSync(join(tmpdir(), "features-out-"));
+    const started = Date.now();
+    try {
+      const verdict = await check({ cdpPort: devtools.port, out, deadline: started + 30_000, attemptMs: 20_000, retryMs: 50 });
+      assert.deepEqual([verdict.ok, verdict.final], [false, true]);
+      assert.equal(devtools.seen.filter((method) => method === "Runtime.evaluate").length, 1);
+      assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
     } finally {
       await devtools.close();
       rmSync(out, { recursive: true, force: true });

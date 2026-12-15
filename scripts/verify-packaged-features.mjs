@@ -656,17 +656,18 @@ export const EXTENSIONS_PROBE = `(() => {
   };
 })()`;
 
-const SETTINGS_PROBE = `({
+export const SETTINGS_PROBE = `({
   url: location.href,
   readyState: document.readyState,
   main: Boolean(document.querySelector("settings-ui")?.shadowRoot?.querySelector("settings-main")?.shadowRoot?.childElementCount),
+  errorPage: Boolean(document.querySelector("#main-frame-error, .neterror")) || /^chrome-error:/.test(location.href),
 })`;
 
 export function judgeSettingsPage(probe) {
   if (!probe) return unanswered("chrome://settings never answered DevTools");
-  const { url, readyState, main } = probe;
-  const ok = url === "chrome://settings/" && readyState === "complete" && main;
-  return { ok, detail: `url ${url}, readyState ${readyState}, settings-main ${main ? "rendered" : "missing"}` };
+  const { url, readyState, main, errorPage } = probe;
+  const ok = url === "chrome://settings/" && readyState === "complete" && main && !errorPage;
+  return { ok: Boolean(ok), detail: `url ${url}, readyState ${readyState}, settings-main ${main ? "rendered" : "missing"}${errorPage ? ", an error page" : ""}` };
 }
 
 export const WEBUI_ATTEMPT_MS = 45_000;
@@ -702,7 +703,7 @@ async function checkWebUIPage({ cdpPort, out, deadline, open = openPage, attempt
       const probe = await pollUntil(() => page.evaluate(expression), {
         timeoutMs: left(deadline, attemptMs),
         everyMs: 250,
-        settled: (value) => value?.readyState === "complete" && judge(value).ok,
+        settled: (value) => Boolean(value?.errorPage) || (value?.readyState === "complete" && judge(value).ok),
         fatal: () => Boolean(crash),
       });
       if (crash) return crash;
