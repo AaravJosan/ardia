@@ -159,12 +159,15 @@ impl MotionTrack {
             .clamp(0.0, MAX_FRAME_DT);
         self.last_tick = now;
 
+        let target_focus = f64::from(target_focus);
         if target_index != self.last_index {
+            if self.focus.target != target_focus && !self.focus.is_settled() {
+                self.focus.snap(self.focus.target);
+            }
             self.last_index = target_index;
             self.pulse_started = now;
         }
 
-        let target_focus = f64::from(target_focus);
         let target_scroll = f64::from(target_scroll);
 
         if reduced_motion {
@@ -503,6 +506,16 @@ mod tests {
         let later = now + Duration::from_millis(16);
         assert!(!track.tick(later, 3, 3.0, 0.0, false, true));
         assert_eq!(track.pulse_progress(later), 1.0);
+    }
+
+    #[test]
+    fn rapid_steps_finish_the_previous_glide_before_starting_the_next() {
+        let now = motion_clock::now();
+        let mut track = MotionTrack::start(now, 0, false);
+        track.tick(now + Duration::from_millis(16), 1, 1.0, 0.0, false, false);
+        assert!(track.focus.value > 0.0 && track.focus.value < 1.0);
+        track.tick(now + Duration::from_millis(32), 2, 2.0, 0.0, false, false);
+        assert!((1.0..2.0).contains(&track.focus.value));
     }
 
     #[test]
