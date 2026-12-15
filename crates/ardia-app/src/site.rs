@@ -1443,6 +1443,7 @@ mod tests {
             .engine
             .emit(EngineEvent::DocumentCommitted { tab: page });
         settle();
+        world.engine.gate().stop_holding();
         world.engine.gate().release_all();
         settle();
         assert!(held().is_empty());
