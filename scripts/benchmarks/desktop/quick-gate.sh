@@ -22,7 +22,7 @@
 # 75 the perflab lock stayed busy (GATE_LOCK_WAIT seconds, default 1800).
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck disable=SC1091
+# shellcheck source=SCRIPTDIR/gate-cancel.sh
 source "$here/gate-cancel.sh" || exit 1
 root="$(git -C "$here" rev-parse --show-toplevel)"
 usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit "${1:-64}"; }
