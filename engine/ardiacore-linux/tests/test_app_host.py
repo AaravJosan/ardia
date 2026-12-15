@@ -467,6 +467,7 @@ Log("stop_fn_(now)", 'x', 1'000);
         patch = (REPO / 'engine/patches/chromium-hosted-link-preview.patch').read_text()
         self.assertIn('chromium chromium-hosted-link-preview.patch linux,win',
                       (REPO / 'engine/patches/series').read_text())
+
         def added_code(marker):
             hunk, = (part for part in patch.split('\n@@ ')[1:] if marker in part)
             return ''.join(line[1:] for line in hunk.splitlines(keepends=True)
@@ -481,7 +482,7 @@ namespace gfx {
 struct Rect { int x, y, width, height; };
 }
 struct Point { int left, top; int x() const { return left; } int y() const { return top; } };
-struct Size { int width() const { return 236; } int height() const { return 45; } };
+struct Size { int w = 236; int width() const { return w; } int height() const { return 45; } };
 struct Page { int h = 661; Page bounds() const { return *this; } int height() const { return h; } };
 struct Bubble {
   Page page;
@@ -496,9 +497,18 @@ struct Bubble {
     auto* popup_ = this;
 """ + added_code('popup_->SetBounds') + r"""
   }
+  void HideInstantly() {
+    auto* status_bubble_ = this;
+""" + added_code('status_bubble_->show_at_top_') + r"""
+  }
   void Exit() {
 """ + added_code('if (left_content)') + r"""
   }
+  void ReplaceExpandedLink(Point last_mouse_moved_location_) {
+    const bool contains_mouse_ = true;
+""" + added_code('if (is_expanded_ && !url.is_empty())') + r"""
+  }
+  void AvoidMouse(Point location) { Move(location.left, location.top); }
   void Move(int x, int y) {
     const int kMousePadding = 20;
     auto* base_view_ = &page;
@@ -535,9 +545,15 @@ void check(bool normal, bool supports_strip, bool hosted) {
     assert(preview.bounds.y == 747);
     preview.Move(270, 769);
     assert(preview.bounds.y == 747);
-    preview.Move(84, 769);
+    preview.ReplaceExpandedLink({84, 769});
+    assert(preview.bounds.y == 129);
     preview.Exit();
     assert(preview.bounds.y == 129);
+    preview.size_.w = 480;
+    preview.RepositionPopup();
+    assert(preview.bounds.y == 129 && preview.bounds.width == 480);
+    preview.HideInstantly();
+    preview.size_.w = 236;
     preview.RepositionPopup();
     assert(preview.bounds.y == 747);
   }

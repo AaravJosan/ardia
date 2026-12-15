@@ -31,7 +31,15 @@
    int offset_ = 0;
 --- a/chrome/browser/ui/views/status_bubble_views.cc
 +++ b/chrome/browser/ui/views/status_bubble_views.cc
-@@ -722,9 +722,10 @@
+@@ -321,6 +321,7 @@
+   SetOpacity(0.0);
+   SetText(std::u16string());
+   state_ = BubbleState::kHidden;
++  status_bubble_->show_at_top_ = false;
+   // Don't orderOut: the window on macOS. Doing so for a child window requires
+   // it to be detached/reattached, which may trigger a space switch. Instead,
+   // just leave the window fully transparent and unclickable.
+@@ -722,9 +723,10 @@
      // TODO(flackr): Get the non-transformed point so that the status bubble
      // popup window's position is consistent with the base_view_'s window.
      views::View::ConvertPointToScreen(base_view_, &top_left);
@@ -45,20 +53,28 @@
    }
  }
 
-@@ -868,7 +869,11 @@
+@@ -836,6 +838,9 @@
+     // If bubble is already in expanded state, shift to adjust to new text
+     // size (shrinking or expanding). Otherwise delay.
+     if (is_expanded_ && !url.is_empty()) {
++      if (stay_in_page_ && contains_mouse_) {
++        AvoidMouse(last_mouse_moved_location_);
++      }
+       ExpandBubble();
+     } else if (url_formatter::FormatUrl(url).length() > url_text_.length()) {
+       task_runner_->PostDelayedTask(
+@@ -868,7 +873,9 @@
                                       bool left_content) {
    contains_mouse_ = !left_content;
    if (left_content) {
 -    RepositionPopup();
-+    if (stay_in_page_) {
-+      show_at_top_ = false;
-+    } else {
++    if (!stay_in_page_) {
 +      RepositionPopup();
 +    }
      return;
    }
    last_mouse_moved_location_ = location;
-@@ -903,6 +908,19 @@
+@@ -903,6 +910,19 @@
    }
    relative_location.set_y(relative_location.y() -
                            (top_left.y() + position_.y()));
