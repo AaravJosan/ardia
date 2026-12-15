@@ -554,3 +554,25 @@ fn right_clicking_a_linux_titlebar_ardia_draws_opens_the_desktops_window_menu() 
         );
     }
 }
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn right_click_on_the_header_requests_a_window_menu_at_the_pointer(cx: &mut TestAppContext) {
+    let layout = LAYOUTS
+        .iter()
+        .find(|layout| layout.bars.contains(&"sidebar-header"))
+        .unwrap();
+    let browser = open(cx, layout);
+    let header = bar(&browser, cx, layout, "sidebar-header");
+    let position = point(header.center().x, header.origin.y + px(EDGE));
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_event(MouseDownEvent {
+        button: MouseButton::Right,
+        position,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    visual.run_until_parked();
+    assert_eq!(visual.take_window_menu(), Some(position));
+}

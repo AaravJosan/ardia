@@ -1151,6 +1151,11 @@ impl VisualTestContext {
     }
 
     #[allow(missing_docs)]
+    pub fn take_window_menu(&self) -> Option<crate::Point<crate::Pixels>> {
+        self.cx.test_window(self.window).take_window_menu()
+    }
+
+    #[allow(missing_docs)]
     pub fn take_window_resize_edges(&self) -> Vec<crate::ResizeEdge> {
         self.cx.test_window(self.window).take_resize_edges()
     }

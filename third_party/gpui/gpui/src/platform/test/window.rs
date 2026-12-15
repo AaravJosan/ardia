@@ -59,6 +59,7 @@ pub(crate) struct TestWindowState {
     virtual_keyboard_requests: usize,
     titlebar_double_clicks: usize,
     minimizes: usize,
+    window_menu: Option<Point<Pixels>>,
     resize_edges: Vec<ResizeEdge>,
     maximized: bool,
     virtual_keyboard_dismissals: usize,
@@ -163,6 +164,7 @@ impl TestWindow {
             virtual_keyboard_requests: 0,
             titlebar_double_clicks: 0,
             minimizes: 0,
+            window_menu: None,
             resize_edges: Vec::new(),
             maximized: false,
             virtual_keyboard_dismissals: 0,
@@ -343,6 +345,11 @@ impl TestWindow {
         self.0.lock().minimizes
     }
 
+    pub fn take_window_menu(&self) -> Option<Point<Pixels>> {
+        self.0.lock().window_menu.take()
+    }
+
+    #[allow(missing_docs)]
     pub fn take_resize_edges(&self) -> Vec<ResizeEdge> {
         std::mem::take(&mut self.0.lock().resize_edges)
     }
@@ -1035,8 +1042,8 @@ impl PlatformWindow for TestWindow {
         unimplemented!()
     }
 
-    fn show_window_menu(&self, _position: Point<Pixels>) {
-        unimplemented!()
+    fn show_window_menu(&self, position: Point<Pixels>) {
+        self.0.lock().window_menu = Some(position);
     }
 
     fn start_window_move(&self) {}
