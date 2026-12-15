@@ -852,7 +852,7 @@ const EXTRA: &[(Scene, Role, &str)] = &[
     (
         S::SiteControls,
         Role::Button,
-        "Customize Address Bar Button",
+        "Customize address bar: Copy Link",
     ),
 ];
 

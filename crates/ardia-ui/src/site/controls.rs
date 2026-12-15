@@ -4,14 +4,11 @@ use ardia_state::TabId;
 use ardia_state::omnibox::url::display_host;
 use ardia_state::tabs::Tab;
 use ardia_theme::layout::panel;
-use ardia_theme::tokens::icon_button;
 use ardia_theme::tokens::space;
 use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div, prelude::*};
 
 use crate::msg::{MenuTarget, Msg};
-use crate::primitives::controls::{
-    IconButton, PillButton, StepperButton, TextButton, TextLook, glass_panel,
-};
+use crate::primitives::controls::{PillButton, StepperButton, TextButton, TextLook, glass_panel};
 use crate::primitives::favicon::render_favicon;
 use crate::primitives::icons::Icon;
 use crate::primitives::tokens::type_size;
@@ -322,29 +319,25 @@ pub fn site_controls_panel(
         })
         .collect();
     let columns = grid_columns(tiles.len());
-    let mut row = tiles;
-    row.push(
-        div()
-            .debug_selector(|| "site-customize-address-bar".into())
-            .self_center()
-            .child(
-                IconButton::new("site-customize-address-bar", Icon::Pencil, p)
-                    .size(icon_button::S)
-                    .tooltip("Customize Address Bar Button", p)
-                    .on_click({
-                        let click = emit_click(
-                            c,
-                            vec![
-                                Msg::CloseOverlays,
-                                Msg::SettingsTo(SettingsDestination::address_bar_action()),
-                            ],
-                        );
-                        move |event, window, cx| click(event, window, cx)
-                    }),
-            )
-            .into_any_element(),
-    );
-    let mut body: Vec<AnyElement> = vec![tile_row(row)];
+    let customize = div()
+        .pt(px(space::XS))
+        .child(setting_row(
+            c,
+            "site-customize-address-bar",
+            "pencil",
+            "Customize address bar",
+            crate::settings::rows::address_bar_choice(&c.state.settings).1,
+            false,
+            Some(emit_click(
+                c,
+                vec![
+                    Msg::CloseOverlays,
+                    Msg::SettingsTo(SettingsDestination::address_bar_action()),
+                ],
+            )),
+        ))
+        .into_any_element();
+    let mut body: Vec<AnyElement> = vec![tile_row(tiles), customize];
     body.extend(extensions_section(c, &spec, columns));
     if let Some(rows) = &spec.rows {
         body.push(section_label(

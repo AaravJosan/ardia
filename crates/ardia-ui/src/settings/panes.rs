@@ -1146,12 +1146,11 @@ fn setting_popup(
     key: &'static str,
     options: rows::Options,
 ) -> AnyElement {
-    let current = text_value(&view.state.settings, key);
-    let current = match (key, current.as_str()) {
-        ("addressBarAction", "share") if !cfg!(target_os = "macos") => "copyLink",
-        (_, value) => value,
+    let current = match key {
+        "addressBarAction" => rows::address_bar_choice(&view.state.settings).0.to_owned(),
+        _ => text_value(&view.state.settings, key),
     };
-    static_choice_popup(view, row, current, options, 120., false, move |value| {
+    static_choice_popup(view, row, &current, options, 120., false, move |value| {
         vec![set(key, value.to_owned())]
     })
 }
