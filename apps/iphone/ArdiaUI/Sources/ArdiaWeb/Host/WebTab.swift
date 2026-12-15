@@ -251,12 +251,12 @@ public final class WebTab: NSObject {
   }
 
   func saveState() {
-    guard !isPrivate, let webView, webView.url != nil, let data = webView.interactionState as? Data else { return }
+    guard !isPrivate, !isPeek, let webView, webView.url != nil, let data = webView.interactionState as? Data else { return }
     session?.sessions.save(data, for: id)
   }
 
   func captureSnapshot() {
-    guard let webView, state.hasPainted, state.failure == nil, webView.bounds.width > 0 else { return }
+    guard !isPeek, let webView, state.hasPainted, state.failure == nil, webView.bounds.width > 0 else { return }
     let configuration = WKSnapshotConfiguration()
     let scale = webView.traitCollection.displayScale > 0 ? webView.traitCollection.displayScale : 3
     configuration.snapshotWidth = NSNumber(value: Double(min(webView.bounds.width, CGFloat(TabSnapshotStore.pixelWidth) / scale)))

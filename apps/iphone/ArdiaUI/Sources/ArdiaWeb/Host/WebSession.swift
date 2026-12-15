@@ -199,7 +199,7 @@ public final class WebSession {
   }
 
   private func sendToMedia(_ command: MediaCommand) {
-    for tab in tabs.values where tab.state.media != nil {
+    for tab in Array(tabs.values) + [peek?.tab].compactMap(\.self) where tab.state.media != nil {
       tab.send(command)
     }
   }

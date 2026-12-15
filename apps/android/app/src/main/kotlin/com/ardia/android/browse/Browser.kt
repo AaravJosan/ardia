@@ -38,6 +38,8 @@ import com.ardia.mobile.TabPatch
 import com.ardia.mobile.TabSpaces
 import com.ardia.mobile.TabsSnapshot
 import com.ardia.mobile.Transition
+import com.ardia.mobile.UrlSource
+import com.ardia.mobile.validateExternalUrl
 import com.ardia.phone.NativePictureInPicture
 import java.lang.ref.WeakReference
 import java.util.UUID
@@ -945,15 +947,20 @@ class Browser(
         linkMenuState.value = null
         val source = tab(menu.tabId) ?: return
         if (!LinkPeek.opens(source.id, store.snapshot.value.selectedId, surfaceState.value == Surface.Browsing)) return
+        val checked = runCatching { validateExternalUrl(url, UrlSource.PAGE).url }.getOrNull()
+        if (checked == null) {
+            notice("Couldn’t peek this link")
+            return
+        }
         endPeek(lingers = false)
         val id = LinkPeek.ID_PREFIX + UUID.randomUUID()
-        val page = runCatching { engine.open(id, PageSetup.fresh(url, VisitKind.Link, isPrivate = source.isPrivate)) }.getOrNull()
+        val page = runCatching { engine.open(id, PageSetup.fresh(checked, VisitKind.Link, isPrivate = source.isPrivate)) }.getOrNull()
         if (page == null) {
             notice("Couldn’t peek this link")
             return
         }
         watchPeek(page)
-        peekState.value = Peek(id, source.id, source.isPrivate, url, page)
+        peekState.value = Peek(id, source.id, source.isPrivate, checked, page)
         engine.show(id)
     }
 
