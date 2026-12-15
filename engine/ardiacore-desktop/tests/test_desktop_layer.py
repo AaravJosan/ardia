@@ -2789,6 +2789,7 @@ int main() {
 
 MEDIA_ROUTING_PROGRAM = r"""
 #include <cassert>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -2814,13 +2815,24 @@ struct Value {
 std::optional<std::string> WriteJson(const DictValue& args) { return args.action; }
 std::u16string UTF8ToUTF16(const std::string& text) { return {text.begin(), text.end()}; }
 int NullCallback() { return 0; }
-double Seconds(double seconds) { return seconds; }
+struct TimeDelta {
+  double seconds = 0;
+  bool is_zero() const { return seconds == 0; }
+};
+TimeDelta Seconds(double seconds) { return {seconds}; }
 }
 
 namespace media_session::mojom {
 struct MediaSession {
   enum class SuspendType { kUI };
 };
+enum class MediaPlaybackState { kPaused, kPlaying };
+struct MediaSessionInfo {
+  enum class SessionState { kActive, kInactive };
+  SessionState state = SessionState::kInactive;
+  MediaPlaybackState playback_state = MediaPlaybackState::kPaused;
+};
+using MediaSessionInfoPtr = std::unique_ptr<MediaSessionInfo>;
 }
 
 namespace ardiacore {
@@ -2862,15 +2874,23 @@ struct WebContents;
 struct MediaSession {
   RenderFrameHost* routed = nullptr;
   int operations = 0;
+  bool active = false;
   static MediaSession* GetIfExists(WebContents* tab);
   RenderFrameHost* GetRoutedFrame() { return routed; }
+  media_session::mojom::MediaSessionInfoPtr GetMediaSessionInfoSync() {
+    auto info = std::make_unique<media_session::mojom::MediaSessionInfo>();
+    if (active) {
+      info->state = media_session::mojom::MediaSessionInfo::SessionState::kActive;
+    }
+    return info;
+  }
   void Resume(media_session::mojom::MediaSession::SuspendType) { ++operations; }
   void Suspend(media_session::mojom::MediaSession::SuspendType) { ++operations; }
   void Stop(media_session::mojom::MediaSession::SuspendType) { ++operations; }
   void NextTrack() { ++operations; }
   void PreviousTrack() { ++operations; }
-  void Seek(double) { ++operations; }
-  void SeekTo(double) { ++operations; }
+  void Seek(base::TimeDelta) { ++operations; }
+  void SeekTo(base::TimeDelta) { ++operations; }
 };
 struct WebContents {
   RenderFrameHost main;
@@ -2883,6 +2903,8 @@ MediaSession* MediaSession::GetIfExists(WebContents* tab) { return tab->session;
 namespace ardia::desktop {
 void RunDesktopMediaCommand(content::WebContents* contents, std::string_view action,
                             std::optional<double> seconds, content::RenderFrameHost* video_frame = nullptr);
+@SESSION_ACTIVE@
+@TRY_HANDLE@
 @DESKTOP@
 }
 
@@ -3085,6 +3107,13 @@ int main(int argc, char** argv) {
     assert(tab.main.calls == 1 && child.calls == 1);
     RunDesktopMediaCommand(&tab, "rate", 2, &child);
     assert(tab.main.calls == 1 && child.calls == 2);
+    tab.session = &session;
+    session.active = true;
+    RunDesktopMediaCommand(&tab, "seekBy", 15);
+    assert(session.operations == 1 && tab.main.calls == 1 && child.calls == 2);
+    RunDesktopMediaCommand(&tab, "rate", 2);
+    assert(session.operations == 1 && tab.main.calls == 1 && child.calls == 3);
+    tab.session = nullptr;
     tab.main.url.web = false;
     RunDesktopMediaCommand(&tab, "rate", 2);
     assert(tab.main.calls == 1);
@@ -3143,6 +3172,8 @@ class MediaPolicyTests(unittest.TestCase):
         linux_media = LINUX / 'ac_linux_page_media.cc'
         app_host = LINUX / 'ac_linux_app_host.cc'
         program = MEDIA_ROUTING_PROGRAM.replace('@DESKTOP@', function(DESKTOP / 'ac_desktop_tab_calls.cc', 'void RunDesktopMediaCommand'))
+        program = program.replace('@SESSION_ACTIVE@', function(DESKTOP / 'ac_desktop_tab_calls.cc', 'bool SessionIsActive'))
+        program = program.replace('@TRY_HANDLE@', function(DESKTOP / 'ac_desktop_tab_calls.cc', 'bool TryHandleDesktopMediaCommand'))
         program = program.replace('@WINDOWS@', function(WIN / 'tab_calls.cc', 'void MediaCommand'))
         program = program.replace('@LINUX@', function(linux_media, 'content::RenderFrameHost* LinuxReportedVideoFrame')
                                   + '\n' + function(linux_media, 'void LinuxPageMedia::MediaCommand'))
