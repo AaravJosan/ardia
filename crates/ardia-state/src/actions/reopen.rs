@@ -60,10 +60,11 @@ impl Tx<'_> {
                 .filter(|t| !still_playing.contains(*t))
                 .cloned()
                 .collect();
-            if !selected
-                .iter()
-                .all(|t| self.s.tabs[t].url.is_empty() && self.s.split_of(t.as_str()).is_none())
-            {
+            if !selected.iter().all(|t| {
+                !self.s.tabs[t].kept_empty
+                    && self.s.tabs[t].url.is_empty()
+                    && self.s.split_of(t.as_str()).is_none()
+            }) {
                 cleared = selected;
             }
         }
@@ -358,7 +359,8 @@ impl Tx<'_> {
                 self.owned_container(&snapshot.profile_id, snapshot.container_id.clone());
             if let Some(t) = self.tab_mut(&first) {
                 t.container_id = container;
-                t.url = snapshot.url;
+                t.set_url(snapshot.url);
+                t.kept_empty = snapshot.kept_empty && t.url.is_empty();
                 t.title = snapshot.title;
                 t.favicon = snapshot.favicon;
                 t.muted = snapshot.muted;
@@ -380,7 +382,8 @@ impl Tx<'_> {
             .cloned()
         {
             if let Some(t) = self.tab_mut(&tile).filter(|t| !t.page.has_page()) {
-                t.url = entry.tab.url.clone();
+                t.set_url(entry.tab.url.clone());
+                t.kept_empty = entry.tab.kept_empty && t.url.is_empty();
                 t.title = entry.tab.title.clone();
                 t.favicon = entry.tab.favicon.clone();
                 t.muted = entry.tab.muted;

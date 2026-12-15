@@ -862,7 +862,7 @@ pub fn pinned_state(
                 if old.url != v.u {
                     tab.page.wake = None;
                 }
-                tab.url = v.u.clone();
+                tab.set_url(v.u.clone());
                 tab.title = v.ti.clone();
             }
             let key = tab.pin_key().to_owned();
@@ -1032,6 +1032,7 @@ pub fn pinned_state(
                     t.url.clone(),
                     now,
                 );
+                copy.kept_empty = t.kept_empty && copy.url.is_empty();
                 copy.title = t.title.clone();
                 copy.favicon = t.favicon.clone();
                 copy.custom_title = t.custom_title.clone();

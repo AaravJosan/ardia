@@ -433,6 +433,7 @@ impl AppCoordinator {
             .window(tab.window_id.as_str())
             .is_some_and(|w| w.chrome.command_bar.open);
         if tab.profile_id != late.profile
+            || tab.kept_empty
             || !shows_bare_new_tab(tab)
             || crate::control_decide::typed_opening_waits(&late.tab)
             || bar_open
