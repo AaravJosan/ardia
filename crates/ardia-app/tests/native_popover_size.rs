@@ -35,10 +35,8 @@ mod mac {
     }
 
     pub fn main() {
-        let Some(empty) = downloads_panel_size(&panel(Vec::new())) else {
-            eprintln!("native_popover_size: built without the native popovers, nothing to measure");
-            return;
-        };
+        let empty = downloads_panel_size(&panel(Vec::new()))
+            .expect("ardia-app on macOS builds the native popovers, so the panel can be measured");
         let one = downloads_panel_size(&panel(vec![downloading("first")])).expect("one row");
         let two = downloads_panel_size(&panel(vec![downloading("first"), downloading("second")]))
             .expect("two rows");
