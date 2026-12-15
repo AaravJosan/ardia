@@ -359,6 +359,7 @@ fn status(
                                 size: (box_w, box_h),
                                 radius: row_look::TILE_STATUS_RADIUS,
                                 backing: None,
+                                scale_on_press: false,
                             },
                             glyph,
                         )
