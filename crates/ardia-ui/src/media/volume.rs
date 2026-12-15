@@ -349,9 +349,6 @@ impl RenderOnce for VolumePill {
         let focused = self.reachable && focus.is_focused(window);
         if (self.hold)(focused) {
             window.request_animation_frame();
-            if let Some(release) = self.on_release.clone().filter(|_| !focused) {
-                window.defer(cx, move |window, cx| release(window, cx));
-            }
         }
         let state = state_of(&key);
         let dragging_here = state.drag.is_some() && state.tab.as_ref() == Some(&self.tab);

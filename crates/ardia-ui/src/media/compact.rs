@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -55,6 +56,45 @@ pub const SLOTS: usize = ROOT_SLOT + 1;
 pub type Hold = Rc<dyn Fn(bool) -> bool>;
 pub type Holds = Rc<dyn Fn(usize, bool) -> bool>;
 pub type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Rest {
+    over: bool,
+    settled: bool,
+}
+
+crate::window::forget::window_state! {
+    static RESTS: HashMap<String, Rest> where crate::media::mini_player::player_of;
+}
+
+fn settled_under_pointer(key: &str, reveal: f32) -> bool {
+    RESTS.with_borrow_mut(|rests| {
+        let rest = rests.entry(key.to_owned()).or_default();
+        rest.settled = rest.over && (rest.settled || reveal >= PRESSABLE);
+        rest.settled
+    })
+}
+
+fn pointer_presence(key: &str) -> Stateful<Div> {
+    let over_key = key.to_owned();
+    div()
+        .id(SharedString::from(format!("{key}:pointer")))
+        .absolute()
+        .size_full()
+        .on_hover(move |over, window, _| {
+            RESTS.with_borrow_mut(|rests| {
+                let rest = rests.entry(over_key.clone()).or_default();
+                rest.over = *over;
+                rest.settled &= *over;
+            });
+            window.refresh();
+        })
+        .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
+}
+
+pub fn forget_rest(key: &str) {
+    RESTS.with_borrow_mut(|rests| rests.remove(key));
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Fade {

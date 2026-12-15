@@ -12,7 +12,7 @@ use super::art::{Art, art, title_row};
 use super::{
     Action, Control, GLYPH, Glyph, Hold, Holds, PLAY_SLOT, PRESSABLE, RATE_SLOTS, ROOT_SLOT,
     SEEK_DIM, SEEK_SLOT, SLOTS, SPEED_SLOT, VOLUME_SLOT, act, button, focusable, lay_out, metrics,
-    pill_reach, session_artist, session_title,
+    pill_reach, pointer_presence, session_artist, session_title, settled_under_pointer,
 };
 use crate::HostCommand;
 use crate::media::marquee::marquee;
@@ -106,6 +106,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
     };
     let tools = reveal * (1.0 - picker.openness) * (1.0 - seek);
     let pressable = enabled && reveal >= PRESSABLE;
+    let resting_pressable = pressable || (enabled && settled_under_pointer(key, reveal));
     let free = pressable && !picker.open;
     let rates = speed::rate_layout(m, width);
     let hold = |slot: usize| -> Option<Hold> {
@@ -307,7 +308,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
                 rate,
                 m,
                 enabled && !picker.open,
-                pressable,
+                resting_pressable,
                 hold(SPEED_SLOT),
             ))
             .into_any_element()
@@ -337,7 +338,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
             width: span,
             reveal,
             enabled,
-            pointer: pressable,
+            pointer: resting_pressable,
             hold: hold(SEEK_SLOT),
         })
     } else {
@@ -389,6 +390,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
                 back_click(window, cx);
             })
         })
+        .child(pointer_presence(key))
         .children(tick)
         .child(animating(picker.moving || released))
         .child(art(

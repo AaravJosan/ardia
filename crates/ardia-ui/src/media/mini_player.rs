@@ -278,6 +278,7 @@ pub fn forget_card(key: &str) {
     crate::media::volume::end_drag(key);
     prune_pills(key, |_| false);
     crate::media::speed::forget_picker(key);
+    crate::media::compact::forget_rest(key);
 }
 
 pub fn release_under(owner: &str) {
@@ -308,11 +309,8 @@ pub fn mini_player(
         let shown = crate::sidebar::hover_card::shown_tab(&hold_window).as_ref() == Some(&hold_tab);
         crate::media::volume::note_focus(&format!("{focus_key}:focus:{slot}"), focused && shown)
     });
-    let release_key = key.clone();
     let release: Rc<PillAction> = Rc::new(move |window: &mut Window, cx: &mut App| {
-        if !crate::media::volume::held_under(&release_key)
-            && !crate::sidebar::hover_card::pointer_on_card(&window_key, window.mouse_position())
-        {
+        if !crate::sidebar::hover_card::pointer_on_card(&window_key, window.mouse_position()) {
             crate::sidebar::hover_card::dismiss(&window_key, window, cx);
         }
     });
