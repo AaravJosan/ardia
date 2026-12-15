@@ -64,6 +64,23 @@ impl PageOverlayBook {
         }
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    fn status_tabs(&self) -> Vec<TabId> {
+        self.pages
+            .iter()
+            .filter(|(_, page)| page.status.is_some())
+            .map(|(tab, _)| tab.clone())
+            .collect()
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn follow_pointer(&mut self, tab: &TabId, from_bottom: Option<f64>) -> bool {
+        if !self.pages.get(tab).is_some_and(|page| page.status.is_some()) {
+            return false;
+        }
+        self.edit(tab, |page| page.status_at_top = status_at_top(from_bottom))
+    }
+
     pub fn clear(&mut self, tab: &TabId, change: impl FnOnce(&mut PageOverlay)) -> bool {
         self.edit(tab, change)
     }
@@ -125,16 +142,66 @@ pub fn opened_behind(disposition: &str) -> bool {
 }
 
 impl AppCoordinator {
+    #[cfg(target_os = "macos")]
+    fn install_status_monitor(&self) {
+        use block2::RcBlock;
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        use objc2_app_kit::{NSEvent, NSEventType};
+
+        static INSTALL: std::sync::Once = std::sync::Once::new();
+        INSTALL.call_once(|| {
+            let coordinator = self.weak();
+            let handler = RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
+                if let Some(app) = coordinator.upgrade() {
+                    app.update_status_positions();
+                }
+                event.as_ptr()
+            });
+            let mask: u64 = 1 << NSEventType::MouseMoved.0;
+            let monitor: Option<Retained<AnyObject>> = unsafe {
+                msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: mask, handler: &*handler]
+            };
+            std::mem::forget(monitor);
+            std::mem::forget(handler);
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    fn update_status_positions(&self) {
+        let tabs = self.bridge.lock().page_overlays.status_tabs();
+        let mut changed = false;
+        for tab in tabs {
+            let from_bottom = self.tab_pointer_from_bottom(&tab);
+            changed |= self
+                .bridge
+                .lock()
+                .page_overlays
+                .follow_pointer(&tab, from_bottom);
+        }
+        if changed {
+            self.signal.emit(HostTopics::PAGE);
+        }
+    }
+
+    fn tab_pointer_from_bottom(&self, tab: &TabId) -> Option<f64> {
+        self.tab_views(tab)
+            .and_then(|views| views.page_view)
+            .and_then(|view| pointer_from_bottom(view.as_ptr().cast()))
+    }
+
     pub(crate) fn note_page_overlay(&self, event: &EngineEvent) {
         let Some(tab) = event.tab().and_then(|tab| self.state_tab(tab)) else {
             return;
         };
         let quitting = self.shutting_down.load(Ordering::Relaxed);
         let from_bottom = match event {
-            EngineEvent::StatusText { text, .. } if !text.is_empty() => self
-                .tab_views(&tab)
-                .and_then(|views| views.page_view)
-                .and_then(|view| pointer_from_bottom(view.as_ptr().cast())),
+            EngineEvent::StatusText { text, .. } if !text.is_empty() => {
+                #[cfg(target_os = "macos")]
+                self.install_status_monitor();
+                self.tab_pointer_from_bottom(&tab)
+            }
             _ => None,
         };
         let changed = self
@@ -298,9 +365,15 @@ mod tests {
             tab: engine_tab(),
             text: "otpauth://totp/x?secret=A".into(),
         };
-        assert!(book.apply(&tab, &hover, false, Some(10.0)));
+        assert!(book.apply(&tab, &hover, false, Some(64.0)));
+        assert_eq!(book.status_tabs(), [tab.clone()]);
+        assert!(!book.overlay(&tab).status_at_top);
+        assert!(book.follow_pointer(&tab, Some(18.0)));
         assert_eq!(book.overlay(&tab).status.as_deref(), Some("otpauth:"));
         assert!(book.overlay(&tab).status_at_top);
+        assert!(!book.follow_pointer(&tab, Some(20.0)));
+        assert!(book.follow_pointer(&tab, Some(64.0)));
+        assert!(!book.overlay(&tab).status_at_top);
         assert_eq!(
             distance_from_bottom((5.0, 590.0), (0.0, 0.0, 800.0, 600.0), true),
             Some(10.0)
@@ -318,6 +391,8 @@ mod tests {
             text: String::new(),
         };
         assert!(book.apply(&tab, &left, false, None));
+        assert!(!book.follow_pointer(&tab, Some(18.0)));
+        assert!(book.pages.is_empty());
         assert_eq!(book.overlay(&tab), PageOverlay::default());
         assert!(!book.apply(&tab, &left, false, None));
     }
