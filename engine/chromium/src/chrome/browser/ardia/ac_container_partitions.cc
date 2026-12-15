@@ -16,6 +16,7 @@
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
 #include "base/memory/weak_ptr.h"
+#include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/task/thread_pool.h"
@@ -129,6 +130,24 @@ void ClearPartition(content::StoragePartition* partition,
   }
 }
 
+using ObliteratingPartition = std::pair<base::FilePath, std::string>;
+
+std::multiset<ObliteratingPartition>& ObliteratingPartitions() {
+  static base::NoDestructor<std::multiset<ObliteratingPartition>> obliterating;
+  return *obliterating;
+}
+
+bool IsObliterating(Profile* profile, const std::string& domain) {
+  return ObliteratingPartitions().contains({profile->GetPath(), domain});
+}
+
+void FinishObliterating(ObliteratingPartition obliterated,
+                        base::OnceClosure done) {
+  std::multiset<ObliteratingPartition>& obliterating = ObliteratingPartitions();
+  obliterating.erase(obliterating.find(obliterated));
+  std::move(done).Run();
+}
+
 std::vector<std::string> ContainerDomainsOnDisk(base::FilePath root) {
   std::vector<std::string> domains;
   base::FileEnumerator listed(root, false, base::FileEnumerator::DIRECTORIES);
@@ -161,6 +180,9 @@ void ClearContainerDomains(base::WeakPtr<Profile> profile,
           domains.insert(domain);
         }
       });
+  std::erase_if(domains, [&profile](const std::string& domain) {
+    return IsObliterating(profile.get(), domain);
+  });
   if (domains.empty()) {
     std::move(done).Run();
     return;
@@ -365,8 +387,12 @@ void DeleteContainerPartition(Profile* profile,
     std::move(done).Run(false);
     return;
   }
-  base::RepeatingClosure finished =
-      base::BarrierClosure(2, base::BindOnce(std::move(done), true));
+  ObliteratingPartition obliterating(profile->GetPath(),
+                                     config->partition_domain());
+  ObliteratingPartitions().insert(obliterating);
+  base::RepeatingClosure finished = base::BarrierClosure(
+      2, base::BindOnce(&FinishObliterating, std::move(obliterating),
+                        base::BindOnce(std::move(done), true)));
   content::StoragePartition* loaded =
       profile->GetStoragePartition(*config, false);
   if (loaded) {

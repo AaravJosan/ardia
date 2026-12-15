@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -16,6 +17,15 @@
 #include <vector>
 
 #define FROM_HERE 0
+
+namespace fake {
+
+inline std::set<std::string>& ContainerFoldersOnDisk() {
+  static std::set<std::string> folders;
+  return folders;
+}
+
+}
 
 class GURL {
  public:
@@ -210,6 +220,7 @@ class FilePath {
   }
   std::string MaybeAsASCII() const { return path_; }
   bool empty() const { return path_.empty(); }
+  bool operator<(const FilePath& other) const { return path_ < other.path_; }
 
  private:
   std::string path_;
@@ -218,8 +229,28 @@ class FilePath {
 class FileEnumerator {
  public:
   static constexpr int DIRECTORIES = 1;
-  FileEnumerator(const FilePath&, bool, int) {}
-  FilePath Next() { return FilePath(); }
+  FileEnumerator(const FilePath& root, bool, int) {
+    for (const std::string& folder : fake::ContainerFoldersOnDisk()) {
+      listed_.push_back(root.AppendASCII(folder));
+    }
+  }
+  FilePath Next() {
+    return next_ < listed_.size() ? listed_[next_++] : FilePath();
+  }
+
+ private:
+  std::vector<FilePath> listed_;
+  size_t next_ = 0;
+};
+
+template <typename T>
+class NoDestructor {
+ public:
+  T& operator*() { return held_; }
+  T* operator->() { return &held_; }
+
+ private:
+  T held_;
 };
 
 template <typename T>
@@ -514,6 +545,9 @@ class Profile : public content::BrowserContext {
     auto made = std::make_unique<content::StoragePartition>(config);
     content::StoragePartition* raw = made.get();
     partitions_[config.partition_domain()] = std::move(made);
+    if (!config.is_default()) {
+      fake::ContainerFoldersOnDisk().insert(config.partition_domain());
+    }
     return raw;
   }
   content::StoragePartition* GetStoragePartition(content::SiteInstance* site,
@@ -533,14 +567,32 @@ class Profile : public content::BrowserContext {
   void AsyncObliterateStoragePartition(const std::string& domain,
                                        base::OnceClosure,
                                        base::OnceClosure done) {
-    partitions_.erase(domain);
-    std::move(done).Run();
+    const bool kept_because_loaded = partitions_.contains(domain);
+    queued_folder_deletes_.push_back(
+        [this, domain, kept_because_loaded, done]() mutable {
+          if (!kept_because_loaded) {
+            if (partitions_.contains(domain)) {
+              folders_deleted_under_a_live_partition.push_back(domain);
+            }
+            fake::ContainerFoldersOnDisk().erase(domain);
+          }
+          std::move(done).Run();
+        });
+  }
+  void RunQueuedFolderDeletes() {
+    std::vector<base::OnceClosure> queued = std::move(queued_folder_deletes_);
+    queued_folder_deletes_.clear();
+    for (base::OnceClosure& delete_folder : queued) {
+      std::move(delete_folder).Run();
+    }
   }
 
   bool off_the_record = false;
+  std::vector<std::string> folders_deleted_under_a_live_partition;
 
  private:
   std::map<std::string, std::unique_ptr<content::StoragePartition>> partitions_;
+  std::vector<base::OnceClosure> queued_folder_deletes_;
 };
 
 namespace ardia {

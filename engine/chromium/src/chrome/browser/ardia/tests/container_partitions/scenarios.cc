@@ -1,7 +1,9 @@
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 
 #include "chrome/browser/ardia/ac_container_partitions.h"
 
@@ -116,6 +118,57 @@ void PrivateAndBadContainersOpenNothing() {
          scenario, "an over-long container id opens nothing");
 }
 
+bool IsLoaded(Profile& profile, std::string_view container) {
+  return profile.GetStoragePartition(
+             *ardia::ContainerPartitionConfig(&profile, container), false) !=
+         nullptr;
+}
+
+void ClearsSkipAContainerWhoseFolderIsBeingDeleted() {
+  for (const bool site_clear : {false, true}) {
+    const std::string scenario =
+        std::string(site_clear ? "a site clear" : "a profile-wide clear") +
+        " while a deleted container's folder is still being deleted";
+    fake::ContainerFoldersOnDisk() = {ardia::ContainerPartitionDomain("work"),
+                                      ardia::ContainerPartitionDomain("home")};
+    Profile profile;
+    std::optional<bool> deleted;
+    ardia::DeleteContainerPartition(&profile, "work",
+                                    [&deleted](bool ok) { deleted = ok; });
+    bool cleared = false;
+    ardia::ClearContainerPartitions(
+        &profile, content::BrowsingDataRemover::DATA_TYPE_COOKIES,
+        base::Time(), site_clear ? "example.com" : "",
+        [&cleared] { cleared = true; });
+    Expect(cleared, scenario, "the clear finishes");
+    Expect(!IsLoaded(profile, "work"), scenario,
+           "the clear never loads the container being deleted");
+    Expect(IsLoaded(profile, "home"), scenario,
+           "the clear still reaches every other container on disk");
+    profile.RunQueuedFolderDeletes();
+    Expect(deleted == true, scenario, "the deletion finishes");
+    Expect(profile.folders_deleted_under_a_live_partition.empty(), scenario,
+           "no folder is deleted under a loaded partition");
+    Expect(!fake::ContainerFoldersOnDisk().contains(
+               ardia::ContainerPartitionDomain("work")),
+           scenario, "the deleted container's folder is gone");
+  }
+}
+
+void ClearsReachAContainerAgainOnceItsDeletionFinished() {
+  const std::string scenario = "a clear after a container deletion finished";
+  fake::ContainerFoldersOnDisk() = {ardia::ContainerPartitionDomain("work")};
+  Profile profile;
+  ardia::DeleteContainerPartition(&profile, "work", [](bool) {});
+  profile.RunQueuedFolderDeletes();
+  fake::ContainerFoldersOnDisk().insert(ardia::ContainerPartitionDomain("work"));
+  ardia::ClearContainerPartitions(
+      &profile, content::BrowsingDataRemover::DATA_TYPE_COOKIES, base::Time(),
+      "", [] {});
+  Expect(IsLoaded(profile, "work"), scenario,
+         "a folder that is not being deleted is cleared as before");
+}
+
 }
 
 int main() {
@@ -123,6 +176,8 @@ int main() {
   RestoredPagesKeepTheirContainer();
   ContainersNeverShareAPartition();
   PrivateAndBadContainersOpenNothing();
+  ClearsSkipAContainerWhoseFolderIsBeingDeleted();
+  ClearsReachAContainerAgainOnceItsDeletionFinished();
   if (failures) {
     std::printf("%d container partition scenario(s) failed\n", failures);
     return EXIT_FAILURE;
