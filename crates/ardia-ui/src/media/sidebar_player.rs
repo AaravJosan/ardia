@@ -8,7 +8,7 @@ use ardia_state::{ProfileId, TabId};
 use ardia_theme::motion::CubicBezier;
 use ardia_theme::tokens::{radius, space};
 use gpui::{
-    AnyElement, App, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ObjectFit,
+    AnyElement, App, FontWeight, InteractiveElement, IntoElement, MouseButton, ObjectFit,
     ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledImage, Window, div, img,
     prelude::*,
 };
@@ -393,23 +393,6 @@ pub fn player_height(c: &Chrome, profile: &ProfileId, docked: bool) -> f32 {
     }
 }
 
-fn group_fill(dark: bool, emphasized: bool) -> Hsla {
-    match (dark, emphasized) {
-        (true, false) => Hsla::white().opacity(0.1),
-        (true, true) => Hsla::white().opacity(0.12),
-        (false, false) => Hsla::black().opacity(0.05),
-        (false, true) => Hsla::black().opacity(0.07),
-    }
-}
-
-fn group_stroke(dark: bool) -> Hsla {
-    if dark {
-        Hsla::white().opacity(0.1)
-    } else {
-        Hsla::black().opacity(0.1)
-    }
-}
-
 fn surface(c: &Chrome, corner: f32, lit: bool) -> AnyElement {
     use crate::primitives::glass::{GlassState, control_glass};
     if c.look.glass {
@@ -424,13 +407,17 @@ fn surface(c: &Chrome, corner: f32, lit: bool) -> AnyElement {
         )
         .into_any_element()
     } else {
+        let mut fill = c.p.group_box;
+        if lit {
+            fill.a = (fill.a + 0.02).min(1.0);
+        }
         div()
             .absolute()
             .inset_0()
             .rounded(px(corner))
-            .bg(group_fill(c.p.dark, lit))
+            .bg(fill)
             .border(px(0.5))
-            .border_color(group_stroke(c.p.dark))
+            .border_color(c.p.group_stroke)
             .into_any_element()
     }
 }
