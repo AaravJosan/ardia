@@ -17,6 +17,14 @@ Ardia combines **Dia's calm visual polish** with **Arc's spatial sidebar** on a 
 6. **Delete Old Styling When Migrating.** When touching an inconsistent view, rebuild it on the canonical primitive and delete its bespoke styling and dead tokens instead of leaving two patterns side by side.
 7. **Zero Comments in Code.** Follow Ardia's hard rule (`node apps/browser/src/conventions.test.mjs`): name types, tokens, and helpers so code reads itself without comments.
 
+## Migrate a user-facing flow
+
+Choose a frequent action whose presentation code serves several entry points. Trace the action from the visible trigger to the host that draws it. Record which parts already use shared components, which layer owns the material, and which fallback runs when native presentation is unavailable.
+
+Migrate the controls and the eligible glass shell together. Keep Settings cards and list content solid. For a select, use `Select::new(...).native_menu(host)` with its `PopUp` trigger, or preserve the existing anchored `pop_up_menu::show_choices_at` path. Retain keyboard navigation, checked choices, dismissal and the GPUI fallback.
+
+Start with [Site Controls and Downloads](references/refactor-playbook.md#site-controls-and-downloads) when both need work. Their macOS host is shared. A gallery example or a background window can exercise different code from the foreground browser.
+
 ## Decision Gate (Run Before Writing Any UI)
 
 Answer these 5 gates in order before adding or editing UI code:
@@ -57,14 +65,14 @@ Pick the single blessed primitive from `crates/ardia-ui/src/primitives/` before 
 | UI Need | Canonical Primitive | Do NOT Build Instead |
 | --- | --- | --- |
 | Icon-only action button | `IconButton::new(id, icon, p).size(icon_button::*)` | Custom `div().size(px(...)).on_click(...)` |
-| Standard action / form button | `PushButton::new(id, label, kind, p)` (`Primary`, `Secondary`, `Quiet`, `Destructive`) | One-off styled pill/box button or `PillButton` in dialogs/settings |
-| Inline link / subtle text action | `TextButton::new(id, label, look, p)` | Unstyled clickable text `div()` |
-| Close / dismiss `×` button | `CloseButton::new(id, CloseLook::Panel \| Art \| Hud, p)` (solid/scrim, no glass on tiny `×`) | Inline `Icon::XMark` click handler |
+| Standard action / form button | `PushButton::new(id, label, p).kind(kind)` (`Plain`, `Primary`, `Destructive`, `Link`) | One-off styled pill/box button or `PillButton` in dialogs/settings |
+| Inline link / subtle text action | `PushButton::new(id, label, p).kind(ButtonKind::Link)` | Unstyled clickable text `div()` |
+| Close / dismiss `×` button | `CloseButton::new(id, p)` (solid/scrim, no glass on tiny `×`) | Inline `Icon::XMark` click handler |
 | Floating menu / popover container | `popover(id, p.glass, popover_width::*, p)` or `glass_panel(id, p.glass, radius::panel(), p)` | Raw `liquid_glass()`, raw `visual_effect()`, or hardcoded `glass = true` |
 | Modal dialog / sheet | `Dialog::new` / `Dialog::sheet` + `panel_surface` (`SheetSize::Xs..Xl`) | Custom centered overlay card with bespoke scrim |
 | Menu item inside a popover | `MenuRow::new(id, title, p)` (plain hover/selected wash — **no** `.glass_fill()`) | Custom flex row inside popover or glass-on-glass row |
 | Selectable list item (pages/panels) | `ListRow::new(id, p)` | Bespoke hover-tracked `div()` per page |
-| Form controls | `Toggle`, `Slider`, `Segmented`, `Checkbox`, `radio()`, `PopUp`, `Swatch`, `field_box` / `text_field_box` / `search_field_box` | Custom switches, selects, or input borders |
+| Form controls | `Toggle`, `Slider`, `Segmented`, `Checkbox`, `radio()`, `Select`, `PopUp`, `Swatch`, `field_box` / `text_field_box` / `search_field_box` | Custom switches, selects, or input borders |
 | Tooltip | One unified `tooltip(text, p)` (solid high-contrast plate, never Liquid Glass) | Mixing `TooltipView` glass vs `tooltip_above_plate` |
 | Context / native popup menu | Native `NSMenu` via `primitives/pop_up_menu.rs` | Custom GPUI fake menu when native macOS menu belongs |
 | Dividers & section headers | `separator(p)`, `section_label(text, p)`, `edge_fade` for scroll boundaries | Raw `h(px(1.)).bg(...)` lines between unrelated sections |
@@ -78,16 +86,18 @@ For full token values, sizes, and component APIs, read [references/primitives-an
 - **Typography**: `type_size::badge()` (9), `tiny()` (10), `caption()` (11), `small()` (12), `body()` (13), `title()` (15), `large()` (17), with matching `line_height::*()`. Never invent intermediate point sizes (`12.5`, `13.5`, `14`).
 - **Shadows**: `shadow::TOOLTIP`, `POPOVER`, `CARD`, `SHEET`, `PEEK`, `DIALOG`, `COMMAND_BAR_NEAR/FAR`. Remember GPUI's `BoxShadow.blur_radius` equals `CALayer.shadowRadius` 1:1 (never double), and glass elements must use `.shadow_outside_only()` (never paint a soft shadow underneath translucent glass — it darkens and inverts light glass via `Underlay::view_alpha`).
 - **Accessibility & Contrast**: Every interactive element has an ID + `Role` (and `.aria_pressable()` if driven by `on_mouse_down`). Text >= 4.5:1, UI controls >= 3.0:1 across **all 10 saturated themes** in `visual_invariants.rs` plus `Increase Contrast` and `Reduce Transparency`.
-- **US English Copy**: Always `"color"`, `"behavior"`, `"center"` (guarded by `ui_consistency.rs`).
+- **US English Copy**: Always `"color"`, `"behavior"`, `"center"`.
 
 ### Gate 5: Multi-Mode & Real-Path Verification
 
-Never treat "default dark mode with glass on" as a pass. Before finishing any UI change, verify across:
+Name the renderer you verified. For native materials, check the actual backing on a supported Mac and compare the same action with glass disabled. Exercise resize and fullscreen transitions while the panel is open. Check alignment to its trigger, dismissal, focus return and stale glass after closing. Follow the [verification guide](../../guides/verification.md) for scratch windows and native surfaces. If only the fallback ran, report native verification as pending.
+
+Cover the relevant combinations below.
 - **Glass ON** vs. **Glass OFF** (plus Reduce Transparency & Increase Contrast)
 - **Light** vs. **Dark** vs. **Saturated custom profile theme** (e.g., bright green/yellow/white/black)
 - **Vertical tabs** (docked & floating/peek) vs. **Horizontal tabs** (`simple` & `genius`) vs. **Minimalism on/off**
 - **Nested tab groups** & **Split view**
-- Run `crates/ardia-ui` consistency & visual tests (`scripts/gpui-checks.sh --touched fmt lint clippy test`) and use `verify-ui` for real-window visual proof on user-visible changes.
+- Use CI or the local checks in the repository guide. Include gallery coverage for new shared controls and attach real before/after video before landing visible changes.
 
 ## Forbidden Anti-Patterns (Fail Review Immediately)
 
@@ -98,7 +108,7 @@ Never treat "default dark mode with glass on" as a pass. Before finishing any UI
 | `glass_panel(id, true, ...)` hardcoded `true` | Leaks Liquid Glass when the user turned Glass OFF | Always pass `p.glass` / `look.glass` |
 | Raw `gpui::liquid_glass()` or `gpui::visual_effect()` in feature files | Diverges in tint, corner radius, shadow, and glass-off fallback | Route through `glass_panel`, `popover`, or `panel_surface` |
 | Adding a new feature-specific field to `ColorRoles` / `Palette` (`foo_button_hover`) | Bloats the 100+ field `Palette` with one-off colors | Reuse semantic roles (`control*`, `panel*`, `row_*`, `text_*`, `accent`) |
-| Building a new `div().on_click(...)` button or row | Breaks keyboard focus, a11y roles, hover/press feel, and sizing | Use `IconButton`, `PushButton`, `TextButton`, `MenuRow`, or `ListRow` |
+| Building a new `div().on_click(...)` button or row | Breaks keyboard focus, a11y roles, hover/press feel, and sizing | Use `IconButton`, `PushButton`, `MenuRow`, or `ListRow` |
 | Soft `BoxShadow` without `.shadow_outside_only()` under translucent glass | Darkens glass by `~shadow_alpha / 2` and inverts light tiles | Always pair translucent glass with `.shadow_outside_only()` |
 | Calling `Instant::now()` in sidebar/UI motion | Breaks deterministic films and flakes parallel tests | Use `sidebar::motion_clock::now()` |
 
