@@ -242,7 +242,7 @@ mod tests {
             assert_eq!(line.runs[0].font_id, font_id);
             [0, 1].map(|i| {
                 let font_id = line.runs[i].font_id;
-                let expected = if i == 0 {
+                let expected = if i == 0 || !explicit {
                     FontWeight(weight.0.min(700.))
                 } else {
                     weight
@@ -276,6 +276,87 @@ mod tests {
         let black = render(".SystemUIFont", FontWeight(900.), true);
         assert_eq!(bold[0], black[0]);
         assert!(black[1] > bold[1]);
+        assert_eq!(
+            render(".SystemUIFont", FontWeight::BOLD, false),
+            render(".SystemUIFont", FontWeight(900.), false)
+        );
+    }
+
+    #[test]
+    fn static_and_variable_faces_share_the_weight_of_a_bold_run() {
+        use gpui::{FontFallbacks, FontWeight, PlatformTextSystem, px};
+        use std::borrow::Cow;
+        let text = crate::linux::CosmicTextSystem::new_without_system_fonts("Ardia Test Static");
+        text.add_fonts(vec![
+            Cow::Borrowed(include_bytes!("../../tests/fonts/Static.ttf")),
+            Cow::Borrowed(include_bytes!("../../tests/fonts/Fallback.ttf")),
+        ])
+        .unwrap();
+        for (family, fallback, sample) in [
+            ("Ardia Test Static", None, "Il"),
+            ("Ardia Test Static", Some("Ardia Test Fallback"), "Ił"),
+            ("Ardia Test Fallback", Some("Ardia Test Static"), "lǀ"),
+        ] {
+            let mut font = gpui::font(family);
+            font.weight = FontWeight::BOLD;
+            font.fallbacks = fallback.map(|name| FontFallbacks::from_fonts(vec![name.into()]));
+            let font_id = text.font_id(&font).unwrap();
+            let line = text.layout_line(
+                sample,
+                px(32.),
+                &[gpui::FontRun {
+                    len: sample.len(),
+                    font_id,
+                }],
+            );
+            assert_eq!(line.runs.len(), 2);
+            for run in &line.runs {
+                assert_eq!(
+                    text.font_weight_and_style(run.font_id).unwrap().0,
+                    FontWeight::BOLD,
+                    "{family} {sample}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn adding_a_configured_fallback_refreshes_clamped_variable_fonts() {
+        use gpui::{FontFallbacks, FontWeight, PlatformTextSystem, px};
+        use std::borrow::Cow;
+        let text = crate::linux::CosmicTextSystem::new_without_system_fonts("Ardia Test Primary");
+        text.add_fonts(vec![Cow::Borrowed(include_bytes!(
+            "../../tests/fonts/Primary.ttf"
+        ))])
+        .unwrap();
+        let mut font = gpui::font(".SystemUIFont");
+        font.weight = FontWeight::BOLD;
+        let bold = text.font_id(&font).unwrap();
+        font.weight = FontWeight(900.);
+        assert_eq!(text.font_id(&font).unwrap(), bold);
+        font.fallbacks = Some(FontFallbacks::from_fonts(vec![
+            "Ardia Test Fallback".into(),
+        ]));
+        text.font_id(&font).unwrap();
+        text.add_fonts(vec![Cow::Borrowed(include_bytes!(
+            "../../tests/fonts/Fallback.ttf"
+        ))])
+        .unwrap();
+        let font_id = text.font_id(&font).unwrap();
+        let sample = "Ił";
+        let line = text.layout_line(
+            sample,
+            px(32.),
+            &[gpui::FontRun {
+                len: sample.len(),
+                font_id,
+            }],
+        );
+        assert_eq!(line.runs.len(), 2);
+        assert_eq!(
+            text.font_weight_and_style(line.runs[1].font_id).unwrap().0,
+            font.weight
+        );
     }
 
     #[test]
