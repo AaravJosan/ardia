@@ -1080,12 +1080,14 @@ impl BrowserState {
     }
 
     pub fn suggestion_history(&self, profile: &ProfileId) -> Option<&Arc<History>> {
-        self.history_of(profile)
+        let original = profile.is_incognito().then(|| profile.incognito_original());
+        self.history_of(original.as_ref().unwrap_or(profile))
             .filter(|_| self.settings.command_bar_history)
     }
 
     pub fn suggestion_bookmarks(&self, profile: &ProfileId) -> Option<&Arc<BookmarkTree>> {
-        self.bookmarks_of(profile)
+        let original = profile.is_incognito().then(|| profile.incognito_original());
+        self.bookmarks_of(original.as_ref().unwrap_or(profile))
             .filter(|_| self.settings.show_bookmarks)
     }
 

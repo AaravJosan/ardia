@@ -871,6 +871,34 @@ fn little_ardia_profile_switching_promotes_and_preserves_page() {
 }
 
 #[test]
+fn incognito_suggestions_use_only_the_original_profile() {
+    let mut e = Env::new();
+    let work = e.profile("Work");
+    let personal = e.w.default_profile();
+    let visited = "https://visited.example/";
+    let saved = "https://saved.example/";
+    e.visit(&work, visited, "Visited");
+    e.act(Action::AddBookmark {
+        profile: work.clone(),
+        parent: None,
+        title: "Saved".into(),
+        url: saved.into(),
+    });
+
+    for (original, expected) in [(work, true), (personal, false)] {
+        let window = e.open_win(WindowKind::Incognito, Some(original), "secret.com");
+        let profile = &e.s().windows[&window].profile_id;
+        let history = e.s().suggestion_history(profile);
+        let bookmarks = e.s().suggestion_bookmarks(profile);
+        assert_eq!(history.and_then(|h| h.get(visited)).is_some(), expected);
+        assert_eq!(
+            bookmarks.and_then(|b| b.find_url(saved)).is_some(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn incognito_windows_stay_private() {
     let mut e = Env::new();
     let private = e.open_win(WindowKind::Incognito, None, "secret.com");
