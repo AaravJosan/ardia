@@ -20,28 +20,61 @@
 
    // Reposition the bubble's popup - as we are using a WS_POPUP for the bubble,
    // we have to manually position it when the browser window moves.
-@@ -142,6 +143,7 @@
+@@ -142,6 +143,8 @@
 
    // Whether the view contains the mouse.
    bool contains_mouse_ = false;
 +  bool stay_in_page_ = false;
++  bool show_at_top_ = false;
 
    // How vertically offset the bubble is from its root position_.
    int offset_ = 0;
 --- a/chrome/browser/ui/views/status_bubble_views.cc
 +++ b/chrome/browser/ui/views/status_bubble_views.cc
-@@ -908,6 +908,14 @@
-   // status bubble, figure out where and how the bubble should be moved.
-   if (relative_location.y() > -kMousePadding &&
-       relative_location.x() < size_.width() + kMousePadding) {
-+    if (stay_in_page_) {
-+      const int top = kWindowMargin - kBubblePaintMargin;
-+      offset_ = top - position_.y();
-+      popup_->SetBounds(gfx::Rect(top_left.x() + position_.x(),
-+                                  top_left.y() + top, size_.width(),
-+                                  size_.height()));
-+      return;
-+    }
-     int offset = kMousePadding + relative_location.y();
+@@ -722,9 +722,10 @@
+     // TODO(flackr): Get the non-transformed point so that the status bubble
+     // popup window's position is consistent with the base_view_'s window.
+     views::View::ConvertPointToScreen(base_view_, &top_left);
+-    popup_->SetBounds(gfx::Rect(top_left.x() + position_.x(),
+-                                top_left.y() + position_.y(), size_.width(),
+-                                size_.height()));
++    const int y = show_at_top_ ? kWindowMargin - kBubblePaintMargin
++                               : position_.y();
++    popup_->SetBounds(gfx::Rect(top_left.x() + position_.x(), top_left.y() + y,
++                                size_.width(), size_.height()));
+   }
+ }
 
-     // Make the movement non-linear.
+@@ -868,7 +869,11 @@
+                                      bool left_content) {
+   contains_mouse_ = !left_content;
+   if (left_content) {
+-    RepositionPopup();
++    if (stay_in_page_) {
++      show_at_top_ = false;
++    } else {
++      RepositionPopup();
++    }
+     return;
+   }
+   last_mouse_moved_location_ = location;
+@@ -903,6 +908,19 @@
+   }
+   relative_location.set_y(relative_location.y() -
+                           (top_left.y() + position_.y()));
++
++  if (stay_in_page_) {
++    const int padding = kMousePadding + (show_at_top_ ? 4 : 0);
++    const bool at_top =
++        relative_location.y() > -padding &&
++        relative_location.x() < size_.width() + padding &&
++        location.y() - top_left.y() > base_view_->bounds().height() / 2;
++    if (at_top != show_at_top_) {
++      show_at_top_ = at_top;
++      RepositionPopup();
++    }
++    return;
++  }
+
+   // If the mouse is in a position where we think it would move the
+   // status bubble, figure out where and how the bubble should be moved.

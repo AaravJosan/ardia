@@ -467,10 +467,12 @@ Log("stop_fn_(now)", 'x', 1'000);
         patch = (REPO / 'engine/patches/chromium-hosted-link-preview.patch').read_text()
         self.assertIn('chromium chromium-hosted-link-preview.patch linux,win',
                       (REPO / 'engine/patches/series').read_text())
-        additions = [line[1:] for line in patch.splitlines() if line.startswith('+') and not line.startswith('+++')]
-        configure = next(line for line in additions if 'bubble->SetStayInPage' in line)
-        setter = next(line for line in additions if 'void SetStayInPage' in line)
-        avoid = '\n'.join(additions[additions.index('    if (stay_in_page_) {'):])
+        def added_code(marker):
+            hunk, = (part for part in patch.split('\n@@ ')[1:] if marker in part)
+            return ''.join(line[1:] for line in hunk.splitlines(keepends=True)
+                           if line.startswith('+') and not line.startswith('+++'))
+
+        configure = next(line for line in patch.splitlines() if 'bubble->SetStayInPage' in line)
         probe = r"""
 #include <cassert>
 #include <initializer_list>
@@ -478,38 +480,71 @@ Log("stop_fn_(now)", 'x', 1'000);
 namespace gfx {
 struct Rect { int x, y, width, height; };
 }
-struct Point { int x() const { return left; } int y() const { return top; } int left, top; };
+struct Point { int left, top; int x() const { return left; } int y() const { return top; } };
 struct Size { int width() const { return 236; } int height() const { return 45; } };
+struct Page { int h = 661; Page bounds() const { return *this; } int height() const { return h; } };
 struct Bubble {
-  bool stay_in_page_ = false;
-  int offset_ = 0;
+  Page page;
+  Point top_left{272, 130}, position_{-1, 617};
+  Size size_;
   gfx::Rect bounds{};
-""" + setter + r"""
-  void SetBounds(gfx::Rect rect) { bounds = rect; }
-  void AvoidMouse(int x) {
+  int moves = 0;
+""" + added_code('bool stay_in_page_') + added_code('void SetStayInPage') + r"""
+  void SetBounds(gfx::Rect rect) { bounds = rect; ++moves; }
+  void RepositionPopup() {
     const int kWindowMargin = 8, kBubblePaintMargin = 9;
-    Point top_left{272, 130}, position_{x, 617};
-    Size size_;
     auto* popup_ = this;
-""" + avoid + r"""
-    offset_ = 20;
+""" + added_code('popup_->SetBounds') + r"""
   }
+  void Exit() {
+""" + added_code('if (left_content)') + r"""
+  }
+  void Move(int x, int y) {
+    const int kMousePadding = 20;
+    auto* base_view_ = &page;
+    Point location{x, y}, relative_location{x, y - top_left.y() - position_.y()};
+""" + added_code('const bool at_top') + r"""
+    ++ordinary_moves;
+  }
+  int ordinary_moves = 0;
 };
 void check(bool normal, bool supports_strip, bool hosted) {
   const auto GetIsNormalType = [=] { return normal; };
   const auto GetSupportsTabStrip = [=] { return supports_strip; };
   Bubble preview;
   auto* bubble = &preview;
-""" + configure + r"""
-  for (int x : {-1, 646}) {
-    preview.AvoidMouse(x);
-    if (hosted) {
-      assert(preview.bounds.x == 272 + x && preview.bounds.y == 129);
-      assert(preview.offset_ == -618);
-    } else {
-      assert(!preview.bounds.width && preview.offset_ == 20);
-    }
+""" + configure[1:] + r"""
+  preview.Move(84, 769);
+  if (!hosted) {
+    assert(preview.ordinary_moves == 1 && !preview.moves);
+    preview.Exit();
+    assert(preview.bounds.y == 747);
+    return;
   }
+  assert(!preview.ordinary_moves);
+  for (int x : {-1, 646}) {
+    preview.position_.left = x;
+    preview.Move(84, 769);
+    preview.RepositionPopup();
+    assert(preview.bounds.x == 272 + x && preview.bounds.y == 129);
+    const int moves = preview.moves;
+    preview.Move(84, 727);
+    preview.Move(84, 728);
+    assert(preview.moves == moves);
+    preview.Move(84, 721);
+    assert(preview.bounds.y == 747);
+    preview.Move(270, 769);
+    assert(preview.bounds.y == 747);
+    preview.Move(84, 769);
+    preview.Exit();
+    assert(preview.bounds.y == 129);
+    preview.RepositionPopup();
+    assert(preview.bounds.y == 747);
+  }
+  preview.page.h = 90;
+  preview.position_.top = 46;
+  preview.Move(84, 160);
+  assert(!preview.show_at_top_);
 }
 int main() {
   check(true, false, true);
