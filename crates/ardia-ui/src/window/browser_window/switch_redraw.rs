@@ -33,6 +33,14 @@ impl BrowserWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.switch_redraw.glide_watch.is_some() {
+            cx.defer_in(window, |view, window, cx| {
+                view.follow_glide_started_this_frame(window, cx)
+            });
+        }
+    }
+
+    fn follow_glide_started_this_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(hold_limit) = self.switch_redraw.glide_watch else {
             return;
         };
@@ -78,7 +86,7 @@ impl BrowserWindowView {
                     let hold_wake = (held && now < hold_limit).then_some(hold_limit);
                     let glide_wake = glide.filter(|end| *end > now && *end <= glide_limit);
                     let next = hold_wake.into_iter().chain(glide_wake).min();
-                    if next.is_none() && glide.is_none() {
+                    if next.is_none() {
                         this.switch_redraw.glide_watch = Some(hold_limit);
                     }
                     next

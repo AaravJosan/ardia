@@ -309,25 +309,13 @@ fn a_stalled_switch_finishes_a_glide_that_starts_as_the_page_hold_ends(cx: &mut 
     crate::sidebar::motion_clock::run_freely();
 }
 
-#[gpui::test]
-fn a_stalled_switch_finishes_a_glide_whose_first_draw_comes_late(cx: &mut TestAppContext) {
-    use crate::sidebar::active_indicator::{GLIDE_MS, update_vertical};
-    use crate::sidebar::list_motion::pass;
-    use std::time::Duration;
+fn start_an_unfinished_glide(window: &str, lane: &str) {
+    use crate::sidebar::active_indicator::update_vertical;
 
-    let (browser, _, second) = two_pages(cx);
-    let window = browser.window.as_str();
-    elapse_without_frame(cx, SWITCH_HOLD_MAX);
-    browser.redraw(cx);
-    browser.host.set_page_frame(second.clone(), drawn(26));
-    cx.update(|cx| cx.set_reduce_motion(true));
-    browser.act(cx, Action::ActivateTab { tab: second });
-    cx.update(|cx| cx.set_reduce_motion(false));
-    let late_draw = SWITCH_ACTIVATE_AFTER + Duration::from_millis(20);
-    elapse_without_frame(cx, late_draw);
-    crate::sidebar::motion_clock::note_still(false);
-    let lane = "late-first-draw";
-    let (from, to) = (TabId::from("late-draw-from"), TabId::from("late-draw-to"));
+    let (from, to) = (
+        TabId::from(format!("{lane}-from")),
+        TabId::from(format!("{lane}-to")),
+    );
     update_vertical(
         window,
         lane,
@@ -347,7 +335,52 @@ fn a_stalled_switch_finishes_a_glide_whose_first_draw_comes_late(cx: &mut TestAp
         true,
     );
     assert!(started.is_some_and(|glide| glide.moving));
+}
+
+fn switch_whose_sidebar_draws_late(cx: &mut TestAppContext, stale_glide: bool) {
+    use crate::sidebar::active_indicator::{
+        GLIDE_MS, current_vertical_glide, glide_deadline, update_vertical,
+    };
+    use crate::sidebar::list_motion::{pass, row_rect};
+    use std::time::Duration;
+
+    let (browser, first, second) = two_pages(cx);
+    let window = browser.window.as_str();
+    let profile = browser
+        .state()
+        .tab(second.as_str())
+        .unwrap()
+        .profile_id
+        .clone();
+    elapse_without_frame(cx, SWITCH_HOLD_MAX);
     browser.redraw(cx);
+    if stale_glide {
+        start_an_unfinished_glide(window, "earlier-switch");
+        elapse_without_frame(cx, Duration::from_millis(GLIDE_MS * 2));
+        assert!(
+            glide_deadline(window).is_some_and(|end| end <= crate::sidebar::motion_clock::now()),
+            "an earlier switch left its expired glide recorded"
+        );
+    }
+    browser.host.set_page_frame(second.clone(), drawn(26));
+    cx.update(|cx| cx.set_reduce_motion(true));
+    browser.act(cx, Action::ActivateTab { tab: second });
+    cx.update(|cx| cx.set_reduce_motion(false));
+    elapse_without_frame(cx, SWITCH_ACTIVATE_AFTER + Duration::from_millis(20));
+    let outgoing_row = row_rect(window, &first).expect("the outgoing row is placed");
+    update_vertical(
+        window,
+        profile.as_str(),
+        &first,
+        None,
+        Some(outgoing_row),
+        false,
+        false,
+    );
+    browser.redraw(cx);
+    let start = current_vertical_glide(window, profile.as_str())
+        .expect("the late first sidebar draw starts the glide");
+    assert!(start.moving);
     let passes_before_glide_end = pass(window);
 
     elapse_without_frame(cx, Duration::from_millis(GLIDE_MS));
@@ -357,7 +390,20 @@ fn a_stalled_switch_finishes_a_glide_whose_first_draw_comes_late(cx: &mut TestAp
         pass(window) > passes_before_glide_end,
         "a glide whose first draw lands after the activate deadline still gets its closing frame"
     );
+    let end = current_vertical_glide(window, profile.as_str()).expect("last sidebar frame");
+    assert!(!end.moving);
+    assert_ne!(end.top, start.top);
     crate::sidebar::motion_clock::run_freely();
+}
+
+#[gpui::test]
+fn a_stalled_switch_finishes_a_glide_whose_first_draw_comes_late(cx: &mut TestAppContext) {
+    switch_whose_sidebar_draws_late(cx, false);
+}
+
+#[gpui::test]
+fn a_stalled_switch_finishes_a_late_glide_after_an_earlier_glide_expired(cx: &mut TestAppContext) {
+    switch_whose_sidebar_draws_late(cx, true);
 }
 
 #[gpui::test]
