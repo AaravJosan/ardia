@@ -1409,7 +1409,7 @@ mod tests {
         assert!(
             add(&[], "New", "new", ok_url, &long_color)
                 .unwrap_err()
-                .contains("colour")
+                .contains("color")
         );
         assert!(add(&[], &"n".repeat(MAX_SITE_SEARCH_NAME), "new", ok_url, "").is_ok());
 
