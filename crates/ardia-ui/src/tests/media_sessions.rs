@@ -125,15 +125,16 @@ fn painted_at(
         window.refresh();
         window.draw(cx).clear(cx);
         let scale = window.scale_factor();
-        let at = bounds.center().scale(scale);
+        let area = bounds.scale(scale);
         window
             .rendered_scene()
             .flatten_groups()
             .polychrome_sprites
             .iter()
             .any(|sprite| {
-                sprite.bounds.contains(&at)
+                area.contains(&sprite.bounds.center())
                     && (sprite.bounds.size.width.0 / scale - side).abs() < 1.0
+                    && (sprite.bounds.size.height.0 / scale - side).abs() < 1.0
             })
     })
     .expect("open")
@@ -633,7 +634,16 @@ fn the_card_and_stack_show_media_artwork_and_fall_back_to_the_site_icon_without_
 
     browser.click(cx, "sidebar-player-stack-0");
     browser.redraw(cx);
+    hover(
+        &browser,
+        cx,
+        gpui::point(card.right() + gpui::px(400.0), card.top()),
+    );
     let card_art = browser.bounds(cx, "sidebar-player-art").expect("card art");
+    assert!(
+        near(width(card_art), CARD_ART) && near(height(card_art), CARD_ART),
+        "the card's artwork tile is {CARD_ART}pt square"
+    );
     assert!(
         painted_at(&browser, cx, card_art, CARD_ART),
         "promoted, the artwork moves into the card"
