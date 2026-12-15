@@ -7,6 +7,7 @@ use ardia_ui::{MockUiHost, OnboardingRecord, OpenWindowTarget, UiHost};
 #[derive(Debug, PartialEq)]
 enum Preview {
     Browser,
+    Bookmarks,
     HoverCard,
     Components,
     Settings,
@@ -62,6 +63,7 @@ impl NtpCard {
 
 fn preview(args: &[String]) -> Result<Preview> {
     let (step, source) = match args {
+        [name] if name == "bookmarks" => return Ok(Preview::Bookmarks),
         [name] if name == "browser" => return Ok(Preview::Browser),
         [name, card] if name == "browser" && card == "hover-card" => {
             return Ok(Preview::HoverCard);
@@ -82,7 +84,7 @@ fn preview(args: &[String]) -> Result<Preview> {
         [step] => (step.as_str(), None),
         [step, source] => (step.as_str(), Some(source)),
         _ => bail!(
-            "expected browser [hover-card], components, settings, ntp [ask | check-in | postcard | personalize] or an onboarding step and optional source"
+            "expected browser [hover-card], components, settings, bookmarks, ntp [ask | check-in | postcard | personalize] or an onboarding step and optional source"
         ),
     };
     match Step::from_key(step) {
@@ -109,8 +111,16 @@ fn open(preview: Preview, cx: &mut gpui::App) -> Result<()> {
     if preview == Preview::Settings {
         host.enable_preview_popups();
     }
-    let url = (preview == Preview::Components)
-        .then(|| ardia_ui::InternalPage::Components { section: None }.url());
+    let url = match preview {
+        Preview::Components => Some(ardia_ui::InternalPage::Components { section: None }.url()),
+        Preview::Bookmarks => Some(
+            ardia_ui::InternalPage::Bookmarks {
+                query: String::new(),
+            }
+            .url(),
+        ),
+        _ => None,
+    };
     let window_id = host
         .open_window(WindowKind::Main, url.as_deref())
         .context("opening the in-memory browser")?;
@@ -121,6 +131,68 @@ fn open(preview: Preview, cx: &mut gpui::App) -> Result<()> {
         }
     }
     match preview {
+        Preview::Bookmarks => {
+            use ardia_ui::bookmarks_bar::{Panel, panel_key, ui_for};
+            use ardia_ui::pages::bookmarks::edits;
+            let store = host.store();
+            let profile = store
+                .snapshot()
+                .window(window_id.as_str())
+                .context("preview window")?
+                .profile_id
+                .clone();
+            host.dispatch(ardia_state::Action::UpdateSettings {
+                patch: ardia_state::settings::SettingsPatch::new().set("bookmarksBar", "always"),
+                from_sync: false,
+            });
+            let folder =
+                edits::add_folder_to_bar(store, &profile, "Design").context("Design folder")?;
+            for (title, url) in [
+                ("Apple Design", "https://developer.apple.com/design/"),
+                ("Figma", "https://www.figma.com/"),
+                ("Fonts", "https://fonts.google.com/"),
+            ] {
+                edits::add_url(store, &profile, &folder, None, title, url)
+                    .context("design bookmark")?;
+            }
+            for (title, url) in [
+                ("Ardia", "https://ardia.dev/"),
+                ("GitHub", "https://github.com/"),
+                ("MDN Web Docs", "https://developer.mozilla.org/"),
+                ("Rust", "https://www.rust-lang.org/"),
+            ] {
+                edits::add_url_to_bar(store, &profile, title, url).context("bar bookmark")?;
+            }
+            let ui = ui_for(&window_id, cx);
+            let handle = ardia_ui::open_browser_window(
+                host,
+                OpenWindowTarget {
+                    window_id,
+                    ..Default::default()
+                },
+                cx,
+            )?;
+            handle.update(cx, |_, window, _| {
+                window.on_next_frame(move |_, cx| {
+                    ui.update(cx, |ui, cx| {
+                        if let Some(anchor) = ui.rect(&format!("bar:{folder}")) {
+                            ui.open_panel(
+                                Panel {
+                                    key: panel_key(&folder, 0),
+                                    parent: folder,
+                                    from: 0,
+                                    anchor,
+                                    level: 0,
+                                },
+                                false,
+                            );
+                            cx.notify();
+                        }
+                    });
+                })
+            })?;
+            Ok(handle)
+        }
         Preview::HoverCard => {
             ardia_ui::sidebar::hover_card::show_on_launch(cx);
             ardia_ui::open_browser_window(
@@ -172,6 +244,11 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bookmarks_opens_the_manager() {
+        assert_eq!(preview(&["bookmarks".into()]).unwrap(), Preview::Bookmarks);
+    }
 
     #[test]
     fn browser_hover_card_opens_the_browser_with_a_card_shown() {

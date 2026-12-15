@@ -493,10 +493,6 @@ fn menu_row(
     )
 }
 
-fn menu_material(p: &crate::look::Palette) -> [AnyElement; 2] {
-    crate::primitives::controls::popover_material(ardia_theme::layout::panel::RADIUS, p)
-}
-
 pub const MENU_SCALE_FROM: f32 = crate::primitives::appear::SHRUNK;
 
 pub fn menu_scale(progress: f32) -> f32 {
@@ -879,7 +875,6 @@ pub fn render_panels(
                         .py(px(0.))
                         .opacity(progress)
                         .scale(menu_scale(progress))
-                        .when(!p.glass, |this| this.children(menu_material(&p)))
                         .when(!*fading, |this| {
                             let panel_hover = ctx.clone();
                             let panel_level = panel.level;

@@ -30,7 +30,7 @@ use crate::msg::Emit;
 use crate::primitives::controls::{ButtonKind, IconButton, PushButton};
 use crate::primitives::cover_probe::CoverProbe;
 use crate::primitives::favicon::render_favicon;
-use crate::primitives::icons::{Icon, icon};
+use crate::primitives::icons::Icon;
 use crate::primitives::text_input::TextInput;
 use crate::primitives::virtual_list::{self, VirtualItem, virtual_list};
 use crate::window::chrome::Chrome;
@@ -40,17 +40,7 @@ pub const PAGE_TOOLBAR_PAD: f32 = space::XXXL;
 pub const PAGE_SIDE_WIDTH: f32 = 200.0;
 pub const SEARCH_MAX_WIDTH: f32 = 480.0;
 pub const MENU_WIDTH: f32 = 240.0;
-const ROW_SELECTED_DARK: f32 = 0x59 as f32 / 255.0;
-const ROW_SELECTED_LIGHT: f32 = 0x33 as f32 / 255.0;
 const DROP_TARGET_ALPHA: f32 = 0x40 as f32 / 255.0;
-
-pub fn row_selected(p: &Palette) -> Hsla {
-    p.form_accent.opacity(if p.dark {
-        ROW_SELECTED_DARK
-    } else {
-        ROW_SELECTED_LIGHT
-    })
-}
 
 pub fn drop_target(p: &Palette) -> Hsla {
     p.form_accent.opacity(DROP_TARGET_ALPHA)
@@ -276,7 +266,7 @@ impl Render for BookmarkDrag {
             .px(px(space::ML))
             .gap(px(space::ML))
             .rounded(px(radius::tile()))
-            .bg(row_selected(&p))
+            .bg(p.row_selected)
             .opacity(model::DRAG_OPACITY)
             .flex()
             .items_center()
@@ -891,20 +881,9 @@ fn header(
         )
         .child(
             div().flex_1().flex().justify_center().child(
-                div()
+                crate::primitives::controls::search_field_box(search, &p)
                     .w_full()
-                    .max_w(px(SEARCH_MAX_WIDTH))
-                    .h(px(30.))
-                    .px(px(space::ML))
-                    .rounded(px(radius::tile()))
-                    .bg(p.field)
-                    .border(px(0.5))
-                    .border_color(p.field_border)
-                    .flex()
-                    .items_center()
-                    .gap(px(space::M))
-                    .child(icon(Icon::Search, 12., p.text_tertiary))
-                    .child(div().flex_1().min_w_0().child(search.clone())),
+                    .max_w(px(SEARCH_MAX_WIDTH)),
             ),
         )
         .child(
@@ -1430,7 +1409,7 @@ fn bookmark_row(
         folder: row.folder,
     };
     let fill = if row.selected {
-        Some(row_selected(&p))
+        Some(p.row_selected)
     } else if row.highlighted {
         Some(drop_target(&p))
     } else {
