@@ -1612,7 +1612,27 @@ new file mode 100644
  
    static constexpr wl_surface_listener kSurfaceListener = {
        .enter = &OnEnter,
-@@ -683,6 +686,12 @@
+@@ -510,12 +513,18 @@
+       switch (pending_state_.sync_method) {
+         case WaylandBufferHandle::SyncMethod::kSyncobj:
+           // We need to try setting explicit sync first so that we don't attach
+           // the buffer if there is a failure when setting explicit sync.
+-          if (!SetExplicitSync().has_value()) {
++          if (const auto synced = SetExplicitSync();
++              !synced.has_value() ||
++              (!*synced &&
++               (surface_sync_ || !pending_state_.acquire_fence.is_null()) &&
++               root_window_ && root_window_->root_surface() == this &&
++               root_window_->AsWaylandHostedWindow())) {
+             // There was a failure while trying to set explicit sync. So we need
+             // to early-out and discard this frame and show the previous frame.
+             AttachBuffer(nullptr);
++            pending_state_.acquire_fence = gfx::GpuFenceHandle();
+             pending_state_.damage_px.clear();
+             return std::nullopt;
+           }
+           break;
+@@ -683,6 +692,12 @@
      }
    }
  
@@ -1625,7 +1645,7 @@ new file mode 100644
    if (viewport_px.IsEmpty() && use_viewporter_surface_scaling_) {
      // Force usage of viewporter when needed for fractional scaling.
      viewport_px = bounds;
-@@ -866,6 +875,10 @@
+@@ -866,6 +881,10 @@
      return;
    }
  
@@ -1636,7 +1656,7 @@ new file mode 100644
    auto* wayland_output =
        static_cast<WaylandOutput*>(wl_output_get_user_data(output));
  
-@@ -897,6 +910,10 @@
+@@ -897,6 +916,10 @@
      return;
    }
  

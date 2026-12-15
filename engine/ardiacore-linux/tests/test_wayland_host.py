@@ -170,6 +170,79 @@ class WaylandHostTests(unittest.TestCase):
         self.assertIn('1.f / hosted->applied_state().ui_scale', geometry)
         self.assertNotIn('window_scale', geometry)
 
+    def test_a_hosted_page_never_attaches_a_buffer_that_lost_its_acquire_fence(self):
+        path = 'ui/ozone/platform/wayland/host/wayland_surface.cc'
+        lines = file_sections(PATCH.read_text())[path]
+        surface = '\n'.join(line[1:] for line in lines if line[:1] in (' ', '+'))
+        start = 'case WaylandBufferHandle::SyncMethod::kSyncobj:'
+        self.assertIn(start, surface)
+        branch = surface.split(start, 1)[1].split('break;', 1)[0]
+        harness = r'''
+#include <cassert>
+#include <cstdio>
+#include <optional>
+#include <vector>
+namespace gfx {
+struct GpuFenceHandle {
+  bool present = false;
+  bool is_null() const { return !present; }
+};
+}
+struct Surface {
+  struct Window {
+    Surface* root;
+    bool hosted;
+    Surface* root_surface() { return root; }
+    bool AsWaylandHostedWindow() { return hosted; }
+  };
+  Window* root_window_ = nullptr;
+  bool surface_sync_ = false;
+  struct {
+    gfx::GpuFenceHandle acquire_fence;
+    std::vector<int> damage_px;
+    int buffer_id = 0;
+  } pending_state_;
+  int attached = 0;
+  void AttachBuffer(std::nullptr_t) { pending_state_.buffer_id = 0; }
+  std::optional<bool> Apply(int id, bool fence, std::optional<bool> result) {
+    pending_state_.buffer_id = id;
+    pending_state_.damage_px.push_back(id);
+    if (fence) pending_state_.acquire_fence.present = true;
+    auto SetExplicitSync = [&] { return result; };
+''' + branch + r'''
+    attached = pending_state_.buffer_id;
+    pending_state_ = {};
+    return true;
+  }
+};
+int main() {
+  Surface page;
+  Surface::Window window{&page, true};
+  page.root_window_ = &window;
+  assert(!page.Apply(1, true, false).has_value());
+  assert(page.attached == 0);
+  assert(page.pending_state_.buffer_id == 0);
+  assert(page.pending_state_.acquire_fence.is_null());
+  assert(page.pending_state_.damage_px.empty());
+  assert(page.Apply(2, false, false).value());
+  assert(page.Apply(3, true, true).value());
+  page.surface_sync_ = true;
+  assert(!page.Apply(4, true, std::nullopt).has_value());
+  assert(page.pending_state_.acquire_fence.is_null());
+  assert(!page.Apply(5, false, false).has_value());
+  assert(page.attached == 3);
+  assert(page.Apply(6, true, true).value());
+  assert(page.attached == 6);
+  window.hosted = false;
+  assert(page.Apply(7, true, false).value());
+  std::puts("ok");
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            source = pathlib.Path(tmp) / 'wayland_fence_test.cc'
+            source.write_text(harness)
+            self.assertEqual(compile_and_run(self, 'wayland-fence', [source]), 'ok\n')
+
     def test_a_buffer_that_misses_a_held_resize_keeps_the_crop_it_was_drawn_for(self):
         text = PATCH.read_text()
         clip = patched_function(text, 'ui/ozone/platform/wayland/host/wayland_hosted_window.cc', 'void WaylandHostedWindow::ClipRootSurface(')
