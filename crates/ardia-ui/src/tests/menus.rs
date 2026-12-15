@@ -941,3 +941,42 @@ fn clicking_new_empty_tab_keeps_the_page_and_command_t_opens_a_new_tab(cx: &mut 
     assert_ne!(browser.active(), kept);
     assert!(browser.state().tabs[&kept].url.is_empty());
 }
+
+#[gpui::test]
+fn the_command_bar_over_a_kept_empty_tab_hides_the_new_tab_pages_search_card(
+    cx: &mut TestAppContext,
+) {
+    let browser = Browser::open(cx);
+    browser.act(
+        cx,
+        Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new().set("newTabOpens", "commandBar"),
+            from_sync: false,
+        },
+    );
+    browser
+        .handle
+        .update(cx, |view, window, cx| {
+            view.handle(
+                Msg::Menu(Some((MenuTarget::NewTab, point(px(60.), px(80.))))),
+                window,
+                cx,
+            );
+        })
+        .expect("menu");
+    browser.redraw(cx);
+    browser.click(cx, "menu-newEmptyTab");
+    browser.redraw(cx);
+    assert!(browser.view(cx, |view| view.panel().is_hero()));
+    browser.keys(cx, "cmd-t");
+    browser.redraw(cx);
+    assert!(browser.view(cx, |view| view.panel().is_open() && !view.panel().is_hero()));
+    assert!(
+        browser.bounds(cx, "ntp-bar-field").is_none(),
+        "only the command bar's field shows over the kept tab"
+    );
+    browser.keys(cx, "escape");
+    browser.redraw(cx);
+    assert!(browser.view(cx, |view| view.panel().is_hero()));
+    assert!(browser.bounds(cx, "ntp-bar").is_some());
+}
