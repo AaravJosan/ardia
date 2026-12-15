@@ -42,7 +42,7 @@ Three principles govern Ardia's glass balance (synthesized from Apple HIG Liquid
 2. **Always pair translucent glass with `.shadow_outside_only()`.** GPUI paints `BoxShadow` underneath its own quad; under `0.5` translucent glass (`Underlay::view_alpha`), an unmasked shadow darkens the glass interior by `~shadow_alpha / 2` and can invert light tiles.
 3. **Never place a blur behind the opaque web page card.** Like Search's `GlassPanes`, avoid forcing WindowServer to re-blur the full webpage rect on every scroll frame behind an opaque page card.
 4. **Never mount multiple `liquid_glass()` views per control for hover/press states.** `stateful_glass_in` toggling `opacity(0.)`/`opacity(1.)` across `glass-rest`, `glass-lit`, and `glass-pressed` allocates up to 3 `NSGlassEffectView`s per widget. Use one glass backing at most (only where allowed) and drive hover/press via a plain painted wash child on top.
-5. **Respect `Reduce Transparency`, `Increase Contrast`, and `window.liquid_glass_available()`.** Never hardcode `true` for glass (see `bookmarks_bar/dialog.rs:615` bug). Route every glass check through `look.glass` / `p.glass` which must factor in `liquid_glass_available() && settings.liquid_glass_enabled() && !reduce_transparency`.
+5. **Respect `Reduce Transparency`, `Increase Contrast`, and `window.liquid_glass_available()`.** Never hardcode `true` for glass. Route every glass check through `look.glass` / `p.glass` which must factor in `liquid_glass_available() && settings.liquid_glass_enabled() && !reduce_transparency`.
 6. **Keep foreground text vibrant and readable over glass.** Never drop text below 4.5:1 (3.0:1 for large UI icons) on glass; tint the glass underlay (`panel_glass_tint`), never wash out foreground text.
 
 ---

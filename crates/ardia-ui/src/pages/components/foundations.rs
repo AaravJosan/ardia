@@ -68,13 +68,41 @@ impl Gallery {
             ))
     }
 
-    pub(super) fn glyphs(&self, p: &Palette) -> Div {
+    pub(super) fn glyphs(&self, look: &Look) -> Div {
+        let p = &look.p;
         let weights = [
             SymbolWeight::Regular,
             SymbolWeight::Medium,
             SymbolWeight::Semibold,
             SymbolWeight::Bold,
         ];
+        let brand = row()
+            .justify_around()
+            .child(sample(
+                "Winter app icon",
+                gpui::img(crate::winter_icon::themed_app_icon_svg(
+                    look.theme.roles.accent,
+                    p.dark,
+                ))
+                .size(px(space::HUGE + space::XL))
+                .rounded(px(radius::panel())),
+                p,
+            ))
+            .child(sample(
+                "New Tab mark",
+                gpui::img(crate::ntp::mark_image()).size(px(space::HUGE + space::XL)),
+                p,
+            ))
+            .child(sample(
+                "Monochrome glyph",
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(space::HUGE + space::XL))
+                    .child(icon(Icon::ArdiaMark, space::XXL, p.text)),
+                p,
+            ));
         let glyphs = row()
             .gap(px(space::XL))
             .children(Icon::ALL.iter().map(|glyph| {
@@ -87,6 +115,12 @@ impl Gallery {
         stack()
             .gap(px(space::XXXL))
             .debug_selector(|| "gallery-glyphs".into())
+            .child(group(
+                p,
+                "Brand mark",
+                "Winter icon adapts to the active profile color and appearance",
+                brand,
+            ))
             .child(group(
                 p,
                 "Symbol weight",

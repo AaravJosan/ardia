@@ -106,10 +106,11 @@ impl Gallery {
                 .child(caption(p, usage).w(px(130.)))
         });
         let timing = [
-            ("Hover in", hover_fade::SHOW, "Highlight a target"),
+            ("Instant", Duration::ZERO, "Tab hover, tab close"),
+            ("Hover in", hover_fade::SHOW, "Form control highlight"),
             ("Fast", duration::FAST, "Press feedback"),
-            ("Base", duration::BASE, "Small state changes"),
-            ("Hover out", hover_fade::HIDE, "Clear a highlight"),
+            ("Base", duration::BASE, "Small changes, floating sidebar"),
+            ("Hover out", hover_fade::HIDE, "Form control fade"),
             ("Slow", duration::SLOW, "Panel transitions"),
             ("Long", duration::LONG, "Large transitions"),
         ];

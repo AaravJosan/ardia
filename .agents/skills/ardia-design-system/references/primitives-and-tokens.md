@@ -65,7 +65,7 @@ Weights (`ardia_theme::tokens::FontWeight`): `Regular` (400), `Medium` (500), `S
 
 ### Containers & Elevation (`shadow::*`, `sheet_width::*`, `popover_width::*`)
 - **Popovers**: `popover_width::S` (`300`), `M` (`340`), `L` (`360`) + `shadow::POPOVER` (`y=8, blur=18`).
-- **Dialogs / Sheets**: `SheetSize::Xs` (`320`), `S` (`420`), `M` (`440`), `L` (`480`), `Xl` (`560`) + `shadow::DIALOG` (`y=10, blur=24`) or `shadow::SHEET` (`y=8, blur=20`).
+- **Dialogs / Sheets**: `SheetSize::Xs` (`320`), `S` (`420`), `M` (`440`), `L` (`480`) + `shadow::DIALOG` (`y=10, blur=24`) or `shadow::SHEET` (`y=8, blur=20`).
 - **Cards / Peek**: `shadow::CARD` (`y=6, blur=16`), `shadow::PEEK` (`y=6, blur=20`).
 - **Tooltips**: `shadow::TOOLTIP` (`y=1, blur=4`).
 - **Hairlines**: `hairline::PANEL` (`0.5`), `hairline::RING` (`0.5`), `THICK_HAIRLINE` (`1.0`).
@@ -103,7 +103,7 @@ Weights (`ardia_theme::tokens::FontWeight`): `Regular` (400), `Medium` (500), `S
 
 ### Forms & Indicators (`primitives/controls/forms.rs` & `buttons.rs`)
 - **`Toggle`**, **`Checkbox`**, **`radio()`**, **`Slider`**, **`Segmented`**, **`PopUp`**, **`Swatch`**
-- **`field_box(p)`**, **`text_field_box(p, invalid)`**, **`multiline_field_box(p, invalid)`**, **`search_field_box(p)`**, **`bare_search_field(p)`**
+- **`field_box(p)`**, **`text_field_box(&input, p, invalid)`**, **`multiline_text_field(&input, p, invalid)`**, **`search_field_box(&input, p)`**, **`bare_search_field(&input, p)`**
 - **`Badge` / `badge(text, p)`**, **`KeyCap` / `keycap(text, p)`**, **`spinner`**, **`progress_ring`**, **`progress_bar`**
 
 ---

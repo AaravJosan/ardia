@@ -1,16 +1,37 @@
 use super::*;
+use crate::host::PendingUpdate;
+use crate::msg::Emit;
 use crate::primitives::a11y::Accessible;
 use crate::primitives::favicon::Favicon;
+use crate::primitives::text_input::TextInput;
 use crate::primitives::unread::{tile_unread, unread_count};
 use crate::scale::points;
 use crate::sidebar::selected_pill::{self, Side};
-use crate::sidebar::{group_list, hover_card, peek_backdrop, pinned_grid, row_look, tab_row};
-use crate::window::chrome::{CardPage, TabHoverCard};
+use crate::sidebar::{
+    group_list, hover_card, peek_backdrop, pinned_grid, row_look, tab_row, update_button,
+};
+use crate::window::chrome::{CardPage, ChromeUi, TabHoverCard};
 use ardia_state::groups::GroupColor;
 use ardia_state::settings::{FolderStyle, SelectedTopApp};
 use ardia_state::unread::Unread;
+use ardia_state::windows::{BrowserWindow, WindowKind};
 use ardia_theme::IconTheme;
-use gpui::AnyElement;
+use gpui::{AnyElement, Entity};
+use std::sync::Arc;
+
+struct UpdatePreview {
+    state: Arc<ardia_state::BrowserState>,
+    window: Arc<BrowserWindow>,
+    input: Entity<TextInput>,
+    host: Arc<crate::MockUiHost>,
+}
+
+#[derive(Default)]
+struct UpdateDemo {
+    stage: usize,
+    compact: bool,
+    preview: Option<Box<UpdatePreview>>,
+}
 
 #[derive(Default)]
 pub(super) struct SidebarState {
@@ -22,6 +43,7 @@ pub(super) struct SidebarState {
     returned: bool,
     folder: usize,
     tile: Option<usize>,
+    update: UpdateDemo,
 }
 
 #[derive(Clone, Copy)]
@@ -272,10 +294,91 @@ fn tab_rows(look: &Look) -> Div {
     )
 }
 
+fn sample_update(stage: usize) -> PendingUpdate {
+    match stage {
+        1 => PendingUpdate::downloading("0.2.53", 68_000_000, Some(100_000_000)),
+        2 => PendingUpdate::extracting("0.2.53", Some(0.6)),
+        3 => PendingUpdate::ready("0.2.53"),
+        _ => PendingUpdate::available("0.2.53"),
+    }
+}
+
 impl Gallery {
-    pub(super) fn sidebar(&self, look: &Look, window: &Window, cx: &Context<Self>) -> Div {
+    fn sidebar_update_preview(&mut self, look: &Look, cx: &mut Context<Self>) -> Div {
+        let stage = self.sidebar.update.stage;
+        let compact = self.sidebar.update.compact;
+        let preview = self.sidebar.update.preview.get_or_insert_with(|| {
+            let host = crate::MockUiHost::fresh();
+            host.set_pending_update(Some(sample_update(stage)));
+            Box::new(UpdatePreview {
+                state: Arc::new(ardia_state::BrowserState::default()),
+                window: Arc::new(BrowserWindow::new(
+                    "gallery-update".into(),
+                    WindowKind::Main,
+                    "default".into(),
+                    0,
+                )),
+                input: cx.new(|cx| TextInput::new("", cx)),
+                host,
+            })
+        });
+        let emit = Emit::new(cx.weak_entity(), |_, _, _, _| {});
+        let host: Arc<dyn crate::UiHost> = preview.host.clone();
+        let chrome = Chrome {
+            state: &preview.state,
+            window: &preview.window,
+            look,
+            p: &look.p,
+            layout: &self.layout,
+            emit: &emit,
+            host: &host,
+            ui: &ChromeUi::default(),
+            active: None,
+            rename_input: &preview.input,
+            sections: &Default::default(),
+            toast_focus: None,
+            drag_source: Default::default(),
+        };
+        let fit = if compact {
+            update_button::Fit::Icon
+        } else {
+            update_button::Fit::Label
+        };
+        let button = update_button::update_button(&chrome, fit);
+        let p = &look.p;
+        let stages = Segmented::new("gallery-update-stage", stage, p)
+            .option("Available", None)
+            .option("Downloading", None)
+            .option("Preparing", None)
+            .option("Ready", None)
+            .on_select(cx.processor(|this, index, _, cx| {
+                this.sidebar.update.stage = index;
+                if let Some(preview) = this.sidebar.update.preview.as_ref() {
+                    preview.host.set_pending_update(Some(sample_update(index)));
+                }
+                cx.notify();
+            }));
+        let fit_picker = Segmented::new("gallery-update-fit", usize::from(compact), p)
+            .option("Label", None)
+            .option("Icon", None)
+            .on_select(cx.processor(|this, index, _, cx| {
+                this.sidebar.update.compact = index == 1;
+                cx.notify();
+            }));
+        stack()
+            .gap(px(space::XL))
+            .child(row().justify_between().child(stages).child(fit_picker))
+            .child(self.preview_stage(
+                "gallery-update-backdrop",
+                p,
+                row().justify_center().children(button),
+            ))
+    }
+
+    pub(super) fn sidebar(&mut self, look: &Look, window: &Window, cx: &mut Context<Self>) -> Div {
         let chrome = look.ink();
         let p = &look.p;
+        let update_example = self.sidebar_update_preview(chrome, cx);
         let cards = row()
             .items_start()
             .justify_around()
@@ -360,6 +463,12 @@ impl Gallery {
         stack()
             .gap(px(space::XXL))
             .debug_selector(|| "gallery-sidebar".into())
+            .child(titled(
+                p,
+                "Update button",
+                "Liquid Glass and FieldLoadFill progress",
+                update_example,
+            ))
             .child(group(
                 p,
                 "Return to selected tab",

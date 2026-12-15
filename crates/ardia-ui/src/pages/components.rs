@@ -417,7 +417,7 @@ impl Render for Gallery {
             Section::Surfaces => self.surfaces(p, cx),
             Section::Sidebar => self.sidebar(&look, window, cx),
             Section::Onboarding => self.onboarding(&look, cx),
-            Section::Glyphs => self.glyphs(p),
+            Section::Glyphs => self.glyphs(&look),
             Section::Colors => self.colors(&look.theme, p, cx),
             Section::Shape => stack()
                 .gap(px(space::XXXL))
