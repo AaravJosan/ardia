@@ -86,11 +86,13 @@ class CompositedStartTest(unittest.TestCase):
             status = self.module.main([str(command)])
         return status, recorder
 
-    def test_command_does_not_ignore_sigpipe(self):
-        status, _ = self.run_wrapper(': > OWNED\nexec sleep 30', 'exec grep ^SigIgn: /proc/self/status > LAUNCHED')
+    def test_command_and_compositor_do_not_ignore_sigpipe(self):
+        compositor = self.folder / 'compositor-signals'
+        status, _ = self.run_wrapper(f'grep ^SigIgn: /proc/self/status > {compositor}\n: > OWNED\nexec sleep 30', 'exec grep ^SigIgn: /proc/self/status > LAUNCHED')
         self.assertEqual(status, 0)
-        ignored = int(self.launched.read_text().split()[1], 16)
-        self.assertEqual(ignored & (1 << (signal.SIGPIPE - 1)), 0)
+        for started in (self.launched, compositor):
+            ignored = int(started.read_text().split()[1], 16)
+            self.assertEqual(ignored & (1 << (signal.SIGPIPE - 1)), 0, started.name)
 
     def test_a_compositor_that_dies_before_it_is_ready_is_never_signalled_after_it_is_reaped(self):
         status, recorder = self.run_wrapper('exit 1', 'exit 0')
