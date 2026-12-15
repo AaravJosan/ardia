@@ -686,14 +686,14 @@ impl ThemeEditor {
                     .child(stepper(
                         "remove",
                         crate::primitives::icons::Icon::Minus,
-                        "Remove Colour",
+                        "Remove Color",
                         count > 1,
                         remove,
                     ))
                     .child(stepper(
                         "add",
                         crate::primitives::icons::Icon::Plus,
-                        "Add Colour",
+                        "Add Color",
                         count < MAX_THEME_STOPS,
                         add,
                     )),
