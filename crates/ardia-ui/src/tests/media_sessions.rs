@@ -250,6 +250,10 @@ fn tab_once(browser: &Browser, cx: &mut TestAppContext) {
         .update(cx, |_, window, cx| window.focus_next(cx))
         .expect("the window is open");
     cx.run_until_parked();
+    for _ in 0..2 {
+        crate::sidebar::motion_clock::advance(Duration::from_millis(150));
+        browser.redraw(cx);
+    }
 }
 
 fn ring_on(browser: &Browser, cx: &mut TestAppContext, selector: &'static str) -> bool {
@@ -1385,12 +1389,17 @@ fn pip_calls(browser: &Browser, tab: &TabId) -> usize {
 }
 
 #[gpui::test]
-fn every_sidebar_width_fits_its_controls_inside_the_card_without_overlap(cx: &mut TestAppContext) {
+fn every_sidebar_width_fits_its_controls_and_exit_pip_inside_the_card_without_overlap(
+    cx: &mut TestAppContext,
+) {
     for (sidebar_width, expected) in [
-        (ardia_theme::layout::SIDEBAR_MIN_WIDTH, &["close"][..]),
+        (
+            ardia_theme::layout::SIDEBAR_MIN_WIDTH,
+            &["play", "pip", "close"][..],
+        ),
         (
             ardia_theme::layout::DEFAULT_SIDEBAR_WIDTH,
-            &["back", "ahead", "close"][..],
+            &["back", "play", "ahead", "pip", "close"][..],
         ),
         (ROOMY_SIDEBAR, &["back", "ahead", "pip", "close"][..]),
     ] {
@@ -1412,7 +1421,7 @@ fn every_sidebar_width_fits_its_controls_inside_the_card_without_overlap(cx: &mu
         );
         let key = player_key(&browser);
         let mut row = vec![volume_pill(&browser, cx)];
-        for name in ["back", "ahead", "pip", "close"] {
+        for name in ["back", "play", "ahead", "pip", "close"] {
             let found = browser.bounds(cx, leaked(format!("{key}:{name}")));
             assert_eq!(
                 found.is_some(),
@@ -1434,23 +1443,32 @@ fn every_sidebar_width_fits_its_controls_inside_the_card_without_overlap(cx: &mu
                 pair[1]
             );
         }
-        let art = browser.bounds(cx, "sidebar-player-art").expect("art");
-        assert!(art.right() <= row[0].left(), "width {sidebar_width}");
+        if !expected.contains(&"play") {
+            let art = browser.bounds(cx, "sidebar-player-art").expect("art");
+            assert!(art.right() <= row[0].left(), "width {sidebar_width}");
+        }
         assert!(row[0].left() >= card.left() + gpui::px(6.0));
         assert!(row[row.len() - 1].right() <= card.right() - gpui::px(6.0));
         assert!(
             row.iter()
                 .all(|at| at.top() >= card.top() && at.bottom() <= card.bottom())
         );
-        if let Some(pip) = browser.bounds(cx, leaked(format!("{key}:pip"))) {
-            let before = pip_calls(&browser, &tab);
-            browser.click_at(cx, pip.center());
-            assert_eq!(
-                pip_calls(&browser, &tab),
-                before + 1,
-                "width {sidebar_width}"
-            );
-        }
+        let (_, exit) = crate::media::mini_player::pip_control(true);
+        let nodes = super::a11y_scenes::tree(cx, browser.handle.into());
+        assert!(
+            nodes.iter().any(|node| node.label == exit && node.presses),
+            "width {sidebar_width}: Exit PiP stays pressable"
+        );
+        let pip = browser
+            .bounds(cx, leaked(format!("{key}:pip")))
+            .expect("Exit PiP");
+        let before = pip_calls(&browser, &tab);
+        browser.click_at(cx, pip.center());
+        assert_eq!(
+            pip_calls(&browser, &tab),
+            before + 1,
+            "width {sidebar_width}: clicking Exit PiP toggles it"
+        );
     }
 }
 

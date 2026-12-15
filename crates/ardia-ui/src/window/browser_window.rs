@@ -4082,6 +4082,10 @@ impl BrowserWindowView {
             cx.notify();
             return;
         }
+        if crate::media::speed::close_pickers_in(self.window_id.as_str()) {
+            window.refresh();
+            return;
+        }
         let active = self
             .state
             .active_tab(self.window_id.as_str())

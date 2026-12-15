@@ -774,15 +774,45 @@ fn the_sidebar_players_glass_shadow_is_not_cut_at_the_card(cx: &mut TestAppConte
     .expect("open");
 }
 
-fn reveal_the_card(browser: &Browser, cx: &mut TestAppContext) {
-    let card = browser.bounds(cx, "sidebar-player").expect("the player");
-    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
-    visual.simulate_mouse_move(card.center(), None, gpui::Modifiers::none());
-    visual.run_until_parked();
-    for _ in 0..4 {
-        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(200));
-        browser.redraw(cx);
+fn keyboard_to(browser: &Browser, cx: &mut TestAppContext, selector: &'static str) {
+    browser
+        .handle
+        .update(cx, |view, window, cx| window.focus(&view.focus, cx))
+        .expect("the window is open");
+    for _ in 0..200 {
+        browser
+            .handle
+            .update(cx, |_, window, cx| window.focus_next(cx))
+            .expect("the window is open");
+        for _ in 0..2 {
+            crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(150));
+            browser.redraw(cx);
+        }
+        let ringed = browser
+            .bounds(cx, "focus-ring")
+            .zip(browser.bounds(cx, selector))
+            .is_some_and(|(ring, target)| {
+                let apart = ring.center() - target.center();
+                crate::scale::points(apart.x).abs() <= 0.5
+                    && crate::scale::points(apart.y).abs() <= 0.5
+            });
+        if ringed {
+            return;
+        }
     }
+    panic!("the keyboard reaches {selector}");
+}
+
+fn press_enter(browser: &Browser, cx: &mut TestAppContext) {
+    let keystroke = gpui::Keystroke::parse("enter").expect("a key");
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    visual.simulate_event(gpui::KeyUpEvent { keystroke });
+    visual.run_until_parked();
 }
 
 fn meet_call() -> NowPlaying {
@@ -850,13 +880,13 @@ fn a_call_card_trades_pause_and_skips_for_the_tabs_mute(cx: &mut TestAppContext)
             .any(|node| node.label == "Pause" || node.label == "Play"),
         "the call's artwork never pauses it"
     );
-    reveal_the_card(&browser, cx);
-    browser.click(cx, leaked(format!("{key}:call-mute")));
+    keyboard_to(&browser, cx, leaked(format!("{key}:call-mute")));
+    press_enter(&browser, cx);
     let state = browser.state();
     let tab = state.tab(meet.as_str()).expect("the call's tab");
     assert!(
         ardia_state::mute::silenced(&state, tab),
-        "the call card's button mutes the tab"
+        "the keyboard reaches the resting call card's mute and Enter mutes the tab"
     );
     assert!(
         !browser

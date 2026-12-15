@@ -15,7 +15,7 @@ use gpui::{
 };
 
 use crate::host::{HostCommand, UiHost};
-use crate::media::compact::{Fade, Hold, Holds, Metrics, RATE_SLOTS, focusable};
+use crate::media::compact::{Fade, Hold, Holds, Metrics, RATE_SLOTS, claiming};
 use crate::media::rail::{label_width, tabular_label};
 use crate::media::session::{MediaAction, Playback, Session};
 use crate::msg::Msg;
@@ -176,11 +176,31 @@ fn send_rate(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Claim {
+    Rate,
+    Chip,
+}
+
 #[derive(Clone, Debug, Default)]
 struct Picker {
     tab: Option<TabId>,
     open: bool,
+    keyboard: bool,
+    claim: Option<Claim>,
     fade: Fade,
+}
+
+impl Picker {
+    fn shut(&mut self) -> bool {
+        if !self.open {
+            return false;
+        }
+        self.open = false;
+        self.claim = self.keyboard.then_some(Claim::Chip);
+        self.keyboard = false;
+        true
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -199,7 +219,11 @@ pub fn picker(key: &str, tab: &TabId, allowed: bool, now: Instant) -> Shown {
                 ..Picker::default()
             };
         }
-        picker.open &= allowed;
+        if !allowed {
+            picker.open = false;
+            picker.keyboard = false;
+            picker.claim = None;
+        }
         picker
             .fade
             .aim(if picker.open { 1.0 } else { 0.0 }, PICKER_MS, now);
@@ -211,18 +235,45 @@ pub fn picker(key: &str, tab: &TabId, allowed: bool, now: Instant) -> Shown {
     })
 }
 
-fn set_picker(key: &str, open: bool) -> bool {
+fn open_picker(key: &str, keyboard: bool) -> bool {
     PICKERS.with_borrow_mut(|pickers| {
         pickers.get_mut(key).is_some_and(|picker| {
-            let changed = picker.open != open;
-            picker.open = open;
+            let changed = !picker.open;
+            picker.open = true;
+            picker.keyboard = keyboard;
+            picker.claim = keyboard.then_some(Claim::Rate);
             changed
         })
     })
 }
 
 pub fn close_picker(key: &str) -> bool {
-    set_picker(key, false)
+    PICKERS.with_borrow_mut(|pickers| pickers.get_mut(key).is_some_and(Picker::shut))
+}
+
+pub fn close_pickers_in(window: &str) -> bool {
+    PICKERS.with_borrow_mut(|pickers| {
+        pickers
+            .iter_mut()
+            .filter(|(key, _)| crate::media::mini_player::player_of(key, window))
+            .fold(false, |closed, (_, picker)| picker.shut() || closed)
+    })
+}
+
+fn claim_pending(key: &str, claim: Claim) -> bool {
+    PICKERS.with_borrow(|pickers| pickers.get(key).is_some_and(|p| p.claim == Some(claim)))
+}
+
+fn take_claim(key: &str, claim: Claim) -> bool {
+    PICKERS.with_borrow_mut(|pickers| {
+        pickers
+            .get_mut(key)
+            .filter(|picker| picker.claim == Some(claim))
+            .is_some_and(|picker| {
+                picker.claim = None;
+                true
+            })
+    })
 }
 
 pub fn forget_pickers(owner: &str) {
@@ -247,6 +298,11 @@ pub fn speed_button(
     let group = SharedString::from(format!("{id}-hover"));
     let hover = c.p.toolbar_hover;
     let open_key = key.to_owned();
+    let claim = enabled && take_claim(key, Claim::Chip);
+    let hold = hold.map(|hold| -> Hold {
+        let key = key.to_owned();
+        Rc::new(move |focused| hold(focused || claim_pending(&key, Claim::Rate)))
+    });
     let element = div()
         .id(id.clone())
         .a11y_button(MENU_TITLE)
@@ -266,9 +322,10 @@ pub fn speed_button(
                 .active(|s| pressed_scale(s, press_scale::ICON))
                 .tooltip(tooltip(MENU_TITLE.into(), c.p))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |_, window, cx| {
+                .on_click(move |event, window, cx| {
                     cx.stop_propagation();
-                    if set_picker(&open_key, true) {
+                    let keyboard = matches!(event, gpui::ClickEvent::Keyboard(_));
+                    if open_picker(&open_key, keyboard) {
                         ardia_telemetry::counts::count("media_speed_picker_opens");
                     }
                     window.refresh();
@@ -285,7 +342,15 @@ pub fn speed_button(
                     c.p.warning,
                 )),
         );
-    focusable(c, id.into(), element, enabled, radius::control(), hold)
+    claiming(
+        c,
+        id.into(),
+        element,
+        enabled,
+        radius::control(),
+        hold,
+        claim,
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -357,6 +422,12 @@ pub fn rates(c: &Chrome, r: Rates) -> AnyElement {
         enabled,
         holds,
     } = r;
+    let nearest = SPEEDS
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| (*a - rate).abs().total_cmp(&(*b - rate).abs()))
+        .map_or(0, |(at, _)| at);
+    let claim = enabled && take_claim(key, Claim::Rate);
     let choices = SPEEDS.iter().enumerate().map(|(at, &speed)| {
         let selected = (speed - rate).abs() < SAME;
         let id = SharedString::from(format!("{key}:rate:{at}"));
@@ -413,13 +484,14 @@ pub fn rates(c: &Chrome, r: Rates) -> AnyElement {
                     })
             });
         let slot = RATE_SLOTS + at;
-        focusable(
+        claiming(
             c,
             id.into(),
             element,
             enabled,
             radius::control(),
             Some(Rc::new(move |focused| holds(slot, focused))),
+            claim && at == nearest,
         )
     });
     div()

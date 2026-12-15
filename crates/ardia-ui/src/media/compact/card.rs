@@ -10,9 +10,9 @@ use gpui::{
 
 use super::art::{Art, art, title_row};
 use super::{
-    Action, Control, GLYPH, Glyph, Hold, Holds, PLAY_SLOT, PRESSABLE, RATE_SLOTS, SEEK_DIM, SLOTS,
-    SPEED_SLOT, VOLUME_SLOT, act, button, focusable, lay_out, metrics, pill_reach, session_artist,
-    session_title,
+    Action, Control, GLYPH, Glyph, Hold, Holds, PLAY_SLOT, PRESSABLE, RATE_SLOTS, ROOT_SLOT,
+    SEEK_DIM, SLOTS, SPEED_SLOT, VOLUME_SLOT, act, button, focusable, lay_out, metrics, pill_reach,
+    session_artist, session_title,
 };
 use crate::HostCommand;
 use crate::media::marquee::marquee;
@@ -74,7 +74,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
     let span = m.span(width);
     let mut wanted_controls = vec![if call { Control::Mute } else { Control::Volume }];
     if !call {
-        wanted_controls.extend([Control::Back, Control::Ahead]);
+        wanted_controls.extend([Control::Back, Control::Play, Control::Ahead]);
     }
     if session.now.has_video || c.host.media_pip_open(&tab.id) {
         wanted_controls.push(Control::Pip);
@@ -82,15 +82,16 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
     if close.is_some() {
         wanted_controls.push(Control::Close);
     }
-    let placed = lay_out(span, m, rate.is_some(), &wanted_controls);
-    let speed_x = span - m.speed;
+    let row = lay_out(width, m, rate.is_some(), &wanted_controls);
+    let placed = &row.placed;
+    let speed_x = row.speed_x(m);
     let open = pill_openness(key, &tab.id, now);
     let held = pill_held(key, &tab.id);
     let volume_x = placed
         .iter()
         .find(|(control, _)| *control == Control::Volume)
         .map(|(_, x)| *x);
-    let reach = pill_reach(&placed, if rate.is_some() { speed_x } else { span });
+    let reach = pill_reach(placed, if rate.is_some() { speed_x } else { row.span });
     let covered = |x: f32| volume_x.is_some_and(|start| x > start && x < reach);
     let seek = if seek_engaged(&format!("{key}:seek")) {
         SEEK_DIM
@@ -105,11 +106,11 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
         let holds = Rc::clone(&holds);
         Some(Rc::new(move |focused| holds(slot, focused)))
     };
-    let mut present = 0u32;
-    for (control, _) in &placed {
+    let mut present = 1u32 << ROOT_SLOT;
+    for (control, _) in placed {
         present |= 1 << control.slot();
     }
-    if !call {
+    if !call || !row.over_art {
         present |= 1 << PLAY_SLOT;
     }
     if rate.is_some() {
@@ -180,6 +181,21 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
                         ardia_telemetry::counts::count("media_card_call_mutes");
                         toggle_mute(&host, &pressed_tab)
                     },
+                )
+            }
+            Control::Play => {
+                let playing = session.now.is_playing();
+                button(
+                    c,
+                    m.button,
+                    Glyph {
+                        id: format!("{key}:play"),
+                        name: if playing { "pause.fill" } else { "play.fill" },
+                        tip: if playing { "Pause" } else { "Play" },
+                        enabled: live,
+                        hold: hold(slot),
+                    },
+                    act(c, tab, MediaAction::Toggle),
                 )
             }
             Control::Back | Control::Ahead => {
@@ -253,7 +269,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
         };
         div()
             .absolute()
-            .left(px(m.column() + x))
+            .left(px(row.left + x))
             .top(px(m.pad))
             .w(px(room))
             .h(px(m.button))
@@ -269,7 +285,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
     let speed_label = rate.map(|rate| {
         div()
             .absolute()
-            .left(px(m.column() + speed_x))
+            .left(px(row.left + speed_x))
             .top(px(m.pad))
             .w(px(m.speed))
             .h(px(m.button))
@@ -336,7 +352,12 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
         .flatten()
         .map(|every| ticker(format!("{key}:tick"), every));
     let title = session_title(tab, session);
-    let escape_key = key.to_owned();
+    let under_rates = if rates.over_art {
+        1.0 - picker.openness
+    } else {
+        1.0
+    };
+    let art_alpha = under_rates * if row.over_art { 1.0 - reveal } else { 1.0 };
     let back_click = Rc::clone(&back);
     let id = ElementId::from(SharedString::from(format!("{key}:row")));
     let root = div()
@@ -354,12 +375,6 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
                 back_click(window, cx);
             })
         })
-        .on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
-            if event.keystroke.key == "escape" && speed::close_picker(&escape_key) {
-                cx.stop_propagation();
-                window.refresh();
-            }
-        })
         .children(tick)
         .child(animating(picker.moving || released))
         .child(art(
@@ -371,14 +386,10 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
                 session,
                 m,
                 reveal,
-                alpha: if rates.over_art {
-                    1.0 - picker.openness
-                } else {
-                    1.0
-                },
-                transport: !call,
-                enabled: pressable && !(rates.over_art && picker.open),
-                hold: hold(PLAY_SLOT).filter(|_| !call),
+                alpha: art_alpha,
+                transport: !call && !row.over_art,
+                enabled: pressable && !row.over_art && !(rates.over_art && picker.open),
+                hold: hold(PLAY_SLOT).filter(|_| !row.over_art),
                 back,
             },
         ))
@@ -388,7 +399,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
                 .left(px(m.column()))
                 .top(px(m.pad))
                 .w(px(if rate.is_some() {
-                    (speed_x - space::S).max(0.0)
+                    (row.left + speed_x - m.column() - space::S).max(0.0)
                 } else {
                     span
                 }))
@@ -408,5 +419,5 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
                 .h(px(HIT))
                 .child(lower),
         );
-    focusable(c, id, root, enabled, radius::panel(), None)
+    focusable(c, id, root, enabled, radius::panel(), hold(ROOT_SLOT))
 }

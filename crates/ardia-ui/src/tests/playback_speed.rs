@@ -159,6 +159,34 @@ fn picker_shown(browser: &Browser, cx: &mut TestAppContext) -> bool {
     browser.bounds(cx, "media-speed-picker").is_some()
 }
 
+fn ringed(browser: &Browser, cx: &mut TestAppContext, selector: &'static str) -> bool {
+    browser
+        .bounds(cx, "focus-ring")
+        .zip(browser.bounds(cx, selector))
+        .is_some_and(|(ring, target)| {
+            let apart = ring.center() - target.center();
+            crate::scale::points(apart.x).abs() <= 0.5 && crate::scale::points(apart.y).abs() <= 0.5
+        })
+}
+
+fn away(browser: &Browser, cx: &mut TestAppContext) {
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_move(
+        gpui::point(gpui::px(900.), gpui::px(600.)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    visual.run_until_parked();
+}
+
+fn focus_the_window(browser: &Browser, cx: &mut TestAppContext) {
+    browser
+        .handle
+        .update(cx, |view, window, cx| window.focus(&view.focus, cx))
+        .expect("the window is open");
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn the_cards_speed_opens_rate_choices_that_set_one_and_close(cx: &mut TestAppContext) {
     crate::sidebar::motion_clock::step_by_hand();
@@ -192,30 +220,23 @@ fn the_cards_speed_opens_rate_choices_that_set_one_and_close(cx: &mut TestAppCon
 
     browser.click(cx, speed);
     settle(&browser, cx);
-    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
-    visual.simulate_mouse_move(
-        gpui::point(gpui::px(900.), gpui::px(600.)),
-        None,
-        gpui::Modifiers::none(),
+    focus_the_window(&browser, cx);
+    press(&browser, cx, "escape");
+    settle(&browser, cx);
+    assert!(
+        !picker_shown(&browser, cx),
+        "Escape closes a pointer-opened picker while focus is elsewhere"
     );
-    visual.run_until_parked();
+
+    browser.click(cx, speed);
+    settle(&browser, cx);
+    away(&browser, cx);
     settle(&browser, cx);
     assert!(!picker_shown(&browser, cx), "leaving the card closes them");
 
-    browser
-        .handle
-        .update(cx, |view, window, cx| window.focus(&view.focus, cx))
-        .expect("the window is open");
-    cx.run_until_parked();
+    focus_the_window(&browser, cx);
     let mut steps = 0;
-    while browser
-        .bounds(cx, "focus-ring")
-        .zip(browser.bounds(cx, speed))
-        .is_none_or(|(ring, label)| {
-            let apart = ring.center() - label.center();
-            crate::scale::points(apart.x).abs() > 0.5 || crate::scale::points(apart.y).abs() > 0.5
-        })
-    {
+    while !ringed(&browser, cx, speed) {
         browser
             .handle
             .update(cx, |_, window, cx| window.focus_next(cx))
@@ -225,11 +246,25 @@ fn the_cards_speed_opens_rate_choices_that_set_one_and_close(cx: &mut TestAppCon
         assert!(steps < 200, "focus order reaches the speed");
     }
     press(&browser, cx, "enter");
-    settle(&browser, cx);
-    assert!(picker_shown(&browser, cx), "Enter lays out the rates");
+    for _ in 0..4 {
+        settle(&browser, cx);
+    }
+    assert!(
+        picker_shown(&browser, cx),
+        "Enter lays out the rates and keeps them with the pointer away"
+    );
+    let rate = (0..8).find(|at| {
+        ringed(
+            &browser,
+            cx,
+            crate::tests::support::leaked(format!("media-speed-rate-{at}")),
+        )
+    });
+    assert!(rate.is_some(), "focus moves onto the current rate");
     press(&browser, cx, "escape");
     settle(&browser, cx);
     assert!(!picker_shown(&browser, cx), "Escape closes them");
+    assert!(ringed(&browser, cx, speed), "focus returns to the speed");
     assert_eq!(rates_sent(&browser, &talk), [1.5]);
     crate::sidebar::motion_clock::run_freely();
 }
