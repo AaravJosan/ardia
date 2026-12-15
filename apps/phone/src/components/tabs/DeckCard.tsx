@@ -184,7 +184,7 @@ export function cardPose(g: DeckGeometry, role: DeckRole, relative: number, sp: 
     scale = lerp(g.width / Math.max(g.cardWidth, 1), 1, sp);
     x = lerp(g.width / 2, cx, pp);
     y = lerp(g.height / 2, cy, rise);
-    corner = lerp(g.screenCorner, g.cardCorner, sp);
+    corner = g.cardCorner;
   } else if (role === "launcher") {
     scale = lerp(DECK.launcherStartWidth / Math.max(g.cardWidth, 1), 1, sp);
     x = lerp(g.tabButtonX, cx, pp);
@@ -235,14 +235,13 @@ export function useCardPlacement(id: string, g: DeckGeometry, motion: DeckMotion
       launcher: m.role === "launcher",
       growing,
       restLeft: deckLeading(g, m.relative),
-      rest: growing ? now.scaleProgress : 1,
     };
   }, [g, id]);
   const cardLayer = useAnimatedStyle(() => ({ zIndex: placed.value.z }));
   const overCardLayer = useAnimatedStyle(() => ({ zIndex: placed.value.z + 1 }));
   const cardCorner = useAnimatedStyle(() => {
     const p = placed.value.pose;
-    const corner = p.corner + (restCorner - g.cardCorner) * placed.value.rest;
+    const corner = p.corner + restCorner - g.cardCorner;
     return { borderRadius: placed.value.launcher ? restCorner : corner / Math.max(p.scale, 0.01) };
   }, [g, restCorner]);
   const cardMotion = useAnimatedStyle(() => {
@@ -586,7 +585,7 @@ export function OpeningCard({ tab, geometry: g, centerX, centerY, growsAtMount =
   const host = display(tab.url).host;
   const title = tabCardTitle(tab, host);
   const start = { translateX: centerX - g.width / 2, translateY: centerY - g.height / 2, scale: frame.startScale, cornerRadius: g.cardCorner / frame.startScale };
-  const to = grown ? { translateX: 0, translateY: 0, scale: full, cornerRadius: endsSquare ? 0 : g.screenCorner / full } : start;
+  const to = grown ? { translateX: 0, translateY: 0, scale: full, cornerRadius: g.cardCorner / full } : start;
   return (
     <MotionView
       testID="openingCard"
