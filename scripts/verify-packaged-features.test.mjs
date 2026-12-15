@@ -765,7 +765,8 @@ async function silentDevtools({ targets = [{ id: "t1", type: "page", url: "about
           continue;
         }
         const results = { "Target.createTarget": { targetId: "t1" }, "Target.closeTarget": { success: true }, "Page.enable": {}, "Inspector.enable": {}, "Page.navigate": { frameId: "f1" }, ...answers };
-        if (method in results) socket.write(frame(JSON.stringify({ id, result: typeof results[method] === "function" ? results[method](seen) : results[method] })));
+        const result = typeof results[method] === "function" ? results[method](seen) : results[method];
+        if (result !== undefined) socket.write(frame(JSON.stringify({ id, result })));
       }
     });
   });
@@ -1030,14 +1031,20 @@ test("a WebUI page still loading when its wait ends is opened again within the s
 
 test("a WebUI page that never finishes loading fails at the shared deadline as still loading", async () => {
   const loading = { url: "chrome://settings/", readyState: "interactive", main: false };
-  const devtools = await silentDevtools({ answers: { ...shot, "Runtime.evaluate": { result: { value: loading } } } });
+  const devtools = await silentDevtools({
+    answers: {
+      ...shot,
+      "Runtime.evaluate": (seen) => (opened(seen) > 1 ? undefined : { result: { value: loading } }),
+    },
+  });
   const out = mkdtempSync(join(tmpdir(), "features-out-"));
   const started = Date.now();
   try {
-    const verdict = await checkSettingsPage({ cdpPort: devtools.port, out, deadline: started + 1500, attemptMs: 300, retryMs: 50 });
-    assert.deepEqual([verdict.ok, verdict.detail], [false, "url chrome://settings/, readyState interactive, settings-main missing"]);
+    const verdict = await checkSettingsPage({ cdpPort: devtools.port, out, deadline: started + 3000, attemptMs: 300, retryMs: 50 });
+    assert.equal(verdict.ok, false);
+    assert.match(verdict.detail, /^url chrome:\/\/settings\/, readyState interactive, settings-main missing; reopening it then failed: /);
     assert.ok(opened(devtools.seen) > 1, `opened ${opened(devtools.seen)} pages`);
-    assert.ok(Date.now() - started < 4000, `took ${Date.now() - started} ms`);
+    assert.ok(Date.now() - started < 6000, `took ${Date.now() - started} ms`);
   } finally {
     await devtools.close();
     rmSync(out, { recursive: true, force: true });

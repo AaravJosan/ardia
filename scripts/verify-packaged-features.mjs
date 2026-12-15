@@ -553,15 +553,13 @@ async function screenshot(session, file, deadline) {
 }
 
 async function attempt(deadline, everyMs, run) {
-  let last = null;
+  let answered = null;
   for (;;) {
     try {
-      const verdict = await run();
-      if (verdict.ok || verdict.final || Date.now() + everyMs >= deadline) return verdict;
-      last = verdict;
+      answered = await run();
+      if (answered.ok || answered.final || Date.now() + everyMs >= deadline) return answered;
     } catch (error) {
-      last = unanswered(error.message);
-      if (Date.now() + everyMs >= deadline) return last;
+      if (Date.now() + everyMs >= deadline) return answered ? { ...answered, detail: `${answered.detail}; reopening it then failed: ${error.message}` } : unanswered(error.message);
     }
     await sleep(everyMs);
   }
@@ -707,7 +705,7 @@ async function checkWebUIPage({ cdpPort, out, deadline, open = openPage, attempt
         fatal: () => Boolean(crash),
       });
       if (crash) return crash;
-      if (probe.value === undefined) return unanswered(`${url} ${probe.error ? `lost DevTools: ${probe.error.message}` : "never answered DevTools"}`);
+      if (probe.value === undefined) throw new Error(`${url} ${probe.error ? `lost DevTools: ${probe.error.message}` : "never answered DevTools"}`);
       const verdict = judge(probe.value);
       if (verdict.ok) return verdict;
       const file = await screenshot(page.session, join(out, `features-${host}.page.png`), deadline);
