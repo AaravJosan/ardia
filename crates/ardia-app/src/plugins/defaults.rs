@@ -23,6 +23,7 @@ pub const CONFIG_SETTING_KEYS: &[&str] = &[
     "showTabMenuButton",
     "appLinksFirst",
     "newTabOpens",
+    "showNewTabLogo",
     "warnBeforeClosingLastTab",
     "afterClosingTab",
     "tabSwitcherOrder",

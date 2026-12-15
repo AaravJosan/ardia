@@ -922,6 +922,7 @@
   "showCliPill": true,
   "showFullUrl": false,
   "showFullUrlInTabHoverMenu": false,
+  "showNewTabLogo": true,
   "showProfileDots": true,
   "showSelectionSearch": true,
   "showSidebarButton": true,

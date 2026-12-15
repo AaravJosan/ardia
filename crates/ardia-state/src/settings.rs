@@ -391,6 +391,7 @@ settings! {
     app_links_first: "appLinksFirst" => bool = false, any, true;
     new_tab_opens: "newTabOpens" => NewTabOpens = NewTabOpens::Page, any, true;
     new_tab_url: "newTabUrl" => String = String::new(), any, true;
+    show_new_tab_logo: "showNewTabLogo" => bool = true, any, true;
     warn_before_closing_last_tab: "warnBeforeClosingLastTab" => bool = true, any, true;
     after_closing_tab: "afterClosingTab" => AfterClosingTab = AfterClosingTab::PreviouslyActive, any, true;
     tab_switcher_order: "tabSwitcherOrder" => TabSwitcherOrder = TabSwitcherOrder::Recent, any, true;

@@ -953,6 +953,9 @@ pub const ROWS: &[Row] = &[
         .explains("A page to open instead of the New Tab page: a web address or an extension's page. Leave empty for the default, or for the page a New Tab extension sets.")
         .keys("custom new tab new tab url home page homepage start page custom url cmd t new tab page address extension chrome-extension speed dial")
         .when(When::NewTabPage, "Set New tab opens to New Tab page"),
+    row("tabs.showNewTabLogo", Tabs, "New tabs", "Show Ardia logo", Toggle("showNewTabLogo"))
+        .says("Show the logo above the search field on the New Tab page.")
+        .keys("hide logo mark new tab page ntp brand icon clean minimal"),
     row("tabs.newTabPosition", Tabs, "New tabs", "Add new tabs", Control::Custom(C::NewTabPosition))
         .says("Where ⌘T puts the new tab.")
         .keys("new tab position next to current tab after current tab beside right of below adjacent end left top bottom order cmd t new tab button plus position"),

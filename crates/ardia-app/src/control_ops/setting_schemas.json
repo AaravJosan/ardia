@@ -335,6 +335,15 @@
   "synced": true
  },
  {
+  "key": "showNewTabLogo",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": true,
+  "writable": true,
+  "synced": true
+ },
+ {
   "key": "warnBeforeClosingLastTab",
   "schema": {
    "type": "boolean"

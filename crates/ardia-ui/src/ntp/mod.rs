@@ -464,7 +464,7 @@ fn stock_new_tab_page(
             this.child(layer)
         })
         .when(show_heading, |this| this.child(incognito_heading(c, local)))
-        .when(mark_room > 0.0, |this| {
+        .when(c.state.settings.show_new_tab_logo && mark_room > 0.0, |this| {
             this.child(
                 div()
                     .absolute()
