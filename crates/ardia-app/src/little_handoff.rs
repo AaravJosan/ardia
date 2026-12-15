@@ -165,8 +165,12 @@ pub fn forget_opening(window: &WindowId) {
 }
 
 #[cfg(any(target_os = "macos", test))]
-pub(crate) fn opens_link_over_other_spaces(window: &WindowId, background: bool) -> bool {
-    !background && PENDING.with(|p| p.borrow().link_opens.contains_key(window))
+pub(crate) fn opens_over_other_spaces(window: &WindowId, background: bool) -> bool {
+    !background
+        && PENDING.with(|p| {
+            let pending = p.borrow();
+            pending.link_opens.contains_key(window) || pending.summons.contains(window)
+        })
 }
 
 pub fn take_opening(window: &WindowId) -> Opening {
@@ -875,15 +879,17 @@ mod tests {
     }
 
     #[test]
-    fn preparing_a_link_window_never_consumes_the_handoff_or_marks_a_shortcut() {
+    fn preparing_a_link_or_shortcut_window_never_consumes_its_opening() {
         link_opened(&id("link"), None);
         summon_opened(&id("shortcut"));
-        assert!(opens_link_over_other_spaces(&id("link"), false));
-        assert!(!opens_link_over_other_spaces(&id("link"), true));
-        assert!(!opens_link_over_other_spaces(&id("shortcut"), false));
+        assert!(opens_over_other_spaces(&id("link"), false));
+        assert!(!opens_over_other_spaces(&id("link"), true));
+        assert!(opens_over_other_spaces(&id("shortcut"), false));
+        assert!(!opens_over_other_spaces(&id("shortcut"), true));
         assert!(take_opening(&id("link")).from_link);
-        assert!(!opens_link_over_other_spaces(&id("link"), false));
+        assert!(!opens_over_other_spaces(&id("link"), false));
         assert!(take_opening(&id("shortcut")).summoned);
+        assert!(!opens_over_other_spaces(&id("shortcut"), false));
     }
 
     #[test]

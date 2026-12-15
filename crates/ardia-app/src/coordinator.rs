@@ -1834,6 +1834,14 @@ impl AppCoordinator {
     }
 
     pub fn dispatch_action(&self, action: Action) -> Result<Outcome, ActionError> {
+        self.dispatch_with_window_hook(action, None)
+    }
+
+    pub(crate) fn dispatch_with_window_hook(
+        &self,
+        action: Action,
+        on_open: Option<fn(&WindowId)>,
+    ) -> Result<Outcome, ActionError> {
         self.note_close_request(&action);
         if let Action::ActivateTab { tab } = &action
             && self.hands_off_pin(tab)
@@ -1921,6 +1929,9 @@ impl AppCoordinator {
             _ => None,
         };
         let outcome = self.store.dispatch(action)?;
+        if let (Some(on_open), Some(window)) = (on_open, outcome.window.as_ref()) {
+            on_open(window);
+        }
         if let Some((from, at)) = click
             && let Some(shown) = self.store.snapshot().active_tab(from.window_id.as_str())
             && shown.id != from.id

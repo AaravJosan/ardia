@@ -493,12 +493,16 @@ impl AppCoordinator {
     pub(crate) fn open_little_ardia_from_shortcut(&self) {
         ardia_telemetry::counts::count("little_ardia_global_shortcut_opens");
         let summon = !self.config().background && !app_in_front();
-        let summoned = match self.dispatch_action(Action::OpenWindow {
+        let action = Action::OpenWindow {
             kind: WindowKind::LittleArdia,
             profile: None,
             url: None,
             frame: None,
-        }) {
+        };
+        let summoned = match self.dispatch_with_window_hook(
+            action,
+            summon.then_some(crate::little_handoff::summon_opened),
+        ) {
             Ok(outcome) => outcome.window,
             Err(problem) => {
                 log::warn!("the Little Ardia shortcut didn't open it: {problem}");
@@ -508,9 +512,6 @@ impl AppCoordinator {
         let Some(window) = summoned else {
             return;
         };
-        if summon {
-            crate::little_handoff::summon_opened(&window);
-        }
         self.later_under(
             "ardia-little-landing",
             crate::counted::token(),
