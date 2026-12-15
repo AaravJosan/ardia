@@ -25,6 +25,11 @@ inline std::set<std::string>& ContainerFoldersOnDisk() {
   return folders;
 }
 
+inline bool& NetworkServiceDropsReplies() {
+  static bool drops = false;
+  return drops;
+}
+
 }
 
 class GURL {
@@ -322,9 +327,37 @@ class NetworkContext {
                       base::Time,
                       ClearDataFilterPtr,
                       base::OnceClosure done) {
+    if (fake::NetworkServiceDropsReplies()) {
+      return;
+    }
     std::move(done).Run();
   }
 };
+
+}
+
+namespace mojo {
+
+inline base::OnceClosure WrapCallbackWithDefaultInvokeIfNotRun(
+    base::OnceClosure callback) {
+  struct RunIfDropped {
+    explicit RunIfDropped(base::OnceClosure wrapped)
+        : held(std::move(wrapped)) {}
+    ~RunIfDropped() {
+      if (!ran) {
+        std::move(held).Run();
+      }
+    }
+    void Run() {
+      ran = true;
+      std::move(held).Run();
+    }
+    base::OnceClosure held;
+    bool ran = false;
+  };
+  auto guard = std::make_shared<RunIfDropped>(std::move(callback));
+  return base::OnceClosure([guard] { guard->Run(); });
+}
 
 }
 

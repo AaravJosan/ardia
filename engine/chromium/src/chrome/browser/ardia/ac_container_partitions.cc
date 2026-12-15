@@ -30,6 +30,7 @@
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
 #include "crypto/hash.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "services/network/public/mojom/clear_data_filter.mojom.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
@@ -121,7 +122,8 @@ void ClearPartition(content::StoragePartition* partition,
   if (cache) {
     partition->GetNetworkContext()->ClearHttpCache(
         begin, end, filter ? filter->BuildNetworkServiceFilter() : nullptr,
-        barrier);
+        mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+            base::OnceClosure(barrier)));
     partition->ClearCodeCaches(
         begin, end,
         filter ? filter->BuildUrlFilter()
