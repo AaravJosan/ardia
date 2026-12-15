@@ -1150,6 +1150,7 @@ impl AppCoordinator {
                 if let Some(mine) = &token
                     && self.translate_holds(tab, mine)
                 {
+                    self.hide_progress_toast(tab);
                     self.revert_page(tab, true).await;
                     if self.translate_state(tab).is_idle() {
                         self.detect_page_language(tab.clone());
