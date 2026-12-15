@@ -1010,7 +1010,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
-      - name: Smoke X11 and Wayland in parallel
+      - name: Smoke X11 and Wayland
         id: smoke
         if: ${{ !cancelled() && steps.ci-package.outcome == 'success' }}
         timeout-minutes: 30
@@ -1033,6 +1033,7 @@ jobs:
             echo "$((SECONDS - started)) $rc" >"$logs/$kind.time"
             return "$rc"
           }
+          x11_rc=0
           (
             started=$SECONDS rc=0
             smoke_args=(--package "$package" --out "$RUNNER_TEMP/smoke-gpui" --expected-version "$VERSION" --require-ubo)
@@ -1049,10 +1050,10 @@ jobs:
             timeout -k 30s 10m node scripts/linux/smoke-gpui.mjs "${smoke_args[@]}" >"$logs/x11.log" 2>&1 || rc=$?
             echo "$((SECONDS - started)) $rc" >"$logs/x11.time"
             exit "$rc"
-          ) &
-          x11_pid=$!
-          wayland_pid=""
+          ) || x11_rc=$?
+          wayland_rc=""
           if [ "$HAS_LOADER" = true ]; then
+            wayland_rc=0
             (
               started=$SECONDS rc=0
               if [ "$HAS_WAYLAND" != true ]; then
@@ -1072,17 +1073,13 @@ jobs:
               fi
               echo "$((SECONDS - started)) $rc" >"$logs/wayland.time"
               exit "$rc"
-            ) &
-            wayland_pid=$!
+            ) || wayland_rc=$?
           fi
-          drm_pid=""
+          drm_rc=""
           if [ "$DRM_CHECK" = true ]; then
-            run_timed drm timeout -k 30s 20m node scripts/linux/drm-check.mjs --package "$package" --out "$RUNNER_TEMP/drm" &
-            drm_pid=$!
+            drm_rc=0
+            run_timed drm timeout -k 30s 20m node scripts/linux/drm-check.mjs --package "$package" --out "$RUNNER_TEMP/drm" || drm_rc=$?
           fi
-          x11_rc=0; wait "$x11_pid" || x11_rc=$?
-          wayland_rc=""; [ -z "$wayland_pid" ] || { wayland_rc=0; wait "$wayland_pid" || wayland_rc=$?; }
-          drm_rc=0; [ -z "$drm_pid" ] || wait "$drm_pid" || drm_rc=$?
           printf '\n| Linux check | Seconds | Exit |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
           for kind in x11 wayland drm; do
             if [ -f "$logs/$kind.log" ]; then
@@ -1108,7 +1105,7 @@ jobs:
           failed=0
           [ "$x11_rc" = 0 ] || failed=1
           [ -z "$wayland_rc" ] || [ "$wayland_rc" = 0 ] || failed=1
-          if [ -n "$drm_pid" ] && [ "$drm_rc" != 0 ]; then
+          if [ -n "$drm_rc" ] && [ "$drm_rc" != 0 ]; then
             echo "::error::Widevine video doesn't play in Ardia-$VERSION-linux-$CPU.tar.xz (drm-check.md above)"
             failed=1
           fi
