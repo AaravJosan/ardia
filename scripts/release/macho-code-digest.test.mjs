@@ -11,7 +11,16 @@ const script = join(here, "macho-code-digest.py");
 const checks = join(here, "engine-checks.sh");
 const onMac = process.platform === "darwin";
 const dir = mkdtempSync(join(tmpdir(), "macho-code-digest-"));
-const universal = "/usr/bin/true";
+const universal = join(dir, "universal");
+
+if (onMac) {
+  const source = join(dir, "universal.c");
+  writeFileSync(source, "int main(void) { return 0; }\n");
+  const built = spawnSync("xcrun", ["clang", "-arch", "x86_64", "-arch", "arm64", "-arch", "arm64e", "-o", universal, source], { encoding: "utf8" });
+  assert.equal(built.status, 0, built.stderr);
+  const signed = spawnSync("codesign", ["--force", "--sign", "-", universal], { encoding: "utf8" });
+  assert.equal(signed.status, 0, signed.stderr);
+}
 
 const digest = (...args) => spawnSync("python3", ["-I", script, ...args], { encoding: "utf8" });
 

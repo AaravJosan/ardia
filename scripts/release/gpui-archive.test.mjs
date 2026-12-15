@@ -115,10 +115,15 @@ test("release archives strip Ardia after capturing dSYM and preserve UUID and co
   mkdirSync(releaseDir, { recursive: true });
   mkdirSync(fakeBin, { recursive: true });
 
+  const padding = Array.from({ length: 1000 }, (_, i) => `local_padding_symbol_for_strip_test_${i}`);
   const ardiaBin = compileMachO(
     releaseDir,
     "ardia",
-    `static int helper_symbol_for_strip_test(int x) { return x * 3 + 7; }\nint main(void) { return helper_symbol_for_strip_test(0) - 7; }\n`,
+    `static int helper_symbol_for_strip_test(int x) { return x * 3 + 7; }
+${padding.map((name, i) => `static int ${name}(void) { return ${i}; }`).join("\n")}
+int (*padding[])(void) = { ${padding.join(", ")} };
+int main(void) { return helper_symbol_for_strip_test(0) - 7 + padding[0](); }
+`,
     ["-arch", "arm64"],
   );
   compileMachO(releaseDir, "engine-stub", "int main(void) { return 0; }\n", ["-arch", "arm64"]);
