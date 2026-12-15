@@ -228,7 +228,12 @@ pub fn menu_marks(
 
     let split = tab.as_ref().and_then(|t| state.split_of(t.id.as_str()));
     if split.is_none() {
-        marks.disable(["focusNextPane", "focusPreviousPane"]);
+        marks.disable([
+            "focusNextPane",
+            "focusPreviousPane",
+            "removeFromSplitView",
+            "exitSplitView",
+        ]);
     }
     for (command, direction) in SPLIT_PANE_MOVES {
         let neighbor = split

@@ -650,6 +650,12 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
                     command("Move Split Pane Down", "moveSplitPaneDown")
                         .key(DOWN, CTRL | OPT)
                         .item(),
+                    command("Remove from Split View", "removeFromSplitView")
+                        .key("w", CTRL | SHIFT)
+                        .item(),
+                    command("Exit Split View", "exitSplitView")
+                        .key("w", CTRL | OPT | SHIFT)
+                        .item(),
                 ],
             ),
             sep(),

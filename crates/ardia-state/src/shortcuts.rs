@@ -1069,6 +1069,8 @@ mod tests {
             "openSplitPaneBelow",
             "focusNextPane",
             "focusPreviousPane",
+            "removeFromSplitView",
+            "exitSplitView",
             "capture",
         ] {
             assert!(
@@ -1126,6 +1128,8 @@ mod tests {
             let map = ShortcutMap::resolve(&default_sources(platform, &[]), &IndexMap::new());
             assert!(map.conflicts("moveTabDown").is_empty());
             assert!(map.conflicts("moveTabUp").is_empty());
+            assert!(map.conflicts("removeFromSplitView").is_empty());
+            assert!(map.conflicts("exitSplitView").is_empty());
             for id in [
                 "focusNextPane",
                 "focusPreviousPane",

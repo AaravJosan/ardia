@@ -77,6 +77,8 @@ pub fn home(command: Command) -> CommandHome {
         | MoveSplitPaneRight
         | MoveSplitPaneUp
         | MoveSplitPaneDown
+        | RemoveFromSplitView
+        | ExitSplitView
         | ToggleFullUrl
         | ToggleJavaScriptFromAppleEvents
         | ToggleAddressBar

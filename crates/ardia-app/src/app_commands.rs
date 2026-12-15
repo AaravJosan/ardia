@@ -268,6 +268,8 @@ pub fn leaves_webkit_full_screen(command: Command) -> bool {
             | OpenSplitPaneBelow
             | FocusNextPane
             | FocusPreviousPane
+            | RemoveFromSplitView
+            | ExitSplitView
             | FindInPage
             | FindNext
             | FindPrevious

@@ -1408,6 +1408,20 @@ impl BrowserWindowView {
                     self.dispatch(Action::MovePane { tab, direction }, window, cx);
                 }
             }
+            Command::RemoveFromSplitView | Command::ExitSplitView => {
+                if let Some(tab) = tab
+                    && let Some(split) = self.state.split_of(tab.as_str())
+                {
+                    let action = if command == Command::RemoveFromSplitView {
+                        Action::RemoveFromSplit { tab }
+                    } else {
+                        Action::Unsplit {
+                            split: split.id.clone(),
+                        }
+                    };
+                    self.dispatch(action, window, cx);
+                }
+            }
             Command::NewGroupWithTabs => self.new_group_with_selection(window, cx),
             Command::NewTabInGroup => {
                 let group = tab

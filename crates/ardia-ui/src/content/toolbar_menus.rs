@@ -455,10 +455,12 @@ pub fn split_menu(
     );
     let remove = MenuItem::new("remove", "Remove from Split View")
         .icon(Icon::Expand)
+        .shortcut(hint(state, "removeFromSplitView"))
         .msg(store(Action::RemoveFromSplit { tab: tab.clone() }))
         .alternate(
             MenuItem::new("separate", "Separate All Tabs")
                 .icon(Icon::Split)
+                .shortcut(hint(state, "exitSplitView"))
                 .msg(store(Action::Unsplit {
                     split: split.id.clone(),
                 })),

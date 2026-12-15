@@ -136,6 +136,8 @@ fn page_and_window_commands_grey_out_where_they_cannot_run() {
     assert!(!h.app.command_enabled("mergeAllWindows", None));
     assert!(!h.app.command_enabled("focusNextPane", None));
     assert!(!h.app.command_enabled("moveSplitPaneLeft", None));
+    assert!(!h.app.command_enabled("removeFromSplitView", None));
+    assert!(!h.app.command_enabled("exitSplitView", None));
     assert!(!h.app.command_enabled("stop", None));
     assert!(!h.app.command_enabled("togglePinnedFold", None));
 

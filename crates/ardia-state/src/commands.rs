@@ -46,6 +46,8 @@ string_enum!(Command {
     MoveSplitPaneRight = "moveSplitPaneRight",
     MoveSplitPaneUp = "moveSplitPaneUp",
     MoveSplitPaneDown = "moveSplitPaneDown",
+    RemoveFromSplitView = "removeFromSplitView",
+    ExitSplitView = "exitSplitView",
     ToggleFullUrl = "toggleFullUrl",
     ToggleJavaScriptFromAppleEvents = "toggleJavaScriptFromAppleEvents",
     ToggleAddressBar = "toggleAddressBar",
@@ -541,6 +543,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec(Command::MoveSplitPaneDown, "Move Split Pane Down")
         .keys(&["⌃⌥↓"])
         .window_off(),
+    spec(Command::RemoveFromSplitView, "Remove from Split View")
+        .keys(&["⌃⇧W"])
+        .window_off(),
+    spec(Command::ExitSplitView, "Exit Split View")
+        .keys(&["⌃⌥⇧W"])
+        .window_off(),
     spec(Command::ToggleFullUrl, "Show Full URL")
         .symbol("text.alignleft")
         .toggles("showFullUrl")
@@ -826,6 +834,8 @@ pub const DESKTOP_KEYS: &[(&str, &[&str])] = &[
     ("moveSplitPaneRight", &["⌥⇧→"]),
     ("moveSplitPaneUp", &["⌥⇧↑"]),
     ("moveSplitPaneDown", &["⌥⇧↓"]),
+    ("removeFromSplitView", &["⌥⇧W"]),
+    ("exitSplitView", &["⌥⇧⌘W"]),
     ("moveTabDown", &["⇧⌘⇟"]),
     ("moveTabUp", &["⇧⌘⇞"]),
     ("tabSwitcher:forward", &["⌘⇥"]),

@@ -794,6 +794,19 @@ impl AppCoordinator {
                     direction,
                 })
             }
+            BridgeCommand::App(cmd @ (Command::RemoveFromSplitView | Command::ExitSplitView)) => {
+                let tab = need_tab()?;
+                let Some(split) = state.split_of(tab.as_str()) else {
+                    return ran;
+                };
+                if cmd == Command::RemoveFromSplitView {
+                    act(Action::RemoveFromSplit { tab })
+                } else {
+                    act(Action::Unsplit {
+                        split: split.id.clone(),
+                    })
+                }
+            }
             BridgeCommand::App(Command::SetTabLayout) => match arg {
                 Some("top") => act(Action::SetTabLayout {
                     window: None,

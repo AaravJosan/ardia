@@ -247,7 +247,11 @@ pub fn organize_actions(state: &BrowserState, window: Option<&str>) -> Vec<Comma
             id: d.id.to_owned(),
             title: (d.title)(&c),
             keywords: words(d.keywords),
-            hint: None,
+            hint: match d.id {
+                "split:remove" => crate::keybindings::hint(state, "removeFromSplitView"),
+                "split:exit" => crate::keybindings::hint(state, "exitSplitView"),
+                _ => None,
+            },
             icon: Some(d.icon.to_owned()),
         })
         .collect();

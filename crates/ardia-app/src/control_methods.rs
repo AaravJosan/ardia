@@ -87,6 +87,8 @@ const AUTOMATION: &[(&str, Decision)] = &[
     ("moveSplitPaneRight", Decision::Run),
     ("moveSplitPaneUp", Decision::Run),
     ("moveSplitPaneDown", Decision::Run),
+    ("removeFromSplitView", Decision::Run),
+    ("exitSplitView", Decision::Run),
     ("toggleFullUrl", Decision::Run),
     ("toggleJavaScriptFromAppleEvents", Decision::LeftOutSetting),
     ("toggleAddressBar", Decision::Run),
