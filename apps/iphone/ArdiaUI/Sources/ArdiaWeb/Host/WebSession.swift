@@ -118,6 +118,7 @@ public final class WebSession {
   func adoptPeek(_ tab: WebTab, as id: String) {
     tab.becomeTab(id: id)
     tabs[id] = tab
+    if tab.state.media != nil { mediaChanged(tab) }
   }
 
   fileprivate func tabs(_ id: String) -> WebTab? { tabs[id] }

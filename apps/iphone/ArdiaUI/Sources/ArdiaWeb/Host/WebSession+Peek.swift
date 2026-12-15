@@ -38,12 +38,18 @@ extension WebSession {
   public func openPeekAsTab() -> Bool {
     guard let peek, let model else { return false }
     let tab = peek.tab
-    self.peek = nil
     guard let address = tab.state.url ?? tab.state.failure?.failingURL,
-      let validated = try? model.core.validateExternalUrl(address.absoluteString, source: .page),
-      model.openPage(validated, isPrivate: tab.isPrivate),
-      let id = model.selectedTab?.id, existingTab(id) == nil
+      let validated = try? model.core.validateExternalUrl(address.absoluteString, source: .page)
     else {
+      model.toasts.show(.noAppCanOpen())
+      return false
+    }
+    self.peek = nil
+    guard model.openPage(validated, isPrivate: tab.isPrivate) else {
+      self.peek = peek
+      return false
+    }
+    guard let id = model.selectedTab?.id, existingTab(id) == nil else {
       tab.discard()
       return false
     }

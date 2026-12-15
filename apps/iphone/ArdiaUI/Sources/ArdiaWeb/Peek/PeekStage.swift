@@ -226,8 +226,8 @@ public struct PeekStage: View {
     withAnimation(Motion.handoff.animation(reduceMotion: reduceMotion), completionCriteria: .logicallyComplete) {
       phase = .expanding
     } completion: {
-      guard session.peek?.id == id else { return }
-      if !session.openPeekAsTab() { model.toasts.show(.noAppCanOpen()) }
+      guard session.peek?.id == id, !session.openPeekAsTab() else { return }
+      withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { phase = .resting }
     }
   }
 }

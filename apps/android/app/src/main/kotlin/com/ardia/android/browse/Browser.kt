@@ -389,6 +389,7 @@ class Browser(
     fun openSearch(origin: SearchOrigin, text: String = "", editsTabId: String? = null) {
         searchSerial += 1
         pageMenuState.value = false
+        closePeek()
         searchState.value = SearchSession(origin, text, editsTabId, searchSerial)
     }
 
@@ -495,7 +496,7 @@ class Browser(
         val page = engine.open(opened.id, setup)
         watch(page)
         if (savedState != null) recordCarriedVisit(opened.id, page, url, title.orEmpty(), transitionOf(kind))
-        if (select) showTab(opened.id)
+        if (select) showTab(opened.id) else peekState.value?.let(::keepPeekLive)
         return opened.id
     }
 
@@ -1005,6 +1006,12 @@ class Browser(
         if (engine.existing(page.id) == null) return
         engine.open(page.id, PageSetup(url = page.state.value.url, isPrivate = page.isPrivate))
         engine.show(page.id)
+    }
+
+    private fun keepPeekLive(peek: Peek) {
+        val source = engine.existing(peek.sourceTabId)?.takeIf { it.state.value.isLive }
+        source?.let { engine.open(it.id, PageSetup(url = it.state.value.url, isPrivate = it.isPrivate)) }
+        engine.open(peek.id, PageSetup(url = peek.url, isPrivate = peek.isPrivate))
     }
 
     private fun watchPeek(page: Page) {

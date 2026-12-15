@@ -155,6 +155,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
         Box(Modifier.fillMaxSize().background(scheme.surface).then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)) {
             AnimatedContent(
                 targetState = surface,
+                modifier = if (browsing && peek != null) Modifier.clearAndSetSemantics {} else Modifier,
                 transitionSpec = { fadeIn(tween(150, easing = EmphasizedDecelerate)) togetherWith fadeOut(tween(100, easing = EmphasizedAccelerate)) },
                 label = "surface",
             ) { shown ->
