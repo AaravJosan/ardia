@@ -2042,6 +2042,7 @@ pub struct ShortcutEntry {
 }
 
 pub(crate) struct ResolvedShortcut {
+    hidden: bool,
     entry: ShortcutEntry,
     bindings: Vec<ardia_state::shortcuts::Shortcut>,
     named_lower: String,
@@ -2127,6 +2128,9 @@ fn shortcut_sections(
     let indices: Vec<usize> = resolved
         .iter()
         .enumerate()
+        .filter(|(_, found)| {
+            !found.hidden || (filter == ShortcutFilter::All && combo_keys.is_some())
+        })
         .filter(|(_, found)| match filter {
             ShortcutFilter::All => true,
             ShortcutFilter::Customized => found.entry.changed,
@@ -2207,6 +2211,7 @@ type ListedShortcut = (
     SharedString,
     Option<ardia_state::shortcuts::Shortcut>,
     Option<String>,
+    bool,
 );
 
 fn other_keys(
@@ -2231,35 +2236,39 @@ fn resolve_shortcuts(view: &SettingsWindowView) -> Vec<ResolvedShortcut> {
     let map = crate::keybindings::resolve_bindings_on(&sources, overrides, &view.shift_layer);
     let paths = menu_paths();
     let mut listed: Vec<ListedShortcut> = command_rows()
-        .filter(|(_, id, _)| {
-            paths.contains_key(id.as_ref()) || (paths.is_empty() && !id.starts_with("std:"))
+        .map(|row| {
+            let id = &row.1;
+            let visible =
+                paths.contains_key(id.as_ref()) || (paths.is_empty() && !id.starts_with("std:"));
+            (row, !visible)
         })
-        .chain(expanded_rows(&view.state))
-        .map(|(position, id, title)| {
+        .chain(expanded_rows(&view.state).map(|row| (row, false)))
+        .map(|((position, id, title), hidden)| {
             let primary = map.primary(&id).copied();
             let shown = primary.map(|s| s.format(platform));
-            (position, id, title, primary, shown)
+            (position, id, title, primary, shown, hidden)
         })
         .collect();
     listed.sort_by_key(|(position, ..)| *position);
     listed
         .iter()
-        .map(|(_, id, title, primary, shown)| {
+        .map(|(_, id, title, primary, shown, hidden)| {
             let path = paths
                 .get(menu_path_id(id))
                 .cloned()
                 .unwrap_or_else(|| fallback_path(id));
             let conflicts = listed
                 .iter()
-                .filter(|(_, other, _, keys, _)| {
-                    other != id
+                .filter(|(_, other, _, keys, _, hidden)| {
+                    !hidden
+                        && other != id
                         && keys
                             .zip(*primary)
                             .is_some_and(|(theirs, ours)| map.layer().same_press(theirs, ours))
                 })
-                .map(|(_, other, title, _, _)| (other.clone(), title.clone()))
+                .map(|(_, other, title, ..)| (other.clone(), title.clone()))
                 .collect();
-            ShortcutEntry {
+            let entry = ShortcutEntry {
                 id: id.clone(),
                 title: title.clone(),
                 menu: path
@@ -2282,9 +2291,11 @@ fn resolve_shortcuts(view: &SettingsWindowView) -> Vec<ResolvedShortcut> {
                     .mouse_shortcuts
                     .get(id.as_ref())
                     .and_then(|stored| mouse_title(stored, platform)),
-            }
+            };
+            (entry, *hidden)
         })
-        .map(|entry| ResolvedShortcut {
+        .map(|(entry, hidden)| ResolvedShortcut {
+            hidden,
             bindings: map.bindings(&entry.id).to_vec(),
             named_lower: [
                 entry.title.as_ref(),
@@ -2508,6 +2519,7 @@ fn hide_tabs_entry(view: &SettingsWindowView) -> Option<&ShortcutEntry> {
         .get_or_init(|| {
             resolved_shortcuts(view)
                 .iter()
+                .filter(|shortcut| !shortcut.hidden)
                 .find(|shortcut| shortcut.entry.id.as_ref() == Command::ToggleSidebar.id())
                 .map(|shortcut| shortcut.entry.clone())
         })

@@ -420,6 +420,17 @@ fn the_settings_search_finds_every_bound_command_by_its_own_keys(cx: &mut TestAp
                 "{label} finds {}: {hits:?}",
                 source.id
             );
+            crate::tests::support::send_settings_command(
+                cx,
+                handle,
+                &format!("settings:revealKeys:{label}"),
+            );
+            let rows = listed(cx, handle);
+            assert!(
+                rows.contains(&source.id),
+                "{label} reveals {}: {rows:?}",
+                source.id
+            );
         }
     }
 }
