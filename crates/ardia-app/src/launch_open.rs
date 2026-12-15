@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::control_decide::{Opening, OpeningAsk};
 use crate::control_protocol::{OPEN_URLS, OPEN_WINDOW, QUITTING};
-use crate::coordinator::AppCoordinator;
+use crate::coordinator::{AppCoordinator, ShellEffect};
 use crate::ipc::ControlError;
 use crate::links::Batch;
 
@@ -46,6 +46,13 @@ pub fn launch_window_switch(switches: &[impl AsRef<str>]) -> Option<LaunchWindow
         }
     }
     asked
+}
+
+fn is_settings_link(url: &str) -> bool {
+    matches!(
+        crate::links::app_link_action(url),
+        Some(crate::links::AppLinkAction::Settings(_))
+    )
 }
 
 fn admitted_first(first: String, verdict: Option<Opening>) -> Option<String> {
@@ -272,12 +279,15 @@ impl AppCoordinator {
             };
             targets = rest.take();
             if let Some(first) = admitted_first(first, verdict) {
+                if self.opened_as_settings(&first) {
+                    continue;
+                }
                 targets.push_front(first);
                 self.open_switch_window_now(false, targets.into(), true);
                 return;
             }
         }
-        log::info!("a tab.opening hook cancelled every link of a launch's new window");
+        log::info!("a launch's new window has no link left to open in it");
     }
 
     fn open_decided_window(
@@ -291,19 +301,39 @@ impl AppCoordinator {
             return;
         }
         match admitted_first(first, verdict) {
-            Some(first) => {
+            Some(first) if !is_settings_link(&first) => {
                 rest.push_front(first);
                 self.open_switch_window_now(false, rest.into(), true);
+            }
+            Some(settings) => {
+                self.opened_as_settings(&settings);
+                self.open_regular_window_deciding(rest);
             }
             None => self.open_regular_window_deciding(rest),
         }
     }
 
     fn open_switch_window_now(&self, private: bool, targets: Vec<String>, first_decided: bool) {
+        let (settings, targets): (Vec<String>, Vec<String>) =
+            targets.into_iter().partition(|url| is_settings_link(url));
         match self.open_window_holding(private, targets, first_decided) {
             Ok(()) => ardia_telemetry::counts::count(SWITCH_WINDOWS_OPENED),
             Err(problem) => log::warn!("a launch's window couldn't open: {}", problem.message),
         }
+        for url in settings {
+            self.opened_as_settings(&url);
+        }
+    }
+
+    fn opened_as_settings(&self, url: &str) -> bool {
+        let Some(crate::links::AppLinkAction::Settings(destination)) =
+            crate::links::app_link_action(url)
+        else {
+            return false;
+        };
+        ardia_telemetry::counts::count("incoming_links_settings");
+        self.effect(ShellEffect::OpenSettings(destination));
+        true
     }
 
     pub(crate) fn open_relaunch_window(&self) {
@@ -330,7 +360,7 @@ mod tests {
     use ardia_state::windows::WindowKind;
     use serde_json::json;
 
-    use crate::coordinator::{AppCoordinator, CoordinatorConfig};
+    use crate::coordinator::{AppCoordinator, CoordinatorConfig, ShellEffect};
 
     fn app(patch: SettingsPatch) -> Arc<AppCoordinator> {
         let store = Arc::new(BrowserStore::in_memory(
@@ -894,16 +924,37 @@ mod tests {
         let before = windows(&app, WindowKind::Main).len();
         app.take_launch(
             &["--new-window".to_owned()],
-            launch(&["https://a.test/", "https://b.test/"]),
+            launch(&[
+                "ardia://settings/passwords",
+                "https://a.test/",
+                "ardia://settings",
+                "https://b.test/",
+            ]),
         );
         settle(&app);
         let main = windows(&app, WindowKind::Main);
         assert_eq!(main.len(), before + 1);
         assert_eq!(
             main.last().unwrap().1,
-            ["https://a.test/", "https://b.test/"]
+            ["https://a.test/", "https://b.test/"],
+            "settings links open their pane, never a tab"
         );
         assert!(incognito_urls(&app).is_empty());
+        let settings: Vec<ShellEffect> = app
+            .take_effects()
+            .into_iter()
+            .filter(|e| matches!(e, ShellEffect::OpenSettings(_)))
+            .collect();
+        assert_eq!(
+            settings,
+            [
+                ShellEffect::OpenSettings(ardia_ui::settings::SettingsDestination::from_section(
+                    "passwords",
+                    None
+                )),
+                ShellEffect::OpenSettings(None),
+            ]
+        );
 
         app.take_launch(&["--new-window".to_owned()], Vec::new());
         app.take_launch(&[], launch(&["https://queued.test/"]));
