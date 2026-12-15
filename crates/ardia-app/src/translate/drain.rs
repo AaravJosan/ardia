@@ -21,6 +21,7 @@ const MAX_PIECES: usize = 40;
 pub struct Passage {
     pub id: i64,
     pub pieces: Vec<(i64, String)>,
+    pub bare: Vec<bool>,
     pub attempt: u32,
 }
 
@@ -55,23 +56,24 @@ pub fn clean_passages(passages: &[Value]) -> Vec<Passage> {
         .filter_map(|passage| {
             let list = passage.as_array()?;
             let id = list.first()?.as_f64()? as i64;
-            let pieces: Vec<(i64, String)> = list
+            let (pieces, bare): (Vec<_>, Vec<_>) = list
                 .get(1)?
                 .as_array()?
                 .iter()
                 .filter_map(|piece| {
                     let piece = piece.as_array()?;
-                    Some((
-                        piece.first()?.as_f64()? as i64,
-                        piece.get(1)?.as_str()?.to_owned(),
-                    ))
+                    let id = piece.first()?.as_f64()? as i64;
+                    let text = piece.get(1)?.as_str()?.to_owned();
+                    let bare = piece.get(2).and_then(Value::as_bool).unwrap_or(false);
+                    Some(((id, text), bare))
                 })
                 .take(MAX_PIECES)
-                .collect();
+                .unzip();
             let attempt = list.get(2).and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u32;
             (!pieces.is_empty()).then_some(Passage {
                 id,
                 pieces,
+                bare,
                 attempt,
             })
         })
@@ -361,6 +363,7 @@ mod tests {
         Passage {
             id,
             pieces: vec![(id * 10, text.to_owned())],
+            bare: vec![false],
             attempt: 0,
         }
     }

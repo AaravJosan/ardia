@@ -6,21 +6,20 @@ enum PassageDispatch {
     _ pieces: [String],
     limit: Int = SentenceRuns.defaultLimit,
     plain: (String) async -> String?,
-    linked: (([String]) async -> [String]?)?
+    linked: ((Range<Int>) async -> [String]?)?
   ) async -> [String]? {
     guard !pieces.isEmpty else { return [] }
     if pieces.count == 1 { return await runs(pieces[0], limit: limit, plain).map { [$0] } }
     guard let linked else { return nil }
-    guard pieces.reduce(0, { $0 + $1.count }) > limit else { return await linked(pieces) }
+    guard pieces.reduce(0, { $0 + $1.count }) > limit else { return await linked(pieces.indices) }
     var out: [String] = []
     for group in groups(pieces, limit: limit) {
       if Task.isCancelled { return nil }
-      let slice = Array(pieces[group])
-      if slice.count == 1 {
-        guard let translated = await runs(slice[0], limit: limit, plain) else { return nil }
+      if group.count == 1 {
+        guard let translated = await runs(pieces[group.lowerBound], limit: limit, plain) else { return nil }
         out.append(translated)
       } else {
-        guard let parts = await linked(slice), parts.count == slice.count else { return nil }
+        guard let parts = await linked(group), parts.count == group.count else { return nil }
         out += parts
       }
     }

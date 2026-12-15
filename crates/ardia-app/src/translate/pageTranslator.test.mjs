@@ -254,12 +254,14 @@ pageTest("a block scrolled into view jumps ahead of the rest of the page", async
 
 pageTest("inline links, flex rows, block spans and drop caps stay in their sentence", async (page) => {
   await page.call("start", TOKEN);
-  const passages = await page.drain();
+  const batch = await page.batch(100, 10000);
+  const passages = batch.passages.map(([, pieces]) => pieces.map(([, text]) => text));
   assert.deepEqual(passages[at(passages, "Escrito por")], ["Escrito por", " autora", " hace dos días"]);
   assert.deepEqual(passages[at(passages, "tu negocio")], ["Datos para enriquecer", " tu negocio"]);
   assert.deepEqual(passages[at(passages, "Publicado por")], ["Publicado por ", "usuario", " hace tres horas"], "a link in a flex row stays in its sentence");
   assert.deepEqual(passages[at(passages, "pueblo pequeño")], ["E", "ra una vez un pueblo pequeño."], "a drop cap stays in its sentence");
-  assert.deepEqual(passages[at(passages, "número 7 ")], ["Párrafo número 7 con ", "un enlace", " dentro."]);
+  const paragraph = batch.passages[at(passages, "número 7 ")][1];
+  assert.deepEqual(paragraph.map(([, text, bare]) => [text, bare]), [["Párrafo número 7 con ", true], ["un enlace", false], [" dentro.", true]]);
   assert.equal(await page.eval(`document.getElementById("p7").innerHTML`), 'EN:Párrafo número 7 con <a href="#">EN:un enlace</a> EN: dentro.');
 });
 

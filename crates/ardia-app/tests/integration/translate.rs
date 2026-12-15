@@ -68,6 +68,7 @@ impl Translator for FakeTranslator {
         _source: &str,
         target: &str,
         blocks: Vec<Vec<String>>,
+        _bare: Vec<Vec<bool>>,
         _owner: &str,
     ) -> Answer<Blocks> {
         let broken = self.0.broken;

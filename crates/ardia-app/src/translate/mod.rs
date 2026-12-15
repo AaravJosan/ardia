@@ -495,8 +495,9 @@ pub async fn translate_pack(
                 .collect()
         })
         .collect();
+    let bare = pack.iter().map(|passage| passage.bare.clone()).collect();
     let answers = match model
-        .translate_blocks(&source, &target, blocks, &token)
+        .translate_blocks(&source, &target, blocks, bare, &token)
         .await
     {
         Ok(answers) => answers,
@@ -525,6 +526,7 @@ pub async fn translate_pack(
                 &source,
                 &target,
                 pieces.iter().map(|(_, text)| vec![text.clone()]).collect(),
+                vec![vec![false]; pieces.len()],
                 &token,
             )
             .await;

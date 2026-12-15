@@ -122,7 +122,11 @@ private func run(_ op: String, _ input: [String: Any]) async -> String {
     }
   case "translateBlocks":
     let blocks = (input["blocks"] as? [[String]]) ?? []
-    let answers = await TranslationSessions.translateBlocks(source: source, target: target, owner: owner, blocks)
+    let flags = input["bare"] as? [[Bool]] ?? []
+    let bare = blocks.enumerated().map { i, pieces in
+      flags.indices.contains(i) && flags[i].count == pieces.count ? flags[i] : Array(repeating: false, count: pieces.count)
+    }
+    let answers = await TranslationSessions.translateBlocks(source: source, target: target, owner: owner, blocks, bare: bare)
     return encode(answers.map { $0.map { $0 as Any } ?? NSNull() })
   case "open":
     TranslationSessions.open(owner: owner)

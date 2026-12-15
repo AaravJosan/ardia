@@ -17,6 +17,7 @@ enum TranslationSessions {
     let source: String
     let target: String
     let pieces: [String]
+    let bare: [Bool]
   }
 
   private static var memo: [PassageKey: [String]] = [:]
@@ -38,8 +39,8 @@ enum TranslationSessions {
     return out
   }
 
-  static func translateBlocks(source: String, target: String, owner: String, _ blocks: [[String]]) async -> [[String]?] {
-    let keys = blocks.map { PassageKey(source: source, target: target, pieces: $0) }
+  static func translateBlocks(source: String, target: String, owner: String, _ blocks: [[String]], bare: [[Bool]]) async -> [[String]?] {
+    let keys = blocks.indices.map { PassageKey(source: source, target: target, pieces: blocks[$0], bare: bare[$0]) }
     var found: [PassageKey: [String]] = [:]
     var fresh: [PassageKey] = []
     var seen: Set<PassageKey> = []
@@ -123,12 +124,13 @@ enum TranslationSessions {
       plain: { text in
         try? await run(source: key.source, target: key.target, standard: standard, { try await $0.translate(text).targetText })
       },
-      linked: attributedAvailable ? { pieces in
+      linked: attributedAvailable ? { range in
         guard #available(macOS 26.4, *) else { return nil }
+        let pieces = Array(key.pieces[range])
         let text = LinkedPieces.text(pieces)
         guard let translated = try? await run(source: key.source, target: key.target, standard: standard, { try await $0.translate(text).attributedTargetText })
         else { return nil }
-        return LinkedPieces.parts(of: translated, over: pieces)
+        return LinkedPieces.parts(of: translated, over: pieces, bare: Array(key.bare[range]))
       } : nil
     )
   }

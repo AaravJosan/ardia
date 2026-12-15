@@ -36,6 +36,7 @@ pub trait Translator: Send + Sync {
         source: &str,
         target: &str,
         blocks: Vec<Vec<String>>,
+        bare: Vec<Vec<bool>>,
         owner: &str,
     ) -> Answer<Blocks>;
     fn open(&self, owner: &str) -> Answer<()>;
@@ -78,6 +79,7 @@ impl Translator for NoTranslator {
         _source: &str,
         _target: &str,
         blocks: Vec<Vec<String>>,
+        _bare: Vec<Vec<bool>>,
         _owner: &str,
     ) -> Answer<Blocks> {
         Box::pin(async move { Ok(blocks.iter().map(|_| None).collect()) })
@@ -227,12 +229,13 @@ mod swift {
             source: &str,
             target: &str,
             blocks: Vec<Vec<String>>,
+            bare: Vec<Vec<bool>>,
             owner: &str,
         ) -> Answer<Blocks> {
             let count = blocks.len();
             let reply = call(
                 "translateBlocks",
-                json!({ "source": source, "target": target, "owner": owner, "blocks": blocks }),
+                json!({ "source": source, "target": target, "owner": owner, "blocks": blocks, "bare": bare }),
             );
             Box::pin(async move {
                 let value = reply.await?;

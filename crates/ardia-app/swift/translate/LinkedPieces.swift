@@ -11,7 +11,7 @@ enum LinkedPieces {
     return text
   }
 
-  static func parts(of translated: AttributedString, over pieces: [String]) -> [String]? {
+  static func parts(of translated: AttributedString, over pieces: [String], bare: [Bool]) -> [String]? {
     var parts = Array(repeating: "", count: pieces.count)
     var tagged = Array(repeating: false, count: pieces.count)
     var last: Int?
@@ -31,7 +31,14 @@ enum LinkedPieces {
       parts[i] += words
       last = i
     }
-    guard !tagged.contains(false), !parts.contains(where: { $0.allSatisfy(\.isWhitespace) }) else { return nil }
+    guard last != nil else { return nil }
+    for i in pieces.indices {
+      if tagged[i] {
+        guard !parts[i].allSatisfy(\.isWhitespace) else { return nil }
+      } else {
+        guard bare[i], pieces[i].split(whereSeparator: \.isWhitespace).count <= 3 else { return nil }
+      }
+    }
     return parts
   }
 }

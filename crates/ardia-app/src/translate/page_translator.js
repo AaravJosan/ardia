@@ -269,7 +269,7 @@ if (!window[KEY]) {
             this.byId.set(id, node);
             this.records.set(node, previous);
             const text = preservesSpace(node.parentElement) ? node.nodeValue : node.nodeValue.replace(SPACE_RUN, " ");
-            pieces.push([id, spaced ? " " + text : text]);
+            pieces.push([id, spaced ? " " + text : text, node.parentElement === block]);
             chars += node.nodeValue.length;
           }
           pieces[0][1] = pieces[0][1].trimStart();
