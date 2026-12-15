@@ -7,8 +7,8 @@ use ardia_state::clean_up::{
 };
 use ardia_state::settings::SettingsPatch;
 use gpui::{
-    AnyElement, FontWeight, Hsla, IntoElement, MouseButton, ParentElement, SharedString, Styled,
-    div, hsla, prelude::*,
+    AnyElement, FontWeight, IntoElement, MouseButton, ParentElement, SharedString, Styled, div,
+    prelude::*,
 };
 
 use crate::msg::{Emit, Msg};
@@ -28,14 +28,6 @@ thread_local! {
 
 pub fn shown_count(candidates: usize, wanted: bool, declined: bool) -> Option<usize> {
     (wanted && !declined && candidates >= UPSELL_MIN).then_some(candidates)
-}
-
-fn group_fill(dark: bool) -> (Hsla, Hsla) {
-    if dark {
-        (hsla(0., 0., 1., 0.10), hsla(0., 0., 1., 0.10))
-    } else {
-        (hsla(0., 0., 0., 0.05), hsla(0., 0., 0., 0.10))
-    }
 }
 
 fn decline(window: &mut gpui::Window) {
@@ -195,7 +187,6 @@ pub fn upsell(c: &Chrome) -> Option<AnyElement> {
         ardia_telemetry::counts::count("clean_up_suggestion_shows");
     }
     let p = *c.p;
-    let (fill, stroke) = group_fill(c.look.dark);
     let close_tabs = clean_up_messages(&c.window.id, candidates);
     let daily = Msg::Store(Action::UpdateSettings {
         patch: SettingsPatch::new().set("cleanUpInactiveTabsAfterMinutes", DAILY_CLEAN_UP_MINUTES),
@@ -214,9 +205,9 @@ pub fn upsell(c: &Chrome) -> Option<AnyElement> {
             .mt(px(CARD_TOP))
             .p(px(CARD_PAD))
             .rounded(px(CARD_RADIUS))
-            .bg(fill)
+            .bg(p.group_box)
             .border(px(0.5))
-            .border_color(stroke)
+            .border_color(p.group_stroke)
             .flex()
             .flex_col()
             .gap(px(CARD_GAP))
