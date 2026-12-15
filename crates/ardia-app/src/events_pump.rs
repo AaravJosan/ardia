@@ -2736,9 +2736,8 @@ impl AppCoordinator {
         };
         let original = std::mem::take(&mut info.url);
         info.url = rewrite.clone().unwrap_or_else(|| original.clone());
-        let keys = self.page_link_keys(tab, disposition);
         let page_route = opener_is_showing
-            .then(|| self.page_link_route(window, opener.as_ref(), disposition, &original, keys));
+            .then(|| self.page_link_route(tab, window, opener.as_ref(), disposition, &original));
         let profile = pending.profile.clone().or_else(|| {
             state
                 .tab(pending.opener.as_str())
@@ -2753,7 +2752,6 @@ impl AppCoordinator {
             page_route,
             original,
             rewrite,
-            keys,
             mouse_seq: crate::peek_links::last_mouse_up().seq,
             peek: state
                 .window(window.as_str())
