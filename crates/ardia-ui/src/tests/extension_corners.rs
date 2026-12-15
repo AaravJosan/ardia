@@ -177,6 +177,7 @@ fn an_extension_side_panel_clips_its_page_to_the_card_bottom_corners(cx: &mut Te
     browser.host.set_side_panel(
         browser.window.clone(),
         Some(SidePanelView {
+            opened: 1,
             extension_id: "a".into(),
             title: "Alpha".into(),
             icon: None,
@@ -267,6 +268,7 @@ fn open_side_panel(browser: &Browser, raw: usize) {
     browser.host.set_side_panel(
         browser.window.clone(),
         Some(SidePanelView {
+            opened: 1,
             extension_id: "a".into(),
             title: "Alpha".into(),
             icon: None,

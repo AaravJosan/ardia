@@ -296,7 +296,7 @@ pub enum HostCall {
 }
 
 type PopupRecord = (String, String, usize, (f32, f32), bool);
-type SidePanelRecord = (String, String, Option<Arc<Image>>, usize);
+type SidePanelRecord = (u64, String, String, Option<Arc<Image>>, usize);
 
 pub struct HookAsk {
     pub id: String,
@@ -1098,6 +1098,7 @@ impl MockUiHost {
                 Some(panel) => recorded.side_panels.insert(
                     window,
                     (
+                        panel.opened,
                         panel.extension_id,
                         panel.title,
                         panel.icon,
@@ -2321,9 +2322,10 @@ impl UiHost for MockUiHost {
     }
 
     fn side_panel(&self, window_id: &WindowId) -> Option<crate::host_data::SidePanelView> {
-        let (extension_id, title, icon, view) =
+        let (opened, extension_id, title, icon, view) =
             self.recorded.lock().side_panels.get(window_id).cloned()?;
         Some(crate::host_data::SidePanelView {
+            opened,
             extension_id,
             title,
             icon,
