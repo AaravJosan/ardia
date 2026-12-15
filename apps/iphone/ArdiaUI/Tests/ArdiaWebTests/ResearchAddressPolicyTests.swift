@@ -242,7 +242,7 @@ nonisolated final class FakeWeb: @unchecked Sendable {
     #expect(content == nil || !content!.text.contains("display: block"))
   }
 
-  @Test func authenticatedConnectTunnelForwardsToCheckedRouteAndRejectsUnauthenticated() async throws {
+  @Test(.timeLimit(.minutes(1))) func authenticatedConnectTunnelForwardsToCheckedRouteAndRejectsUnauthenticated() async throws {
     let web = try await FakeWeb()
     web.page("public.example/tunnel", "Belem tower")
     let proxy = ResearchProxy(resolve: FakeWeb.names, route: web.route)
@@ -259,21 +259,26 @@ nonisolated final class FakeWeb: @unchecked Sendable {
   private static func rawRoundTrip(to endpoint: NWEndpoint, send text: String) async throws -> String {
     let queue = DispatchQueue(label: "ardia.research.test.tunnel")
     let connection = NWConnection(to: endpoint, using: .tcp)
-    return try await withCheckedThrowingContinuation { continuation in
-      let reader = RawRoundTripReader(connection: connection, continuation: continuation)
-      queue.asyncAfter(deadline: .now() + 3) { reader.finishWithBuffer() }
-      connection.stateUpdateHandler = { state in
-        switch state {
-        case .ready:
-          connection.send(content: Data(text.utf8), completion: .contentProcessed { error in
-            if let error { return reader.finish(.failure(error)) }
-            reader.readMore()
-          })
-        case .failed(let error): reader.finish(.failure(error))
-        default: break
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        let reader = RawRoundTripReader(connection: connection, continuation: continuation)
+        connection.stateUpdateHandler = { state in
+          switch state {
+          case .ready:
+            connection.send(content: Data(text.utf8), completion: .contentProcessed { error in
+              if let error { return reader.finish(.failure(error)) }
+              reader.readMore()
+            })
+          case .failed(let error): reader.finish(.failure(error))
+          case .cancelled: reader.finishWithBuffer()
+          default: break
+          }
         }
+        connection.start(queue: queue)
+        if Task.isCancelled { connection.cancel() }
       }
-      connection.start(queue: queue)
+    } onCancel: {
+      connection.cancel()
     }
   }
 }
