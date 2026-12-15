@@ -1372,16 +1372,15 @@ bool Listening() {
   return Decide(@{@"question" : @"listening"}, false);
 }
 
-bool FrontWindowIsFullScreen(ArdiaCoreProfile *profile) {
+bool FrontWindowIsFullScreen() {
   NSArray<ArdiaCoreWindow *> *windows = [Windows() liveObjects];
   for (NSWindow *window in NSApp.orderedWindows)
     for (ArdiaCoreWindow *core in windows)
-      if (core.window == window && core.activeProfile == profile)
-        return (window.styleMask & NSWindowStyleMaskFullScreen) || core.actedFullScreen;
+      if (core.window == window) return (window.styleMask & NSWindowStyleMaskFullScreen) || core.actedFullScreen;
   return false;
 }
 
-void ChromeMakesAppWindow(ArdiaCoreProfile *profile) {
+void ChromeMakesAppWindow() {
   static bool joinFullScreenSpace = false;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
@@ -1394,7 +1393,7 @@ void ChromeMakesAppWindow(ArdiaCoreProfile *profile) {
       };
     });
   });
-  joinFullScreenSpace = FrontWindowIsFullScreen(profile);
+  joinFullScreenSpace = FrontWindowIsFullScreen();
   dispatch_async(dispatch_get_main_queue(), ^{ joinFullScreenSpace = false; });
 }
 
@@ -1445,7 +1444,7 @@ void ChromeMakesAppWindow(ArdiaCoreProfile *profile) {
 }
 
 - (ArdiaCoreWindow *)engineWindowForNewBrowserOfProfile:(ArdiaCoreProfile *)profile type:(NSString *)type {
-  if ([type isEqualToString:@"app"]) ChromeMakesAppWindow(profile);
+  if ([type isEqualToString:@"app"]) ChromeMakesAppWindow();
   const uint64_t profileId = ProfileIdent(profile);
   const uint64_t answer = Hosted() && gHost.new_window ? gHost.new_window(gHost.context, profileId, type.UTF8String ?: "") : 0;
   if (!answer) return nil;
