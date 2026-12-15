@@ -2280,6 +2280,10 @@ impl BrowserWindowView {
             if !self.panel.is_hero() {
                 self.sync_hero(window, cx);
             }
+            self.host
+                .extension_command(crate::host::ExtensionCommand::ClosePopup(
+                    self.window_id.clone(),
+                ));
             self.panel.focus_hero(true, window, cx);
             cx.notify();
             return;
