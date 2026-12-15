@@ -55,10 +55,6 @@ pub fn without_default_zooms<K>(zooms: &mut std::collections::HashMap<K, f64>, d
     zooms.retain(|_, kept| (*kept - default).abs() >= 0.001);
 }
 
-/// Whether a live page that shows `page` moves when the default page zoom goes
-/// from `was` to `now`. It follows when it sits at the old default, whatever
-/// its host: a page with a zoom of its own, a host's saved site zoom included,
-/// keeps it. This is the rule the session and the app's cache already use.
 pub fn follows_default_zoom(page: f64, was: f64, now: f64) -> bool {
     (page - was).abs() < 0.001 && (page - now).abs() >= 0.001
 }
