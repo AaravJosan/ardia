@@ -352,6 +352,7 @@ impl Tx<'_> {
                 .filter_map(|id| self.s.groups.get(id).cloned()),
         );
         let tabs = g.tab_ids.clone();
+        self.clear_split_origins_for(&tabs);
         for tab in &tabs {
             self.move_tab(tab, window, usize::MAX)?;
         }
