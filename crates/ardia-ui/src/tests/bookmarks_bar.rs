@@ -877,7 +877,7 @@ fn the_sidebar_fields_find_searches_the_visible_peek(cx: &mut TestAppContext) {
             from_sync: false,
         },
     );
-    let tab = browser.new_tab(cx, "https://field.example/");
+    let tab = browser.new_tab(cx, "file:///field.html");
     browser.act(
         cx,
         Action::OpenPeek {

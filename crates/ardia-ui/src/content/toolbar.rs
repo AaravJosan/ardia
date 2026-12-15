@@ -614,7 +614,15 @@ pub struct PageAction {
 pub fn page_action(c: &Chrome, tab: &Tab) -> PageAction {
     use ardia_state::settings::AddressBarAction;
     let settings = &c.state.settings;
-    let on_site = crate::site::model::site_origin(&tab.url).is_some();
+    let on_site = || {
+        let target = c
+            .state
+            .shown_peek(c.window.id.as_str())
+            .filter(|_| c.is_active(&tab.id))
+            .and_then(|peek| c.state.tab(peek.tab_id.as_str()))
+            .map_or(tab, |page| page.as_ref());
+        crate::site::model::site_origin(&target.url).is_some()
+    };
     let action = |toolbar_id: &'static str,
                   field_id: &'static str,
                   glyph: Icon,
@@ -644,10 +652,10 @@ pub fn page_action(c: &Chrome, tab: &Tab) -> PageAction {
                 "bookmarkPage",
             )
         }
-        AddressBarAction::Share if on_site && cfg!(target_os = "macos") => {
+        AddressBarAction::Share if cfg!(target_os = "macos") && on_site() => {
             action("url-share", "field-share", Icon::Share, "Share…", "share")
         }
-        AddressBarAction::FindOnPage if on_site => action(
+        AddressBarAction::FindOnPage if on_site() => action(
             "url-find",
             "field-find",
             Icon::Search,

@@ -1147,7 +1147,11 @@ fn setting_popup(
     options: rows::Options,
 ) -> AnyElement {
     let current = text_value(&view.state.settings, key);
-    static_choice_popup(view, row, &current, options, 120., false, move |value| {
+    let current = match (key, current.as_str()) {
+        ("addressBarAction", "share") if !cfg!(target_os = "macos") => "copyLink",
+        (_, value) => value,
+    };
+    static_choice_popup(view, row, current, options, 120., false, move |value| {
         vec![set(key, value.to_owned())]
     })
 }
