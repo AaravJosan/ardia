@@ -1047,6 +1047,21 @@ fn blocked_popups_follow_the_capturing_pane_through_resize(cx: &mut TestAppConte
 
 #[cfg(target_os = "linux")]
 #[gpui::test]
+fn right_clicking_a_badge_in_the_address_field_opens_the_url_menu(cx: &mut TestAppContext) {
+    let (_scene, b, tabs) = toolbar_scene(cx, true, WindowKind::Main);
+    draw_as(Some(Platform::Linux));
+    resize(&b, cx, 1600., 600.);
+    let at = b.bounds(cx, "url-lock").expect("visible warning").center();
+    let mut window = visual(&b, cx);
+    window.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(window.take_window_menu(), None);
+    let menu = b.view(cx, |view| view.ui.menu.clone());
+    assert!(matches!(menu, Some((MenuTarget::UrlBar(tab, _), _)) if tab == tabs[0]));
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
 fn right_clicking_narrow_pane_badges_does_not_open_the_window_menu(cx: &mut TestAppContext) {
     let (_scene, b, tabs) = toolbar_scene(cx, true, WindowKind::Incognito);
     draw_as(Some(Platform::Linux));

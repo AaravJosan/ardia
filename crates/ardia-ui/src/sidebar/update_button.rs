@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use crate::scale::px;
-use crate::sidebar::header::window_menu;
 use ardia_theme::SelectedTabGlow;
 use gpui::{
     Animation, AnimationExt, AnyElement, ElementId, FontWeight, IntoElement, MouseButton,
@@ -236,7 +235,6 @@ pub fn update_button(c: &Chrome, fit: Fit) -> Option<AnyElement> {
                 )))
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, window_menu::control_press)
             .on_click(move |_, _, _| {
                 host.update_command(crate::host::UpdateCommand::Install);
             })

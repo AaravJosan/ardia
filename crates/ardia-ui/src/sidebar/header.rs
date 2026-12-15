@@ -790,7 +790,9 @@ fn header_tools(c: &Chrome, show_incognito: bool) -> Vec<AnyElement> {
         out.push(
             div()
                 .debug_selector(|| "arc-sidebar-toggle".into())
-                .on_mouse_down(MouseButton::Right, window_menu::control_press)
+                .when(c.layout.peek.is_none(), |this| {
+                    this.on_mouse_down(MouseButton::Right, window_menu::control_press)
+                })
                 .absolute()
                 .left(px(toggle_place.left))
                 .top(px(toggle_place.top))
@@ -989,6 +991,9 @@ pub fn header(c: &Chrome) -> AnyElement {
         .when_some(update, |this, update| {
             this.child(
                 div()
+                    .when(c.layout.peek.is_none(), |this| {
+                        this.on_mouse_down(MouseButton::Right, window_menu::control_press)
+                    })
                     .flex_none()
                     .h(px(DOWNLOADS_SIZE))
                     .flex()

@@ -2008,6 +2008,7 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
             div()
                 .absolute()
                 .left(px(left))
+                .on_mouse_down(MouseButton::Right, window_menu::control_press)
                 .top(px(row.center - crate::sidebar::update_button::HEIGHT / 2.0))
                 .child(button),
         );

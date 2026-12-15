@@ -73,7 +73,6 @@ impl PaneBadges {
                 .id(id)
                 .debug_selector(move || id.into())
                 .flex_none()
-                .on_mouse_down(MouseButton::Right, window_menu::control_press)
                 .ml(px(margin))
                 .w(px(LOCK_WIDTH.min(height)))
                 .h(px(height))
@@ -218,6 +217,7 @@ pub(super) fn pane_buttons(
     let square = row.button.min(available);
     div()
         .id("toolbar-pane-buttons")
+        .on_mouse_down(MouseButton::Right, window_menu::control_press)
         .absolute()
         .right(px(right.min(available - square)))
         .top(px(row.center - square / 2.0))
@@ -358,7 +358,6 @@ pub fn pane_controls(
         })
         .id(split_id)
         .debug_selector(move || format!("{split_id}:{split_selector}"))
-        .on_mouse_down(MouseButton::Right, window_menu::control_press)
         .a11y_button(title.clone())
         .flex_none()
         .size(px(look.square))
@@ -409,7 +408,6 @@ pub fn pane_controls(
         div()
             .flex_none()
             .debug_selector(move || format!("{close_id}:{close_selector}"))
-            .on_mouse_down(MouseButton::Right, window_menu::control_press)
             .child(
                 IconButton::new(close_id, Icon::XMark, c.p)
                     .square(look.square, look.radius)

@@ -169,7 +169,8 @@ pub(super) fn trailing(
     layout: Trailing,
 ) -> AnyElement {
     let row = bar.row;
-    let controls = trailing_row(bar, tab, actions, items, "toolbar-trailing");
+    let controls = trailing_row(bar, tab, actions, items, "toolbar-trailing")
+        .on_mouse_down(MouseButton::Right, window_menu::control_press);
     let window = bar.c.window.id.as_str();
     let top = px(row.center - row.extension_button / 2.0);
     let key = Some(tab.id.as_str());
@@ -215,7 +216,6 @@ pub(super) fn trailing_row(
     div()
         .id(id)
         .debug_selector(move || id.into())
-        .on_mouse_down(MouseButton::Right, window_menu::control_press)
         .h(px(row.extension_button))
         .flex()
         .items_center()
