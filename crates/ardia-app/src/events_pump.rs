@@ -2839,10 +2839,19 @@ impl AppCoordinator {
         if let Some(window) = sheltered {
             let placeholder = self.bridge.lock().placeholders.remove(&window);
             if let Some(placeholder) = placeholder {
-                self.dispatch_quietly(Action::CloseTabs {
-                    tabs: vec![placeholder],
-                    last_closes_window: true,
-                });
+                let only_placeholder = self
+                    .store
+                    .snapshot()
+                    .window(window.as_str())
+                    .is_some_and(|w| w.tab_ids.as_slice() == std::slice::from_ref(&placeholder));
+                if only_placeholder {
+                    self.dispatch_quietly(Action::CloseWindow { window });
+                } else {
+                    self.dispatch_quietly(Action::CloseTabs {
+                        tabs: vec![placeholder],
+                        last_closes_window: true,
+                    });
+                }
             }
             return;
         }

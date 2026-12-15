@@ -1,9 +1,9 @@
 use ardia_app::CoordinatorConfig;
 use ardia_app::close_warnings::leaves_empty_window;
-use ardia_engine::MockBrowserEngine;
+use ardia_engine::{BrowserEngine, EngineEvent, MockBrowserEngine, OpenTab};
 use ardia_state::actions::Action;
 use ardia_state::settings::SettingsPatch;
-use ardia_state::windows::CommandBarState;
+use ardia_state::windows::{CommandBarState, WindowKind};
 use ardia_state::{TabId, WindowId};
 use serde_json::json;
 
@@ -59,6 +59,30 @@ fn an_engine_set_to_never_keeps_the_window_when_cmd_w_closes_the_last_tab() {
             .active_tab(window.as_str())
             .is_some_and(|t| state.is_empty_card_tab(t))
     );
+}
+
+#[test]
+fn a_private_tab_closing_before_adoption_removes_its_shelter_even_under_never() {
+    let h = harness(Some(false));
+    assert!(h.state().last_tab_keeps_window);
+    let window = h.app.engine_window(&h.window()).unwrap();
+    let default = h.engine.default_profile().unwrap();
+    let profile = futures::executor::block_on(h.engine.off_the_record_profile(default)).unwrap();
+    let tab = h
+        .engine
+        .open_tab(
+            window,
+            OpenTab {
+                url: "https://stray.example/".into(),
+                profile,
+                foreground: false,
+                container: None,
+            },
+        )
+        .unwrap();
+    h.engine.emit(EngineEvent::TabWillClose { tab });
+    h.pump();
+    assert!(h.windows(WindowKind::Incognito).is_empty());
 }
 
 #[test]
