@@ -199,6 +199,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ubuntu_sans_desktop_weights_have_distinct_glyphs_when_installed() {
+        use gpui::{FontWeight, PlatformTextSystem, RenderGlyphParams, point, px};
+        let file = Path::new("/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf");
+        if !file.exists() {
+            return;
+        }
+        let text = crate::linux::CosmicTextSystem::new_without_system_fonts("Ubuntu Sans");
+        text.add_fonts(vec![std::fs::read(file).unwrap().into()])
+            .unwrap();
+        let render = |weight| {
+            let mut font = gpui::font(".SystemUIFont");
+            font.weight = weight;
+            let font_id = text.font_id(&font).unwrap();
+            assert_eq!(font_id, text.font_id(&font).unwrap());
+            assert_eq!(text.font_weight_and_style(font_id).unwrap().0, weight);
+            let line = text.layout_line("H", px(32.), &[gpui::FontRun { len: 1, font_id }]);
+            assert_eq!(line.runs[0].font_id, font_id);
+            let params = RenderGlyphParams {
+                font_id,
+                glyph_id: text.glyph_for_char(font_id, 'H').unwrap(),
+                font_size: px(32.),
+                subpixel_variant: point(0, 0),
+                scale_factor: 1.,
+                is_emoji: false,
+                subpixel_rendering: false,
+                dilation: 0,
+            };
+            let bounds = text.glyph_raster_bounds(&params).unwrap();
+            let (_, pixels) = text.rasterize_glyph(&params, bounds).unwrap();
+            pixels.into_iter().map(u32::from).sum::<u32>()
+        };
+        assert!(render(FontWeight::BOLD) > render(FontWeight::NORMAL));
+    }
+
+    #[test]
     fn generic_families_resolve_to_installed_faces() {
         use gpui::PlatformTextSystem;
         let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/linux/test-fonts.conf");
