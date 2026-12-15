@@ -18,10 +18,11 @@ namespace ardia_pip {
 NSString *const kZoomDefault = @"ACPictureInPictureZoom";
 
 void StyleVideoClip(CALayer *layer) {
-  layer.cornerCurve = kCACornerCurveCircular;
+  const BOOL contrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+  layer.cornerCurve = kCACornerCurveContinuous;
   layer.masksToBounds = YES;
-  layer.borderWidth = 1;
-  layer.borderColor = [NSColor colorWithWhite:1 alpha:0.17].CGColor;
+  layer.borderWidth = contrast ? 1 : 0;
+  layer.borderColor = [NSColor colorWithWhite:1 alpha:0.5].CGColor;
 }
 
 }
@@ -278,7 +279,7 @@ NSString *CornerName(int corner) {
 }
 
 - (CGFloat)cornerRadius {
-  return ardia_pip_throw::CornerRadius(ThrowRect(_window.frame), ThrowRect([self homeScreen].visibleFrame));
+  return ardia_pip_throw::kWindowRadius;
 }
 
 - (void)fitCorners:(BOOL)animated {
@@ -506,7 +507,6 @@ NSString *CornerName(int corner) {
 
 - (void)throwTo:(NSRect)target velocity:(NSPoint)velocity corner:(int)corner {
   [self stopMotion];
-  [self bendCornersTo:ardia_pip_throw::kFreeRadius animated:NO];
   [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(settle) object:nil];
   _sawDrag = NO;
   if (_stashedEdge != ArdiaPiPEdgeNone) [self setStashedEdge:ArdiaPiPEdgeNone];
