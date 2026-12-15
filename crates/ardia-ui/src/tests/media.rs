@@ -774,35 +774,15 @@ fn the_sidebar_players_glass_shadow_is_not_cut_at_the_card(cx: &mut TestAppConte
     .expect("open");
 }
 
-#[gpui::test]
-fn the_sidebar_players_close_button_sits_concentric_in_the_cards_corner(cx: &mut TestAppContext) {
-    let browser = Browser::open(cx);
-    let first = browser.active();
-    let music = browser.new_tab(cx, "https://music.example.com/play");
-    browser.act(cx, Action::ActivateTab { tab: music.clone() });
-    browser
-        .host
-        .set_now_playing(&music, Some(playing()), crate::media::mini_player::now_ms());
-    browser.act(cx, Action::ActivateTab { tab: first });
-    browser.redraw(cx);
+fn reveal_the_card(browser: &Browser, cx: &mut TestAppContext) {
     let card = browser.bounds(cx, "sidebar-player").expect("the player");
-    let close = browser
-        .bounds(cx, "sidebar-player-close")
-        .expect("the close button");
-    let top = f32::from(close.origin.y - card.origin.y);
-    let right = f32::from((card.origin.x + card.size.width) - (close.origin.x + close.size.width));
-    let slot = browser
-        .bounds(cx, "sidebar-player-close-slot")
-        .expect("the close button's slot");
-    assert!(
-        close.origin.x >= slot.origin.x,
-        "the close button stays inside its slot, clear of the title: {close:?} in {slot:?}"
-    );
-    let want = crate::media::sidebar_player::close_corner_inset();
-    assert!(
-        (top - want).abs() < 0.5 && (right - want).abs() < 0.5,
-        "close button insets: top {top}, right {right}, want {want} on both"
-    );
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_move(card.center(), None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    for _ in 0..4 {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(200));
+        browser.redraw(cx);
+    }
 }
 
 fn meet_call() -> NowPlaying {
@@ -833,6 +813,7 @@ fn on_a_call(browser: &Browser, tab: &ardia_state::TabId) {
 
 #[gpui::test]
 fn a_call_card_trades_pause_and_skips_for_the_tabs_mute(cx: &mut TestAppContext) {
+    crate::sidebar::motion_clock::step_by_hand();
     let sharing = super::page_chrome_counts::sharing_on("call-card");
     let browser = Browser::open(cx);
     let first = browser.active();
@@ -854,7 +835,7 @@ fn a_call_card_trades_pause_and_skips_for_the_tabs_mute(cx: &mut TestAppContext)
         .profile_id
         .clone();
     let key = format!("sidebar-player:{}:{}", browser.window, profile);
-    for gone in ["back", "ahead", "play:true", "play:false"] {
+    for gone in ["back", "ahead", "speed", "mute"] {
         assert!(
             browser
                 .bounds(cx, leaked(format!("{key}:{gone}")))
@@ -862,6 +843,14 @@ fn a_call_card_trades_pause_and_skips_for_the_tabs_mute(cx: &mut TestAppContext)
             "a call has no {gone} button"
         );
     }
+    let nodes = super::a11y_scenes::tree(cx, browser.handle.into());
+    assert!(
+        !nodes
+            .iter()
+            .any(|node| node.label == "Pause" || node.label == "Play"),
+        "the call's artwork never pauses it"
+    );
+    reveal_the_card(&browser, cx);
     browser.click(cx, leaked(format!("{key}:call-mute")));
     let state = browser.state();
     let tab = state.tab(meet.as_str()).expect("the call's tab");
@@ -879,6 +868,7 @@ fn a_call_card_trades_pause_and_skips_for_the_tabs_mute(cx: &mut TestAppContext)
     );
     let taken = super::page_chrome_counts::taken(&sharing);
     assert_eq!(taken("media_card_call_mutes"), 1);
+    crate::sidebar::motion_clock::run_freely();
 }
 
 #[gpui::test]
@@ -909,7 +899,7 @@ fn a_live_stream_sharing_the_screen_keeps_its_playback_controls(cx: &mut TestApp
         .profile_id
         .clone();
     let key = format!("sidebar-player:{}:{}", browser.window, profile);
-    for kept in ["play:true", "play:false", "back", "ahead"] {
+    for kept in ["back", "ahead"] {
         assert!(
             browser
                 .bounds(cx, leaked(format!("{key}:{kept}")))
@@ -917,6 +907,11 @@ fn a_live_stream_sharing_the_screen_keeps_its_playback_controls(cx: &mut TestApp
             "a live stream keeps its {kept} button"
         );
     }
+    let nodes = super::a11y_scenes::tree(cx, browser.handle.into());
+    assert!(
+        nodes.iter().any(|node| node.label == "Pause"),
+        "a live stream's artwork still pauses it"
+    );
     assert!(
         browser
             .bounds(cx, leaked(format!("{key}:call-mute")))
@@ -984,6 +979,10 @@ fn a_pinned_calls_hover_player_shows_mute_not_pause_or_skips(cx: &mut TestAppCon
 }
 
 fn card_glass(browser: &Browser, cx: &mut TestAppContext) -> Vec<u64> {
+    let card = crate::media::compact::metrics(
+        ardia_theme::layout::DEFAULT_SIDEBAR_WIDTH - 2.0 * ardia_theme::layout::sidebar::INSET,
+    )
+    .height();
     cx.update_window(browser.handle.into(), |_, window, cx| {
         window.refresh();
         window.draw(cx).clear(cx);
@@ -997,10 +996,7 @@ fn card_glass(browser: &Browser, cx: &mut TestAppContext) -> Vec<u64> {
                 (region.corner_radius.0 - radius).abs() < 0.5
                     && (region.alpha - crate::primitives::glass::CONTROL_GLASS_STRENGTH).abs()
                         < 1e-3
-                    && (region.bounds.size.height.0 / scale
-                        - crate::media::sidebar_player::ROW_HEIGHT)
-                        .abs()
-                        < 0.5
+                    && (region.bounds.size.height.0 / scale - card).abs() < 0.5
             })
             .map(|region| region.id)
             .collect()

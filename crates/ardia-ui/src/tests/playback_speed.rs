@@ -135,3 +135,101 @@ fn the_speed_commands_step_the_shown_pages_media_and_do_nothing_without_it(
     run(&browser, cx, "playbackSpeed:normal");
     assert_eq!(rates_sent(&browser, &talk), [1.25, 1.5, 1.25, 1.0]);
 }
+
+fn settle(browser: &Browser, cx: &mut TestAppContext) {
+    for _ in 0..4 {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(100));
+        browser.redraw(cx);
+    }
+}
+
+fn press(browser: &Browser, cx: &mut TestAppContext, key: &str) {
+    let keystroke = gpui::Keystroke::parse(key).expect("a key");
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    visual.simulate_event(gpui::KeyUpEvent { keystroke });
+    visual.run_until_parked();
+}
+
+fn picker_shown(browser: &Browser, cx: &mut TestAppContext) -> bool {
+    browser.bounds(cx, "media-speed-picker").is_some()
+}
+
+#[gpui::test]
+fn the_cards_speed_opens_rate_choices_that_set_one_and_close(cx: &mut TestAppContext) {
+    crate::sidebar::motion_clock::step_by_hand();
+    let browser = Browser::open(cx);
+    let first = browser.active();
+    let talk = video_tab(&browser, cx, Some(1.0));
+    browser.act(cx, Action::ActivateTab { tab: first });
+    browser.redraw(cx);
+    let profile = browser
+        .state()
+        .window(browser.window.as_str())
+        .expect("window")
+        .profile_id
+        .clone();
+    let speed =
+        crate::tests::support::leaked(format!("sidebar-player:{}:{profile}:speed", browser.window));
+    let card = browser.bounds(cx, "sidebar-player").expect("card");
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_move(card.center(), None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    settle(&browser, cx);
+    assert!(!picker_shown(&browser, cx), "the speed rests as a label");
+
+    browser.click(cx, speed);
+    settle(&browser, cx);
+    assert!(picker_shown(&browser, cx), "a click lays out the rates");
+    browser.click(cx, "media-speed-rate-4");
+    assert_eq!(rates_sent(&browser, &talk), [1.5]);
+    settle(&browser, cx);
+    assert!(!picker_shown(&browser, cx), "choosing a rate closes them");
+
+    browser.click(cx, speed);
+    settle(&browser, cx);
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_move(
+        gpui::point(gpui::px(900.), gpui::px(600.)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    visual.run_until_parked();
+    settle(&browser, cx);
+    assert!(!picker_shown(&browser, cx), "leaving the card closes them");
+
+    browser
+        .handle
+        .update(cx, |view, window, cx| window.focus(&view.focus, cx))
+        .expect("the window is open");
+    cx.run_until_parked();
+    let mut steps = 0;
+    while browser
+        .bounds(cx, "focus-ring")
+        .zip(browser.bounds(cx, speed))
+        .is_none_or(|(ring, label)| {
+            let apart = ring.center() - label.center();
+            crate::scale::points(apart.x).abs() > 0.5 || crate::scale::points(apart.y).abs() > 0.5
+        })
+    {
+        browser
+            .handle
+            .update(cx, |_, window, cx| window.focus_next(cx))
+            .expect("open");
+        cx.run_until_parked();
+        steps += 1;
+        assert!(steps < 200, "focus order reaches the speed");
+    }
+    press(&browser, cx, "enter");
+    settle(&browser, cx);
+    assert!(picker_shown(&browser, cx), "Enter lays out the rates");
+    press(&browser, cx, "escape");
+    settle(&browser, cx);
+    assert!(!picker_shown(&browser, cx), "Escape closes them");
+    assert_eq!(rates_sent(&browser, &talk), [1.5]);
+    crate::sidebar::motion_clock::run_freely();
+}
