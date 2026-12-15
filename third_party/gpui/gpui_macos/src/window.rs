@@ -2134,7 +2134,11 @@ impl MacWindow {
         {
             drawable = frame_drawable::FrameDrawable::Unavailable;
         }
-        let composited = self.prepare_composited(&groups, &drawable);
+        let composited = if onset {
+            composited_groups::Prepared::none()
+        } else {
+            self.prepare_composited(&groups, &drawable)
+        };
         let mut this = self.0.lock();
         native_view_layout.apply_composited(&this, scene, composited.groups);
         native_view_layout.set_traffic_light(this.traffic_light_requests.for_frame());
