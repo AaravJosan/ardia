@@ -621,6 +621,31 @@ fn right_click_without_a_window_menu_keeps_the_sidebar_new_tab_menu(cx: &mut Tes
 
 #[cfg(target_os = "linux")]
 #[gpui::test]
+fn right_clicking_the_app_menu_on_the_strip_or_floating_sidebar_keeps_new_tab(
+    cx: &mut TestAppContext,
+) {
+    for (layout, floating) in [(&LAYOUTS[3], false), (&LAYOUTS[2], true)] {
+        let browser = open(cx, layout);
+        if floating {
+            super::support::float_the_sidebar(&browser, cx);
+            assert!(browser.bounds(cx, "peek-sidebar").is_some());
+        }
+        let at = browser.bounds(cx, "app-menu").expect("app menu").center();
+        let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+        visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        visual.run_until_parked();
+        assert_eq!(visual.take_window_menu(), None);
+        assert_eq!(
+            browser.view(cx, |view| view.ui.menu.clone()),
+            Some((crate::msg::MenuTarget::NewTab, at)),
+            "{}",
+            layout.name
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
 fn right_clicking_top_bar_controls_does_not_open_the_window_menu(cx: &mut TestAppContext) {
     for layout in LAYOUTS {
         let browser = open(cx, layout);

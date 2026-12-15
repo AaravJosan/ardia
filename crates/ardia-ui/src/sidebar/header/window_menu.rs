@@ -19,6 +19,11 @@ fn available(window: &Window) -> bool {
     )
 }
 
+pub fn guard(button: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    use gpui::{InteractiveElement, MouseButton};
+    button.on_mouse_down(MouseButton::Right, control_press)
+}
+
 pub fn control_press(_: &MouseDownEvent, window: &mut Window, cx: &mut App) {
     if available(window) {
         cx.stop_propagation();

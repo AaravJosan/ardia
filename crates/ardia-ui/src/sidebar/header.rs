@@ -194,6 +194,7 @@ fn nav_width(c: &Chrome) -> f32 {
 fn header_menu_button(c: &Chrome, center: [f32; 2]) -> Option<AnyElement> {
     header_menu(c).then(|| {
         crate::window::caption_buttons::HeaderMenu {
+            docked: c.layout.peek.is_none(),
             emit: c.emit.clone(),
             p: *c.p,
             look: crate::window::caption_buttons::MenuLook {
