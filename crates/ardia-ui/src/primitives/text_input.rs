@@ -4599,7 +4599,10 @@ mod tests {
         });
         cx.run_until_parked();
         let painted = cx.update(|window, cx| {
-            input.update(cx, |i, cx| i.bounds_for_range(0..0, bounds, window, cx))
+            input.update(cx, |i, cx| {
+                assert!(i.viewport.layout().is_some());
+                i.bounds_for_range(0..0, bounds, window, cx)
+            })
         });
         assert_eq!(painted.map(|b| b.origin), Some(bounds.origin));
     }
