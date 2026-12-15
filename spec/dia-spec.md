@@ -415,6 +415,8 @@ recording: of three unpinned tabs, the two unselected close and the selected one
   already there). A control with a fill of its own at rest (a pinned tile, a pill, push, stepper or close button)
   cross-fades from that fill to the hover fill on the same timing. The ✕ on a hovered row fades in over 100 ms.
   Menu rows and glass tiles keep their instant highlight.
+  Since 2026-12-15 the highlight on sidebar rows, the New Tab row and pinned tiles clears the moment the pointer
+  leaves, with no trail; it still lights in 50 ms.
 - Reduce Motion: no scale, and the highlight switches with no fade.
 - Ours: `components/ui/motion.ts` (`buttonMotion`, `hoverFade`, `usePressScaleMotion`, `useHoverFill`),
   `ui/HoverFill.tsx` (`HoverFill`, `HoverSwap`), `ui/HoverSlot.tsx`; `ui/pressFeedback.test.mjs`.

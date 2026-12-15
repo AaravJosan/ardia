@@ -593,7 +593,7 @@ pub fn hover_fade(window_key: &str, item: &str) -> (f32, bool) {
             .or_insert_with(|| crate::primitives::tokens::Tween::at(0.0));
         let target = if shown { 1.0 } else { 0.0 };
         if (tween.to - target).abs() > f32::EPSILON {
-            crate::primitives::controls::hover_fill_tween(tween, shown, false, now);
+            crate::primitives::controls::hover_fill_tween(tween, shown, !shown, now);
         }
         let value = tween.value(now);
         let running = tween.running(now);
@@ -739,6 +739,17 @@ pub fn engine_mark(c: &Chrome, tab: &Tab, size: f32) -> Option<gpui::AnyElement>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_the_pointer_left_drops_its_highlight_at_once() {
+        let key = ("left-window".to_owned(), "tab".to_owned());
+        FADES.with(|cell| {
+            cell.borrow_mut()
+                .insert(key.clone(), crate::primitives::tokens::Tween::at(1.0));
+        });
+        assert_eq!(hover_fade(&key.0, &key.1), (0.0, false));
+        assert!(FADES.with(|cell| !cell.borrow().contains_key(&key)));
+    }
 
     #[test]
     fn a_favicon_on_the_dark_selected_pill_is_lifted_against_the_pill_not_the_sidebar() {
