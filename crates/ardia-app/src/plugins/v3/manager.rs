@@ -9,7 +9,7 @@ use ardia_telemetry::plugins_v3::{self as telemetry, Event, Failure, Timing};
 use ardia_ui::shell_widgets::{WidgetPolicy, plugin_widgets};
 use parking_lot::{Mutex, RwLock};
 
-use super::discovery::{self, Found, Source};
+use super::discovery::{self, Source};
 use super::env::V3Env;
 use super::grants::{self, GrantBook};
 use super::host::{self, CtxParts, PluginCtx, ThemeInfo};
@@ -22,7 +22,7 @@ pub const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 pub const SHUTDOWN_BUDGET: Duration = Duration::from_secs(4);
 pub const CLOSING: &str = "Ardia is closing";
 pub const STALE_REVIEW: &str =
-    "It changed while you were reviewing it. Review the updated card first, then turn it on.";
+    "It changed while you were reviewing it. Check What it gets on its page, then turn it on.";
 
 #[path = "manager_ops.rs"]
 mod ops;
@@ -35,6 +35,10 @@ mod safe;
 mod catalog;
 #[path = "manager_delivery.rs"]
 mod delivery;
+#[path = "manager_entry.rs"]
+mod entry;
+
+use entry::{Entry, still_approved};
 
 pub use ops::theme_info;
 pub use safe::Inspected;
@@ -52,13 +56,6 @@ struct Running {
     source: Source,
     dir: PathBuf,
     pillars: Option<Arc<Pillars>>,
-}
-
-struct Entry {
-    found: Found,
-    running: Option<Running>,
-    problems: Vec<String>,
-    announced: bool,
 }
 
 #[derive(Clone, Default)]
@@ -101,6 +98,11 @@ pub struct Manager {
     stopped: AtomicBool,
     pending_work: AtomicUsize,
     folder_watch: Mutex<Option<Arc<crate::folder_watch::FolderWatcher>>>,
+    journal: Arc<super::event_journal::EventJournal>,
+    journal_watch: Mutex<Option<super::env::Guard>>,
+    profile_gate: Arc<host::storage::ProfileStoreGate>,
+    file_image_limiter: Arc<crate::shell::ImageFetchLimiter>,
+    image_budgets: Mutex<BTreeMap<String, Arc<super::image_loader::PluginImageBudget>>>,
     cdp_routes: Arc<host::cdp::Routes>,
     pillar_shared: Arc<pillars::Shared>,
     safe_mode: Mutex<Option<super::safe_mode::SafeModeReason>>,
@@ -112,7 +114,9 @@ pub struct Manager {
     official_transport: Mutex<Option<Arc<dyn crate::plugins::official::Download>>>,
     intact_cache: Mutex<BTreeMap<String, IntactCacheEntry>>,
     #[cfg(test)]
-    intact_hash_passes: AtomicUsize,
+    tree_hashes_before: AtomicUsize,
+    #[cfg(test)]
+    hashes_during_discovery: AtomicUsize,
 }
 
 struct WorkGuard(Arc<Manager>);
@@ -147,7 +151,15 @@ impl Manager {
             Arc::new(crate::plugins::official::HttpDownload)
                 as Arc<dyn crate::plugins::official::Download>
         });
-        Arc::new(Manager {
+        let journal = Arc::new(super::event_journal::EventJournal::open(
+            &config.data_dir,
+            config.persist_grants,
+        ));
+        #[cfg(test)]
+        let tree_hashes_before = crate::plugins::official::tree_hashes_beneath(
+            &discovery::roots(&config.data_dir, &config.config_dir)[1].0,
+        );
+        let manager = Arc::new(Manager {
             config,
             env,
             ui,
@@ -159,6 +171,13 @@ impl Manager {
             stopped: AtomicBool::new(false),
             pending_work: AtomicUsize::new(0),
             folder_watch: Mutex::new(None),
+            journal,
+            journal_watch: Mutex::new(None),
+            profile_gate: Arc::default(),
+            file_image_limiter: crate::shell::ImageFetchLimiter::new(
+                super::image_loader::MAX_CONCURRENT_FILE_IMAGE_LOADS,
+            ),
+            image_budgets: Mutex::new(BTreeMap::new()),
             cdp_routes: Arc::default(),
             pillar_shared,
             safe_mode: Mutex::new(None),
@@ -170,8 +189,17 @@ impl Manager {
             official_transport: Mutex::new(official_transport),
             intact_cache: Mutex::new(BTreeMap::new()),
             #[cfg(test)]
-            intact_hash_passes: AtomicUsize::new(0),
-        })
+            tree_hashes_before: AtomicUsize::new(tree_hashes_before),
+            #[cfg(test)]
+            hashes_during_discovery: AtomicUsize::new(0),
+        });
+        manager.start_journal_watch();
+        manager
+    }
+
+    #[cfg(test)]
+    pub(super) fn folder_watcher(&self) -> Option<Arc<crate::folder_watch::FolderWatcher>> {
+        self.folder_watch.lock().clone()
     }
 
     #[cfg(test)]
@@ -181,12 +209,21 @@ impl Manager {
 
     #[cfg(test)]
     pub fn intact_hash_passes(&self) -> usize {
-        self.intact_hash_passes.load(Ordering::Acquire)
+        crate::plugins::official::tree_hashes_beneath(&self.official_root())
+            - self.tree_hashes_before.load(Ordering::Acquire)
+    }
+
+    #[cfg(test)]
+    pub fn intact_hash_passes_during_discovery(&self) -> usize {
+        self.hashes_during_discovery.load(Ordering::Acquire)
     }
 
     #[cfg(test)]
     pub fn reset_intact_hash_passes(&self) {
-        self.intact_hash_passes.store(0, Ordering::Release);
+        self.tree_hashes_before.store(
+            crate::plugins::official::tree_hashes_beneath(&self.official_root()),
+            Ordering::Release,
+        );
     }
 
     #[cfg(test)]
@@ -214,10 +251,13 @@ impl Manager {
 
     pub fn start(self: &Arc<Self>) {
         let started = Instant::now();
+        self.start_journal_watch();
         self.discover();
-        self.warm_intact_cache();
         self.recover_parked();
         telemetry::took(Timing::Discovery, started.elapsed());
+        #[cfg(test)]
+        self.hashes_during_discovery
+            .store(self.intact_hash_passes(), Ordering::Release);
         let keep: BTreeSet<String> = self
             .ids()
             .into_iter()
@@ -226,28 +266,83 @@ impl Manager {
                     .is_some_and(|effective| effective.enabled)
             })
             .collect();
+        let launching = if self.refuses_in_safe_mode() {
+            BTreeSet::new()
+        } else {
+            keep.clone()
+        };
+        self.warm_intact_cache_except(&launching);
         self.pillar_shared.reconcile_orphans(keep);
         self.pillar_shared.set_safe(self.refuses_in_safe_mode());
         self.reconcile_programs_at_start();
         self.migrate_at_start();
         for id in self.ids() {
-            if !self.refuses_in_safe_mode()
-                && self
-                    .effective(&id)
-                    .is_some_and(|effective| effective.enabled)
-                && let Err(problem) = self.enable(&id)
+            if self.refuses_in_safe_mode()
+                || !self.effective(&id).is_some_and(|grant| grant.enabled)
             {
+                let reason = self
+                    .start_problem(&id)
+                    .unwrap_or("Turned off in Settings › Plugins.");
+                log::info!(target: "ardia_app::plugins::v3", "{id} skipped: {reason}");
+            } else if let Err(problem) = self.enable(&id) {
                 log::warn!(target: "ardia_app::plugins::v3", "{id} didn't start: {problem}");
             }
         }
         self.watch_folders();
         self.start_hot_reload();
+        self.warm_intact_cache();
         self.env.changed();
         self.upgrade_legacy_officials();
     }
 
     pub fn profiles_changed(&self) {
         self.pillar_shared.profiles_changed();
+    }
+
+    #[cfg(test)]
+    pub fn flush_journal(&self) {
+        self.journal.flush();
+    }
+
+    fn drop_profile_stores(&self, profile: &str) {
+        self.profile_gate.revoke_with(profile, || {
+            let running: Vec<Arc<PluginCtx>> = self
+                .plugins
+                .lock()
+                .values()
+                .filter_map(|entry| entry.running.as_ref().map(|r| Arc::clone(&r.ctx)))
+                .collect();
+            for ctx in running {
+                ctx.stores.invalidate_profile_locked(profile);
+            }
+        });
+    }
+
+    pub(super) fn start_journal_watch(self: &Arc<Self>) {
+        if self.closing() || self.journal_watch.lock().is_some() {
+            return;
+        }
+        if let Some(state) = self.env.state() {
+            self.journal.prime(&state);
+        }
+        let journal = Arc::clone(&self.journal);
+        let data_dir = self.config.data_dir.clone();
+        let weak = Arc::downgrade(self);
+        let guard = self.env.watch_updates(Box::new(move |update| {
+            let deleted_profiles =
+                journal.observe_update(&update.state, &update.history_deleted_profiles);
+            for profile in deleted_profiles {
+                if let Some(manager) = weak.upgrade() {
+                    manager.drop_profile_stores(&profile);
+                }
+                journal.enqueue_wipe_profile(data_dir.clone(), profile);
+            }
+        }));
+        let mut slot = self.journal_watch.lock();
+        if self.closing() || slot.is_some() {
+            return;
+        }
+        *slot = guard;
     }
 
     pub fn discover(&self) {
@@ -278,8 +373,11 @@ impl Manager {
                 kept
             });
             for found in found {
-                let problems = found.manifest.as_ref().err().cloned().unwrap_or_default();
-                if !problems.is_empty() {
+                if found
+                    .manifest
+                    .as_ref()
+                    .is_err_and(|problems| !problems.is_empty())
+                {
                     telemetry::failed(Failure::Manifest);
                 }
                 match plugins.get_mut(&found.id) {
@@ -289,8 +387,7 @@ impl Manager {
                         }) {
                             stale.push(found.id.clone());
                         }
-                        entry.problems = problems;
-                        entry.found = found;
+                        entry.rediscovered(found);
                     }
                     None => {
                         telemetry::note(Event::Discovered);
@@ -310,7 +407,8 @@ impl Manager {
                             Entry {
                                 found,
                                 running: None,
-                                problems,
+                                failure: None,
+                                unsaved: Vec::new(),
                                 announced: awaiting,
                             },
                         );
@@ -357,6 +455,22 @@ impl Manager {
         Some(grants::effective(&manifest, book.get(id)?))
     }
 
+    fn start_problem(&self, id: &str) -> Option<&'static str> {
+        if self.refuses_in_safe_mode() {
+            return Some(super::safe_mode::SAFE_MODE_ON);
+        }
+        let Some(manifest) = self.manifest(id) else {
+            return Some("Couldn't load plugin.json. Check Settings › Plugins for details.");
+        };
+        let book = self.book.lock();
+        let Some(grants) = book.get(id).filter(|grants| !grants.approved.is_empty()) else {
+            return Some(
+                "Not approved. In Settings › Plugins, review What it gets and turn the plugin on.",
+            );
+        };
+        grants::needs_review(&manifest, Some(grants)).then_some(super::migrate::CHANGED_SINCE)
+    }
+
     pub fn running(&self, id: &str) -> Option<Arc<PluginCtx>> {
         self.plugins.lock().get(id).and_then(|entry| {
             entry
@@ -381,7 +495,14 @@ impl Manager {
 
     fn enable_locked(self: &Arc<Self>, id: &str) -> Result<(), String> {
         let started = self.start_locked(id);
-        if started.is_err() && !self.closing() {
+        if let Err(problem) = &started
+            && !self.closing()
+        {
+            if self.wants_to_run(id)
+                && let Some(entry) = self.plugins.lock().get_mut(id)
+            {
+                entry.failure = Some(problem.clone());
+            }
             self.refresh_hot();
         }
         started
@@ -410,7 +531,7 @@ impl Manager {
                 .map_err(|problems| problems.join("; "))?;
             (entry.found.dir.clone(), entry.found.source, manifest)
         };
-        let manifest = self.runtime_manifest(id, &dir, manifest)?;
+        let (manifest, launch_pin) = self.runtime_manifest(id, &dir, manifest)?;
         let effective = {
             let book = self.book.lock();
             let grants = book
@@ -422,7 +543,9 @@ impl Manager {
             return Err("it's turned off or asks for new access".into());
         }
         let storage_dir = host::storage::storage_dir(&self.config.data_dir, id);
-        std::fs::create_dir_all(&storage_dir).map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(&storage_dir).map_err(|error| {
+            format!("Couldn't create the plugin's storage folder. Check its permissions. {error}")
+        })?;
         let ctx = PluginCtx::new(CtxParts {
             id: id.to_owned(),
             dir: dir.clone(),
@@ -435,6 +558,8 @@ impl Manager {
             ui: Arc::clone(&self.ui),
             theme: Arc::clone(&self.theme),
             cdp_routes: Arc::clone(&self.cdp_routes),
+            journal: Arc::clone(&self.journal),
+            profile_gate: Arc::clone(&self.profile_gate),
         });
         let pillars = if pillars::wanted(&manifest) {
             match Pillars::new(&ctx, &self.pillar_shared) {
@@ -446,9 +571,6 @@ impl Manager {
                 }
                 Err(problem) => {
                     ctx.teardown.close();
-                    if let Some(entry) = self.plugins.lock().get_mut(id) {
-                        entry.problems = vec![problem.clone()];
-                    }
                     return Err(problem);
                 }
             }
@@ -465,8 +587,23 @@ impl Manager {
                 Vec::new()
             },
         });
+        let image_budget = Arc::clone(
+            self.image_budgets
+                .lock()
+                .entry(id.to_owned())
+                .or_insert_with(|| {
+                    super::image_loader::PluginImageBudget::new(
+                        super::image_loader::MAX_PLUGIN_IMAGE_DECODED_BYTES,
+                    )
+                }),
+        );
         let mut config = RuntimeConfig::new(Arc::new(DirectorySource::new(dir.clone())))
             .widgets(Arc::new(widgets))
+            .image_loader(super::image_loader::plugin_image_loader(
+                &ctx,
+                image_budget,
+                Arc::clone(&self.file_image_limiter),
+            ))
             .carry(crate::counted::stamp, crate::counted::deliver_stamped);
         config.thread_name = format!("ardia-plugin-{id}");
         let started_palette = self.palette.read().clone();
@@ -497,11 +634,7 @@ impl Manager {
             }
             runtime.shutdown(STOP_TIMEOUT);
             telemetry::failed(Failure::Entrypoint);
-            let problem = format!("{main}: {}", error.message);
-            if let Some(entry) = self.plugins.lock().get_mut(id) {
-                entry.problems = vec![problem.clone()];
-            }
-            return Err(problem);
+            return Err(format!("{main}: {}", error.message));
         }
         self.mount_contributions(&ctx, &runtime);
         let current_palette = self.palette.read();
@@ -528,7 +661,7 @@ impl Manager {
         }
         let joined = (Arc::clone(&ctx), runtime.clone());
         if let Some(entry) = plugins.get_mut(id) {
-            entry.problems.clear();
+            entry.failure = None;
             entry.running = Some(Running {
                 ctx,
                 runtime,
@@ -552,7 +685,11 @@ impl Manager {
             pillars.start();
         }
         self.refresh_hot();
-        self.link_programs(id);
+        let verified_cli = id == super::CONTROL_PLUGIN && launch_pin.is_some();
+        self.link_programs(id, launch_pin);
+        if verified_cli {
+            self.restore_control_after_start(&manifest);
+        }
         telemetry::note(Event::Enabled);
         telemetry::took(Timing::Enable, started.elapsed());
         Ok(())
@@ -597,13 +734,4 @@ impl Manager {
     fn closing(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
     }
-}
-
-fn still_approved(found: &Found, running: &Running, grants: Option<&grants::Grants>) -> bool {
-    found.source == running.source
-        && found.dir == running.dir
-        && found.manifest.as_ref().is_ok_and(|manifest| {
-            manifest.capability_hash() == running.ctx.manifest.capability_hash()
-                && grants.is_some_and(|grants| grants::effective(manifest, grants).enabled)
-        })
 }

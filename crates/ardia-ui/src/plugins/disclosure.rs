@@ -20,6 +20,7 @@ pub enum Blast {
     Filesystem,
     Network,
     BrowserTabs,
+    Engine,
     Cdp,
     ChromeOverrides,
     WebViewOrigins,
@@ -28,11 +29,12 @@ pub enum Blast {
 }
 
 impl Blast {
-    pub const ALL: [Blast; 9] = [
+    pub const ALL: [Blast; 10] = [
         Blast::Subprocesses,
         Blast::Filesystem,
         Blast::Network,
         Blast::Cdp,
+        Blast::Engine,
         Blast::BrowserTabs,
         Blast::ChromeOverrides,
         Blast::PageScripts,
@@ -46,6 +48,7 @@ impl Blast {
             Blast::Filesystem => "Filesystem",
             Blast::Network => "Network",
             Blast::BrowserTabs => "Browser & Tabs",
+            Blast::Engine => "Engine & Browser State",
             Blast::Cdp => "CDP DevTools",
             Blast::ChromeOverrides => "Chrome & Window Overrides",
             Blast::WebViewOrigins => "WebView Origins",
@@ -54,12 +57,32 @@ impl Blast {
         }
     }
 
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            Blast::Subprocesses => "terminal",
+            Blast::Filesystem => "folder",
+            Blast::Network => "network",
+            Blast::BrowserTabs => "macwindow",
+            Blast::Engine => "cpu",
+            Blast::Cdp => "wrench.and.screwdriver",
+            Blast::ChromeOverrides => "rectangle.3.group",
+            Blast::WebViewOrigins => "globe",
+            Blast::SecretsClipboard => "key",
+            Blast::PageScripts => "puzzlepiece.extension",
+        }
+    }
+
     pub const fn summary(self) -> &'static str {
         match self {
             Blast::Subprocesses => "Runs programs on this computer with your account's access.",
             Blast::Filesystem => "Reads and writes files your account can reach.",
             Blast::Network => "Connects to any server, including ones on your network.",
-            Blast::BrowserTabs => "Sees the active tab's address, title, profile and Space.",
+            Blast::BrowserTabs => {
+                "Reads and changes windows, tabs, groups, splits, bookmarks, history and settings."
+            }
+            Blast::Engine => {
+                "Reads full browser state and calls Chromium and WebKit engine services directly."
+            }
             Blast::Cdp => "Drives pages through Chrome DevTools: it can read and change them.",
             Blast::ChromeOverrides => "Adds or replaces parts of Ardia's window.",
             Blast::WebViewOrigins => "Shows web pages from these sites inside its panels.",
@@ -76,6 +99,8 @@ pub enum AccessToggle {
     Enabled,
     PrivateWindows,
     Subprocesses,
+    ArdiaData,
+    Engine,
     UiOverrides,
     WindowRoot,
     TabViewport,
@@ -85,10 +110,12 @@ pub enum AccessToggle {
 }
 
 impl AccessToggle {
-    pub const ALL: [AccessToggle; 9] = [
+    pub const ALL: [AccessToggle; 11] = [
         AccessToggle::Enabled,
         AccessToggle::PrivateWindows,
         AccessToggle::Subprocesses,
+        AccessToggle::ArdiaData,
+        AccessToggle::Engine,
         AccessToggle::UiOverrides,
         AccessToggle::WindowRoot,
         AccessToggle::TabViewport,
@@ -102,6 +129,8 @@ impl AccessToggle {
             AccessToggle::Enabled => "enabled",
             AccessToggle::PrivateWindows => "privateWindows",
             AccessToggle::Subprocesses => "subprocesses",
+            AccessToggle::ArdiaData => "ardiaData",
+            AccessToggle::Engine => "engine",
             AccessToggle::UiOverrides => "uiOverrides",
             AccessToggle::WindowRoot => "windowRoot",
             AccessToggle::TabViewport => "tabViewport",
@@ -122,6 +151,8 @@ impl AccessToggle {
             AccessToggle::Enabled => "Enabled",
             AccessToggle::PrivateWindows => "Private Windows",
             AccessToggle::Subprocesses => "Subprocesses",
+            AccessToggle::ArdiaData => "Ardia Data & Config",
+            AccessToggle::Engine => "Engine Services",
             AccessToggle::UiOverrides => "UI Overrides",
             AccessToggle::WindowRoot => "Replace the Whole Window",
             AccessToggle::TabViewport => "Show Tabs in Its Panels",
@@ -138,12 +169,18 @@ impl AccessToggle {
             }
             AccessToggle::PrivateWindows => "Lets its chrome and tab events reach private windows.",
             AccessToggle::Subprocesses => "Lets it start programs on this computer.",
+            AccessToggle::ArdiaData => {
+                "Lets it read and write Ardia's internal data and config folders (profiles, sessions, history, favicons)."
+            }
+            AccessToggle::Engine => {
+                "Lets it call Ardia's Chromium and WebKit engine services directly."
+            }
             AccessToggle::UiOverrides => {
                 "Lets it wrap or replace parts of the window, not just add to them."
             }
             AccessToggle::WindowRoot => "Lets it lay out the entire window (window.root).",
             AccessToggle::TabViewport => {
-                "Lets it embed live tabs; embedded tabs stay awake while on screen."
+                "Lets it show cached previews and live tabs. Live tabs stay awake while visible."
             }
             AccessToggle::WebViewOrigins => "Lets it show pages from the sites listed above.",
             AccessToggle::Extensions => "Lets it install its bundled Chrome extensions.",

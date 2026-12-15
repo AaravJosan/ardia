@@ -735,6 +735,44 @@ fn replace_bookmarks_if_current_emits_only_bookmarks_topic_and_detects_stale_bas
 }
 
 #[test]
+fn prebuilt_history_matches_replace_history_and_only_publishes_current_snapshots() {
+    use ardia_state::history::History;
+    use ardia_state::store::ReplaceLibraryOutcome::{Applied, MissingProfile, Stale};
+
+    let store = memory_store();
+    let profile = store.snapshot().profile_order[0].clone();
+    let mut history = History::default();
+    history.record_visit("https://a.example/", "A", None, 42);
+    let expected = store
+        .dispatch(Action::ReplaceHistory {
+            profile: profile.clone(),
+            entries: history.entries().cloned().collect(),
+        })
+        .unwrap();
+    let first = store.snapshot().history_of(&profile).cloned().unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let capture = Arc::clone(&seen);
+    let _sub = store.subscribe(Interest::Topics(Topics::ALL), move |update| {
+        capture.lock().push((*update.changes).clone());
+    });
+    let next = Arc::new(history);
+    let replace =
+        |engine, base| store.replace_history_if_current(&profile, engine, base, Arc::clone(&next));
+    let revision = store.revision();
+    assert_eq!(replace("another", None), MissingProfile);
+    assert_eq!(replace("", None), Stale);
+    assert_eq!(replace("", Some(&first)), Applied);
+    assert_eq!(replace("", Some(&first)), Stale);
+    assert_eq!(store.revision(), revision + 1);
+    assert_eq!(*seen.lock(), vec![expected.changes]);
+    assert_eq!(first, next);
+    assert!(Arc::ptr_eq(
+        store.snapshot().history_of(&profile).unwrap(),
+        &next
+    ));
+}
+
+#[test]
 fn dropping_first_subscriber_preserves_registration_order() {
     let store = memory_store();
     let window = open_window(&store);
@@ -750,4 +788,28 @@ fn dropping_first_subscriber_preserves_registration_order() {
     drop(sub_a);
     let _ = new_tab(&store, &window, "order.example");
     assert_eq!(*order.lock(), vec!["B", "C", "D"]);
+}
+
+#[test]
+fn a_private_window_suggests_from_its_original_profiles_history_without_owning_any() {
+    let mut w = common::World::new();
+    let original = w.default_profile();
+    let private = ardia_state::ids::ProfileId::incognito(&WindowId::new("w-private"), &original);
+    let engine = w.state.engine_profile(&original);
+    let history = Arc::new(ardia_state::history::History::from_entries([
+        ardia_state::history::HistoryEntry {
+            url: "https://seen.example/".into(),
+            title: "Seen".into(),
+            favicon: None,
+            visits: 1,
+            last_visit: common::T0,
+            visit_times: Vec::new(),
+        },
+    ]));
+    Arc::make_mut(&mut w.state.history).insert(engine, Arc::clone(&history));
+
+    let shown = w.state.suggestion_history(&private).unwrap();
+    assert!(Arc::ptr_eq(shown, &history));
+    assert!(w.state.history_of(&private).is_none());
+    assert!(w.state.suggestion_redirects(&private).is_empty());
 }

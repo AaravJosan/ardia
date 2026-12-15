@@ -10,9 +10,13 @@ on:
       - "engine/ardiacore-desktop/**"
       - "engine/engine-key.*"
       - "packages/ardiacore/prebuilt-engines.tsv"
+      - "packages/ardiacore/prebuilt-engines-mac-x64.tsv"
       - "packages/ardiacore/prebuilt-engines-linux.tsv"
+      - "packages/ardiacore/prebuilt-engines-linux-arm64.tsv"
       - "scripts/windows/engine/**"
       - "crates/ardia-engine/src/page_script.js"
+      - "crates/ardia-engine/src/launch.rs"
+      - "packages/ardiacore/ios/page_script.js"
       - "apps/browser/assets/offline-game/**"
       - "apps/browser/assets/offline-game-pipeline/**"
       - ".github/workflows/windows-engine-inputs.yml"
@@ -29,8 +33,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  gate:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.vouch.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: vouch
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          retries: 3
+          script: |
+            const vouch = require(`${process.env.GITHUB_WORKSPACE}/.github/vouch/vouch.cjs`);
+            await vouch.gate({ github, context, core });
+
   inputs:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    needs: gate
+    if: ${{ !cancelled() && (needs.gate.result == 'skipped' || (needs.gate.result == 'success' && needs.gate.outputs.run == 'true')) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -45,7 +74,11 @@ jobs:
         run: python3 scripts/windows/engine/series_win_test.py
       - name: Background launches suppress startup dialogs
         run: python3 -m unittest discover -s scripts/windows/engine -p startup_background_test.py
-      - name: prebuilt.json pins the Windows engine key of its source commit
+      - name: Windows launch switches cap each profile's disk cache unless overridden
+        run: python3 -m unittest discover -s scripts/windows/engine/tests -p test_launch_switches.py
+      - name: Windows EngineCall accepts only canonical encoded profile directory paths
+        run: python3 -m unittest discover -s scripts/windows/engine/tests -p test_profile_path_normalization.py
+      - name: prebuilt.json and each carried prebuilt row key their engine's source commit
         run: python3 scripts/windows/engine/prebuilt_test.py
       - name: A bundled component extension loads only from inside the launcher's Extensions folder
         run: |
@@ -59,10 +92,16 @@ jobs:
         run: |
           c++ -std=c++20 -Wall -Wextra -Werror -I scripts/windows/engine/src scripts/windows/engine/tests/page_theme_test.cc -o "$RUNNER_TEMP/page_theme_test"
           "$RUNNER_TEMP/page_theme_test"
+      - name: Windows launches merge the V8 high-priority thread features into --enable-features once, after the launcher's own
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -I scripts/windows/engine/src scripts/windows/engine/tests/launch_features_test.cc -o "$RUNNER_TEMP/launch_features_test"
+          "$RUNNER_TEMP/launch_features_test"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24
       - name: The Windows theme sampler reports site colours the way the Mac page script does
         run: node --test scripts/windows/engine/tests/page_theme_script.test.mjs
+      - name: macOS, Linux and every Windows launch path enable the same V8 high-priority thread features
+        run: node --test scripts/windows/engine/tests/launch_features.test.mjs
       - name: The macOS and Linux keys of this tree and of the published engines' revisions are the two-platform code's
         run: node --test --test-name-pattern="two-platform code" engine/engine-key.test.mjs

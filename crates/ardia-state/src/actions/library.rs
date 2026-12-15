@@ -95,12 +95,41 @@ impl Tx<'_> {
         Ok(())
     }
 
+    pub(super) fn update_visit(
+        &mut self,
+        profile: ProfileId,
+        url: String,
+        title: String,
+        favicon: Option<String>,
+    ) -> Result<(), ActionError> {
+        if profile.is_incognito() {
+            return Ok(());
+        }
+        let engine = self.s.engine_profile(&profile);
+        let differs = self
+            .s
+            .history
+            .get(&engine)
+            .and_then(|history| history.get(&url))
+            .is_some_and(|entry| {
+                (!title.is_empty() && entry.title != title)
+                    || (favicon.is_some() && entry.favicon.as_deref() != favicon.as_deref())
+            });
+        if !differs {
+            return Ok(());
+        }
+        self.history_mut(&profile)
+            .update_visit_metadata(&url, &title, favicon.as_deref());
+        Ok(())
+    }
+
     pub(super) fn remove_history(
         &mut self,
         profile: ProfileId,
         url: String,
     ) -> Result<(), ActionError> {
         self.history_mut(&profile).remove(&url);
+        super::changes::push_unique(&mut self.out.changes.history_deleted_profiles, &profile);
         self.edit_typed_redirects(&profile, |list, engine| {
             list.remove_urls(engine, std::slice::from_ref(&url))
         });
@@ -115,6 +144,9 @@ impl Tx<'_> {
         let history = self.history_mut(&profile);
         for url in &urls {
             history.remove(url);
+        }
+        if !urls.is_empty() {
+            super::changes::push_unique(&mut self.out.changes.history_deleted_profiles, &profile);
         }
         self.edit_typed_redirects(&profile, |list, engine| list.remove_urls(engine, &urls));
         Ok(())
@@ -165,6 +197,7 @@ impl Tx<'_> {
     ) -> Result<(), ActionError> {
         self.history_mut(&profile)
             .remove_between(since.unwrap_or(Millis::MIN), until.saturating_add(1));
+        super::changes::push_unique(&mut self.out.changes.history_deleted_profiles, &profile);
         self.edit_typed_redirects(&profile, |list, engine| {
             list.clear_between(engine, since, until)
         });

@@ -16,6 +16,7 @@ pub const SERVER_OFF: &str = "The DevTools token connection isn't running.";
 pub const UNREADABLE: &str = "Ardia couldn't read the DevTools token.";
 pub const STALE: &str = "The DevTools token connection restarted while Ardia read it; ask again.";
 pub const LEFT: &str = "The connection closed before the token was ready.";
+#[cfg(not(windows))]
 const MAX_TOKEN_FILE: u64 = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +50,7 @@ const AUTOMATION: &[(&str, Decision)] = &[
     ("newIncognitoWindow", Decision::Run),
     ("newLittleArdia", Decision::Run),
     ("toggleOpenLinksInLittleArdia", Decision::Run),
+    ("searchWithLittleArdia", Decision::NeedsPerson),
     ("reopenClosedTab", Decision::Run),
     ("reopenClosedWindow", Decision::Run),
     ("restoreClosed", Decision::NeedsArgument),
@@ -115,8 +117,11 @@ const AUTOMATION: &[(&str, Decision)] = &[
     ("addFolderToSidebar", Decision::NeedsArgument),
     ("restoreArcFolders", Decision::NeedsArgument),
     ("toggleMute", Decision::Run),
+    ("playbackSpeed", Decision::Run),
     ("togglePageEngine", Decision::ChangesEngine),
     ("toggleReader", Decision::Run),
+    ("toggleAdaptiveDarkMode", Decision::Run),
+    ("toggleAdaptiveDarkModeForSite", Decision::Run),
     ("downloads", Decision::Run),
     ("mergeAllWindows", Decision::Run),
     ("switchProfile", Decision::NeedsArgument),
@@ -160,6 +165,7 @@ const AUTOMATION: &[(&str, Decision)] = &[
     ("openFile", Decision::NeedsPerson),
     ("savePage", Decision::NeedsPerson),
     ("installPageAsApp", Decision::NeedsPerson),
+    ("openInApp", Decision::NeedsPerson),
     ("emailPageLocation", Decision::NeedsPerson),
     ("printWithSystemDialog", Decision::NeedsPerson),
     ("stop", Decision::Run),
@@ -180,10 +186,7 @@ const TAB_COMMANDS: &[&str] = &[
 ];
 
 pub fn catalog_command(id: &str) -> Option<Command> {
-    if id.starts_with("std:") {
-        return None;
-    }
-    Command::from_key(id)
+    Command::from_key(id).filter(|_| !id.starts_with("std:"))
 }
 
 pub fn decision(command: Command) -> Decision {
@@ -287,12 +290,29 @@ pub fn shared_link_change(command_id: &str) -> Option<&'static str> {
     }
 }
 
+pub fn private_in_front(state: &BrowserState) -> bool {
+    crate::menu_bridge::focused_window(state)
+        .and_then(|window| state.window(window.as_str()))
+        .is_some_and(|w| w.kind == WindowKind::Incognito || w.profile_id.is_incognito())
+}
+
+pub fn plugin_run_target(params: &Value) -> Option<&str> {
+    params
+        .get("command")
+        .and_then(Value::as_str)
+        .filter(|command| !command.is_empty() && catalog_command(command).is_none())
+}
+
 #[derive(Debug, PartialEq)]
 pub struct RunPlan {
     pub command: Command,
     pub arg: Option<String>,
     pub window: Option<WindowId>,
     pub tab: Option<TabId>,
+}
+
+fn shown_id(id: &Value) -> String {
+    id.as_str().map_or_else(|| id.to_string(), str::to_owned)
 }
 
 pub fn plan_run(state: &BrowserState, params: &Value) -> Result<RunPlan, ControlError> {
@@ -325,7 +345,7 @@ pub fn plan_run(state: &BrowserState, params: &Value) -> Result<RunPlan, Control
     };
     let window = params.get("window").filter(|v| !v.is_null());
     if let Some(tab) = params.get("tab").filter(|v| !v.is_null()) {
-        let shown = tab.as_str().map_or_else(|| tab.to_string(), str::to_owned);
+        let shown = shown_id(tab);
         let Some(tab) = tab.as_str().filter(|id| eligible_tab(state, id)) else {
             return Err(ControlError::new(
                 "no_window",
@@ -354,9 +374,7 @@ pub fn plan_run(state: &BrowserState, params: &Value) -> Result<RunPlan, Control
         if let Some(window) = window
             && window.as_str() != Some(window_id.as_str())
         {
-            let shown = window
-                .as_str()
-                .map_or_else(|| window.to_string(), str::to_owned);
+            let shown = shown_id(window);
             return Err(ControlError::new(
                 "no_window",
                 format!("Tab {tab} isn't in window {shown}."),
@@ -370,9 +388,7 @@ pub fn plan_run(state: &BrowserState, params: &Value) -> Result<RunPlan, Control
         });
     }
     if let Some(window) = window {
-        let shown = window
-            .as_str()
-            .map_or_else(|| window.to_string(), str::to_owned);
+        let shown = shown_id(window);
         let Some(id) = window
             .as_str()
             .filter(|id| eligible_kind(state, id).is_some())
@@ -504,6 +520,9 @@ impl AppCoordinator {
                 "run isn't available in background instances; use the dedicated methods (apply, tabs.*, windows.*, closed.restore, …).",
             ));
         }
+        if let Some(ran) = self.control_run_plugin(connection, params)? {
+            return Ok(ran);
+        }
         let state = self.store().snapshot();
         let plan = plan_run(&state, params)?;
         crate::control_tabs::shared_run_refusal(
@@ -523,6 +542,63 @@ impl AppCoordinator {
         self.with_program_control(|book| book.end_run());
         match ran {
             Ok(_) => Ok(json!({ "ok": true })),
+            Err(problem) => Err(ControlError::new("refused", problem)),
+        }
+    }
+
+    fn control_run_plugin(
+        &self,
+        connection: u64,
+        params: &Value,
+    ) -> Result<Option<Value>, ControlError> {
+        let Some(target) = plugin_run_target(params) else {
+            return Ok(None);
+        };
+        let Some(manager) = self.plugins_v3() else {
+            return Ok(None);
+        };
+        let found = match manager.resolve_declared(target) {
+            crate::plugins::v3::commands::Resolved::Unknown => return Ok(None),
+            crate::plugins::v3::commands::Resolved::Ambiguous(choices) => {
+                return Err(ControlError::new(
+                    "bad_request",
+                    format!(
+                        "More than one plugin has the command {target}; run one of {}.",
+                        choices.join(", ")
+                    ),
+                ));
+            }
+            crate::plugins::v3::commands::Resolved::Found(found) => found,
+        };
+        if let Some(problem) = params_problem("run", params, &["command"]) {
+            return Err(ControlError::new(
+                problem.code,
+                format!("{} A plugin command takes only command.", problem.message),
+            ));
+        }
+        if manager.commands_paused() {
+            return Err(ControlError::new(
+                "refused",
+                crate::plugins::v3::safe_mode::SAFE_MODE_ON,
+            ));
+        }
+        let Some(ctx) = manager.running(&found.plugin) else {
+            return Ok(None);
+        };
+        if private_in_front(&self.store().snapshot()) && !ctx.effective.private_windows {
+            return Err(ControlError::new(
+                "refused",
+                format!(
+                    "a private window is in front, and {} isn't allowed in private windows",
+                    found.plugin
+                ),
+            ));
+        }
+        self.with_program_control(|book| book.begin_run(connection));
+        let ran = manager.run_declared(&ctx, &found);
+        self.with_program_control(|book| book.end_run());
+        match ran {
+            Ok(()) => Ok(Some(json!({ "ok": true, "plugin": found.plugin }))),
             Err(problem) => Err(ControlError::new("refused", problem)),
         }
     }
