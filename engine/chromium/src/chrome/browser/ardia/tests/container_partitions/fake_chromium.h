@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -151,6 +152,29 @@ inline RepeatingClosure BarrierClosure(size_t count, OnceClosure done) {
   return RepeatingClosure([left, finish] {
     if (*left > 0 && --*left == 0) {
       std::move(*finish).Run();
+    }
+  });
+}
+
+template <typename T>
+RepeatingCallback<void(T)> BarrierCallback(
+    size_t count,
+    OnceCallback<void(std::vector<T>)> done) {
+  if (count == 0) {
+    std::move(done).Run({});
+    return RepeatingCallback<void(T)>(DoNothingCall());
+  }
+  auto left = std::make_shared<size_t>(count);
+  auto collected = std::make_shared<std::vector<T>>();
+  auto finish =
+      std::make_shared<OnceCallback<void(std::vector<T>)>>(std::move(done));
+  return RepeatingCallback<void(T)>([left, collected, finish](T outcome) {
+    if (*left == 0) {
+      return;
+    }
+    collected->push_back(outcome);
+    if (--*left == 0) {
+      std::move(*finish).Run(std::move(*collected));
     }
   });
 }
@@ -338,14 +362,15 @@ class NetworkContext {
 
 namespace mojo {
 
-inline base::OnceClosure WrapCallbackWithDefaultInvokeIfNotRun(
-    base::OnceClosure callback) {
-  struct RunIfDropped {
-    explicit RunIfDropped(base::OnceClosure wrapped)
-        : held(std::move(wrapped)) {}
-    ~RunIfDropped() {
+inline base::OnceClosure WrapCallbackWithDropHandler(
+    base::OnceClosure callback,
+    base::OnceClosure drop_handler) {
+  struct DropGuard {
+    DropGuard(base::OnceClosure wrapped, base::OnceClosure dropped)
+        : held(std::move(wrapped)), on_drop(std::move(dropped)) {}
+    ~DropGuard() {
       if (!ran) {
-        std::move(held).Run();
+        std::move(on_drop).Run();
       }
     }
     void Run() {
@@ -353,9 +378,11 @@ inline base::OnceClosure WrapCallbackWithDefaultInvokeIfNotRun(
       std::move(held).Run();
     }
     base::OnceClosure held;
+    base::OnceClosure on_drop;
     bool ran = false;
   };
-  auto guard = std::make_shared<RunIfDropped>(std::move(callback));
+  auto guard =
+      std::make_shared<DropGuard>(std::move(callback), std::move(drop_handler));
   return base::OnceClosure([guard] { guard->Run(); });
 }
 
