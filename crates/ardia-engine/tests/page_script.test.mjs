@@ -1278,6 +1278,20 @@ test("a video paused and hidden but kept on the page stays in the player as paus
   assert.equal(report?.position, 12);
 });
 
+test("the playback speed command sets the playing element's rate, and refuses anything a browser can't play", () => {
+  const env = loadPageScript({ overrides: { MediaStream: class MediaStream {} } });
+  const video = playingVideo(env);
+  env.receive("media", JSON.stringify({ action: "rate", seconds: 1.5 }));
+  env.flushTimers();
+  assert.equal(video.playbackRate, 1.5);
+  for (const hostile of [0, -1, 17, null, "2", 1e309]) {
+    env.receive("media", JSON.stringify({ action: "rate", seconds: hostile }));
+    assert.equal(video.playbackRate, 1.5, String(hostile));
+  }
+  env.receive("media", JSON.stringify({ action: "rate", seconds: 1 }));
+  assert.equal(video.playbackRate, 1);
+});
+
 const TOP_FRAME_ONLY_MESSAGES = ["theme", "scroll", "selection", "pinch"];
 
 test("a subframe runs none of the top frame's theme, scroll, selection or pinch work", () => {
@@ -2543,4 +2557,61 @@ test("a pane cached as small is measured again on the next wheel gesture after i
   const framesBefore = page.framesAsked;
   page.gesture(3, 20, pane);
   assert.ok(page.framesAsked > framesBefore, "a new wheel gesture measures the grown pane again instead of dropping its scrolls for 5 s");
+});
+
+const linuxScriptPath = new NativeURL("../../../packages/ardiacore/ios/page_script.js", import.meta.url);
+
+test("the Linux page script keeps password-eye listeners lazy, defers theme checkpoints to idle, and skips layout for non-login inputs", () => {
+  const env = loadPageScript({ scriptPath: linuxScriptPath, idle: true });
+  const eye = vm.runInContext(EYE_PAGE, env.context);
+  let closestCalls = 0;
+  const checkbox = vm.runInContext("new HTMLInputElement()", env.context);
+  checkbox.type = "checkbox";
+  checkbox.closest = () => {
+    closestCalls += 1;
+    return null;
+  };
+  let rectCalls = 0;
+  checkbox.getBoundingClientRect = () => {
+    rectCalls += 1;
+    return { left: 0, top: 0, right: 20, bottom: 20, width: 20, height: 20 };
+  };
+  env.document.activeElement = checkbox;
+  env.document.dispatchEvent(new env.sandbox.Event("focusin", { target: checkbox }));
+  env.document.dispatchEvent(new env.sandbox.Event("click", { target: checkbox }));
+  const delaysBeforeFocusOut = env.pendingDelays().length;
+  env.document.dispatchEvent(new env.sandbox.Event("focusout", { target: checkbox }));
+  assert.equal(closestCalls, 0, "ordinary clicks do not walk closest() before a password field is active");
+  assert.equal(env.pendingDelays().length, delaysBeforeFocusOut, "focusout on a non-password input schedules no eye timer");
+
+  env.flushTimers();
+  assert.ok(env.idles.length >= 3, "the 300/1000/3000 ms theme checkpoints wait for requestIdleCallback");
+
+  const password = vm.runInContext("new HTMLInputElement()", env.context);
+  password.type = "password";
+  env.document.activeElement = password;
+  env.document.dispatchEvent(new env.sandbox.Event("focusin", { target: password }));
+  typeIntoFocused(env, password, "secret");
+  assert.equal(eye.host.style.display, "block");
+  eye.button.handlers.click({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(password.type, "text");
+  env.document.activeElement = null;
+  env.document.dispatchEvent(new env.sandbox.Event("focusout", { target: password }));
+  env.flushTimers();
+  assert.equal(password.type, "password");
+
+  env.receive("fieldProvider", JSON.stringify({ login: true, generation: 1 }));
+  env.document.activeElement = checkbox;
+  env.document.dispatchEvent(new env.sandbox.Event("focusin", { target: checkbox }));
+  assert.equal(rectCalls, 0, "loginFieldKind classifies checkboxes before reading layout");
+  let emailRectCalls = 0;
+  const email = vm.runInContext("new HTMLInputElement()", env.context);
+  email.type = "email";
+  email.getBoundingClientRect = () => {
+    emailRectCalls += 1;
+    return { left: 0, top: 0, right: 200, bottom: 32, width: 200, height: 32 };
+  };
+  env.document.activeElement = email;
+  env.document.dispatchEvent(new env.sandbox.Event("focusin", { target: email }));
+  assert.ok(emailRectCalls > 0, "loginFieldKind still runs and measures eligible login inputs");
 });

@@ -19,6 +19,7 @@ pub mod hover_card;
 pub mod icon_picker;
 pub mod list_motion;
 pub mod live_folders;
+pub mod member_icon;
 pub mod model;
 pub mod motion_clock;
 pub mod mouse_buttons;
@@ -810,41 +811,15 @@ fn field_page(c: &Chrome, show_incognito: bool) -> Vec<AnyElement> {
     );
     let mut trailing = Vec::new();
     if shown.page {
-        let bookmarks = c.state.settings.show_bookmarks;
-        let bookmarked = bookmarks && crate::bookmarks_bar::tab_is_bookmarked(c.state, tab);
-        trailing.push(if bookmarks {
-            field_control(
-                c,
-                "field-bookmark",
-                if bookmarked {
-                    Icon::BookmarkFill
-                } else {
-                    Icon::Bookmark
-                },
-                false,
-                crate::content::find_bar::with_shortcut(
-                    if bookmarked {
-                        "Edit Bookmark"
-                    } else {
-                        "Bookmark This Page"
-                    },
-                    crate::keybindings::hint(c.state, "bookmarkPage"),
-                ),
-                Msg::command("bookmarkPage"),
-            )
-        } else {
-            field_control(
-                c,
-                "field-copy",
-                Icon::Link,
-                false,
-                crate::content::find_bar::with_shortcut(
-                    "Copy URL",
-                    crate::keybindings::hint(c.state, "copyUrl"),
-                ),
-                Msg::command("copyUrl"),
-            )
-        });
+        let action = crate::content::toolbar::page_action(c, tab);
+        trailing.push(field_control(
+            c,
+            action.field_id,
+            action.glyph,
+            false,
+            action.tip,
+            Msg::command(action.command),
+        ));
     }
     if shown.site_controls {
         trailing.push(
@@ -1044,11 +1019,11 @@ fn unpinned_rows(
 ) -> AnyElement {
     let window = c.window.id.as_str();
     let everything = drag::needs_every_row(window);
-    let moving = motion_rows(c);
+    let mut moving = motion_rows(c);
     let revision = {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        c.sections.generation.hash(&mut hasher);
+        c.sections.structural_generation.hash(&mut hasher);
         sidebar::row_height().to_bits().hash(&mut hasher);
         sidebar::row_gap().to_bits().hash(&mut hasher);
         hasher.finish()
@@ -1065,11 +1040,11 @@ fn unpinned_rows(
     })
     .gap(sidebar::row_gap())
     .keep(active_entry_key(c))
-    .keep(moving.keys)
+    .keep(std::mem::take(&mut moving.keys))
     .viewport_hint(viewport_hint)
     .render_all(everything)
     .scope(SharedString::from(window.to_owned()))
-    .render(|ix, _| group_list::entry(c, &entries[ix]))
+    .render(|ix, _| group_list::entry(c, &entries[ix], &moving))
 }
 
 fn empty_area(c: &Chrome, key: &str, docked: bool) -> AnyElement {
@@ -2136,6 +2111,7 @@ pub fn floating_sidebar(
     c: &Chrome,
     window: &Window,
     rect: Rect,
+    body: Option<AnyElement>,
     keep_vibrancy_active: bool,
     window_controls: Vec<AnyElement>,
     painted_backdrop: Option<crate::window::backdrop_fallback::PanelFallback>,
@@ -2158,7 +2134,7 @@ pub fn floating_sidebar(
             keep_active: keep_vibrancy_active,
             painted: painted_backdrop,
         },
-        sidebar_body(c, window),
+        body.unwrap_or_else(|| sidebar_body(c, window)),
     )
     .when(fades, |this| this.opacity(shown).opacity_group())
     .on_hover(move |hovered, window, cx| emit.send(Msg::PeekHover(*hovered), window, cx))

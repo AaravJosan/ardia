@@ -447,6 +447,14 @@ impl AppCoordinator {
         self.bridge.lock().webkit.committed_sites.revision(profile)
     }
 
+    pub(super) fn revoke_webkit_restore(&self, profile: &str, origin: &str) -> u64 {
+        self.bridge
+            .lock()
+            .webkit
+            .committed_sites
+            .revoke_checked(profile, origin)
+    }
+
     pub(crate) fn note_webkit_restored(&self, profile: &str, origins: Vec<String>, revision: u64) {
         self.bridge.lock().webkit.committed_sites.record_checked(
             profile,
@@ -495,11 +503,13 @@ impl AppCoordinator {
         self.carry_site_while(
             binding,
             site,
-            to,
+            site_data::CarryRoute {
+                to,
+                cause: site_data::CarryCause::Sync,
+            },
             origin,
             Some(still),
             priority,
-            site_data::CarryCause::Sync,
         )
     }
 

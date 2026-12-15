@@ -13,6 +13,7 @@ pub mod import;
 pub mod keybindings;
 pub mod launch_frames;
 pub mod little_ardia;
+pub mod little_search;
 pub mod live;
 pub mod look;
 pub mod media;
@@ -41,6 +42,7 @@ pub mod swipe_pager;
 pub mod switch_tab;
 pub mod sync_api;
 pub mod theme_editor;
+pub mod updater_types;
 pub mod window;
 
 #[cfg(test)]
@@ -54,10 +56,10 @@ use gpui::{AnyWindowHandle, App, AppContext, px, size};
 
 pub use host::{
     AboutInfo, AppIconChoice, ArcThemeChoice, ClearBrowsingData, Confirmation, DevToolsPanel,
-    DownloadSettings, HostCommand, HostTabView, LoginItemState, NativeMenuItem, OnboardingRecord,
-    OnboardingSystem, OnboardingSystemChoice, OpenWindowTarget, PageCommand, PluginRow,
-    ProfileFlagKind, ProfileFlags, TextPrompt, ThemePresetEvent, UiHost, UtilityWindowKind,
-    WindowCorner, bind_global_keybindings, prompt_confirmation,
+    DevToolsTool, DownloadSettings, HostCommand, HostTabView, LoginItemState, NativeMenuItem,
+    OnboardingRecord, OnboardingSystem, OnboardingSystemChoice, OpenWindowTarget, PageCommand,
+    PluginRow, ProfileFlagKind, ProfileFlags, TextPrompt, ThemePresetEvent, UiHost,
+    UtilityWindowKind, WindowCorner, bind_global_keybindings, prompt_confirmation,
 };
 pub use mock::{HostCall, MockUiHost};
 pub use pages::InternalPage;
