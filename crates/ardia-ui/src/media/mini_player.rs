@@ -27,7 +27,7 @@ const ART_FADE_MS: f32 = 150.0;
 const MIN_SECOND_TICK_MS: u64 = 100;
 const MAX_SECOND_TICK_MS: u64 = 1000;
 const SECOND_BOUNDARY_MARGIN_MS: u64 = 15;
-pub const ART_HOVER_SCRIM: u32 = 0x0000_0066;
+pub const ART_HOVER_SCRIM: u32 = 0x0000_0073;
 
 #[derive(Clone, Copy, Debug)]
 pub struct MediaTokens {
@@ -71,6 +71,7 @@ struct PendingTick {
 #[derive(Clone, Debug, Default)]
 struct Reveal {
     hovered: bool,
+    focused: bool,
     fade: Fade,
 }
 
@@ -256,6 +257,29 @@ fn with_reveal<R>(key: &str, change: impl FnOnce(&mut Reveal) -> R) -> R {
     REVEALS.with_borrow_mut(|reveals| change(reveals.entry(key.to_owned()).or_default()))
 }
 
+fn release_on_blur(key: String, release: Rc<PillAction>) -> AnyElement {
+    canvas(
+        move |_, window, cx| {
+            let focused = crate::media::volume::held_under(&key);
+            let was = with_reveal(&key, |r| std::mem::replace(&mut r.focused, focused));
+            if was && !focused {
+                window.defer(cx, move |window, cx| release(window, cx));
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_0()
+    .into_any_element()
+}
+
+pub fn forget_card(key: &str) {
+    end_seek(&format!("{key}:seek"));
+    crate::media::volume::end_drag(key);
+    prune_pills(key, |_| false);
+    crate::media::speed::forget_picker(key);
+}
+
 pub fn release_under(owner: &str) {
     crate::media::volume::release_under(owner);
     crate::media::speed::forget_pickers(owner);
@@ -270,9 +294,7 @@ pub fn mini_player(
 ) -> Option<AnyElement> {
     let key = format!("mini:{}:{}", c.window.id, tab.id);
     let Some(session) = c.host.media_session(&tab.id) else {
-        end_seek(&format!("{key}:seek"));
-        crate::media::volume::end_drag(&key);
-        prune_pills(&key, |_| false);
+        forget_card(&key);
         return None;
     };
     prune_pills(&format!("mini:{}", c.window.id), |id| {
@@ -286,8 +308,11 @@ pub fn mini_player(
         let shown = crate::sidebar::hover_card::shown_tab(&hold_window).as_ref() == Some(&hold_tab);
         crate::media::volume::note_focus(&format!("{focus_key}:focus:{slot}"), focused && shown)
     });
+    let release_key = key.clone();
     let release: Rc<PillAction> = Rc::new(move |window: &mut Window, cx: &mut App| {
-        if !crate::sidebar::hover_card::pointer_on_card(&window_key, window.mouse_position()) {
+        if !crate::media::volume::held_under(&release_key)
+            && !crate::sidebar::hover_card::pointer_on_card(&window_key, window.mouse_position())
+        {
             crate::sidebar::hover_card::dismiss(&window_key, window, cx);
         }
     });
@@ -320,7 +345,7 @@ pub fn mini_player(
             holds,
             back: Rc::new(on_back),
             close: None,
-            release: Some(release),
+            release: Some(Rc::clone(&release)),
         },
     );
     let hover_key = key.clone();
@@ -332,6 +357,7 @@ pub fn mini_player(
             .w(px(WIDTH))
             .h(px(HEIGHT))
             .child(animating(moving))
+            .child(release_on_blur(key.clone(), release))
             .on_hover(move |hovered, window, _| {
                 with_reveal(&hover_key, |r| r.hovered = *hovered);
                 window.refresh();

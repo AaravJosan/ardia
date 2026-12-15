@@ -48,7 +48,8 @@ pub const SPEED_SLOT: usize = 5;
 pub const VOLUME_SLOT: usize = 6;
 pub const MUTE_SLOT: usize = 7;
 pub const RATE_SLOTS: usize = 8;
-pub const ROOT_SLOT: usize = RATE_SLOTS + SPEEDS.len();
+pub const SEEK_SLOT: usize = RATE_SLOTS + SPEEDS.len();
+pub const ROOT_SLOT: usize = SEEK_SLOT + 1;
 pub const SLOTS: usize = ROOT_SLOT + 1;
 
 pub type Hold = Rc<dyn Fn(bool) -> bool>;
@@ -203,6 +204,7 @@ pub struct Row {
     pub left: f32,
     pub span: f32,
     pub over_art: bool,
+    pub speed: bool,
     pub placed: Vec<(Control, f32)>,
 }
 
@@ -231,6 +233,7 @@ impl Row {
             left,
             span,
             over_art,
+            speed,
             placed,
         }
     }
@@ -245,7 +248,7 @@ impl Row {
 }
 
 pub fn lay_out(width: f32, m: Metrics, speed: bool, wanted: &[Control]) -> Row {
-    let fits = |span: f32, n: usize| {
+    let fits = |span: f32, n: usize, speed: bool| {
         n as f32 * m.button + if speed { m.speed } else { 0.0 } <= span + 1e-3
     };
     let beside: Vec<Control> = wanted
@@ -254,7 +257,7 @@ pub fn lay_out(width: f32, m: Metrics, speed: bool, wanted: &[Control]) -> Row {
         .filter(|control| *control != Control::Play)
         .collect();
     let span = m.span(width);
-    if fits(span, beside.len()) {
+    if fits(span, beside.len(), speed) {
         return Row::new(m.column(), span, false, m, speed, &beside);
     }
     let full = (width - m.pad - m.trailing()).max(0.0);
@@ -263,17 +266,21 @@ pub fn lay_out(width: f32, m: Metrics, speed: bool, wanted: &[Control]) -> Row {
         &[Control::Back, Control::Ahead][..],
         &[Control::Volume, Control::Mute],
     ] {
-        if fits(full, shown.len()) {
+        if fits(full, shown.len(), speed) {
             break;
         }
         shown.retain(|control| !gone.contains(control));
     }
-    while !fits(full, shown.len()) {
+    while !fits(full, shown.len(), speed) {
         let Some(at) = shown.iter().position(|control| !control.kept()) else {
             break;
         };
         shown.remove(at);
     }
+    if !fits(full, shown.len(), speed) {
+        shown.retain(|control| *control != Control::Pip);
+    }
+    let speed = speed && fits(full, shown.len(), speed);
     Row::new(m.pad, full, true, m, speed, &shown)
 }
 

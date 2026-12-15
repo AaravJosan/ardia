@@ -19,7 +19,7 @@ use crate::media::compact::{
     self, CONCEAL_MS, Card, Fade, Holds, REVEAL_MS, session_artist, session_title,
 };
 use crate::media::mini_player::{animating, artwork, media_tokens, muted};
-use crate::media::rail::{end_seek, seek_dragging};
+use crate::media::rail::seek_dragging;
 use crate::media::session::Session;
 use crate::media::volume::{prune_pills, volume_dragging};
 use crate::msg::Msg;
@@ -617,9 +617,7 @@ pub fn sidebar_player(c: &Chrome, profile: &ProfileId, docked: bool) -> Option<A
     let motion_key = motion_key(window, profile, false);
     let players = shown_players(c, profile);
     if players.is_empty() {
-        end_seek(&format!("{key}:seek"));
-        crate::media::volume::end_drag(&key);
-        prune_pills(&key, |_| false);
+        crate::media::mini_player::forget_card(&key);
         forget_shown(c, profile, &motion_key);
         return None;
     }
@@ -668,9 +666,7 @@ pub fn shared_card(
     let key = motion_key(window, profile, true);
     let players = shown_players(c, profile);
     if players.is_empty() {
-        end_seek(&format!("{key}:seek"));
-        crate::media::volume::end_drag(&key);
-        prune_pills(&key, |_| false);
+        crate::media::mini_player::forget_card(&key);
         return None;
     }
     let docked = docked_of(profile);

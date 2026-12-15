@@ -11,8 +11,8 @@ use gpui::{
 use super::art::{Art, art, title_row};
 use super::{
     Action, Control, GLYPH, Glyph, Hold, Holds, PLAY_SLOT, PRESSABLE, RATE_SLOTS, ROOT_SLOT,
-    SEEK_DIM, SLOTS, SPEED_SLOT, VOLUME_SLOT, act, button, focusable, lay_out, metrics, pill_reach,
-    session_artist, session_title,
+    SEEK_DIM, SEEK_SLOT, SLOTS, SPEED_SLOT, VOLUME_SLOT, act, button, focusable, lay_out, metrics,
+    pill_reach, session_artist, session_title,
 };
 use crate::HostCommand;
 use crate::media::marquee::marquee;
@@ -20,7 +20,7 @@ use crate::media::mini_player::{
     animating, media_tokens, mute_title, muted, next_elapsed_tick_ms, now_ms, pip_control, ticker,
     toggle_mute,
 };
-use crate::media::rail::{HIT, Rail, rail, seek_engaged, shown_duration};
+use crate::media::rail::{HIT, Rail, forget_seek, rail, seek_engaged, shown_duration};
 use crate::media::session::{MediaAction, Session, transport_icons};
 use crate::media::speed::{self, Rates, SPEEDS, shown_rate};
 use crate::media::volume::{PillAction, PillLook, VolumePill, pill_held, pill_openness};
@@ -70,7 +70,6 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
         crate::media::volume::release(key);
     }
     let rate = shown_rate(session).filter(|_| !call);
-    let picker = speed::picker(key, &tab.id, wanted && enabled && rate.is_some(), now);
     let span = m.span(width);
     let mut wanted_controls = vec![if call { Control::Mute } else { Control::Volume }];
     if !call {
@@ -83,6 +82,8 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
         wanted_controls.push(Control::Close);
     }
     let row = lay_out(width, m, rate.is_some(), &wanted_controls);
+    let rate = rate.filter(|_| row.speed);
+    let picker = speed::picker(key, &tab.id, wanted && enabled && rate.is_some(), now);
     let placed = &row.placed;
     let speed_x = row.speed_x(m);
     let open = pill_openness(key, &tab.id, now);
@@ -93,7 +94,12 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
         .map(|(_, x)| *x);
     let reach = pill_reach(placed, if rate.is_some() { speed_x } else { row.span });
     let covered = |x: f32| volume_x.is_some_and(|start| x > start && x < reach);
-    let seek = if seek_engaged(&format!("{key}:seek")) {
+    let seek_key = format!("{key}:seek");
+    let timeline = shown_duration(session).filter(|_| !call);
+    if timeline.is_none() {
+        forget_seek(&seek_key);
+    }
+    let seek = if seek_engaged(&seek_key) {
         SEEK_DIM
     } else {
         0.0
@@ -115,6 +121,9 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
     }
     if rate.is_some() {
         present |= 1 << SPEED_SLOT;
+    }
+    if timeline.is_some() {
+        present |= 1 << SEEK_SLOT;
     }
     if picker.open {
         present |= ((1u32 << SPEEDS.len()) - 1) << RATE_SLOTS;
@@ -142,6 +151,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
                     page_volume: session.now.volume,
                     silenced: muted(c, tab),
                     enabled: free,
+                    reachable: !picker.open,
                     tokens,
                     look: PillLook {
                         side: m.button,
@@ -297,6 +307,7 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
                 rate,
                 m,
                 enabled && !picker.open,
+                pressable,
                 hold(SPEED_SLOT),
             ))
             .into_any_element()
@@ -316,16 +327,18 @@ pub fn card(c: &Chrome, card: Card) -> AnyElement {
             },
         )
     });
-    let lower = if shown_duration(session).is_some() {
+    let lower = if timeline.is_some() {
         rail(Rail {
-            host: c.host,
-            key: format!("{key}:seek"),
+            c,
+            key: seek_key,
             tab: &tab.id,
             session,
             tokens,
-            palette: c.p,
+            width: span,
             reveal,
             enabled,
+            pointer: pressable,
+            hold: hold(SEEK_SLOT),
         })
     } else {
         let artist = session_artist(tab, session);

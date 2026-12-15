@@ -11,10 +11,14 @@ use gpui::{
 
 use crate::host::{HostCommand, UiHost};
 use crate::look::Palette;
+use crate::media::compact::{Hold, focusable};
 use crate::media::mini_player::{MediaTokens, now_ms};
 use crate::media::session::{MediaAction, Session, format_time};
+use crate::primitives::a11y::{Accessible, Role};
+use crate::primitives::controls::slider_key;
 use crate::primitives::tokens::{line_height, type_size};
 use crate::scale::px;
+use crate::window::chrome::Chrome;
 
 pub const HIT: f32 = 14.0;
 const BAR: f32 = 3.0;
@@ -22,6 +26,8 @@ const KNOB: f32 = 9.0;
 const TIP_HEIGHT: f32 = 20.0;
 const TIP_LIFT: f32 = space::XXS;
 const MOVE_EPSILON: f32 = 0.002;
+const MIN_SEEK: f32 = 24.0;
+const KEY_STEP_SECONDS: f64 = 5.0;
 
 #[derive(Clone, Debug, Default)]
 struct SeekState {
@@ -76,6 +82,10 @@ fn shown_seek_drag(key: &str, tab: &TabId, duration: Option<f64>) -> Option<f32>
     seek_for_tab(key, tab).drag
 }
 
+pub fn forget_seek(key: &str) {
+    SEEKS.with(|s| s.borrow_mut().remove(key));
+}
+
 pub fn seek_dragging(key: &str) -> bool {
     seek_state(key).drag.is_some()
 }
@@ -118,9 +128,18 @@ pub fn tabular_label(text: String, size: f32, line_height: f32, color: Hsla) -> 
         .into_any_element()
 }
 
+fn label_room(text: &str) -> f32 {
+    label_width(text, type_size::tiny()) + space::S
+}
+
+fn shown_labels(total: &str, width: f32) -> (bool, bool) {
+    let room = label_room(total);
+    (room + MIN_SEEK <= width, 2.0 * room + MIN_SEEK <= width)
+}
+
 fn time_label(text: String, reveal: f32, end: bool, tokens: MediaTokens) -> AnyElement {
     let size = type_size::tiny();
-    let room = (label_width(&text, size) + space::S) * reveal;
+    let room = label_room(&text) * reveal;
     div()
         .flex_none()
         .w(px(room))
@@ -167,27 +186,56 @@ fn tip(at: f32, width: f32, duration: f64, p: &Palette) -> AnyElement {
 }
 
 pub struct Rail<'a> {
-    pub host: &'a Arc<dyn UiHost>,
+    pub c: &'a Chrome<'a>,
     pub key: String,
     pub tab: &'a TabId,
     pub session: &'a Session,
     pub tokens: MediaTokens,
-    pub palette: &'a Palette,
+    pub width: f32,
     pub reveal: f32,
     pub enabled: bool,
+    pub pointer: bool,
+    pub hold: Option<Hold>,
+}
+
+fn seek_by(host: &Arc<dyn UiHost>, tab: &TabId, duration: f64, key: &gpui::Keystroke) -> bool {
+    let Some(session) = host.media_session(tab) else {
+        return false;
+    };
+    let at = (session.now.position_at(now_ms()) / duration).clamp(0.0, 1.0) as f32;
+    let steps = (duration / KEY_STEP_SECONDS).round().max(1.0) as u32;
+    let Some(next) = slider_key(key, at, Some(steps)) else {
+        return false;
+    };
+    host.send(HostCommand::Media(
+        tab.clone(),
+        MediaAction::SeekTo(f64::from(next) * duration),
+    ));
+    true
+}
+
+fn arrow(key: &str) -> gpui::Keystroke {
+    gpui::Keystroke {
+        key: key.into(),
+        ..Default::default()
+    }
 }
 
 pub fn rail(r: Rail) -> AnyElement {
     let Rail {
-        host,
+        c,
         key,
         tab,
         session,
         tokens,
-        palette,
+        width: room,
         reveal,
         enabled,
+        pointer,
+        hold,
     } = r;
+    let host = c.host;
+    let palette: &Palette = c.p;
     let now = now_ms();
     let duration = shown_duration(session);
     let drag = shown_seek_drag(&key, tab, duration);
@@ -199,7 +247,7 @@ pub fn rail(r: Rail) -> AnyElement {
     let progress = drag.unwrap_or((played / duration) as f32).clamp(0.0, 1.0);
     let shown = drag.map_or(played, |p| f64::from(p) * duration);
     let width = crate::scale::points(state.bounds.size.width);
-    let pointed = drag.or(state.hover.filter(|_| enabled));
+    let pointed = drag.or(state.hover.filter(|_| pointer));
     let record = key.clone();
     let hover_key = key.clone();
     let leave_key = key.clone();
@@ -208,9 +256,42 @@ pub fn rail(r: Rail) -> AnyElement {
     let drag_key = key.clone();
     let commit_host = Arc::clone(host);
     let commit_tab = tab.clone();
+    let total = format_time(duration);
+    let (show_played, show_total) = shown_labels(&total, room);
+    let key_host = Arc::clone(host);
+    let key_tab = tab.clone();
+    let nudge = |step: &'static str| {
+        let host = Arc::clone(host);
+        let tab = tab.clone();
+        move |_: Option<&gpui::accesskit::ActionData>,
+              window: &mut gpui::Window,
+              _: &mut gpui::App| {
+            if seek_by(&host, &tab, duration, &arrow(step)) {
+                window.refresh();
+            }
+        }
+    };
+    let id = gpui::ElementId::from(gpui::SharedString::from(format!("seek:{key}")));
     let bar = div()
-        .id(gpui::SharedString::from(format!("seek:{key}")))
+        .id(id.clone())
         .debug_selector(|| "media-seek".into())
+        .a11y(Role::Slider, "Seek")
+        .aria_disabled(!enabled)
+        .aria_value(format!("{} of {total}", format_time(shown)))
+        .aria_numeric_value(shown)
+        .aria_min_numeric_value(0.0)
+        .aria_max_numeric_value(duration)
+        .aria_numeric_value_step(KEY_STEP_SECONDS)
+        .when(enabled, |this| {
+            this.on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
+                if seek_by(&key_host, &key_tab, duration, &event.keystroke) {
+                    cx.stop_propagation();
+                    window.refresh();
+                }
+            })
+            .on_a11y_action(gpui::accesskit::Action::Increment, nudge("right"))
+            .on_a11y_action(gpui::accesskit::Action::Decrement, nudge("left"))
+        })
         .relative()
         .flex_1()
         .min_w_0()
@@ -304,7 +385,7 @@ pub fn rail(r: Rail) -> AnyElement {
         .when_some(pointed, |this, at| {
             this.child(tip(at, width, duration, palette))
         })
-        .when(enabled, |this| {
+        .when(pointer, |this| {
             this.cursor_pointer()
                 .on_mouse_move(move |event: &MouseMoveEvent, window, _| {
                     let state = seek_state(&hover_key);
@@ -339,9 +420,9 @@ pub fn rail(r: Rail) -> AnyElement {
         .flex()
         .flex_row()
         .items_center()
-        .child(time_label(format_time(shown), reveal, false, tokens))
-        .child(bar)
-        .child(time_label(format_time(duration), reveal, true, tokens))
+        .children(show_played.then(|| time_label(format_time(shown), reveal, false, tokens)))
+        .child(focusable(c, id, bar, enabled, radius::control(), hold))
+        .children(show_total.then(|| time_label(total, reveal, true, tokens)))
         .into_any_element()
 }
 

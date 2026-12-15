@@ -276,6 +276,10 @@ fn take_claim(key: &str, claim: Claim) -> bool {
     })
 }
 
+pub fn forget_picker(key: &str) {
+    PICKERS.with_borrow_mut(|pickers| pickers.remove(key));
+}
+
 pub fn forget_pickers(owner: &str) {
     let prefix = format!("{owner}:");
     PICKERS.with_borrow_mut(|pickers| pickers.retain(|key, _| !key.starts_with(&prefix)));
@@ -291,6 +295,7 @@ pub fn speed_button(
     rate: f64,
     m: Metrics,
     enabled: bool,
+    pointer: bool,
     hold: Option<Hold>,
 ) -> AnyElement {
     let id = chip_id(key);
@@ -298,6 +303,7 @@ pub fn speed_button(
     let group = SharedString::from(format!("{id}-hover"));
     let hover = c.p.toolbar_hover;
     let open_key = key.to_owned();
+    let press_key = key.to_owned();
     let claim = enabled && take_claim(key, Claim::Chip);
     let hold = hold.map(|hold| -> Hold {
         let key = key.to_owned();
@@ -317,19 +323,30 @@ pub fn speed_button(
         .flex()
         .items_center()
         .justify_end()
-        .when(enabled, |this| {
+        .when(enabled && pointer, |this| {
             this.hover(move |s| s.bg(hover))
                 .active(|s| pressed_scale(s, press_scale::ICON))
                 .tooltip(tooltip(MENU_TITLE.into(), c.p))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |event, window, cx| {
-                    cx.stop_propagation();
-                    let keyboard = matches!(event, gpui::ClickEvent::Keyboard(_));
-                    if open_picker(&open_key, keyboard) {
-                        ardia_telemetry::counts::count("media_speed_picker_opens");
-                    }
-                    window.refresh();
-                })
+        })
+        .when(enabled, |this| {
+            this.on_click(move |event, window, cx| {
+                let keyboard = matches!(event, gpui::ClickEvent::Keyboard(_));
+                if !keyboard && !pointer {
+                    return;
+                }
+                cx.stop_propagation();
+                if open_picker(&open_key, keyboard) {
+                    ardia_telemetry::counts::count("media_speed_picker_opens");
+                }
+                window.refresh();
+            })
+            .on_a11y_action(gpui::accesskit::Action::Click, move |_, window, _| {
+                if open_picker(&press_key, true) {
+                    ardia_telemetry::counts::count("media_speed_picker_opens");
+                }
+                window.refresh();
+            })
         })
         .child(
             div()
