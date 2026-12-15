@@ -445,6 +445,29 @@ fn a_dragged_split_row_ghost_shows_its_panes_not_a_count(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_dragged_split_row_keeps_pane_favicons_only_when_they_fit(cx: &mut TestAppContext) {
+    for (width, expected) in [(160., 0), (240., 2)] {
+        let (browser, panes) = grouped_split(cx, 2, width, &["Outer", "Inner"]);
+        let state = browser.state();
+        let split = state.split_of(panes[0].as_str()).expect("a split");
+        let row = browser
+            .bounds(cx, selector("split-row", split.id.as_str()))
+            .expect("the split row");
+        let edge = point(row.center().x, row.bottom() - px(1.));
+        let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+        lift(&mut visual, edge, down(14.));
+        glide(&mut visual, edge + down(20.));
+        assert!(visual.debug_bounds("drag-ghost-panes").is_some());
+        assert_eq!(
+            visual.update(|window, _| window.debug_bounds_count("drag-ghost-pane-favicon")),
+            expected,
+            "sidebar width {width}"
+        );
+        release(&mut visual, edge + down(20.));
+    }
+}
+
+#[gpui::test]
 fn joining_a_grouped_tab_keeps_the_group_in_place_and_orders_tabs_as_panes(
     cx: &mut TestAppContext,
 ) {

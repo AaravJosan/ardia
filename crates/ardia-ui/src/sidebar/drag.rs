@@ -4466,7 +4466,10 @@ pub fn ghost_face(
                 })
                 .when_some(panes, |d, panes| {
                     d.child(crate::sidebar::split_rules::ghost_pane_chips(
-                        &panes, ghost.ink, &ghost.p,
+                        &panes,
+                        ghost.row_width,
+                        ghost.ink,
+                        &ghost.p,
                     ))
                 })
                 .when_some(ghost.container.filter(|_| labelled), |d, mark| {
