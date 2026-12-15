@@ -38,6 +38,7 @@ struct DeckSurface: View {
       deck.openDropped(urls)
     }
     .modifier(DeckDragSessionEnd(deck: deck))
+    .modifier(DeckGroupEditorAlert(deck: deck))
   }
 
   private var hiddenID: String? {

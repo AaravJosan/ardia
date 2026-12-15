@@ -112,6 +112,7 @@ struct DeckMoreMenu: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var showing = false
   @State private var pending: ShellEvent?
+  @State private var pendingEditor: DeckGroupEditor?
 
   var body: some View {
     Button {
@@ -126,24 +127,47 @@ struct DeckMoreMenu: View {
     .buttonStyle(.ardiaGlyphOnGlass)
     .accessibilityLabel("More")
     .popover(isPresented: $showing) {
-      VStack(spacing: 0) {
-        DeckMenuRow(title: "Stack", systemImage: "square.stack", checked: deck.layout == .stack) { choose(.stack) }
-        DeckMenuRow(title: "Grid", systemImage: "square.grid.2x2", checked: deck.layout == .grid) { choose(.grid) }
-        Divider()
-        if syncOn {
-          DeckMenuRow(title: "Spaces", systemImage: "laptopcomputer.and.iphone") { open(.present(.spaces)) }
-        }
-        DeckMenuRow(title: "History", systemImage: "clock.arrow.circlepath") { open(.present(.library(.history))) }
-        DeckMenuRow(title: "Bookmarks", systemImage: "star") { open(.present(.library(.bookmarks))) }
-        DeckMenuRow(title: "Downloads", systemImage: "arrow.down.circle") { open(.present(.library(.downloads))) }
-        DeckMenuRow(title: "Settings", systemImage: "gearshape") { open(.present(.settings(page: nil))) }
+      ViewThatFits(in: .vertical) {
+        menuContent.fixedSize(horizontal: false, vertical: true)
+        ScrollView { menuContent }
+          .scrollBounceBehavior(.basedOnSize)
       }
-      .padding(.vertical, Spacing.hairline)
-      .fixedSize()
+      .frame(idealWidth: 300, idealHeight: 480)
       .tint(.primary)
       .presentationCompactAdaptation(.popover)
       .onDisappear(perform: flushPending)
     }
+  }
+
+  private var menuContent: some View {
+    VStack(spacing: 0) {
+      DeckMenuRow(title: "Stack", systemImage: "square.stack", checked: deck.layout == .stack) { choose(.stack) }
+      DeckMenuRow(title: "Grid", systemImage: "square.grid.2x2", checked: deck.layout == .grid) { choose(.grid) }
+      Divider()
+      if deck.sideTabCount > 1 {
+        DeckMenuRow(title: LocalizedStringKey(TabGroupCopy.tidyTabs), systemImage: "sparkles") { tidy() }
+          .accessibilityHint(TabGroupCopy.tidyHint)
+      }
+      ForEach(deck.groups) { group in
+        DeckGroupMenuRow(
+          group: group,
+          onToggle: { toggle(group) },
+          onRename: { rename(group) },
+          onUngroup: { ungroup(group) }
+        )
+      }
+      if deck.sideTabCount > 1 || !deck.groups.isEmpty {
+        Divider()
+      }
+      if syncOn {
+        DeckMenuRow(title: "Spaces", systemImage: "laptopcomputer.and.iphone") { open(.present(.spaces)) }
+      }
+      DeckMenuRow(title: "History", systemImage: "clock.arrow.circlepath") { open(.present(.library(.history))) }
+      DeckMenuRow(title: "Bookmarks", systemImage: "star") { open(.present(.library(.bookmarks))) }
+      DeckMenuRow(title: "Downloads", systemImage: "arrow.down.circle") { open(.present(.library(.downloads))) }
+      DeckMenuRow(title: "Settings", systemImage: "gearshape") { open(.present(.settings(page: nil))) }
+    }
+    .padding(.vertical, Spacing.hairline)
   }
 
   private func choose(_ mode: DeckLayoutMode) {
@@ -156,7 +180,29 @@ struct DeckMoreMenu: View {
     showing = false
   }
 
+  private func tidy() {
+    showing = false
+    withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { deck.tidy() }
+  }
+
+  private func toggle(_ group: TabGroupEntry) {
+    withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { deck.toggleCollapsed(group) }
+  }
+
+  private func ungroup(_ group: TabGroupEntry) {
+    withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { deck.ungroupTabGroup(id: group.id) }
+  }
+
+  private func rename(_ group: TabGroupEntry) {
+    pendingEditor = .rename(id: group.id, current: group.name)
+    showing = false
+  }
+
   private func flushPending() {
+    if let editor = pendingEditor {
+      pendingEditor = nil
+      deck.groupEditor = editor
+    }
     guard let intent = pending else { return }
     pending = nil
     app.send(intent)
