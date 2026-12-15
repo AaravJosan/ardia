@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "base/barrier_callback.h"
-#include "base/barrier_closure.h"
 #include "base/containers/span.h"
 #include "base/files/file_enumerator.h"
 #include "base/files/file_path.h"
@@ -181,10 +180,10 @@ void ClearContainerDomains(base::WeakPtr<Profile> profile,
                            bool clear_cache,
                            base::Time begin,
                            std::string site_domain,
-                           base::OnceClosure done,
+                           base::OnceCallback<void(bool)> done,
                            std::vector<std::string> on_disk) {
   if (!profile) {
-    std::move(done).Run();
+    std::move(done).Run(false);
     return;
   }
   std::set<std::string> domains(on_disk.begin(), on_disk.end());
@@ -199,21 +198,20 @@ void ClearContainerDomains(base::WeakPtr<Profile> profile,
     return IsObliterating(profile.get(), domain);
   });
   if (domains.empty()) {
-    std::move(done).Run();
+    std::move(done).Run(true);
     return;
   }
-  base::RepeatingClosure barrier =
-      base::BarrierClosure(domains.size(), std::move(done));
+  base::RepeatingCallback<void(bool)> barrier = base::BarrierCallback<bool>(
+      domains.size(), base::BindOnce(&ReportAllSucceeded, std::move(done)));
   for (const std::string& domain : domains) {
     content::StoragePartition* partition =
         profile->GetStoragePartition(DomainConfig(profile.get(), domain));
     if (!partition) {
-      barrier.Run();
+      barrier.Run(false);
       continue;
     }
     ClearPartition(partition, mask, clear_cache, begin, base::Time::Max(),
-                   site_domain,
-                   base::BindOnce(&IgnoreOutcome, base::OnceClosure(barrier)));
+                   site_domain, barrier);
   }
 }
 
@@ -372,16 +370,17 @@ void ClearContainer(Profile* profile,
                  request.end, request.domain, std::move(done));
 }
 
-void ClearContainerPartitions(Profile* profile,
-                              uint64_t remover_mask,
-                              base::Time begin,
-                              const std::string& domain,
-                              base::OnceClosure done) {
+void ClearContainerPartitionsWithOutcome(
+    Profile* profile,
+    uint64_t remover_mask,
+    base::Time begin,
+    const std::string& domain,
+    base::OnceCallback<void(bool)> done) {
   const uint32_t mask = PartitionMaskFor(remover_mask);
   const bool clear_cache =
       (remover_mask & content::BrowsingDataRemover::DATA_TYPE_CACHE) != 0;
   if (!profile || profile->IsOffTheRecord() || (!mask && !clear_cache)) {
-    std::move(done).Run();
+    std::move(done).Run(true);
     return;
   }
   const base::FilePath root =
@@ -391,6 +390,16 @@ void ClearContainerPartitions(Profile* profile,
       base::BindOnce(&ContainerDomainsOnDisk, root),
       base::BindOnce(&ClearContainerDomains, profile->GetWeakPtr(), mask,
                      clear_cache, begin, domain, std::move(done)));
+}
+
+void ClearContainerPartitions(Profile* profile,
+                              uint64_t remover_mask,
+                              base::Time begin,
+                              const std::string& domain,
+                              base::OnceClosure done) {
+  ClearContainerPartitionsWithOutcome(
+      profile, remover_mask, begin, domain,
+      base::BindOnce(&IgnoreOutcome, std::move(done)));
 }
 
 void DeleteContainerPartition(Profile* profile,
