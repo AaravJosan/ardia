@@ -32,6 +32,7 @@
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/profiles/profile_manager_observer.h"
 #include "chrome/browser/profiles/profile_metrics.h"
+#include "chrome/browser/profiles/profiles_state.h"
 #include "chrome/browser/sessions/session_restore.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_window.h"
@@ -136,7 +137,8 @@ void PrepareProfilePrefs(Profile* profile) {
 
 void RestoreAppWindows(Profile* profile) {
   if (!profile || !profile->IsRegularProfile() ||
-      ardiacore::BackgroundInstance() || ardiacore::TestInstance()) {
+      ardiacore::BackgroundInstance() || ardiacore::TestInstance() ||
+      profiles::IsProfileLocked(profile->GetPath())) {
     return;
   }
   static base::NoDestructor<std::set<base::FilePath>> restored;
