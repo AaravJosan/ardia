@@ -98,17 +98,24 @@
      if (base::FeatureList::IsEnabled(features::kPrecomputeSiteInfo)) {
        instance->SetSiteInfoAndOriginalUrl(site_info, url_info.url);
      } else {
---- a/content/browser/renderer_host/render_frame_host_manager.cc
-+++ b/content/browser/renderer_host/render_frame_host_manager.cc
-@@ -1840,6 +1840,11 @@
-   // we simply keep the PolicyContainerHost that was previously active.
-   speculative_rfh->SetPolicyContainerForEarlyCommitAfterCrash(
-       current_frame_host()->policy_container_host()->Clone());
-+  if (!RuntimeFeatureStateDocumentData::GetForCurrentDocument(
-+          speculative_rfh)) {
-+    RuntimeFeatureStateDocumentData::CreateForCurrentDocument(
-+        speculative_rfh, blink::RuntimeFeatureStateContext());
-+  }
- 
-   if (request->HasWebUI()) {
-     // If a WebUI has been created for the NavigationRequest, set it on the
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -6225,10 +6225,14 @@
+     // RuntimeFeatureStateReadContext.
+     RuntimeFeatureStateDocumentData* rfs_document_data_from_creator =
+         RuntimeFeatureStateDocumentData::GetForCurrentDocument(creator_frame);
+-    CHECK(rfs_document_data_from_creator);
+-    RuntimeFeatureStateDocumentData::CreateForCurrentDocument(
+-        this,
+-        rfs_document_data_from_creator->runtime_feature_state_read_context());
++    if (rfs_document_data_from_creator) {
++      RuntimeFeatureStateDocumentData::CreateForCurrentDocument(
++          this,
++          rfs_document_data_from_creator->runtime_feature_state_read_context());
++    } else {
++      RuntimeFeatureStateDocumentData::CreateForCurrentDocument(
++          this, blink::RuntimeFeatureStateContext());
++    }
+   } else {
+     // Otherwise create a RuntimeFeatureStateContext. We need to construct a
+     // RuntimeFeatureStateContext because its constructor initializes default
