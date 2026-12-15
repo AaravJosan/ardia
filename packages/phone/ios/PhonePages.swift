@@ -162,9 +162,10 @@ final class PhonePages {
     guard BrowserURL.isSyncable(address), let webView = shownWebView(for: address) else { return false }
     let script = """
       const meta = document.querySelector('meta[name="apple-itunes-app"]');
-      return meta ? String(meta.content).slice(0, 512) : null;
+      const loaded = document.URL.split("#")[0] === address.split("#")[0];
+      return meta && loaded ? String(meta.content).slice(0, 512) : null;
       """
-    guard let meta = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient) as? String,
+    guard let meta = try? await webView.callAsyncJavaScript(script, arguments: ["address": address], in: nil, contentWorld: .defaultClient) as? String,
           shownWebView(for: address) === webView else { return false }
     return Self.hasAppID(meta)
   }

@@ -445,7 +445,7 @@ public final class PageViewModule: Module {
     }.runOnQueue(.main)
 
     AsyncFunction("openInApp") { (url: String, promise: Promise) in
-      Self.main(promise) {
+      Self.main(promise) { () async -> Bool in
         guard BrowserURL.isSyncable(url), let target = URL(string: url), target.host?.isEmpty == false else { return false }
         return await PhonePages.shared.engine.openUniversalLink?(target) ?? false
       }

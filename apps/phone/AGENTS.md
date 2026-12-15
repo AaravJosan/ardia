@@ -48,6 +48,7 @@ On Android, missing on iPhone:
 
 | Feature | iPhone today |
 |---|---|
+| Open in App row shown when an installed app handles the page's address | shown when the page names its App Store app in `apple-itunes-app`, since iOS can't check for a universal-link app without opening it; a toast follows when no installed app takes the link |
 | Sync through Google Drive (#6549) | iCloud Drive sync |
 | The page's own player kept by the mini player while embedded frames crowd its 8-frame and 16-token bounds (#6377) | the entry updated longest ago is dropped, main frame or not |
 | Site icons fetched only from the public web (#6321) | favicons, Space tiles and the Mac tabs widget follow redirects to any address |
