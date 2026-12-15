@@ -375,6 +375,7 @@ a Windows build needs.
 | `chromium-helium-bangs-off.patch` | applies | OS-neutral | Shared; nothing more |
 | `chromium-helium-web-push-off.patch` | applies | OS-neutral | OS-neutral; applies as on the Mac |
 | `chromium-helium-translate-providers-off.patch` | applies | OS-neutral | OS-neutral; applies as on the Mac |
+| `chromium-spellcheck-dictionary-downloads.patch` | applies (`linux,win`) | OS-neutral | Lets Windows download Hunspell `.bdic` dictionaries from Chromium's server for languages the Windows OS spell checker lacks, matching Linux without moving the Mac engine key |
 | `chromium-helium-rlz-for-cdm-storage-id.patch` | applies | OS-neutral | Shared; nothing more |
 | `chromium-helium-ntp-third-party.patch` | applies | OS-neutral | Shared; nothing more |
 | `chromium-helium-context-menu-cast.patch` | applies | OS-neutral | Shared; nothing more |
@@ -534,6 +535,7 @@ enable_downgrade_processing=false
 enable_hangout_services_extension=false
 enable_iterator_debugging=false
 enable_mse_mpeg2ts_stream_parser=true
+enable_pdf_save_to_drive=false
 enable_precompiled_headers=false
 enable_remoting=false
 enable_reporting=false
@@ -541,6 +543,7 @@ enable_resource_allowlist_generation=false
 enable_rlz=true
 enable_swiftshader=false
 enable_updater=false
+enable_webui_generate_code_cache=false
 enable_widevine=true
 exclude_unwind_tables=true
 fatal_linker_warnings=false
@@ -555,6 +558,7 @@ is_official_build=false
 optimize_webui=true
 proprietary_codecs=true
 safe_browsing_mode=0
+safe_browsing_use_unrar=false
 symbol_level=0
 target_cpu="x64"
 target_os="win"
