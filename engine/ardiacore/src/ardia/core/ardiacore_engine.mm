@@ -135,7 +135,7 @@ void PrepareProfilePrefs(Profile* profile) {
 }
 
 void RestoreAppWindows(Profile* profile) {
-  if (!profile || profile->IsOffTheRecord() ||
+  if (!profile || !profile->IsRegularProfile() ||
       ardiacore::BackgroundInstance() || ardiacore::TestInstance()) {
     return;
   }
