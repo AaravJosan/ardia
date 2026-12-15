@@ -325,8 +325,8 @@ pub fn site_controls_panel(
             c,
             "site-customize-address-bar",
             "pencil",
-            "Customize address bar",
-            crate::settings::rows::address_bar_choice(&c.state.settings).1,
+            crate::i18n::t("Customize address bar"),
+            crate::i18n::t(crate::settings::rows::address_bar_choice(&c.state.settings).1),
             false,
             Some(emit_click(
                 c,
