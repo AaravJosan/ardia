@@ -75,7 +75,11 @@ impl PageOverlayBook {
 
     #[cfg(any(target_os = "macos", test))]
     fn follow_pointer(&mut self, tab: &TabId, from_bottom: Option<f64>) -> bool {
-        if !self.pages.get(tab).is_some_and(|page| page.status.is_some()) {
+        if !self
+            .pages
+            .get(tab)
+            .is_some_and(|page| page.status.is_some())
+        {
             return false;
         }
         self.edit(tab, |page| page.status_at_top = status_at_top(from_bottom))
@@ -366,7 +370,7 @@ mod tests {
             text: "otpauth://totp/x?secret=A".into(),
         };
         assert!(book.apply(&tab, &hover, false, Some(64.0)));
-        assert_eq!(book.status_tabs(), [tab.clone()]);
+        assert_eq!(book.status_tabs(), std::slice::from_ref(&tab));
         assert!(!book.overlay(&tab).status_at_top);
         assert!(book.follow_pointer(&tab, Some(18.0)));
         assert_eq!(book.overlay(&tab).status.as_deref(), Some("otpauth:"));
