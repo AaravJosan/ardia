@@ -1,3 +1,4 @@
+pub mod command;
 pub mod marquee;
 pub mod mini_player;
 pub mod session;

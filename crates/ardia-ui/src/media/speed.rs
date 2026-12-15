@@ -1,11 +1,28 @@
-use ardia_state::tabs::Tab;
-use ardia_state::{BrowserState, TabId};
+use std::collections::HashMap;
+use std::sync::Arc;
 
-use crate::media::session::{Playback, Session};
+use ardia_state::commands::Command;
+use ardia_state::omnibox::bar_keywords::keyword_strings;
+use ardia_state::omnibox::suggest::CommandAction;
+use ardia_state::tabs::Tab;
+use ardia_state::{BrowserState, TabId, WindowId};
+use ardia_theme::tokens::radius;
+use gpui::{
+    AnyElement, App, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window, div,
+};
+
+use crate::host::{HostCommand, UiHost};
+use crate::media::mini_player::{media_tokens, tabular_label};
+use crate::media::session::{MediaAction, Playback, Session};
 use crate::msg::Msg;
 use crate::popovers::context_menu::{MenuEntry, MenuItem};
+use crate::primitives::a11y::Accessible;
+use crate::primitives::controls::tooltip;
+use crate::primitives::{hover_fill::pressed_scale, tokens::press_scale};
+use crate::scale::px;
+use crate::window::chrome::Chrome;
 
-pub const OFFERED: bool = cfg!(target_os = "macos");
 pub const SPEEDS: [f64; 8] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
 pub const FASTER: &str = "faster";
 pub const SLOWER: &str = "slower";
@@ -13,31 +30,44 @@ pub const NORMAL: &str = "normal";
 pub const MENU_KEY: &str = "playbackSpeed";
 pub const MENU_TITLE: &str = "Playback Speed";
 pub const SYMBOL: &str = "gauge.with.needle";
+const CHIP_WIDTH: f32 = 34.0;
+const CHIP_HEIGHT: f32 = 20.0;
 const SLOWEST: f64 = 0.0625;
 const FASTEST: f64 = 16.0;
 const SAME: f64 = 0.01;
+
+crate::window::forget::window_state! {
+    static COMMAND_MEDIA: HashMap<WindowId, (TabId, f64)>;
+}
 
 pub fn playback_rate(value: f64) -> Option<f64> {
     (value.is_finite() && (SLOWEST..=FASTEST).contains(&value)).then_some(value)
 }
 
 pub fn shown_rate(session: &Session) -> Option<f64> {
-    if session.now.playback == Playback::None || !session.now.controllable {
+    let now = &session.now;
+    let has_element = now.controllable || now.volume.is_some();
+    if now.playback == Playback::None || !has_element {
         return None;
     }
-    Some(playback_rate(session.now.rate).unwrap_or(1.0))
+    Some(playback_rate(now.rate).unwrap_or(1.0))
 }
 
 pub fn is_normal(rate: f64) -> bool {
     (rate - 1.0).abs() < SAME
 }
 
-pub fn speed_title(rate: f64) -> String {
-    if is_normal(rate) {
-        return "Normal".to_owned();
-    }
+fn multiplier(rate: f64) -> String {
     let digits = format!("{rate:.2}");
     format!("{}×", digits.trim_end_matches('0').trim_end_matches('.'))
+}
+
+pub fn speed_title(rate: f64) -> String {
+    if is_normal(rate) {
+        "Normal".to_owned()
+    } else {
+        multiplier(rate)
+    }
 }
 
 pub fn stepped(rate: f64, step: &str) -> Option<f64> {
@@ -53,8 +83,17 @@ pub fn stepped(rate: f64, step: &str) -> Option<f64> {
     }
 }
 
+fn cycled(rate: f64, step: &str) -> f64 {
+    let wrap = if step == SLOWER {
+        SPEEDS[SPEEDS.len() - 1]
+    } else {
+        SPEEDS[0]
+    };
+    stepped(rate, step).unwrap_or(wrap)
+}
+
 pub fn speed_entries(tab: &Tab, rate: Option<f64>) -> Vec<MenuEntry> {
-    let Some(rate) = rate.filter(|_| OFFERED) else {
+    let Some(rate) = rate else {
         return Vec::new();
     };
     let speeds = SPEEDS
@@ -77,27 +116,111 @@ pub fn speed_entries(tab: &Tab, rate: Option<f64>) -> Vec<MenuEntry> {
     vec![MenuEntry::submenu(MENU_KEY, MENU_TITLE, None, speeds).symbol(SYMBOL)]
 }
 
-pub fn command_tab(state: &BrowserState, window: &str) -> Option<TabId> {
-    state
-        .shown_peek(window)
-        .and_then(|peek| state.tab(peek.tab_id.as_str()))
-        .or_else(|| state.active_tab(window))
-        .map(|tab| tab.id.clone())
+fn command_tab(state: &BrowserState, window: &str) -> Option<TabId> {
+    state.shown_page(window).map(|tab| tab.id.clone())
 }
 
-pub fn offers_commands(state: &BrowserState, window: &str) -> bool {
-    OFFERED
-        && command_tab(state, window)
-            .and_then(|tab| state.tab(tab.as_str()))
-            .is_some_and(|tab| tab.live.audible)
+pub fn note_command_media(state: &BrowserState, window: &WindowId, host: &dyn UiHost) {
+    let shown = command_tab(state, window.as_str()).and_then(|tab| {
+        let rate = shown_rate(&host.media_session(&tab)?)?;
+        Some((tab, rate))
+    });
+    COMMAND_MEDIA.with_borrow_mut(|media| match shown {
+        Some(shown) => media.insert(window.clone(), shown),
+        None => media.remove(window),
+    });
+}
+
+pub fn command_actions(state: &BrowserState, window: &str) -> Vec<CommandAction> {
+    let tab = command_tab(state, window);
+    let shown = COMMAND_MEDIA.with_borrow(|media| {
+        media
+            .get(&WindowId::new(window))
+            .filter(|(shown, _)| Some(shown) == tab.as_ref())
+            .map(|(_, rate)| *rate)
+    });
+    let Some(rate) = shown else {
+        return Vec::new();
+    };
+    let spec = Command::PlaybackSpeed.spec();
+    spec.variants
+        .iter()
+        .filter(|variant| stepped(rate, variant.arg).is_some())
+        .map(|variant| {
+            let id = format!("{}:{}", Command::PlaybackSpeed.id(), variant.arg);
+            CommandAction {
+                title: spec.command_bar_title(Some(variant.arg)),
+                hint: None,
+                icon: variant.symbol.or(spec.symbol).map(str::to_owned),
+                keywords: keyword_strings(&id),
+                id,
+            }
+        })
+        .collect()
 }
 
 pub fn command_msg(tab: TabId, session: Option<&Session>, step: &str) -> Option<Msg> {
-    if !OFFERED {
-        return None;
-    }
     let rate = stepped(shown_rate(session?)?, step)?;
     Some(Msg::PlaybackSpeed { tab, rate })
+}
+
+pub fn chip_room(rate: Option<f64>, gap: f32) -> f32 {
+    rate.map_or(0.0, |_| CHIP_WIDTH + gap)
+}
+
+fn send_rate(
+    host: &Arc<dyn UiHost>,
+    tab: &TabId,
+    rate: f64,
+) -> impl Fn(&mut Window, &mut App) + 'static {
+    let (host, tab) = (Arc::clone(host), tab.clone());
+    move |window, cx| {
+        cx.stop_propagation();
+        host.send(HostCommand::Media(tab.clone(), MediaAction::SetRate(rate)));
+        window.refresh();
+    }
+}
+
+pub fn speed_chip(c: &Chrome, key: &str, tab: &TabId, rate: Option<f64>) -> Option<AnyElement> {
+    let rate = rate?;
+    let id = format!("{key}:speed");
+    let selector = id.clone();
+    let group = SharedString::from(format!("{id}-hover"));
+    let (hover, pressed) = (c.p.toolbar_hover, c.p.toolbar_pressed);
+    let faster = send_rate(c.host, tab, cycled(rate, FASTER));
+    let slower = send_rate(c.host, tab, cycled(rate, SLOWER));
+    Some(
+        div()
+            .id(SharedString::from(id))
+            .a11y_button(MENU_TITLE)
+            .debug_selector(move || selector)
+            .group(group.clone())
+            .flex_none()
+            .w(px(CHIP_WIDTH))
+            .h(px(CHIP_HEIGHT))
+            .rounded(px(radius::control()))
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| pressed_scale(s.bg(pressed), press_scale::ICON))
+            .tooltip(tooltip(MENU_TITLE.into(), c.p))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, move |_, window, cx| slower(window, cx))
+            .on_click(move |_, window, cx| faster(window, cx))
+            .child(
+                div()
+                    .opacity(0.6)
+                    .group_hover(group, |s| s.opacity(1.0))
+                    .child(tabular_label(
+                        multiplier(rate),
+                        10.0,
+                        13.0,
+                        media_tokens(c).label,
+                    )),
+            )
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]
@@ -167,7 +290,7 @@ mod tests {
     #[test]
     fn the_commands_step_from_the_rate_the_page_reports() {
         let tab = TabId::new("t1");
-        let expected = OFFERED.then(|| Msg::PlaybackSpeed {
+        let expected = Some(Msg::PlaybackSpeed {
             tab: tab.clone(),
             rate: 1.75,
         });

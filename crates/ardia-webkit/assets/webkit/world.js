@@ -1496,7 +1496,12 @@
         m.currentTime = Math.max(0, seconds);
         movePagePosition(m, isPlaying ? "playing" : "paused", seconds);
       } else if (action === "volume") setVolume(m, seconds);
-      else if (action === "rate" && m && Number.isFinite(seconds) && seconds >= 0.0625 && seconds <= 16) m.playbackRate = seconds;
+      else if (action === "rate" && m && Number.isFinite(seconds) && seconds >= 0.0625 && seconds <= 16) {
+        const state = isPlaying ? "playing" : "paused";
+        movePagePosition(m, state, positionOf(m, state));
+        if (pagePosition) pagePosition.playbackRate = seconds;
+        m.playbackRate = seconds;
+      }
       schedule();
       return !!m || pageActions.length > 0;
     },

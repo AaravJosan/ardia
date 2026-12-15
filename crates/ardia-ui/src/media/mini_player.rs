@@ -16,6 +16,7 @@ use crate::host::{HostCommand, UiHost};
 use crate::icon_picker::symbols::{SymbolWeight, symbol};
 use crate::media::marquee::marquee;
 use crate::media::session::{MediaAction, Session, format_time, transport_icons};
+use crate::media::speed::{chip_room, shown_rate, speed_chip};
 use crate::media::volume::{PillLook, VolumePill, pill_openness, prune_pills};
 use crate::primitives::a11y::Accessible;
 use crate::primitives::controls::tooltip;
@@ -708,7 +709,8 @@ pub fn mini_player(
     let reset = format!("{}|{}", session.now.title, session.now.artist);
     let side_size = if tracks { 14.0 } else { 15.0 };
     let video = session.now.has_video || c.host.media_pip_open(&tab.id);
-    let pill_room = if video { SMALL_BUTTON + SEEK_GAP } else { 0.0 };
+    let speed = shown_rate(&session).filter(|_| !call);
+    let pill_room = chip_room(speed, SEEK_GAP) + if video { SMALL_BUTTON + SEEK_GAP } else { 0.0 };
     prune_pills(&format!("mini:{}", c.window.id), |id| {
         c.state.tab(id.as_str()).is_some() && c.host.media_session(id).is_some()
     });
@@ -866,6 +868,7 @@ pub fn mini_player(
                                 false,
                             )),
                     )
+                    .children(speed_chip(c, &key, &tab.id, speed))
                     .when(video, |this| this.child(pip_button(c, &key, &tab.id)))
                     .when(!call, |this| {
                         this.child(

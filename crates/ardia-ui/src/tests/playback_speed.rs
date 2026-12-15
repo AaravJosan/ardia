@@ -4,7 +4,6 @@ use gpui::TestAppContext;
 use crate::UiHost;
 use crate::media::mini_player::now_ms;
 use crate::media::session::{MediaAction, NowPlaying};
-use crate::media::speed::OFFERED;
 use crate::mock::HostCall;
 use crate::msg::{MenuTarget, Msg};
 use crate::tests::support::Browser;
@@ -86,10 +85,9 @@ fn a_playing_tabs_menu_offers_playback_speed_and_a_quiet_tabs_menu_does_not(
     );
     let talk = video_tab(&browser, cx, Some(1.5));
     open_tab_menu(&browser, cx, &talk);
-    assert_eq!(
+    assert!(
         browser.bounds(cx, "menu-playbackSpeed").is_some(),
-        OFFERED,
-        "a playing tab's menu offers Playback Speed where the page can take it"
+        "a playing tab's menu offers Playback Speed"
     );
 }
 
@@ -135,10 +133,5 @@ fn the_speed_commands_step_the_shown_pages_media_and_do_nothing_without_it(
     run(&browser, cx, "playbackSpeed:faster");
     run(&browser, cx, "playbackSpeed:slower");
     run(&browser, cx, "playbackSpeed:normal");
-    let expected: &[f64] = if OFFERED {
-        &[1.25, 1.5, 1.25, 1.0]
-    } else {
-        &[]
-    };
-    assert_eq!(rates_sent(&browser, &talk), expected);
+    assert_eq!(rates_sent(&browser, &talk), [1.25, 1.5, 1.25, 1.0]);
 }
