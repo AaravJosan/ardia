@@ -159,10 +159,12 @@ pub fn float_utility(window: &mut gpui::Window, kind: UtilityWindowKind) {
     });
 }
 
+fn browser_windows(coordinator: &AppCoordinator) -> Vec<gpui::AnyWindowHandle> {
+    coordinator.bridge.lock().gpui.values().copied().collect()
+}
+
 pub fn floating_browser_open(coordinator: &AppCoordinator, cx: &mut gpui::App) -> bool {
-    let windows: Vec<gpui::AnyWindowHandle> =
-        coordinator.bridge.lock().gpui.values().copied().collect();
-    windows.into_iter().any(|handle| {
+    browser_windows(coordinator).into_iter().any(|handle| {
         handle
             .update(cx, |_, window, _| {
                 crate::window_frames::utility_native(window).is_some_and(floats_above_other_apps)
