@@ -2191,12 +2191,8 @@ impl AppCoordinator {
 
     #[cfg(target_os = "macos")]
     pub(crate) fn window_of_native(&self, native: usize) -> Option<WindowId> {
-        let engine_window = self.hosted_engine_window(native)?;
-        self.bridge
-            .try_lock()?
-            .windows
-            .by_right(&engine_window)
-            .cloned()
+        let id = self.hosted_engine_window(native)?;
+        self.bridge.try_lock()?.windows.by_right(&id).cloned()
     }
 
     #[cfg(target_os = "macos")]

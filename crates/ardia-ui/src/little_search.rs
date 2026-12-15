@@ -469,7 +469,7 @@ impl LittleSearchView {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .rounded(px(8.0))
+            .rounded(px(crate::omnibox::view::ROW_RADIUS))
             .when(selected, |this| this.bg(p.command_selected))
             .when(!selected, |this| {
                 this.hover(|this| this.bg(p.command_hover))

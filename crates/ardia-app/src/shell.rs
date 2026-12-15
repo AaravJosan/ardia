@@ -949,17 +949,6 @@ impl Shell {
         }
     }
 
-    fn focus_window(handle: AnyWindowHandle, cx: &mut App) {
-        let _ = handle.update(cx, |_, window, cx| {
-            restore_minimized(window);
-            #[cfg(target_os = "macos")]
-            cx.activate(true);
-            #[cfg(not(target_os = "macos"))]
-            let _ = cx;
-            window.activate_window();
-        });
-    }
-
     fn present(
         &mut self,
         window: &WindowId,
@@ -975,27 +964,6 @@ impl Shell {
             opening,
             cx,
         );
-    }
-
-    fn toggle_little_search(&mut self, cx: &mut App) {
-        if let Some(handle) = self.little_search.take()
-            && ardia_ui::little_search::dismiss(handle, cx)
-        {
-            ardia_telemetry::counts::count("little_ardia_search_bar_toggled_closed");
-            return;
-        }
-        let background = self.coordinator.config().background;
-        let ui: Arc<dyn UiHost> = self.coordinator.clone();
-        match ardia_ui::little_search::open(ui, background, cx) {
-            Ok(handle) => {
-                ardia_telemetry::counts::count("little_ardia_search_bar_opens");
-                if !background {
-                    let _ = handle.update(cx, |_, window, _| window.activate_window());
-                }
-                self.little_search = Some(handle);
-            }
-            Err(problem) => log::warn!("the Little Ardia search bar didn't open: {problem}"),
-        }
     }
 
     fn show_utility(&mut self, kind: UtilityWindowKind, cx: &mut App) {

@@ -185,10 +185,7 @@ const TAB_COMMANDS: &[&str] = &[
 ];
 
 pub fn catalog_command(id: &str) -> Option<Command> {
-    if id.starts_with("std:") {
-        return None;
-    }
-    Command::from_key(id)
+    Command::from_key(id).filter(|_| !id.starts_with("std:"))
 }
 
 pub fn decision(command: Command) -> Decision {
