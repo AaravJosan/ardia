@@ -4,7 +4,11 @@ use gpui::SharedString;
 
 use crate::settings::panes::{menu_position, profile_shortcut_rows};
 
-const EXPANDED: [Command; 2] = [Command::TabSwitcher, Command::SelectTab];
+const EXPANDED: [Command; 3] = [
+    Command::TabSwitcher,
+    Command::SelectTab,
+    Command::PlaybackSpeed,
+];
 
 pub(super) fn listed_per_variant(id: &str) -> bool {
     EXPANDED.iter().any(|command| command.id() == id)

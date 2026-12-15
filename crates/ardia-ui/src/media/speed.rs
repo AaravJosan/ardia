@@ -120,15 +120,18 @@ fn command_tab(state: &BrowserState, window: &str) -> Option<TabId> {
     state.shown_page(window).map(|tab| tab.id.clone())
 }
 
-pub fn note_command_media(state: &BrowserState, window: &WindowId, host: &dyn UiHost) {
+pub fn note_command_media(state: &BrowserState, window: &WindowId, host: &dyn UiHost) -> bool {
     let shown = command_tab(state, window.as_str()).and_then(|tab| {
         let rate = shown_rate(&host.media_session(&tab)?)?;
         Some((tab, rate))
     });
-    COMMAND_MEDIA.with_borrow_mut(|media| match shown {
-        Some(shown) => media.insert(window.clone(), shown),
-        None => media.remove(window),
-    });
+    COMMAND_MEDIA.with_borrow_mut(|media| {
+        let before = match shown.clone() {
+            Some(shown) => media.insert(window.clone(), shown),
+            None => media.remove(window),
+        };
+        before != shown
+    })
 }
 
 pub fn command_actions(state: &BrowserState, window: &str) -> Vec<CommandAction> {
