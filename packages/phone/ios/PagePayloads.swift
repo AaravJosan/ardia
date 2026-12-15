@@ -182,6 +182,16 @@ enum PagePayloads {
     ]
   }
 
+  static func dataKinds(_ kinds: [String]) throws -> Set<BrowsingDataKind> {
+    try Set(kinds.map { kind -> BrowsingDataKind in
+      switch kind {
+      case "cache": return .cache
+      case "cookiesAndSiteData": return .cookiesAndSiteData
+      default: throw badArgs("Unknown website data kind \(kind)")
+      }
+    })
+  }
+
   static func nightShade(_ mode: NightShadeMode) -> String { mode.rawValue }
 
   static func nightShadeMode(_ raw: String) throws -> NightShadeMode {

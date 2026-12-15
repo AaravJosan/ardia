@@ -76,6 +76,9 @@ never for private tabs). `isElementFullscreenEnabled` is on, so a page's `reques
 `page.fullscreen` hides the bar (counted natively on entry as `usage_counts.page_element_fullscreen_entered`, never for
 private tabs), and a `.recovered` process outcome never clears an active fullscreen session.
 
+On iPhone, the page menu shows **Open in App** when the page names its App Store app in `apple-itunes-app`,
+and tapping it opens the page as a universal link or shows a toast if no app takes the link.
+
 **Page Zoom.** iPhone scales text, images and layout with `WKWebView.pageZoom`. Android keeps the per-site
 level as text zoom (`WebViewPage.applyZoom`, `pageZoomScalesTextOnly`). WebView has pinch zoom and a viewport
 zoom API (`zoomBy`), but no equivalent to `WKWebView.pageZoom` (#5711). Three ways to scale the whole page were tried:

@@ -152,6 +152,30 @@ final class PhonePages {
     return String(data: data, encoding: .utf8)
   }
 
+  private func shownWebView(for address: String) -> WKWebView? {
+    guard let shownPageID, let webView = page(shownPageID)?.webView, let current = webView.url?.absoluteString,
+          current.prefix(while: { $0 != "#" }) == address.prefix(while: { $0 != "#" }) else { return nil }
+    return webView
+  }
+
+  func canOpenInApp(_ address: String) async -> Bool {
+    guard BrowserURL.isSyncable(address), let webView = shownWebView(for: address) else { return false }
+    let script = """
+      const meta = document.querySelector('meta[name="apple-itunes-app"]');
+      return meta ? String(meta.content).slice(0, 512) : null;
+      """
+    guard let meta = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient) as? String,
+          shownWebView(for: address) === webView else { return false }
+    return Self.hasAppID(meta)
+  }
+
+  nonisolated private static func hasAppID(_ meta: String) -> Bool {
+    let fields = meta.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+    guard let field = fields.first(where: { $0.lowercased().hasPrefix("app-id=") }) else { return false }
+    let id = field.dropFirst("app-id=".count)
+    return (1...12).contains(id.count) && id.allSatisfy(\.isASCII) && id.allSatisfy(\.isNumber)
+  }
+
   func scrollPosition(_ pageID: String) -> [String: Any]? {
     guard let scrollView = page(pageID)?.webView?.scrollView else { return nil }
     return [

@@ -440,10 +440,21 @@ public final class PageViewModule: Module {
       MainActor.assumeIsolated { PhonePages.shared.engine.preferences.appLinks = opens ? .app : .ardia }
     }.runOnQueue(.main)
 
+    AsyncFunction("canOpenInApp") { (url: String, promise: Promise) in
+      Self.main(promise) { await PhonePages.shared.canOpenInApp(url) }
+    }.runOnQueue(.main)
+
+    AsyncFunction("openInApp") { (url: String, promise: Promise) in
+      Self.main(promise) {
+        guard BrowserURL.isSyncable(url), let target = URL(string: url), target.host?.isEmpty == false else { return false }
+        return await PhonePages.shared.engine.openUniversalLink?(target) ?? false
+      }
+    }.runOnQueue(.main)
+
     AsyncFunction("clearWebsiteData") { (kinds: [String], promise: Promise) in
       Self.main(promise) {
         let engine = PhonePages.shared.engine
-        await BrowsingDataCleaner.clear(try Self.dataKinds(kinds), tabs: engine.tabs, nightShadeVerdicts: engine.preferences.nightShadeVerdicts)
+        await BrowsingDataCleaner.clear(try PagePayloads.dataKinds(kinds), tabs: engine.tabs, nightShadeVerdicts: engine.preferences.nightShadeVerdicts)
       }
     }.runOnQueue(.main)
 
@@ -451,7 +462,7 @@ public final class PageViewModule: Module {
       Self.main(promise) {
         let date = Date(timeIntervalSince1970: since / 1000)
         let engine = PhonePages.shared.engine
-        await BrowsingDataCleaner.clear(try Self.dataKinds(kinds), since: date, tabs: engine.tabs, nightShadeVerdicts: engine.preferences.nightShadeVerdicts)
+        await BrowsingDataCleaner.clear(try PagePayloads.dataKinds(kinds), since: date, tabs: engine.tabs, nightShadeVerdicts: engine.preferences.nightShadeVerdicts)
       }
     }.runOnQueue(.main)
 
@@ -571,16 +582,6 @@ public final class PageViewModule: Module {
         MainActor.assumeIsolated { view.page?.stopLoading() }
       }.runOnQueue(.main)
     }
-  }
-
-  static func dataKinds(_ kinds: [String]) throws -> Set<BrowsingDataKind> {
-    try Set(kinds.map { kind -> BrowsingDataKind in
-      switch kind {
-      case "cache": return .cache
-      case "cookiesAndSiteData": return .cookiesAndSiteData
-      default: throw PagePayloads.badArgs("Unknown website data kind \(kind)")
-      }
-    })
   }
 
   static func main<Value>(_ promise: Promise, _ work: @escaping @MainActor () async throws -> Value) {
