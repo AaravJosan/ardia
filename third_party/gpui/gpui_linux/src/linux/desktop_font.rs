@@ -4,7 +4,7 @@ use std::time::Duration;
 
 pub(crate) const GENERIC_UI_FAMILY: &str = "system-ui";
 
-const PANGO_STYLE_WORDS: [&str; 25] = [
+const PANGO_STYLE_WORDS: &[&str] = &[
     "thin",
     "ultra-light",
     "extra-light",
@@ -24,10 +24,20 @@ const PANGO_STYLE_WORDS: [&str; 25] = [
     "black",
     "italic",
     "oblique",
+    "ultra-condensed",
+    "extra-condensed",
     "condensed",
     "semi-condensed",
+    "semi-expanded",
     "expanded",
+    "extra-expanded",
+    "ultra-expanded",
     "small-caps",
+    "all-small-caps",
+    "petite-caps",
+    "all-petite-caps",
+    "unicase",
+    "title-caps",
     "ultra-heavy",
     "semibold",
 ];
@@ -66,6 +76,7 @@ pub(crate) fn pango_family(description: &str) -> Option<String> {
     let mut words: Vec<&str> = description
         .trim_end_matches(',')
         .split_whitespace()
+        .take_while(|word| !word.starts_with(['@', '#']) || !word.contains('='))
         .collect();
     if words
         .last()
@@ -281,6 +292,14 @@ mod tests {
             ("Cantarell 11", "Cantarell"),
             ("Ubuntu Sans Medium 11", "Ubuntu Sans"),
             ("Noto Sans, Bold Italic 10", "Noto Sans"),
+            ("Lilex 11 @wght=600", "Lilex"),
+            (
+                "Inter Semi-Expanded 12px @wdth=90,wght=500 #liga=0",
+                "Inter",
+            ),
+            ("Lilex Extra-Expanded 11", "Lilex"),
+            ("Lilex Ultra-Condensed 11", "Lilex"),
+            ("Roboto Condensed, 11", "Roboto Condensed"),
             ("Inter Variable 10.5", "Inter Variable"),
             ("Fira Sans", "Fira Sans"),
             ("Black 12", "Black"),
