@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.LibrarySection
+import com.ardia.android.browse.TabGroupWords
+import com.ardia.android.browse.removeFromTabGroups
+import com.ardia.android.browse.tidyTabs
 import com.ardia.android.browse.closeDuplicateTabs
 import com.ardia.android.browse.duplicateTabIds
 import com.ardia.android.browse.recentlyClosedTabs
@@ -61,6 +65,7 @@ import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
 import com.ardia.design.Radius
 import com.ardia.mobile.Tab
+import com.ardia.mobile.TabGroup
 import kotlinx.coroutines.launch
 
 object DeckMenuWords {
@@ -74,13 +79,15 @@ object DeckMenuWords {
 }
 
 @Composable
-internal fun DeckTopBar(browser: Browser, incognito: Boolean) {
+internal fun DeckTopBar(browser: Browser, incognito: Boolean, groups: List<TabGroup>, tabIds: List<String>, onRenameGroup: (TabGroup) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val undo = remember { SnackbarHostState() }
     val snapshot by browser.snapshot.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var closedSheet by remember { mutableStateOf(false) }
+    var groupsSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(groups.isEmpty()) { if (groups.isEmpty()) groupsSheet = false }
     val duplicates = remember(snapshot, menu) { if (menu && !incognito) browser.duplicateTabIds().size else 0 }
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
@@ -102,6 +109,25 @@ internal fun DeckTopBar(browser: Browser, incognito: Boolean) {
             Box {
                 BarIconButton(ArdiaSymbols.ellipsis, "More", { menu = true }, modifier = Modifier.graphicsLayer { rotationZ = 90f })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = Corners.field) {
+                    if (tabIds.size > 1) {
+                        DropdownMenuItem(text = { Text(TabGroupWords.tidyTabs) }, leadingIcon = { Symbol(ArdiaSymbols.sparkles) }, onClick = {
+                            menu = false
+                            val grouped = browser.tidyTabs(tabIds)
+                            scope.launch {
+                                undo.currentSnackbarData?.dismiss()
+                                if (grouped.isEmpty()) {
+                                    undo.showSnackbar(TabGroupWords.nothingToTidy)
+                                } else {
+                                    val result = undo.showSnackbar(TabGroupWords.grouped(grouped.size), DeckMenuWords.undo, duration = SnackbarDuration.Long)
+                                    if (result == SnackbarResult.ActionPerformed) browser.removeFromTabGroups(grouped)
+                                }
+                            }
+                        })
+                    }
+                    if (groups.isNotEmpty()) {
+                        DropdownMenuItem(text = { Text(TabGroupWords.tabGroups) }, leadingIcon = { Symbol(ArdiaSymbols.squareStack) }, onClick = { menu = false; groupsSheet = true })
+                    }
+                    if (tabIds.size > 1 || groups.isNotEmpty()) HorizontalDivider()
                     if (!incognito) {
                         DropdownMenuItem(text = { Text(DeckMenuWords.recentlyClosed) }, leadingIcon = { Symbol(ArdiaSymbols.arrowUturnBackward) }, onClick = { menu = false; closedSheet = true })
                         if (duplicates > 0) {
@@ -136,6 +162,9 @@ internal fun DeckTopBar(browser: Browser, incognito: Boolean) {
     }
     if (closedSheet) {
         RecentlyClosedSheet(browser, onDismiss = { closedSheet = false })
+    }
+    if (groupsSheet && groups.isNotEmpty()) {
+        TabGroupsSheet(browser, groups, onRename = { groupsSheet = false; onRenameGroup(it) }, onDismiss = { groupsSheet = false })
     }
 }
 
