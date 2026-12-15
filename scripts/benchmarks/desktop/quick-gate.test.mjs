@@ -26,7 +26,7 @@ case "$*" in
   *) stage="" ;;
 esac
 if [ -n "$QG_BENCH_PID" ] && [ "$stage" = "$QG_HANG_IN" ]; then
-  [ -z "$QG_IGNORED" ] || ps -o sigignore= -p "$$" > "$QG_IGNORED"
+  [ -z "$QG_PIPE" ] || { sh -c 'while :; do echo y || exit 7; done' 2>/dev/null; echo "$?" > "$QG_PIPE"; } | head -n 1 > /dev/null
   [ -z "$QG_LAUNCHED" ] || printf '%s %s\\n' "$$" "$(ps -o pgid= -p "$$" | tr -d ' ')" >> "$QG_LAUNCHED"
   exec "$QG_NODE" -e '
     const fs = require("node:fs");
@@ -249,7 +249,7 @@ test("a verdict that can't be saved fails the gate", macOnly, () => {
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const readPid = (file) => Number(readFileSync(file, "utf8").trim());
 const LOCK_BUSY = 75;
-const SIGPIPE_BIT = 1n << 12n;
+const SIGPIPE = 13;
 
 function lockState(locked, env) {
   const probe = spawnSync(locked, ["perflab", "--wait", "0", "--", "true"], { env: { ...process.env, ...env, AC_LOCKED_QUIET_BUSY: "1" } });
@@ -375,7 +375,7 @@ async function withCancellableGate(name, { prefix, underLock = false, realSweep 
 
 function cancelGate(name, { signal, hangIn = "round", sweepStatus = "0" }) {
   const label = `${name} ${signal} in ${hangIn}`;
-  const env = (scratch) => ({ QG_HANG_IN: hangIn, QG_SWEEP_STATUS: sweepStatus, QG_SIGNAL_LOG: join(scratch, "bench-signals"), QG_IGNORED: join(scratch, "bench-ignored") });
+  const env = (scratch) => ({ QG_HANG_IN: hangIn, QG_SWEEP_STATUS: sweepStatus, QG_SIGNAL_LOG: join(scratch, "bench-signals"), QG_PIPE: join(scratch, "bench-pipe") });
   return withCancellableGate(name, { prefix: "/tmp/qgs-", env }, async (ctx, gate) => {
     const bench = await ctx.started();
     gate.kill(signal);
@@ -383,16 +383,16 @@ function cancelGate(name, { signal, hangIn = "round", sweepStatus = "0" }) {
     assert.ok(!aliveAtExit(bench), `${label}: the bench (pid ${bench}) still ran when the gate exited`);
     const signals = join(ctx.scratch, "bench-signals");
     const benchGot = existsSync(signals) ? readFileSync(signals, "utf8").trim() : "";
-    const benchIgnores = BigInt(`0x${readFileSync(join(ctx.scratch, "bench-ignored"), "utf8").trim()}`);
-    return { status, stderr: ctx.stderr(), recorded: ctx.calls(), sweep: ctx.sweep(), benchGot, benchIgnores };
+    const benchPipe = readFileSync(join(ctx.scratch, "bench-pipe"), "utf8").trim();
+    return { status, stderr: ctx.stderr(), recorded: ctx.calls(), sweep: ctx.sweep(), benchGot, benchPipe };
   });
 }
 
 for (const name of ["quick-gate", "stable-gate"]) {
   test(`${name}: INT, TERM or HUP from the lock stops the running round's whole group, sweeps its app instances and only then exits`, macOnly, async () => {
     for (const [signal, code, forwarded] of [["SIGTERM", 143, "SIGTERM"], ["SIGINT", 130, "SIGINT"], ["SIGHUP", 129, "SIGTERM"]]) {
-      const { status, stderr, recorded, sweep, benchGot, benchIgnores } = await cancelGate(name, { signal });
-      assert.equal(benchIgnores & SIGPIPE_BIT, 0n, `${name} ${signal}: the bench started with SIGPIPE ignored`);
+      const { status, stderr, recorded, sweep, benchGot, benchPipe } = await cancelGate(name, { signal });
+      assert.equal(benchPipe, String(128 + SIGPIPE), `${name} ${signal}: a writer the bench started wasn't killed by SIGPIPE when its reader quit, so the bench runs with SIGPIPE ignored`);
       assert.equal(benchGot, forwarded, `${name} ${signal}: the bench got ${benchGot || "nothing"} instead of ${forwarded}, which native-bench quits its instances on`);
       assert.equal(status, code, `${name} ${signal}: ${stderr}`);
       assert.match(stderr, new RegExp(`${name}: stopped by ${signal}; the bench and its app instances are gone`));
