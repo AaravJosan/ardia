@@ -143,7 +143,7 @@ fn settle(browser: &Browser, cx: &mut TestAppContext) {
     }
 }
 
-fn press(browser: &Browser, cx: &mut TestAppContext, key: &str) {
+fn press(browser: &Browser, cx: &mut TestAppContext, key: &'static str) {
     let keystroke = gpui::Keystroke::parse(key).expect("a key");
     let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
     visual.simulate_event(gpui::KeyDownEvent {

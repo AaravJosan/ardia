@@ -383,6 +383,7 @@ pub fn hover_player(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::AppContext as _;
 
     #[test]
     fn the_hover_player_is_one_compact_card_tall() {

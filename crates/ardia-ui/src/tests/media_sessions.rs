@@ -285,6 +285,10 @@ fn wait_past_collapse(browser: &Browser, cx: &mut TestAppContext) {
     }
 }
 
+fn stays_open(browser: &Browser, cx: &mut TestAppContext) -> bool {
+    browser.bounds(cx, "sidebar-player-stack-0").is_some()
+}
+
 #[gpui::test]
 fn a_focused_stack_row_holds_the_stack_open_until_focus_leaves(cx: &mut TestAppContext) {
     crate::sidebar::motion_clock::step_by_hand();
@@ -503,8 +507,6 @@ fn closing_the_other_tab_takes_its_stack_row_away(cx: &mut TestAppContext) {
     assert!(browser.bounds(cx, "sidebar-player-group").is_none());
     crate::sidebar::motion_clock::run_freely();
 }
-
-const STACK_ART_TILE: f32 = 22.0;
 
 fn art_side_in(
     browser: &Browser,
