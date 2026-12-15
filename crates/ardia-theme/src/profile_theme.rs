@@ -1394,7 +1394,11 @@ impl Theme {
                     SIDEBAR_TEXT_CONTRAST,
                 )
             };
-            roles.text_tab = row_text(roles.text_tab);
+            let hovered = self
+                .window_tint
+                .map(|tint| backdrop_over(roles.tab_hover, tint));
+            roles.text_tab =
+                sidebar_ink_opacity(row_text(roles.text_tab), &hovered, SIDEBAR_TEXT_CONTRAST);
             roles.text_secondary = row_text(roles.text_secondary);
             roles.text_tertiary = readable(roles.text_tertiary, MIN_INK_CONTRAST);
             roles.placeholder = readable(roles.placeholder, SIDEBAR_TEXT_CONTRAST);
@@ -1982,6 +1986,37 @@ mod tests {
                     false,
                 );
                 assert_eq!(fixed.sidebar_ink(), fixed);
+            }
+        }
+    }
+
+    #[test]
+    fn adaptive_sidebar_tab_titles_stay_readable_on_hover() {
+        for rgb in [0x3a3a3a, 0x4c4c4c, 0x525252, 0x5a5959, 0x5a4a6e] {
+            let tint = RgbaColor::hex(rgb);
+            let custom = Arc::new(ProfileTheme {
+                look: ThemeLook {
+                    stops: vec![ThemeStop {
+                        color: ThemeColor::from_rgba(tint),
+                        x: 0.5,
+                        y: 0.5,
+                    }],
+                    intensity: 1.0,
+                    grain: 0.0,
+                    texture: ThemeTexture::Grain,
+                    translucency: 0.0,
+                    angle: None,
+                },
+                mode: ThemeMode::Dark,
+                dark: None,
+            });
+            let window = Theme::custom(&custom, ProfileColor::Green, true, LookSource::Own, true);
+            for window in [window.clone(), window.high_contrast()] {
+                let roles = window.sidebar_ink().roles;
+                let hovered = backdrop_over(roles.tab_hover, tint);
+                for surface in [tint, hovered] {
+                    assert!(shown_contrast(roles.text_tab, surface) >= 4.5, "{rgb:x}");
+                }
             }
         }
     }
