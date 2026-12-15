@@ -101,6 +101,8 @@ Measured materials (our own non-activating panels over solid backdrops; sRGB; ac
   not (`page_frame_inset` in `crates/ardia-theme/src/layout.rs`); borderless wins over both. The Mac app reads `NSMenu.menuBarVisible()` for a window on the
   active Space whose screen holds the pointer (or has a camera housing), or sees the window span its screen and stop below the menu bar (never hide;
   the camera housing's safe area doesn't count), again on HIToolbox's menu bar shown and hidden events and on Space changes (`full_screen_menu_bar.rs`).
+  Outside full screen, the synced setting `pageFrameZeroWhenTabsHiddenInWindow` (#10045, off by default) removes the
+  frame while tabs auto-hide, even when the sidebar peeks out on hover.
   Otherwise the slider still applies. The inset applies at the window's edges, below the top strip's
   sides, in Little Ardia below its bar, and to the floating sidebar (the peek), which sits `max(1, frame)` from the window's left, top and bottom, so it lines up with the card at every frame and keeps 1 pt off the edges at 0 (#3381);
   split panes and the extension side panel sit `max(frame, 2)` apart, so two panes still read as two edge to edge.

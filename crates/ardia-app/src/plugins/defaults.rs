@@ -110,6 +110,7 @@ pub const CONFIG_SETTING_KEYS: &[&str] = &[
     "pageFrame",
     "pageFrameZeroInFullScreen",
     "pageFrameZeroWhenTabsHidden",
+    "pageFrameZeroWhenTabsHiddenInWindow",
     "dragWindowFromAnySite",
     "commandBarPlacement",
     "spacesFollowAppearance",

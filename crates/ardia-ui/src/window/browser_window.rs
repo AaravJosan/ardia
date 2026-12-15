@@ -4428,7 +4428,7 @@ impl BrowserWindowView {
         if !window.is_fullscreen()
             || !self.state.settings.page_frame_zero_in_full_screen
             || page_full
-            || self.state.page_frame_inset_in(id, false) <= 0.0
+            || self.state.page_frame_inset_under_menu_bar(id, true, true) <= 0.0
             || self.state.page_frame_inset_in(id, true) > 0.0
         {
             return (false, false);

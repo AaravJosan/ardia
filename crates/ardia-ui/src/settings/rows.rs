@@ -392,7 +392,7 @@ impl Row {
             When::ToolbarAddress => top || settings.address_bar == AddressBar::Toolbar,
             When::CentredCommandBar => settings.command_bar_placement != CommandBarPlacement::Field,
             When::Minimalism => settings.minimalism_mode,
-            When::Framed => !settings.borderless_mode,
+            When::Framed => settings.page_frame_inset(false, false) > 0.0,
             When::NewTabPage => {
                 settings.new_tab_opens == NewTabOpens::Page && !settings.minimalism_mode
             }
@@ -1086,6 +1086,10 @@ pub const ROWS: &[Row] = &[
     row("appearance.fullScreenFrame", Appearance, "Page frame", "In full screen", Control::Custom(C::FullScreenFrame))
         .says("Keep the frame, or remove it.")
         .keys("fullscreen full screen borderless edge to edge zero none frame inset margin zero in full screen auto hide autohide sidebar tabs hidden")
+        .when(When::Framed, "Set Frame around the page above 0"),
+    row("appearance.pageFrameInWindow", Appearance, "Page frame", "Remove in a window when tabs are hidden", Toggle("pageFrameZeroWhenTabsHiddenInWindow"))
+        .explains("The frame stays off when you hover to reveal the sidebar.")
+        .keys("borderless edge to edge auto hide autohide sidebar hidden tabs peek")
         .when(When::Framed, "Set Frame around the page above 0"),
     row("appearance.dragWindowFromAnySite", Appearance, "Page frame", "Drag the window from the top of any site", Toggle("dragWindowFromAnySite"))
         .explains("Drag a blank part of a site's own toolbar to move the window. Links, buttons and text work as usual.")

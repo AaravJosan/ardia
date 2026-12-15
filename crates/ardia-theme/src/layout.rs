@@ -49,16 +49,19 @@ pub struct FrameRules {
     pub full_screen: bool,
     pub menu_bar_shown: bool,
     pub zero_when_tabs_hidden: bool,
+    pub zero_when_tabs_hidden_in_window: bool,
     pub tabs_hidden: bool,
 }
 
 pub fn page_frame_inset(page_frame: f32, rules: FrameRules) -> f32 {
-    let removed_in_full_screen = if rules.full_screen && rules.zero_in_full_screen {
+    let remove_frame = if !rules.full_screen {
+        rules.tabs_hidden && rules.zero_when_tabs_hidden_in_window
+    } else if rules.zero_in_full_screen {
         !rules.menu_bar_shown
     } else {
-        rules.full_screen && rules.tabs_hidden && rules.zero_when_tabs_hidden
+        rules.tabs_hidden && rules.zero_when_tabs_hidden
     };
-    if rules.borderless_mode || removed_in_full_screen {
+    if rules.borderless_mode || remove_frame {
         0.0
     } else {
         page_frame.clamp(f32::from(PAGE_FRAME_MIN), f32::from(PAGE_FRAME_MAX))
@@ -599,6 +602,15 @@ mod tests {
             ),
             0.0
         );
+        let mut window = FrameRules {
+            zero_when_tabs_hidden_in_window: true,
+            ..off
+        };
+        assert_eq!(page_frame_inset(5.0, window), 5.0);
+        window.tabs_hidden = true;
+        assert_eq!(page_frame_inset(5.0, window), 0.0);
+        window.full_screen = true;
+        assert_eq!(page_frame_inset(5.0, window), 5.0);
         assert_eq!(page_frame_inset(40.0, off), 12.0);
     }
 

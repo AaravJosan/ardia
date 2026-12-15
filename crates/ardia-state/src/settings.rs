@@ -485,6 +485,7 @@ settings! {
     minimalism_pinned_icons: "minimalismPinnedIcons" => MinimalismPinnedIcons = MinimalismPinnedIcons::Letters, any, true;
     page_frame_zero_in_full_screen: "pageFrameZeroInFullScreen" => bool = false, any, true;
     page_frame_zero_when_tabs_hidden: "pageFrameZeroWhenTabsHidden" => bool = false, any, true;
+    page_frame_zero_when_tabs_hidden_in_window: "pageFrameZeroWhenTabsHiddenInWindow" => bool = false, any, true;
     drag_window_from_any_site: "dragWindowFromAnySite" => bool = false, any, true;
     command_bar_placement: "commandBarPlacement" => CommandBarPlacement = CommandBarPlacement::Field, any, true;
     command_bar_start: "commandBarStart" => Value = empty_object(), command_bar_start, false;
@@ -740,6 +741,7 @@ impl Settings {
             zero_in_full_screen: self.page_frame_zero_in_full_screen,
             full_screen,
             zero_when_tabs_hidden: self.page_frame_zero_when_tabs_hidden,
+            zero_when_tabs_hidden_in_window: self.page_frame_zero_when_tabs_hidden_in_window,
             tabs_hidden,
         }
     }

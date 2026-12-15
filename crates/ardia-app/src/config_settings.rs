@@ -142,6 +142,10 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("pageFrame", "must be a number from 0 to 12"),
     ("pageFrameZeroInFullScreen", "must be true or false"),
     ("pageFrameZeroWhenTabsHidden", "must be true or false"),
+    (
+        "pageFrameZeroWhenTabsHiddenInWindow",
+        "must be true or false",
+    ),
     ("dragWindowFromAnySite", "must be true or false"),
     (
         "commandBarPlacement",
