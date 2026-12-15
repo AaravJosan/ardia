@@ -51,6 +51,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24
-      - run: |
+      - name: Quick and stable gate tests on macOS
+        run: |
           test "$(uname -s)" = Darwin
           node --test scripts/benchmarks/desktop/quick-gate.test.mjs scripts/benchmarks/desktop/stable-gate.test.mjs
