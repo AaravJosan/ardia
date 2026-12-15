@@ -2422,12 +2422,13 @@ class WindowsArchiveTest(unittest.TestCase):
         self.assertEqual(json.loads(sk_out.read_text())["shadow_knockout_exe"], str(sk_exe))
 
     @unittest.skipUnless(gpui.shutil.which("zstd") and gpui.shutil.which("tar"), "needs tar and zstd")
-    def test_linux_build_packs_nextest_and_harnesses_and_shards_run_from_archive(self):
+    def test_linux_build_packs_libtest_and_harnesses_and_shards_run_from_archive(self):
         target_dir = self.root / "sticky" / "target"
         harness_exe = target_dir / "debug" / "deps" / "fake_engine-1111111111111111"
         sk_exe = target_dir / "debug" / "deps" / "shadow_knockout-2222222222222222"
+        host_lib = target_dir / "debug" / "deps" / "ardia_app_host-3333333333333333"
         app_so = target_dir / "debug" / "libardia_app_host.so"
-        for path, payload in ((harness_exe, b"fe"), (sk_exe, b"sk"), (app_so, b"so")):
+        for path, payload in ((harness_exe, b"fe"), (sk_exe, b"sk"), (host_lib, b"hl"), (app_so, b"so")):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(payload)
         manifest_host = self.root / "crates" / "ardia-app-host"
@@ -2443,54 +2444,56 @@ class WindowsArchiveTest(unittest.TestCase):
                     ("ardia-app-host", "fake_engine"): (harness_exe, manifest_host),
                     ("gpui_linux", "shadow_knockout"): (sk_exe, manifest_linux),
                 },
-                [],
+                [
+                    ("ardia-app-host", "ardia_app_host", ("lib",), host_lib, manifest_host),
+                    ("gpui_linux", "shadow_knockout", ("test",), sk_exe, manifest_linux),
+                ],
             )
-
-        invoked = []
-
-        def fake_invoke(cmd):
-            invoked.append(cmd)
-            if "archive" in cmd:
-                Path(cmd[-1]).write_bytes(b"nextest-zst")
 
         with patch.dict(gpui.os.environ, {"CARGO_TARGET_DIR": str(target_dir)}, clear=False), \
                 patch.object(gpui, "build_all_tests", side_effect=fake_build), \
-                patch.object(gpui, "invoke", side_effect=fake_invoke), \
                 patch.object(gpui, "run_doctests", return_value=(0, 0)), \
                 contextlib.redirect_stdout(io.StringIO()):
             gpui.build_linux_tests(["ardia-app-host", "gpui_linux"], packed, run_harnesses=True, root=self.root)
-        self.assertEqual(invoked[0][:3], ["cargo", "nextest", "archive"])
-        self.assertTrue((packed / gpui.LINUX_HARNESSES_ARCHIVE).is_file())
+        self.assertTrue((packed / gpui.LINUX_TESTS_ARCHIVE).is_file())
         manifest = json.loads((packed / gpui.LINUX_TESTS_MANIFEST).read_text())
         self.assertEqual(manifest["harnesses"], ["ardia-app-host/fake_engine"])
-        self.assertTrue(manifest["has_harnesses_archive"])
+        self.assertEqual(len(manifest["standard"]), 2)
         gpui.shutil.rmtree(target_dir)
 
-        names = ["ardia-app-host/ardia_app_host/t0", "gpui_linux/gpui_linux/t1"]
-        identities = {("ardia-app-host", "t0"): names[0], ("gpui_linux", "t1"): names[1]}
         ran_harnesses = []
+        race_flags = {}
 
-        def fake_list(flags, allowed_packages=None, custom_harnesses=(), filter_expr=None, partition=None, *, archive_file=None):
-            self.assertEqual(archive_file, packed / gpui.LINUX_NEXTEST_ARCHIVE)
-            idx = 0 if partition == "count:1/2" else 1
-            return {"rust-suites": {}}, {names[idx]}, set(), identities, []
+        def fake_list(exe, manifest_dir, *, ignored=False):
+            if ignored:
+                return []
+            if exe.name.startswith("ardia_app_host-"):
+                return ["secret_service::roundtrip"]
+            return ["t1"]
 
-        def fake_run_nextest(flags, idents, scratch, expr=None, *, serial_bundle_script=False, partition=None, archive_file=None):
-            self.assertEqual(archive_file, packed / gpui.LINUX_NEXTEST_ARCHIVE)
-            return {names[0 if partition == "count:1/2" else 1]}
+        def fake_run_jobs(jobs, *, workers, race_limit):
+            self.assertEqual(race_limit, 1)
+            passed = set()
+            for job in jobs:
+                for name in job.names:
+                    race_flags[job.identity(name)] = job.race
+                    passed.add(job.identity(name))
+            return passed
 
         for shard in ((1, 2), (2, 2)):
             out = self.root / f"linux-arch-{shard[0]}.json"
             with patch.object(gpui, "REPO", self.root), \
                     patch.object(gpui, "build_all_tests") as compiled, \
-                    patch.object(gpui, "list_nextest", side_effect=fake_list), \
-                    patch.object(gpui, "run_nextest", side_effect=fake_run_nextest), \
+                    patch.object(gpui, "list_libtests", side_effect=fake_list), \
+                    patch.object(gpui, "run_libtest_jobs", side_effect=fake_run_jobs), \
                     patch.object(gpui, "run_harness_binary", side_effect=lambda exe, mdir, **k: (ran_harnesses.append((shard, exe.name)) or "")), \
                     contextlib.redirect_stdout(io.StringIO()):
                 gpui.run_linux(["ardia-app-host", "gpui_linux"], out, run_harnesses=True, shard=shard, archive=packed)
             compiled.assert_not_called()
         self.assertEqual(ran_harnesses, [((2, 2), "fake_engine-1111111111111111")])
-        self.assertTrue((packed / "harnesses" / "debug" / "libardia_app_host.so").is_file())
+        self.assertTrue((packed / "bin" / "debug" / "libardia_app_host.so").is_file())
+        self.assertTrue(race_flags["ardia-app-host/ardia_app_host/secret_service::roundtrip"])
+        self.assertFalse(race_flags["gpui_linux/shadow_knockout/t1"])
         shard2 = json.loads((self.root / "linux-arch-2.json").read_text())
         self.assertTrue(Path(shard2["shadow_knockout_exe"]).is_file())
         with contextlib.redirect_stdout(io.StringIO()) as out:

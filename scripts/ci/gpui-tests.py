@@ -85,8 +85,7 @@ LIBTEST_LIST_SUMMARY = re.compile(r"^(\d+) tests?, \d+ benchmarks?$", re.MULTILI
 MACOS_ATTACHED_HARNESSES = frozenset({("gpui_platform", "attached_macos")})
 MACOS_CLIPPY_CRATES = frozenset({"ardia-webkit", "ardia-engine", "ardia-app"})
 LINUX_TESTS_MANIFEST = "manifest.json"
-LINUX_NEXTEST_ARCHIVE = "nextest.tar.zst"
-LINUX_HARNESSES_ARCHIVE = "harnesses.tar.zst"
+LINUX_TESTS_ARCHIVE = "linux-tests.tar.zst"
 WINDOWS_TESTS_MANIFEST = "manifest.json"
 WINDOWS_TESTS_ARCHIVE = "tests.tar.zst"
 HASHED_EXECUTABLE = re.compile(r"^(.+)-([0-9a-f]{16})(\.exe)?$")
@@ -877,6 +876,35 @@ def libtest_chunks(names, size, max_chars=LIBTEST_CHUNK_CHARS):
         count += 1
 
 
+def linux_libtest_jobs(standard, packages):
+    allowed = set(packages)
+    custom = {(pkg, target) for pkg in packages for target in manifest_custom_harnesses(pkg)}
+    jobs, expected, ignored = [], set(), set()
+    runnable = 0
+    binaries_by_name = sorted(standard, key=lambda entry: (entry[0], entry[1], entry[2], entry[3].name))
+    for pkg, target, kinds, exe, manifest_dir in binaries_by_name:
+        if pkg not in allowed or ("test" in kinds and (pkg, target) in custom):
+            continue
+        runnable += 1
+        skipped = set(list_libtests(exe, manifest_dir, ignored=True))
+        names = [name for name in list_libtests(exe, manifest_dir) if name not in skipped]
+        ignored |= {f"{pkg}/{target}/{name}" for name in skipped}
+        expected |= {f"{pkg}/{target}/{name}" for name in names}
+        serial = [name for name in names if "secret_service" in name]
+        serial_set = set(serial)
+        rest = [name for name in names if name not in serial_set]
+        jobs += [
+            LibtestJob(pkg, target, exe, manifest_dir, chunk, race=True)
+            for chunk in libtest_chunks(serial, LIBTEST_RACE_CHUNK_TESTS)
+        ]
+        jobs += [LibtestJob(pkg, target, exe, manifest_dir, chunk) for chunk in libtest_chunks(rest, LIBTEST_CHUNK_TESTS)]
+    if not expected:
+        raise ValueError(
+            f"linux: zero tests listed across {runnable} test binaries of {', '.join(sorted(allowed))}"
+        )
+    return jobs, expected, ignored
+
+
 def windows_libtest_jobs(standard, packages, *, focused=False):
     selectors = {
         pkg: discover_selectors(pkg, platform="windows") for pkg in packages if focused and pkg != "gpui_windows"
@@ -1008,7 +1036,7 @@ def target_root(root=REPO):
     return Path(configured).resolve() if configured else (root / "target").resolve()
 
 
-def linux_tests_manifest(packages, harnesses, executables, doctests, root=REPO, *, target_base=None, has_harnesses_archive=False):
+def linux_tests_manifest(packages, harnesses, executables, standard, doctests, root=REPO, *, target_base=None):
     base = target_base or target_root(root)
     return {
         "root": str(root),
@@ -1018,7 +1046,10 @@ def linux_tests_manifest(packages, harnesses, executables, doctests, root=REPO, 
             [pkg, target, repo_relative(exe, base), repo_relative(folder, root)]
             for (pkg, target), (exe, folder) in sorted(executables.items())
         ],
-        "has_harnesses_archive": has_harnesses_archive,
+        "standard": [
+            [pkg, target, list(kinds), repo_relative(exe, base), repo_relative(folder, root)]
+            for pkg, target, kinds, exe, folder in standard
+        ],
         "doctests": doctests[0],
         "ignored_doctests": doctests[1],
     }
@@ -1040,10 +1071,11 @@ def build_linux_tests(
     build_harnesses = [pair for pair in LINUX_HARNESSES if pair[0] in unify_all] if extra_packages else harnesses
     pkg_flags = package_flags(build_packages, build_harnesses)
     allowed = set(packages)
+    allowed_harnesses = set(harnesses)
     runtime_pkgs = allowed | {pkg for pkg, _ in harnesses}
     runtime = set()
     active = set() if prune_stale else None
-    executables, _ = build_all_tests(
+    executables, standard = build_all_tests(
         pkg_flags,
         harnesses,
         runtime=runtime,
@@ -1052,42 +1084,37 @@ def build_linux_tests(
     )
     if prune_stale:
         prune_stale_executables(active)
+    if extra_packages:
+        executables = {pair: val for pair, val in executables.items() if pair in allowed_harnesses or pair[0] in allowed}
+        standard = [entry for entry in standard if entry[0] in allowed or (entry[0], entry[1]) in allowed_harnesses]
     needed_executables = {pair: executables[pair] for pair in harnesses}
     if ("gpui_linux", "shadow_knockout") in executables and "gpui_linux" in allowed:
         needed_executables[("gpui_linux", "shadow_knockout")] = executables[("gpui_linux", "shadow_knockout")]
-    out_dir.mkdir(parents=True, exist_ok=True)
-    nextest_archive = out_dir / LINUX_NEXTEST_ARCHIVE
-    invoke([
-        "cargo", "nextest", "archive", "--locked",
-        *cargo_profile_flags(),
-        *pkg_flags, "--lib", "--bins", "--tests",
-        "--archive-file", str(nextest_archive),
-    ])
     target_base = target_root(root)
-    harness_files = []
-    if needed_executables:
-        so_files = {path for path in runtime if path.suffix.lower() == ".so"}
-        harness_files = runtime_files(so_files | {exe for exe, _ in needed_executables.values()})
-        print(pack_windows_tests(harness_files, out_dir / LINUX_HARNESSES_ARCHIVE, target_base), end="", flush=True)
+    so_files = {path for path in runtime if path.suffix.lower() == ".so"}
+    files = runtime_files(so_files | {exe for exe, _ in needed_executables.values()} | {entry[3] for entry in standard})
+    out_dir.mkdir(parents=True, exist_ok=True)
+    archive = out_dir / LINUX_TESTS_ARCHIVE
+    print(pack_windows_tests(files, archive, target_base), end="", flush=True)
     doctests = run_doctests(pkg_flags)
     manifest = linux_tests_manifest(
         packages,
         harnesses,
         needed_executables,
+        standard,
         doctests,
         root,
         target_base=target_base,
-        has_harnesses_archive=bool(harness_files),
     )
     (out_dir / LINUX_TESTS_MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n")
     print(
-        f"==> linux build: archived {nextest_archive.name} ({nextest_archive.stat().st_size / 2**20:.0f} MiB), "
-        f"{len(harnesses)} harnesses, {doctests[0]} doctests passed",
+        f"==> linux build: {len(standard)} test binaries, {len(harnesses)} harnesses, "
+        f"{doctests[0]} doctests passed",
         flush=True,
     )
 
 
-def load_linux_tests(directory, packages, harnesses, root=REPO, *, unpack_harnesses=False):
+def load_linux_tests(directory, packages, harnesses, root=REPO):
     manifest = json.loads((directory / LINUX_TESTS_MANIFEST).read_text())
     wanted = (sorted(packages), [f"{pkg}/{target}" for pkg, target in harnesses])
     if (manifest["packages"], manifest["harnesses"]) != wanted:
@@ -1095,16 +1122,18 @@ def load_linux_tests(directory, packages, harnesses, root=REPO, *, unpack_harnes
             f"the build packed {manifest['packages']} with harnesses {manifest['harnesses']}, "
             f"but this shard tests {wanted[0]} with {wanted[1]}"
         )
-    executables = {}
-    if unpack_harnesses and manifest.get("has_harnesses_archive"):
-        unpack_dir = directory / "harnesses"
-        unpack_dir.mkdir(parents=True, exist_ok=True)
-        unpack_windows_tests(directory / LINUX_HARNESSES_ARCHIVE, unpack_dir)
-        executables = {
-            (pkg, target): (unpack_dir / exe, root / folder)
-            for pkg, target, exe, folder in manifest["executables"]
-        }
-    return directory / LINUX_NEXTEST_ARCHIVE, executables, (manifest["doctests"], manifest["ignored_doctests"])
+    unpack_dir = directory / "bin"
+    unpack_dir.mkdir(parents=True, exist_ok=True)
+    unpack_windows_tests(directory / LINUX_TESTS_ARCHIVE, unpack_dir)
+    executables = {
+        (pkg, target): (unpack_dir / exe, root / folder)
+        for pkg, target, exe, folder in manifest["executables"]
+    }
+    standard = [
+        (pkg, target, tuple(kinds), unpack_dir / exe, root / folder)
+        for pkg, target, kinds, exe, folder in manifest["standard"]
+    ]
+    return executables, standard, (manifest["doctests"], manifest["ignored_doctests"])
 
 
 def run_linux(
@@ -1122,25 +1151,20 @@ def run_linux(
     harnesses = [pair for pair in LINUX_HARNESSES if run_harnesses and pair[0] in packages]
     partition = f"count:{index}/{count}" if count > 1 else None
     if archive is not None:
-        nextest_archive, executables, counted = load_linux_tests(
-            archive, packages, harnesses, unpack_harnesses=last,
+        executables, standard, counted = load_linux_tests(archive, packages, harnesses)
+        every_job, every_test, ignored = linux_libtest_jobs(standard, packages)
+        jobs = every_job[index - 1::count]
+        expected = {job.identity(name) for job in jobs for name in job.names}
+        listed = every_test
+        workers = os.cpu_count() or 4
+        print(
+            f"==> linux shard {index}/{count}: {len(expected)} of {len(listed)} tests "
+            f"in {len(jobs)} of {len(every_job)} libtest chunks on {workers} workers",
+            flush=True,
         )
-        base_filter = standard_nextest_filter(packages)
-        _, expected, ignored, identities, _ = list_nextest(
-            [], allowed_packages=set(packages), custom_harnesses=harnesses, filter_expr=base_filter,
-            partition=partition, archive_file=nextest_archive,
-        )
-        listed = set(identities.values()) - ignored
-        with tempfile.TemporaryDirectory(prefix="gpui-linux-") as tmp:
-            passed = (
-                run_nextest(
-                    [], identities, Path(tmp), expr=base_filter, partition=partition, archive_file=nextest_archive,
-                )
-                if expected else set()
-            )
+        passed = run_libtest_jobs(jobs, workers=workers, race_limit=1) if jobs else set()
         if passed != expected:
             raise ValueError(f"linux: missing {sorted(expected - passed)}, unexpected {sorted(passed - expected)}")
-        print(f"==> linux shard {index}/{count}: {len(expected)} of {len(listed)} tests", flush=True)
         run_here = harnesses if last else []
         lanes = [
             [harness_job(executables, pair, xvfb_display=99 + idx)]

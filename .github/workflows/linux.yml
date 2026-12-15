@@ -829,7 +829,7 @@ jobs:
           out_dir: ${{ runner.temp }}/gpui-ubo
       - id: apt-meta
         run: |
-          echo "key=apt-v2-ubuntu-24.04-${{ env.MACHINE }}-linux-verify-$(date -u +%G-%V)-$FULL-rpmsign1" >> "$GITHUB_OUTPUT"
+          echo "key=apt-v2-ubuntu-24.04-${{ env.MACHINE }}-linux-verify-$(date -u +%G-%V)-$FULL-rpmsign2" >> "$GITHUB_OUTPUT"
           echo "ARDIA_APT_CACHE=$HOME/.cache/ardia-apt" >> "$GITHUB_ENV"
           echo "ARDIA_FLATPAK_STATE_DIR=$HOME/.cache/ardia-flatpak-state" >> "$GITHUB_ENV"
       - id: apt-cache
@@ -856,7 +856,8 @@ jobs:
           scripts/linux/apt-install.sh \
             xvfb xauth libvulkan1 mesa-vulkan-drivers bubblewrap \
             libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libcups2t64 libdbus-1-3 \
-            libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxtst6 libxkbcommon0 \
+            libx11-6 libx11-xcb1 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxtst6 libxkbcommon0 libxkbcommon-x11-0 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 libfontconfig1 libfreetype6 gnome-keyring \
             libgbm1 libdrm2 libexpat1 libcairo2 libpango-1.0-0 libudev1 libasound2t64 libglib2.0-0t64 \
             libgtk-3-0t64 libsecret-1-0 binutils dpkg fakeroot xz-utils zstd curl openssl dbus-x11 \
             desktop-file-utils rpm cpio gdb xcompmgr ffmpeg sway grim wtype wf-recorder

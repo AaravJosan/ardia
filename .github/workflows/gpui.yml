@@ -173,7 +173,7 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             git rev-parse --verify HEAD^2 >/dev/null
-            if git diff --name-only HEAD^1 HEAD | grep -qE '^(scripts/ci/gpui-|\.github/workflows/gpui\.yml$)'; then
+            if git diff --name-only HEAD^1 HEAD | grep -E '^(scripts/ci/gpui-|\.github/workflows/gpui\.yml$)' >/dev/null; then
               python3 -IB scripts/ci/gpui-tests.test.py
             fi
           else
@@ -349,7 +349,6 @@ jobs:
             target
           restore_cargo_cache: "false"
           times_file: /home/runner/.gpui-cache/linux/target/gpui-source-times.json
-          nextest: "true"
           linux_packages: "true"
           use_mold: "true"
       - name: Build and archive Linux tests
@@ -409,9 +408,6 @@ jobs:
             sudo mkdir -p "$(dirname "$build_root")"
             sudo ln -s "$GITHUB_WORKSPACE" "$build_root"
           fi
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83
-        with:
-          tool: cargo-nextest@0.9.114
       - id: packages
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
