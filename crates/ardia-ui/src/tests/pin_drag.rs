@@ -4,7 +4,7 @@ use ardia_state::model::TabPin;
 use ardia_state::{Action, TabId};
 use gpui::{Bounds, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px};
 
-use super::support::{Browser, hover, pin_of, tab_selector as selector};
+use super::support::{Browser, SteppedClock, hover, pin_of, tab_selector as selector};
 
 fn tiles(browser: &Browser) -> Vec<TabId> {
     let state = browser.state();
@@ -282,6 +282,7 @@ fn a_row_dropped_between_two_tiles_lands_between_them(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_row_held_on_a_tile_makes_a_folder_with_it(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
     let browser = Browser::open(cx);
     let pinned = docked(&browser, cx, &["https://one.test/", "https://two.test/"]);
     let tab = browser.new_tab(cx, "https://row.test/");
@@ -295,9 +296,9 @@ fn a_row_held_on_a_tile_makes_a_folder_with_it(cx: &mut TestAppContext) {
         .debug_bounds(selector("tile", &pinned[0]))
         .expect("the first tile");
     hover(&mut visual, first.center());
-    visual.executor().advance_clock(Duration::from_millis(
-        crate::sidebar::drag::FOLDER_HOLD_MS + 50,
-    ));
+    let hold = Duration::from_millis(crate::sidebar::drag::FOLDER_HOLD_MS + 50);
+    crate::sidebar::motion_clock::advance(hold);
+    visual.executor().advance_clock(hold);
     visual.run_until_parked();
     hover(&mut visual, first.center() + point(px(1.), px(0.)));
     release(&mut visual, first.center() + point(px(1.), px(0.)));

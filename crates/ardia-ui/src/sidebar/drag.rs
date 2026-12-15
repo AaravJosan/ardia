@@ -5862,7 +5862,7 @@ pub(super) mod tests {
         let window = "folder-hold";
         let head = id("head");
         let hold = Duration::from_millis(FOLDER_HOLD_MS);
-        motion_clock::step_by_hand();
+        let _clock = crate::tests::support::SteppedClock::start();
         let mut drag = test_row("dragged");
         drag.aim.spot = Some(DropSpot::Tile(2));
         drag.aim.over_tiles = true;
@@ -5876,7 +5876,6 @@ pub(super) mod tests {
         motion_clock::advance(hold);
         cx.executor().advance_clock(hold);
         cx.run_until_parked();
-        motion_clock::run_freely();
         let armed = live_spot(window);
         crate::window::forget::forget_registered(window);
         assert_eq!(early, Some(DropSpot::Tile(2)));
