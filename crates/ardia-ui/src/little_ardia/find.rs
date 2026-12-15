@@ -138,6 +138,27 @@ impl LittleArdiaWindowView {
             .update(cx, |input, cx| input.set_style(style, cx));
     }
 
+    pub(super) fn refresh_look(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let id = self.window_id.as_str();
+        if self.look.refresh(&self.state, id, window.appearance()) {
+            self.sync_input_styles(cx);
+            self.backdrop.aim(
+                self.look.backdrop(crate::window::looks_active(window)),
+                false,
+                crate::sidebar::motion_clock::now(),
+            );
+        }
+    }
+
+    pub(super) fn refresh_stale_look(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let id = self.window_id.as_str();
+        if !self.look.is_current(&self.state, id, window.appearance()) {
+            crate::scale::sync(&self.state, cx);
+            self.refresh_look(window, cx);
+            cx.notify();
+        }
+    }
+
     fn find_style(&self) -> InputStyle {
         InputStyle::command(&self.look, FieldSurface::PopoverField, find_font())
     }
