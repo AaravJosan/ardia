@@ -3265,6 +3265,9 @@ impl StripRows {
 fn strip_items(c: &Chrome, frame: &StripFrame) -> AnyElement {
     let now = crate::sidebar::motion_clock::now();
     let window_id = c.window.id.as_str();
+    super::with_pager(window_id, |pager| {
+        pager.sync(&c.window.profile_id, super::paging_index(c), now);
+    });
     let rows = c.sections.strip.get_or_init(|| Arc::new(StripRows::new(c)));
     let entries = &rows.entries;
     let strip_ids = &rows.ids;

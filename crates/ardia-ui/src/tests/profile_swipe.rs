@@ -478,6 +478,26 @@ fn a_swipe_over_the_tab_strip_switches_profile_like_the_old_strip(cx: &mut TestA
 }
 
 #[gpui::test]
+fn two_swipes_over_the_tab_strip_reach_the_third_profile(cx: &mut TestAppContext) {
+    let (browser, _) = top_strip_profiles(cx, 0);
+    browser.act(
+        cx,
+        Action::CreateProfile {
+            name: "Travel".into(),
+            color: None,
+            icon: None,
+        },
+    );
+    browser.redraw(cx);
+    let order = browser.state().profile_order.clone();
+    swipe_over_strip(&browser, cx, -40.0);
+    assert_eq!(profile_of(&browser), order[1]);
+    browser.settle_rows(cx);
+    swipe_over_strip(&browser, cx, -40.0);
+    assert_eq!(profile_of(&browser), order[2]);
+}
+
+#[gpui::test]
 fn a_swipe_over_a_strip_that_can_still_scroll_scrolls_it_first(cx: &mut TestAppContext) {
     let (browser, home) = top_strip_profiles(cx, 30);
     swipe_over_strip(&browser, cx, 40.0);
