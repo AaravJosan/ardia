@@ -266,9 +266,7 @@ impl PlatformTextSystem for CosmicTextSystem {
 
         let ix = find_best_match(font, candidates, &state)?;
         let font_id = candidates[ix];
-        let font_id = if cfg!(any(target_os = "linux", target_os = "freebsd"))
-            && font.family.as_ref() == ".SystemUIFont"
-        {
+        let font_id = if cfg!(any(target_os = "linux", target_os = "freebsd")) {
             state.desktop_weight(font_id, Weight(font.weight.0.round() as u16))
         } else {
             font_id

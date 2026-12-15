@@ -219,8 +219,8 @@ mod tests {
             Cow::Borrowed(include_bytes!("../../tests/fonts/Fallback.ttf")),
         ])
         .unwrap();
-        let render = |weight, explicit| {
-            let mut font = gpui::font(".SystemUIFont");
+        let render = |family, weight, explicit| {
+            let mut font = gpui::font(family);
             font.weight = weight;
             if explicit {
                 font.fallbacks = Some(FontFallbacks::from_fonts(vec![
@@ -250,9 +250,13 @@ mod tests {
                 pixels.into_iter().map(u32::from).sum::<u32>()
             })
         };
-        for explicit in [false, true] {
-            let normal = render(FontWeight::NORMAL, explicit);
-            let bold = render(FontWeight::BOLD, explicit);
+        for (family, explicit) in [
+            (".SystemUIFont", false),
+            (".SystemUIFont", true),
+            ("Ardia Test Primary", false),
+        ] {
+            let normal = render(family, FontWeight::NORMAL, explicit);
+            let bold = render(family, FontWeight::BOLD, explicit);
             assert!(bold[0] > normal[0] && bold[1] > normal[1]);
         }
     }
