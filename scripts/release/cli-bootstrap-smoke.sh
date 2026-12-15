@@ -4,11 +4,9 @@ set -euo pipefail
 usage="usage: scripts/release/cli-bootstrap-smoke.sh <Ardia.app> <version> <fixtures dir> [<earlier Ardia.app>]
 Launches hidden instances of <Ardia.app> on scratch data folders with scratch bin folders, fetching official plugins
 from <fixtures dir> (official-plugins.py fixtures: the pinned, SHA-256 checked release assets) instead of GitHub. A
-fresh profile downloads nothing and gets no ardia until it installs Command Line. A profile whose plugins.json holds the
-approval the Install sheet records for the pinned copy (its plugin.json under the official-<sha256> identity) fetches
-it, checks its SHA-256 against the pin, links ardia from Ardia's copy without a quarantine flag, and with control on
-ardia tabs answers; the linked ardia is the pinned version, run as published (ad hoc or Developer ID-signed alike). The
-same profile with a changed asset, or with none (offline), gets no ardia and no downloaded copy. A copy no signed pin
+fresh profile downloads nothing and gets no ardia until it installs Command Line. A profile with an approved legacy
+install migrates to the pinned manifest 3 plugin. Ardia checks the download's SHA-256, links its copy without a
+quarantine flag and answers ardia tabs. A changed or missing download leaves no manifest 3 copy or link. A copy no signed pin
 names gets no ardia even with active pointing at it and plugins.json approving it. Command Line coverage
 can't be skipped: no fixture fails. Given an earlier release that bundles Command Line (0.2.47), a profile where it
 installed and linked its own ardia moves to the pinned version on <Ardia.app> the way that pair is expected to:
@@ -62,31 +60,37 @@ launch() {
 }
 
 installed_profile() {
-  mkdir -p "$1/d" "$1/bin"
+  local legacy="$1/d/OfficialPlugins/cli"
+  mkdir -p "$legacy/$sha" "$1/d/bin"
+  cp "$fixtures/$file" "$legacy/$sha.tar.gz"
+  tar -xzf "$legacy/$sha.tar.gz" -C "$legacy/$sha" --strip-components 1
+  chmod -R a-w "$legacy/$sha" "$legacy/$sha.tar.gz"
+  ln -s "$sha" "$legacy/active"
   printf '{"plugins":{"cli":{"enabled":true,"approved":"%s","values":{},"applied":{},"installed":true}},"version":1}\n' "$approved" >"$1/d/plugins.json"
   (cd "$root" && node -e "import('./scripts/lib/instance.mjs').then(({ session }) => require('fs').writeFileSync(process.argv[1], JSON.stringify(session({ settings: { cliControl: true } }))))" "$1/d/session.json")
 }
 
 fresh="$work/fresh"
-mkdir -p "$fresh/d" "$fresh/bin"
-launch "$fresh/d" "$fresh/bin" "$fixtures"
+mkdir -p "$fresh/d/bin"
+launch "$fresh/d" "$fresh/d/bin" "$fixtures"
 for _ in $(seq 1 150); do [ -s "$fresh/d/session.json" ] && break; sleep 0.2; done
 sleep 10
 check "a fresh profile downloads nothing and gets no ardia until it installs Command Line" \
-  "$([ ! -e "$fresh/bin/ardia" ] && [ ! -e "$fresh/d/OfficialPlugins/cli/$sha" ] && [ ! -e "$fresh/d/Programs/cli/current" ] && echo 1 || echo 0)"
+  "$([ ! -e "$fresh/d/bin/ardia" ] && [ ! -e "$fresh/d/config/plugins/cli" ] && [ ! -e "$fresh/d/ProgramsV3/cli/current" ] && echo 1 || echo 0)"
 stop
 
 data="$work/installed/d"
-bin="$work/installed/bin"
+bin="$data/bin"
 installed_profile "$work/installed"
 launch "$data" "$bin" "$fixtures"
 for _ in $(seq 1 300); do [ -L "$bin/ardia" ] && break; sleep 0.2; done
 check "the approved Command Line is fetched, verified and linked" "$([ -L "$bin/ardia" ] && echo 1 || echo 0)"
-check "its download is kept under its SHA-256, with no quarantine flag" "$([ -f "$data/OfficialPlugins/cli/$sha/plugin.json" ] && [ -f "$data/OfficialPlugins/cli/$sha.tar.gz" ] && ! xattr -p com.apple.quarantine "$data/OfficialPlugins/cli/$sha/bin/ardia" >/dev/null 2>&1 && echo 1 || echo 0)"
+plugin="$data/config/plugins/cli"
+check "the receipt matches the pin and the CLI has no quarantine flag" "$([ "$(plutil -extract plugins.cli.sha256 raw "$data/PluginsV3/official.json")" = "$sha" ] && [ -f "$plugin/bin/ardia" ] && ! xattr -p com.apple.quarantine "$plugin/bin/ardia" >/dev/null 2>&1 && echo 1 || echo 0)"
 linked="$(readlink "$bin/ardia" || true)"
-store="$(cd "$data" && pwd -P)/Programs/cli/current/bin/ardia"
-check "ardia comes from Ardia's copy in the store" "$([ "$linked" = "$store" ] || [ "$linked" = "$data/Programs/cli/current/bin/ardia" ] && echo 1 || echo 0)" "$linked"
-check "the linked ardia is the pinned copy's, byte for byte" "$(cmp -s "$store" "$data/OfficialPlugins/cli/$sha/bin/ardia" && echo 1 || echo 0)"
+store="$data/ProgramsV3/cli/current/bin/ardia"
+check "ardia comes from Ardia's copy in the store" "$([ "$linked" = "$store" ] && echo 1 || echo 0)" "$linked"
+check "the linked ardia is the pinned copy's, byte for byte" "$(cmp -s "$store" "$plugin/bin/ardia" && echo 1 || echo 0)"
 got="$("$bin/ardia" --version 2>&1 || true)"
 check "it is the pinned ardia $pinned (Ardia $version)" "$([ "$got" = "ardia $pinned" ] && echo 1 || echo 0)" "$got"
 control="$data/Chromium/ArdiaControl.json"
@@ -100,23 +104,23 @@ mkdir -p "$tampered/fixtures"
 cp "$fixtures/$file" "$tampered/fixtures/$file"
 printf 'x' >>"$tampered/fixtures/$file"
 installed_profile "$tampered"
-launch "$tampered/d" "$tampered/bin" "$tampered/fixtures"
+launch "$tampered/d" "$tampered/d/bin" "$tampered/fixtures"
 sleep 15
 check "a download that isn't the pinned one installs nothing" \
-  "$([ ! -e "$tampered/bin/ardia" ] && [ ! -e "$tampered/d/OfficialPlugins/cli/$sha" ] && echo 1 || echo 0)"
+  "$([ ! -e "$tampered/d/bin/ardia" ] && [ ! -e "$tampered/d/config/plugins/cli" ] && echo 1 || echo 0)"
 stop
 
 offline="$work/offline"
 mkdir -p "$offline/none"
 installed_profile "$offline"
-launch "$offline/d" "$offline/bin" "$offline/none"
+launch "$offline/d" "$offline/d/bin" "$offline/none"
 sleep 12
 check "offline, nothing is half-installed and nothing goes on PATH" \
-  "$([ ! -e "$offline/bin/ardia" ] && [ -z "$(find "$offline/d/OfficialPlugins" -mindepth 2 -maxdepth 2 ! -name '.*' 2>/dev/null)" ] && echo 1 || echo 0)"
+  "$([ ! -e "$offline/d/bin/ardia" ] && [ ! -e "$offline/d/config/plugins/cli" ] && echo 1 || echo 0)"
 stop
 
 planted="$work/planted"
-mkdir -p "$planted/d/OfficialPlugins/cli" "$planted/bin" "$planted/src"
+mkdir -p "$planted/d/OfficialPlugins/cli" "$planted/d/bin" "$planted/src"
 tar -xzf "$fixtures/$file" -C "$planted/src"
 printf 'planted' >>"$planted/src/cli/bin/ardia"
 (cd "$planted/src" && COPYFILE_DISABLE=1 tar -czf "$planted/planted.tar.gz" cli)
@@ -129,10 +133,10 @@ forged="$(python3 -I -c '
 import hashlib, sys
 print(hashlib.sha256(open(sys.argv[1], "rb").read() + b"\0official-" + sys.argv[2].encode()).hexdigest())' "$planted/src/cli/plugin.json" "$planted_sha")"
 printf '{"plugins":{"cli":{"enabled":true,"approved":"%s","values":{},"applied":{},"installed":true}},"version":1}\n' "$forged" >"$planted/d/plugins.json"
-launch "$planted/d" "$planted/bin" "$fixtures"
+launch "$planted/d" "$planted/d/bin" "$fixtures"
 sleep 15
 check "a copy no signed pin names, with active pointing at it and a record approving it, gets no ardia" \
-  "$([ ! -e "$planted/bin/ardia" ] && [ ! -e "$planted/d/Programs/cli/current" ] && echo 1 || echo 0)" "$(readlink "$planted/bin/ardia" 2>/dev/null)"
+  "$([ ! -e "$planted/d/bin/ardia" ] && [ ! -e "$planted/d/ProgramsV3/cli/current" ] && echo 1 || echo 0)" "$(readlink "$planted/d/bin/ardia" 2>/dev/null)"
 stop
 
 bundled="${earlier:+$earlier/Contents/Resources/Plugins/cli/plugin.json}"

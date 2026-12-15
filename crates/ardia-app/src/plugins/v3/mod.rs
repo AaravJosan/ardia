@@ -167,7 +167,7 @@ pub fn ring_on_theme_changes(store: &BrowserStore, bell: &Arc<ThemeBell>) -> Sub
 pub fn create(coordinator: &Arc<AppCoordinator>, data_dir: &Path, scratch: bool) -> Arc<Manager> {
     let home = super::folders::home_dir();
     let config_dir = super::folders::config_dir_for(data_dir, scratch, home.as_deref());
-    Manager::new(
+    let manager = Manager::new(
         ManagerConfig {
             data_dir: data_dir.to_path_buf(),
             config_dir,
@@ -176,7 +176,15 @@ pub fn create(coordinator: &Arc<AppCoordinator>, data_dir: &Path, scratch: bool)
         },
         Arc::new(env::CoordinatorV3Env::new(Arc::downgrade(coordinator))),
         coordinator.plugin_ui.clone(),
-    )
+    );
+    if scratch
+        && coordinator.config().background
+        && let Ok(instance) = std::env::var(ardia_engine::launch::INSTANCE_ENV)
+        && let Some(source) = super::official::instance_source(&instance)
+    {
+        manager.set_official_transport(Some(Arc::new(super::official::LocalDownload(source))));
+    }
+    manager
 }
 
 pub fn launch_safe_mode(

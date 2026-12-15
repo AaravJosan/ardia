@@ -416,8 +416,8 @@ Engine CI has published the engine and merged its `engine-tables/*` PR if `engin
   `check-packages.sh` verifies layout and validates tickets on the image and both extracted apps for notarized
   builds. `check-sparkle.sh` verifies lengths and EdDSA signatures against the app's public key for the ZIP and
   every listed delta, and refuses extra deltas.
-- **gpui-smoke** runs the launch check, UX invariants and data carry-over against the signed copy while the
-  package jobs run. **intel-launch** checks the Intel build under Rosetta or verifies its slice when unavailable.
+- **gpui-smoke** checks launch, UX invariants, CLI bootstrap, the CLI token connection and data carry-over
+  against the signed copy while the package jobs run. **intel-launch** checks the Intel build under Rosetta or verifies its slice when unavailable.
   **gpui-update-smoke** tests the final ZIP, appcast and actual delta or full update. Both arm64 smokes gate
   publication. Promotion reuses the completed candidate's artifacts and checks their provenance.
 - **publish** waits for the arm64 DMG, both smoke tests and checks, or a verified promotion. It tags the

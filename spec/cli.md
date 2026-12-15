@@ -225,11 +225,10 @@ While `cliControl` is on, `ardia` reaches Ardia two ways (`spec/automation.md`, 
   wouldn't fit goes out summarized with `truncated: true`, and a decide request that wouldn't fit isn't sent (Ardia uses
   its default). A reader that falls behind loses its oldest events, never a reply or a decide message and never its connection
   in the middle of a line; the next event it gets carries `dropped: <n>`. Details in `spec/control-socket.md` › The 1 MiB line.
-- **Release smoke.** `scripts/release/cli-bootstrap-smoke.sh` checks that a fresh profile gets no `ardia` until it installs
-  Command Line, and that an installed one gets `ardia` from the signed copy at the pinned version with `ardia tabs`
-  answering. `scripts/release/token-smoke.sh` runs `ardia browse` over the real token connection with the app's built-in
-  `ardia`. The React Native release smoke (`smoke.sh`, now on `release/legacy-desktop`) ran both; the GPUI release
-  smoke (`gpui-smoke.sh`) doesn't run them yet, so run them by hand on a candidate until it does.
+- **Release smoke.** CI's `gpui-smoke` job runs both CLI checks against the signed macOS candidate.
+  `scripts/release/cli-bootstrap-smoke.sh` checks that a fresh profile gets no `ardia` and that an approved
+  Command Line install links the pinned version and answers `ardia tabs`. `scripts/release/token-smoke.sh`
+  runs the pinned plugin's `ardia browse` over the real token connection.
 - **Telemetry.** The command's events go to the same service under `source = 'ardia-cli'` (the dashboard's CLI health
   page reads them); the What's Sent copy in the app lists them, since the consent is the app's. A new CLI event needs
   that copy changed here.

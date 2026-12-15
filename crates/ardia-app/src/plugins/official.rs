@@ -2193,6 +2193,25 @@ pub fn verify_and_publish(
     })
 }
 
+pub(super) struct LocalDownload(pub PathBuf);
+
+impl Download for LocalDownload {
+    fn download(
+        &self,
+        _: &str,
+        to: &Path,
+        _: &Arc<AtomicBool>,
+        _: &mut dyn FnMut(u64, u64),
+        limits: &Limits,
+    ) -> Result<(), FetchFailure> {
+        let file = to
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        copy_local(&self.0, file, to, limits)
+    }
+}
+
 pub struct HttpDownload;
 
 fn http_client() -> Option<Arc<dyn HttpClient>> {

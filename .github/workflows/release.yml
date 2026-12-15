@@ -931,6 +931,24 @@ jobs:
             scripts/release/launch-check.sh "$unpacked/Ardia.app"
             node scripts/gpui-ux-invariants.mjs "$unpacked/Ardia.app" "$data"
           ) 2>&1 | tee "$RUNNER_TEMP/gpui-ux.log"
+      - name: GPUI CLI bootstrap and token connection
+        run: |
+          set -eo pipefail
+          (
+            set -e
+            unpacked=$(mktemp -d "$RUNNER_TEMP/gpui-cli.XXXXXX")
+            trap 'rm -rf "$unpacked"' EXIT
+            zip="$RUNNER_TEMP/release/notarize.zip"
+            [ -f "$zip" ] || zip="$RUNNER_TEMP/release/Ardia-$VERSION.zip"
+            ditto -x -k "$zip" "$unpacked"
+            fixtures="$unpacked/official-plugins"
+            python3 -I scripts/release/official-plugins.py fixtures "$fixtures"
+            status=0
+            scripts/release/cli-bootstrap-smoke.sh "$unpacked/Ardia.app" "$VERSION" "$fixtures" || status=1
+            tar -xzf "$fixtures"/cli-plugin-*-macos-arm64.tar.gz -C "$unpacked"
+            ARDIA_CLI_HOME="$unpacked/cli-home" scripts/release/token-smoke.sh "$unpacked/Ardia.app" "$unpacked/cli/bin/ardia" || status=1
+            exit "$status"
+          ) 2>&1 | tee "$RUNNER_TEMP/gpui-cli.log"
       - name: GPUI UX report
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -981,7 +999,7 @@ jobs:
       - &smoke-summary
         if: always()
         run: |
-          { echo "### GPUI smoke"; echo '```'; grep -E '^(PASS|FAIL|INFO|SKIP)' "$RUNNER_TEMP/gpui-smoke.log" || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### GPUI smoke"; echo '```'; grep -hE '^(PASS|FAIL|INFO|SKIP)' "$RUNNER_TEMP"/gpui-{cli,smoke}.log 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   gpui-update-smoke:
     env:
