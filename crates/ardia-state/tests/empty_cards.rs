@@ -85,14 +85,16 @@ fn kept_empty_tabs_survive_session_duplicate_close_reopen_and_navigation() {
     let kept = kept_tab(&mut world, &window);
     assert_kept(&world, &kept);
     let mut world = World::from_state(common::reloaded(&world.state, world.now));
+    world.ids = ardia_state::ids::IdGen::with_launch("relaunch");
     assert_kept(&world, &kept);
     let duplicate = world
         .act(Action::DuplicateTab {
-            tab: kept,
+            tab: kept.clone(),
             background: false,
         })
         .tab
         .unwrap();
+    assert_ne!(duplicate, kept);
     assert_kept(&world, &duplicate);
     world.close(&[&duplicate]);
     let reopened = world
@@ -101,7 +103,9 @@ fn kept_empty_tabs_survive_session_duplicate_close_reopen_and_navigation() {
         })
         .tab
         .unwrap();
+    assert_ne!(reopened, kept);
     assert_kept(&world, &reopened);
+    assert_kept(&world, &kept);
     world.act(Action::Navigate {
         tab: reopened.clone(),
         input: "https://page.test/".into(),
