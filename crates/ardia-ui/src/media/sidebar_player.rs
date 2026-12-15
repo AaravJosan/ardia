@@ -1001,7 +1001,7 @@ mod tests {
         m.hold(CARD_HOLDS + compact::SLOTS - 1, true);
         m.keep_rows(0, false);
         assert!(m.row_focused(), "card controls hold on their own bits");
-        assert!(CARD_HOLDS + compact::SLOTS <= OPENER_HOLD);
+        const { assert!(CARD_HOLDS + compact::SLOTS <= OPENER_HOLD) };
         assert!(!m.hold(usize::MAX, true));
     }
 
