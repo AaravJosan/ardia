@@ -143,8 +143,8 @@ fn tip(at: f32, width: f32, duration: f64, p: &Palette) -> AnyElement {
     let text = format_time(f64::from(at) * duration);
     let size = type_size::caption();
     let tip_width = label_width(&text, size) + 2.0 * space::S;
-    let x =
-        (at * width - tip_width / 2.0).clamp(-space::S, (width - tip_width + space::S).max(0.0));
+    let min = -space::S;
+    let x = (at * width - tip_width / 2.0).clamp(min, (width - tip_width + space::S).max(min));
     div()
         .debug_selector(|| "media-seek-stamp".into())
         .absolute()
