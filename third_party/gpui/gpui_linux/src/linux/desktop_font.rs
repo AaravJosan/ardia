@@ -337,7 +337,14 @@ mod tests {
             Cow::Borrowed(include_bytes!("../../tests/fonts/Static.ttf")),
         ])
         .unwrap();
-        for (sample, family) in [("I中", None), ("Iα", Some("Ardia Test Static"))] {
+        for (sample, family) in [
+            ("I中，。", None),
+            ("I中のメー", None),
+            ("I中한ㄅ", None),
+            ("Iのメー。", None),
+            ("I한。", None),
+            ("Iα", Some("Ardia Test Static")),
+        ] {
             let mut font = gpui::font(".SystemUIFont");
             font.fallbacks = family.map(|name| FontFallbacks::from_fonts(vec![name.into()]));
             for weight in [FontWeight::MEDIUM, FontWeight::SEMIBOLD] {
