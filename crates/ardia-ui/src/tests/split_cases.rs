@@ -325,22 +325,29 @@ fn a_narrow_pane_drops_its_favicon_for_the_speaker_whether_hovered_or_not(cx: &m
 fn ghost_pane_marks(
     browser: &Browser,
     cx: &mut TestAppContext,
-    split: &str,
     tab: &TabId,
     muted: bool,
+    grab: Point<gpui::Pixels>,
+    chip_width: Option<gpui::Pixels>,
 ) -> (bool, bool) {
-    let r = browser
-        .bounds(cx, selector("split-row", split))
-        .expect("the split row");
-    let edge = point(r.center().x, r.bottom() - px(1.));
     let speaker = if muted {
         "drag-ghost-pane-speaker-slash"
     } else {
         "drag-ghost-pane-speaker"
     };
     let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
-    lift(&mut visual, edge, down(14.));
-    glide(&mut visual, edge + down(16.));
+    lift(&mut visual, grab, point(px(12.), px(0.)));
+    glide(&mut visual, grab + point(px(14.), px(0.)));
+    let face = visual
+        .debug_bounds("drag-ghost-row-face")
+        .expect("a lifted row or chip");
+    assert_eq!(
+        visual.debug_bounds("drag-ghost-panes").is_none(),
+        chip_width.is_some()
+    );
+    if let Some(width) = chip_width {
+        assert!((face.size.width - width).abs() <= px(1.));
+    }
     let marks = (
         visual
             .debug_bounds(selector("drag-ghost-pane-favicon", tab.as_str()))
@@ -351,8 +358,7 @@ fn ghost_pane_marks(
     );
     visual.simulate_keystrokes("escape");
     visual.run_until_parked();
-    release(&mut visual, edge);
-    assert_eq!(browser.bounds(cx, selector("split-row", split)), Some(r));
+    release(&mut visual, grab);
     marks
 }
 
@@ -394,11 +400,20 @@ fn a_lifted_split_row_shows_the_favicon_and_speaker_its_panes_show(cx: &mut Test
                     .bounds(cx, selector("pane-mute", first.as_str()))
                     .is_some(),
             );
-            let ghost = ghost_pane_marks(&browser, cx, split.as_str(), first, muted);
-            assert_eq!(
-                ghost, row,
-                "the lifted pane's (favicon, speaker) match its row at sidebar width {width}, muted {muted}"
-            );
+            let split_row = selector("split-row", split.as_str());
+            let r = browser.bounds(cx, split_row).expect("the split row");
+            let edge = point(r.center().x, r.bottom() - px(1.));
+            let pane = chip(&browser, cx, first);
+            let title = painted_pane_title(&browser, cx, pane);
+            let grab = point(title.left() + px(1.), pane.center().y);
+            for (at, chip_width) in [(edge, None), (grab, Some(pane.size.width))] {
+                let ghost = ghost_pane_marks(&browser, cx, first, muted, at, chip_width);
+                assert_eq!(browser.bounds(cx, split_row), Some(r));
+                assert_eq!(
+                    ghost, row,
+                    "sidebar width {width}, chip width {chip_width:?}, muted {muted}"
+                );
+            }
             seen.insert(row);
         }
     }

@@ -31,6 +31,8 @@ use crate::sidebar::drag_motion::{
 };
 use crate::sidebar::pinned_grid::{DeviceScale, GridFit, fitted_grid};
 use crate::sidebar::row_look::{self, SidebarTokens};
+use crate::sidebar::split_rules::{ghost_pane_favicon, ghost_pane_speaker};
+use crate::sidebar::tab_row::{PANE_ICON, PaneSpeaker, split_pane_leads};
 use crate::window::chrome::{Chrome, TabDrag};
 
 pub const PIN_ZONE_HYSTERESIS: f32 = 6.0;
@@ -4215,10 +4217,32 @@ pub enum GhostArt {
     },
     Mosaic(Vec<Vec<Favicon>>),
     Panes(crate::sidebar::split_rules::GhostPanes),
+    Chip {
+        tab: TabId,
+        speaker: Option<PaneSpeaker>,
+        size: ardia_theme::SidebarTextSize,
+    },
 }
 
-fn ghost_icon(ghost: &Ghost, tile: bool) -> AnyElement {
-    match &ghost.art {
+fn ghost_icons(face: gpui::Div, ghost: &Ghost, w: f32, tile: bool) -> gpui::Div {
+    let icon = match &ghost.art {
+        Some(GhostArt::Chip { tab, speaker, size }) if !tile => {
+            let icon = size.icon_points(PANE_ICON);
+            let leads = split_pane_leads(w, icon, speaker.is_some());
+            return face
+                .when(leads.favicon, |d| {
+                    d.child(ghost_pane_favicon(tab, &ghost.favicon, icon, &ghost.p))
+                })
+                .when_some(speaker.filter(|_| leads.speaker), |d, speaker| {
+                    d.child(ghost_pane_speaker(
+                        tab,
+                        speaker,
+                        icon,
+                        size.points(11.),
+                        ghost.ink,
+                    ))
+                });
+        }
         Some(GhostArt::Folder { id, side, palette }) => {
             crate::sidebar::group_list::folder_art(id.clone(), false, *side, *palette)
                 .into_any_element()
@@ -4248,7 +4272,8 @@ fn ghost_icon(ghost: &Ghost, tile: bool) -> AnyElement {
                 .into_any_element()
         }
         _ => render_favicon(&ghost.favicon, 16., &ghost.p),
-    }
+    };
+    face.child(icon)
 }
 
 #[derive(Clone)]
@@ -4476,7 +4501,7 @@ pub fn ghost_face(
                         DRAG_GHOST_BORDER,
                     ))
                 })
-                .when(tile || labelled, |d| d.child(ghost_icon(ghost, tile)))
+                .when(tile || labelled, |d| ghost_icons(d, ghost, w, tile))
                 .when(labelled, |d| {
                     d.child(
                         fade_label(ghost.title.clone(), ghost.ink, ghost.title_size)
