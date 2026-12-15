@@ -269,7 +269,7 @@ impl PlatformTextSystem for CosmicTextSystem {
         let font_id = if cfg!(any(target_os = "linux", target_os = "freebsd"))
             && font.family.as_ref() == ".SystemUIFont"
         {
-            state.desktop_weight(font_id, font.weight)
+            state.desktop_weight(font_id, Weight(font.weight.0.round() as u16))
         } else {
             font_id
         };
@@ -355,7 +355,10 @@ impl CosmicTextSystemState {
         &self.loaded_fonts[font_id.0]
     }
 
-    fn desktop_weight(&mut self, base: FontId, requested: gpui::FontWeight) -> FontId {
+    fn desktop_weight(&mut self, base: FontId, requested: Weight) -> FontId {
+        if let Some(&id) = self.desktop_weights.get(&(base, requested)) {
+            return id;
+        }
         let tag = swash::Tag::from_be_bytes(*b"wght");
         let face = self.loaded_font(base);
         let variations = face.font.as_swash().variations();
@@ -365,8 +368,7 @@ impl CosmicTextSystemState {
         if axis.min_value() > axis.max_value() {
             return base;
         }
-        let value = requested
-            .0
+        let value = (requested.0 as f32)
             .clamp(axis.min_value(), axis.max_value())
             .round();
         if value == axis.default_value() && value == Weight::NORMAL.0 as f32 {
@@ -860,6 +862,7 @@ impl CosmicTextSystemState {
             };
 
             let primary_attrs = properties.attributes(run.font_id, &properties.primary_family_name);
+            let desktop_weight = self.loaded_font(run.font_id).weight;
             let color_emoji_family =
                 SharedString::new_static(crate::fast::emoji_fonts::COLOR_EMOJI_FAMILY);
             let fallback_chain: SmallVec<[(FontId, SharedString); 4]> = properties
@@ -878,7 +881,9 @@ impl CosmicTextSystemState {
                             .metadata(font_id.0)
                             .family(Family::Name(family_name))
                     } else {
-                        properties.attributes(*font_id, family_name)
+                        let id = desktop_weight
+                            .map_or(*font_id, |weight| self.desktop_weight(*font_id, weight));
+                        properties.attributes(id, family_name)
                     }
                 })
                 .collect();
@@ -964,8 +969,12 @@ impl CosmicTextSystemState {
             let mut font_id = FontId(glyph.metadata);
             let mut loaded_font = self.loaded_font(font_id);
             if loaded_font.font.id() != glyph.font_id {
+                let desktop_weight = loaded_font.weight;
                 match self.font_id_for_cosmic_id(glyph.font_id) {
                     std::result::Result::Ok(resolved_id) => {
+                        let resolved_id = desktop_weight.map_or(resolved_id, |weight| {
+                            self.desktop_weight(resolved_id, weight)
+                        });
                         font_id =
                             crate::fast::synthetic_italic::for_fallback(self, font_id, resolved_id);
                         loaded_font = self.loaded_font(font_id);
