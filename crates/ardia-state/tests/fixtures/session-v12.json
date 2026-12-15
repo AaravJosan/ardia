@@ -856,6 +856,7 @@
   "engineSwitchKeepsPage": true,
   "extendWebsiteColor": true,
   "extensionSearchEngines": [],
+  "extensionSidePanelSide": "right",
   "extensionSidePanelWidth": 360,
   "fadeUnloadedTabs": false,
   "folderStyle": "profile",

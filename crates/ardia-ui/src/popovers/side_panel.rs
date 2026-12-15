@@ -1,3 +1,4 @@
+use ardia_state::model::SidebarSide;
 use ardia_state::settings::SettingsPatch;
 use ardia_theme::tokens::{TypeSize, space};
 use gpui::{
@@ -159,16 +160,19 @@ fn width_msg(width: f32) -> Msg {
 pub fn side_panel(
     c: &Chrome,
     panel: &SidePanelView,
-    card: Rect,
+    rect: Rect,
     body: Option<AnyElement>,
     appear: f32,
 ) -> AnyElement {
     let p = c.p;
-    let width = panel_width(c.state.settings.extension_side_panel_width);
-    let gap = c.layout.frame.split_gap;
-    let reveal = (width + gap) * appear;
-    let clip_x = card.x + card.w;
-    let right_edge = clip_x + reveal;
+    let width =
+        panel_width(c.state.settings.extension_side_panel_width).min(rect.w + c.layout.card.w);
+    let left = c.state.settings.extension_side_panel_side == SidebarSide::Left;
+    let header_pad = if left && c.layout.lights_in_toolbar() {
+        space::L.max(crate::sidebar::header::mac_lights_end() - rect.x)
+    } else {
+        space::L
+    };
     let extension = panel.extension_id.clone();
     let resize_emit = c.emit.clone();
     let reset_emit = c.emit.clone();
@@ -176,10 +180,10 @@ pub fn side_panel(
         .id("extension-side-panel")
         .debug_selector(|| "extension-side-panel".into())
         .absolute()
-        .right_0()
+        .when_else(left, |this| this.left_0(), |this| this.right_0())
         .top_0()
         .w(px(width))
-        .h(px(card.h))
+        .h(px(rect.h))
         .opacity(appear)
         .rounded(px(c.layout.frame.radius))
         .overflow_hidden()
@@ -193,7 +197,7 @@ pub fn side_panel(
                 .flex()
                 .items_center()
                 .gap(px(space::M))
-                .pl(px(space::L))
+                .pl(px(header_pad))
                 .pr(px(HEADER_PAD_RIGHT))
                 .when_some(panel.icon.clone(), |this, icon| {
                     this.child(
@@ -253,7 +257,7 @@ pub fn side_panel(
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .left(px(-3.))
+                .when_else(left, |this| this.right(px(-3.)), |this| this.left(px(-3.)))
                 .w(px(7.))
                 .cursor(gpui::CursorStyle::ResizeLeftRight)
                 .on_click(move |event, window, cx| {
@@ -265,16 +269,17 @@ pub fn side_panel(
                 .on_drag_move(
                     move |event: &gpui::DragMoveEvent<SidePanelResize>, window, cx| {
                         let x = crate::scale::points(event.event.position.x);
-                        resize_emit.send(width_msg(right_edge - x), window, cx);
+                        let width = if left { x - rect.x } else { rect.right() - x };
+                        resize_emit.send(width_msg(width), window, cx);
                     },
                 ),
         );
     div()
         .absolute()
-        .left(px(clip_x))
-        .top(px(card.y))
-        .w(px(reveal))
-        .h(px(card.h))
+        .left(px(rect.x))
+        .top(px(rect.y))
+        .w(px(rect.w))
+        .h(px(rect.h))
         .overflow_hidden()
         .child(panel_card)
         .into_any_element()

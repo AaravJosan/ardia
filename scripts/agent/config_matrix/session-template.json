@@ -100,6 +100,7 @@
   "memorySaverMode": "balanced",
   "loadProfilesWhenOpened": true,
   "keepActiveSites": [],
+  "extensionSidePanelSide": "right",
   "extensionSidePanelWidth": 360,
   "showFullUrl": false,
   "allowJavaScriptFromAppleEvents": false,

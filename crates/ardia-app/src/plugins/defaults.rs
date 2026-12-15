@@ -90,6 +90,7 @@ pub const CONFIG_SETTING_KEYS: &[&str] = &[
     "loadProfilesWhenOpened",
     "unloadProfilesAfter",
     "keepActiveSites",
+    "extensionSidePanelSide",
     "extensionSidePanelWidth",
     "showFullUrl",
     "showBookmarks",
