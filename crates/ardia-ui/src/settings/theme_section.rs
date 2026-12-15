@@ -13,7 +13,7 @@ use crate::host::{ArcThemeChoice, NativeMenuItem, UiHost};
 use crate::look::Palette;
 use crate::msg::{Emit, Msg};
 use crate::primitives::a11y::{Accessible, Role};
-use crate::primitives::controls::Segmented;
+use crate::primitives::controls::{Segmented, Toggle};
 use crate::primitives::icons::Icon;
 use crate::primitives::theme_bridge::hsla;
 use crate::scale::px;
@@ -250,9 +250,15 @@ fn preview_page_fill(dark: bool) -> Hsla {
     }
 }
 
+pub fn with_separate_looks(target: &ThemeTarget, on: bool) -> Option<ProfileTheme> {
+    let mut theme = target.look();
+    theme.dark = on.then(|| theme.shown(true, target.source()).look.look);
+    target.kept(theme)
+}
+
 fn appearance_row(
     emit: &Emit,
-    target: &ThemeTarget,
+    target: Rc<ThemeTarget>,
     editing: &ProfileTheme,
     shown: &ShownLook,
     p: &Palette,
@@ -307,6 +313,39 @@ fn appearance_row(
                 if shown.dark { "dark" } else { "light" }
             ))
     });
+    let separate = target
+        .stored
+        .as_ref()
+        .is_some_and(|theme| theme.dark.is_some());
+    let show_switch = target.follows_app || editing.mode == ThemeMode::Auto || separate;
+    let separate_looks = show_switch.then(|| {
+        let emit = emit.clone();
+        let label = crate::i18n::t("Separate light and dark looks");
+        let toggle = Toggle::new("theme-separate-looks", separate, p)
+            .label(label)
+            .native(true)
+            .on_toggle(move |value, window, cx| {
+                let next = with_separate_looks(&target, value);
+                ardia_telemetry::counts::count(if value {
+                    "theme_editor_separate_looks_on"
+                } else {
+                    "theme_editor_separate_looks_off"
+                });
+                emit.send(store_theme(&target.profile, next), window, cx);
+            });
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .text_size(px(crate::primitives::tokens::type_size::small()))
+            .text_color(p.text)
+            .child(label)
+            .child(
+                div()
+                    .debug_selector(|| "theme-separate-looks".into())
+                    .child(toggle),
+            )
+    });
     div()
         .flex()
         .flex_col()
@@ -326,6 +365,7 @@ fn appearance_row(
                 .child(control),
         )
         .children(kept)
+        .children(separate_looks)
         .into_any_element()
 }
 
@@ -453,7 +493,7 @@ pub fn editor(
     }
     .render_full(
         preview(&shown),
-        appearance_row(emit, &target, &editing, &shown, p),
+        appearance_row(emit, target, &editing, &shown, p),
     )
 }
 
@@ -572,6 +612,28 @@ pub fn import_from_arc(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separate_looks_copy_the_preset_and_keep_only_the_light_look_when_disabled() {
+        let preset = ProfileColor::Green;
+        let mut target = ThemeTarget {
+            profile: ProfileId::new("work"),
+            stored: None,
+            original: shared::preset_starting_theme(preset.spec().swatch),
+            preset,
+            follows_app: false,
+            app_dark: true,
+        };
+        let mut theme = with_separate_looks(&target, true).unwrap();
+        assert_eq!(theme.dark.as_ref(), Some(&theme.look));
+        target.stored = Some(Arc::new(theme.clone()));
+        assert_eq!(with_separate_looks(&target, false), None);
+
+        theme.look.intensity = 0.3;
+        let light = theme.resolved(false);
+        target.stored = Some(Arc::new(theme));
+        assert_eq!(with_separate_looks(&target, false), Some(light));
+    }
 
     #[test]
     fn the_preview_backdrop_follows_the_arc_gradient_and_rounds_its_corners() {
