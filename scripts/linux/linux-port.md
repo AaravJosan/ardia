@@ -1393,15 +1393,17 @@ longer reached from the GPUI app.
 
 - The default UI font follows GNOME, Cinnamon or MATE's `font-name` setting, or KDE's `[General]` font in
   `kdeglobals`. Ardia also checks GTK 4 and GTK 3 `settings.ini` for `gtk-font-name`. If the selected family
-  is unavailable, Ardia tries fontconfig's `system-ui`, then IBM Plex Sans. Fontconfig also resolves generic
+  is unavailable, Ardia tries fontconfig's `system-ui`, then IBM Plex Sans if installed. Fontconfig also resolves generic
   families such as `monospace`. A theme can still select a specific family.
-- Email Page Location and Google Drive sign-in hand normalized `mailto`, `https` and `http` URLs to
-  `xdg-open`. The opener rejects other schemes and skips the handoff in background mode.
-- On Linux and Windows, Ctrl+H opens History, Ctrl+U shows page source, Ctrl+Shift+Delete clears browsing
-  data via the dialog, and Ctrl+Shift+O opens Bookmarks. F3 and Ctrl+G find the next match. Add Shift for
+- Email Page Location opens a draft through `xdg-open`. The shared desktop opener accepts normalized
+  `mailto`, `https` and `http` URLs and skips the handoff in background mode. The sync callback uses the
+  same opener, but Google Drive sign-in is still limited to configured macOS builds.
+- On Linux and Windows, Ctrl+H opens History, Ctrl+U shows page source, Ctrl+Shift+Delete opens the Clear
+  Browsing Data dialog, and Ctrl+Shift+O opens Bookmarks. F3 and Ctrl+G find the next match. Add Shift for
   the previous match. Ctrl+Y is free for redo.
 - Right-click the empty sidebar header to request the window manager's menu when Ardia draws the titlebar.
-  In full screen or with a desktop titlebar, the same click opens the New Tab menu.
+  The New Tab menu stays available there in full screen, with a desktop titlebar, or when the window
+  manager reports no menu support.
 - File reveal actions say **Show in Files** on Linux. Shortcut hints use the desktop's key names. The tab
   reorder haptics setting requires a haptic feedback provider. The Linux onboarding preview shows traffic
   lights only if that button style is selected.
