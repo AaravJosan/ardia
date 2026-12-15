@@ -109,7 +109,7 @@ impl Translator for FakeTranslator {
 #[derive(Default)]
 struct Page {
     active: bool,
-    stalled: bool,
+    next_fails: bool,
     served: bool,
     applied: Vec<(i64, Option<String>)>,
     reverted: usize,
@@ -168,7 +168,7 @@ impl Harness {
                     page.active = true;
                     json!(true)
                 }
-                PageOp::Next if page.stalled => return Err(ardia_engine::EngineError::Cancelled),
+                PageOp::Next if page.next_fails => return Err(ardia_engine::EngineError::Cancelled),
                 PageOp::Next => {
                     page.asked.push(args);
                     let first = !page.served;
@@ -353,7 +353,7 @@ fn a_first_pass_that_loses_the_page_reverts_it_and_can_translate_again() {
     let h = Harness::new(false);
     let tab = h.open("https://lemonde.fr/");
     h.loaded(&tab);
-    h.page.lock().stalled = true;
+    h.page.lock().next_fails = true;
     h.app
         .send(HostCommand::SiteAnswer(tab.clone(), SiteAnswer::Translate));
     h.pump();
@@ -368,7 +368,7 @@ fn a_first_pass_that_loses_the_page_reverts_it_and_can_translate_again() {
             .any(|t| t.starts_with("Translation error"))
     );
 
-    h.page.lock().stalled = false;
+    h.page.lock().next_fails = false;
     h.app
         .send(HostCommand::SiteAnswer(tab.clone(), SiteAnswer::Translate));
     h.pump();
