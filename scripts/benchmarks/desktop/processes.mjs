@@ -64,9 +64,9 @@ export async function stopTree(tree, app, { graceMs = 10_000, pollMs = 100 } = {
 }
 
 export function processRows() {
-  return execFileSync("ps", ["-axww", "-o", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 64 << 20 })
-    .split("\n").map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean)
-    .map(([, pid, ppid, command]) => ({ pid: +pid, ppid: +ppid, command }));
+  return parseTable(execFileSync("ps", ["-A", "-ww", "-o", "pid=,ppid=,lstart=,command="], {
+    encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, maxBuffer: 64 << 20, timeout: 10_000, killSignal: "SIGKILL",
+  }));
 }
 
 export function kindOf(command) {

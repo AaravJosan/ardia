@@ -44,7 +44,7 @@ import { parseArgs } from "node:util";
 import { appEnv, isAlive, launchVariables, mergeLaunchEnv, sleep } from "../../lib/instance.mjs";
 import { median } from "./median.mjs";
 import { kindOf, processRows } from "./processes.mjs";
-import { onCancel, stopApps } from "./rival-stop.mjs";
+import { onCancel, stopApps, untilExit } from "./rival-stop.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
@@ -425,8 +425,7 @@ class Instance {
       "--no-default-browser-check", "--password-store=basic", "--use-mock-keychain", "--mute-audio", `--window-size=${WIN.w},${WIN.h}`,
       `--window-position=${WIN.x},${WIN.y}`, ...(this.mode === "visible" ? ["--disable-backgrounding-occluded-windows"] : []), ...extra];
   }
-  ownPids() {
-    const rows = processRows();
+  ownPids(rows = processRows()) {
     const prefix = dirname(dirname(this.info.exe));
     const pids = new Set();
     const walk = (pid) => {
@@ -434,7 +433,7 @@ class Instance {
     };
     if (this.pid && rows.some((r) => r.pid === this.pid)) pids.add(this.pid), walk(this.pid);
     for (const r of rows) if (r.command.startsWith(prefix + "/") || r.command.startsWith(prefix.replace(/^\/private/, "") + "/")) pids.add(r.pid), walk(r.pid);
-    return rows.filter((r) => pids.has(r.pid)).map((r) => ({ pid: r.pid, kind: kindOf(r.command) }));
+    return rows.filter((r) => pids.has(r.pid)).map((r) => ({ pid: r.pid, started: r.started, kind: kindOf(r.command) }));
   }
   usage() {
     const procs = this.ownPids();
@@ -447,6 +446,7 @@ class Instance {
     if (this.b.guardPrefs) this.prefs = new PrefsGuard(this.info.id).save();
     const argv = ["-g", "-n", ...Object.entries(this.env()).flatMap(([k, v]) => ["--env", `${k}=${v}`]), "-a", this.app, "--args", ...this.args()];
     this.t0 = Date.now();
+    live.add(this);
     execFileSync("open", argv);
     for (let i = 0; i < 400 && !this.pid; i++) {
       const r = spawnSync("pgrep", ["-f", exeRe(this.info.exe)], { encoding: "utf8" });
@@ -454,7 +454,6 @@ class Instance {
       else await sleep(25);
     }
     if (!this.pid) throw new Error(`${this.name} didn't start`);
-    live.add(this);
     for (const end = Date.now() + 60_000; Date.now() < end; await sleep(100)) {
       if (!this.alive()) throw new Error(`${this.name} died at launch`);
       if (await this.cdp.browser().catch(() => null)) return this;
@@ -792,14 +791,16 @@ function plan(names) {
   return items;
 }
 
-function takeLock() {
-  const r = spawnSync(join(repoRoot, "scripts/agent/locked"), ["perflab", "--take", "energy", "--ttl", "30", "--wait", "590"], { encoding: "utf8" });
-  lockHeld = r.status === 0;
+const lockOwner = `energy-${process.pid}`;
+async function takeLock() {
+  lockHeld = true;
+  const status = await untilExit(join(repoRoot, "scripts/agent/locked"), ["perflab", "--take", lockOwner, "--ttl", "30", "--wait", "590"]);
+  lockHeld = status === 0;
   return lockHeld;
 }
 function releaseLock() {
   lockHeld = false;
-  spawnSync(join(repoRoot, "scripts/agent/locked"), ["perflab", "--release", "energy"], { encoding: "utf8" });
+  spawnSync(join(repoRoot, "scripts/agent/locked"), ["perflab", "--release", lockOwner], { encoding: "utf8" });
 }
 
 async function run(names) {
@@ -828,7 +829,7 @@ async function run(names) {
         if (lockHeld) releaseLock();
         log(`yielding the lab to ${opt["yield-to"].join(", ")}`);
       }
-    while (!takeLock()) {
+    while (!(await takeLock())) {
       if (Date.now() + estimate[item.launch] > deadline) return 75;
       log("perflab is busy; waiting");
     }

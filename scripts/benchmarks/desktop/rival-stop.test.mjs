@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { isAlive } from "../../lib/pid.mjs";
+import { groupAlive, isAlive } from "../../lib/pid.mjs";
 
 const browser = `
   const fs = require("node:fs");
@@ -64,6 +64,26 @@ for (const [signal, code, mode] of [["SIGHUP", 129, "slow"], ["SIGTERM", 143, "s
     }
   });
 }
+
+test("SIGTERM to node stops the pending lock group promptly", { timeout: 10_000 }, async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "rival-lock-"));
+  const script = `
+    import { onCancel, untilExit } from "${new URL("./rival-stop.mjs", import.meta.url)}";
+    onCancel(() => {});
+    await untilExit("sh", ["-c", "sleep 60 & echo $$ > pid; kill -TERM $PPID; wait"]);
+  `;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", script], { cwd });
+  const file = join(cwd, "pid");
+  const group = () => Number(readFileSync(file));
+  try {
+    assert.equal((await once(child, "exit", { signal: t.signal }))[0], 143);
+    assert.equal(groupAlive(group()), false);
+  } finally {
+    child.kill("SIGKILL");
+    if (existsSync(file) && groupAlive(group())) process.kill(-group(), "SIGKILL");
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
 
 test("both rival benches cancel through rival-stop", () => {
   for (const bench of ["energy.mjs", "xbench.mjs"]) {

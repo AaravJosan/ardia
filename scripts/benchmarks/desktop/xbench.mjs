@@ -83,7 +83,7 @@ import { appIdentity, copyCachedTemplate, fileSha256, keyProblems, lookupTemplat
 import { templateSizes } from "./template-state.mjs";
 import { median } from "./median.mjs";
 import { kindOf, processRows } from "./processes.mjs";
-import { onCancel, stopApps } from "./rival-stop.mjs";
+import { onCancel, stopApps, untilExit } from "./rival-stop.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
@@ -472,8 +472,7 @@ class Instance {
     return [`--user-data-dir=${join(this.home, "udd")}`, `--remote-debugging-port=${port}`, "--remote-allow-origins=*", ...shared,
       "--use-mock-keychain", `--window-size=${WIN.w},${WIN.h}`, `--window-position=${WIN.x},${WIN.y}`, ...(this.b.restoreSwitch ? ["--restore-last-session"] : [])];
   }
-  ownPids() {
-    const rows = processRows();
+  ownPids(rows = processRows()) {
     const prefix = dirname(dirname(this.info.exe));
     const pids = new Set();
     const walk = (pid) => {
@@ -483,7 +482,7 @@ class Instance {
     for (const r of rows) if (r.command.startsWith(prefix + "/") || r.command.startsWith(prefix.replace(/^\/private/, "") + "/")) pids.add(r.pid), walk(r.pid);
     return rows.filter((r) => pids.has(r.pid)).map((r) => {
       const inTree = r.pid === this.pid || this.isDescendant(rows, r.pid);
-      return { pid: r.pid, ppid: r.ppid, kind: inTree ? kindOf(r.command) : `outside:${r.command.match(/([^/]+)\.(?:app|xpc)\/Contents\/MacOS\//)?.[1] ?? basename(r.command.split(" ")[0])}`, inTree };
+      return { pid: r.pid, started: r.started, ppid: r.ppid, kind: inTree ? kindOf(r.command) : `outside:${r.command.match(/([^/]+)\.(?:app|xpc)\/Contents\/MacOS\//)?.[1] ?? basename(r.command.split(" ")[0])}`, inTree };
     });
   }
   isDescendant(rows, pid) {
@@ -524,6 +523,7 @@ class Instance {
     const argv = ["-g", "-n", ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), "-a", this.app, ...(url ? [url] : []), "--args", ...this.args()];
     this.front = probe("state").front;
     this.t0 = Date.now();
+    live.add(this);
     execFileSync("open", argv);
     const main = `^${this.info.exe.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`;
     for (let i = 0; i < 1000 && !this.pid; i++) {
@@ -532,7 +532,6 @@ class Instance {
       else await sleep(5);
     }
     if (!this.pid) throw new Error(`${this.name} didn't start`);
-    live.add(this);
     this.window = new Promise((done) => {
       const p = spawn(acperfBin(), ["waitwindow", String(this.pid), "60"], { stdio: ["ignore", "pipe", "ignore"] });
       let said = "";
@@ -937,9 +936,10 @@ function plan(names) {
 const ESTIMATE_MS = { link: 25_000, restore: 25_000, session: 5 * 60_000 + 4 * +opt.idle * 1000 };
 
 const lockOwner = `xbench-${process.pid}`;
-function takeLock() {
-  const r = spawnSync(join(repoRoot, "scripts/agent/locked"), ["perflab", "--take", lockOwner, "--ttl", "30", "--wait", "120"], { encoding: "utf8" });
-  lockHeld = r.status === 0;
+async function takeLock() {
+  lockHeld = true;
+  const status = await untilExit(join(repoRoot, "scripts/agent/locked"), ["perflab", "--take", lockOwner, "--ttl", "30", "--wait", "120"]);
+  lockHeld = status === 0;
   return lockHeld;
 }
 const releaseLock = () => {
@@ -967,7 +967,7 @@ async function run(names) {
       let waited = true;
       for (;;) {
         if (!(waited = await gate.wait(deadline - ESTIMATE_MS[item.kind]))) break;
-        if (!(locked = takeLock())) {
+        if (!(locked = await takeLock())) {
           log("perflab is busy; waiting");
           await sleep(30_000);
           continue;
