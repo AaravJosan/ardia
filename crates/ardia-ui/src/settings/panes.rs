@@ -2259,8 +2259,8 @@ fn resolve_shortcuts(view: &SettingsWindowView) -> Vec<ResolvedShortcut> {
                 .unwrap_or_else(|| fallback_path(id));
             let conflicts = listed
                 .iter()
-                .filter(|(_, other, _, keys, _, hidden)| {
-                    !hidden
+                .filter(|(_, other, _, keys, _, other_hidden)| {
+                    !other_hidden
                         && other != id
                         && keys
                             .zip(*primary)
