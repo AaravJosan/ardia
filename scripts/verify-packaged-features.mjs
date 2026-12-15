@@ -596,7 +596,7 @@ async function checkBlocking({ cdpPort, fixture, out, deadline }) {
       await page.session.send("Network.enable", {}, { timeout: left(deadline, 10_000) });
       await page.navigate(fixture.url);
       const loaded = await pollUntil(() => page.evaluate("document.readyState === 'complete' && document.title"), { timeoutMs: left(deadline, 15_000), everyMs: 150 });
-      if (loaded.value !== FIXTURE_TITLE) return unanswered(`the fixture page never loaded (${loaded.error?.message ?? JSON.stringify(loaded.value)})`);
+      if (loaded.value !== FIXTURE_TITLE) throw new Error(`the fixture page never loaded (${loaded.error?.message ?? JSON.stringify(loaded.value)})`);
       const answer = await page.session.eval(
         `Promise.all([fetch("/first-party.json", { cache: "no-store" }).then((r) => r.ok ? "loaded" : "status " + r.status, () => "failed"), fetch(${JSON.stringify(AD_URL)}, { mode: "no-cors", cache: "no-store" }).then(() => "loaded", () => "failed")])`,
         { timeout: left(deadline, 15_000) },
