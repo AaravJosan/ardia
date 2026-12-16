@@ -2291,7 +2291,9 @@ impl SettingsWindowView {
                                 PANE_SYMBOL,
                                 PANE_TILE,
                                 crate::icon_picker::symbols::SymbolWeight::Semibold,
-                                p.on_accent,
+                                crate::primitives::theme_bridge::hsla(
+                                    ardia_theme::RgbaColor::WHITE,
+                                ),
                             )),
                     )
                     .child(pane.label());
