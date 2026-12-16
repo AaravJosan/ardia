@@ -12,7 +12,7 @@ rollback path, below).
 A release is: notes → version bump → `scripts/release.sh` → smoke test → GitHub release → site deploy.
 The build and the publishing run in GitHub Actions: the **Release** workflow (`.github/workflows/release.yml`,
 `.agents/guides/releasing-reference.md` › CI releases) runs `release.sh`, signs, notarizes and publishes.
-Locally you write the notes, bump the version, publish the engine when `engine/` changed, smoke-test, run the
+Locally you write the notes, bump the version, confirm Engine CI's `engine-tables/*` PR is merged when `engine/` changed, smoke-test, run the
 stable perf gate and the site's Ardia-only benchmarks, and update the site.
 Users get it through Sparkle (Ardia › Check for Updates…), and the first launch of the new version
 opens `https://ardia.dev/release-notes#<version>`. So the release isn't done until the site is
@@ -132,11 +132,10 @@ everything since the previous stable, nightlies included.
 
 ## Ground rules (why they exist)
 
-- **Never touch the Chromium build cache.** release.sh only reads the engine framework from
-  `~/chromium-build/chromium_git/chromium/src/out/Release_GN_arm64` (and refuses one older than the tree's ArdiaCore
-  sources: rebuilding it is an incremental `chrome_framework` build under the chromium lock). Never delete or clean
-  `~/chromium-build/chromium_git/chromium/src/out`, run `gclient sync` or `gn clean`: a full Chromium
-  rebuild costs ~5 hours and the user has been emphatic about it.
+- **Use published CI prebuilt engines.** `release.sh` and the Release workflow fetch prebuilt engines automatically
+  from `packages/ardiacore/prebuilt-engines*.tsv` and `scripts/windows/engine/prebuilt.json` (no local
+  `~/chromium-build` checkout is required). When `engine/` changed, wait for Engine CI (`.github/workflows/engine-ci.yml`)
+  on `main` to publish the new engines and merge its `engine-tables/*` PR before cutting the release.
 - **Never launch or touch `/Applications/Ardia.app`** (`Netnyahoo.app` until the owner updates past the rename) —
   the user is using it. Test only the exported
   build in `dist/`, only hidden (`ARDIA_BACKGROUND=1`, throwaway `ARDIA_DATA_DIR`), never with
@@ -237,18 +236,16 @@ GitHub notes without touching anything.
 
 To release from CI instead, push the commit and dispatch the Release workflow (step 5): it runs this same `release.sh`
 on GitHub's runner, so everything below about what it checks holds there too.
-When `engine/` changed since the last published engine, publish the engine you built first, or CI has nothing to link:
-
-```bash
-scripts/publish-engine.sh --dry-run    # packs into dist/engine-<tree>, prints what it would upload
-scripts/publish-engine.sh              # the engine-<tree> prerelease, never latest; appends prebuilt-engines.tsv's line
-git add packages/ardiacore/prebuilt-engines.tsv && git commit -m "Prebuilt engine: <tree>" && git push origin main
-```
+When `engine/` changed since the last published engine, wait for Engine CI (`.github/workflows/engine-ci.yml`) on
+`main` to build and publish all six targets (`mac-arm64`, `mac-x64`, `linux-x64`, `linux-arm64`, `win-x64`,
+`win-arm64`) and merge its `engine-tables/*` PR (`packages/ardiacore/prebuilt-engines*.tsv` and
+`scripts/windows/engine/prebuilt.json`) before cutting the release, or CI has nothing to link. (Manual local fallback
+only if building from `AC_CHROMIUM_BUILD`: `scripts/publish-engine.sh`.)
 
 `ARDIA_BUILD` in `version.env` is the build number Sparkle compares — it must go up every release, nightlies included
 (release.sh refuses one that isn't above every build in the published feed; read the current value with `grep ARDIA_BUILD version.env`). release.sh refuses to run
 if `ARDIA_VERSION` doesn't match, the notes file is missing, the tree has uncommitted app or engine
-changes, or the engine framework is stale (`.agents/guides/releasing-reference.md` lists what it checks). It notarizes the app and the DMG with the
+changes, or `prebuilt-engines*.tsv` lacks a published engine for HEAD's engine key (`.agents/guides/releasing-reference.md` lists what it checks). It notarizes the app and the DMG with the
 `ardia` notarytool profile (an App Store Connect API key in the login keychain, set up 2026-09-26) and
 ends with "Notarized and stapled." If it says "NOT notarized.", the profile is gone or invalid
 (`xcrun notarytool history --keychain-profile ardia` shows why): stop and tell the user rather than
@@ -435,10 +432,12 @@ separate `public-link` run for public testers. A request to get a build on the o
 Xcode development build or the iOS Release `device` IPA over USB or Xcode's paired wireless connection. See
 `apps/phone/ARCHITECTURE.md` for both paths.
 
-The engine is never packed by a release: when engine/ changed since the last prebuilt engine, release.sh stops and
-asks for `scripts/publish-engine.sh` first, which publishes `engine-<tree:12>` (with the Helium source and the unstripped
-symbols that `scripts/symbolicate-crash.sh` reads) and appends its line to `packages/ardiacore/prebuilt-engines.tsv`;
-commit that line before the release. Every release's notes end
+The engine is never packed by a release: when `engine/` changed since the last prebuilt engine, `release.sh` stops
+until the new engine is published and pinned. Engine CI (`.github/workflows/engine-ci.yml`) on `main` publishes
+`engine-<key:12>` (with the Helium source and unstripped symbols that `scripts/symbolicate-crash.sh` reads) and
+`windows-engine-<key:12>`, and opens an `engine-tables/*` PR adding the rows to
+`packages/ardiacore/prebuilt-engines*.tsv` and `scripts/windows/engine/prebuilt.json`; merge that PR before
+cutting the release. Every release's notes end
 with a Source section linking its tag, so never delete or move a published tag (`.agents/guides/releasing-reference.md` › Source and
 licenses).
 
@@ -517,22 +516,15 @@ still ships, and `publish` warns that Linux was skipped. After a stable release 
 `ardia-bin` to it (`scripts/linux/arch/publish-aur.sh`) when the `AUR_SSH_PRIVATE_KEY` secret is set; a dry run, or a
 missing secret, only shows the commit it would push.
 
-Linux engines are built in `msi`'s WSL 2 Ubuntu (never in GitHub Actions). On `msi`'s WSL, at the commit whose engine
-key needs one:
+Linux engines (`linux-x64` and `linux-arm64`) are built and published on Blacksmith Engine CI
+(`.github/workflows/engine-ci.yml`) on `main`, which publishes the `engine-<key12>` prerelease assets and opens an
+`engine-tables/*` PR updating `packages/ardiacore/prebuilt-engines-linux.tsv` and
+`packages/ardiacore/prebuilt-engines-linux-arm64.tsv`. Merge that PR before dispatching the release; fetches also read
+the tables on `main`, so older commits find them.
 
-```bash
-scripts/linux/build.sh --apply
-source engine/patches/build/env.sh
-scripts/linux/publish-engine.sh --out "$CB/chromium_git/chromium/src/out/$GN_OUT_CONFIGS" --source <ardia checkout> --upload
-```
-
-`--upload` creates the `engine-<key12>` prerelease in ardia-browser/ardia and adds the row to
-`packages/ardiacore/prebuilt-engines-linux.tsv` without committing it. Commit that row on `main` (stage it, then a
-bare `git commit`) before dispatching the release; fetches also read the table on `main`, so older commits find it.
-
-To add Linux to a release that shipped without it: publish the engine, then on a Linux machine at the release commit
-run `scripts/linux/release.sh <version>` and the `gh release upload` line it prints, then for a stable
-`scripts/linux/arch/publish-aur.sh <version> --package <tarball>`. `--engine nearest` or
+To add Linux to a release that shipped without it: wait for Engine CI to publish the engine and merge its table PR,
+then on a Linux machine at the release commit run `scripts/linux/release.sh <version>` and the `gh release upload` line
+it prints, then for a stable `scripts/linux/arch/publish-aur.sh <version> --package <tarball>`. `--engine nearest` or
 `--allow-dirty` make test builds, never releases (`scripts/linux/linux-ci.md` › Linux releases).
 
 ### 5e. Windows installers and update feed
@@ -655,7 +647,15 @@ first.
 
 ### 6b. The before-and-after film (every release, nightlies included)
 
-Each release gets a Remotion film of its fixes: the same clicks on the previous release and on this one, side by side
+Start every nightly and stable film from the approved launch style in [the video design guide](../../../apps/videos/DESIGN.md#approved-launch-style).
+Review the [nightly.6 reference](../../../apps/site/public/release-videos/fixes-0251n6.mp4) before planning the shot.
+Keep one real browser window in the default plum glass theme against a painted landscape. Move continuously
+between wide and detail views. Deliver a 4K60 master. Extend the shared system for new treatments and run
+`pnpm -C apps/videos typecheck`. Show the same action on the previous release and then the current one at matching
+framing. For every visual UI change show matched PNG crops side by side with prominent Before and After labels.
+Never pair videos. Use `stillAt` for the PNG capture time and `showAction` to keep an interaction before the pair.
+Use soft glow or clear glass for the cursor and active control, and show recorded shortcuts at keydown. For the painted version follow the
+Painted nightly section of `apps/videos/README.md`. For Remotion use the paired recording workflow
 (composition `fixes-<id>`, like `fixes-0245n3`; footage in `apps/videos/public/footage/fixes-<id>`, filmed in hidden
 instances, captured by pid). A film is data, never a copied folder. In `apps/videos/scripts/fixes`:
 
@@ -664,13 +664,13 @@ instances, captured by pid). A film is data, never a copied folder. In `apps/vid
 2. `fixes-<id>.json` lists the segments (scene, title, body, cam, lead, tail; `dropEvents` for recorded event kinds the
    film shouldn't draw). Scenes are `scenes/<name>.mjs`; `gpui-run.mjs <scene>…` films them on both GPUI builds
    (`BEFORE_APP`, `AFTER_APP`, the DMGs' apps) with the frame tap, and `film-<id>.sh` runs the whole film
-   (`film-0251n5.sh` is the model; `apps/videos/README.md` › Release films has the runner's traps).
-3. `python3 gen.py fixes-<id>` writes `src/videos/fixes-<id>/segments.json`. A film that needs more than the shared
+   (`film-0251n5.sh` is the model; `apps/videos/README.md` › Archived paired recordings).
+3. `python3 gen.py fixes-<id>` writes `src/videos/fixes-<id>/segments.ts`. Run `pnpm -C apps/videos typecheck` after generation. A film that needs more than the shared
    overlays adds `hooks/fixes-<id>.py` with `clip(seg, side, clip, video_id)`.
-4. `src/videos/fixes-<id>/index.tsx` is six lines: `fixesFilm({ id, release, before, channel, segments })` from
-   `src/lib/fixes-film/Film.tsx`, which draws the intro, cards, panels, pointer, keycaps, dialogs, notes, banners,
-   menus, overlays and outro from the segment data (`fixes-0245n3/index.tsx` is the model). New drawing goes in
-   `src/lib/fixes-film`, driven by a segment field, so every film can use it.
+4. `src/videos/fixes-<id>/index.tsx` calls `productChangelog({ id, release, before, channel, segments })` from
+   `src/templates/ProductChangelog.tsx`, following `apps/videos/DESIGN.md` (continuous product demo changelog flow,
+   Allo + Martian Mono, winter stages, zero slide cards, zero eyebrows/kickers/overlines). New shared drawing goes in
+   `src/components/` or `src/templates/`, driven by segment data.
 
 Once the release is published:
 

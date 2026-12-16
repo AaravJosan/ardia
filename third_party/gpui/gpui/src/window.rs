@@ -3750,15 +3750,9 @@ impl Window {
             }),
         );
         platform_window.on_hit_test_native_view({
-            let mut cx = cx.to_async();
+            let cx = cx.to_async();
             Box::new(move |position| {
-                // The platform can ask while this window is already being
-                // updated, in which case the event stays with GPUI.
-                handle
-                    .update(&mut cx, |_, window, _| {
-                        window.hit_test_native_view(position)
-                    })
-                    .ok()
+                cx.peek_window(handle, |window| window.hit_test_native_view(position))
                     .flatten()
             })
         });
@@ -11217,6 +11211,18 @@ impl Window {
         let (sender, receiver) = oneshot::channel();
         let handle = PromptHandle::new(sender);
         let handle = (prompt_builder)(level, message, detail, answers, handle, self, cx);
+        self.prompt = Some(handle);
+        receiver
+    }
+
+    #[allow(missing_docs)]
+    pub fn prompt_with_view<V: Prompt + Render>(
+        &mut self,
+        view: Entity<V>,
+        cx: &mut App,
+    ) -> oneshot::Receiver<usize> {
+        let (sender, receiver) = oneshot::channel();
+        let handle = PromptHandle::new(sender).with_view(view, self, cx);
         self.prompt = Some(handle);
         receiver
     }
