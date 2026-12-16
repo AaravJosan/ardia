@@ -235,6 +235,11 @@ mod tests {
     use super::*;
     use crate::app_icon_choice::preview;
 
+    const NATIVE_BUNDLE_ICON_512: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/resources/AppIcon.appiconset/icon_512x512_1x.png"
+    ));
+
     const NATIVE_BUNDLE_ICON_1024: &[u8] = include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/resources/AppIcon.appiconset/icon_512x512_2x.png"
@@ -306,6 +311,43 @@ mod tests {
             ],
             corner_rows,
         }
+    }
+
+    #[test]
+    fn app_icon_artwork_matches_native_squircle() {
+        let native = silhouette(&decode_png(NATIVE_BUNDLE_ICON_512));
+        for variant in crate::app_icon_choice::VARIANTS {
+            let Some(bytes) = variant.artwork else {
+                continue;
+            };
+            let icon = silhouette(&decode_png(bytes));
+            let check = |position: &str, actual: u32, expected: u32| {
+                assert!(
+                    actual.abs_diff(expected) <= 1,
+                    "{} {position} inset {actual}px differs from native {expected}px",
+                    variant.id
+                );
+            };
+            check("left", icon.left, native.left);
+            check("top", icon.top, native.top);
+            check("right", icon.right, native.right);
+            check("bottom", icon.bottom, native.bottom);
+            for (i, corner) in ["top left", "top right", "bottom right", "bottom left"]
+                .into_iter()
+                .enumerate()
+            {
+                check(corner, icon.diagonal_inset[i], native.diagonal_inset[i]);
+            }
+        }
+        let svg = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/brand/ardia/source/app-icon.svg"
+        ));
+        assert_eq!(
+            svg.matches(ardia_theme::winter_icon::SQUIRCLE_PATH).count(),
+            3
+        );
+        assert!(!svg.contains("M 340.5 0"));
     }
 
     #[test]
