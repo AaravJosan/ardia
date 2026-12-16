@@ -411,8 +411,8 @@ fn indicator_plate(c: &Chrome, id: &'static str, incognito: bool) -> gpui::State
                 .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
         })
         .when(!incognito, |this| {
-            this.hover(move |style| style.bg(p.tab_hover))
-                .active(move |style| style.bg(p.tab_pressed))
+            this.hover(move |style| style.bg(p.toolbar_hover))
+                .active(move |style| style.bg(p.toolbar_pressed))
                 .tooltip(tooltip("Switch between profiles".into(), c.p))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, {
