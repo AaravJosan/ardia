@@ -585,6 +585,7 @@ mod tests {
         let bold = text.font_id(&font).unwrap();
         font.weight = FontWeight(900.);
         assert_eq!(text.font_id(&font).unwrap(), bold);
+        let primary = font.clone();
         font.fallbacks = Some(FontFallbacks::from_fonts(vec![
             "Ardia Test Fallback".into(),
         ]));
@@ -593,6 +594,7 @@ mod tests {
             "../../tests/fonts/Fallback.ttf"
         ))])
         .unwrap();
+        assert_eq!(text.font_id(&primary).unwrap(), bold);
         let font_id = text.font_id(&font).unwrap();
         let sample = "Ił";
         let line = text.layout_line(

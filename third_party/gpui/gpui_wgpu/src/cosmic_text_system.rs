@@ -568,7 +568,6 @@ impl CosmicTextSystemState {
     #[profiling::function]
     fn add_fonts(&mut self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         self.font_ids_by_family_cache.clear();
-        self.variable_fonts.clear();
         self.fallback_faces.clear();
         self.color_emoji_font = None;
         let db = self.font_system.db_mut();
@@ -666,7 +665,11 @@ impl CosmicTextSystemState {
                 font: loaded_font_key.clone(),
             };
             if let Some(&font_id) = self.loaded_font_ids_by_key.get(&key) {
-                self.loaded_fonts[font_id.0].user_fallback_chain = Arc::clone(&user_fallback_chain);
+                let chain = &mut self.loaded_fonts[font_id.0].user_fallback_chain;
+                if *chain != user_fallback_chain {
+                    *chain = Arc::clone(&user_fallback_chain);
+                    self.variable_fonts.retain(|(base, _), _| *base != font_id);
+                }
                 loaded_font_ids.push(font_id);
                 continue;
             }
