@@ -1579,12 +1579,6 @@ impl BrowserWindowView {
         self.toast_stack = crate::popovers::toast::ToastStack::default();
     }
 
-    #[cfg(feature = "preview")]
-    pub fn preview_message(&mut self, msg: Msg, window: &mut Window, cx: &mut Context<Self>) {
-        self.handle(msg, window, cx);
-        cx.notify();
-    }
-
     pub(crate) fn handle(&mut self, msg: Msg, window: &mut Window, cx: &mut Context<Self>) {
         let msg = match msg {
             Msg::PeekChrome(pressed) => {
@@ -5458,14 +5452,7 @@ pub fn peek_page_of(page: Rect, toolbar_lift: f32) -> Rect {
 }
 
 #[cfg(feature = "preview")]
-pub struct PreviewPill(pub Entity<crate::report::pill::RecordingPillView>);
-#[cfg(feature = "preview")]
-impl gpui::Global for PreviewPill {}
-
-#[cfg(feature = "preview")]
-pub struct PreviewAlert;
-#[cfg(feature = "preview")]
-impl gpui::Global for PreviewAlert {}
+pub use super::preview_hooks::{PreviewAlert, PreviewPill};
 
 impl Render for BrowserWindowView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -6733,12 +6720,9 @@ impl BrowserWindowView {
             .children(crate::live::views::window_alert(
                 &chrome,
                 crate::scale::points(window.viewport_size().width),
-                {
-                    let front = window.is_window_active() || self.keeps_calendar_alert_with_pip();
-                    #[cfg(feature = "preview")]
-                    let front = front || cx.has_global::<PreviewAlert>();
-                    front
-                },
+                window.is_window_active()
+                    || self.keeps_calendar_alert_with_pip()
+                    || super::preview_hooks::alert_active(cx),
             ))
             .child(self.people.clone())
             .child(self.report_sheet.clone())
@@ -6752,19 +6736,7 @@ impl BrowserWindowView {
                         .with_priority(3),
                 )
             });
-        #[cfg(feature = "preview")]
-        let body = if let Some(pill) = cx.try_global::<PreviewPill>() {
-            body.child(
-                div()
-                    .absolute()
-                    .top(gpui::px(54.))
-                    .w_full()
-                    .h(gpui::px(40.))
-                    .child(pill.0.clone()),
-            )
-        } else {
-            body
-        };
+        let body = body.children(super::preview_hooks::pill_overlay(cx));
         if crate::sidebar::hover_card::has_pending_leave(self.window_id.as_str()) {
             window.request_animation_frame();
         }

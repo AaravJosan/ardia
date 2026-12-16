@@ -223,7 +223,7 @@ fn open(preview: Preview, cx: &mut gpui::App) -> Result<()> {
     let url = match preview {
         Preview::Calibration => Some(
             ardia_ui::InternalPage::Components {
-                section: Some("calibration".into()),
+                section: Some("calibration"),
             }
             .url(),
         ),
