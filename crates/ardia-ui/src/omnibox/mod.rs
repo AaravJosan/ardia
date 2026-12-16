@@ -348,23 +348,17 @@ fn spec_symbol(command: Command, arg: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn needs_a_window(command: Command) -> bool {
-    matches!(
-        command,
-        Command::CloseDuplicateTabs
-            | Command::SortTabs
-            | Command::ToggleMute
-            | Command::TidyPins
-            | Command::RemoveFromSplitView
-            | Command::ExitSplitView
-    )
+fn has_contextual_row(cmd: Command) -> bool {
+    use Command::*;
+    matches!(cmd, CloseDuplicateTabs | SortTabs | ToggleMute | TidyPins)
+        || matches!(cmd, RemoveFromSplitView | ExitSplitView)
 }
 
 fn base_actions(incognito: bool) -> Vec<CommandAction> {
     COMMANDS
         .iter()
         .filter(|spec| !spec.command.id().starts_with("std:"))
-        .filter(|spec| !needs_a_window(spec.command))
+        .filter(|spec| !has_contextual_row(spec.command))
         .filter(|spec| !incognito || spec.command != Command::ToggleAdaptiveDarkModeForSite)
         .filter(|spec| spec.variants.is_empty() || spec.chooses.is_some())
         .flat_map(|spec| {

@@ -2,7 +2,7 @@ use ardia_state::actions::{Action, NewTab};
 use ardia_state::commands::Command;
 use ardia_state::model::{TabLayout, TabPin};
 use ardia_state::settings::SettingsPatch;
-use ardia_state::splits::{PaneDirection, SplitSide};
+use ardia_state::splits::SplitSide;
 use ardia_state::windows::{
     CommandBarPlacementState, CommandBarState, NewTabTarget, Popover, WindowKind,
 };
@@ -768,45 +768,16 @@ impl AppCoordinator {
                     url: None,
                 })
             }
-            BridgeCommand::App(cmd @ (Command::FocusNextPane | Command::FocusPreviousPane)) => {
-                act(Action::FocusPane {
-                    window: need_window()?,
-                    delta: match cmd {
-                        Command::FocusNextPane => 1,
-                        _ => -1,
-                    },
-                })
-            }
             BridgeCommand::App(
-                cmd @ (Command::MoveSplitPaneLeft
+                cmd @ (Command::FocusNextPane
+                | Command::FocusPreviousPane
+                | Command::MoveSplitPaneLeft
                 | Command::MoveSplitPaneRight
                 | Command::MoveSplitPaneUp
-                | Command::MoveSplitPaneDown),
-            ) => {
-                let direction = match cmd {
-                    Command::MoveSplitPaneLeft => PaneDirection::Left,
-                    Command::MoveSplitPaneRight => PaneDirection::Right,
-                    Command::MoveSplitPaneUp => PaneDirection::Up,
-                    _ => PaneDirection::Down,
-                };
-                act(Action::MovePane {
-                    tab: need_tab()?,
-                    direction,
-                })
-            }
-            BridgeCommand::App(cmd @ (Command::RemoveFromSplitView | Command::ExitSplitView)) => {
-                let tab = need_tab()?;
-                let Some(split) = state.split_of(tab.as_str()) else {
-                    return ran;
-                };
-                if cmd == Command::RemoveFromSplitView {
-                    act(Action::RemoveFromSplit { tab })
-                } else {
-                    act(Action::Unsplit {
-                        split: split.id.clone(),
-                    })
-                }
-            }
+                | Command::MoveSplitPaneDown
+                | Command::RemoveFromSplitView
+                | Command::ExitSplitView),
+            ) => act(cmd.split_action(&state, window, tab)?),
             BridgeCommand::App(Command::SetTabLayout) => match arg {
                 Some("top") => act(Action::SetTabLayout {
                     window: None,

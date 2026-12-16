@@ -1,3 +1,6 @@
+#[path = "split_view_menu.rs"]
+mod split_view_menu;
+
 use std::ffi::c_char;
 
 use serde::Serialize;
@@ -623,41 +626,7 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
                     command("Collapse Pinned Tabs", "togglePinnedFold").item(),
                 ],
             ),
-            submenu(
-                "Split View",
-                vec![
-                    command("Open Split Pane", "openSplitPane")
-                        .key("=", CTRL | SHIFT)
-                        .item(),
-                    command("Open Split Pane Below", "openSplitPaneBelow")
-                        .key("-", CTRL | SHIFT)
-                        .item(),
-                    command("Focus Next Split Pane", "focusNextPane")
-                        .key("]", CTRL | SHIFT)
-                        .item(),
-                    command("Focus Previous Split Pane", "focusPreviousPane")
-                        .key("[", CTRL | SHIFT)
-                        .item(),
-                    command("Move Split Pane Left", "moveSplitPaneLeft")
-                        .key(LEFT, CTRL | OPT)
-                        .item(),
-                    command("Move Split Pane Right", "moveSplitPaneRight")
-                        .key(RIGHT, CTRL | OPT)
-                        .item(),
-                    command("Move Split Pane Up", "moveSplitPaneUp")
-                        .key(UP, CTRL | OPT)
-                        .item(),
-                    command("Move Split Pane Down", "moveSplitPaneDown")
-                        .key(DOWN, CTRL | OPT)
-                        .item(),
-                    command("Remove from Split View", "removeFromSplitView")
-                        .key("w", CTRL | SHIFT)
-                        .item(),
-                    command("Exit Split View", "exitSplitView")
-                        .key("w", CTRL | OPT | SHIFT)
-                        .item(),
-                ],
-            ),
+            split_view_menu::build(),
             sep(),
             command("Cast…", "cast").item(),
             command("Open Page in WebKit", "togglePageEngine").item(),

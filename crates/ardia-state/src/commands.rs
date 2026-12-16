@@ -1,3 +1,8 @@
+mod desktop_keys;
+mod split;
+
+pub use desktop_keys::DESKTOP_KEYS;
+
 use crate::macros::string_enum;
 
 string_enum!(Command {
@@ -812,41 +817,6 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec(Command::MinimizeAll, "Minimize All").keys(&["⌥⌘M"]),
     spec(Command::Zoom, "Zoom"),
     spec(Command::ArrangeInFront, "Arrange in Front"),
-];
-
-pub const DESKTOP_KEYS: &[(&str, &[&str])] = &[
-    ("focusCommandBar", &["⌘L", "F6", "⌥D"]),
-    ("reload", &["⌘R", "F5"]),
-    ("forceReload", &["⇧⌘R", "⇧F5"]),
-    ("devTools", &["⇧⌘I", "⌥⌘I"]),
-    ("emailPageLocation", &[]),
-    ("jumpToSelection", &[]),
-    ("downloads", &["⌘J", "⌥⌘L"]),
-    ("javaScriptConsole", &["⇧⌘J", "⌥⌘J"]),
-    ("zoomIn", &["⌘=", "⇧⌘=", "⌘+"]),
-    ("openSplitPane", &["⌘\\"]),
-    ("back", &["⌘[", "⌥←"]),
-    ("forward", &["⌘]", "⌥→"]),
-    ("nextTab", &["⇧⌘]", "⌘⇟", "⌥⌘↓"]),
-    ("previousTab", &["⇧⌘[", "⌘⇞", "⌥⌘↑"]),
-    ("openSplitPaneBelow", &["⇧⌘\\"]),
-    ("moveSplitPaneLeft", &["⌥⇧←"]),
-    ("moveSplitPaneRight", &["⌥⇧→"]),
-    ("moveSplitPaneUp", &["⌥⇧↑"]),
-    ("moveSplitPaneDown", &["⌥⇧↓"]),
-    ("removeFromSplitView", &["⌥⇧W"]),
-    ("exitSplitView", &["⌥⇧⌘W"]),
-    ("moveTabDown", &["⇧⌘⇟"]),
-    ("moveTabUp", &["⇧⌘⇞"]),
-    ("tabSwitcher:forward", &["⌘⇥"]),
-    ("tabSwitcher:backward", &["⇧⌘⇥"]),
-    ("std:quit:", &["⇧⌘Q"]),
-    ("std:toggleFullScreen:", &["F11"]),
-    ("std:hide:", &[]),
-    ("std:hideOtherApplications:", &[]),
-    ("std:unhideAllApplications:", &[]),
-    ("std:performMiniaturize:", &[]),
-    ("std:miniaturizeAll:", &[]),
 ];
 
 impl Command {

@@ -2,7 +2,7 @@ use ardia_state::commands::Command;
 use ardia_state::model::{SidebarSide, TabLayout, TabPin};
 use ardia_state::omnibox::url::clean_url;
 use ardia_state::settings::{AddressBar, BookmarksBar, NewTabOpens, SettingsPatch};
-use ardia_state::splits::{PaneDirection, SplitSide};
+use ardia_state::splits::SplitSide;
 use ardia_state::tabs::Tab;
 use ardia_state::windows::{NewTabTarget, Popover, WindowKind};
 use ardia_state::{Action, NewTab, ProfileId, ProfilePatch, TabId};
@@ -1377,48 +1377,18 @@ impl BrowserWindowView {
                     cx,
                 );
             }
-            Command::FocusNextPane => self.dispatch(
-                Action::FocusPane {
-                    window: window_id,
-                    delta: 1,
-                },
-                window,
-                cx,
-            ),
-            Command::FocusPreviousPane => self.dispatch(
-                Action::FocusPane {
-                    window: window_id,
-                    delta: -1,
-                },
-                window,
-                cx,
-            ),
-            Command::MoveSplitPaneLeft
+            Command::FocusNextPane
+            | Command::FocusPreviousPane
+            | Command::MoveSplitPaneLeft
             | Command::MoveSplitPaneRight
             | Command::MoveSplitPaneUp
-            | Command::MoveSplitPaneDown => {
-                if let Some(tab) = tab {
-                    let direction = match command {
-                        Command::MoveSplitPaneLeft => PaneDirection::Left,
-                        Command::MoveSplitPaneRight => PaneDirection::Right,
-                        Command::MoveSplitPaneUp => PaneDirection::Up,
-                        _ => PaneDirection::Down,
-                    };
-                    ardia_telemetry::counts::count("split_pane_key_moves");
-                    self.dispatch(Action::MovePane { tab, direction }, window, cx);
-                }
-            }
-            Command::RemoveFromSplitView | Command::ExitSplitView => {
-                if let Some(tab) = tab
-                    && let Some(split) = self.state.split_of(tab.as_str())
-                {
-                    let action = if command == Command::RemoveFromSplitView {
-                        Action::RemoveFromSplit { tab }
-                    } else {
-                        Action::Unsplit {
-                            split: split.id.clone(),
-                        }
-                    };
+            | Command::MoveSplitPaneDown
+            | Command::RemoveFromSplitView
+            | Command::ExitSplitView => {
+                if let Ok(action) = command.split_action(&self.state, Some(window_id), tab) {
+                    if matches!(action, Action::MovePane { .. }) {
+                        ardia_telemetry::counts::count("split_pane_key_moves");
+                    }
                     self.dispatch(action, window, cx);
                 }
             }

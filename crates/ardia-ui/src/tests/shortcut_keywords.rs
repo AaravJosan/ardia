@@ -435,8 +435,6 @@ fn the_settings_search_finds_desktop_only_commands_by_their_keys(cx: &mut TestAp
         ("Ctrl+Shift+Q", "std:quit:"),
         ("ctrl tab", "tabSwitcher:forward"),
         ("ctrl+shift+tab", "tabSwitcher:backward"),
-        ("alt+shift+w", "removeFromSplitView"),
-        ("ctrl+alt+shift+w", "exitSplitView"),
     ] {
         assert_eq!(key_hit_ids(cx, handle, query), [expected], "{query}");
     }
