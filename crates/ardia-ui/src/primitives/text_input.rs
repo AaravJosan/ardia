@@ -1226,16 +1226,8 @@ impl TextInput {
         self
     }
 
-    pub fn set_passes_idle_history(&mut self, passes: bool) {
-        self.options.passes_idle_history = passes;
-    }
-
     fn passes_on_history_key(&self) -> bool {
         self.options.passes_idle_history && self.text.is_empty()
-    }
-
-    pub fn set_folds_pasted_lines(&mut self, folds: bool) {
-        self.options.folds_pasted_lines = folds;
     }
 
     fn bump_text_revision(&mut self) {
@@ -1416,10 +1408,6 @@ impl TextInput {
     pub fn max_len(mut self, max_len: usize) -> Self {
         self.options.max_len = Some(max_len);
         self
-    }
-
-    pub fn set_max_len(&mut self, max_len: Option<usize>) {
-        self.options.max_len = max_len;
     }
 
     pub fn refused_long(&self) -> bool {
@@ -2564,16 +2552,6 @@ impl TextInput {
             }
             PointerDrag::Idle | PointerDrag::Selecting { .. } => {}
         }
-    }
-
-    pub fn move_text(
-        &mut self,
-        moved: Range<usize>,
-        target: usize,
-        copy: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.finish_text_drag(moved, target, copy, cx);
     }
 
     fn finish_text_drag(
@@ -4235,6 +4213,22 @@ mod tests {
         }
     }
 
+    type Answers =
+        std::rc::Rc<std::cell::RefCell<Vec<futures::channel::oneshot::Sender<Option<String>>>>>;
+
+    fn engine_clipboard(cx: &mut TestAppContext) -> Answers {
+        let answers: Answers = Default::default();
+        let pending = answers.clone();
+        cx.update(|cx| {
+            cx.set_global(EngineClipboard(std::rc::Rc::new(move || {
+                let (send, receive) = futures::channel::oneshot::channel();
+                pending.borrow_mut().push(send);
+                futures::FutureExt::boxed_local(async move { receive.await.ok().flatten() })
+            })))
+        });
+        answers
+    }
+
     fn type_text(input: &Entity<TextInput>, cx: &mut VisualTestContext, text: &str) {
         input.update(cx, |input, cx| input.set_text(text, false, cx));
         cx.run_until_parked();
@@ -4559,7 +4553,7 @@ mod tests {
     fn a_capped_field_refuses_a_drag_copy_past_it_but_still_moves_text(cx: &mut TestAppContext) {
         let (input, cx) = field(cx, true);
         input.update(cx, |i, cx| {
-            i.set_max_len(Some(5));
+            i.options.max_len = Some(5);
             i.set_text("abcd", false, cx);
             i.finish_text_drag(0..2, 4, true, cx);
         });
@@ -4573,7 +4567,7 @@ mod tests {
     fn a_refused_case_change_keeps_a_selection_inside_the_text(cx: &mut TestAppContext) {
         let (input, cx) = field(cx, true);
         input.update(cx, |i, cx| {
-            i.set_max_len(Some(3));
+            i.options.max_len = Some(3);
             i.set_text("a\u{130}", false, cx);
             i.selection = 1..3;
             i.change_case(CaseChange::Lower, cx);
@@ -4589,7 +4583,7 @@ mod tests {
     fn a_capped_field_refuses_composed_text_that_would_grow_past_it(cx: &mut TestAppContext) {
         let (input, cx) = field(cx, true);
         input.update(cx, |i, cx| {
-            i.set_max_len(Some(7));
+            i.options.max_len = Some(7);
             i.set_text("ab", false, cx);
         });
         cx.update(|window, cx| {
@@ -4615,7 +4609,7 @@ mod tests {
     #[gpui::test]
     fn a_capped_field_refuses_growing_edits_but_still_deletes(cx: &mut TestAppContext) {
         let (input, cx) = field(cx, true);
-        input.update(cx, |i, _| i.set_max_len(Some(5)));
+        input.update(cx, |i, _| i.options.max_len = Some(5));
         cx.simulate_input("abcdefg");
         assert_eq!(text_of(&input, cx), "abcde");
         assert!(input.read_with(cx, |i, _| i.refused_long()));
@@ -4667,7 +4661,7 @@ mod tests {
             (0, 0),
             "an ordinary empty field keeps both keys off tab history"
         );
-        input.update(cx, |input, _| input.set_passes_idle_history(true));
+        input.update(cx, |input, _| input.options.passes_idle_history = true);
         cx.simulate_keystrokes(&format!("{undo} {redo}"));
         assert_eq!(passed.get(), (1, 1));
         cx.simulate_input("a");
@@ -4742,7 +4736,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn the_command_bar_folds_pasted_lines(cx: &mut TestAppContext) {
         let (input, cx) = field(cx, false);
-        input.update(cx, |i, _| i.set_folds_pasted_lines(true));
+        input.update(cx, |i, _| i.options.folds_pasted_lines = true);
         cx.write_to_clipboard(ClipboardItem::new_string(
             "  https://exa\nmple.com/a\n".to_owned(),
         ));
@@ -4769,7 +4763,7 @@ mod tests {
             })))
         });
         let (input, cx) = field(cx, false);
-        input.update(cx, |i, _| i.set_folds_pasted_lines(true));
+        input.update(cx, |i, _| i.options.folds_pasted_lines = true);
         cx.write_to_clipboard(ClipboardItem::new_string("from gpui".to_owned()));
         *engine_text.borrow_mut() = Some("  https://exa\nmple.com/a\n".to_owned());
         input.update_in(cx, |i, window, cx| i.paste(&Paste, window, cx));
@@ -4788,17 +4782,7 @@ mod tests {
 
     #[gpui::test]
     fn url_bar_menus_and_plugins_read_the_engine_clipboard_not_gpuis_own(cx: &mut TestAppContext) {
-        type Answers =
-            std::rc::Rc<std::cell::RefCell<Vec<futures::channel::oneshot::Sender<Option<String>>>>>;
-        let answers: Answers = Default::default();
-        let pending = answers.clone();
-        cx.update(|cx| {
-            cx.set_global(EngineClipboard(std::rc::Rc::new(move || {
-                let (send, receive) = futures::channel::oneshot::channel();
-                pending.borrow_mut().push(send);
-                futures::FutureExt::boxed_local(async move { receive.await.ok().flatten() })
-            })))
-        });
+        let answers = engine_clipboard(cx);
         let answer = |answers: &Answers, text: Option<&str>| {
             let send = answers.borrow_mut().remove(0);
             send.send(text.map(str::to_owned)).ok();
@@ -4879,17 +4863,7 @@ mod tests {
 
     #[gpui::test]
     fn a_late_engine_paste_lands_only_in_the_editing_session_that_asked(cx: &mut TestAppContext) {
-        type Answers =
-            std::rc::Rc<std::cell::RefCell<Vec<futures::channel::oneshot::Sender<Option<String>>>>>;
-        let answers: Answers = Default::default();
-        let pending = answers.clone();
-        cx.update(|cx| {
-            cx.set_global(EngineClipboard(std::rc::Rc::new(move || {
-                let (send, receive) = futures::channel::oneshot::channel();
-                pending.borrow_mut().push(send);
-                futures::FutureExt::boxed_local(async move { receive.await.ok().flatten() })
-            })))
-        });
+        let answers = engine_clipboard(cx);
         let answer = |answers: &Answers, text: &str| {
             let send = answers.borrow_mut().remove(0);
             send.send(Some(text.to_owned())).ok();
@@ -4934,17 +4908,7 @@ mod tests {
 
     #[gpui::test]
     fn enter_during_a_pending_paste_submits_the_pasted_text(cx: &mut TestAppContext) {
-        let answers = std::rc::Rc::new(std::cell::RefCell::new(Vec::<
-            futures::channel::oneshot::Sender<Option<String>>,
-        >::new()));
-        let pending = answers.clone();
-        cx.update(|cx| {
-            cx.set_global(EngineClipboard(std::rc::Rc::new(move || {
-                let (send, receive) = futures::channel::oneshot::channel();
-                pending.borrow_mut().push(send);
-                futures::FutureExt::boxed_local(async move { receive.await.ok().flatten() })
-            })))
-        });
+        let answers = engine_clipboard(cx);
         let (input, cx) = field(cx, false);
         let submitted = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
         let seen = submitted.clone();
@@ -5007,17 +4971,7 @@ mod tests {
     fn return_during_a_pending_paste_in_a_multiline_field_lands_after_the_paste(
         cx: &mut TestAppContext,
     ) {
-        let answers = std::rc::Rc::new(std::cell::RefCell::new(Vec::<
-            futures::channel::oneshot::Sender<Option<String>>,
-        >::new()));
-        let pending = answers.clone();
-        cx.update(|cx| {
-            cx.set_global(EngineClipboard(std::rc::Rc::new(move || {
-                let (send, receive) = futures::channel::oneshot::channel();
-                pending.borrow_mut().push(send);
-                futures::FutureExt::boxed_local(async move { receive.await.ok().flatten() })
-            })))
-        });
+        let answers = engine_clipboard(cx);
         let (input, cx) = field(cx, true);
         input.update_in(cx, |i, window, cx| i.paste(&Paste, window, cx));
         input.update_in(cx, |i, window, cx| i.submit(&Submit, window, cx));
@@ -5041,17 +4995,7 @@ mod tests {
 
     #[gpui::test]
     fn held_returns_replay_in_order_and_never_wait_past_the_limit(cx: &mut TestAppContext) {
-        let answers = std::rc::Rc::new(std::cell::RefCell::new(Vec::<
-            futures::channel::oneshot::Sender<Option<String>>,
-        >::new()));
-        let pending = answers.clone();
-        cx.update(|cx| {
-            cx.set_global(EngineClipboard(std::rc::Rc::new(move || {
-                let (send, receive) = futures::channel::oneshot::channel();
-                pending.borrow_mut().push(send);
-                futures::FutureExt::boxed_local(async move { receive.await.ok().flatten() })
-            })))
-        });
+        let answers = engine_clipboard(cx);
         let (input, cx) = field(cx, true);
         input.update_in(cx, |i, window, cx| i.paste(&Paste, window, cx));
         input.update_in(cx, |i, window, cx| i.submit(&Submit, window, cx));
@@ -5270,10 +5214,10 @@ mod tests {
     fn dragging_selected_text_moves_it(cx: &mut TestAppContext) {
         let (input, cx) = field(cx, false);
         type_text(&input, cx, "ab cd");
-        input.update(cx, |i, cx| i.move_text(0..2, 5, false, cx));
+        input.update(cx, |i, cx| i.finish_text_drag(0..2, 5, false, cx));
         assert_eq!(text_of(&input, cx), " cdab");
         assert_eq!(input.read_with(cx, |i, _| i.selection()), 3..5);
-        input.update(cx, |i, cx| i.move_text(3..5, 0, true, cx));
+        input.update(cx, |i, cx| i.finish_text_drag(3..5, 0, true, cx));
         assert_eq!(text_of(&input, cx), "ab cdab");
         cx.simulate_keystrokes("cmd-z cmd-z");
         assert_eq!(text_of(&input, cx), "ab cd");

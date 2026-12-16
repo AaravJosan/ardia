@@ -449,6 +449,7 @@ pub struct Bridge {
     pub(crate) adopting_offers: HashSet<EngineTabId>,
     pub(crate) new_tab_offers: HashSet<EngineTabId>,
     pub(crate) link_keys_applied: Option<(&'static str, &'static str)>,
+    pub(crate) search_settings_sent: Option<Arc<ardia_state::settings::Settings>>,
     pub(crate) adaptive_dark_sent: Option<crate::adaptive_dark::Plan>,
     pub(crate) unbound_commits: crate::control_events::UnboundCommits,
     pub(crate) page_notes: crate::page_notifications::Book,
@@ -1467,10 +1468,6 @@ impl AppCoordinator {
 
     pub fn menu_revision(&self) -> u64 {
         self.menu_revision.load(Ordering::Acquire)
-    }
-
-    pub fn reconcile_runs(&self) -> u64 {
-        self.reconcile_runs.load(Ordering::Relaxed)
     }
 
     pub(crate) fn note_menu_change(&self) {
@@ -5413,13 +5410,7 @@ mod tests {
         launch: &str,
         config: CoordinatorConfig,
     ) -> (Arc<AppCoordinator>, Arc<MockBrowserEngine>) {
-        let store = Arc::new(BrowserStore::in_memory(
-            ardia_state::BrowserState::from_session(
-                ardia_state::persistence::session::SessionData::fresh(
-                    ardia_state::persistence::session::LoadOptions::default(),
-                ),
-                1_795_000_000_000,
-            ),
+        let store = Arc::new(crate::test_fixtures::fresh_store(
             ardia_state::ids::IdGen::with_launch(launch),
         ));
         let mock = Arc::new(MockBrowserEngine::started());

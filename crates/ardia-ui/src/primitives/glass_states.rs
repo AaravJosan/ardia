@@ -49,11 +49,6 @@ impl GlassStates {
         lit: GlassState::Lit,
         pressed: None,
     };
-    pub const LIT_ROW: GlassStates = GlassStates {
-        rest: None,
-        lit: GlassState::Lit,
-        pressed: None,
-    };
 
     const fn tile_from(rest: GlassState) -> GlassStates {
         GlassStates {
@@ -451,7 +446,6 @@ mod tests {
     #[test]
     fn a_row_has_no_glass_until_it_is_lit() {
         assert_eq!(GlassStates::ROW.rest, None);
-        assert_eq!(GlassStates::LIT_ROW.pressed, None);
     }
 
     #[test]

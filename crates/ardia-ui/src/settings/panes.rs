@@ -117,10 +117,33 @@ pub fn note_settings_picks(patch: &SettingsPatch) {
 }
 
 pub fn patch(patch: SettingsPatch) -> Msg {
-    Msg::Store(Action::UpdateSettings {
+    Msg::Store(update_settings(patch))
+}
+
+pub fn update_settings(patch: SettingsPatch) -> Action {
+    Action::UpdateSettings {
         patch,
         from_sync: false,
-    })
+    }
+}
+
+fn text_style(size: f32, line: f32) -> gpui::Div {
+    div().text_size(px(size)).line_height(px(line))
+}
+
+pub fn body_text() -> gpui::Div {
+    use crate::primitives::tokens::{line_height, type_size};
+    text_style(type_size::body(), line_height::body())
+}
+
+pub fn caption_text() -> gpui::Div {
+    use crate::primitives::tokens::{line_height, type_size};
+    text_style(type_size::caption(), line_height::caption())
+}
+
+pub fn small_text() -> gpui::Div {
+    use crate::primitives::tokens::{line_height, type_size};
+    text_style(type_size::small(), line_height::body())
 }
 
 pub fn snap(value: f64, min: f64, max: f64, step: f64) -> f64 {
@@ -1280,9 +1303,7 @@ fn picture_card(view: &SettingsWindowView, card: Card) -> AnyElement {
                 )
                 .when(show_caption && !caption.is_empty(), |this| {
                     this.child(
-                        div()
-                            .text_size(px(crate::primitives::tokens::type_size::caption()))
-                            .line_height(px(crate::primitives::tokens::line_height::caption()))
+                        crate::settings::panes::caption_text()
                             .text_color(p.text_tertiary)
                             .text_center()
                             .child(caption),
@@ -3878,12 +3899,7 @@ pub fn what_syncs(view: &SettingsWindowView, synced: usize, all_tabs: usize) -> 
         .py(px(ROW_PAD_Y))
         .flex()
         .flex_col()
-        .child(
-            div()
-                .text_size(px(crate::primitives::tokens::type_size::body()))
-                .line_height(px(crate::primitives::tokens::line_height::body()))
-                .child(crate::i18n::t("What syncs")),
-        )
+        .child(crate::settings::panes::body_text().child(crate::i18n::t("What syncs")))
         .child(
             div()
                 .mt(px(space::M))

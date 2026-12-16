@@ -243,6 +243,10 @@ fn cmd(text: impl Into<String>) -> Msg {
     Msg::Command(SharedString::from(text.into()))
 }
 
+fn sub(text: impl std::fmt::Display) -> Msg {
+    cmd(format!("{COMMAND}{text}"))
+}
+
 fn button(view: &SettingsWindowView, id: String, label: &'static str, msg: Msg) -> PushButton {
     PushButton::new(gpui::ElementId::Name(id.into()), label, &view.look.p)
         .on_click(view.emit.click(msg))
@@ -288,7 +292,7 @@ pub fn approval_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
                         .tooltip("Remove", &p)
                         .on_click(
                             view.emit
-                                .click(cmd(format!("{COMMAND}approval:revoke:{}", approval.key))),
+                                .click(sub(format_args!("approval:revoke:{}", approval.key))),
                         ),
                     ),
             )
@@ -334,13 +338,13 @@ pub fn search_controlled_row(view: &SettingsWindowView) -> AnyElement {
                 view,
                 "search-controlled-manage".into(),
                 "Manage",
-                cmd(format!("{COMMAND}searchController:manage")),
+                sub("searchController:manage"),
             ))
             .child(button(
                 view,
                 "search-controlled-disable".into(),
                 "Disable",
-                cmd(format!("{COMMAND}searchController:disable")),
+                sub("searchController:disable"),
             )),
     )
 }
@@ -368,7 +372,7 @@ pub fn content_blocking_control(view: &SettingsWindowView, row_id: &'static str)
             .disabled(available.is_none())
             .on_toggle(move |value, window, cx| {
                 emit.send(
-                    cmd(format!("{COMMAND}blocker:category:{category}:{value}")),
+                    sub(format_args!("blocker:category:{category}:{value}")),
                     window,
                     cx,
                 )
@@ -391,7 +395,7 @@ fn frame_blocker(view: &SettingsWindowView) -> Option<&ContentBlockerView> {
 }
 
 pub fn retry_row(view: &SettingsWindowView) -> AnyElement {
-    let msg = cmd(format!("{COMMAND}blocker:retry"));
+    let msg = sub("blocker:retry");
     let retry = button(view, "blocker-retry-button".into(), "Try Again", msg);
     row("blocker-retry", &view.look.p)
         .title_line("uBlock Origin isn't answering")
@@ -462,7 +466,7 @@ pub fn filter_lists_page(view: &SettingsWindowView) -> AnyElement {
                     .tooltip("Remove", &p)
                     .on_click(
                         view.emit
-                            .click(cmd(format!("{COMMAND}blocker:removeList:{}", list.id))),
+                            .click(sub(format_args!("blocker:removeList:{}", list.id))),
                     ),
                 )
                 .into_any_element()
@@ -481,7 +485,7 @@ pub fn filter_lists_page(view: &SettingsWindowView) -> AnyElement {
                     view,
                     "custom-list-add-button".into(),
                     "Add",
-                    cmd(format!("{COMMAND}blocker:addList")),
+                    sub("blocker:addList"),
                 )
                 .disabled(available.is_none() || typed.is_empty()),
             )
@@ -561,7 +565,7 @@ pub fn filter_lists_page(view: &SettingsWindowView) -> AnyElement {
                             view,
                             format!("allowed-block:{host}"),
                             "Block Again",
-                            cmd(format!("{COMMAND}blocker:blockAgain:{host}")),
+                            sub(format_args!("blocker:blockAgain:{host}")),
                         ))
                         .into_any_element()
                 }),
@@ -675,7 +679,7 @@ fn hidden_elements_section(view: &SettingsWindowView) -> Vec<AnyElement> {
                 label: SharedString::from(found.name.clone()),
                 checked: found.id == profile,
                 verbatim: true,
-                msgs: vec![cmd(format!("{COMMAND}hidden:profile:{}", found.id))],
+                msgs: vec![sub(format_args!("hidden:profile:{}", found.id))],
             })
             .collect();
         panes::popup(view, "hiddenElementsProfile", label, 0., false, items)
@@ -714,7 +718,7 @@ fn hidden_elements_section(view: &SettingsWindowView) -> Vec<AnyElement> {
                             view,
                             format!("hidden-show:{host}"),
                             "Show Again",
-                            cmd(format!("{COMMAND}hidden:restore:{host}")),
+                            sub(format_args!("hidden:restore:{host}")),
                         ),
                     ))
                     .into_any_element()
@@ -983,7 +987,7 @@ fn my_filters_section(view: &SettingsWindowView) -> Vec<AnyElement> {
                     view,
                     "my-filters-revert".to_owned(),
                     "Revert",
-                    cmd(format!("{COMMAND}blocker:revertFilters")),
+                    sub("blocker:revertFilters"),
                 )
                 .disabled(!can_revert),
             ))
@@ -993,7 +997,7 @@ fn my_filters_section(view: &SettingsWindowView) -> Vec<AnyElement> {
                     view,
                     "my-filters-save".to_owned(),
                     "Save",
-                    cmd(format!("{COMMAND}blocker:saveFilters")),
+                    sub("blocker:saveFilters"),
                 )
                 .disabled(!filters_savable(loaded, typed, busy)),
             ))
@@ -1139,7 +1143,7 @@ pub fn crash_details_page(view: &SettingsWindowView) -> AnyElement {
                         view,
                         "identity-reset".into(),
                         data::RESET_ID,
-                        cmd(format!("{COMMAND}crash:resetSheet")),
+                        sub("crash:resetSheet"),
                     ),
                 ))
                 .into_any_element()
@@ -1170,7 +1174,7 @@ pub fn crash_details_page(view: &SettingsWindowView) -> AnyElement {
                                 view,
                                 "watch-stop".into(),
                                 data::WATCH_STOP,
-                                cmd(format!("{COMMAND}crash:stopWatch")),
+                                sub("crash:stopWatch"),
                             ),
                         ))
                         .into_any_element()
@@ -1201,7 +1205,7 @@ pub fn crash_details_page(view: &SettingsWindowView) -> AnyElement {
                         view,
                         "view-data-button".into(),
                         data::VIEW_DATA,
-                        cmd(format!("{COMMAND}crash:viewData")),
+                        sub("crash:viewData"),
                     )
                     .disabled(view.sub.data_busy),
                 ))
@@ -1319,37 +1323,21 @@ pub fn reset_sheet(view: &SettingsWindowView, done: Option<String>) -> AnyElemen
     };
     let buttons = match done {
         Some(_) => vec![
-            button(
-                view,
-                "reset-done".into(),
-                "Done",
-                cmd(format!("{COMMAND}sheetClose")),
-            )
-            .kind(ButtonKind::Primary)
-            .into_any_element(),
+            button(view, "reset-done".into(), "Done", sub("sheetClose"))
+                .kind(ButtonKind::Primary)
+                .into_any_element(),
         ],
         None => vec![
-            button(
-                view,
-                "reset-cancel".into(),
-                "Cancel",
-                cmd(format!("{COMMAND}sheetClose")),
-            )
-            .into_any_element(),
+            button(view, "reset-cancel".into(), "Cancel", sub("sheetClose")).into_any_element(),
             tagged(
                 "reset-confirm".into(),
-                button(
-                    view,
-                    "reset-confirm".into(),
-                    "Reset",
-                    cmd(format!("{COMMAND}crash:reset")),
-                )
-                .kind(ButtonKind::Destructive),
+                button(view, "reset-confirm".into(), "Reset", sub("crash:reset"))
+                    .kind(ButtonKind::Destructive),
             ),
         ],
     };
     Dialog::sheet("reset-id-sheet", SheetSize::S, &p)
-        .on_dismiss(view.emit.dismiss(cmd(format!("{COMMAND}sheetClose"))))
+        .on_dismiss(view.emit.dismiss(sub("sheetClose")))
         .child(dialog_title(
             data::RESET_TITLE,
             Some(SharedString::from(subtitle)),

@@ -58,6 +58,7 @@ use std::time::Instant;
 
 use crate::content::toolbar::{sidebar_field_accessories, sidebar_field_extensions_shown};
 use crate::scale::px;
+use crate::window::place_at::PlaceAt;
 use ardia_state::ProfileId;
 use ardia_state::windows::WindowKind;
 use ardia_theme::layout::sidebar;
@@ -1386,7 +1387,7 @@ fn vertical_active_indicator(c: &Chrome, profile: &ProfileId) -> Option<AnyEleme
     let allow_start = allow_paint && !list_motion::in_motion(window);
     let active_group = c
         .state
-        .group_of(active_tab.id.as_str())
+        .sidebar_group_of(active_tab.id.as_str())
         .map(|g| g.id.clone());
     let rect = list_motion::row_rect(window, &active_key);
     let glide = active_indicator::update_vertical(
@@ -2135,11 +2136,7 @@ pub fn docked_sidebar(c: &Chrome, window: &Window, rect: Rect) -> AnyElement {
     div()
         .id("sidebar")
         .debug_selector(|| "sidebar".into())
-        .absolute()
-        .left(px(rect.x))
-        .top(px(rect.y))
-        .w(px(rect.w))
-        .h(px(rect.h))
+        .place_at(rect)
         .on_drop(drag::sidebar_link_drop(c))
         .child(sidebar_body(c, window))
         .into_any_element()

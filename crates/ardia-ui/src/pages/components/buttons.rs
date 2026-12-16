@@ -411,7 +411,7 @@ impl Gallery {
                     .child(Divider::vertical(p).length(space::HUGE))
                     .child(
                         HoverSlot::new(true)
-                            .content_width()
+                            .width(space::HUGE * 2.0)
                             .align_start()
                             .rest(caption(p, "Tab"))
                             .hover(caption(p, "Close tab")),

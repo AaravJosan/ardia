@@ -29,6 +29,7 @@ pub mod page_overlays;
 pub mod panes;
 pub mod parts;
 pub mod peek_stage;
+pub mod place_at;
 pub mod preview_hooks;
 pub mod profile_pager;
 pub mod retiring_page;

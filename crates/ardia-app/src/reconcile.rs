@@ -368,6 +368,7 @@ impl AppCoordinator {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let state = self.store().snapshot();
         self.apply_link_keys(&state, &engine);
+        self.apply_selection_search(&state, engine.as_ref());
         let requested = self.bridge.lock().gpui_requested.len();
         let shows_before_tabs = show_windows_first
             && self
@@ -3210,11 +3211,7 @@ mod little_frame_tests {
     fn coordinator_with_backend(
         backend: EngineBackend,
     ) -> (Arc<AppCoordinator>, Arc<ardia_engine::MockBrowserEngine>) {
-        let store = Arc::new(ardia_state::BrowserStore::in_memory(
-            BrowserState::from_session(
-                ardia_state::persistence::session::SessionData::fresh(Default::default()),
-                1_795_000_000_000,
-            ),
+        let store = Arc::new(crate::test_fixtures::fresh_store(
             ardia_state::ids::IdGen::with_launch("reconcile"),
         ));
         let engine = Arc::new(ardia_engine::MockBrowserEngine::started().reporting(backend));
@@ -5004,11 +5001,7 @@ mod tests {
             let engine: Arc<dyn BrowserEngine> =
                 Arc::new(DesktopEngine::new(SharedTransport(transport.clone())).unwrap());
             engine.run_with_args(&[]).unwrap();
-            let store = Arc::new(ardia_state::BrowserStore::in_memory(
-                BrowserState::from_session(
-                    ardia_state::persistence::session::SessionData::fresh(Default::default()),
-                    1_795_000_000_000,
-                ),
+            let store = Arc::new(crate::test_fixtures::fresh_store(
                 ardia_state::ids::IdGen::with_launch("slot-reconcile"),
             ));
             let app = AppCoordinator::new(

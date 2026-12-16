@@ -6289,6 +6289,7 @@ impl Interactivity {
                                 external_payload_source,
                                 external_payload_over_native_views: listener
                                     .external_payload_over_native_views,
+                                source_window: Some(window.window_handle().window_id()),
                             });
                             pending_mouse_down.take();
                             window.refresh();

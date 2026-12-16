@@ -286,7 +286,7 @@ fn render_deck_card(
             CARD_PREVIEW_RADIUS
         };
         let pane_id = pane.id.clone();
-        tab_switcher::render_pane_shot(c, pane, args.colors, picture, radius)
+        tab_switcher::pane_shot(c, pane, args.colors, picture, radius)
             .when(split, |this| {
                 this.debug_selector(move || format!("switcher-pane:{pane_id}"))
             })
@@ -313,7 +313,7 @@ fn render_deck_card(
             .flex()
             .items_center()
             .justify_center()
-            .child(tab_switcher::render_tab_glyph(
+            .child(tab_switcher::tab_glyph(
                 c,
                 lead,
                 SHOULDER_BADGE_ICON,
@@ -367,13 +367,14 @@ fn render_deck_card(
     })
     .occlude()
     .when(args.overflows, |this| {
-        this.on_scroll(tab_switcher::deck_wheel_handler(
+        this.on_scroll(tab_switcher::wheel(
             Arc::clone(&key),
+            false,
             args.scroll_content,
             args.scroll_viewport,
         ))
     })
-    .on_mouse_move(tab_switcher::highlight_on_move_handler(
+    .on_mouse_move(tab_switcher::highlight_on_move(
         Arc::clone(&key),
         entry.clone(),
     ));
@@ -479,10 +480,10 @@ fn render_deck_card(
                         .gap(px(PANE_LABEL_GAP))
                         .opacity(if is_center { 1.0 } else { 0.0 })
                         .children(panes.iter().map(|pane| {
-                            tab_switcher::render_pane_label(
+                            tab_switcher::pane_label(
                                 c,
                                 pane,
-                                tab_switcher::pane_label_ink(pane, entry, args.colors),
+                                tab_switcher::pane_ink(pane, entry, args.colors),
                                 args.colors,
                             )
                         })),
@@ -642,7 +643,7 @@ fn render_capsule_pill(args: &DeckRenderArgs<'_>, viewport_width: f32) -> Option
                     .flex()
                     .items_center()
                     .gap(px(space::S))
-                    .child(div().flex_none().child(tab_switcher::render_tab_glyph(
+                    .child(div().flex_none().child(tab_switcher::tab_glyph(
                         c,
                         active_tab,
                         PILL_ICON,

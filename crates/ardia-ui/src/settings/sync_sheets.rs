@@ -1756,12 +1756,7 @@ pub fn row(
                 .flex()
                 .flex_col()
                 .when_some(title, |this, title| {
-                    this.child(
-                        div()
-                            .text_size(px(crate::primitives::tokens::type_size::body()))
-                            .line_height(px(crate::primitives::tokens::line_height::body()))
-                            .child(SharedString::from(title)),
-                    )
+                    this.child(crate::settings::panes::body_text().child(SharedString::from(title)))
                 })
                 .when_some(detail, |this, detail| {
                     this.child(

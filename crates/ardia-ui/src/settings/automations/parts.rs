@@ -88,9 +88,7 @@ impl RowSpec {
     pub fn title_verbatim(mut self, title: impl Into<SharedString>) -> RowSpec {
         let title: SharedString = title.into();
         self.title = Some(
-            div()
-                .text_size(px(crate::primitives::tokens::type_size::body()))
-                .line_height(px(crate::primitives::tokens::line_height::body()))
+            crate::settings::panes::body_text()
                 .child(title)
                 .into_any_element(),
         );
