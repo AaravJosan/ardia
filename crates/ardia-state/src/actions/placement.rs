@@ -101,7 +101,12 @@ impl Tx<'_> {
                             .filter_map(|(i, t)| in_group(t).then_some(i))
                             .collect();
                         let (&low, &high) = spots.first().zip(spots.last())?;
-                        if spots.iter().all(|&i| block_set.contains(&tab_ids[i])) {
+                        let whole_but_block = tab_ids[low..=high]
+                            .iter()
+                            .all(|t| in_group(t) || block_set.contains(t));
+                        if !whole_but_block
+                            || spots.iter().all(|&i| block_set.contains(&tab_ids[i]))
+                        {
                             return None;
                         }
                         let touches_left = block_set.contains(&tab_ids[low]);

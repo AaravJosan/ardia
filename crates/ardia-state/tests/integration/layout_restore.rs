@@ -1155,59 +1155,78 @@ fn state_refusals_name_the_entry() {
 
 #[test]
 fn a_split_of_a_loose_tab_and_a_tab_from_the_middle_of_a_group_keeps_the_group_whole() {
-    for (members, nested, pairs, whole_groups) in [
+    for (tabs, nested, pairs, whole_groups) in [
         (
-            vec![("x", 0), ("c", 0), ("s", 0)],
+            vec![
+                ("a", None),
+                ("b", None),
+                ("x", Some(0)),
+                ("c", Some(0)),
+                ("s", Some(0)),
+            ],
             true,
             vec![(0, 3)],
             vec![vec![2, 3, 4]],
         ),
         (
-            vec![("z", 0), ("c", 1), ("d", 1)],
+            vec![
+                ("a", None),
+                ("b", None),
+                ("z", Some(0)),
+                ("c", Some(1)),
+                ("d", Some(1)),
+            ],
             true,
             vec![(0, 3)],
             vec![vec![2, 3, 4], vec![3, 4]],
         ),
         (
-            vec![("g1", 0), ("c", 0), ("g3", 0)],
+            vec![
+                ("a", None),
+                ("b", None),
+                ("g1", Some(0)),
+                ("c", Some(0)),
+                ("g3", Some(0)),
+            ],
             true,
             vec![(0, 2), (1, 3)],
             vec![vec![2, 3, 4]],
         ),
         (
-            vec![("c", 1), ("s", 0)],
+            vec![("a", None), ("b", None), ("c", Some(1)), ("s", Some(0))],
             true,
             vec![(0, 2)],
             vec![vec![2, 3]],
         ),
         (
-            vec![("c", 1), ("d", 1), ("o", 0)],
+            vec![
+                ("a", None),
+                ("b", None),
+                ("c", Some(1)),
+                ("d", Some(1)),
+                ("o", Some(0)),
+            ],
             true,
             vec![(0, 2), (1, 3)],
             vec![vec![2, 3]],
-        ),
-        (
-            vec![("p", 0), ("q", 0), ("r", 1), ("s", 1), ("t", 1)],
-            false,
-            vec![(2, 4), (3, 0), (5, 1)],
-            vec![],
         ),
     ] {
         let mut w = World::new();
         let win = w.open();
         let mut groups = vec![LayoutGroup::default()];
-        if members.iter().any(|&(_, group)| group == 1) {
+        if tabs.iter().any(|&(_, group)| group == Some(1)) {
             groups.push(LayoutGroup {
                 parent: nested.then_some(0),
                 ..LayoutGroup::default()
             });
         }
-        let mut tabs = vec![page("a.example"), page("b.example")];
-        tabs.extend(
-            members
-                .into_iter()
-                .map(|(name, group)| grouped(&format!("{name}.example"), group)),
-        );
+        let tabs: Vec<LayoutTab> = tabs
+            .into_iter()
+            .map(|(name, group)| {
+                let site = format!("{name}.example");
+                group.map_or_else(|| page(&site), |group| grouped(&site, group))
+            })
+            .collect();
         let layout = SavedLayout {
             tabs,
             groups,
@@ -1246,12 +1265,60 @@ fn a_split_of_a_loose_tab_and_a_tab_from_the_middle_of_a_group_keeps_the_group_w
                 "{spots:?}"
             );
         }
-        for _ in 0..2 {
-            w.act(Action::SetPin {
-                tab: order[0].clone(),
-                pin: None,
-            });
-            assert_eq!(w.order(&win), order);
-        }
+    }
+}
+
+#[test]
+fn reordering_again_leaves_splits_on_two_groups_where_they_are() {
+    let mut w = World::new();
+    let win = w.open();
+    let mut tabs = vec![pinned("pin.example", LayoutPin::Row)];
+    for (name, group) in [
+        ("p", Some(0)),
+        ("q", Some(0)),
+        ("r", Some(1)),
+        ("s", Some(1)),
+        ("t", Some(1)),
+        ("a", None),
+        ("b", None),
+    ] {
+        let site = format!("{name}.example");
+        tabs.push(group.map_or_else(|| page(&site), |group| grouped(&site, group)));
+    }
+    let layout = SavedLayout {
+        tabs,
+        groups: vec![LayoutGroup::default(), LayoutGroup::default()],
+        splits: [(1, 3), (2, 6), (4, 7)]
+            .iter()
+            .map(|&(a, b)| LayoutSplit {
+                id: None,
+                orientation: Orientation::Horizontal,
+                slots: vec![
+                    LayoutSlot::Pane { size: 0.5, tab: a },
+                    LayoutSlot::Pane { size: 0.5, tab: b },
+                ],
+            })
+            .collect(),
+        ..SavedLayout::default()
+    };
+    let made = restore(&mut w, &win, layout, true)
+        .layout
+        .expect("restored");
+    w.act(Action::ArrangeTabs {
+        window: win.clone(),
+        tabs: [3, 1, 2, 6, 5, 4, 7]
+            .iter()
+            .map(|&i| made.tabs[i].clone())
+            .collect(),
+        moved: Vec::new(),
+    });
+    let arranged = w.order(&win);
+    for _ in 0..3 {
+        w.act(Action::SetPin {
+            tab: made.tabs[0].clone(),
+            pin: Some(TabPin::Row),
+        });
+        check_invariants(&w.state);
+        assert_eq!(w.order(&win), arranged);
     }
 }
