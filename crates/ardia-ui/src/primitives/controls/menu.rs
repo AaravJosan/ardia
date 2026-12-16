@@ -17,7 +17,10 @@ pub(super) fn choice_inset() -> f32 {
     spacing(space::XS)
 }
 
+type MiddleDown = Box<dyn Fn(&gpui::MouseDownEvent, &mut Window, &mut App)>;
+
 enum MenuIcon {
+    Element(gpui::AnyElement),
     Glyph(Icon),
     Image(Arc<gpui::Image>),
 }
@@ -26,6 +29,9 @@ enum MenuIcon {
 pub struct MenuRow {
     id: ElementId,
     glyph: Option<MenuIcon>,
+    tooltip: Option<SharedString>,
+    middle_down: Option<MiddleDown>,
+
     trailing_icon: Option<Icon>,
     swatch: Option<Hsla>,
     icon_column: bool,
@@ -70,6 +76,8 @@ impl MenuRow {
         MenuRow {
             id: id.into(),
             glyph: None,
+            tooltip: None,
+            middle_down: None,
             trailing_icon: None,
             swatch: None,
             icon_column: false,
@@ -86,6 +94,24 @@ impl MenuRow {
             on_click: None,
             glass_fill: None,
         }
+    }
+
+    pub fn icon_element(mut self, element: impl IntoElement) -> Self {
+        self.glyph = Some(MenuIcon::Element(element.into_any_element()));
+        self
+    }
+
+    pub fn tooltip(mut self, text: Option<SharedString>) -> Self {
+        self.tooltip = text;
+        self
+    }
+
+    pub fn on_middle_down(
+        mut self,
+        handler: impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.middle_down = Some(Box::new(handler));
+        self
     }
 
     pub fn glass_fill(mut self, glass: gpui::Div) -> Self {
@@ -241,6 +267,13 @@ impl RenderOnce for MenuRow {
                         .active(move |style| style.bg(p.popover_row_pressed))
                         .cursor_pointer(),
                 })
+                .when_some(self.tooltip, |row, text| {
+                    row.tooltip(super::tooltip(text, &p))
+                })
+                .when_some(
+                    self.middle_down.filter(|_| !self.disabled),
+                    |row, handler| row.on_mouse_down(gpui::MouseButton::Middle, handler),
+                )
                 .when_some(self.on_click.filter(|_| !self.disabled), |this, handler| {
                     this.on_click(move |event, window, cx| {
                         cx.stop_propagation();
@@ -286,6 +319,7 @@ impl RenderOnce for MenuRow {
                                         .items_center()
                                         .justify_center()
                                         .when_some(self.glyph, |this, glyph| match glyph {
+                                            MenuIcon::Element(element) => this.child(element),
                                             MenuIcon::Glyph(glyph) => this.child(icon(
                                                 glyph,
                                                 panel::ICON_SIZE,

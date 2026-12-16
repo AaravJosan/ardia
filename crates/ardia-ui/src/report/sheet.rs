@@ -15,6 +15,7 @@ use crate::msg::Msg;
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{ButtonKind, Checkbox, PushButton, Segmented};
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput, focus_input};
+use crate::primitives::tokens::radius;
 use crate::scale::px;
 
 use super::state::{
@@ -218,7 +219,7 @@ impl ReportSheetView {
         div()
             .h(px(height))
             .px(px(8.))
-            .rounded(px(4.))
+            .rounded(px(radius::control()))
             .bg(p.field)
             .border(px(1.))
             .border_color(if invalid {
@@ -295,23 +296,8 @@ impl ReportSheetView {
                     }),
             )
             .child(
-                div()
-                    .id("report-close")
-                    .size(px(22.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .hover(move |s| s.bg(p.toolbar_hover))
-                    .on_click(emit(ReportCommand::Close))
-                    .child(symbol(
-                        self.host.as_ref(),
-                        "xmark",
-                        9.,
-                        14.,
-                        SymbolWeight::Semibold,
-                        p.text_secondary,
-                    )),
+                crate::primitives::controls::CloseButton::new("report-close", p)
+                    .on_click(emit(ReportCommand::Close)),
             );
         let label = |text: &'static str| {
             div()
@@ -384,22 +370,17 @@ impl ReportSheetView {
         );
         let attached = div()
             .mt(px(12.))
-            .rounded(px(12.))
+            .rounded(px(radius::panel()))
             .bg(p.group_box)
             .border(px(1.))
             .border_color(p.group_stroke)
             .overflow_hidden()
             .child(
-                div()
-                    .id("report-attached")
-                    .a11y_button(format!("Attached: {summary}. Preview"))
-                    .aria_expanded(view.attached_open)
-                    .h(px(34.))
-                    .px(px(12.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .hover(move |s| s.bg(p.row_hover))
+                crate::primitives::list::ListRow::new("report-attached", p)
+                    .label(format!("Attached: {summary}. Preview"))
+                    .expanded(view.attached_open)
+                    .height(34.)
+                    .padding(12., 0.)
                     .on_click(emit(ReportCommand::SetAttachedOpen(!view.attached_open)))
                     .child(symbol(
                         self.host.as_ref(),
@@ -497,14 +478,15 @@ impl ReportSheetView {
                                 )
                         }))
                         .child(
-                            div()
-                                .id("report-preview-link")
-                                .mt(px(6.))
-                                .text_size(px(crate::primitives::tokens::type_size::body()))
-                                .text_color(p.accent)
-                                .cursor_pointer()
-                                .on_click(emit(ReportCommand::SetPreview(true)))
-                                .child(crate::i18n::t("Preview everything that's sent")),
+                            div().mt(px(6.)).child(
+                                PushButton::new(
+                                    "report-preview-link",
+                                    "Preview everything that's sent",
+                                    p,
+                                )
+                                .kind(ButtonKind::Link)
+                                .on_click(emit(ReportCommand::SetPreview(true))),
+                            ),
                         ),
                 )
             });
@@ -646,7 +628,7 @@ impl ReportSheetView {
                     .mt(px(16.))
                     .h(px(tokens::PREVIEW_HEIGHT))
                     .overflow_y_scroll()
-                    .rounded(px(8.))
+                    .rounded(px(radius::tile()))
                     .bg(p.group_box)
                     .border(px(1.))
                     .border_color(p.group_stroke)
@@ -711,14 +693,7 @@ impl ReportSheetView {
                     .child(div().mt(px(4.)).text_size(px(crate::primitives::tokens::type_size::body())).text_color(p.text_secondary).child(crate::i18n::t("Thanks. Every report gets read and tracked.")))
                     .when(sent.issue_url.is_some(), |d| {
                         d.child(
-                            div()
-                                .id("report-view-issue")
-                                .mt(px(4.))
-                                .text_size(px(crate::primitives::tokens::type_size::body()))
-                                .text_color(p.accent)
-                                .cursor_pointer()
-                                .on_click(move |_, _, _| host.report_command(ReportCommand::ViewIssue))
-                                .child(super::sent_link_title(sent.issue_number)),
+                            div().mt(px(4.)).child(PushButton::new("report-view-issue",super::sent_link_title(sent.issue_number),p).kind(ButtonKind::Link).on_click(move |_, _, _| host.report_command(ReportCommand::ViewIssue))),
                         )
                     }),
             )
@@ -726,7 +701,7 @@ impl ReportSheetView {
                 div()
                     .mt(px(16.))
                     .p(px(12.))
-                    .rounded(px(12.))
+                    .rounded(px(radius::panel()))
                     .bg(p.group_box)
                     .border(px(1.))
                     .border_color(p.group_stroke)
@@ -819,14 +794,8 @@ impl Render for ReportSheetView {
         deferred(
             crate::primitives::sheets::SheetFocus::new(
                 "report-scrim",
-                div()
-                    .id("report-scrim")
-                    .absolute()
-                    .inset_0()
+                crate::primitives::sheets::Dialog::layer("report-scrim")
                     .bg(p.scrim)
-                    .flex()
-                    .items_center()
-                    .justify_center()
                     .occlude()
                     .on_mouse_down(MouseButton::Left, move |_, _, _| {
                         host.report_command(ReportCommand::Close)

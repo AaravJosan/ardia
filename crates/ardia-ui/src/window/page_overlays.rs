@@ -7,8 +7,8 @@ use ardia_state::{Action, BrowserState, TabId, WindowId};
 use ardia_theme::layout::panel;
 use ardia_theme::tokens::{radius, space};
 use gpui::{
-    AnyElement, App, ClickEvent, FontWeight, Hsla, IntoElement, MouseButton, ParentElement, Rgba,
-    ScrollDelta, ScrollEvent, SharedString, Styled, TouchPhase, Window, div, prelude::*,
+    AnyElement, App, ClickEvent, FontWeight, Hsla, IntoElement, ParentElement, ScrollDelta,
+    ScrollEvent, SharedString, Styled, TouchPhase, Window, div, prelude::*,
 };
 
 use crate::content::load_fill::{LoadFill, LoadFrame};
@@ -248,36 +248,26 @@ pub struct WindowColors {
     pub status_shadow: Hsla,
 }
 
-fn rgb(r: u8, g: u8, b: u8, a: f32) -> Hsla {
-    Hsla::from(Rgba {
-        r: f32::from(r) / 255.0,
-        g: f32::from(g) / 255.0,
-        b: f32::from(b) / 255.0,
-        a,
-    })
-}
-
 pub fn window_colors(dark: bool) -> WindowColors {
-    if dark {
-        WindowColors {
-            status_fill: rgb(40, 38, 39, 0.96),
-            status_border: rgb(255, 255, 255, 0.12),
-            status_text: rgb(255, 255, 255, f32::from(0xD9u8) / 255.0),
-            notice_hover: rgb(255, 255, 255, 0.08),
-            crashed_background: rgb(0x1C, 0x1A, 0x1B, 1.0),
-            frozen_wash: rgb(0, 0, 0, 0.25),
-            status_shadow: rgb(0, 0, 0, 0.3),
-        }
-    } else {
-        WindowColors {
-            status_fill: rgb(250, 249, 250, 0.97),
-            status_border: rgb(0, 0, 0, 0.12),
-            status_text: rgb(0, 0, 0, f32::from(0xC7u8) / 255.0),
-            notice_hover: rgb(0, 0, 0, 0.05),
-            crashed_background: rgb(0xF6, 0xF5, 0xF6, 1.0),
-            frozen_wash: rgb(255, 255, 255, 0.4),
-            status_shadow: rgb(0, 0, 0, 0.1),
-        }
+    use crate::primitives::theme_bridge::hsla;
+    use ardia_theme::tokens::{DESIGN_CANVAS_SHADE, roles};
+    let p = roles(dark);
+    let canvas = hsla(p.panel);
+    WindowColors {
+        status_fill: hsla(p.popover_fill.with_alpha(if dark { 0.96 } else { 0.97 })),
+        status_border: hsla(p.tooltip_text.with_alpha(0.12)),
+        status_text: hsla(
+            p.tooltip_text
+                .with_alpha(if dark { 217.0 } else { 199.0 } / 255.0),
+        ),
+        notice_hover: hsla(p.row_hover),
+        crashed_background: if dark {
+            canvas.blend(hsla(DESIGN_CANVAS_SHADE))
+        } else {
+            canvas
+        },
+        frozen_wash: hsla(p.on_primary.with_alpha(if dark { 0.25 } else { 0.4 })),
+        status_shadow: hsla(p.scrim.with_alpha(if dark { 0.3 } else { 0.1 })),
     }
 }
 
@@ -1675,7 +1665,7 @@ fn control_pill_badge(c: &Chrome, control: &ProgramControl, line: &str) -> AnyEl
         div()
             .debug_selector(|| "control-pill-app-icon".into())
             .size(px(CONTROL_DOT))
-            .rounded(px(4.0))
+            .rounded(px(radius::control()))
             .overflow_hidden()
             .child(
                 gpui::img(image)
@@ -1824,75 +1814,42 @@ fn history_popover(c: &Chrome, menu: &HistoryMenu, fits: usize, left: f32, top: 
         );
         let emit = c.emit.clone();
         let middle = c.emit.clone();
-        div()
-            .px(px(panel::ROW_INSET))
-            .child(
-                div()
-                    .id(SharedString::from(format!("history-item-{index}")))
-                    .debug_selector(move || format!("history-item-{index}"))
-                    .h(px(panel::ROW_HEIGHT))
-                    .px(px(panel::ROW_PADDING))
-                    .rounded(px(panel::row_radius()))
-                    .flex()
-                    .items_center()
-                    .gap(px(panel::ICON_GAP))
-                    .text_size(px(crate::primitives::tokens::type_size::body()))
-                    .text_color(p.text)
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(p.menu_hover))
-                    .active(move |style| style.bg(p.popover_row_pressed))
-                    .when(!item.url.is_empty(), |this| {
-                        this.tooltip(crate::primitives::controls::tooltip(
-                            SharedString::from(item.url.clone()),
-                            &p,
-                        ))
-                    })
-                    .on_click(move |event, window, cx| {
-                        cx.stop_propagation();
-                        emit.send(
-                            Msg::PaneOverlay(PaneOverlayMsg::PickHistory {
-                                index,
-                                mode: history_open_mode(event),
-                            }),
-                            window,
-                            cx,
-                        );
-                    })
-                    .on_mouse_down(MouseButton::Middle, move |event, window, cx| {
-                        cx.stop_propagation();
-                        let modifiers = event.modifiers;
-                        middle.send(
-                            Msg::PaneOverlay(PaneOverlayMsg::PickHistory {
-                                index,
-                                mode: open_mode_for(
-                                    crate::keybindings::primary_held(&modifiers),
-                                    modifiers.shift,
-                                    modifiers.alt,
-                                    true,
-                                ),
-                            }),
-                            window,
-                            cx,
-                        );
-                    })
-                    .child(
-                        div()
-                            .w(px(panel::ICON_SLOT))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(render_favicon(&favicon, 16.0, &p)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(SharedString::from(item.title.clone())),
+        crate::primitives::controls::MenuRow::raw(
+            SharedString::from(format!("history-item-{index}")),
+            item.title.clone(),
+            &p,
+        )
+        .icon_element(render_favicon(&favicon, 16.0, &p))
+        .tooltip((!item.url.is_empty()).then(|| SharedString::from(item.url.clone())))
+        .on_click(move |event, window, cx| {
+            cx.stop_propagation();
+            emit.send(
+                Msg::PaneOverlay(PaneOverlayMsg::PickHistory {
+                    index,
+                    mode: history_open_mode(event),
+                }),
+                window,
+                cx,
+            );
+        })
+        .on_middle_down(move |event, window, cx| {
+            cx.stop_propagation();
+            let modifiers = event.modifiers;
+            middle.send(
+                Msg::PaneOverlay(PaneOverlayMsg::PickHistory {
+                    index,
+                    mode: open_mode_for(
+                        crate::keybindings::primary_held(&modifiers),
+                        modifiers.shift,
+                        modifiers.alt,
+                        true,
                     ),
-            )
-            .into_any_element()
+                }),
+                window,
+                cx,
+            );
+        })
+        .into_any_element()
     });
     div()
         .absolute()
@@ -2545,8 +2502,23 @@ mod tests {
     }
 
     #[test]
-    fn window_colors_match_the_old_tokens() {
+    fn window_colors_follow_surface_roles_and_keep_overlay_contrast() {
+        for dark in [true, false] {
+            let roles = ardia_theme::tokens::roles(dark);
+            let colors = window_colors(dark);
+            assert_eq!(
+                colors.notice_hover,
+                crate::primitives::theme_bridge::hsla(roles.row_hover)
+            );
+            assert_eq!(
+                colors.status_fill,
+                crate::primitives::theme_bridge::hsla(
+                    roles.popover_fill.with_alpha(colors.status_fill.a)
+                )
+            );
+        }
         let dark = window_colors(true);
+        assert!((dark.status_text.a - 217.0 / 255.0).abs() < 1e-4);
         assert!((dark.status_fill.a - 0.96).abs() < 1e-4);
         assert!((dark.frozen_wash.a - 0.25).abs() < 1e-4);
         let light = window_colors(false);

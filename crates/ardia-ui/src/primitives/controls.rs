@@ -1,6 +1,6 @@
 mod buttons;
 mod compact;
-pub(crate) use compact::compact_action;
+pub(crate) use compact::{action_chip, compact_action, inline_action, media_action};
 pub(crate) mod flow_buttons;
 mod forms;
 mod menu;

@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
 use gpui::{
-    Context, FontWeight, IntoElement, ParentElement, Render, Styled, Window, div, hsla, prelude::*,
+    Context, FontWeight, IntoElement, ParentElement, Render, Styled, Window, div, prelude::*,
 };
 
 use crate::host::UiHost;
+use crate::primitives::theme_bridge::hsla;
 use crate::scale::px;
+use ardia_theme::tokens::media;
 
 use super::format_duration;
 use super::state::{RecordingState, ReportCommand};
@@ -39,7 +41,7 @@ impl Render for RecordingPillView {
             .report()
             .map_or(0.0, |view| pill_seconds(&view.recording));
         let host = Arc::clone(&self.host);
-        let white = hsla(0., 0., 1., 1.);
+        let white = hsla(media::FOREGROUND);
         div()
             .debug_selector(|| "report-recording-pill".into())
             .size_full()
@@ -55,9 +57,9 @@ impl Render for RecordingPillView {
                     .items_center()
                     .gap(px(10.))
                     .rounded_full()
-                    .bg(hsla(0., 0., 0., 0.82))
+                    .bg(hsla(media::HUD))
                     .border(px(0.5))
-                    .border_color(hsla(0., 0., 1., 0.12))
+                    .border_color(hsla(media::HUD_BORDER))
                     .text_size(px(crate::primitives::tokens::type_size::body()))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(white)
@@ -65,7 +67,7 @@ impl Render for RecordingPillView {
                         div()
                             .size(px(DOT))
                             .rounded_full()
-                            .bg(hsla(3. / 360., 1.0, 0.61, 1.0)),
+                            .bg(hsla(media::RECORDING)),
                     )
                     .child(
                         div()
@@ -75,30 +77,28 @@ impl Render for RecordingPillView {
                             .child(crate::i18n::t("Recording"))
                             .child(
                                 div()
-                                    .text_color(hsla(0., 0., 1., 0.7))
+                                    .text_color(hsla(media::HUD_SECONDARY))
                                     .child(format_duration(seconds)),
                             ),
                     )
                     .child(
-                        div()
-                            .id("report-recording-stop")
-                            .h(px(STOP_HEIGHT))
-                            .px(px(10.))
-                            .flex()
-                            .items_center()
-                            .gap(px(5.))
-                            .rounded_full()
-                            .bg(hsla(0., 0., 1., 0.16))
-                            .cursor_pointer()
-                            .on_click(move |_, _, _| {
-                                host.report_command(ReportCommand::StopRecording)
-                            })
-                            .child(div().size(px(DOT)).rounded(px(1.5)).bg(white))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(crate::i18n::t("Stop")),
-                            ),
+                        crate::primitives::controls::media_action(
+                            "report-recording-stop",
+                            "Stop",
+                            STOP_HEIGHT,
+                            move |_, _, _| host.report_command(ReportCommand::StopRecording),
+                        )
+                        .child(
+                            div()
+                                .size(px(DOT))
+                                .rounded(px(ardia_theme::tokens::radius::control().min(DOT / 4.)))
+                                .bg(white),
+                        )
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(crate::i18n::t("Stop")),
+                        ),
                     ),
             )
             .p(px(PAD))

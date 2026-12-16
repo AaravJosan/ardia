@@ -117,6 +117,8 @@ pub struct ListRow {
     label: Option<SharedString>,
     tone: SelectedTone,
     height: Option<f32>,
+    padding: (f32, f32),
+    expanded: Option<bool>,
     p: Palette,
     on_click: Option<ClickHandler>,
     on_press_in: Option<PressHandler>,
@@ -133,6 +135,8 @@ impl ListRow {
             label: None,
             tone: SelectedTone::Row,
             height: None,
+            padding: (spacing(space::M), 0.),
+            expanded: None,
             p: *p,
             on_click: None,
             on_press_in: None,
@@ -149,6 +153,16 @@ impl ListRow {
 
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    pub fn padding(mut self, horizontal: f32, vertical: f32) -> Self {
+        self.padding = (horizontal, vertical);
+        self
+    }
+
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = Some(expanded);
         self
     }
 
@@ -226,13 +240,16 @@ impl RenderOnce for ListRow {
         let press_in = self.on_press_in;
         div()
             .id(self.id)
-            .when_some(self.label, |this, label| {
-                this.a11y(Role::ListBoxOption, label)
-                    .aria_selected(selected)
+            .when_some(self.label, |this, label| match self.expanded {
+                Some(open) => this.a11y_button(label).aria_expanded(open),
+                None => this
+                    .a11y(Role::ListBoxOption, label)
+                    .aria_selected(selected),
             })
             .relative()
             .when_some(self.height, |this, height| this.h(px(height)))
-            .px(px(spacing(space::M)))
+            .px(px(self.padding.0))
+            .py(px(self.padding.1))
             .rounded(px(radius::tile()))
             .flex()
             .flex_row()

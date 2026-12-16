@@ -1184,6 +1184,39 @@ pub struct PushButton {
 }
 
 impl PushButton {
+    pub fn surface(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        clicks(div().id(id), Some(Rc::new(handler)), Some(label.into()))
+    }
+
+    pub fn tinted(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        ink: Hsla,
+        fill: Option<Hsla>,
+        border: Option<Hsla>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        let label = label.into();
+        Self::surface(id, label.clone(), handler)
+            .px(gpui::px(space::L))
+            .py(gpui::px(space::S))
+            .rounded(gpui::px(radius::tile()))
+            .when_some(border, |button, color| {
+                button.border_1().border_color(color)
+            })
+            .when_some(fill, |button, color| {
+                button.bg(color).font_weight(FontWeight::MEDIUM)
+            })
+            .text_size(gpui::px(TypeSize::Body.points()))
+            .text_color(ink)
+            .cursor_pointer()
+            .child(label)
+    }
+
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, p: &Palette) -> Self {
         PushButton {
             id: id.into(),

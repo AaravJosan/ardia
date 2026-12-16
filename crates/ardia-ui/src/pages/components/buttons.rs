@@ -98,6 +98,53 @@ fn push_sizes(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
     )
 }
 
+fn compact_examples(p: &Palette, cx: &Context<Gallery>) -> Div {
+    use crate::primitives::controls::{action_chip, inline_action, media_action};
+    let height = icon_button::M.box_size;
+    let link = inline_action(
+        "gallery-inline-watch",
+        "Watch",
+        p.accent,
+        Gallery::activate(cx, "Watch"),
+    )
+    .child("Watch");
+    let join = action_chip(
+        "gallery-join",
+        "Join",
+        height,
+        ardia_theme::tokens::capsule(height),
+        true,
+        p,
+        Gallery::activate(cx, "Join"),
+    )
+    .child("Join");
+    let stop = div()
+        .rounded_full()
+        .p(px(space::XS))
+        .bg(crate::primitives::theme_bridge::hsla(
+            ardia_theme::tokens::media::HUD,
+        ))
+        .child(
+            media_action(
+                "gallery-stop",
+                "Stop",
+                height,
+                Gallery::activate(cx, "Stop"),
+            )
+            .child("Stop"),
+        );
+    group(
+        p,
+        "Inline actions",
+        "Cards and recording controls",
+        row()
+            .justify_around()
+            .child(sample("Link", link, p))
+            .child(sample("Action chip", join, p))
+            .child(sample("Media", stop, p)),
+    )
+}
+
 fn pill_examples(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
     let examples = [
         ("Chip", "Later", false, true),
@@ -375,6 +422,7 @@ impl Gallery {
             .child(pill_examples(self.button_state, p, cx))
             .child(bar_examples(self.button_state, look, cx))
             .child(push_sizes(self.button_state, p, cx))
+            .child(compact_examples(p, cx))
     }
 
     pub(super) fn icons(&self, p: &Palette, cx: &Context<Self>) -> Div {

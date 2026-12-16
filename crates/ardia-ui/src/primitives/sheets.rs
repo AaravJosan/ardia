@@ -345,13 +345,7 @@ impl RenderOnce for Dialog {
                 }
             })
             .children(self.children);
-        div()
-            .id(self.id)
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
+        Self::layer(self.id)
             .child(
                 div()
                     .id("dialog-backdrop")

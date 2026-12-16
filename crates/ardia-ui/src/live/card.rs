@@ -14,6 +14,8 @@ use crate::host::UiHost;
 use crate::icon_picker::symbols::{SymbolWeight, symbol};
 use crate::look::Palette;
 use crate::msg::{Emit, Msg};
+use crate::primitives::controls::{ButtonKind, PushButton, action_chip, inline_action};
+use crate::primitives::tokens::radius;
 use crate::scale::px;
 
 use super::{ago, tokens};
@@ -393,7 +395,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
             this.child(
                 div()
                     .px(px(5.))
-                    .rounded(px(4.))
+                    .rounded(px(radius::control()))
                     .border(px(1.))
                     .border_color(colors.draft)
                     .text_size(px(crate::primitives::tokens::type_size::tiny()))
@@ -420,7 +422,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
                     .id(SharedString::from(format!("failing:{}", check.name)))
                     .h(px(CHECK_ROW))
                     .px(px(CHECK_PAD))
-                    .rounded(px(4.))
+                    .rounded(px(radius::control()))
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -463,20 +465,19 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
             }))
             .when(failing.len() > FAILURES_SHOWN && !all, |this| {
                 this.child(
-                    div()
-                        .id("show-all-failures")
-                        .text_size(px(crate::primitives::tokens::type_size::small()))
-                        .line_height(px(crate::primitives::tokens::line_height::small()))
-                        .text_color(p.accent)
-                        .cursor_pointer()
-                        .on_click({
-                            let id = item.id.clone();
-                            move |_, window, _| {
-                                show_all_failures(&id);
-                                window.refresh();
-                            }
-                        })
-                        .child(format!("Show all {} failures", failing.len())),
+                    PushButton::new(
+                        "show-all-failures",
+                        format!("Show all {} failures", failing.len()),
+                        p,
+                    )
+                    .kind(ButtonKind::Link)
+                    .on_click({
+                        let id = item.id.clone();
+                        move |_, window, _| {
+                            show_all_failures(&id);
+                            window.refresh();
+                        }
+                    }),
                 )
             })
     });
@@ -492,25 +493,17 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
                 "This branch has conflicts",
             )))
             .child(
-                div()
-                    .id("resolve-conflicts")
-                    .h(px(24.))
-                    .px(px(8.))
-                    .rounded(px(12.))
-                    .bg(p.url_pill)
-                    .hover(move |s| s.bg(p.toolbar_hover))
-                    .active(move |s| s.bg(p.toolbar_pressed))
-                    .flex()
-                    .items_center()
-                    .text_size(px(crate::primitives::tokens::type_size::small()))
-                    .line_height(px(crate::primitives::tokens::line_height::small()))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.text)
-                    .on_click(
-                        ctx.emit
-                            .click(open_url(ctx, format!("{}/conflicts", item.url))),
-                    )
-                    .child(crate::i18n::t("Resolve Conflicts")),
+                action_chip(
+                    "resolve-conflicts",
+                    "Resolve Conflicts",
+                    24.,
+                    ardia_theme::tokens::capsule(24.),
+                    false,
+                    p,
+                    ctx.emit
+                        .click(open_url(ctx, format!("{}/conflicts", item.url))),
+                )
+                .child(crate::i18n::t("Resolve Conflicts")),
             )
     });
     let review = pr.review.map(|review| {
@@ -555,7 +548,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
                 let border = parsed.map(|c| c.opacity(0.45)).unwrap_or(colors.badge_ring);
                 div()
                     .px(px(5.))
-                    .rounded(px(4.))
+                    .rounded(px(radius::control()))
                     .border(px(1.))
                     .border_color(border)
                     .bg(fill)
@@ -568,7 +561,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
                 this.child(
                     div()
                         .px(px(5.))
-                        .rounded(px(4.))
+                        .rounded(px(radius::control()))
                         .border(px(1.))
                         .border_color(colors.badge_ring)
                         .bg(colors.chip)
@@ -595,7 +588,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
         .child(
             div()
                 .text_size(px(crate::primitives::tokens::type_size::body()))
-                .line_height(px(18.))
+                .line_height(px(crate::primitives::tokens::line_height::PROSE_BODY))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .line_clamp(3)
@@ -614,37 +607,34 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
                 .justify_between()
                 .gap(px(10.))
                 .child(
-                    div()
-                        .id("live-comments")
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .cursor_pointer()
-                        .on_click(ctx.emit.click(Msg::Live(LiveCommand::OpenItem {
+                    inline_action(
+                        "live-comments",
+                        "Open comments",
+                        p.text_secondary,
+                        ctx.emit.click(Msg::Live(LiveCommand::OpenItem {
                             window: ctx.window.clone(),
                             folder: folder.to_owned(),
                             item: item.id.clone(),
                             background: false,
-                        })))
-                        .child(symbol(
-                            ctx.host,
-                            "bubble.left",
-                            10.5,
-                            14.,
-                            SymbolWeight::Regular,
-                            p.text_secondary,
-                        ))
-                        .when(show_comments, |this| {
-                            this.child(
-                                div()
-                                    .text_size(px(crate::primitives::tokens::type_size::caption()))
-                                    .line_height(px(
-                                        crate::primitives::tokens::line_height::caption(),
-                                    ))
-                                    .text_color(p.text_secondary)
-                                    .child(comments_text(pr.comments, pr.unresolved_threads)),
-                            )
-                        }),
+                        })),
+                    )
+                    .child(symbol(
+                        ctx.host,
+                        "bubble.left",
+                        10.5,
+                        14.,
+                        SymbolWeight::Regular,
+                        p.text_secondary,
+                    ))
+                    .when(show_comments, |this| {
+                        this.child(
+                            div()
+                                .text_size(px(crate::primitives::tokens::type_size::caption()))
+                                .line_height(px(crate::primitives::tokens::line_height::caption()))
+                                .text_color(p.text_secondary)
+                                .child(comments_text(pr.comments, pr.unresolved_threads)),
+                        )
+                    }),
                 )
                 .children(updated)
                 .children(diff),
@@ -717,7 +707,7 @@ fn doc_preview(ctx: &CardContext, item: &LiveItem) -> AnyElement {
                         .flex_1()
                         .min_w_0()
                         .text_size(px(crate::primitives::tokens::type_size::body()))
-                        .line_height(px(18.))
+                        .line_height(px(crate::primitives::tokens::line_height::PROSE_BODY))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .line_clamp(2)

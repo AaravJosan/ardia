@@ -9,6 +9,7 @@ use crate::host::UiHost;
 use crate::look::Palette;
 use crate::primitives::controls::{Checkbox, PushButton};
 use crate::primitives::icons::Icon;
+use crate::primitives::tokens::radius;
 use crate::scale::px;
 
 use super::state::{Recorded, RecordingState, ReportCommand, ReportView, recording_summary};
@@ -19,7 +20,6 @@ pub const PRIVATE_NOTE: &str = "Pages always stay hidden when you record a priva
 pub const LOCKED_NOTE: &str = "Applies to the next recording ·";
 pub const SECTION_PAD: f32 = 12.0;
 pub const SECTION_GAP: f32 = 10.0;
-pub const TILE_RADIUS: f32 = 8.0;
 
 fn small(text: impl Into<SharedString>, color: gpui::Hsla) -> gpui::Div {
     div()
@@ -35,14 +35,10 @@ fn link(
     color: gpui::Hsla,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .text_size(px(crate::primitives::tokens::type_size::body()))
-        .text_color(color)
-        .cursor_pointer()
-        .hover(|s| s.underline())
-        .on_click(move |_, window, cx| on_click(window, cx))
-        .child(title)
+    crate::primitives::controls::inline_action(id, title, color, move |_, window, cx| {
+        on_click(window, cx)
+    })
+    .child(title)
 }
 
 pub fn record_section(
@@ -95,7 +91,7 @@ pub fn record_section(
     };
     div()
         .mt(px(12.))
-        .rounded(px(12.))
+        .rounded(px(radius::panel()))
         .bg(p.group_box)
         .border(px(1.))
         .border_color(p.group_stroke)
@@ -155,9 +151,11 @@ fn recorded_row(
             .child(
                 div()
                     .h(px(tokens::PLAYER_HEIGHT))
-                    .rounded(px(TILE_RADIUS))
+                    .rounded(px(radius::tile()))
                     .overflow_hidden()
-                    .bg(gpui::black())
+                    .bg(crate::primitives::theme_bridge::hsla(
+                        ardia_theme::tokens::media::BACKDROP,
+                    ))
                     .children(player.map(|view| div().size_full().child(view))),
             )
             .child(
@@ -184,9 +182,11 @@ fn recorded_row(
         .flex_none()
         .w(px(tw))
         .h(px(th))
-        .rounded(px(TILE_RADIUS))
+        .rounded(px(radius::tile()))
         .overflow_hidden()
-        .bg(gpui::black())
+        .bg(crate::primitives::theme_bridge::hsla(
+            ardia_theme::tokens::media::BACKDROP,
+        ))
         .children(recording.thumbnail.clone().map(|path| {
             img(std::path::PathBuf::from(path))
                 .size_full()
@@ -198,12 +198,14 @@ fn recorded_row(
                 .top(px(4.))
                 .right(px(4.))
                 .px(px(4.))
-                .rounded(px(4.))
+                .rounded(px(radius::control()))
                 .bg(p.scrim)
                 .text_size(px(crate::primitives::tokens::type_size::tiny()))
                 .line_height(px(crate::primitives::tokens::line_height::tiny()))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(gpui::white())
+                .text_color(crate::primitives::theme_bridge::hsla(
+                    ardia_theme::tokens::media::FOREGROUND,
+                ))
                 .child(format_duration(recording.seconds)),
         );
     div()

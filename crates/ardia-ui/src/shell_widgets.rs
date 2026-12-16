@@ -16,9 +16,12 @@ use serde_json::json;
 
 use crate::chrome_slots::{SlotId, native_slot};
 use crate::plugins::markdown::{Block, Span, parse_markdown};
+use crate::primitives::controls::PushButton;
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput};
+use crate::primitives::theme_bridge::hsla;
 use crate::primitives::virtual_list::{self, VirtualItem};
 use crate::sidebar::motion_clock;
+use ardia_theme::tokens::{DARK, concentric, radius};
 pub use thumbnail::TabViewportWidget;
 
 mod card_faces;
@@ -272,7 +275,7 @@ impl NativeWidget for LiquidGlassWidget {
             1.0,
             crate::primitives::glass::GlassRole::Popover.opacity(),
         );
-        let surface = color(&cx, "surface", gpui::black());
+        let surface = color(&cx, "surface", hsla(DARK.panel));
         let channels = gpui::Rgba::from(surface);
         let permitted = crate::look::glass_permitted();
         let fill = ardia_theme::RgbaColor::new(
@@ -397,9 +400,9 @@ impl NativeWidget for TextInputWidget {
         let value = cx
             .prop_str("value")
             .map(|value| clip(value, MAX_INPUT_BYTES).to_owned());
-        let text = color(&cx, "foreground", gpui::white());
+        let text = color(&cx, "foreground", hsla(DARK.text_primary));
         let muted = color(&cx, "muted", text.opacity(0.55));
-        let accent = color(&cx, "accent", gpui::blue());
+        let accent = color(&cx, "accent", hsla(DARK.accent));
         let border = color(&cx, "border", text.opacity(0.2));
         let state = {
             let placeholder = placeholder.clone();
@@ -446,7 +449,7 @@ impl NativeWidget for TextInputWidget {
                 .items_center()
                 .h(px(28.0))
                 .px(px(8.0))
-                .rounded(px(6.0))
+                .rounded(px(concentric(radius::tile(), 2.0)))
                 .border_1()
                 .border_color(border),
             cx.style,
@@ -505,9 +508,9 @@ impl NativeWidget for VirtualListWidget {
             .prop_f64("selected")
             .filter(|value| *value >= 0.0)
             .map(|value| value as usize);
-        let text = color(&cx, "foreground", gpui::white());
+        let text = color(&cx, "foreground", hsla(DARK.text_primary));
         let hover = color(&cx, "surface-hover", text.opacity(0.08));
-        let chosen = color(&cx, "accent", gpui::blue()).opacity(0.25);
+        let chosen = color(&cx, "accent", hsla(DARK.accent)).opacity(0.25);
         let emitter = cx.emitter.clone();
         let revision = {
             use std::hash::{Hash, Hasher};
@@ -530,20 +533,20 @@ impl NativeWidget for VirtualListWidget {
             })
             .render(|index, _| {
                 let emitter = emitter.clone();
-                div()
-                    .id(index)
-                    .h(px(row))
-                    .px(px(8.0))
-                    .flex()
-                    .items_center()
-                    .text_color(text)
-                    .when(selected == Some(index), |row| row.bg(chosen))
-                    .hover(move |style| style.bg(hover))
-                    .child(items[index].clone())
-                    .on_click(move |_, _, _| {
-                        emitter.emit("select", &json!(index));
-                    })
-                    .into_any_element()
+                crate::primitives::list::ListRow::option(
+                    index,
+                    items[index].clone(),
+                    selected == Some(index),
+                    chosen,
+                    hover,
+                )
+                .h(px(row))
+                .px(px(8.0))
+                .text_color(text)
+                .on_click(move |_, _, _| {
+                    emitter.emit("select", &json!(index));
+                })
+                .into_any_element()
             });
         styled(
             div()
@@ -588,7 +591,7 @@ fn block(block: &Block, text: Hsla, muted: Hsla, code: Hsla, depth: usize) -> An
             .into_any_element(),
         Block::Code { text: body, .. } => div()
             .p(px(8.0))
-            .rounded(px(6.0))
+            .rounded(px(concentric(radius::tile(), 2.0)))
             .bg(code)
             .text_size(px(crate::primitives::tokens::type_size::small()))
             .font_family("Menlo")
@@ -644,7 +647,7 @@ impl NativeWidget for MarkdownWidget {
 
     fn render(&self, cx: WidgetContext<'_>, _: &mut Window, _: &mut App) -> AnyElement {
         let source = clip(cx.prop_str("source").unwrap_or(""), MAX_MARKDOWN_BYTES);
-        let text = color(&cx, "foreground", gpui::white());
+        let text = color(&cx, "foreground", hsla(DARK.text_primary));
         let muted = color(&cx, "muted", text.opacity(0.55));
         let code = color(&cx, "surface-hover", text.opacity(0.08));
         let blocks = parse_markdown(source);
@@ -1238,16 +1241,16 @@ impl NativeWidget for ModalWidget {
             .map(|label| clip(label, 64).to_owned());
         let destructive = cx.prop_bool("destructive").unwrap_or(false);
         let body_size = px(crate::primitives::tokens::type_size::body());
-        let text = color(&cx, "foreground", gpui::white());
+        let text = color(&cx, "foreground", hsla(DARK.text_primary));
         let muted = color(&cx, "muted", text.opacity(0.65));
-        let card_bg = color(&cx, "elevated", gpui::black());
+        let card_bg = color(&cx, "elevated", hsla(DARK.popover_fill));
         let border = color(&cx, "border", text.opacity(0.18));
         let confirm_bg = if destructive {
-            color(&cx, "danger", gpui::red())
+            color(&cx, "danger", hsla(DARK.destructive))
         } else {
-            color(&cx, "accent", gpui::blue())
+            color(&cx, "accent", hsla(DARK.accent))
         };
-        let confirm_fg = color(&cx, "accent-foreground", gpui::white());
+        let confirm_fg = color(&cx, "accent-foreground", hsla(DARK.on_accent));
         let dismiss_emitter = cx.emitter.clone();
         let confirm_emitter = cx.emitter.clone();
         let cancel_emitter = cx.emitter;
@@ -1258,45 +1261,33 @@ impl NativeWidget for ModalWidget {
             .gap(px(8.0))
             .pt(px(8.0));
         if let Some(cancel) = cancel_label {
-            actions = actions.child(
-                div()
-                    .id(SharedString::from(format!("{:?}-cancel", cx.id)))
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .rounded(px(7.0))
-                    .border_1()
-                    .border_color(border)
-                    .text_size(body_size)
-                    .text_color(text)
-                    .cursor_pointer()
-                    .on_click(move |_, _, _| {
-                        cancel_emitter.emit("cancel", &json!(null));
-                    })
-                    .child(cancel),
-            );
+            actions = actions.child(PushButton::tinted(
+                SharedString::from(format!("{:?}-cancel", cx.id)),
+                cancel,
+                text,
+                None,
+                Some(border),
+                move |_, _, _| {
+                    cancel_emitter.emit("cancel", &json!(null));
+                },
+            ));
         }
-        actions = actions.child(
-            div()
-                .id(SharedString::from(format!("{:?}-confirm", cx.id)))
-                .px(px(12.0))
-                .py(px(6.0))
-                .rounded(px(7.0))
-                .bg(confirm_bg)
-                .text_size(body_size)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(confirm_fg)
-                .cursor_pointer()
-                .on_click(move |_, _, _| {
-                    confirm_emitter.emit("confirm", &json!(null));
-                })
-                .child(confirm_label),
-        );
+        actions = actions.child(PushButton::tinted(
+            SharedString::from(format!("{:?}-confirm", cx.id)),
+            confirm_label,
+            confirm_fg,
+            Some(confirm_bg),
+            None,
+            move |_, _, _| {
+                confirm_emitter.emit("confirm", &json!(null));
+            },
+        ));
         let card = div()
             .id(SharedString::from(format!("{:?}-card", cx.id)))
             .w(px(360.0))
             .max_w_full()
             .p(px(18.0))
-            .rounded(px(14.0))
+            .rounded(px(radius::sheet()))
             .bg(card_bg)
             .border_1()
             .border_color(border)
@@ -1319,16 +1310,10 @@ impl NativeWidget for ModalWidget {
             .children(cx.children)
             .child(actions);
         styled(
-            div()
-                .id(cx.id.clone())
+            crate::primitives::sheets::Dialog::layer(cx.id.clone())
                 .debug_selector(|| "shell-modal".to_owned())
-                .absolute()
-                .inset_0()
                 .occlude()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui::black().opacity(0.45))
+                .bg(hsla(DARK.scrim.with_alpha(0.45)))
                 .on_mouse_down(MouseButton::Left, move |_, _, _| {
                     dismiss_emitter.emit("dismiss", &json!(null));
                 })
