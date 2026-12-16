@@ -169,7 +169,7 @@ fn delete_profile_wraps_inside_the_settings_palette_and_keeps_both_actions_visib
         let (panel, mut answer) = handle
             .update(cx, |view, window, cx| {
                 (
-                    view.look.p.panel,
+                    view.look.p.theme_panel,
                     crate::prompt_confirmation(window, cx, &question),
                 )
             })
@@ -599,7 +599,10 @@ fn close_tabs_wraps_the_warning_in_the_browser_palette(cx: &mut TestAppContext) 
                     "Close All Tabs",
                     "Cancel",
                 );
-                (view.look.p.panel, prompt.show(window, cx, "Close 27 tabs?"))
+                (
+                    view.look.p.theme_panel,
+                    prompt.show(window, cx, "Close 27 tabs?"),
+                )
             })
             .expect("browser open");
         let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);

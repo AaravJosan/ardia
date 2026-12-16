@@ -860,6 +860,22 @@ fn field_page(c: &Chrome, show_incognito: bool) -> Vec<AnyElement> {
     out
 }
 
+fn divider_actions_visible(c: &Chrome) -> bool {
+    (c.state.settings.show_clear_button && !c.sections.unpinned.is_empty())
+        || clear_divider::offers_tidy(c)
+}
+
+fn empty_divider_align(c: &Chrome, profile: &ProfileId) -> f32 {
+    if c.sections.pinned.is_empty()
+        && !live_folders::has_folders(c, profile)
+        && divider_actions_visible(c)
+    {
+        divider_toolbar_align(c)
+    } else {
+        0.0
+    }
+}
+
 fn divider_toolbar_align(c: &Chrome) -> f32 {
     if c.layout.layout != ardia_state::model::EffectiveLayout::Sidebar || c.layout.toolbar <= 0.0 {
         return 0.0;
@@ -891,8 +907,7 @@ fn native_rows(
     let show_divider = pinned_rows
         || !sections.pinned.is_empty()
         || live_folders::has_folders(c, profile)
-        || (c.state.settings.show_clear_button && clearable > 0)
-        || clear_divider::offers_tidy(c);
+        || divider_actions_visible(c);
     div()
         .flex()
         .flex_col()
@@ -1169,13 +1184,13 @@ fn page(c: &Chrome, profile: &ProfileId, page_height: f32, top_apps_anchored: bo
     } else {
         edge_lift(c)
     };
-    let align_room =
-        if !has_tiles && sections.pinned.is_empty() && !live_folders::has_folders(c, profile) {
-            divider_toolbar_align(c)
-        } else {
-            0.0
-        };
-    let glow_room = list_glow_room(scrolled_past_top(span.offset), lift).max(align_room);
+    let scrolled = scrolled_past_top(span.offset);
+    let align_room = if !scrolled && !has_tiles {
+        empty_divider_align(c, profile)
+    } else {
+        0.0
+    };
+    let glow_room = list_glow_room(scrolled, lift).max(align_room);
     let side_room = list_side_room(paging_index(c).is_some());
     let scrolling = list_scrolling(
         c.window.id.as_str(),
@@ -1221,7 +1236,7 @@ fn page(c: &Chrome, profile: &ProfileId, page_height: f32, top_apps_anchored: bo
         bottom - crate::scale::px(DOCKED_ROW_PAD + sidebar::row_height())
     });
     tab_row::set_new_tab_floor(&key, floor);
-    let top_line = edge_line(c, format!("edge-top:{key}"), scrolled_past_top(span.offset));
+    let top_line = edge_line(c, format!("edge-top:{key}"), scrolled);
     let bottom_line = edge_line(
         c,
         format!("edge-bottom:{key}"),
