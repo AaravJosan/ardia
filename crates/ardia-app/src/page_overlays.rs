@@ -52,8 +52,10 @@ impl PageOverlayBook {
             }),
             EngineEvent::Unresponsive { .. } => self.edit(tab, |page| page.unresponsive = true),
             EngineEvent::Responsive { .. } => self.edit(tab, |page| page.unresponsive = false),
-            EngineEvent::UrlChanged { .. } => self.edit(tab, |page| {
-                page.crashed = false;
+            EngineEvent::UrlChanged { url, .. } => self.edit(tab, |page| {
+                if !ardia_state::tabs::is_blank_address(url) {
+                    page.crashed = false;
+                }
                 page.status = None;
             }),
             EngineEvent::LoadingChanged { loading: true, .. } => {
@@ -390,6 +392,49 @@ mod tests {
         app.pump();
         let window = app.focused_window().expect("a window");
         (app, mock, window)
+    }
+
+    #[test]
+    fn a_crash_on_first_navigation_keeps_the_address_for_try_again() {
+        use ardia_engine::mock::MockCall;
+        use ardia_ui::{HostCommand, UiHost};
+
+        let _scope = crate::control_scope::ControlScope::isolated();
+        let (app, mock, _) = notice_app();
+        let tab = app.active_tab().expect("a fresh tab");
+        let page = app.engine_tab(&tab).expect("a bound page");
+        let target = "https://example.com/";
+        app.store()
+            .dispatch(ardia_state::Action::Navigate {
+                tab: tab.clone(),
+                input: target.into(),
+            })
+            .expect("a first navigation");
+        mock.emit(EngineEvent::RendererGone {
+            tab: page,
+            status: "launchFailed".into(),
+            code: 1003,
+        });
+        mock.set_page(page, "", false).expect("a blank page");
+        mock.emit(EngineEvent::UrlChanged {
+            tab: page,
+            url: String::new(),
+        });
+        mock.emit(EngineEvent::LoadingChanged {
+            tab: page,
+            loading: false,
+        });
+        app.pump();
+        assert!(app.page_overlay_of(&tab).crashed);
+        let state = app.store().snapshot();
+        assert_eq!(state.tab(tab.as_str()).expect("the tab").url, target);
+
+        mock.take_calls();
+        app.send(HostCommand::RecoverCrashedPage(tab));
+        assert!(mock.calls().iter().any(|call| matches!(
+            call,
+            MockCall::Tab(id, TabCommand::LoadUrl { url, .. }) if *id == page && url == target
+        )));
     }
 
     fn open_behind(app: &crate::AppCoordinator, window: &WindowId, url: &str) -> TabId {

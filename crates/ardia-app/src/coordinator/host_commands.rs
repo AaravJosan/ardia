@@ -3,7 +3,7 @@ use ardia_engine::{
 };
 use ardia_state::TabId;
 use ardia_state::actions::{Action, Outcome};
-use ardia_state::tabs::FindState;
+use ardia_state::tabs::{FindState, is_blank_address};
 use ardia_ui::{HostCommand, UiHost};
 
 use super::AppCoordinator;
@@ -86,7 +86,19 @@ impl AppCoordinator {
             }
             HostCommand::RecoverCrashedPage(tab) => {
                 self.recover_crashed(&tab);
-                self.reload(tab, false);
+                if let (Some(engine), Some(engine_tab)) = (self.engine(), self.engine_tab(&tab))
+                    && let Ok(info) = engine.tab_info(engine_tab)
+                    && is_blank_address(&info.url)
+                    && let Some(listed) = self.store.snapshot().tab(tab.as_str())
+                    && !is_blank_address(&listed.url)
+                {
+                    self.dispatch(Action::Navigate {
+                        tab,
+                        input: listed.url.clone(),
+                    });
+                } else {
+                    self.reload(tab, false);
+                }
             }
             HostCommand::ResolveUnresponsive(tab, exit) => self.resolve_unresponsive_in(&tab, exit),
             HostCommand::SetMuted(tab, muted) => self.dispatch(Action::SetMuted { tab, muted }),

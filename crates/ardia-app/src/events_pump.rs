@@ -830,6 +830,12 @@ impl AppCoordinator {
             }
             self.bridge.lock().take_theme_stale(&tab);
         }
+        if let EngineEvent::UrlChanged { url, .. } = event
+            && ardia_state::tabs::is_blank_address(url)
+            && self.bridge.lock().page_overlays.overlay(&tab).crashed
+        {
+            return None;
+        }
         let blank = matches!(event,
             EngineEvent::UrlChanged { url, .. } | EngineEvent::TitleChanged { title: url, .. }
                 if url == "about:blank");
