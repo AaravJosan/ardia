@@ -798,11 +798,14 @@ fn little_ardia_takes_the_same_tab_but_refuses_pins() {
     e.invalid(Action::MoveTabToLittleArdia { tab: page.clone() });
     let pinned = e.tab("pinned.com");
     e.pin(&pinned, TabPin::Row);
-    e.invalid(Action::MoveTabToLittleArdia {
-        tab: pinned.clone(),
-    });
-    e.group(&[&pinned], "Pinned");
     e.invalid(Action::MoveTabToLittleArdia { tab: pinned });
+    let folder = e.tab("folder.com");
+    e.act(Action::GroupTabs {
+        tabs: vec![folder.clone()],
+        name: "Folder".into(),
+        pinned: true,
+    });
+    e.invalid(Action::MoveTabToLittleArdia { tab: folder });
     let out = e.act(Action::MoveTabToLittleArdia { tab: page.clone() });
     let little = out.window.unwrap();
     assert_eq!(e.s().windows[&little].kind, WindowKind::LittleArdia);
