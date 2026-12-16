@@ -1398,8 +1398,9 @@ longer reached from the GPUI app.
   can still select a specific family.
 - When the chosen face has a variable weight axis, GPUI matches missing glyphs to the closest available
   weight in the script's preferred families. It keeps joining letters together so the shaper can select
-  their connected forms. Other graphemes can use different fallback faces. Static primary fonts keep
-  cosmic-text's default fallback behavior. To check this on Linux, run the `gpui_linux` desktop font tests.
+  their connected forms. With a static primary face, cosmic-text selects the automatic script fallback.
+  For either kind of primary face, GPUI matches explicitly configured fallback families at the requested
+  weight and draws glyphs at the weight used for shaping. The `gpui_linux` desktop font tests cover both.
 - Email Page Location opens a draft through `xdg-open`. The shared desktop opener accepts normalized
   `mailto`, `https` and `http` URLs and skips the handoff in background mode. The sync callback uses the
   same opener, but Google Drive sign-in is still limited to configured macOS builds.
