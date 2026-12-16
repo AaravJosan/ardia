@@ -72,9 +72,7 @@ impl PersonalizeCorner {
         let profile = c.window.profile_id.clone();
         let shown = c.state.profile(profile.as_str());
         let stored = shown.and_then(|p| p.theme.as_deref().cloned());
-        let swatch = shown.map_or(c.look.theme.roles.accent, |p| {
-            p.color.preset().spec().swatch
-        });
+        let swatch = shown.map_or(c.look.theme.hue(), |p| p.color.preset().spec().swatch);
         let chosen = c
             .state
             .profile(profile.as_str())

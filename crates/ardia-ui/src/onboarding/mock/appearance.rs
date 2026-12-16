@@ -20,7 +20,8 @@ impl Kit<'_> {
         let t = &self.look.t;
         let el = el.rounded(px(radius * self.g.s));
         if let Some(amount) = self.glass_tint {
-            let tint = control_glass_tint_of(t.pinned_resting, t.accent, GlassState::Rest, amount);
+            let tint =
+                control_glass_tint_of(t.pinned_resting, self.look.hue, GlassState::Rest, amount);
             el.glass_surface(gpui::GlassSurfaceStyle {
                 tint: Some(GlassRole::Control.tint(c(tint))),
                 ..Default::default()

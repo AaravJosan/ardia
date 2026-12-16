@@ -1541,11 +1541,7 @@ pub fn split_view(
     hovered: Option<&TabId>,
 ) -> AnyElement {
     let p = c.p;
-    let ring: Hsla = c
-        .look
-        .theme
-        .power_up_color
-        .map_or(p.accent, crate::primitives::theme_bridge::hsla);
+    let ring: Hsla = crate::primitives::theme_bridge::hsla(c.look.theme.power_up_hue());
     let toolbar = c.layout.toolbar.max(0.0);
     let framed = c.layout.frame.inset > 0.0;
     let window_size = [c.layout.width, c.layout.height];

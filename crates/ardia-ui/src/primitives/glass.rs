@@ -71,12 +71,7 @@ fn profile_tinted(color: RgbaColor, share: f32, toward: RgbaColor) -> RgbaColor 
 }
 
 pub fn control_glass_tint(theme: &Theme, state: GlassState, tint: f32) -> RgbaColor {
-    control_glass_tint_of(
-        theme.roles.pinned_resting,
-        theme.backdrop.tint.color,
-        state,
-        tint,
-    )
+    control_glass_tint_of(theme.roles.pinned_resting, theme.hue(), state, tint)
 }
 
 pub fn control_glass_tint_of(
@@ -94,7 +89,7 @@ pub fn panel_glass_tint(theme: &Theme, fill: RgbaColor, tint: f32) -> RgbaColor 
     profile_tinted(
         fill.with_alpha(alpha),
         PROFILE_SHARE * tint.clamp(0., 1.),
-        theme.backdrop.tint.color,
+        theme.hue(),
     )
 }
 
@@ -549,11 +544,27 @@ mod tests {
     fn a_tinted_control_leans_toward_the_theme_backdrop_not_the_readability_accent() {
         let theme = Theme::preset(ThemeFamily::Preset(ProfileColor::Plum), false);
         let rest = theme.roles.pinned_resting;
-        let accent = theme.backdrop.tint.color;
+        let accent = theme.hue();
         assert_ne!(accent, theme.roles.accent);
         let shown = control_glass_tint(&theme, GlassState::Lit, 0.2);
         assert!(close(shown.a, (rest.a * 0.15 * 2.0 + 0.2 * 0.25).min(1.0)));
         assert!(close(shown.r, rest.r + (accent.r - rest.r) * 0.2));
+    }
+
+    #[test]
+    fn a_theme_whose_accent_falls_back_to_blue_keeps_its_own_hue_in_glass_and_rings() {
+        let warm = |color: RgbaColor| color.r > color.b;
+        for dark in [true, false] {
+            let theme = Theme::preset(ThemeFamily::Preset(ProfileColor::Plum), dark);
+            assert!(!warm(theme.roles.accent));
+            assert!(warm(theme.hue()));
+            assert!(warm(theme.power_up_hue()));
+            for state in [GlassState::Rest, GlassState::Lit, GlassState::Active] {
+                let tile = control_glass_tint(&theme, state, 1.0);
+                assert!(warm(tile));
+            }
+            assert!(warm(panel_glass_tint(&theme, theme.roles.panel, 1.0)));
+        }
     }
 
     #[test]

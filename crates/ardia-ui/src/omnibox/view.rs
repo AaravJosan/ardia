@@ -417,11 +417,7 @@ fn scope_chip(c: &Chrome, scope: &SearchScope, large: bool) -> AnyElement {
 
 fn scope_pulse(c: &Chrome, scope: &SearchScope, radius: f32) -> AnyElement {
     let neutral = c.look.theme.roles.text_primary;
-    let fallback = c
-        .look
-        .theme
-        .power_up_color
-        .unwrap_or(c.look.theme.roles.accent);
+    let fallback = c.look.theme.power_up_hue();
     let ink = hsla(pulse_ink(
         scope_brand_color(scope),
         c.look.dark,

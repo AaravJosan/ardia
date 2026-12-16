@@ -1170,6 +1170,14 @@ pub fn profile_name_color(look: ProfileLook<'_>, dark: bool) -> RgbaColor {
 }
 
 impl Theme {
+    pub fn hue(&self) -> RgbaColor {
+        self.backdrop.tint.color
+    }
+
+    pub fn power_up_hue(&self) -> RgbaColor {
+        self.power_up_color.unwrap_or_else(|| self.hue())
+    }
+
     pub fn preset(family: ThemeFamily, dark: bool) -> Self {
         let roles = crate::theme_file::base_roles(family == ThemeFamily::Incognito || dark);
         let spec = family.preset().map(ProfileColor::spec);

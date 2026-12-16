@@ -318,6 +318,7 @@ pub struct ToolbarInk {
 pub struct MockLook {
     pub dark: bool,
     pub t: ColorRoles,
+    pub hue: RgbaColor,
     pub tint: [RgbaColor; 2],
     pub card: RgbaColor,
     pub page: RgbaColor,
@@ -338,10 +339,11 @@ impl MockLook {
             .find(|color| color.spec().swatch.to_hex_rgb() == accent.to_hex_rgb());
         let preset = exact.unwrap_or_else(|| nearest_preset(accent));
         let theme = Theme::preset(ThemeFamily::Preset(preset), dark);
-        let tint = if exact.is_some() {
-            theme.backdrop.tint.opaque(dark, NEUTRAL_FILL)
+        let (hue, tint) = if exact.is_some() {
+            (theme.hue(), theme.backdrop.tint.opaque(dark, NEUTRAL_FILL))
         } else {
-            BackdropTint::new(tint_for_hue(accent, false), false).opaque(dark, NEUTRAL_FILL)
+            let custom = BackdropTint::new(tint_for_hue(accent, false), false);
+            (custom.color, custom.opaque(dark, NEUTRAL_FILL))
         };
         let t = theme.roles;
         let card = opaque_card(t.card, tint);
@@ -353,6 +355,7 @@ impl MockLook {
         let ink_dim = ink.with_alpha(0.62);
         MockLook {
             dark,
+            hue,
             tint,
             card,
             page,

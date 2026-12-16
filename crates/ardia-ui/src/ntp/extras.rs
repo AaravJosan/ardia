@@ -264,11 +264,7 @@ impl NtpExtrasLayer {
             overlaps: peek_overlaps(peek, absolute_page.x, absolute_page.w),
             dark: c.look.dark,
             p: *c.p,
-            accent: c
-                .look
-                .theme
-                .power_up_color
-                .unwrap_or(c.look.theme.roles.accent),
+            accent: c.look.theme.power_up_hue(),
             emit: c.emit.clone(),
             host: Arc::clone(c.host),
             corner,

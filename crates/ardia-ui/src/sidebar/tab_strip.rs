@@ -193,7 +193,7 @@ fn strip_group_icon(c: &Chrome, id: &GroupId, open: bool, tint: Option<Hsla>) ->
     let palette = group_list::folder_art::cached_palette(
         group_list::group_tint(group.and_then(|g| g.color)),
         c.look.dark,
-        theme.power_up_color.unwrap_or(theme.roles.accent),
+        theme.power_up_hue(),
         c.state.settings.folder_style,
         &theme.window_tint,
     );
