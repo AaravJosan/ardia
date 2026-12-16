@@ -643,7 +643,7 @@ impl AppCoordinator {
                 act(Action::GroupTabs {
                     tabs: selected.unwrap_or(vec![need_tab()?]),
                     name: String::new(),
-                    pinned: state.settings.new_groups_pinned,
+                    pinned: state.pins_new_groups_in(window.as_str()),
                 })
             }
             BridgeCommand::App(Command::CloseTabGroup) => {

@@ -1690,7 +1690,7 @@ impl BrowserWindowView {
             Action::GroupTabs {
                 tabs,
                 name: String::new(),
-                pinned: self.state.settings.new_groups_pinned,
+                pinned: self.state.pins_new_groups_in(self.window_id.as_str()),
             },
             window,
             cx,

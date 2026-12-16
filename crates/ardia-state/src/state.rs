@@ -847,6 +847,14 @@ impl BrowserState {
                 .is_none_or(|w| w.kind != WindowKind::LittleArdia)
     }
 
+    pub fn pins_new_groups_in(&self, window: &str) -> bool {
+        self.settings.new_groups_pinned
+            && self
+                .windows
+                .get(window)
+                .is_none_or(|w| !w.profile_id.is_incognito())
+    }
+
     pub fn effective_layout(&self, window: &str) -> EffectiveLayout {
         EffectiveLayout::of(
             self.tab_layout(window),
