@@ -418,6 +418,7 @@ mod tests {
         font.weight = FontWeight::MEDIUM;
         for (sample, symbol, expected) in [
             ("ก ฿ ก", '฿', font.weight),
+            ("\u{205f}฿ก", '฿', FontWeight::BOLD),
             ("ب ؟", '؟', FontWeight::BOLD),
             ("؟ ب", '؟', FontWeight::BOLD),
         ] {
@@ -452,13 +453,12 @@ mod tests {
             Cow::Borrowed(include_bytes!("../../tests/fonts/Mono.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/Common.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/MonoSymbols.ttf")),
-            Cow::Borrowed(include_bytes!("../../tests/fonts/Arabic.ttf")),
         ])
         .unwrap();
         let mut font = gpui::font(".SystemUIFont");
         font.weight = FontWeight::SEMIBOLD;
-        let font_id = text.font_id(&font).unwrap();
-        for sample in ["بے", "→", "Հ"] {
+        let check = |sample: &str, expected| {
+            let font_id = text.font_id(&font).unwrap();
             let line = text.layout_line(
                 sample,
                 px(16.),
@@ -471,7 +471,7 @@ mod tests {
             let face = line.runs[0].font_id;
             assert_eq!(
                 text.font_weight_and_style(face).unwrap().0,
-                FontWeight::BOLD,
+                expected,
                 "{sample}"
             );
             for ch in sample.chars() {
@@ -480,6 +480,52 @@ mod tests {
                     "{sample} missing {ch}"
                 );
             }
+        };
+        check("بںب", FontWeight::NORMAL);
+        check("ب", FontWeight::BOLD);
+        check("→", FontWeight::BOLD);
+        check("Հ", FontWeight::BOLD);
+        text.add_fonts(vec![Cow::Borrowed(include_bytes!(
+            "../../tests/fonts/Arabic.ttf"
+        ))])
+        .unwrap();
+        check("بے", FontWeight::BOLD);
+    }
+
+    #[test]
+    fn cjk_punctuation_follows_the_local_script_across_latin_text() {
+        use gpui::{FontWeight, PlatformTextSystem, px};
+        use std::borrow::Cow;
+        let text = crate::linux::CosmicTextSystem::new_without_system_fonts("Ardia Test Primary");
+        text.add_fonts(vec![
+            Cow::Borrowed(include_bytes!("../../tests/fonts/Primary.ttf")),
+            Cow::Borrowed(include_bytes!("../../tests/fonts/Han.ttf")),
+            Cow::Borrowed(include_bytes!("../../tests/fonts/Kana.ttf")),
+        ])
+        .unwrap();
+        let font_id = text.font_id(&gpui::font(".SystemUIFont")).unwrap();
+        for sample in ["のI。", "。Iの", "中 。の"] {
+            let line = text.layout_line(
+                sample,
+                px(16.),
+                &[gpui::FontRun {
+                    len: sample.len(),
+                    font_id,
+                }],
+            );
+            let face = |ch| {
+                let index = sample.find(ch).unwrap();
+                line.runs
+                    .iter()
+                    .find(|run| run.glyphs.iter().any(|glyph| glyph.index == index))
+                    .unwrap()
+                    .font_id
+            };
+            assert_eq!(face('。'), face('の'), "{sample}");
+            assert_eq!(
+                text.font_weight_and_style(face('。')).unwrap().0,
+                FontWeight::NORMAL
+            );
         }
     }
 
