@@ -17,10 +17,9 @@ use crate::icon_picker::symbols::{SymbolWeight, symbol};
 use crate::media::marquee::marquee;
 use crate::media::session::{MediaAction, Session, format_time, transport_icons};
 use crate::media::volume::{PillLook, VolumePill, pill_openness, prune_pills};
-use crate::primitives::a11y::Accessible;
-use crate::primitives::controls::tooltip;
+use crate::primitives::controls::{MediaButton, hover_glass_panel, tooltip};
 use crate::primitives::favicon::render_favicon;
-use crate::primitives::theme_bridge::hsla;
+
 use crate::primitives::{hover_fill::pressed_scale, tokens::press_scale};
 use crate::scale::px;
 use crate::sidebar::motion_clock;
@@ -55,22 +54,14 @@ pub struct MediaTokens {
 }
 
 pub fn media_tokens(c: &Chrome) -> MediaTokens {
-    let shade = |a: f32| {
-        if c.p.dark {
-            Hsla::white().opacity(a)
-        } else {
-            Hsla::black().opacity(a)
-        }
-    };
-    let dark = c.p.dark;
     MediaTokens {
-        label: shade(0.85),
-        secondary: shade(if dark { 0.55 } else { 0.5 }),
-        track: shade(if dark { 0.2 } else { 0.1 }),
-        fill: shade(if dark { 0.5 } else { 0.35 }),
-        hover_fill: shade(if dark { 0.8 } else { 0.6 }),
-        art_placeholder: shade(if dark { 0.08 } else { 0.06 }),
-        background: hsla(c.look.theme.roles.panel),
+        label: c.p.text,
+        secondary: c.p.text_secondary,
+        track: c.p.control_border,
+        fill: c.p.text_secondary,
+        hover_fill: c.p.text,
+        art_placeholder: c.p.control,
+        background: c.p.panel,
     }
 }
 
@@ -533,42 +524,25 @@ fn transport(
     name: &'static str,
     size: f32,
     tip: &'static str,
-    tokens: MediaTokens,
+
     run: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let side = width.max(size + 4.0);
-    let selector = id.clone();
-    let optical_x = if name == "play.fill" { 1.0 } else { 0.0 };
-    div()
-        .id(gpui::SharedString::from(id))
-        .a11y_button(tip)
-        .debug_selector(move || selector)
-        .absolute()
-        .left(px(left - (side - width) / 2.0))
-        .top(px(9.0))
-        .w(px(side))
-        .h(px(38.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .opacity(0.6)
-        .hover(|s| s.opacity(1.0))
-        .active(|s| pressed_scale(s.opacity(0.82), press_scale::ICON))
-        .tooltip(tooltip(tip.into(), c.p))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            run(window, cx);
-        })
-        .child(div().relative().left(px(optical_x)).child(symbol(
-            c.host.as_ref(),
-            name,
-            size,
-            side,
-            SymbolWeight::Regular,
-            tokens.label,
-        )))
-        .into_any_element()
+    MediaButton {
+        id,
+        name,
+        side,
+        glyph: size,
+        tip,
+        enabled: true,
+        glyph_selector: None,
+    }
+    .render(c.host.as_ref(), c.p, run)
+    .absolute()
+    .left(px(left - (side - width) / 2.0))
+    .top(px(9.0))
+    .h(px(38.0))
+    .into_any_element()
 }
 
 pub fn pip_control(open: bool) -> (&'static str, &'static str) {
@@ -583,45 +557,22 @@ fn pip_button(c: &Chrome, key: &str, tab: &TabId) -> AnyElement {
     let (icon, tip) = pip_control(c.host.media_pip_open(tab));
     let glyph_selector = format!("{key}:{icon}");
     let id = format!("{key}:pip");
-    let selector = id.clone();
-    let (hover, pressed) = (c.p.toolbar_hover, c.p.toolbar_pressed);
     let host = Arc::clone(c.host);
     let pip_tab = tab.clone();
-    div()
-        .id(gpui::SharedString::from(id))
-        .a11y_button(tip)
-        .debug_selector(move || selector)
-        .group(gpui::SharedString::from(format!("{key}:pip-hover")))
-        .flex_none()
-        .size(px(SMALL_BUTTON))
-        .rounded(px(radius::control()))
-        .flex()
-        .items_center()
-        .justify_center()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| pressed_scale(s.bg(pressed), press_scale::ICON))
-        .tooltip(tooltip(tip.into(), c.p))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            host.send(HostCommand::ToggleMediaPip(pip_tab.clone()));
-            window.refresh();
-        })
-        .child(
-            div()
-                .debug_selector(move || glyph_selector)
-                .opacity(0.6)
-                .group_hover(format!("{key}:pip-hover"), |s| s.opacity(1.0))
-                .child(symbol(
-                    c.host.as_ref(),
-                    icon,
-                    SMALL_GLYPH,
-                    SMALL_BUTTON,
-                    SymbolWeight::Regular,
-                    media_tokens(c).label,
-                )),
-        )
-        .into_any_element()
+    MediaButton {
+        id,
+        name: icon,
+        side: SMALL_BUTTON,
+        glyph: SMALL_GLYPH,
+        tip,
+        enabled: true,
+        glyph_selector: Some(glyph_selector),
+    }
+    .render(c.host.as_ref(), c.p, move |window, _| {
+        host.send(HostCommand::ToggleMediaPip(pip_tab.clone()));
+        window.refresh();
+    })
+    .into_any_element()
 }
 
 fn volume_pill(c: &Chrome, key: &str, tab: &Tab, session: &Session) -> AnyElement {
@@ -794,7 +745,6 @@ pub fn mini_player(
                         },
                         17.0,
                         mute_title(c, tab),
-                        tokens,
                         move |_, _| {
                             ardia_telemetry::counts::count("media_card_call_mutes");
                             toggle_mute(&host, &call_tab)
@@ -809,7 +759,6 @@ pub fn mini_player(
                         icons.back,
                         side_size,
                         icons.back_tip,
-                        tokens,
                         act(MediaAction::Back),
                     ))
                     .child(transport(
@@ -820,7 +769,6 @@ pub fn mini_player(
                         if playing { "pause.fill" } else { "play.fill" },
                         24.0,
                         if playing { "Pause" } else { "Play" },
-                        tokens,
                         act(MediaAction::Toggle),
                     ))
                     .child(transport(
@@ -831,7 +779,6 @@ pub fn mini_player(
                         icons.ahead,
                         side_size,
                         icons.ahead_tip,
-                        tokens,
                         act(MediaAction::Ahead),
                     ))
                 }
@@ -884,8 +831,6 @@ pub fn mini_player(
 }
 
 pub fn hover_player(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
-    let theme = &c.look.theme;
-    let shadow_alpha = theme.roles.panel_shadow_opacity * 0.8;
     let emit = c.emit.clone();
     let window_key = c.window.id.as_str().to_owned();
     let id = tab.id.clone();
@@ -894,31 +839,11 @@ pub fn hover_player(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
         emit.send(crate::msg::Msg::SwitchToTab(id.clone()), window, cx);
     })?;
     Some(
-        if c.p.glass {
-            crate::primitives::glass::liquid_glass_shell(radius::panel(), c.p.glass_panel_tint)
-        } else {
-            div()
-                .rounded(px(radius::panel()))
-                .bg(hsla(theme.roles.panel))
-                .shadow(vec![crate::primitives::controls::shadow(
-                    Hsla::black().opacity(shadow_alpha),
-                    6.,
-                    32.,
-                )])
-                .relative()
-        }
-        .w(px(WIDTH))
-        .h(px(HEIGHT))
-        .child(body)
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(px(radius::panel()))
-                .border(px(0.5))
-                .border_color(hsla(theme.roles.panel_border)),
-        )
-        .into_any_element(),
+        hover_glass_panel("mini-player-panel", c.p.glass, radius::panel(), c.p)
+            .w(px(WIDTH))
+            .h(px(HEIGHT))
+            .child(body)
+            .into_any_element(),
     )
 }
 

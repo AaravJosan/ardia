@@ -189,6 +189,71 @@ pub struct IconButton {
     bar: Option<Box<Look>>,
 }
 
+pub(crate) struct MediaButton {
+    pub id: String,
+    pub name: &'static str,
+    pub tip: &'static str,
+    pub side: f32,
+    pub glyph: f32,
+    pub enabled: bool,
+    pub glyph_selector: Option<String>,
+}
+
+impl MediaButton {
+    pub fn render(
+        self,
+        host: &dyn crate::host::UiHost,
+        p: &Palette,
+        run: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        let Self {
+            id,
+            name,
+            tip,
+            side,
+            glyph,
+            enabled,
+            glyph_selector,
+        } = self;
+        let (hover, pressed) = (p.toolbar_hover, p.toolbar_pressed);
+        let optical_x = if name == "play.fill" { 1.0 } else { 0.0 };
+        let button = div()
+            .id(SharedString::from(id.clone()))
+            .debug_selector(move || id)
+            .flex_none()
+            .size(px(side))
+            .rounded(px(radius::control()))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .relative()
+                    .left(px(optical_x))
+                    .when_some(glyph_selector, |this, key| this.debug_selector(move || key))
+                    .child(crate::icon_picker::symbols::symbol(
+                        host,
+                        name,
+                        glyph,
+                        side,
+                        SymbolWeight::Regular,
+                        p.icon,
+                    )),
+            );
+        if !enabled {
+            return button.a11y_button(tip).aria_disabled(true);
+        }
+        clicks(
+            button,
+            Some(Rc::new(move |_, window, cx| run(window, cx))),
+            Some(tip.into()),
+        )
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+        .tooltip(tooltip(tip.into(), p))
+    }
+}
+
 impl IconButton {
     pub fn new(id: impl Into<ElementId>, icon: Icon, p: &Palette) -> Self {
         IconButton {

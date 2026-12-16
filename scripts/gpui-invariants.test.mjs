@@ -2120,6 +2120,9 @@ test("hover card bodies never occlude the hover_card shell that dismisses them o
   for (const { path, fn } of bodies) {
     const body = fnBodies(maskLiterals(production(read(path)))).find(({ name }) => name === fn)?.body;
     assert.ok(body, `expected ${fn} in ${path}`);
+    if (fn === "hover_player") {
+      assert.match(body, /\bhover_glass_panel\s*\(/, "The mini player shares the hover panel material and fallback");
+    }
     assert.deepEqual(
       occludingHoverCardBodies(body),
       [],

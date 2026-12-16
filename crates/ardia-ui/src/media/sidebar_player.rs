@@ -7,7 +7,7 @@ use ardia_state::{ProfileId, TabId};
 use ardia_theme::motion::CubicBezier;
 use ardia_theme::tokens::{radius, space};
 use gpui::{
-    AnyElement, App, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ObjectFit,
+    AnyElement, App, FontWeight, InteractiveElement, IntoElement, MouseButton, ObjectFit,
     ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledImage, Window, div, img,
     prelude::*,
 };
@@ -26,7 +26,7 @@ use crate::media::volume::{
 };
 use crate::msg::Msg;
 use crate::primitives::a11y::Accessible;
-use crate::primitives::controls::tooltip;
+use crate::primitives::controls::{MediaButton, tooltip};
 use crate::primitives::favicon::render_favicon;
 use crate::primitives::{hover_fill::pressed_scale, tokens::press_scale};
 use crate::scale::px;
@@ -629,23 +629,6 @@ pub fn player_height(c: &Chrome, profile: &ProfileId, docked: bool) -> f32 {
     }
 }
 
-fn group_fill(dark: bool, emphasized: bool) -> Hsla {
-    match (dark, emphasized) {
-        (true, false) => Hsla::white().opacity(0.1),
-        (true, true) => Hsla::white().opacity(0.12),
-        (false, false) => Hsla::black().opacity(0.05),
-        (false, true) => Hsla::black().opacity(0.07),
-    }
-}
-
-fn group_stroke(dark: bool) -> Hsla {
-    if dark {
-        Hsla::white().opacity(0.1)
-    } else {
-        Hsla::black().opacity(0.1)
-    }
-}
-
 fn surface(c: &Chrome, corner: f32, lit: bool) -> AnyElement {
     use crate::primitives::glass::{GlassState, control_glass};
     if c.look.glass {
@@ -664,9 +647,9 @@ fn surface(c: &Chrome, corner: f32, lit: bool) -> AnyElement {
             .absolute()
             .inset_0()
             .rounded(px(corner))
-            .bg(group_fill(c.p.dark, lit))
+            .bg(if lit { c.p.control_hover } else { c.p.control })
             .border(px(0.5))
-            .border_color(group_stroke(c.p.dark))
+            .border_color(c.p.control_border)
             .into_any_element()
     }
 }
@@ -960,40 +943,18 @@ fn icon_button(
     holds: Option<(String, usize)>,
     run: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let (hover, pressed) = (c.p.toolbar_hover, c.p.toolbar_pressed);
-    let selector = id.clone();
-    let optical_x = if name == "play.fill" { 1.0 } else { 0.0 };
-    let id = gpui::ElementId::from(SharedString::from(id));
-    let element = div()
-        .id(id.clone())
-        .a11y_button(tip)
-        .aria_disabled(!enabled)
-        .debug_selector(move || selector)
-        .flex_none()
-        .size(px(side))
-        .rounded(px(radius::control()))
-        .flex()
-        .items_center()
-        .justify_center()
-        .when(enabled, |this| {
-            this.hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    run(window, cx);
-                })
-                .tooltip(tooltip(tip.into(), c.p))
-        })
-        .child(div().relative().left(px(optical_x)).child(symbol(
-            c.host.as_ref(),
-            name,
-            glyph,
-            side,
-            SymbolWeight::Regular,
-            c.p.icon,
-        )));
-    keyboard_switch(c, id, element, enabled, radius::control(), holds)
+    let element_id = gpui::ElementId::from(SharedString::from(id.clone()));
+    let element = MediaButton {
+        id,
+        name,
+        side,
+        glyph,
+        tip,
+        enabled,
+        glyph_selector: None,
+    }
+    .render(c.host.as_ref(), c.p, run);
+    keyboard_switch(c, element_id, element, enabled, radius::control(), holds)
 }
 
 fn act(c: &Chrome, tab: &TabId, action: MediaAction) -> impl Fn(&mut Window, &mut App) + 'static {
