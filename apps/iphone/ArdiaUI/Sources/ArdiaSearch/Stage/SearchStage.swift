@@ -359,7 +359,7 @@ struct SearchStage: View {
     wantsFocus = false
     backdropShown = false
     fieldBacking = false
-    model.isSearchClosing = true
+    let epoch = model.beginSearchClose()
     if fromDrag { model.haptics.play(.commit) }
     if reduceMotion {
       withAnimation(Motion.fade) {
@@ -368,7 +368,7 @@ struct SearchStage: View {
         companionShown = false
         drag = 0
       } completion: {
-        handBack()
+        handBack(epoch)
       }
       return
     }
@@ -385,7 +385,7 @@ struct SearchStage: View {
       tintShown = true
       drag = 0
     } completion: {
-      handBack()
+      handBack(epoch)
     }
   }
 
@@ -395,11 +395,10 @@ struct SearchStage: View {
     rider.release(animation: animation)
   }
 
-  private func handBack() {
-    guard model.isSearchClosing, model.shell.search == session else { return }
+  private func handBack(_ epoch: Int) {
     var transaction = Transaction()
     transaction.disablesAnimations = true
-    withTransaction(transaction) { model.send(.closeSearch) }
+    withTransaction(transaction) { model.finishSearchClose(epoch) }
   }
 
   private func apply(_ outcome: SearchOutcome) {
