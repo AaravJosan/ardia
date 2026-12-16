@@ -28,20 +28,20 @@ pub const EDGE: f32 = 12.0;
 pub const ROW: f32 = 36.0;
 pub const MAX_ROWS: f32 = 10.0;
 pub const FIELD_ROW: f32 = 50.0;
-pub const FIELD_PAD: f32 = 16.0;
-pub const SECTION_PAD: f32 = 6.0;
-pub const LABEL_INSET: f32 = 10.0;
-pub const LABEL_PAD: f32 = 4.0;
-pub const URL_GAP: f32 = 4.0;
+pub const FIELD_PAD: f32 = ardia_theme::tokens::space::XL;
+pub const SECTION_PAD: f32 = ardia_theme::tokens::space::S;
+pub const LABEL_INSET: f32 = ardia_theme::tokens::space::ML;
+pub const LABEL_PAD: f32 = ardia_theme::tokens::space::XS;
+pub const URL_GAP: f32 = ardia_theme::tokens::space::XS;
 pub const TITLE_LEAD: f32 = 2.0;
 pub const CLOSED_SHOWN: usize = 8;
 pub const PANEL_RADIUS: f32 = ardia_theme::tokens::radius::PANEL;
 pub const ROW_RADIUS: f32 = ardia_theme::tokens::radius::CONTROL;
-pub const ROW_PAD: f32 = 8.0;
+pub const ROW_PAD: f32 = ardia_theme::tokens::space::M;
 pub fn title_size() -> f32 {
     crate::primitives::tokens::type_size::title()
 }
-pub const NO_MATCH_PAD: f32 = 16.0;
+pub const NO_MATCH_PAD: f32 = ardia_theme::tokens::space::XL;
 const VIEWPORT_HEIGHT: f32 = ROW * MAX_ROWS + 60.0;
 
 #[derive(Clone, Debug, PartialEq)]

@@ -52,7 +52,7 @@ pub const TITLE_GAP: f32 = sidebar::DIA_ROW_TITLE_GAP;
 pub const TITLE_TRAILING: f32 = 8.0;
 pub const TITLE_BOX_GAP: f32 = sidebar::ROW_TITLE_GAP;
 pub const CHEVRON_BOX: f32 = 10.0;
-pub const SHARED_MARK_GAP: f32 = 4.0;
+pub const SHARED_MARK_GAP: f32 = ardia_theme::tokens::space::XS;
 const MEMBER_SIDES: (f32, f32) = (sidebar::GROUP_INDENT, sidebar::GROUP_INSET);
 const NO_GROUP_ICON: &str = "symbol:square.stack.fill";
 

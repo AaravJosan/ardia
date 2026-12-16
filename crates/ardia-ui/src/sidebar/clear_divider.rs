@@ -14,8 +14,8 @@ pub const PADDING: f32 = ardia_theme::layout::sidebar::ROW_CONTENT_LEFT;
 pub fn label_size() -> f32 {
     crate::primitives::tokens::type_size::tiny()
 }
-pub const ACTION_GAP: f32 = 8.0;
-pub const ICON_GAP: f32 = 4.0;
+pub const ACTION_GAP: f32 = ardia_theme::tokens::space::M;
+pub const ICON_GAP: f32 = ardia_theme::tokens::space::XS;
 pub const FOLD_TITLES: (&str, &str) = ("Collapse Pinned Tabs", "Expand Pinned Tabs");
 
 pub fn pinned_collapsed(c: &Chrome, profile: &ardia_state::ProfileId) -> bool {

@@ -14,8 +14,8 @@ use crate::primitives::tokens::space;
 use crate::window::chrome::Chrome;
 
 pub const SMALL_BAR_BUTTON: f32 = 28.0;
-pub const SMALL_BAR_GAP: f32 = 2.0;
-pub const SMALL_FIELD_GAP: f32 = 6.0;
+pub const SMALL_BAR_GAP: f32 = ardia_theme::tokens::space::XXS;
+pub const SMALL_FIELD_GAP: f32 = ardia_theme::tokens::space::S;
 pub const SMALL_FIELD_HEIGHT: f32 = 28.0;
 pub const SMALL_BUTTON_RADIUS: f32 = ardia_theme::tokens::radius::TOOLBAR;
 pub const SMALL_BUTTON_GLYPH: f32 = 13.0;

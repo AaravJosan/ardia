@@ -16,7 +16,7 @@ use crate::primitives::tokens::space;
 pub const HEIGHT: f32 = 32.0;
 pub const STOP_HEIGHT: f32 = 24.0;
 pub const DOT: f32 = 8.0;
-pub const PAD: f32 = 8.0;
+pub const PAD: f32 = ardia_theme::tokens::space::M;
 
 pub fn pill_seconds(recording: &RecordingState) -> f64 {
     match recording {

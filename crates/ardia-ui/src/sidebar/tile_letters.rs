@@ -20,10 +20,10 @@ use crate::primitives::tokens::space;
 use crate::window::chrome::Chrome;
 
 pub const WIDTH: f32 = 236.0;
-pub const PAD: f32 = 8.0;
-pub const GAP: f32 = 8.0;
-pub const ANCHOR_GAP: f32 = 6.0;
-pub const WINDOW_MARGIN: f32 = 8.0;
+pub const PAD: f32 = ardia_theme::tokens::space::M;
+pub const GAP: f32 = ardia_theme::tokens::space::M;
+pub const ANCHOR_GAP: f32 = ardia_theme::tokens::space::S;
+pub const WINDOW_MARGIN: f32 = ardia_theme::tokens::space::M;
 pub const RADIUS: f32 = ardia_theme::tokens::radius::PANEL;
 const SECOND_LEVEL: [&str; 9] = ["co", "com", "net", "org", "gov", "edu", "ac", "ne", "or"];
 const SECOND_LEVEL_GO: &str = "go";

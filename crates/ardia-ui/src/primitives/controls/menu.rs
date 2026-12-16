@@ -50,13 +50,13 @@ pub struct MenuRow {
 }
 
 pub const MENU_ROW_DISABLED_OPACITY: f32 = 0.45;
-pub const MENU_ROW_TEXT_PAD: f32 = 6.;
+pub const MENU_ROW_TEXT_PAD: f32 = ardia_theme::tokens::space::S;
 pub fn menu_row_detail_size() -> f32 {
     crate::primitives::tokens::type_size::caption()
 }
 
 pub const MENU_ROW_SWATCH: f32 = 8.;
-pub const MENU_ROW_CHECK_GAP: f32 = 4.;
+pub const MENU_ROW_CHECK_GAP: f32 = ardia_theme::tokens::space::XS;
 
 pub fn menu_row_reserves_icon_slot(
     icon_column: bool,

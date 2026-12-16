@@ -24,13 +24,13 @@ use crate::window::backdrop_fallback::PanelFallback;
 use crate::window::chrome::Chrome;
 
 pub const WIDTH: f32 = 264.0;
-pub const GAP: f32 = 8.0;
-pub const PAD: f32 = 10.0;
+pub const GAP: f32 = ardia_theme::tokens::space::M;
+pub const PAD: f32 = ardia_theme::tokens::space::ML;
 pub const HEADER: f32 = 18.0;
-pub const WINDOW_MARGIN: f32 = 8.0;
+pub const WINDOW_MARGIN: f32 = ardia_theme::tokens::space::M;
 pub const LEAVE_TOWARD_MS: u64 = ardia_theme::motion::HOVER_CARD_LEAVE_TOWARD_MS;
 pub const ACTION_HEIGHT: f32 = 44.0;
-pub const ACTION_GAP: f32 = 4.0;
+pub const ACTION_GAP: f32 = ardia_theme::tokens::space::XS;
 pub const PANEL_RADIUS: f32 = ardia_theme::tokens::radius::CARD;
 pub const CAPTION_RISE: f32 = 1.0;
 

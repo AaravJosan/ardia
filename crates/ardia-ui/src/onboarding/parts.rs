@@ -12,12 +12,12 @@ use crate::primitives::theme_bridge::hsla;
 use crate::scale::px;
 
 pub const COLUMN: f32 = 432.0;
-pub const COLUMN_PAD: f32 = 32.0;
+pub const COLUMN_PAD: f32 = ardia_theme::tokens::space::HUGE;
 pub const TITLE_BAR: f32 = 46.0;
 pub const PREVIEW_BELOW: f32 = 880.0;
 pub const SECTION_GAP: f32 = 64.0;
 pub const PEEK_OPACITY: f32 = 0.28;
-pub const PANE_MARGIN: f32 = 16.0;
+pub const PANE_MARGIN: f32 = ardia_theme::tokens::space::XL;
 pub const PANE_PAD: f32 = 40.0;
 pub const MOCK_ASPECT: f32 = 1.42;
 pub const MOCK_MAX_WIDTH: f32 = 760.0;

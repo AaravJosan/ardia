@@ -28,7 +28,7 @@ use crate::window::chrome::Chrome;
 
 pub const WIDTH: f32 = 320.0;
 pub const HEIGHT: f32 = 76.0;
-const INSET: f32 = 10.0;
+const INSET: f32 = ardia_theme::tokens::space::ML;
 const ART: f32 = 56.0;
 const TEXT_X: f32 = INSET + ART + 12.0;
 const CONTROLS_WIDTH: f32 = 88.0;
@@ -39,7 +39,7 @@ const MAX_SECOND_TICK_MS: u64 = 1000;
 const SECOND_BOUNDARY_MARGIN_MS: u64 = 15;
 pub const ART_HOVER_SCRIM: u32 = 0x0000_0080;
 const SEEK_TOP: f32 = 49.0;
-const SEEK_GAP: f32 = 4.0;
+const SEEK_GAP: f32 = ardia_theme::tokens::space::XS;
 const SMALL_BUTTON: f32 = 20.0;
 const SMALL_GLYPH: f32 = 11.0;
 

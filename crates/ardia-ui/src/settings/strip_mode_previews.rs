@@ -12,10 +12,10 @@ use crate::primitives::tokens::space;
 use crate::scale::px;
 use crate::settings::mini_window::{LARGE, Layout, Look, MiniWindow};
 
-pub const INSET: f32 = 8.0;
+pub const INSET: f32 = ardia_theme::tokens::space::M;
 pub const TOP: f32 = 8.0;
 pub const HEIGHT: f32 = 9.0;
-pub const GAP: f32 = 2.0;
+pub const GAP: f32 = ardia_theme::tokens::space::XXS;
 pub const TAB: f32 = 30.0;
 pub const FOLDED: f32 = 9.0;
 pub const FAINT_ALPHA: f32 = 0x66 as f32 / 255.0;

@@ -66,7 +66,7 @@ pub fn empty_state(glyph: Icon, title: impl Into<SharedString>, p: &Palette) -> 
 pub const PAGE_WIDTH: f32 = 880.0;
 pub const PAGE_TOOLBAR_HEIGHT: f32 = 64.0;
 pub const PAGE_TOOLBAR_PAD_X: f32 = 24.0;
-pub const PAGE_TOOLBAR_GAP: f32 = 16.0;
+pub const PAGE_TOOLBAR_GAP: f32 = ardia_theme::tokens::space::XL;
 pub const PAGE_SIDE_WIDTH: f32 = 200.0;
 pub const PAGE_TITLE_SIZE: f32 = 22.0;
 pub const PAGE_TITLE_NUDGE: f32 = -2.0;

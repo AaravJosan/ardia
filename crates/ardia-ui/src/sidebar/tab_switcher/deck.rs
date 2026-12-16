@@ -22,14 +22,14 @@ use crate::window::chrome::Chrome;
 
 pub const CARD_WIDTH: f32 = 224.0;
 pub const CARD_HEIGHT: f32 = 144.0;
-pub const CARD_INSET: f32 = 5.0;
+pub const CARD_INSET: f32 = ardia_theme::tokens::space::S;
 pub const CARD_RADIUS: f32 = ardia_theme::tokens::radius::CARD;
 pub const CARD_PREVIEW_RADIUS: f32 = ardia_theme::tokens::concentric(CARD_RADIUS, CARD_INSET);
 pub const CARD_LABEL_HEIGHT: f32 = 22.0;
-pub const STAGE_TOP_PAD: f32 = 10.0;
-pub const STAGE_BOTTOM_PAD: f32 = 20.0;
+pub const STAGE_TOP_PAD: f32 = ardia_theme::tokens::space::ML;
+pub const STAGE_BOTTOM_PAD: f32 = ardia_theme::tokens::space::XXL;
 pub const STAGE_HEIGHT: f32 = STAGE_TOP_PAD + CARD_HEIGHT + STAGE_BOTTOM_PAD;
-pub const PILL_GAP: f32 = 6.0;
+pub const PILL_GAP: f32 = ardia_theme::tokens::space::S;
 pub const PILL_HEIGHT: f32 = 36.0;
 pub const PILL_RADIUS: f32 = ardia_theme::tokens::radius::capsule(PILL_HEIGHT);
 pub const PILL_WIDTH: f32 = CARD_WIDTH;

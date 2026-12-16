@@ -24,7 +24,7 @@ pub const ADDED_WIDTH: f32 = 320.0;
 pub const BELOW_FIELD: f32 = space::XS;
 pub const BELOW_TOOLBAR: f32 = space::XXS;
 pub const RIGHT_INSET: f32 = space::ML;
-pub const SIDEBAR_INSET: f32 = 8.0;
+pub const SIDEBAR_INSET: f32 = ardia_theme::tokens::space::M;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Anchor {

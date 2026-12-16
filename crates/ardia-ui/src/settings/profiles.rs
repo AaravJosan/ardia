@@ -38,14 +38,14 @@ use crate::sidebar::motion_clock;
 pub const PILL_HEIGHT: f32 = 28.0;
 pub const PILL_BADGE: f32 = 18.0;
 pub const PILL_PLUS_GLYPH: f32 = 13.0;
-pub const PILL_GAP: f32 = 2.0;
+pub const PILL_GAP: f32 = ardia_theme::tokens::space::XXS;
 pub const PILL_NAME_MAX: f32 = 160.0;
-pub const TRAY_PAD: f32 = 2.0;
+pub const TRAY_PAD: f32 = ardia_theme::tokens::space::XXS;
 pub const BAR_TOP: f32 = 20.0;
 pub const DRAG_SLOP: f32 = 3.0;
 pub const LAYOUT_SLACK: f32 = 0.5;
 pub const HEAD_BADGE: f32 = 64.0;
-pub const HEAD_GAP: f32 = 10.0;
+pub const HEAD_GAP: f32 = ardia_theme::tokens::space::ML;
 
 pub const STACK_DOT: f32 = 14.0;
 pub const THUMB_SPRING: Spring = Spring::SPLIT_SIZE;

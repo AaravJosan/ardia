@@ -426,7 +426,7 @@ fn row(c: &Chrome, download: &Download) -> AnyElement {
         .into_any_element()
 }
 
-pub const MARGIN: f32 = 8.0;
+pub const MARGIN: f32 = ardia_theme::tokens::space::M;
 pub const ARROW_HEIGHT: f32 = 9.0;
 pub const ARROW_GAP: f32 = 1.0;
 pub(super) const FALLBACK_TOP: f32 = 44.0;
@@ -763,7 +763,7 @@ pub fn flight(c: &Chrome, motion: &Motion, now: Instant) -> Option<AnyElement> {
 }
 
 pub const ARROW_OVERLAP: f32 = 0.5;
-pub const ARROW_GLASS_PAD: f32 = 6.0;
+pub const ARROW_GLASS_PAD: f32 = ardia_theme::tokens::space::S;
 
 pub fn arrow_corners(up: bool) -> [[f32; 2]; 3] {
     let (tip, base) = if up { (0.0, 1.0) } else { (1.0, 0.0) };

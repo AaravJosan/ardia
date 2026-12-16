@@ -824,8 +824,8 @@ fn closes_the_browser_window(c: &Chrome) -> CloseWith {
     })
 }
 
-pub const CORNER_INSET: f32 = 8.0;
-pub const CORNER_GAP: f32 = 4.0;
+pub const CORNER_INSET: f32 = ardia_theme::tokens::space::M;
+pub const CORNER_GAP: f32 = ardia_theme::tokens::space::XS;
 pub const CORNER_PLATE_PAD: f32 = 3.0;
 
 pub fn corner_first(corner: [f32; 2], count: usize) -> [f32; 2] {

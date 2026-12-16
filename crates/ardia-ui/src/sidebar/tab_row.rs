@@ -36,7 +36,7 @@ use crate::window::chrome::{Chrome, TabDrag, tab_title};
 
 pub const ROW_GROUP: &str = "tab-row";
 pub const TITLE_GAP: f32 = 7.0;
-pub const STATUS_GAP: f32 = 6.0;
+pub const STATUS_GAP: f32 = ardia_theme::tokens::space::S;
 pub const STATUS_GLYPH_FRAME: (f32, f32) = (18.0, 16.0);
 
 thread_local! {
@@ -1157,8 +1157,8 @@ pub fn tab_row(c: &Chrome, tab: &Arc<Tab>, depth: usize) -> AnyElement {
     row_wrapper(c, tab, row.into_any_element())
 }
 
-pub const PANE_INSET: f32 = 4.0;
-pub const PANE_GAP: f32 = 4.0;
+pub const PANE_INSET: f32 = ardia_theme::tokens::space::XS;
+pub const PANE_GAP: f32 = ardia_theme::tokens::space::XS;
 pub const GROUP_RING_WIDTH: f32 = 1.5;
 pub const GROUP_GLYPH: f32 = 13.0;
 pub const GROUP_LIFT: (f32, f32, f32) = (0.16, 1.0, 6.0);
@@ -1354,10 +1354,10 @@ fn attach_split_drag(
     .on_drop(move |drag: &TabDrag, window, cx| drops.drop(drag, window, cx))
 }
 
-pub const PANE_CLOSE_INSET: f32 = 2.0;
+pub const PANE_CLOSE_INSET: f32 = ardia_theme::tokens::space::XXS;
 pub const PANE_LEADING: f32 = 6.0;
-pub const PANE_LABEL_GAP: f32 = 6.0;
-pub const PANE_SPEAKER_PAD: f32 = 2.0;
+pub const PANE_LABEL_GAP: f32 = ardia_theme::tokens::space::S;
+pub const PANE_SPEAKER_PAD: f32 = ardia_theme::tokens::space::XXS;
 pub const PANE_ICON: f32 = 14.0;
 pub fn pane_title_size() -> f32 {
     crate::primitives::tokens::type_size::small()

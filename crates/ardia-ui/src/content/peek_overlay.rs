@@ -27,10 +27,10 @@ use crate::window::chrome::Chrome;
 use crate::window::layout::Rect;
 
 pub const PEEK_BAR: f32 = ardia_theme::layout::LITTLE_ARDIA_BAR_HEIGHT;
-pub const SIDE_GAP: f32 = 8.0;
+pub const SIDE_GAP: f32 = ardia_theme::tokens::space::M;
 pub const SIDE_ROOM: f32 = SMALL_BAR_BUTTON + 2.0 * SIDE_GAP;
 pub const INSET_FRACTION: f32 = 0.055;
-pub const MIN_INSET: f32 = 16.0;
+pub const MIN_INSET: f32 = ardia_theme::tokens::space::XL;
 pub const SCRIM_DARK: f32 = 0.45;
 pub const SCRIM_LIGHT: f32 = 0.25;
 

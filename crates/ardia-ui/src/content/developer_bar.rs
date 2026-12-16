@@ -22,8 +22,8 @@ pub fn url_size() -> f32 {
 pub const DIVIDER_LENGTH: f32 = 14.0;
 pub const LEADING_EDGE: f32 = 7.0;
 pub const TRAILING_EDGE: f32 = 5.0;
-pub const URL_GAP: f32 = 6.0;
-pub const GROUP_GAP: f32 = 7.5;
+pub const URL_GAP: f32 = ardia_theme::tokens::space::S;
+pub const GROUP_GAP: f32 = ardia_theme::tokens::space::M;
 pub const GLYPH: f32 = 15.0;
 pub const EXTENSIONS_GLYPH: f32 = 14.0;
 pub const FIELD_GLYPH: f32 = 13.0;

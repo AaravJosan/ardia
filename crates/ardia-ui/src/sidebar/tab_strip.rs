@@ -2771,8 +2771,8 @@ impl Drop for DockGhost {
 }
 
 pub const STRIP_MOSAIC_CELL: f32 = 7.0;
-pub const STRIP_MOSAIC_GAP: f32 = 2.0;
-pub const STRIP_MOSAIC_PAD: f32 = 2.0;
+pub const STRIP_MOSAIC_GAP: f32 = ardia_theme::tokens::space::XXS;
+pub const STRIP_MOSAIC_PAD: f32 = ardia_theme::tokens::space::XXS;
 
 pub fn folder_members(c: &Chrome, folder: &str) -> Vec<Arc<Tab>> {
     c.state

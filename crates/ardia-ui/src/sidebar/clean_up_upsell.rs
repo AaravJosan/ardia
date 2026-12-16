@@ -18,8 +18,8 @@ use crate::window::chrome::Chrome;
 
 pub const CARD_TOP: f32 = 10.0;
 pub const CARD_RADIUS: f32 = ardia_theme::tokens::radius::CARD;
-pub const CARD_PAD: f32 = 10.0;
-pub const CARD_GAP: f32 = 6.0;
+pub const CARD_PAD: f32 = ardia_theme::tokens::space::ML;
+pub const CARD_GAP: f32 = ardia_theme::tokens::space::S;
 
 thread_local! {
     static DECLINED: Cell<bool> = const { Cell::new(false) };

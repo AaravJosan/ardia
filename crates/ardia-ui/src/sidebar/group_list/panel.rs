@@ -24,8 +24,8 @@ pub const WIDTH: f32 = 264.0;
 const SEARCH_PLACEHOLDER: &str = "Search Tabs";
 pub const SEARCH_GLYPH: f32 = 13.0;
 pub const SEARCH_GLYPH_BOX: f32 = 16.0;
-pub const SEARCH_GAP: f32 = 6.0;
-pub const SEARCH_TEXT_INSET: f32 = 2.0;
+pub const SEARCH_GAP: f32 = ardia_theme::tokens::space::S;
+pub const SEARCH_TEXT_INSET: f32 = ardia_theme::tokens::space::XXS;
 pub fn search_font() -> f32 {
     ardia_theme::tokens::TypeSize::Title.points()
 }
@@ -46,7 +46,7 @@ pub fn detail_line() -> f32 {
     ardia_theme::tokens::TypeSize::Caption.line_height()
 }
 
-pub const TEXT_PAD: f32 = 6.0;
+pub const TEXT_PAD: f32 = ardia_theme::tokens::space::S;
 pub const SEARCH_ROW: f32 = 44.0;
 pub const ROW: f32 = 44.0;
 pub const MAX_ROWS: usize = 7;

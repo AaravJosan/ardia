@@ -22,7 +22,7 @@ pub use tile_corners::*;
 pub const CONTAINER_TINT_ALPHA: f32 = 0.14;
 pub const CONTAINER_GLOSS_ALPHA: f32 = 0.26;
 pub const CONTAINER_LINE_WIDTH: f32 = 3.0;
-pub const CONTAINER_LINE_INSET: f32 = 6.0;
+pub const CONTAINER_LINE_INSET: f32 = ardia_theme::tokens::space::S;
 
 pub const SLEEPING_ICON_OPACITY: f32 = 0.45;
 pub const SLEEPING_TITLE_OPACITY: f32 = 0.6;

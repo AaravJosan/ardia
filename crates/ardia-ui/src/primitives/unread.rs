@@ -6,8 +6,8 @@ use gpui::{AnyElement, FontWeight, Hsla, IntoElement, ParentElement, SharedStrin
 use crate::scale::px;
 
 pub const UNREAD_DOT: f32 = 6.0;
-pub const UNREAD_INLINE_GAP: f32 = 6.0;
-pub const TILE_INSET: f32 = 2.0;
+pub const UNREAD_INLINE_GAP: f32 = ardia_theme::tokens::space::S;
+pub const TILE_INSET: f32 = ardia_theme::tokens::space::XXS;
 pub const TILE_DOT_INSET: f32 = 5.5;
 pub const HIDDEN_SCALE: f32 = 0.5;
 

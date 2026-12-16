@@ -23,10 +23,10 @@ use crate::primitives::tokens::space;
 
 pub const PR_WIDTH: f32 = 300.0;
 pub const DOC_WIDTH: f32 = 280.0;
-pub const PREVIEW_GAP: f32 = 8.0;
+pub const PREVIEW_GAP: f32 = ardia_theme::tokens::space::M;
 pub const CI_BAR: f32 = 6.0;
 pub const CHECK_ROW: f32 = 24.0;
-pub const CHECK_PAD: f32 = 4.0;
+pub const CHECK_PAD: f32 = ardia_theme::tokens::space::XS;
 pub const AVATAR_SIZE: f32 = 20.0;
 pub const FAILURES_SHOWN: usize = 3;
 pub const CI_PULSE_MS: u64 = 1100;

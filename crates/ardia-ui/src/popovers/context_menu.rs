@@ -1411,7 +1411,7 @@ fn note_hover(
     }
 }
 
-const MENU_MARGIN: f32 = 8.0;
+const MENU_MARGIN: f32 = ardia_theme::tokens::space::M;
 
 fn submenu_lefts(anchor_x: f32, viewport: f32, scale: f32, depths: usize) -> Vec<f32> {
     let width = MENU_WIDTH * scale;

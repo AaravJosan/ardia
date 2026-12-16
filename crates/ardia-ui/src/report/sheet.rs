@@ -31,7 +31,7 @@ use crate::primitives::tokens::space;
 
 pub const WIDTH: f32 = 560.0;
 pub const SENT_WIDTH: f32 = 480.0;
-pub const PAD: f32 = 20.0;
+pub const PAD: f32 = ardia_theme::tokens::space::XXL;
 pub const APPEAR_MS: u64 = 150;
 pub const MAX_HEIGHT_SHARE: f32 = 0.9;
 

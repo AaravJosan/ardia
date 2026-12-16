@@ -7,8 +7,8 @@ use crate::scale::px;
 use crate::settings::SettingsWindowView;
 use crate::settings::panes::place_menu;
 
-pub const MENU_MARGIN: f32 = 8.0;
-pub const MENU_GAP: f32 = 2.0;
+pub const MENU_MARGIN: f32 = ardia_theme::tokens::space::M;
+pub const MENU_GAP: f32 = ardia_theme::tokens::space::XXS;
 const FITTED_MENU_COMMAND: &str = "settings:fittedMenu:";
 pub const MENU_ACTIVE_COMMAND: &str = "settings:menuActive:";
 

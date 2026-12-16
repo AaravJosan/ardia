@@ -29,10 +29,10 @@ pub mod tokens {
     pub const EMOJI: f32 = 20.0;
     pub const SYMBOL: f32 = 15.0;
     pub const SYMBOL_BOX: f32 = 20.0;
-    pub const PAD: f32 = 8.0;
-    pub const ANCHOR_GAP: f32 = 6.0;
-    pub const WINDOW_MARGIN: f32 = 8.0;
-    pub const SIDEBAR_GAP: f32 = 6.0;
+    pub const PAD: f32 = ardia_theme::tokens::space::M;
+    pub const ANCHOR_GAP: f32 = ardia_theme::tokens::space::S;
+    pub const WINDOW_MARGIN: f32 = ardia_theme::tokens::space::M;
+    pub const SIDEBAR_GAP: f32 = ardia_theme::tokens::space::S;
     pub const HAIRLINE: f32 = 0.5;
     pub const WIDTH: f32 = COLUMNS as f32 * CELL + PAD * 2.0 + HAIRLINE * 2.0;
     pub const GRID_WIDTH: f32 = COLUMNS as f32 * CELL;
@@ -41,7 +41,7 @@ pub mod tokens {
     pub const SEARCH_HEIGHT: f32 = 28.0;
     pub const JUMP_BOX: f32 = 24.0;
     pub const ACTION_HEIGHT: f32 = 24.0;
-    pub const GAP: f32 = 8.0;
+    pub const GAP: f32 = ardia_theme::tokens::space::M;
     pub const APPEAR_MS: u64 = 150;
 
     pub const fn height(with_actions: bool) -> f32 {

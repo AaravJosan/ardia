@@ -29,7 +29,7 @@ pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 pub const TOOLTIP_FADE: Duration = Duration::from_millis(100);
 pub const DOT_DRAG_START: f32 = 4.0;
 pub const DOT_SETTLE: Duration = Duration::from_millis(150);
-pub const SQUEEZED_DOT_GAP: f32 = 2.0;
+pub const SQUEEZED_DOT_GAP: f32 = ardia_theme::tokens::space::XXS;
 pub const SQUEEZED_CELL_MIN: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

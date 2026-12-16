@@ -24,7 +24,7 @@ pub const HEIGHT: f32 = 28.0;
 pub const PAD_X: f32 = 11.0;
 pub const LABEL: &str = "Update";
 pub const LABEL_SIZE: f32 = 12.0;
-pub const GAP: f32 = 4.0;
+pub const GAP: f32 = ardia_theme::tokens::space::XS;
 pub const APPEAR: Duration = Duration::from_millis(240);
 
 pub const GLYPH: f32 = 13.0;

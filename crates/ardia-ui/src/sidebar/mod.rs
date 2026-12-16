@@ -88,15 +88,15 @@ pub use crate::sidebar::footer::{
 
 pub const DOCK_SHARE: f32 = 0.4;
 pub const DOCK_SLACK: f32 = 12.0;
-pub const DOCKED_ROW_PAD: f32 = 6.0;
-pub const DOCKED_LIST_PAD: f32 = 24.0;
+pub const DOCKED_ROW_PAD: f32 = ardia_theme::tokens::space::S;
+pub const DOCKED_LIST_PAD: f32 = ardia_theme::tokens::space::XXXL;
 pub const TILES_TO_LIST: f32 = 6.0;
-pub const DOCKED_TILES_GAP: f32 = 6.0;
+pub const DOCKED_TILES_GAP: f32 = ardia_theme::tokens::space::S;
 pub const FIELD_BORDER: f32 = 0.5;
 pub const FIELD_PLACEHOLDER: &str = "Search or enter address";
 pub const FIELD_CONTROL_BOX: f32 = 24.0;
 pub const FIELD_CONTROL_INSET: f32 = (ARC_FIELD_ROW - FIELD_CONTROL_BOX) / 2.0;
-pub const FIELD_TEXT_GAP: f32 = 6.0;
+pub const FIELD_TEXT_GAP: f32 = ardia_theme::tokens::space::S;
 pub const FIELD_TEXT_ALONE: f32 = 10.0;
 pub const FIELD_TRAIL_FADE: f32 = 14.0;
 const FIELD_EMPTY_LEFT: f32 = 12.0;

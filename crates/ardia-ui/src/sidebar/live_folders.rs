@@ -47,14 +47,14 @@ use rows::{
     status_text, strays, updating,
 };
 
-pub const PAD: f32 = 2.0;
+pub const PAD: f32 = ardia_theme::tokens::space::XXS;
 pub const BOX_PAD: f32 = PAD + sidebar::GROUP_BORDER;
 pub const SECTION_HEIGHT: f32 = 22.0;
 pub const NOTE_HEIGHT: f32 = 28.0;
 pub const MORE_HEIGHT: f32 = 26.0;
 pub const STACK_HEIGHT: f32 = 26.0;
 pub const STACK_LIFT: f32 = 1.5;
-pub const TEXT_GAP: f32 = 5.0;
+pub const TEXT_GAP: f32 = ardia_theme::tokens::space::S;
 pub const COMPLETED_HEIGHT: f32 = 24.0;
 pub const STACK_INDENT: f32 = 10.0;
 pub const UNREAD_DOT_LEFT: f32 = 2.0;

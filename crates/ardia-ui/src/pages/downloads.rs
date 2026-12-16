@@ -29,14 +29,14 @@ use crate::primitives::text_input::{InputEvent, InputStyle, TextInput};
 use crate::primitives::virtual_list::{self, VirtualItem, virtual_list};
 use crate::window::chrome::Chrome;
 
-pub const CARD_GAP: f32 = 16.0;
-pub const CARD_PAD: f32 = 16.0;
+pub const CARD_GAP: f32 = ardia_theme::tokens::space::XL;
+pub const CARD_PAD: f32 = ardia_theme::tokens::space::XL;
 pub const CARD_ICON: f32 = 36.0;
-pub const CARD_TEXT_GAP: f32 = 4.0;
+pub const CARD_TEXT_GAP: f32 = ardia_theme::tokens::space::XS;
 pub const PROGRESS_HEIGHT: f32 = 3.0;
 pub const PROGRESS_TOP: f32 = 3.0;
 pub const PROGRESS_MIN: f64 = 0.03;
-pub const LIST_GAP: f32 = 8.0;
+pub const LIST_GAP: f32 = ardia_theme::tokens::space::M;
 pub const LIST_END_PAD: f32 = 40.0;
 pub const MENU_WIDTH: f32 = 220.0;
 pub const FILE_ICON_GLYPH_SHARE: f32 = 0.62;

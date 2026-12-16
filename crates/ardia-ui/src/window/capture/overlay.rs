@@ -33,9 +33,9 @@ pub fn capture_block_hint_on(platform: ardia_state::shortcuts::Platform) -> &'st
     }
 }
 pub(super) const RING: f32 = 4.0;
-pub(super) const LENS_PADDING: f32 = 6.0;
+pub(super) const LENS_PADDING: f32 = ardia_theme::tokens::space::S;
 const HINT_TOP: f32 = 12.0;
-const BADGE_GAP: f32 = 6.0;
+const BADGE_GAP: f32 = ardia_theme::tokens::space::S;
 const BADGE_EDGE_ROOM: f32 = 60.0;
 const CORNER: f32 = ardia_theme::tokens::radius::CONTROL;
 const WASH: f32 = 0.25;
