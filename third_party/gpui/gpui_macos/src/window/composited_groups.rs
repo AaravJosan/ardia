@@ -85,6 +85,21 @@ pub(super) struct Prepared {
 }
 
 impl Prepared {
+    pub(super) fn missing_visible_glass(
+        &self,
+        groups: &[CompositedGroup],
+        window: Size<DevicePixels>,
+    ) -> bool {
+        groups.iter().any(|group| {
+            group.glass.is_some()
+                && PixelRect::covering(group.bounds, window).is_some()
+                && !self
+                    .groups
+                    .iter()
+                    .any(|ready| ready.group.index == group.index)
+        })
+    }
+
     pub(super) fn none() -> Self {
         Self {
             groups: Vec::new(),
@@ -676,11 +691,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_native_surface_changes_require_a_transaction() {
+    fn test_glass_group() -> CompositedGroup {
         let bounds = scaled(20., 20., 200., 100.);
-        let frame = [0., 0., 400., 300.];
-        let group = CompositedGroup {
+        CompositedGroup {
             index: 0,
             key: 9,
             bounds,
@@ -694,7 +707,35 @@ mod tests {
                 tint: None,
             }),
             glass_children: Vec::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn only_missing_visible_glass_requires_another_drawable() {
+        let window = size(DevicePixels(800), DevicePixels(600));
+        let group = test_glass_group();
+        let mut prepared = Prepared::none();
+        let mut plain = group.clone();
+        plain.glass = None;
+        plain.index = 1;
+        assert!(!prepared.missing_visible_glass(std::slice::from_ref(&plain), window));
+        assert!(!prepared.missing_visible_glass(
+            std::slice::from_ref(&group),
+            size(DevicePixels(10), DevicePixels(10))
+        ));
+        assert!(prepared.missing_visible_glass(std::slice::from_ref(&group), window));
+        prepared.groups.push(PreparedGroup {
+            group: group.clone(),
+            pixels: PixelRect::covering(group.bounds, window).unwrap(),
+        });
+        assert!(!prepared.missing_visible_glass(&[group, plain], window));
+    }
+
+    #[test]
+    fn only_native_surface_changes_require_a_transaction() {
+        let group = test_glass_group();
+        let bounds = group.bounds;
+        let frame = [0., 0., 400., 300.];
         assert!(ShownSurfaces::default().changes(std::slice::from_ref(&group), 2., frame));
         let shown = ShownSurfaces {
             groups: vec![PreparedGroup {

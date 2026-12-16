@@ -2152,6 +2152,18 @@ impl MacWindow {
             self.prepare_composited(&groups, &drawable)
         };
         let mut this = self.0.lock();
+        if composited.groups.len() < groups.len()
+            && this.in_frame_callback
+            && this.unpresented_frames < PRESENT_RETRIES
+            && !this.renderer.records_frames()
+            && let Some(size) = this.renderer.supplied_drawable_size()
+            && composited.missing_visible_glass(&groups, size)
+        {
+            this.renderer.set_frame_drawable(None);
+            this.frame_drawable_discarded = true;
+            this.unpresented_frames += 1;
+            return false;
+        }
         native_view_layout.apply_composited(&this, scene, composited.groups);
         native_view_layout.set_traffic_light(this.traffic_light_requests.for_frame());
         if this.in_frame_callback
