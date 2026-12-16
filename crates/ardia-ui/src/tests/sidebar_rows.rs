@@ -847,7 +847,9 @@ fn strip_tiles_and_corner_radius_follow_settings(cx: &mut TestAppContext) {
     b.set1(cx, "tabCornerRadius", 4);
     assert_eq!(strip_layout::tab_radius(), 4.0);
     assert_eq!(strip_layout::pinned_face_radius(), 2.0);
-    assert_eq!(strip_layout::tab_close_radius(), 0.0);
+    for side in [strip_layout::CLOSE_BOX, strip_layout::SPEAKER_BOX] {
+        assert_eq!(strip_layout::strip_control_radius(side), 0.0);
+    }
     b.set1(cx, "tabCornerRadius", Value::Null);
     assert_eq!(strip_layout::tab_radius(), 10.0);
 }

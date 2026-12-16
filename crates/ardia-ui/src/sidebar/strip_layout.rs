@@ -87,9 +87,12 @@ pub fn selected_grid(width: f32, device: f32) -> SelectedGrid {
     }
 }
 
-pub fn overflow_radius() -> f32 {
-    (tab_radius() - (ITEM_HEIGHT - OVERFLOW_BOX) / 2.0).max(0.0)
+pub const SPEAKER_BOX: f32 = 16.;
+
+pub fn strip_control_radius(side: f32) -> f32 {
+    crate::sidebar::row_look::concentric(tab_radius(), (ITEM_HEIGHT - side) / 2.)
 }
+
 pub const CLOSE_BOX: f32 = 20.0;
 pub const CLOSE_GLYPH: f32 = 9.0;
 pub const EDGE_FADE: f32 = 88.0;
@@ -99,10 +102,6 @@ pub const PROFILE_ROOM: f32 = 140.0;
 pub const DOWNLOADS_BOX: f32 = 34.0;
 pub const CONTROLS_GAP: f32 = 2.0;
 pub const DROP_RING_WIDTH: f32 = 1.5;
-
-pub fn tab_close_radius() -> f32 {
-    (tab_radius() - (ITEM_HEIGHT - CLOSE_BOX) / 2.0).max(0.0)
-}
 
 pub fn pinned_face_radius() -> f32 {
     (tab_radius() - PINNED_FACE_INSET).max(0.0)
@@ -983,7 +982,7 @@ mod tests {
     fn hiding_the_tab_menu_button_gives_its_room_back_to_the_tabs() {
         assert_eq!(new_tab_room(true), NEW_TAB_ROOM);
         assert_eq!(new_tab_room(false), ITEM_HEIGHT);
-        assert_eq!(overflow_radius(), 5.0);
+        assert_eq!(strip_control_radius(OVERFLOW_BOX), 5.0);
         let with_button = Measures {
             group_chip: &chip,
             folder_chip: &chip,
@@ -1059,7 +1058,8 @@ mod tests {
         assert_eq!(dock_width(2), 70.0);
         assert_eq!(dock_span(2), 74.5);
         assert_eq!(dock_span(0), 0.0);
-        assert_eq!(tab_close_radius(), 4.0);
+        assert_eq!(strip_control_radius(CLOSE_BOX), 4.0);
+        assert_eq!(strip_control_radius(SPEAKER_BOX), 2.0);
         assert_eq!(title_fade(173.0), 24.0);
         assert_eq!(title_fade(40.0), TITLE_FADE_MIN);
     }

@@ -367,6 +367,10 @@ pub(crate) fn selected_chip_lift(
     row_look::favicon_lift_on(look, favicon, row_look::surfaces_under(look, &fills))
 }
 
+fn floating_tab_border(p: &crate::look::Palette) -> Hsla {
+    p.tab_selected_border_bottom
+}
+
 fn selected_shape_on(
     p: &crate::look::Palette,
     width: f32,
@@ -384,7 +388,7 @@ fn selected_shape_on(
             .h(px(ITEM_HEIGHT))
             .rounded(px(tab_radius()))
             .border(px(CHIP_HAIRLINE))
-            .border_color(p.tab_selected_border)
+            .border_color(floating_tab_border(p))
             .bg(p.card)
             .into_any_element();
     }
@@ -1449,8 +1453,8 @@ fn native_tab_chip(c: &Chrome, tab: &Tab, width: f32, tuck: Option<TabId>) -> An
                 tab,
                 crate::sidebar::tab_row::SpeakerBadge {
                     id: "strip-mute",
-                    size: (16., 16.),
-                    radius: tab_close_radius(),
+                    size: (SPEAKER_BOX, SPEAKER_BOX),
+                    radius: strip_control_radius(SPEAKER_BOX),
                     backing: None,
                 },
                 glyph,
@@ -1463,7 +1467,7 @@ fn native_tab_chip(c: &Chrome, tab: &Tab, width: f32, tuck: Option<TabId>) -> An
         } else {
             div()
                 .flex_none()
-                .size(px(16.))
+                .size(px(SPEAKER_BOX))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1476,8 +1480,8 @@ fn native_tab_chip(c: &Chrome, tab: &Tab, width: f32, tuck: Option<TabId>) -> An
             div()
                 .flex_none()
                 .ml(px(CHIP_LABEL_GAP * speaker_frame.presence))
-                .w(px(16. * speaker_frame.presence))
-                .h(px(16.))
+                .w(px(SPEAKER_BOX * speaker_frame.presence))
+                .h(px(SPEAKER_BOX))
                 .when(!sound, |d| d.overflow_hidden())
                 .flex()
                 .items_center()
@@ -1534,7 +1538,7 @@ fn native_tab_chip(c: &Chrome, tab: &Tab, width: f32, tuck: Option<TabId>) -> An
                         c.p,
                     )
                     .glyph(CLOSE_GLYPH)
-                    .square(CLOSE_BOX, tab_close_radius())
+                    .square(CLOSE_BOX, strip_control_radius(CLOSE_BOX))
                     .centres_ink()
                     .color(site_ink.map_or(p.icon, |s| s.icon))
                     .tooltip(
@@ -2228,7 +2232,7 @@ fn strip_group(c: &Chrome, g: GroupView, ctx: &StripCtx, measures: &Measures) ->
                                 c.p,
                             )
                             .glyph(CLOSE_GLYPH)
-                            .square(CLOSE_BOX, tab_close_radius())
+                            .square(CLOSE_BOX, strip_control_radius(CLOSE_BOX))
                             .centres_ink()
                             .color(p.icon)
                             .tooltip(tip, c.p)
@@ -3053,7 +3057,7 @@ fn new_tab_buttons(c: &Chrome, count: Option<AnyElement>) -> AnyElement {
                     .on_mouse_down(MouseButton::Right, menu(c.emit.clone()))
                     .child(
                         IconButton::new("strip-overflow-button", Icon::ChevronDown, c.p)
-                            .square(OVERFLOW_BOX, overflow_radius())
+                            .square(OVERFLOW_BOX, strip_control_radius(OVERFLOW_BOX))
                             .glyph(OVERFLOW_GLYPH)
                             .color(p.text_tertiary)
                             .fills(p.tab_hover, p.tab_pressed)
@@ -4638,6 +4642,15 @@ pub fn strip_peek(c: &Chrome, controls: Vec<AnyElement>, surface: StripPeekSurfa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floating_tabs_use_the_shadow_edge_on_light_backgrounds() {
+        let state = crate::mock::fresh_state();
+        let look = crate::look::Look::new(&state, "missing", gpui::WindowAppearance::Light);
+        let edge = floating_tab_border(&look.p);
+        assert!(edge.l < look.p.card.l);
+        assert!(edge.a > 0.);
+    }
 
     #[test]
     fn a_floating_active_split_lifts_its_favicon_against_the_card_it_draws() {

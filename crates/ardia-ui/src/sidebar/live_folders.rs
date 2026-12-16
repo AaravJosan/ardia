@@ -297,6 +297,17 @@ fn send(
     move |_, window, cx| sink(command.clone(), window, cx)
 }
 
+fn header_action(
+    sink: &LiveSink,
+    command: LiveCommand,
+) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
+    let dispatch = send(sink, command);
+    move |event, window, cx| {
+        cx.stop_propagation();
+        dispatch(event, window, cx);
+    }
+}
+
 fn item_icon(x: &Ctx, item: &Item, completion: Option<Completion>) -> AnyElement {
     if let Some(state) = completion {
         let (data, color) = completion_glyph(state, &x.colors);
@@ -918,17 +929,16 @@ fn header(x: &Ctx) -> AnyElement {
     let key = GroupId::new(format!("live-header:{}", folder.id));
     let error = status.and_then(|s| s.error);
     let slot: AnyElement = if busy {
-        div()
-            .id(SharedString::from(format!("live-spinner:{}", folder.id)))
-            .flex_none()
-            .size(px(SLOT))
-            .flex()
-            .items_center()
-            .justify_center()
-            .tooltip(crate::primitives::controls::tooltip(tip.into(), c.p))
-            .on_click(send(x.sink, refresh))
-            .child(refresh_arrow_spinner(p.text_secondary))
-            .into_any_element()
+        TabControl::icon(
+            SharedString::from(format!("live-spinner:{}", folder.id)),
+            "Refresh folder",
+            SLOT,
+        )
+        .debug_selector(|| "live-folder-spinner".into())
+        .tooltip(crate::primitives::controls::tooltip(tip.into(), c.p))
+        .on_click(header_action(x.sink, refresh))
+        .child(refresh_arrow_spinner(p.text_secondary))
+        .into_any_element()
     } else {
         let rest = (collapsed || error.is_some()).then(|| {
             div()
@@ -950,7 +960,7 @@ fn header(x: &Ctx) -> AnyElement {
                             18.,
                         )
                         .aria_description("Resolves the warning")
-                        .on_click(send(
+                        .on_click(header_action(
                             x.sink,
                             LiveCommand::FixError {
                                 folder: folder.id.clone(),
@@ -973,13 +983,7 @@ fn header(x: &Ctx) -> AnyElement {
             .color(p.icon)
             .fills(p.toolbar_hover, p.toolbar_pressed)
             .tooltip(tip, c.p)
-            .on_click({
-                let sink = Rc::clone(x.sink);
-                move |_, w, cx| {
-                    cx.stop_propagation();
-                    sink(refresh.clone(), w, cx);
-                }
-            })
+            .on_click(header_action(x.sink, refresh))
             .into_any_element();
         HoverSwap {
             key: key.clone(),
@@ -1010,6 +1014,7 @@ fn header(x: &Ctx) -> AnyElement {
         GROUP_INNER_RADIUS,
     );
     header
+        .aria_expanded(!collapsed)
         .debug_selector(|| "live-folder-header".into())
         .relative()
         .flex_none()
@@ -1370,6 +1375,36 @@ mod ui_tests {
         assert_eq!(
             completion_glyph(Completion::Closed, &colors).0.symbol,
             "xmark.circle.fill"
+        );
+    }
+
+    #[gpui::test]
+    fn refreshing_a_busy_folder_does_not_toggle_its_header(cx: &mut TestAppContext) {
+        use crate::mock::HostCall;
+        use ardia_state::live::LiveCommand as Command;
+        let mut f = folder(FolderKind::PullRequests);
+        f.after = Some(None);
+        let data = FolderData {
+            status: Some(Status {
+                state: FetchState::Updating,
+                last_fetch: Some(0),
+                error: None,
+            }),
+            ..Default::default()
+        };
+        let browser = Browser::open_with(cx, |host| host.set_live_folder(f, data));
+        browser.redraw(cx);
+        browser.host.take_calls();
+        browser.click(cx, "live-folder-spinner");
+        let calls = browser.host.calls();
+        assert!(calls.contains(&HostCall::Live(Command::Refresh {
+            folder: "lf".into(),
+            manual: true
+        })));
+        assert!(
+            !calls
+                .iter()
+                .any(|call| matches!(call, HostCall::Live(Command::SetCollapsed { .. })))
         );
     }
 
