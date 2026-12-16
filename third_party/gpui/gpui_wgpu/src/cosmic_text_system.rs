@@ -459,7 +459,7 @@ impl CosmicTextSystemState {
         list: &mut AttrsList,
     ) {
         use cosmic_text::{Fallback, PlatformFallback};
-        use unicode_script::{Script, UnicodeScript};
+        use unicode_script::{Script, UnicodeScript, script_extensions};
 
         let primary = FontId(attrs.metadata);
         if self.loaded_font(primary).weight.is_none() {
@@ -473,46 +473,52 @@ impl CosmicTextSystemState {
         };
         let platform = PlatformFallback;
         let han = platform.script_fallback(Script::Han, locale);
-        let is_cjk = |script| {
-            matches!(
-                script,
-                Script::Han
-                    | Script::Bopomofo
-                    | Script::Hiragana
-                    | Script::Katakana
-                    | Script::Hangul
-            )
+        let mono = self.fallback_font_class(Some(primary)) == FallbackFontClass::Monospace;
+        let strong_script = |ch: char| match ch.script() {
+            Script::Common | Script::Inherited | Script::Unknown => None,
+            script => Some(script),
         };
-        let mut active_cjk = None;
+        let mut previous = None;
+        let mut following = None;
         let mut faces = HashMap::default();
         for (start, cluster) in text.grapheme_indices(true) {
             let Some(ch) = cluster.chars().next() else {
                 continue;
             };
-            if ch.is_ascii() {
+            let strong = strong_script(ch);
+            if strong.is_some() {
+                previous = strong;
+                following = None;
+            }
+            if ch.is_ascii() || charmap_covers(&self.loaded_fonts, primary, ch) {
                 continue;
             }
-            let mut script = ch.script();
-            if is_cjk(script) {
-                active_cjk = Some(script);
-            } else if matches!(ch, '\u{3000}'..='\u{303f}' | '\u{30fb}' | '\u{30fc}' | '\u{ff01}'..='\u{ff65}' | '\u{ff70}')
-            {
-                script = *active_cjk.get_or_insert_with(|| {
-                    text[start..]
-                        .chars()
-                        .map(|c| c.script())
-                        .find(|&s| is_cjk(s))
-                        .unwrap_or(Script::Han)
-                });
-            }
-            if charmap_covers(&self.loaded_fonts, primary, ch) {
-                continue;
-            }
+            let script = strong.unwrap_or_else(|| {
+                let cjk = matches!(ch, '\u{3000}'..='\u{303f}' | '\u{30fb}' | '\u{30fc}' | '\u{ff01}'..='\u{ff65}' | '\u{ff70}');
+                let scripts = if cjk {
+                    script_extensions::BOPO_HANG_HANI_HIRA_KANA
+                } else {
+                    ch.script_extension()
+                };
+                if scripts.is_common() || scripts.is_inherited() {
+                    return Script::Common;
+                }
+                let compatible = |&script: &Script| scripts.contains_script(script);
+                previous
+                    .filter(compatible)
+                    .or_else(|| {
+                        following
+                            .get_or_insert_with(|| text[start..].chars().find_map(strong_script))
+                            .filter(compatible)
+                    })
+                    .unwrap_or(if cjk { Script::Han } else { Script::Common })
+            });
             let preferred = match script {
                 Script::Han | Script::Bopomofo => han,
                 _ => platform.script_fallback(script, self.font_system.locale()),
             };
             let regional = matches!(script, Script::Hiragana | Script::Katakana | Script::Hangul);
+            let mut selected = None;
             for &name in preferred
                 .iter()
                 .chain(if regional { han } else { &[] })
@@ -524,11 +530,18 @@ impl CosmicTextSystemState {
                 if let Some((font, weight)) = *face
                     && charmap_covers(&self.loaded_fonts, font, ch)
                 {
-                    let start = offset + start;
-                    let fallback = attrs.clone().family(Family::Name(name)).weight(weight);
-                    list.add_span(start..start + cluster.len(), &fallback);
-                    break;
+                    if !mono || self.fallback_font_class(Some(font)) == FallbackFontClass::Monospace
+                    {
+                        selected = Some((name, weight));
+                        break;
+                    }
+                    selected.get_or_insert((name, weight));
                 }
+            }
+            if let Some((name, weight)) = selected {
+                let start = offset + start;
+                let fallback = attrs.clone().family(Family::Name(name)).weight(weight);
+                list.add_span(start..start + cluster.len(), &fallback);
             }
         }
     }

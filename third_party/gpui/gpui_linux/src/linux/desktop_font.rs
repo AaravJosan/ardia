@@ -372,6 +372,7 @@ mod tests {
             Cow::Borrowed(include_bytes!("../../tests/fonts/Fallback.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/Han.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/Thai.ttf")),
+            Cow::Borrowed(include_bytes!("../../tests/fonts/Arabic.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/Static.ttf")),
         ])
         .unwrap();
@@ -382,6 +383,8 @@ mod tests {
             ("Iのメー。", None),
             ("I한。", None),
             ("Iก", None),
+            ("Iبـب،؛؟", None),
+            ("I،ب", None),
             ("I。", None),
             ("Iα", Some("Ardia Test Static")),
         ] {
