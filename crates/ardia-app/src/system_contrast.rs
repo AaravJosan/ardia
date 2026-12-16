@@ -182,7 +182,12 @@ mod desktop {
             let Some(coordinator) = coordinator.upgrade() else {
                 return false;
             };
-            coordinator.effect(ShellEffect::SystemContrast(access.increase_contrast));
+            coordinator.effect(ShellEffect::DisplayOptions(
+                ardia_ui::look::DisplayOptions {
+                    increase_contrast: access.increase_contrast,
+                    reduce_transparency: crate::system_contrast::reduce_transparency(),
+                },
+            ));
             coordinator.effect(ShellEffect::SystemReduceMotion(access.reduce_motion));
             true
         }
