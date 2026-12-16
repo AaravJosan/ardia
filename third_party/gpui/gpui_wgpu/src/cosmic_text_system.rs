@@ -486,7 +486,7 @@ impl CosmicTextSystemState {
                 continue;
             };
             let strong = strong_script(ch);
-            if strong.is_some() {
+            if strong.is_some() || ch.is_whitespace() {
                 previous = strong;
                 following = None;
             }
@@ -500,15 +500,19 @@ impl CosmicTextSystemState {
                 } else {
                     ch.script_extension()
                 };
-                if scripts.is_common() || scripts.is_inherited() {
-                    return Script::Common;
-                }
-                let compatible = |&script: &Script| scripts.contains_script(script);
+                let compatible = |&script: &Script| {
+                    script != Script::Latin && scripts.contains_script(script)
+                };
                 previous
                     .filter(compatible)
                     .or_else(|| {
                         following
-                            .get_or_insert_with(|| text[start..].chars().find_map(strong_script))
+                            .get_or_insert_with(|| {
+                                text[start..]
+                                    .chars()
+                                    .take_while(|c| !c.is_whitespace())
+                                    .find_map(strong_script)
+                            })
                             .filter(compatible)
                     })
                     .unwrap_or(if cjk { Script::Han } else { Script::Common })

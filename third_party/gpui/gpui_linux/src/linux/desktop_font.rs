@@ -383,6 +383,8 @@ mod tests {
             ("Iのメー。", None),
             ("I한。", None),
             ("Iก", None),
+            ("Iก฿", None),
+            ("I฿ก", None),
             ("Iبـب،؛؟", None),
             ("I،ب", None),
             ("I。", None),
@@ -401,14 +403,35 @@ mod tests {
                         font_id,
                     }],
                 );
-                assert_eq!(line.runs.len(), 2);
+                assert_eq!(line.runs.len(), 2, "{sample} at {weight:?}");
                 assert_eq!(line.runs[0].font_id, font_id);
                 assert_eq!(
                     text.font_weight_and_style(line.runs[1].font_id).unwrap().0,
-                    FontWeight::BOLD
+                    FontWeight::BOLD,
+                    "{sample} at {weight:?}"
                 );
             }
         }
+        let mut font = gpui::font(".SystemUIFont");
+        font.weight = FontWeight::MEDIUM;
+        let sample = "ก ฿ ก";
+        let line = text.layout_line(
+            sample,
+            px(16.),
+            &[gpui::FontRun {
+                len: sample.len(),
+                font_id: text.font_id(&font).unwrap(),
+            }],
+        );
+        let baht = line
+            .runs
+            .iter()
+            .find(|run| run.glyphs.iter().any(|glyph| glyph.index == "ก ".len()))
+            .unwrap();
+        assert_eq!(
+            text.font_weight_and_style(baht.font_id).unwrap().0,
+            font.weight
+        );
     }
 
     #[test]
