@@ -33,11 +33,7 @@
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/ardia/pip/ac_pip_glass_mac.h"
 #include "components/vector_icons/vector_icons.h"
-#include "ui/accessibility/ax_action_data.h"
-#include "ui/accessibility/ax_enums.mojom.h"
-#include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/gfx/geometry/rect_conversions.h"
-#include "ui/views/controls/button/button_controller.h"
 #endif
 
 bool g_ardia_pip_close_pauses_video = false;
@@ -70,28 +66,6 @@ T* ReplaceView(raw_ptr<U>& view, std::unique_ptr<T> replacement) {
 }
 
 #if BUILDFLAG(IS_MAC)
-class ArdiaSeekButton : public SimpleOverlayWindowImageButton {
-  METADATA_HEADER(ArdiaSeekButton, SimpleOverlayWindowImageButton)
-
- public:
-  using SimpleOverlayWindowImageButton::SimpleOverlayWindowImageButton;
-
-  bool HandleAccessibleAction(const ui::AXActionData& action_data) override {
-    if (action_data.action != ax::mojom::Action::kDoDefault) {
-      return SimpleOverlayWindowImageButton::HandleAccessibleAction(action_data);
-    }
-    if (!IsDrawn() || !GetEnabledInViewsSubtree() ||
-        !GetCanProcessEventsWithinSubtree()) {
-      return false;
-    }
-    button_controller()->NotifyClick();
-    return true;
-  }
-};
-
-BEGIN_METADATA(ArdiaSeekButton)
-END_METADATA
-
 void LeaveDrawingToGlass(views::View* view) {
   view->SetPaintToLayer();
   view->layer()->SetFillsBoundsOpaquely(false);
@@ -161,20 +135,19 @@ void ArdiaVideoOverlayWindow::SetUpViews() {
   play_pause_controls_view_ =
       ReplaceView(play_pause_controls_view_, std::move(play_pause));
 #if BUILDFLAG(IS_MAC)
-  replay_10_seconds_button_ = ReplaceView(
-      replay_10_seconds_button_,
-      std::make_unique<ArdiaSeekButton>(
-          base::BindRepeating(&VideoOverlayWindowViews::Replay10Seconds,
-                              base::Unretained(this)),
-          vector_icons::kReplay10Icon,
-          replay_10_seconds_button_->GetTooltipText()));
-  forward_10_seconds_button_ = ReplaceView(
-      forward_10_seconds_button_,
-      std::make_unique<ArdiaSeekButton>(
-          base::BindRepeating(&VideoOverlayWindowViews::Forward10Seconds,
-                              base::Unretained(this)),
-          vector_icons::kForward10Icon,
-          forward_10_seconds_button_->GetTooltipText()));
+  auto replace_seek_button = [this](auto& button, auto action,
+                                    const gfx::VectorIcon& icon) {
+    auto replacement = std::make_unique<ArdiaSeekButton>(
+        base::BindRepeating(action, base::Unretained(this)), icon,
+        button->GetTooltipText());
+    button = ReplaceView(button, std::move(replacement));
+  };
+  replace_seek_button(replay_10_seconds_button_,
+                      &VideoOverlayWindowViews::Replay10Seconds,
+                      vector_icons::kReplay10Icon);
+  replace_seek_button(forward_10_seconds_button_,
+                      &VideoOverlayWindowViews::Forward10Seconds,
+                      vector_icons::kForward10Icon);
 #endif
   StyleSeekButton(replay_10_seconds_button_.get());
   StyleSeekButton(forward_10_seconds_button_.get());

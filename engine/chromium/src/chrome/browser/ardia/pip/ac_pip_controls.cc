@@ -21,6 +21,12 @@
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/views/animation/ink_drop.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "ui/accessibility/ax_action_data.h"
+#include "ui/accessibility/ax_enums.mojom.h"
+#include "ui/views/controls/button/button_controller.h"
+#endif
+
 namespace {
 
 void PaintCornerButtonBackground(const views::Button& button,
@@ -150,6 +156,24 @@ void ArdiaPlaybackButton::PaintButtonContents(gfx::Canvas* canvas) {
 
 BEGIN_METADATA(ArdiaPlaybackButton)
 END_METADATA
+
+#if BUILDFLAG(IS_MAC)
+bool ArdiaSeekButton::HandleAccessibleAction(
+    const ui::AXActionData& action_data) {
+  if (action_data.action != ax::mojom::Action::kDoDefault) {
+    return SimpleOverlayWindowImageButton::HandleAccessibleAction(action_data);
+  }
+  if (!IsDrawn() || !GetEnabledInViewsSubtree() ||
+      !GetCanProcessEventsWithinSubtree()) {
+    return false;
+  }
+  button_controller()->NotifyClick();
+  return true;
+}
+
+BEGIN_METADATA(ArdiaSeekButton)
+END_METADATA
+#endif
 
 ArdiaProgressBar::ArdiaProgressBar(
     base::RepeatingCallback<void(double)> seek)

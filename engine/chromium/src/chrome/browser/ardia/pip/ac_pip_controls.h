@@ -10,6 +10,7 @@
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/timer/timer.h"
+#include "build/build_config.h"
 #include "chrome/browser/ui/views/overlay/back_to_tab_button.h"
 #include "chrome/browser/ui/views/overlay/close_image_button.h"
 #include "chrome/browser/ui/views/overlay/overlay_controls_fade_animation.h"
@@ -18,6 +19,10 @@
 #include "services/media_session/public/cpp/media_position.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/views/view.h"
+
+#if BUILDFLAG(IS_MAC)
+#include "chrome/browser/ui/views/overlay/simple_overlay_window_image_button.h"
+#endif
 
 namespace gfx {
 class Canvas;
@@ -77,6 +82,17 @@ class ArdiaPlaybackButton : public PlaybackImageButton {
   void OnPaintBackground(gfx::Canvas* canvas) override;
   void PaintButtonContents(gfx::Canvas* canvas) override;
 };
+
+#if BUILDFLAG(IS_MAC)
+class ArdiaSeekButton : public SimpleOverlayWindowImageButton {
+  METADATA_HEADER(ArdiaSeekButton, SimpleOverlayWindowImageButton)
+
+ public:
+  using SimpleOverlayWindowImageButton::SimpleOverlayWindowImageButton;
+
+  bool HandleAccessibleAction(const ui::AXActionData& action_data) override;
+};
+#endif
 
 class ArdiaProgressBar : public views::View {
   METADATA_HEADER(ArdiaProgressBar, views::View)
