@@ -19,6 +19,7 @@ use crate::primitives::icons::Icon;
 use crate::primitives::sheets::{Dialog, dialog_actions, dialog_title, sheet_label, sheet_note};
 use crate::primitives::text_input::{InputEvent, TextInput};
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::primitives::tokens::{SheetSize, swatch, type_size};
 use crate::profiles::PROFILE_SYMBOLS;
 use crate::profiles::layer::{ProfilePlace, picker_actions};
@@ -124,7 +125,7 @@ fn container_row(view: &SettingsWindowView, container: &Container, supported: bo
         .py(px(ROW_PAD_Y))
         .flex()
         .items_center()
-        .gap(px(10.))
+        .gap(px(space::ML))
         .child(
             div()
                 .size(px(swatch::SIZE))
@@ -256,15 +257,15 @@ pub fn sheet(view: &SettingsWindowView) -> Vec<AnyElement> {
                 .a11y(Role::RadioGroup, "Container color")
                 .flex()
                 .flex_wrap()
-                .gap(px(4.))
+                .gap(px(space::XS))
                 .children(colors),
         )
         .child(
             div()
-                .mt(px(12.))
+                .mt(px(space::L))
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .child(
                     div()
                         .flex_1()

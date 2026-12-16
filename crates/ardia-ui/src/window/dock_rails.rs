@@ -10,6 +10,7 @@ use gpui::{
 use crate::UiHost;
 use crate::chrome_slots::{self, DockPanel, SlotId};
 use crate::look::Palette;
+use crate::primitives::tokens::space;
 use crate::scale::px;
 use crate::window::layout::{ChromeLayout, Rect};
 
@@ -183,8 +184,8 @@ fn header(plan: &RailPlan, host: &Arc<dyn UiHost>, window: &WindowId, p: &Palett
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(2.0))
-        .px(px(6.0))
+        .gap(px(space::XXS))
+        .px(px(space::S))
         .border_b(px(1.0))
         .border_color(p.divider)
         .children(plan.panels.iter().enumerate().map(|(index, panel)| {
@@ -201,7 +202,7 @@ fn header(plan: &RailPlan, host: &Arc<dyn UiHost>, window: &WindowId, p: &Palett
                 p.row_hover,
             )
             .debug_selector(move || selector)
-            .px(px(8.0))
+            .px(px(space::M))
             .py(px(3.0))
             .rounded(px(ardia_theme::tokens::concentric(
                 ardia_theme::tokens::radius::tile(),

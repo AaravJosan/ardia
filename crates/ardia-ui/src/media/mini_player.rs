@@ -20,6 +20,7 @@ use crate::media::volume::{PillLook, VolumePill, pill_openness, prune_pills};
 use crate::primitives::controls::{MediaButton, hover_glass_panel, tooltip};
 use crate::primitives::favicon::render_favicon;
 
+use crate::primitives::tokens::space;
 use crate::primitives::{hover_fill::pressed_scale, tokens::press_scale};
 use crate::scale::px;
 use crate::sidebar::motion_clock;
@@ -468,7 +469,7 @@ pub fn time_bar(
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(6.0))
+        .gap(px(space::S))
         .child(tiny(format_time(shown)))
         .map(|this| match duration {
             Some(d) => this

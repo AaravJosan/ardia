@@ -21,6 +21,7 @@ use crate::primitives::favicon::render_favicon;
 use crate::primitives::field_keys::HeldEscape;
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::text_input::InputStyle;
+use crate::primitives::tokens::space;
 use crate::window::browser_window::BrowserWindowView;
 use crate::window::chrome::Chrome;
 use crate::window::layout::Rect;
@@ -583,9 +584,9 @@ fn row(c: &Chrome, spec: RowSpec) -> AnyElement {
     );
     row.debug_selector(move || id.to_string())
         .h(px(SPLIT_ROW_HEIGHT))
-        .mx(px(6.))
-        .px(px(10.))
-        .gap(px(8.))
+        .mx(px(space::S))
+        .px(px(space::ML))
+        .gap(px(space::M))
         .when(highlighted, |this| this.bg(hover_fill))
         .when(hover.is_none(), |this| {
             this.hover(move |s| s.bg(hover_fill))
@@ -679,13 +680,13 @@ pub fn split_empty_state(
             .id("split-empty-field")
             .debug_selector(|| "split-empty-field".into())
             .h(px(SPLIT_ROW_HEIGHT))
-            .mx(px(6.))
-            .px(px(10.))
+            .mx(px(space::S))
+            .px(px(space::ML))
             .rounded(px(SPLIT_ROW_RADIUS))
             .bg(p.row_hover)
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(space::M))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_key_down(|event, _, cx| {
                 note_key_down(&event.keystroke.key, cx.background_executor().now())
@@ -778,9 +779,9 @@ pub fn split_empty_state(
                 .flex_col()
                 .child(
                     div()
-                        .px(px(16.))
-                        .pt(px(4.))
-                        .pb(px(10.))
+                        .px(px(space::XL))
+                        .pt(px(space::XS))
+                        .pb(px(space::ML))
                         .text_size(px(crate::primitives::tokens::type_size::body()))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(TITLE),

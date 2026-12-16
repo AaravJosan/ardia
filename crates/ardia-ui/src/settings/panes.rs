@@ -462,10 +462,10 @@ fn custom_ctrl_tab_note(view: &SettingsWindowView) -> Option<AnyElement> {
     Some(
         div()
             .debug_selector(|| "ctrl-tab-custom-note".into())
-            .mt(px(12.))
+            .mt(px(space::L))
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(space::S))
             .child(
                 div()
                     .flex_1()
@@ -673,16 +673,16 @@ fn version_details(view: &SettingsWindowView) -> AnyElement {
         .children(crate::settings::updates::status_element(view))
         .child(
             div()
-                .mt(px(2.))
+                .mt(px(space::XXS))
                 .text_size(px(crate::primitives::tokens::type_size::caption()))
                 .text_color(p.text_secondary)
                 .child(format!("Chromium {chromium}")),
         )
         .child(
             div()
-                .mt(px(4.))
+                .mt(px(space::XS))
                 .flex()
-                .gap(px(10.))
+                .gap(px(space::ML))
                 .child(link(
                     "version-source",
                     "Source code",
@@ -1226,7 +1226,7 @@ fn picture_card(view: &SettingsWindowView, card: Card) -> AnyElement {
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(8.))
+        .gap(px(space::M))
         .on_click(view.emit.click(msg))
         .child(
             div()
@@ -1261,12 +1261,12 @@ fn picture_card(view: &SettingsWindowView, card: Card) -> AnyElement {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(2.))
+                .gap(px(space::XXS))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(4.))
+                        .gap(px(space::XS))
                         .when(selected, |this| {
                             this.child(icon(Icon::CheckCircleFill, 12., p.form_accent))
                         })
@@ -1363,7 +1363,7 @@ fn cards(
         .id(SharedString::from(format!("cards:{}", row.id)))
         .role(crate::primitives::a11y::Role::RadioGroup)
         .flex()
-        .gap(px(16.))
+        .gap(px(space::XL))
         .children(options.iter().map(|(value, title, caption)| {
             let picture = card_picture(view, row.id, value, top, right);
             picture_card(
@@ -1443,7 +1443,7 @@ fn profile_colour(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
         )
         .into_any_element();
     let editor = div()
-        .p(px(12.))
+        .p(px(space::L))
         .child(te::editor(
             &view.emit,
             &view.host,
@@ -1616,7 +1616,7 @@ fn tab_strip_mode(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
     let keys = crate::keybindings::hint(&view.state, "searchTabs");
     let body = div()
         .flex()
-        .gap(px(16.))
+        .gap(px(space::XL))
         .children(tab_strip_modes(&current, keys.as_deref()).into_iter().map(
             |(value, title, caption)| {
                 let msg = if value == current {
@@ -1658,7 +1658,7 @@ fn tab_indicator(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
     };
     let body = div()
         .flex()
-        .gap(px(16.))
+        .gap(px(space::XL))
         .children(
             CONTAINER_INDICATORS
                 .into_iter()
@@ -1713,7 +1713,7 @@ fn command_bar_placement(view: &SettingsWindowView, row: &'static Row) -> AnyEle
         .when(settings.minimalism_mode, |this| {
             this.child(
                 div()
-                    .mt(px(8.))
+                    .mt(px(space::M))
                     .text_center()
                     .text_size(px(crate::primitives::tokens::type_size::caption()))
                     .text_color(p.text_tertiary)
@@ -1738,7 +1738,7 @@ fn amount_slider(
         .debug_selector(move || format!("slider:{id}"))
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(space::M))
         .children(reset.map(|msg| {
             IconButton::new(SharedString::from(format!("reset:{id}")), Icon::Undo, &p)
                 .size(ardia_theme::tokens::icon_button::S)
@@ -2321,7 +2321,7 @@ fn auto_hide_tabs_control(view: &SettingsWindowView, key: &'static str) -> AnyEl
     div()
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(space::L))
         .children(
             hide_tabs_entry(view)
                 .map(|entry| shortcut_key_fields(view, entry, "tabs-shortcut"))
@@ -2393,7 +2393,7 @@ fn shortcut_list(view: &SettingsWindowView) -> AnyElement {
         div()
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(space::M))
             .child(
                 if view.key_searching {
                     crate::primitives::controls::search_box(
@@ -2446,11 +2446,11 @@ fn shortcut_list(view: &SettingsWindowView) -> AnyElement {
         .when(shown.indices.is_empty(), |this| {
             this.child(
                 div()
-                    .mt(px(32.))
+                    .mt(px(space::HUGE))
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(px(space::S))
                     .text_color(p.text_secondary)
                     .child(icon(Icon::Search, 22., p.text_tertiary))
                     .child(
@@ -2550,7 +2550,7 @@ fn app_icon_picker(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(8.))
+            .gap(px(space::M))
             .tooltip(crate::primitives::controls::tooltip(label, &p))
             .on_click(view.emit.click(Msg::Command(SharedString::from(format!(
                 "settings:appIcon:{id}"
@@ -2582,7 +2582,7 @@ fn app_icon_picker(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(space::XS))
                     .when(selected, |this| {
                         this.child(icon(Icon::CheckCircleFill, 12., p.form_accent))
                     })
@@ -2598,7 +2598,7 @@ fn app_icon_picker(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
     let picker = div()
         .flex()
         .flex_col()
-        .gap(px(10.))
+        .gap(px(space::ML))
         .child(grid)
         .children(view.host.app_icon_note().map(|note| {
             div()
@@ -2661,7 +2661,7 @@ fn custom_control(view: &SettingsWindowView, row: &'static Row, which: Custom) -
         Custom::SeparateDownloads => div()
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(space::M))
             .when(settings.separate_download_folders, |this| {
                 this.child(
                     PushButton::new("profile-folders", "Profiles…", &view.look.p).on_click(
@@ -3058,7 +3058,7 @@ fn buttons_checklist(view: &SettingsWindowView) -> AnyElement {
     div()
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(space::L))
         .child(
             div()
                 .debug_selector(|| "check:showSidebarButton".into())
@@ -3098,7 +3098,7 @@ pub fn kept_site_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
                 .py(px(ROW_PAD_Y))
                 .flex()
                 .items_center()
-                .gap(px(12.))
+                .gap(px(space::L))
                 .child(icon(Icon::Globe, 14., p.icon))
                 .child(
                     div()
@@ -3145,7 +3145,7 @@ pub fn rename_sheet(view: &SettingsWindowView) -> AnyElement {
         .child(
             crate::primitives::controls::text_field(&view.rename_input, &p, false)
                 .debug_selector(|| "rename-field".into())
-                .mt(px(12.)),
+                .mt(px(space::L)),
         )
         .child(dialog_actions(
             None,
@@ -3388,10 +3388,10 @@ pub fn clean_up_sheet(view: &SettingsWindowView, unit: &'static str, invalid: bo
         ))
         .child(
             div()
-                .mt(px(12.))
+                .mt(px(space::L))
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .child(
                     crate::primitives::controls::text_field(&view.sheet_amount, &p, invalid)
                         .debug_selector(|| "clean-up-amount".into())
@@ -3886,10 +3886,10 @@ pub fn what_syncs(view: &SettingsWindowView, synced: usize, all_tabs: usize) -> 
         )
         .child(
             div()
-                .mt(px(8.))
+                .mt(px(space::M))
                 .flex()
                 .flex_col()
-                .gap(px(6.))
+                .gap(px(space::S))
                 .children(items),
         )
         .into_any_element()
@@ -3925,7 +3925,7 @@ fn interface_size(view: &SettingsWindowView) -> AnyElement {
         .relative()
         .flex()
         .items_center()
-        .gap(px(6.))
+        .gap(px(space::S))
         .when(percent != 100, |this| {
             this.child(
                 div()
@@ -4029,7 +4029,7 @@ fn sidebar_text_size(view: &SettingsWindowView, row: &'static Row) -> AnyElement
     div()
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(space::M))
         .when(size != SidebarTextSize::DEFAULT, |this| {
             this.child(
                 div()

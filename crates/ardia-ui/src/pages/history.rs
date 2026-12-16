@@ -567,7 +567,7 @@ impl RenderOnce for HistoryPage {
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .child(
                     div()
                         .text_size(px(crate::primitives::tokens::type_size::small()))
@@ -798,7 +798,7 @@ fn day_header(label: &str, p: &Palette) -> AnyElement {
                 .max_w_full()
                 .h(px(DAY_HEADER))
                 .px(px(HEADER_INSET))
-                .pb(px(8.))
+                .pb(px(space::M))
                 .flex()
                 .flex_col()
                 .justify_end()
@@ -946,7 +946,7 @@ fn history_row(ctx: &Ctx, layout: &HistoryLayout, at: usize, view: &RowView) -> 
                             .debug_selector(move || format!("history-link-{at}"))
                             .flex_1()
                             .min_w_0()
-                            .gap(px(10.))
+                            .gap(px(space::ML))
                             .cursor_pointer()
                             .on_click(move |event: &ClickEvent, window, cx| {
                                 let modifiers = event.modifiers();
@@ -1425,10 +1425,10 @@ fn clear_dialog(
         ))
         .child(
             div()
-                .mt(px(16.))
+                .mt(px(space::XL))
                 .flex()
                 .items_center()
-                .gap(px(10.))
+                .gap(px(space::ML))
                 .child(
                     div()
                         .text_size(px(crate::primitives::tokens::type_size::body()))

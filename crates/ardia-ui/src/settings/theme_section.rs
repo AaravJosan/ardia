@@ -16,6 +16,7 @@ use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{PushButton, Segmented, color_swatch};
 use crate::primitives::icons::Icon;
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::primitives::tokens::{radius, swatch};
 use crate::scale::px;
 use crate::theme_editor::{self as shared, Change, ThemeEditor};
@@ -219,16 +220,16 @@ fn preview(shown: &ShownLook) -> AnyElement {
             div()
                 .absolute()
                 .size_full()
-                .p(px(6.))
+                .p(px(space::S))
                 .flex()
-                .gap(px(6.))
+                .gap(px(space::S))
                 .child(
                     div()
                         .w(px(36.))
-                        .pt(px(4.))
+                        .pt(px(space::XS))
                         .flex()
                         .flex_col()
-                        .gap(px(4.))
+                        .gap(px(space::XS))
                         .children([1.0f32, 0.7, 0.85].into_iter().map(move |share| {
                             div().w(relative(share)).h(px(4.)).rounded_full().bg(line)
                         })),
@@ -313,7 +314,7 @@ fn appearance_row(
     div()
         .flex()
         .flex_col()
-        .gap(px(6.))
+        .gap(px(space::S))
         .child(
             div()
                 .flex()

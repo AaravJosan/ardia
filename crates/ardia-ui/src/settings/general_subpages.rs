@@ -17,6 +17,7 @@ use crate::primitives::text_editing::Substitutions;
 use crate::primitives::text_input::{
     InputEvent, TextInput, multiline_text_field, text_field_style,
 };
+use crate::primitives::tokens::space;
 use crate::primitives::virtual_list::{VirtualItem, virtual_list};
 use crate::settings::SettingsWindowView;
 use crate::settings::data::{self, SettingsCall, SettingsQuery};
@@ -490,7 +491,7 @@ pub fn filter_lists_page(view: &SettingsWindowView) -> AnyElement {
     if let Some((text, error)) = view.sub.list_note.clone() {
         out.push(
             div()
-                .mt(px(6.))
+                .mt(px(space::S))
                 .text_size(px(crate::primitives::tokens::type_size::caption()))
                 .text_color(if error {
                     p.destructive
@@ -573,7 +574,7 @@ pub fn filter_lists_page(view: &SettingsWindowView) -> AnyElement {
     if let Some(blocker) = available {
         out.push(
             div()
-                .mt(px(20.))
+                .mt(px(space::XXL))
                 .text_size(px(crate::primitives::tokens::type_size::caption()))
                 .line_height(px(crate::primitives::tokens::line_height::caption()))
                 .text_color(p.text_tertiary)
@@ -961,10 +962,10 @@ fn my_filters_section(view: &SettingsWindowView) -> Vec<AnyElement> {
     }
     out.push(
         div()
-            .mt(px(8.))
+            .mt(px(space::M))
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(space::M))
             .child(
                 div()
                     .flex_1()
@@ -1223,8 +1224,8 @@ pub fn crash_details_page(view: &SettingsWindowView) -> AnyElement {
                 SentPiece::Title(title) => wrapped(
                     div().mt(px(14.)).child(
                         div()
-                            .mb(px(6.))
-                            .px(px(2.))
+                            .mb(px(space::S))
+                            .px(px(space::XXS))
                             .text_size(px(crate::primitives::tokens::type_size::small()))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.text_secondary)

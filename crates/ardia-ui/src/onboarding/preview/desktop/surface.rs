@@ -1,4 +1,5 @@
 use super::*;
+use crate::primitives::tokens::space;
 
 const WINDOW_RADIUS: f32 = 12.;
 const WINDOW_BORDER: f32 = 1.;
@@ -71,7 +72,7 @@ impl OnboardingWindowView {
                     .when(index == last, |el| {
                         el.child(
                             div()
-                                .ml(px(2.))
+                                .ml(px(space::XXS))
                                 .w(px(9.))
                                 .h(px(19.))
                                 .bg(hsla(art::TERMINAL_CURSOR)),

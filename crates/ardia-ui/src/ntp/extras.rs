@@ -25,6 +25,7 @@ use crate::primitives::controls::{
 };
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::window::chrome::Chrome;
 use crate::window::layout::Rect;
 use crate::winter_icon::themed_app_icon_svg;
@@ -361,10 +362,10 @@ fn check_in(
         .child(
             div()
                 .flex_1()
-                .pl(px(4.))
+                .pl(px(space::XS))
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(space::XXS))
                 .child(
                     div()
                         .truncate()
@@ -377,7 +378,7 @@ fn check_in(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(4.))
+                        .gap(px(space::XS))
                         .child(
                             div()
                                 .text_size(px(crate::primitives::tokens::type_size::small()))
@@ -444,7 +445,7 @@ fn telemetry_ask(
         .child(
             div()
                 .flex()
-                .gap(px(10.))
+                .gap(px(space::ML))
                 .child(
                     div()
                         .flex_none()
@@ -462,7 +463,7 @@ fn telemetry_ask(
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .gap(px(2.))
+                        .gap(px(space::XXS))
                         .child(
                             div()
                                 .text_size(px(crate::primitives::tokens::type_size::body()))
@@ -483,7 +484,7 @@ fn telemetry_ask(
             div()
                 .flex()
                 .justify_end()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .child(
                     PillButton::new("ntp-telemetry-not-now", ASK_NOT_NOW, &layer.p).on_click(
                         move |_, window, cx| {
@@ -653,11 +654,11 @@ fn postcard(
                         .h(px(TOOLTIP_HEIGHT))
                         .rounded(px(postcard::DETAIL_RADIUS))
                         .bg(layer.p.tooltip_fill)
-                        .pl(px(8.))
-                        .pr(px(4.))
+                        .pl(px(space::M))
+                        .pr(px(space::XS))
                         .flex()
                         .items_center()
-                        .gap(px(8.))
+                        .gap(px(space::M))
                         .cursor_pointer()
                         .child(
                             div()
@@ -697,7 +698,7 @@ fn postage_stamp(accent: RgbaColor) -> AnyElement {
         .relative()
         .child(
             div()
-                .p(px(4.))
+                .p(px(space::XS))
                 .border(px(1.5))
                 .border_dashed()
                 .border_color(frame)
@@ -755,8 +756,8 @@ fn notes_page(
     let column = div()
         .relative()
         .flex_1()
-        .pt(px(10.))
-        .pr(px(8.))
+        .pt(px(space::ML))
+        .pr(px(space::M))
         .flex()
         .flex_col()
         .child(div().absolute().right_0().top_0().child(stamp))
@@ -770,7 +771,7 @@ fn notes_page(
         )
         .child(
             div()
-                .mt(px(8.))
+                .mt(px(space::M))
                 .mr(px(PAGE_GUTTER))
                 .text_size(px(crate::primitives::tokens::type_size::body()))
                 .line_height(px(crate::primitives::tokens::line_height::PROSE_BODY))
@@ -780,21 +781,21 @@ fn notes_page(
         .child(
             div()
                 .id("ntp-notes-items")
-                .mt(px(16.))
+                .mt(px(space::XL))
                 .flex_1()
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .gap(px(12.))
-                .pb(px(8.))
+                .gap(px(space::L))
+                .pb(px(space::M))
                 .children(notes.items.iter().map(|item| {
                     div()
-                        .pb(px(10.))
+                        .pb(px(space::ML))
                         .border_b(px(1.))
                         .border_color(hsla(postcard::RULE))
                         .flex()
                         .flex_col()
-                        .gap(px(2.))
+                        .gap(px(space::XXS))
                         .child(
                             div()
                                 .text_size(px(crate::primitives::tokens::type_size::body()))
@@ -853,11 +854,11 @@ fn notes_page(
                         .border(px(0.5))
                         .border_color(hsla(postcard::EDGE))
                         .shadow(vec![shadow(hsla(postcard::SHADOW), 18., 40.)])
-                        .p(px(16.))
+                        .p(px(space::XL))
                         .flex()
                         .when(split, |this| this.flex_row())
                         .when(!split, |this| this.flex_col())
-                        .gap(px(24.))
+                        .gap(px(space::XXXL))
                         .child(art)
                         .child(column)
                         .child(

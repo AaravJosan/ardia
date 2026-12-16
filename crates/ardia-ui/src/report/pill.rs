@@ -11,6 +11,7 @@ use ardia_theme::tokens::media;
 
 use super::format_duration;
 use super::state::{RecordingState, ReportCommand};
+use crate::primitives::tokens::space;
 
 pub const HEIGHT: f32 = 32.0;
 pub const STOP_HEIGHT: f32 = 24.0;
@@ -52,10 +53,10 @@ impl Render for RecordingPillView {
                 div()
                     .h(px(HEIGHT))
                     .pl(px(14.))
-                    .pr(px(4.))
+                    .pr(px(space::XS))
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .gap(px(space::ML))
                     .rounded_full()
                     .bg(hsla(media::HUD))
                     .border(px(0.5))
@@ -73,7 +74,7 @@ impl Render for RecordingPillView {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(6.))
+                            .gap(px(space::S))
                             .child(crate::i18n::t("Recording"))
                             .child(
                                 div()

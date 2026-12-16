@@ -14,6 +14,7 @@ use crate::scale::px;
 
 use super::state::{Recorded, RecordingState, ReportCommand, ReportView, recording_summary};
 use super::{RECORD_HINT, ReportKind, format_bytes, format_duration, tokens};
+use crate::primitives::tokens::space;
 
 pub const PAGES_WARNING: &str = "Pages and Picture in Picture videos can show private things like email, messages or bank details. Only include them if nothing sensitive is on screen. Tab names, addresses and what Ardia itself shows about a page, like suggestions and media controls, always show. WebKit pages with audio or video, where streaming services play, stay black. You'll watch it before it's sent.";
 pub const PRIVATE_NOTE: &str = "Pages always stay hidden when you record a private window. Tab names and addresses still show.";
@@ -53,7 +54,7 @@ pub fn record_section(
         RecordingState::Saving { .. } => div()
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(space::M))
             .child(crate::primitives::controls::spinner(14., p.text_secondary))
             .child(
                 div()
@@ -71,7 +72,7 @@ pub fn record_section(
             div()
                 .flex()
                 .items_center()
-                .gap(px(12.))
+                .gap(px(space::L))
                 .child(
                     PushButton::new("report-record", "Record the problem", p)
                         .icon(Icon::RecordCircle)
@@ -90,7 +91,7 @@ pub fn record_section(
         }
     };
     div()
-        .mt(px(12.))
+        .mt(px(space::L))
         .rounded(px(radius::panel()))
         .bg(p.group_box)
         .border(px(1.))
@@ -120,10 +121,10 @@ fn recorded_row(
         let again = Arc::clone(host);
         let remove = Arc::clone(host);
         div()
-            .mt(px(4.))
+            .mt(px(space::XS))
             .flex()
             .items_center()
-            .gap(px(12.))
+            .gap(px(space::L))
             .child(link(
                 "report-watch-recording",
                 if watching { "Hide" } else { "Watch" },
@@ -147,7 +148,7 @@ fn recorded_row(
         return div()
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(space::M))
             .child(
                 div()
                     .h(px(tokens::PLAYER_HEIGHT))
@@ -162,7 +163,7 @@ fn recorded_row(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(space::M))
                     .child(
                         div()
                             .flex_1()
@@ -197,7 +198,7 @@ fn recorded_row(
                 .absolute()
                 .top(px(4.))
                 .right(px(4.))
-                .px(px(4.))
+                .px(px(space::XS))
                 .rounded(px(radius::control()))
                 .bg(p.scrim)
                 .text_size(px(crate::primitives::tokens::type_size::tiny()))
@@ -211,7 +212,7 @@ fn recorded_row(
     div()
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(space::L))
         .child(thumbnail)
         .child(
             div()
@@ -275,7 +276,7 @@ fn pages_choice(
         div()
             .flex()
             .items_center()
-            .gap(px(4.))
+            .gap(px(space::XS))
             .child(crate::primitives::icons::icon(
                 Icon::Lock,
                 10.,
@@ -295,7 +296,7 @@ fn pages_choice(
     div()
         .flex()
         .items_start()
-        .gap(px(8.))
+        .gap(px(space::M))
         .child(
             Checkbox::new("report-include-pages", on, "Include web pages", p)
                 .disabled(locked || view.private_window)
@@ -308,7 +309,7 @@ fn pages_choice(
         .when(on && !locked, |d| {
             d.child(
                 div()
-                    .mt(px(4.))
+                    .mt(px(space::XS))
                     .flex_none()
                     .size(px(tokens::RECORD_DOT))
                     .rounded_full()

@@ -22,6 +22,7 @@ pub use crate::content::held_viewport::{
 use crate::msg::Msg;
 use crate::primitives::controls::EmptyDrag;
 use crate::primitives::icons::{Icon, icon};
+use crate::primitives::tokens::space;
 use crate::window::chrome::{Chrome, TabDrag};
 use crate::window::layout::Rect;
 
@@ -1241,7 +1242,7 @@ pub fn drop_preview(rect: Rect, side: PaneDropSide, stacked: bool) -> gpui::Stat
         .flex()
         .items_center()
         .justify_center()
-        .px(px(12.))
+        .px(px(space::L))
         .child(
             div()
                 .w(px(22.))
@@ -1258,7 +1259,7 @@ pub fn drop_preview(rect: Rect, side: PaneDropSide, stacked: bool) -> gpui::Stat
         .when(labelled, |this| {
             this.child(
                 div()
-                    .ml(px(6.))
+                    .ml(px(space::S))
                     .min_w_0()
                     .truncate()
                     .text_size(px(crate::primitives::tokens::type_size::body()))

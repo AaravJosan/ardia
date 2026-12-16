@@ -19,6 +19,7 @@ use crate::look::Palette;
 
 use crate::primitives::controls::{EmptyDrag, PopUp};
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::scale::px;
 
 type Slide = Rc<dyn Fn(f64, bool, &mut Window, &mut App)>;
@@ -387,14 +388,14 @@ impl ThemeEditor {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(8.))
+            .gap(px(space::M))
             .child(div().flex_1().child(bar))
             .children(trailing);
         if self.stacked {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(6.))
+                .gap(px(space::S))
                 .child(label(title, &self.p))
                 .child(control)
                 .into_any_element()
@@ -403,7 +404,7 @@ impl ThemeEditor {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(10.))
+                .gap(px(space::ML))
                 .child(div().w(px(LABEL)).child(label(title, &self.p)))
                 .child(div().flex_1().child(control))
                 .into_any_element()
@@ -664,7 +665,7 @@ impl ThemeEditor {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(space::XS))
                     .when_some(reset, |this, reset| {
                         this.child(crate::primitives::controls::PushButton::caption_link(
                             SharedString::from(format!("{}-reset", self.id)),
@@ -788,7 +789,7 @@ impl ThemeEditor {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(10.))
+            .gap(px(space::ML))
             .child(control)
             .child(
                 div()
@@ -800,7 +801,7 @@ impl ThemeEditor {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(6.))
+                .gap(px(space::S))
                 .child(label("Direction", &p))
                 .child(row)
                 .into_any_element()
@@ -847,7 +848,7 @@ impl ThemeEditor {
             .when(full, |this| this.flex_none())
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(space::M))
             .child(self.pad())
             .child(self.lightness())
             .child(self.hex_entry())
@@ -893,7 +894,7 @@ impl ThemeEditor {
             .when(full, |this| {
                 this.flex_wrap().debug_selector(|| "theme-editor".into())
             })
-            .gap(px(16.))
+            .gap(px(space::XL))
             .text_color(self.p.text)
             .font_weight(FontWeight::NORMAL)
             .child(stops)

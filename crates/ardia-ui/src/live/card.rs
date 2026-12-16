@@ -19,6 +19,7 @@ use crate::primitives::tokens::radius;
 use crate::scale::px;
 
 use super::{ago, tokens};
+use crate::primitives::tokens::space;
 
 pub const PR_WIDTH: f32 = 300.0;
 pub const DOC_WIDTH: f32 = 280.0;
@@ -234,7 +235,7 @@ fn status_line(
     div()
         .flex()
         .items_center()
-        .gap(px(6.))
+        .gap(px(space::S))
         .child(symbol(
             ctx.host,
             name,
@@ -321,7 +322,7 @@ fn ci_bar(checks: &[PullRequestCheck], colors: &LiveColors) -> AnyElement {
         .rounded(px(CI_BAR / 2.))
         .overflow_hidden()
         .flex()
-        .gap(px(2.))
+        .gap(px(space::XXS))
         .bg(colors.ci_track)
         .when(success > 0, |this| {
             this.child(part(0, success, colors.success))
@@ -364,7 +365,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
     let header = div()
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(space::M))
         .child(avatar(
             ctx,
             pr.author_avatar.as_deref(),
@@ -413,7 +414,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
         div()
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .gap(px(space::S))
             .child(ci_bar(&pr.checks, &colors))
             .child(status_line(ctx, name, color, summary.text))
             .children(failing.iter().take(shown).map(|check| {
@@ -482,7 +483,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
         div()
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(space::M))
             .child(div().flex_1().child(status_line(
                 ctx,
                 "exclamationmark.triangle.fill",
@@ -536,7 +537,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(4.))
+            .gap(px(space::XS))
             .children(pr.labels.iter().take(3).map(|label| {
                 let parsed = parse_hex_color(&label.color);
                 let fill = parsed
@@ -602,7 +603,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
                 .flex_wrap()
                 .items_center()
                 .justify_between()
-                .gap(px(10.))
+                .gap(px(space::ML))
                 .child(
                     inline_action(
                         "live-comments",
@@ -684,12 +685,12 @@ fn doc_preview(ctx: &CardContext, item: &LiveItem) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap(px(6.))
+        .gap(px(space::S))
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .child(
                     div()
                         .flex_none()

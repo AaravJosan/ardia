@@ -2,6 +2,7 @@ use ardia_state::settings::ContainerIndicator;
 use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div};
 
 use crate::look::Palette;
+use crate::primitives::tokens::space;
 use crate::scale::px;
 use crate::settings::mini_window::Look;
 use crate::sidebar::row_look::{ContainerMark, container_wash_inset};
@@ -43,7 +44,7 @@ pub fn preview(p: &Palette, style: ContainerIndicator) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .gap(px(4.))
+        .gap(px(space::XS))
         .child(tab(plain, None))
         .child(tab(plain, Some(style)))
         .child(tab(plain, None))

@@ -10,6 +10,7 @@ use crate::primitives::controls::IconButton;
 use crate::primitives::fade_label::fade_label;
 use crate::primitives::favicon::render_favicon;
 use crate::primitives::icons::{Icon, icon};
+use crate::primitives::tokens::space;
 use crate::window::chrome::Chrome;
 
 pub const SMALL_BAR_BUTTON: f32 = 28.0;
@@ -187,8 +188,8 @@ pub fn page_label(c: &Chrome, tab: &Tab, hovered: bool) -> AnyElement {
         .size_full()
         .flex()
         .items_center()
-        .gap(px(8.))
-        .px(px(8.))
+        .gap(px(space::M))
+        .px(px(space::M))
         .rounded(px(FIELD_RADIUS))
         .when(hovered, |this| this.bg(p.toolbar_hover))
         .child(leading)

@@ -25,6 +25,7 @@ use super::{
     guests_label, is_calendar_url, is_meeting, join_link, join_title, meeting_countdown,
     related_links, related_links_tooltip, relative_time, tokens,
 };
+use crate::primitives::tokens::space;
 
 pub const PREVIEW_WIDTH: f32 = 300.0;
 pub const JOINABLE_BEFORE_MS: i64 = 10 * 60_000;
@@ -173,7 +174,7 @@ pub fn overlapping_avatars(p: &Palette, people: &[&Participant]) -> AnyElement {
         .when(people.len() > shown, |d| {
             d.child(
                 div()
-                    .ml(px(4.))
+                    .ml(px(space::XS))
                     .text_size(px(crate::primitives::tokens::type_size::tiny()))
                     .text_color(p.text_secondary)
                     .child(format!("+{}", people.len() - shown)),
@@ -224,7 +225,7 @@ pub fn calendar_preview(
     let header = div()
         .flex()
         .items_center()
-        .mb(px(8.))
+        .mb(px(space::M))
         .mt(px(-2.))
         .child(
             div()
@@ -235,7 +236,7 @@ pub fn calendar_preview(
         )
         .child(
             div()
-                .ml(px(6.))
+                .ml(px(space::S))
                 .text_size(px(crate::primitives::tokens::type_size::small()))
                 .text_color(p.text_secondary)
                 .child(preview_date(now)),
@@ -278,12 +279,12 @@ pub fn calendar_preview(
     };
     let body: AnyElement = match preview_body(view, now) {
         PreviewBody::SignIn { blocked: true } => div()
-            .py(px(4.))
+            .py(px(space::XS))
             .child(note(view.request_error.clone().unwrap_or_else(|| "Allow Ardia in System Settings › Privacy & Security › Calendars to see your meetings here.".into())))
             .child(settings_link())
             .into_any_element(),
         PreviewBody::SignIn { blocked: false } => div()
-            .py(px(4.))
+            .py(px(space::XS))
             .child(
                 div()
                     .text_size(px(crate::primitives::tokens::type_size::small()))
@@ -306,18 +307,18 @@ pub fn calendar_preview(
             )
             .when_some(view.request_error.clone(), |d, failure| d.child(note(failure)).child(settings_link()))
             .into_any_element(),
-        PreviewBody::Empty(text) => div().py(px(6.)).text_size(px(crate::primitives::tokens::type_size::small())).text_color(p.text_secondary).child(text).into_any_element(),
+        PreviewBody::Empty(text) => div().py(px(space::S)).text_size(px(crate::primitives::tokens::type_size::small())).text_color(p.text_secondary).child(text).into_any_element(),
         PreviewBody::Events { all_day, timed } => div()
             .flex()
             .flex_col()
-            .gap(px(2.))
+            .gap(px(space::XXS))
             .children(all_day.iter().map(|e| {
                 div()
                     .h(px(ALL_DAY_ROW))
-                    .px(px(4.))
+                    .px(px(space::XS))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(space::M))
                     .child(div().size(px(7.)).rounded(px(radius::control() / 2.)).bg(hex_color(&e.color)))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(crate::primitives::tokens::type_size::small())).text_color(p.text_secondary).child(super::alert_title(e).to_owned()))
                     .child(div().text_size(px(crate::primitives::tokens::type_size::caption())).text_color(p.text_tertiary).child(crate::i18n::t("All day")))
@@ -340,7 +341,7 @@ pub fn calendar_preview(
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(2.))
+                            .gap(px(space::XXS))
                             .child(div().truncate().text_size(px(crate::primitives::tokens::type_size::body())).font_weight(FontWeight::MEDIUM).text_color(p.text).child(super::alert_title(e).to_owned()))
                             .child(
                                 div()
@@ -442,7 +443,7 @@ pub(crate) fn next_meeting_badge(p: &Palette, text: &str, key: &str) -> AnyEleme
         .child(
             div()
                 .h(px(14.))
-                .px(px(4.))
+                .px(px(space::XS))
                 .rounded(px(ardia_theme::tokens::capsule(14.)))
                 .bg(fill)
                 .border(px(1.))
@@ -477,7 +478,7 @@ pub fn meeting_time_label(
     let colors = live_colors(p);
     Some(
         div()
-            .mr(px(4.))
+            .mr(px(space::XS))
             .text_size(px(crate::primitives::tokens::type_size::caption()))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(if countdown.urgent {
@@ -566,10 +567,10 @@ pub fn meeting_alert(
         crate::primitives::controls::POPOVER_BORDER
     };
     let actions = div()
-        .mt(px(2.))
+        .mt(px(space::XXS))
         .flex()
         .flex_col()
-        .gap(px(6.))
+        .gap(px(space::S))
         .map(|d| match (&link, &calendar_tab) {
             (Some((_, provider)), _) => d.child(join_chip(
                 host,
@@ -635,13 +636,13 @@ pub fn meeting_alert(
             .p(px(tokens::ALERT_PADDING - border))
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(space::M))
             .child(alert_dismiss_button(p, emit, dismiss, border))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(px(space::S))
                     .pr(px(tokens::ALERT_HEADER_RESERVE))
                     .child(
                         div()
@@ -681,7 +682,7 @@ pub fn meeting_alert(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(px(space::XXS))
                     .child(
                         div()
                             .text_size(px(crate::primitives::tokens::type_size::title()))
@@ -703,7 +704,7 @@ pub fn meeting_alert(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
+                        .gap(px(space::M))
                         .child(overlapping_avatars(p, &people))
                         .child(
                             div()
@@ -821,7 +822,7 @@ pub fn calendar_card(c: &crate::window::chrome::Chrome, tab: &Tab) -> Option<Any
     let now = chrono::Utc::now().timestamp_millis();
     Some(
         div()
-            .p(px(12.))
+            .p(px(space::L))
             .rounded(px(radius::panel()))
             .bg(crate::primitives::theme_bridge::hsla(theme.roles.panel))
             .border(px(0.5))

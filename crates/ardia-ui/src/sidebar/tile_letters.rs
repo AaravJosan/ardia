@@ -16,6 +16,7 @@ use crate::msg::{Emit, Msg};
 use crate::primitives::controls::{shadow, text_field_box};
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput};
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::window::chrome::Chrome;
 
 pub const WIDTH: f32 = 236.0;
@@ -310,7 +311,7 @@ impl Render for LettersView {
                 div()
                     .flex()
                     .justify_end()
-                    .gap(px(6.))
+                    .gap(px(space::S))
                     .child(
                         pill("cancel", "Cancel", false)
                             .on_click(cx.listener(|view, _, window, _| view.close(window))),

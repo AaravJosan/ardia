@@ -14,6 +14,7 @@ use crate::settings::SettingsWindowView;
 use super::live_folders::{source_icon, source_of};
 use super::parts::{command, field, form_field};
 use super::{ConnectProgress, DeviceCode, Field, LiveConnect, text};
+use crate::primitives::tokens::space;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectSheet {
@@ -398,7 +399,7 @@ fn body(view: &SettingsWindowView, sheet: &ConnectSheet, cx: &gpui::App) -> Vec<
                     help(view, DEVICE_HELP),
                     div()
                         .debug_selector(|| "device-code".into())
-                        .mt(px(16.))
+                        .mt(px(space::XL))
                         .text_center()
                         .font_family(crate::look::mono_font())
                         .text_size(px(crate::primitives::tokens::type_size::display()))
@@ -441,7 +442,13 @@ fn body(view: &SettingsWindowView, sheet: &ConnectSheet, cx: &gpui::App) -> Vec<
                 !filled || sheet.busy,
                 "connectGo",
             )));
-            out.push(div().my(px(16.)).h(px(1.)).bg(p.divider).into_any_element());
+            out.push(
+                div()
+                    .my(px(space::XL))
+                    .h(px(1.))
+                    .bg(p.divider)
+                    .into_any_element(),
+            );
             out.push(help(view, GITHUB_OAUTH_HELP));
             out.extend(fields(view, sheet.source, &[Field::ClientId]));
             let has_client = !value(Field::ClientId).trim().is_empty();
@@ -521,7 +528,7 @@ pub fn sheet(view: &SettingsWindowView, sheet: &ConnectSheet, cx: &gpui::App) ->
         ))
         .child(
             div()
-                .mt(px(12.))
+                .mt(px(space::L))
                 .flex()
                 .flex_col()
                 .children(body(view, sheet, cx)),

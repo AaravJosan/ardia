@@ -478,8 +478,8 @@ impl LittleSearchView {
         )
         .h(px(ROW_HEIGHT))
         .mx(px(LIST_PADDING))
-        .px(px(12.))
-        .gap(px(10.))
+        .px(px(ardia_theme::tokens::space::L))
+        .gap(px(ardia_theme::tokens::space::ML))
         .rounded(px(crate::omnibox::view::ROW_RADIUS))
         .cursor_pointer()
         .on_click(cx.listener(move |this, _, window, cx| this.pick(index, window, cx)))
@@ -498,7 +498,7 @@ impl LittleSearchView {
                 .min_w_0()
                 .flex()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(ardia_theme::tokens::space::M))
                 .overflow_hidden()
                 .child(
                     div()
@@ -603,7 +603,7 @@ impl Render for LittleSearchView {
                             .px(px(18.0))
                             .flex()
                             .items_center()
-                            .gap(px(12.0))
+                            .gap(px(ardia_theme::tokens::space::L))
                             .child(
                                 div()
                                     .flex_none()

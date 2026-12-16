@@ -8,6 +8,7 @@ use gpui::{
 
 use crate::look::Palette;
 use crate::primitives::icons::{Icon, icon};
+use crate::primitives::tokens::space;
 use crate::scale::px;
 use crate::settings::mini_window::{LARGE, Layout, Look, MiniWindow};
 
@@ -115,7 +116,7 @@ fn strip(
             div()
                 .flex_none()
                 .h(px(HEIGHT + 2.0))
-                .px(px(2.0))
+                .px(px(space::XXS))
                 .rounded(px((HEIGHT + 2.0) / 2.0))
                 .bg(colors.faint)
                 .flex()

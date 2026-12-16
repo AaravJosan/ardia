@@ -87,7 +87,7 @@ fn counter(find: &FindState, c: &Chrome, live: bool) -> Option<AnyElement> {
                 .flex_wrap()
                 .justify_center()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(space::S))
                 .font_features(crate::primitives::fade_label::tabular_digits())
                 .child(div().text_color(p.text).child(active.to_string()))
                 .child(divider(12., p.divider))
@@ -297,7 +297,7 @@ fn replace_row(
         .flex_wrap()
         .items_center()
         .justify_center()
-        .gap(px(4.))
+        .gap(px(space::XS))
         .when_some(row.note.filter(|note| note.shown_at(now)), |this, note| {
             this.child(ReplaceFeedback {
                 remaining: Duration::from_millis((REPLACE_NOTE_MS - (now - note.at_ms)) as u64),
@@ -421,7 +421,7 @@ fn find_row(
                 div()
                     .flex_none()
                     .size(px(16.))
-                    .mr(px(4.))
+                    .mr(px(space::XS))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -473,7 +473,7 @@ fn find_row(
             .child(field.mx(px(margin)).h(px(BUTTON_BOX)))
             .child(actions)
     } else {
-        row.pl(px(12.))
+        row.pl(px(space::L))
             .pr(px(right))
             .items_center()
             .child(field.flex_1().min_w(px(72.)))
@@ -511,7 +511,7 @@ pub fn find_bar(
         .flex_wrap()
         .justify_center()
         .items_center()
-        .gap(px(2.))
+        .gap(px(space::XXS))
         .child(
             find_button("find-previous", Icon::ChevronUp, c, live)
                 .disabled(none)
@@ -537,7 +537,7 @@ pub fn find_bar(
                 .on_click(c.emit.click(Msg::FindIn(pane.tab.clone(), FindMsg::Next))),
         )
         .when(width >= DECORATED_WIDTH, |this| {
-            this.child(div().mx(px(4.)).child(divider(18., p.divider)))
+            this.child(div().mx(px(space::XS)).child(divider(18., p.divider)))
         })
         .child(
             find_button("find-close", Icon::XMark, c, live)

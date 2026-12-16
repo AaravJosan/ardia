@@ -20,6 +20,7 @@ use super::parts::{
     Choice, RowSpec, block, command, field, group, popup, section_header, section_header_with,
 };
 use super::rules::{ANY_APP, app_choices, group_choices, profile_choices, rule_row};
+use crate::primitives::tokens::space;
 
 pub const USUAL: &str = "usual";
 pub const FALLBACK_GROUP_CLOSED: &str =
@@ -453,14 +454,14 @@ pub fn blocks(view: &SettingsWindowView) -> Vec<Block> {
         block(
             vec!["automations.linkFallback", "automations.linkFallbackGroup"],
             div()
-                .mt(px(16.))
+                .mt(px(space::XL))
                 .child(fallback_group(view))
                 .into_any_element(),
         ),
         block(
             vec!["automations.testLink"],
             div()
-                .mt(px(16.))
+                .mt(px(space::XL))
                 .child(test_group(view, &hooks))
                 .into_any_element(),
         ),

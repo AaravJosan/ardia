@@ -23,6 +23,7 @@ use crate::primitives::hairline::gradient_hairline;
 use crate::primitives::hover_fill::pressed_scale;
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::outer_glow::outer_glow;
+use crate::primitives::tokens::space;
 use crate::primitives::unread::unread_count;
 use crate::sidebar::away_title;
 use crate::sidebar::drag::{self, DragKind, DropContext, DropSpot, Ghost, RowTarget};
@@ -1219,11 +1220,11 @@ pub fn split_preview(c: &Chrome, tab: &Tab, look: drag::PreviewLook, active: boo
         .h(px(height))
         .rounded(px(corner))
         .bg(rest)
-        .pl(px(6.))
-        .pr(px(2.))
+        .pl(px(space::S))
+        .pr(px(space::XXS))
         .flex()
         .items_center()
-        .gap(px(4.))
+        .gap(px(space::XS))
         .child(render_favicon(
             &c.favicon(tab),
             c.look.icon_points(14.),
@@ -1238,11 +1239,11 @@ pub fn split_preview(c: &Chrome, tab: &Tab, look: drag::PreviewLook, active: boo
         .h(px(height))
         .rounded(px(corner))
         .bg(empty)
-        .pl(px(6.))
-        .pr(px(2.))
+        .pl(px(space::S))
+        .pr(px(space::XXS))
         .flex()
         .items_center()
-        .gap(px(4.))
+        .gap(px(space::XS))
         .when_some(dragged, |d, moving| {
             d.child(render_favicon(
                 &c.favicon(&moving),
@@ -1917,11 +1918,11 @@ fn split_row_preview(
         .child(
             place((1.0 - look.to_left) * tabs.len() as f32 * pitch)
                 .bg(empty)
-                .pl(px(6.))
-                .pr(px(2.))
+                .pl(px(space::S))
+                .pr(px(space::XXS))
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(px(space::XS))
                 .when_some(dragged, |d, moving| {
                     d.child(render_favicon(
                         &c.favicon(&moving),
@@ -1938,11 +1939,11 @@ fn split_row_preview(
         .children(tabs.iter().enumerate().map(|(i, tab)| {
             place(i as f32 * pitch + shift)
                 .bg(rest)
-                .pl(px(6.))
-                .pr(px(2.))
+                .pl(px(space::S))
+                .pr(px(space::XXS))
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(px(space::XS))
                 .child(render_favicon(
                     &c.favicon(tab),
                     c.look.icon_points(14.),

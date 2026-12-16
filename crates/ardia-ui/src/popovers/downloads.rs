@@ -171,6 +171,7 @@ pub fn status_line(download: &Download, exists: bool) -> String {
 }
 
 use crate::pages::downloads::file_exists;
+use crate::primitives::tokens::space;
 
 fn list_key(window: &ardia_state::WindowId) -> SharedString {
     SharedString::from(format!("downloads-popover:{window}"))
@@ -313,15 +314,20 @@ fn row(c: &Chrome, download: &Download) -> AnyElement {
                         .child(name),
                 )
                 .when(downloading && !blocked, |this| {
-                    this.child(div().mt(px(4.)).mb(px(2.)).child(progress_bar(
-                        progress.max(PROGRESS_MIN),
-                        p.progress_track.opacity(0.4),
-                        if download.paused {
-                            p.text_tertiary
-                        } else {
-                            p.accent
-                        },
-                    )))
+                    this.child(
+                        div()
+                            .mt(px(space::XS))
+                            .mb(px(space::XXS))
+                            .child(progress_bar(
+                                progress.max(PROGRESS_MIN),
+                                p.progress_track.opacity(0.4),
+                                if download.paused {
+                                    p.text_tertiary
+                                } else {
+                                    p.accent
+                                },
+                            )),
+                    )
                 })
                 .child(
                     div()

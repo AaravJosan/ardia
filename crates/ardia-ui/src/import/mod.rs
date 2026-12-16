@@ -1176,7 +1176,7 @@ fn select_row(
         .debug_selector(move || selector)
         .min_h(px(46.))
         .px(px(14.))
-        .py(px(8.))
+        .py(px(space::M))
         .items_center()
         .gap(px(space::ML))
         .border_b(px(0.5))

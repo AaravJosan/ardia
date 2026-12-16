@@ -11,6 +11,7 @@ use gpui::{
 
 use crate::primitives::glass::{self, GlassState};
 use crate::primitives::glass_glow::gradient_rim;
+use crate::primitives::tokens::space;
 use crate::scale::px;
 use crate::sidebar::tab_switcher::motion::{self, FrameSample, focus_proximity, lerp};
 use crate::sidebar::tab_switcher::{
@@ -637,10 +638,10 @@ fn render_capsule_pill(args: &DeckRenderArgs<'_>, viewport_width: f32) -> Option
                 div()
                     .relative()
                     .size_full()
-                    .px(px(10.0))
+                    .px(px(space::ML))
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(space::S))
                     .child(div().flex_none().child(tab_switcher::render_tab_glyph(
                         c,
                         active_tab,

@@ -26,6 +26,7 @@ use crate::primitives::fade_label::fade_label;
 use crate::primitives::favicon::{favicon_of, render_favicon};
 use crate::primitives::icons::Icon;
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::scale::px;
 use crate::sidebar::group_list::motion::group_ui;
 use crate::sidebar::group_list::{
@@ -351,7 +352,7 @@ fn trailing(x: &Ctx, item: &Item, completion: Option<Completion>) -> Option<AnyE
         let (_, color) = completion_glyph(state, &x.colors);
         return Some(
             div()
-                .mr(px(4.))
+                .mr(px(space::XS))
                 .text_size(px(x.c.points(11.)))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(color)
@@ -575,7 +576,7 @@ fn live_item_row(x: &Ctx, item: &Item, in_stack: bool) -> AnyElement {
         )
         .when_some(stacked, |this, stack| {
             this.child(
-                div().ml(px(4.)).child(
+                div().ml(px(space::XS)).child(
                     badge(stack.position.to_string(), c.p)
                         .tone(crate::primitives::controls::BadgeTone::Chip),
                 ),
@@ -653,7 +654,7 @@ fn section_title(c: &Chrome, title: &str) -> AnyElement {
         .h(px(SECTION_HEIGHT))
         .px(px(sidebar::ROW_CONTENT_LEFT))
         .pt(px(SECTION_HEIGHT - 2. - CAPTION_LINE))
-        .pb(px(2.))
+        .pb(px(space::XXS))
         .text_size(px(c.points(11.)))
         .line_height(px(CAPTION_LINE))
         .font_weight(FontWeight::SEMIBOLD)
@@ -687,7 +688,7 @@ fn note_row(x: &Ctx, note: &Note) -> AnyElement {
         press.is_some(),
     )
     .pr(px(sidebar::ROW_TRAILING))
-    .gap(px(6.))
+    .gap(px(space::S))
     .when_some(press, |this, press| this.on_click(send(x.sink, press)))
     .map(|this| match note {
         Note::Loading => this.child(
@@ -800,7 +801,7 @@ fn stack_block(x: &Ctx, id: &str, repo: &str, items: &[Item]) -> (AnyElement, f3
         "Collapse pull request stack"
     })
     .aria_expanded(!collapsed)
-    .pr(px(8.))
+    .pr(px(space::M))
     .on_click(send(
         x.sink,
         LiveCommand::ToggleStack {
@@ -837,7 +838,7 @@ fn stack_block(x: &Ctx, id: &str, repo: &str, items: &[Item]) -> (AnyElement, f3
             .truncate()
             .child(format!("{short} stack")),
     )
-    .child(div().mr(px(4.)).child(HoverSwap {
+    .child(div().mr(px(space::XS)).child(HoverSwap {
         key: key.clone(),
         rest: Some(badge(items.len().to_string(), c.p).into_any_element()),
         over: hide,
@@ -944,8 +945,8 @@ fn header(x: &Ctx) -> AnyElement {
             div()
                 .flex()
                 .items_center()
-                .mr(px(2.))
-                .gap(px(4.))
+                .mr(px(space::XXS))
+                .gap(px(space::XS))
                 .when(collapsed && !x.data.unread.is_empty(), |this| {
                     this.child(dot(7., p.accent))
                 })

@@ -105,12 +105,12 @@ pub fn inline_incognito_pill(c: &Chrome, ink: ToolbarInk) -> AnyElement {
         .flex_none()
         .h(px(20.))
         .px(px(7.))
-        .mr(px(4.))
+        .mr(px(space::XS))
         .rounded_full()
         .bg(c.p.toolbar_hover)
         .flex()
         .items_center()
-        .gap(px(4.))
+        .gap(px(space::XS))
         .text_size(px(crate::primitives::tokens::type_size::small()))
         .text_color(ink.secondary)
         .tooltip(crate::primitives::controls::tooltip(
@@ -142,12 +142,12 @@ pub fn floating_incognito_overlay(c: &Chrome, card: Rect) -> Option<AnyElement> 
             .top(px(card.y + c.layout.toolbar + 8.0))
             .right(px(right_inset))
             .h(px(22.))
-            .px(px(8.))
+            .px(px(space::M))
             .rounded_full()
             .bg(c.p.toolbar_hover)
             .flex()
             .items_center()
-            .gap(px(4.))
+            .gap(px(space::XS))
             .text_size(px(crate::primitives::tokens::type_size::small()))
             .text_color(c.p.text_secondary)
             .tooltip(crate::primitives::controls::tooltip(
@@ -815,6 +815,7 @@ pub fn dark_site_glass(ink: &ToolbarInk) -> bool {
 }
 
 mod address_glass;
+use crate::primitives::tokens::space;
 use address_glass::address_glass;
 
 pub fn glass_lit(ink: &ToolbarInk, look: &crate::look::Look) -> Hsla {
@@ -876,7 +877,7 @@ fn empty_field_text(c: &Chrome) -> AnyElement {
     div()
         .flex()
         .items_center()
-        .gap(px(6.0))
+        .gap(px(space::S))
         .min_w_0()
         .child(icon(Icon::Search, 13.0, c.p.placeholder))
         .child(
@@ -1958,7 +1959,7 @@ fn stock_pane_bar(
                 .max_w(px(plan.field_width.max(0.0)))
                 .overflow_hidden()
                 .h(px(row.field))
-                .px(px(8.))
+                .px(px(space::M))
                 .rounded(px(row.field_radius))
                 .flex()
                 .items_center()

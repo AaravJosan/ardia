@@ -3,6 +3,7 @@ use crate::primitives::tokens::radius;
 use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div, prelude::*, relative};
 
 use crate::look::Palette;
+use crate::primitives::tokens::space;
 use crate::scale::px;
 
 pub const CHROME_RADIUS: f32 = radius::CHROME;
@@ -593,8 +594,8 @@ pub fn style(look: &crate::look::Look, glass: bool) -> AnyElement {
     let tiles = div()
         .flex_1()
         .flex()
-        .gap(px(8.))
-        .p(px(4.))
+        .gap(px(space::M))
+        .p(px(space::XS))
         .children((0..3).map(move |index| {
             let tile_div = div()
                 .relative()

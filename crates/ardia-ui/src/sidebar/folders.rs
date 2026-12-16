@@ -16,6 +16,7 @@ use gpui::{
 use crate::msg::Msg;
 use crate::primitives::fade_label::fade_label;
 use crate::primitives::icons::{Icon, icon};
+use crate::primitives::tokens::space;
 use crate::scale::{points, px};
 use crate::sidebar::drag_motion::{ROOM_OMEGA, Slide};
 use crate::sidebar::motion_clock;
@@ -485,9 +486,9 @@ fn panel_body(
                     cx,
                 );
             })
-            .px(px(6.))
-            .pt(px(2.))
-            .pb(px(6.))
+            .px(px(space::S))
+            .pt(px(space::XXS))
+            .pb(px(space::S))
             .text_size(px(c.points(11.)))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.text_secondary)

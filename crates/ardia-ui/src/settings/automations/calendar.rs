@@ -12,6 +12,7 @@ use crate::settings::SettingsWindowView;
 use crate::settings::panes::Block;
 
 use super::parts::{Choice, RowSpec, block, command, group, popup, section_header};
+use crate::primitives::tokens::space;
 
 pub const ALERT_LEADS: &[(&str, &str)] = &[
     ("never", "Never"),
@@ -288,11 +289,11 @@ fn calendar_list(
 ) -> AnyElement {
     let p = view.look.p;
     div()
-        .py(px(6.))
+        .py(px(space::S))
         .child(
             div()
-                .ml(px(12.))
-                .mb(px(2.))
+                .ml(px(space::L))
+                .mb(px(space::XXS))
                 .text_size(px(crate::primitives::tokens::type_size::caption()))
                 .line_height(px(crate::primitives::tokens::line_height::caption()))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -396,11 +397,11 @@ pub fn blocks(view: &SettingsWindowView) -> Vec<Block> {
     } else if connected {
         div()
             .debug_selector(|| "calendar-none".into())
-            .mt(px(16.))
+            .mt(px(space::XL))
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(6.))
+            .gap(px(space::S))
             .child(symbol_icon("calendar", Icon::Clock, 24., p.text_tertiary))
             .child(
                 div()

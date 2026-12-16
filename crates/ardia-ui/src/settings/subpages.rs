@@ -12,6 +12,7 @@ use crate::primitives::controls::{ButtonKind, IconButton, PushButton, Toggle, te
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::list::{Row, group};
 use crate::primitives::text_input::{InputEvent, TextInput, focus_input, text_field_style};
+use crate::primitives::tokens::space;
 use crate::primitives::virtual_list::virtual_list;
 use crate::settings::SettingsWindowView;
 use crate::settings::data::{
@@ -544,7 +545,7 @@ fn passwords_page(view: &SettingsWindowView, profile: &ProfileId) -> AnyElement 
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .child(icon(Icon::LockFill, 26., p.text_tertiary))
                 .child(
                     div()
@@ -1311,7 +1312,7 @@ fn engine_row(
             .flex_row()
             .items_center()
             .justify_end()
-            .gap(px(4.))
+            .gap(px(space::XS))
             .child(icon(Icon::Check, 11., p.form_accent))
             .child(
                 div()
@@ -1730,7 +1731,7 @@ fn extension_page(view: &SettingsWindowView, profile: &ProfileId, id: &str) -> A
         .child(header(&p, "Settings", None, None))
         .child(group(&p, settings_rows))
         .child(
-            div().mt(px(20.)).flex().child(
+            div().mt(px(space::XXL)).flex().child(
                 button(
                     view,
                     "ext-remove",
@@ -3576,7 +3577,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(space::XS))
                     .child(
                         div()
                             .text_size(px(crate::primitives::tokens::type_size::body()))
@@ -3609,7 +3610,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(space::XS))
                     .child(
                         div()
                             .debug_selector(|| "pw-shown".into())
@@ -3683,7 +3684,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                     &p,
                 ))
                 .child(
-                    div().mt(px(20.)).child(group(
+                    div().mt(px(space::XXL)).child(group(
                         &p,
                         [
                             row("pw-website", &p)
@@ -3737,7 +3738,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                     None,
                     &p,
                 ))
-                .child(div().mt(px(20.)).child(group(&p, rows)))
+                .child(div().mt(px(space::XXL)).child(group(&p, rows)))
                 .child(dialog_actions(
                     delete,
                     None,
@@ -3759,7 +3760,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(space::XS))
                     .child(sheet_field(
                         &p,
                         fields.first(),
@@ -3784,7 +3785,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(space::XS))
                     .child(
                         div()
                             .text_size(px(crate::primitives::tokens::type_size::body()))
@@ -3840,7 +3841,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
             let expiry = div()
                 .flex()
                 .flex_row()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .child(menu_popup(
                     view,
                     "cardMonth".into(),
@@ -3879,7 +3880,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                     leading,
                     &p,
                 ))
-                .child(div().mt(px(20.)).child(group(
+                .child(div().mt(px(space::XXL)).child(group(
                     &p,
                     [
                         sheet_row(&p, "card-number".into(), "Card Number", number),
@@ -3916,7 +3917,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .child(div().flex_1().min_w_0().child(field(3)))
                 .when_some(color_preview, |this, swatch| this.child(swatch));
             let delete_cmd = if is_site {

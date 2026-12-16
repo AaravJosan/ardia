@@ -9,6 +9,7 @@ use crate::settings::SettingsWindowView;
 use crate::settings::panes::Block;
 
 use super::parts::{RowSpec, block, command, group, section_header};
+use crate::primitives::tokens::space;
 
 pub const ACCOUNTS: [LiveSourceId; 5] = [
     LiveSourceId::Github,
@@ -304,7 +305,7 @@ fn github_controls(
     div()
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(space::M))
         .child(github_token_button(view))
         .child(primary)
         .into_any_element()
@@ -475,7 +476,7 @@ pub fn blocks(view: &SettingsWindowView) -> Vec<Block> {
         div()
             .flex()
             .flex_col()
-            .gap(px(20.))
+            .gap(px(space::XXL))
             .children(folders.iter().map(|folder| folder_group(view, folder)))
             .into_any_element()
     };

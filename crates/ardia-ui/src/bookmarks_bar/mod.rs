@@ -33,6 +33,7 @@ use crate::pages::bookmarks::edits;
 use crate::pages::bookmarks::open::{self, OpenAll, OpenMode};
 use crate::primitives::controls::tooltip_raw;
 use crate::primitives::favicon::{Favicon, favicon_of, render_favicon, resolve_favicon};
+use crate::primitives::tokens::space;
 use crate::window::chrome::{Chrome, TabDrag};
 use crate::window::layout::{ChromeLayout, Rect};
 
@@ -1166,7 +1167,7 @@ impl RenderOnce for BarView {
         } else if children.is_empty() {
             row = row.child(
                 div()
-                    .ml(px(4.))
+                    .ml(px(space::XS))
                     .text_size(px(fit::text()))
                     .text_color(ink.secondary.opacity(0.75))
                     .child(BAR_HINT),
@@ -1237,7 +1238,7 @@ impl RenderOnce for BarView {
                     div()
                         .w(px(1.))
                         .h(px(fit::DIVIDER_HEIGHT))
-                        .mx(px(6.))
+                        .mx(px(space::S))
                         .bg(ink.divider),
                 )
                 .child(

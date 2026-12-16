@@ -1747,7 +1747,7 @@ pub fn row(
         .py(px(crate::settings::panes::ROW_PAD_Y))
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(space::L))
         .children(glyph)
         .child(
             div()
@@ -1766,7 +1766,7 @@ pub fn row(
                 .when_some(detail, |this, detail| {
                     this.child(
                         div()
-                            .mt(px(2.))
+                            .mt(px(space::XXS))
                             .text_size(px(crate::primitives::tokens::type_size::caption()))
                             .line_height(px(crate::primitives::tokens::line_height::caption()))
                             .text_color(p.text_secondary)

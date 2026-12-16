@@ -10,6 +10,7 @@ use gpui::{
 
 use crate::content::toolbar::ink_for;
 use crate::host::UiHost;
+use crate::primitives::tokens::space;
 use crate::window::chrome::Chrome;
 use crate::window::layout::{ChromeLayout, Rect};
 
@@ -282,7 +283,7 @@ pub fn collapsed_bar(
                 .flex()
                 .items_center()
                 .justify_center()
-                .gap(px(4.))
+                .gap(px(space::XS))
                 .opacity(label_fade(p))
                 .child(
                     crate::primitives::controls::PushButton::surface(

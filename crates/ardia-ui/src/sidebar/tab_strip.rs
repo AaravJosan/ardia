@@ -34,6 +34,7 @@ use crate::primitives::glass_states::{
 };
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::sidebar::pinned_grid::click;
 use crate::sidebar::row_look;
 use crate::sidebar::strip_layout::*;
@@ -1051,7 +1052,7 @@ fn strip_split_preview(
         .flex()
         .items_center()
         .when(compact, |d| d.justify_center())
-        .gap(px(4.))
+        .gap(px(space::XS))
         .child(render_favicon(&c.favicon(tab), 14.0, c.p))
         .when(!compact, |d| {
             d.child(
@@ -1071,7 +1072,7 @@ fn strip_split_preview(
         .flex()
         .items_center()
         .when(compact, |d| d.justify_center())
-        .gap(px(4.))
+        .gap(px(space::XS))
         .when_some(dragged, |d, moving| {
             d.child(render_favicon(&c.favicon(&moving), 14.0, c.p))
                 .when(!compact, |d| {
@@ -1668,7 +1669,7 @@ fn split_chip(c: &Chrome, tabs: &[TabId], width: f32) -> AnyElement {
                 .when(i == 0, |this| this.pl(px(CHIP_PAD_LEFT)))
                 .when(i + 1 == count, |this| this.pr(px(CHIP_PAD_RIGHT)))
                 .when(i == 0, |this| {
-                    this.child(div().flex_none().w(px(14.)).mr(px(4.)).child(icon(
+                    this.child(div().flex_none().w(px(14.)).mr(px(space::XS)).child(icon(
                         if vertical {
                             Icon::SplitVertical
                         } else {
@@ -1682,7 +1683,7 @@ fn split_chip(c: &Chrome, tabs: &[TabId], width: f32) -> AnyElement {
                     this.child(
                         div()
                             .flex_none()
-                            .mx(px(6.))
+                            .mx(px(space::S))
                             .w(px(0.5))
                             .h(px(16.))
                             .bg(site.map_or(p.text_tertiary, |s| s.divider)),
@@ -1841,7 +1842,7 @@ fn folder_member(c: &Chrome, id: &GroupId, tabs: &[TabId], tab_width: f32) -> An
         )
         .child(
             div()
-                .ml(px(4.))
+                .ml(px(space::XS))
                 .child(icon(Icon::ChevronDown, 8., ink.alpha(0.6))),
         );
     let chip = folder_chip_width(c, id);

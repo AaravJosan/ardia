@@ -19,6 +19,7 @@ use crate::plugins::markdown::{Block, Span, parse_markdown};
 use crate::primitives::controls::PushButton;
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput};
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::primitives::virtual_list::{self, VirtualItem};
 use crate::sidebar::motion_clock;
 use ardia_theme::tokens::{DARK, concentric, radius};
@@ -448,7 +449,7 @@ impl NativeWidget for TextInputWidget {
                 .flex()
                 .items_center()
                 .h(px(28.0))
-                .px(px(8.0))
+                .px(px(space::M))
                 .rounded(px(concentric(radius::tile(), 2.0)))
                 .border_1()
                 .border_color(border),
@@ -541,7 +542,7 @@ impl NativeWidget for VirtualListWidget {
                     hover,
                 )
                 .h(px(row))
-                .px(px(8.0))
+                .px(px(space::M))
                 .text_color(text)
                 .on_click(move |_, _, _| {
                     emitter.emit("select", &json!(index));
@@ -590,7 +591,7 @@ fn block(block: &Block, text: Hsla, muted: Hsla, code: Hsla, depth: usize) -> An
             .child(spans_text(spans))
             .into_any_element(),
         Block::Code { text: body, .. } => div()
-            .p(px(8.0))
+            .p(px(space::M))
             .rounded(px(concentric(radius::tile(), 2.0)))
             .bg(code)
             .text_size(px(crate::primitives::tokens::type_size::small()))
@@ -601,7 +602,7 @@ fn block(block: &Block, text: Hsla, muted: Hsla, code: Hsla, depth: usize) -> An
         Block::List { ordered, items } => div()
             .flex()
             .flex_col()
-            .gap(px(2.0))
+            .gap(px(space::XXS))
             .children(items.iter().enumerate().map(|(index, item)| {
                 let marker = if *ordered {
                     format!("{}.", index + 1)
@@ -610,7 +611,7 @@ fn block(block: &Block, text: Hsla, muted: Hsla, code: Hsla, depth: usize) -> An
                 };
                 div()
                     .flex()
-                    .gap(px(6.0))
+                    .gap(px(space::S))
                     .pl(px(12.0 * item.depth as f32))
                     .text_size(px(crate::primitives::tokens::type_size::body()))
                     .text_color(text)
@@ -619,12 +620,12 @@ fn block(block: &Block, text: Hsla, muted: Hsla, code: Hsla, depth: usize) -> An
             }))
             .into_any_element(),
         Block::Quote(blocks) if depth < 4 => div()
-            .pl(px(10.0))
+            .pl(px(space::ML))
             .border_l_2()
             .border_color(muted)
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(px(space::S))
             .children(
                 blocks
                     .iter()
@@ -656,7 +657,7 @@ impl NativeWidget for MarkdownWidget {
                 .debug_selector(|| "shell-markdown".to_owned())
                 .flex()
                 .flex_col()
-                .gap(px(8.0)),
+                .gap(px(space::M)),
             cx.style,
         )
         .children(blocks.iter().map(|item| block(item, text, muted, code, 0)))
@@ -1258,8 +1259,8 @@ impl NativeWidget for ModalWidget {
             .flex()
             .flex_row()
             .justify_end()
-            .gap(px(8.0))
-            .pt(px(8.0));
+            .gap(px(space::M))
+            .pt(px(space::M));
         if let Some(cancel) = cancel_label {
             actions = actions.child(PushButton::tinted(
                 SharedString::from(format!("{:?}-cancel", cx.id)),
@@ -1293,7 +1294,7 @@ impl NativeWidget for ModalWidget {
             .border_color(border)
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(space::M))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(!title.is_empty(), |this| {
                 this.child(

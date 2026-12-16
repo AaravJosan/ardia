@@ -26,6 +26,7 @@ use crate::primitives::controls::{
 };
 use crate::primitives::icons::Icon;
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::primitives::tokens::{Curve, SpringPair, Tween, duration};
 use crate::profiles::layer::{PeopleMsg, ProfilePlace};
 use crate::profiles::{PROFILE_SYMBOLS, profile_badge, tokens as profile_tokens};
@@ -195,7 +196,7 @@ fn extra_row(
         .py(px(ROW_PAD_Y))
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(space::L))
         .children(leading)
         .child(
             div()
@@ -213,7 +214,7 @@ fn extra_row(
                 .when_some(detail, |this, detail| {
                     this.child(
                         div()
-                            .mt(px(2.))
+                            .mt(px(space::XXS))
                             .text_size(px(crate::primitives::tokens::type_size::caption()))
                             .line_height(px(crate::primitives::tokens::line_height::caption()))
                             .text_color(p.text_secondary)
@@ -296,7 +297,7 @@ pub fn icon_control(view: &SettingsWindowView) -> AnyElement {
     div()
         .flex()
         .items_center()
-        .gap(px(6.))
+        .gap(px(space::S))
         .children(remove)
         .child(change)
         .into_any_element()
@@ -904,7 +905,7 @@ pub fn profile_bar(view: &SettingsWindowView) -> AnyElement {
                 .mt(px(BAR_TOP))
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(space::S))
                 .child(tray)
                 .child(
                     div()
@@ -1149,11 +1150,11 @@ impl RenderOnce for ProfileTray {
             .child(
                 div()
                     .h_full()
-                    .pl(px(4.))
-                    .pr(px(8.))
+                    .pl(px(space::XS))
+                    .pr(px(space::M))
                     .flex()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(px(space::S))
                     .child(profile_badge(&*self.host, found, PILL_BADGE))
                     .child(
                         div()

@@ -13,6 +13,7 @@ use super::model::{
 
 use crate::chrome_slots::inspection;
 use crate::look::Palette;
+use crate::primitives::tokens::space;
 
 pub const REFRESH: Duration = Duration::from_millis(500);
 pub const CONSOLE_SHOWN: usize = 30;
@@ -137,8 +138,8 @@ fn button(
 
 fn heading(text: impl Into<SharedString>, p: &Palette) -> AnyElement {
     div()
-        .pt(px(8.0))
-        .pb(px(2.0))
+        .pt(px(space::M))
+        .pb(px(space::XXS))
         .text_size(px(crate::primitives::tokens::type_size::caption()))
         .text_color(p.text_secondary)
         .child(text.into())
@@ -179,13 +180,13 @@ fn process_row(
     div()
         .flex()
         .flex_col()
-        .gap(px(2.0))
+        .gap(px(space::XXS))
         .child(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(space::M))
                 .child(div().flex_1().min_w_0().child(line(summary, p.text)))
                 .child(button(
                     format!("inspector-kill:{plugin}:{runtime}:{process}"),
@@ -231,9 +232,9 @@ fn slot_row(
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(space::M))
         .mx(px(-4.0))
-        .px(px(4.0))
+        .px(px(space::XS))
         .rounded(px(ardia_theme::tokens::radius::control()))
         .when_hovered(hovered, p.divider)
         .on_hover(cx.listener(move |view, entered: &bool, _, cx| {
@@ -284,12 +285,12 @@ fn plugin_card(
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(space::M))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(13.0))
+                    .text_size(px(crate::primitives::tokens::type_size::body()))
                     .text_color(p.text)
                     .truncate()
                     .child(format!(
@@ -409,8 +410,8 @@ fn plugin_card(
         )))
         .flex()
         .flex_col()
-        .gap(px(2.0))
-        .p(px(12.0))
+        .gap(px(space::XXS))
+        .p(px(space::L))
         .rounded(px(ardia_theme::tokens::radius::tile()))
         .bg(p.card)
         .border_1()
@@ -428,7 +429,7 @@ impl Render for PluginInspectorView {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(space::M))
             .child(
                 div()
                     .flex_1()
@@ -492,8 +493,8 @@ impl Render for PluginInspectorView {
             .size_full()
             .flex()
             .flex_col()
-            .gap(px(10.0))
-            .p(px(16.0))
+            .gap(px(space::ML))
+            .p(px(space::XL))
             .bg(p.panel)
             .overflow_y_scroll()
             .child(header)
@@ -515,7 +516,7 @@ impl Render for PluginInspectorView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(space::M))
                     .child(
                         div()
                             .flex_1()
@@ -567,7 +568,7 @@ impl Render for PluginInspectorView {
                 div()
                     .id("inspector-safe-mode-banner")
                     .debug_selector(|| "inspector-safe-mode-banner".into())
-                    .p(px(10.0))
+                    .p(px(space::ML))
                     .rounded(px(ardia_theme::tokens::radius::tile()))
                     .bg(p.warning.opacity(0.15))
                     .text_color(p.text)

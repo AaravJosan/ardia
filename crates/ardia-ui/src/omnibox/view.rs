@@ -43,6 +43,7 @@ use crate::primitives::text_input::{
     AcceptCompletion, Backspace, Copy, InputStyle, NextLine, PreviousLine,
 };
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::window::chrome::Chrome;
 use crate::window::layout::{ARC_FIELD_GAP, ARC_FIELD_ROW, Rect};
 
@@ -578,7 +579,7 @@ fn suggestion_row(
                     .debug_selector(move || format!("suggestion-hint-{index}"))
                     .flex()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(space::XS))
                     .flex_shrink(1.0)
                     .min_w_0()
                     .max_w(px(180.))

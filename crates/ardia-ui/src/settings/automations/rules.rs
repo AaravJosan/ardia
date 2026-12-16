@@ -24,6 +24,7 @@ use crate::settings::SettingsWindowView;
 
 use super::parts::{Choice, RowSpec, anchored_menu, command, field, sheet_popup};
 use super::{Field, text};
+use crate::primitives::tokens::space;
 
 pub const ANY_APP: &str = "any";
 pub const OTHER_APP: &str = "other";
@@ -576,10 +577,10 @@ pub(super) fn group_choices(
 fn line(view: &SettingsWindowView, label: &'static str, control: AnyElement) -> AnyElement {
     let p = view.look.p;
     div()
-        .mt(px(12.))
+        .mt(px(space::L))
         .flex()
         .items_center()
-        .gap(px(10.))
+        .gap(px(space::ML))
         .child(
             div()
                 .w(px(LABEL_WIDTH))
@@ -594,7 +595,7 @@ fn line(view: &SettingsWindowView, label: &'static str, control: AnyElement) -> 
 
 fn below(control: AnyElement) -> AnyElement {
     div()
-        .mt(px(6.))
+        .mt(px(space::S))
         .ml(px(LABEL_WIDTH + 10.))
         .child(control)
         .into_any_element()

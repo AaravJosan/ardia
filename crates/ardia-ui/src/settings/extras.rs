@@ -21,6 +21,7 @@ use crate::primitives::icons::{Icon, symbol_icon};
 use crate::primitives::list::{Row, group};
 use crate::primitives::shapes::{IconTile, IconTileSize};
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput};
+use crate::primitives::tokens::space;
 use crate::scale::px;
 use crate::settings::SettingsWindowView;
 use crate::settings::data::{InstalledExtension, SettingsQuery};
@@ -150,7 +151,7 @@ pub fn setup_code_row(view: &SettingsWindowView) -> AnyElement {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(space::M))
                     .child(
                         text_field(&view.extras.setup_input, &p, false)
                             .debug_selector(|| "setup-code-field".into())
@@ -521,7 +522,7 @@ fn official_row(view: &SettingsWindowView, plugin: &OfficialPlugin) -> AnyElemen
     let title = div()
         .flex()
         .items_baseline()
-        .gap(px(6.))
+        .gap(px(space::S))
         .child(
             div()
                 .text_size(px(crate::primitives::tokens::type_size::body()))
@@ -539,7 +540,7 @@ fn official_row(view: &SettingsWindowView, plugin: &OfficialPlugin) -> AnyElemen
         });
     let description = (!shown.coming_soon && !line.is_empty()).then(|| {
         div()
-            .mt(px(2.))
+            .mt(px(space::XXS))
             .text_size(px(crate::primitives::tokens::type_size::caption()))
             .line_height(px(crate::primitives::tokens::line_height::caption()))
             .text_color(if failed {
@@ -572,7 +573,7 @@ fn official_row(view: &SettingsWindowView, plugin: &OfficialPlugin) -> AnyElemen
     let controls = div()
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(space::L))
         .when(
             !shown.installed && shown.busy && shown.status.is_some(),
             |this| this.child(spinner(14., p.text_secondary)),
@@ -866,8 +867,8 @@ pub fn inspector_link(view: &SettingsWindowView) -> Option<AnyElement> {
     Some(
         div()
             .debug_selector(|| "plugins-inspector".to_owned())
-            .mt(px(8.))
-            .px(px(6.))
+            .mt(px(space::M))
+            .px(px(space::S))
             .child(
                 PushButton::new("plugins-open-inspector", "Open Plugin Inspector", &p)
                     .kind(ButtonKind::Link)
@@ -891,8 +892,8 @@ pub fn plugin_title(view: &SettingsWindowView) -> Option<SharedString> {
 pub(crate) fn section(_: &crate::look::Palette, title: &'static str) -> AnyElement {
     div()
         .mt(px(subpages::SECTION_TOP))
-        .mb(px(6.))
-        .px(px(6.))
+        .mb(px(space::S))
+        .px(px(space::S))
         .text_size(px(crate::primitives::tokens::type_size::body()))
         .font_weight(FontWeight::SEMIBOLD)
         .child(crate::i18n::t(title))
@@ -975,7 +976,7 @@ pub fn plugin_page(view: &SettingsWindowView, name: &str) -> AnyElement {
                 .child(
                     div()
                         .flex()
-                        .gap(px(8.))
+                        .gap(px(space::M))
                         .child(
                             PushButton::new("plugin-show-log", "Show Log", &p)
                                 .on_click(view.emit.click(cmd(format!("log:{name}")))),
@@ -1113,8 +1114,8 @@ pub fn plugin_page(view: &SettingsWindowView, name: &str) -> AnyElement {
 
 fn intro(p: &crate::look::Palette, text: &str) -> AnyElement {
     div()
-        .px(px(6.))
-        .mb(px(4.))
+        .px(px(space::S))
+        .mb(px(space::XS))
         .text_size(px(crate::primitives::tokens::type_size::small()))
         .line_height(px(crate::primitives::tokens::line_height::small()))
         .text_color(p.text_secondary)

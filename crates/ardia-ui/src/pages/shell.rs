@@ -7,6 +7,7 @@ use gpui::{
 use crate::look::Palette;
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::text_input::{InputStyle, TextInput};
+use crate::primitives::tokens::space;
 
 pub const SEARCH_MAX_WIDTH: f32 = 480.0;
 
@@ -41,7 +42,7 @@ pub fn empty_state(glyph: Icon, title: impl Into<SharedString>, p: &Palette) -> 
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(8.))
+        .gap(px(space::M))
         .pb(px(EMPTY_LIFT))
         .child(
             div()
@@ -103,7 +104,7 @@ pub fn page_header(
                         .w_full()
                         .max_w(px(SEARCH_MAX_WIDTH))
                         .h(px(28.))
-                        .px(px(8.))
+                        .px(px(space::M))
                         .rounded(px(ardia_theme::tokens::concentric(
                             ardia_theme::tokens::radius::field(),
                             ardia_theme::tokens::hairline::PANEL * 2.,
@@ -113,7 +114,7 @@ pub fn page_header(
                         .border_color(p.field_border)
                         .flex()
                         .items_center()
-                        .gap(px(6.))
+                        .gap(px(space::S))
                         .child(icon(Icon::Search, 12., p.text_tertiary))
                         .child(div().flex_1().min_w_0().child(search)),
                 )
@@ -126,7 +127,7 @@ pub fn page_header(
                 .flex()
                 .justify_end()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .children(actions),
         )
         .into_any_element()

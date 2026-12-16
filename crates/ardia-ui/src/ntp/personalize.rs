@@ -15,6 +15,7 @@ use crate::msg::{Emit, Msg};
 use crate::primitives::controls::{RadioLook, Segmented, radio, tooltip};
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::space;
 use crate::window::chrome::Chrome;
 
 pub const INSET: f32 = 16.0;
@@ -153,7 +154,7 @@ fn mini_window(kind: TabLayout, side: SidebarSide, p: &Palette) -> AnyElement {
         .p(px(5.))
         .flex()
         .flex_col()
-        .gap(px(4.))
+        .gap(px(space::XS))
         .children(bars.map(|share| {
             div()
                 .h(px(bar_height))
@@ -168,7 +169,7 @@ fn mini_window(kind: TabLayout, side: SidebarSide, p: &Palette) -> AnyElement {
         .px(px(5.))
         .flex()
         .items_center()
-        .gap(px(4.))
+        .gap(px(space::XS))
         .children(bars.map(|share| {
             div()
                 .h(px(bar_height))
@@ -218,8 +219,8 @@ fn layout_card(
     crate::primitives::controls::PushButton::choice(id, title, selected)
         .debug_selector(move || id.into())
         .flex_1()
-        .p(px(10.))
-        .gap(px(10.))
+        .p(px(space::ML))
+        .gap(px(space::ML))
         .flex()
         .flex_col()
         .rounded(px(radius::panel()))
@@ -248,7 +249,7 @@ fn layout_card(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .child(radio(selected, RadioLook::Form, p))
                 .child(
                     div()
@@ -513,7 +514,7 @@ fn panel(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(px(space::XS))
                 .child(
                     div()
                         .text_size(px(crate::primitives::tokens::type_size::title()))
@@ -545,7 +546,7 @@ fn panel(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(8.))
+                .gap(px(space::M))
                 .child(
                     div()
                         .text_size(px(crate::primitives::tokens::type_size::small()))
@@ -556,13 +557,13 @@ fn panel(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(10.))
+                        .gap(px(space::ML))
                         .child(
                             div()
                                 .id("personalize-tab-layout")
                                 .a11y(crate::primitives::a11y::Role::RadioGroup, "Tab layout")
                                 .flex()
-                                .gap(px(10.))
+                                .gap(px(space::ML))
                                 .child(layout_card(
                                     "personalize-layout-sidebar",
                                     TabLayout::Sidebar,
@@ -588,7 +589,7 @@ fn panel(
                         )
                         .child(
                             div()
-                                .px(px(4.))
+                                .px(px(space::XS))
                                 .flex()
                                 .items_center()
                                 .justify_between()

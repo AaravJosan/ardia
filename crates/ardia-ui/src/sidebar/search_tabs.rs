@@ -17,6 +17,7 @@ use crate::msg::Msg;
 use crate::primitives::fade_label::fade_label;
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput, focus_input};
+use crate::primitives::tokens::space;
 use crate::primitives::virtual_list::{self, Align, VirtualItem, virtual_list};
 use crate::window::browser_window::BrowserWindowView;
 use crate::window::chrome::Chrome;
@@ -1002,7 +1003,7 @@ pub fn panel(c: &Chrome) -> Option<AnyElement> {
                             .px(px(FIELD_PAD))
                             .flex()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(px(space::S))
                             .child(
                                 div()
                                     .flex_none()
