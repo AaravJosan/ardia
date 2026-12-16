@@ -385,6 +385,11 @@ fn bundled_content_blocker_options_open_ardia_filter_lists_not_its_dashboard(
                 sections: &sections,
                 toast_focus: None,
             };
+            assert!(
+                crate::omnibox::extension_candidates(&view.host.extensions(&window.id))
+                    .iter()
+                    .any(|candidate| candidate.id == blocker && candidate.options)
+            );
             find_menu_item(&extension_entries(&c, blocker), "options")
                 .msgs
                 .clone()

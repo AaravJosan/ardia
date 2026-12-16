@@ -989,7 +989,7 @@ fn bundled_content_blocker_detail_options_open_filter_lists(cx: &mut TestAppCont
         json!({"extensions": [{
             "id": blocker,
             "name": "uBlock Origin",
-            "version": "1.77.4.44",
+            "version": "1.77.4.43",
             "enabled": true,
             "location": "HELIUM_COMPONENT",
             "mayModify": true
