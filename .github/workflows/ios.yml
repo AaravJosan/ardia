@@ -203,7 +203,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [ardiakit-browser, ardiakit-design, ardiakit-sync, phone-and-sync]
+        suite: [ardiakit, phone-and-sync]
     env:
       SCRATCH: ${{ github.workspace }}/.ci
     steps:
@@ -232,7 +232,7 @@ jobs:
           echo "xcode=$(xcodebuild -version | awk '/Build version/ { print $3 }')" >> "$GITHUB_OUTPUT"
           echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - id: swiftpm-ardiakit
-        if: startsWith(matrix.suite, 'ardiakit-')
+        if: matrix.suite == 'ardiakit'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .ci/ardiakit
@@ -259,18 +259,10 @@ jobs:
         if: matrix.suite == 'phone-and-sync'
         run: node apps/phone/scripts/bundle-shared.mjs --check
       - name: ArdiaKit tests
-        if: startsWith(matrix.suite, 'ardiakit-')
+        if: matrix.suite == 'ardiakit'
         env:
           LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
-          SUITE: ${{ matrix.suite }}
-        run: |
-          case "$SUITE" in
-            ardiakit-browser) filter='ArdiaSharedTests|ArdiaBrowserTests' ;;
-            ardiakit-design) filter='ArdiaDesignTests|ArdiaPasswordsTests' ;;
-            ardiakit-sync) filter='ArdiaSyncTests' ;;
-            *) echo "::error::unknown suite $SUITE"; exit 1 ;;
-          esac
-          swift test -j "$(sysctl -n hw.ncpu)" --package-path packages/phone/ios/ArdiaKit --scratch-path "$SCRATCH/ardiakit" --filter "$filter" --no-parallel
+        run: swift test -j "$(sysctl -n hw.ncpu)" --package-path packages/phone/ios/ArdiaKit --scratch-path "$SCRATCH/ardiakit" --no-parallel
       - name: The phone's Swift tests
         if: matrix.suite == 'phone-and-sync'
         run: |
@@ -280,7 +272,7 @@ jobs:
       - name: Sync core tests
         if: matrix.suite == 'phone-and-sync'
         run: swift test -j "$(sysctl -n hw.ncpu)" --package-path packages/sync --scratch-path "$SCRATCH/sync"
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.suite == 'ardiakit-browser' && steps.swiftpm-ardiakit.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.suite == 'ardiakit' && steps.swiftpm-ardiakit.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .ci/ardiakit
