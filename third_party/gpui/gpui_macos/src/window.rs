@@ -738,7 +738,7 @@ pub(crate) struct MacWindowState {
     instance_buffer_pool: renderer::Context,
     drawable_parking: drawable_parking::DrawableParking,
     drawable_acquisition: frame_drawable::Acquisition,
-    idle_park_scheduled: bool,
+    idle_park_task: Option<gpui::Task<()>>,
     last_frame_at: std::time::Instant,
     first_frame: first_frame::FirstFrame,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
@@ -824,6 +824,7 @@ pub(crate) struct MacWindowState {
     unpresented_frames: u32,
     layouts_held_for_present: u64,
     pending_drawable_size: Option<Size<DevicePixels>>,
+    zoom_drawable_size: Option<Size<DevicePixels>>,
     deferred_presents:
         deferred_presents::DeferredPresents<renderer::DeferredPresent, native_views::Layout>,
     deferred_present_delivery: Option<deferred_presents::DeferredPresentDelivery>,
@@ -916,7 +917,7 @@ impl MacWindowState {
             return false;
         }
         self.last_frame_at = std::time::Instant::now();
-        !self.idle_park_scheduled
+        self.idle_park_task.is_none()
     }
 
     fn unpainted_base(&self) -> f32 {
@@ -1307,6 +1308,7 @@ impl MacWindowState {
     }
 
     fn park_drawables(&mut self) {
+        self.idle_park_task.take();
         drawable_parking::park_layer(
             &mut self.drawable_parking,
             &mut self.renderer,
@@ -1326,10 +1328,10 @@ impl MacWindowState {
         drawable_parking::unpark_layer(&mut self.drawable_parking, &mut self.renderer)
     }
 
-    fn update_can_draw(
-        &mut self,
+    fn current_drawable_size(
+        &self,
         drawable: &objc2::runtime::ProtocolObject<dyn objc2_quartz_core::CAMetalDrawable>,
-    ) -> bool {
+    ) -> Option<Size<DevicePixels>> {
         let texture = objc2_quartz_core::CAMetalDrawable::texture(drawable);
         let drawable_size = size(
             DevicePixels(objc2_metal::MTLTexture::width(&*texture) as i32),
@@ -1340,8 +1342,18 @@ impl MacWindowState {
                 .pending_drawable_size
                 .is_some_and(|expected| !first_frame::drawable_fits(drawable_size, expected))
         {
-            return false;
+            return None;
         }
+        Some(drawable_size)
+    }
+
+    fn update_can_draw(
+        &mut self,
+        drawable: &objc2::runtime::ProtocolObject<dyn objc2_quartz_core::CAMetalDrawable>,
+    ) -> bool {
+        let Some(drawable_size) = self.current_drawable_size(drawable) else {
+            return false;
+        };
         drawable_parking::update_can_draw(
             &mut self.drawable_parking,
             &mut self.renderer,
@@ -1356,11 +1368,9 @@ impl MacWindowState {
         if self.keeps_drawables_parked() {
             return false;
         }
-        let texture = objc2_quartz_core::CAMetalDrawable::texture(drawable);
-        let drawable_size = size(
-            DevicePixels(objc2_metal::MTLTexture::width(&*texture) as i32),
-            DevicePixels(objc2_metal::MTLTexture::height(&*texture) as i32),
-        );
+        let Some(drawable_size) = self.current_drawable_size(drawable) else {
+            return false;
+        };
         drawable_parking::acquired_can_draw(
             &mut self.drawable_parking,
             &mut self.renderer,
@@ -1376,6 +1386,7 @@ impl MacWindowState {
     }
 
     fn stop_deferred_presents(&mut self) {
+        self.idle_park_task.take();
         self.renderer.set_deferred_present_ready(None);
         self.deferred_presents.clear();
         drop(self.deferred_present_delivery.take());
@@ -1397,6 +1408,9 @@ impl MacWindowState {
     }
 
     fn set_drawable_size(&mut self, drawable_size: Size<DevicePixels>) {
+        let drawable_size = self
+            .zoom_drawable_size
+            .map_or(drawable_size, |zoom| zoom.max(&drawable_size));
         self.pending_drawable_size = Some(drawable_size);
         if let Some(glass) = &mut self.liquid_glass {
             glass.invalidate_frames();
@@ -1405,7 +1419,10 @@ impl MacWindowState {
             effects.invalidate_frames();
         }
         self.deferred_presents.invalidate_geometry();
-        if let Some(drawable_size) = self.drawable_parking.resize(drawable_size) {
+        if let Some(drawable_size) = self.drawable_parking.resize(drawable_size)
+            && (self.zoom_drawable_size.is_none()
+                || drawable_parking::layer_drawable_size(&self.renderer) != Some(drawable_size))
+        {
             self.renderer.update_drawable_size(drawable_size);
         }
     }
@@ -1769,7 +1786,7 @@ impl MacWindow {
                 instance_buffer_pool: renderer_context,
                 drawable_parking,
                 drawable_acquisition: frame_drawable::Acquisition::default(),
-                idle_park_scheduled: false,
+                idle_park_task: None,
                 last_frame_at: std::time::Instant::now(),
                 first_frame: first_frame::FirstFrame::from_env(),
                 request_frame_callback: None,
@@ -1852,6 +1869,7 @@ impl MacWindow {
                 unpresented_frames: 0,
                 layouts_held_for_present: 0,
                 pending_drawable_size: None,
+                zoom_drawable_size: None,
                 deferred_presents: Default::default(),
                 deferred_present_delivery: None,
                 cached_view_frame: Cell::new(None),
@@ -2126,15 +2144,8 @@ impl MacWindow {
             this.pending_material_motion = onset;
             this.renderer.set_presents_with_transaction(true);
         }
-        let resizing = this.pending_drawable_size.is_some();
         drop(this);
-        let mut drawable = self.usable_drawable(frame_drawable::next_drawable(&self.0));
-        if resizing
-            && let frame_drawable::FrameDrawable::Acquired(acquired) = &drawable
-            && !self.0.lock().update_can_draw(acquired)
-        {
-            drawable = frame_drawable::FrameDrawable::Unavailable;
-        }
+        let drawable = self.usable_drawable(frame_drawable::next_drawable(&self.0));
         let composited = if onset {
             composited_groups::Prepared::none()
         } else {
@@ -2473,6 +2484,60 @@ impl Drop for MacWindow {
 fn if_window_not_closed(closed: Arc<AtomicBool>, f: impl FnOnce()) {
     if !closed.load(Ordering::Acquire) {
         f();
+    }
+}
+
+fn zoom_window(state: &Rc<Mutex<MacWindowState>>, fill: bool) {
+    let mut lock = state.lock();
+    if lock.zoom_drawable_size.is_some() {
+        return;
+    }
+    let window = lock.native_window;
+    let was_occluded = lock.drawable_parking.is_occlusion_parked();
+    lock.unpark_drawables();
+    let current = lock.content_size().to_device_pixels(lock.scale_factor());
+    let target = lock
+        .native_window()
+        .screen()
+        .map(|screen| {
+            let visible = screen.visibleFrame().size;
+            size(px(visible.width as f32), px(visible.height as f32))
+                .to_device_pixels(lock.scale_factor())
+        })
+        .unwrap_or(current);
+    let capacity = current.max(&target);
+    lock.zoom_drawable_size = Some(capacity);
+    if was_occluded || capacity != current {
+        lock.set_drawable_size(capacity);
+        gesture_present::present_resize(state, lock);
+        if state.lock().closed.load(Ordering::Acquire) {
+            return;
+        }
+    } else {
+        drop(lock);
+    }
+    unsafe {
+        let supports_fill: Bool = msg_send![window, respondsToSelector: sel!(_zoomFill:)];
+        if fill && supports_fill.as_bool() {
+            let _: () = msg_send![window, _zoomFill: ptr::null_mut::<AnyObject>()];
+        } else {
+            let _: () = msg_send![window, zoom: ptr::null_mut::<AnyObject>()];
+        }
+    }
+    let mut lock = state.lock();
+    lock.zoom_drawable_size = None;
+    if lock.closed.load(Ordering::Acquire) {
+        return;
+    }
+    if was_occluded && !lock.is_occlusion_visible() {
+        lock.exit_gesture_mode();
+        lock.stop_display_link();
+        lock.park_drawables();
+    }
+    let actual = lock.content_size().to_device_pixels(lock.scale_factor());
+    if drawable_parking::layer_drawable_size(&lock.renderer) != Some(actual) {
+        lock.set_drawable_size(actual);
+        gesture_present::present_resize(state, lock);
     }
 }
 
@@ -2989,16 +3054,7 @@ impl PlatformWindow for MacWindow {
     }
 
     fn zoom(&self) {
-        let this = self.0.lock();
-        let window = this.native_window;
-        let closed = this.closed.clone();
-        this.foreground_executor
-            .spawn(async move {
-                if_window_not_closed(closed, || unsafe {
-                    let _: () = msg_send![window, zoom: ptr::null_mut::<AnyObject>()];
-                })
-            })
-            .detach();
+        after_window_callbacks(&self.0, |state| zoom_window(state, false));
     }
 
     fn toggle_fullscreen(&self) {
@@ -3494,70 +3550,36 @@ impl PlatformWindow for MacWindow {
     }
 
     fn titlebar_double_click(&self, is_resizable: bool, is_minimizable: bool) {
-        let this = self.0.lock();
-        if this.simple_fullscreen_state.is_some() {
+        if self.0.lock().simple_fullscreen_state.is_some() {
             return;
         }
-        let window = this.native_window;
-        let closed = this.closed.clone();
-        this.foreground_executor
-            .spawn(async move {
-                if_window_not_closed(closed, || {
-                    unsafe {
-                        let defaults: *mut AnyObject = msg_send![class!(NSUserDefaults), standardUserDefaults];
-                        let domain = ns_string("NSGlobalDomain");
-                        let key = ns_string("AppleActionOnDoubleClick");
-
-                        let dict: *mut AnyObject = msg_send![defaults, persistentDomainForName: domain];
-                        let action: *mut AnyObject = if !dict.is_null() {
-                            msg_send![dict, objectForKey: key]
-                        } else {
-                            ptr::null_mut::<AnyObject>()
-                        };
-
-                        let action_str = if !action.is_null() {
-                            CStr::from_ptr(msg_send![action, UTF8String]).to_string_lossy()
-                        } else {
-                            "".into()
-                        };
-
-                        match action_str.as_ref() {
-                            "None" => {
-                                // "Do Nothing" selected, so do no action
-                            }
-                            "Minimize" => {
-                                if is_minimizable {
-                                    let _: () = msg_send![window, miniaturize: ptr::null_mut::<AnyObject>()];
-                                }
-                            }
-                            "Maximize" => {
-                                if is_resizable {
-                                    let _: () = msg_send![window, zoom: ptr::null_mut::<AnyObject>()];
-                                }
-                            }
-                            "Fill" => {
-                                if is_resizable {
-                                    // Unlike `zoom:`, AppKit's private Fill action honors the system's
-                                    // "Tiled windows have margins" setting.
-                                    let responds_to_zoom_fill: Bool =
-                                        msg_send![window, respondsToSelector: sel!(_zoomFill:)];
-                                    if responds_to_zoom_fill == Bool::YES {
-                                        let _: () = msg_send![window, _zoomFill: ptr::null_mut::<AnyObject>()];
-                                    } else {
-                                        let _: () = msg_send![window, zoom: ptr::null_mut::<AnyObject>()];
-                                    }
-                                }
-                            }
-                            _ => {
-                                if is_resizable {
-                                    let _: () = msg_send![window, zoom: ptr::null_mut::<AnyObject>()];
-                                }
-                            }
-                        }
+        after_window_callbacks(&self.0, move |state| unsafe {
+            let defaults: *mut AnyObject = msg_send![class!(NSUserDefaults), standardUserDefaults];
+            let domain = ns_string("NSGlobalDomain");
+            let key = ns_string("AppleActionOnDoubleClick");
+            let dict: *mut AnyObject = msg_send![defaults, persistentDomainForName: domain];
+            let action: *mut AnyObject = if !dict.is_null() {
+                msg_send![dict, objectForKey: key]
+            } else {
+                ptr::null_mut()
+            };
+            let action = if !action.is_null() {
+                CStr::from_ptr(msg_send![action, UTF8String]).to_string_lossy()
+            } else {
+                "".into()
+            };
+            match action.as_ref() {
+                "None" => {}
+                "Minimize" => {
+                    if is_minimizable {
+                        let window = state.lock().native_window;
+                        let _: () = msg_send![window, miniaturize: ptr::null_mut::<AnyObject>()];
                     }
-                })
-            })
-            .detach();
+                }
+                _ if is_resizable => zoom_window(state, action == "Fill"),
+                _ => {}
+            }
+        });
     }
 
     fn start_window_move(&self) {
@@ -5087,6 +5109,13 @@ extern "C" fn window_did_resize(this: &AnyObject, _: Sel, _: *mut AnyObject) {
         schedule_traffic_light_layout(&window_state);
     } else {
         lock.move_traffic_light();
+        if lock.pending_drawable_size.is_some()
+            && !lock.pending_resize
+            && lock.resize_callback.is_some()
+        {
+            drop(layout_guard);
+            gesture_present::present_resize(&window_state, lock);
+        }
     }
 }
 
@@ -5793,7 +5822,7 @@ extern "C" fn step(view: *mut c_void) {
     if idle && let FrameSource::DisplayLink(Some(source)) = &mut lock.frame_source {
         source.pause();
     }
-    let park = idle && !lock.idle_park_scheduled;
+    let park = idle && lock.idle_park_task.is_none();
     drop(lock);
     if park {
         schedule_idle_park(&window_state);
@@ -5830,45 +5859,43 @@ fn schedule_idle_park(window_state: &Rc<Mutex<MacWindowState>>) {
             return;
         }
         lock.last_frame_at = std::time::Instant::now();
-        if lock.idle_park_scheduled {
+        if lock.idle_park_task.is_some() {
             return;
         }
-        lock.idle_park_scheduled = true;
         (
             lock.foreground_executor.clone(),
             lock.background_executor.clone(),
         )
     };
     let weak = Rc::downgrade(window_state);
-    foreground
-        .spawn(async move {
-            let mut wait = IDLE_PARK_DELAY;
-            loop {
-                background.timer(wait).await;
-                let Some(window_state) = weak.upgrade() else {
-                    return;
-                };
-                let mut lock = window_state.lock();
-                if lock.closed.load(Ordering::Acquire)
-                    || lock.films_while_hidden
-                    || !lock.drawable_parking.can_park_idle()
-                {
-                    lock.idle_park_scheduled = false;
-                    return;
-                }
-                let elapsed = lock.last_frame_at.elapsed();
-                if elapsed < IDLE_PARK_DELAY {
-                    wait = IDLE_PARK_DELAY - elapsed;
-                    continue;
-                }
-                lock.idle_park_scheduled = false;
-                if lock.deferred_presents.is_empty() && !lock.frame_demand.pending() {
-                    lock.park_idle_drawables();
-                }
+    let task = foreground.spawn(async move {
+        let mut wait = IDLE_PARK_DELAY;
+        loop {
+            background.timer(wait).await;
+            let Some(window_state) = weak.upgrade() else {
+                return;
+            };
+            let mut lock = window_state.lock();
+            if lock.closed.load(Ordering::Acquire)
+                || lock.films_while_hidden
+                || !lock.drawable_parking.can_park_idle()
+            {
+                lock.idle_park_task.take();
                 return;
             }
-        })
-        .detach();
+            let elapsed = lock.last_frame_at.elapsed();
+            if elapsed < IDLE_PARK_DELAY {
+                wait = IDLE_PARK_DELAY - elapsed;
+                continue;
+            }
+            lock.idle_park_task.take();
+            if lock.deferred_presents.is_empty() && !lock.frame_demand.pending() {
+                lock.park_idle_drawables();
+            }
+            return;
+        }
+    });
+    window_state.lock().idle_park_task = Some(task);
 }
 
 fn metal_frame(

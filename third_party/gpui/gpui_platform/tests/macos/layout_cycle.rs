@@ -38,6 +38,7 @@ fn layout_probe() -> Retained<AnyObject> {
 
 pub(super) fn run() {
     check_resize_before_present();
+    check_zoom_from_occlusion();
     check_host_resize();
     check_deferred_mutations_in_layout_and_constraints();
     check_hosted_chrome_replacement_in_layout();
@@ -47,6 +48,58 @@ pub(super) fn run() {
     check_layout(hosted_params(&host, None));
     let _: () = unsafe { msg_send![&*host, close] };
     check_observed_host();
+}
+
+fn check_zoom_from_occlusion() {
+    extern "C-unwind" fn zoom(this: &AnyObject, _: Sel, _: *mut AnyObject) {
+        unsafe {
+            let mut frame: Rect = msg_send![this, frame];
+            frame.width -= 100.;
+            let _: () = msg_send![this, setFrame: frame, display: Bool::NO];
+        }
+    }
+
+    let mut class = ClassBuilder::new(c"GPUIZoomHost", class!(NSWindow)).unwrap();
+    unsafe {
+        class.add_method(sel!(zoom:), zoom as extern "C-unwind" fn(_, Sel, _));
+    }
+    let host = host_window(class.register());
+    let platform = MacPlatform::new_attached();
+    let (window, _) = open_hosted(&platform, 95, &host, None);
+    let window: Rc<dyn PlatformWindow> = window.into();
+    unsafe {
+        let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+        let name = ns_string(c"NSWindowDidChangeOcclusionStateNotification");
+        let _: () = msg_send![center, postNotificationName: &*name, object: &*host];
+    }
+    let mut scene = Scene::default();
+    scene.finish();
+    assert!(!window.draw(&scene));
+    let frames = Rc::new(RefCell::new(Vec::new()));
+    window.on_resize(Box::new(|_, _| {}));
+    window.on_request_frame(Box::new({
+        let window = Rc::downgrade(&window);
+        let frames = frames.clone();
+        move |request| {
+            let window = window.upgrade().unwrap();
+            if request.require_presentation && window.draw(&scene) {
+                let layer = window.debug_state()["renderer"]["layer"]["drawable_size"].clone();
+                frames
+                    .borrow_mut()
+                    .push((window.content_size().width, layer));
+            }
+        }
+    }));
+    window.zoom();
+    assert!(run_main_queue_until(
+        || window.content_size().width == px(700.)
+    ));
+    let frames = frames.borrow();
+    assert_eq!(frames.len(), 2);
+    assert_eq!((frames[0].0, frames[1].0), (px(800.), px(700.)));
+    assert_eq!(frames[0].1, frames[1].1);
+    assert!(frames[0].1[0].as_f64().unwrap() >= 800. * f64::from(window.scale_factor()));
+    assert!(!window.draw(&Scene::default()));
 }
 
 fn check_resize_before_present() {
@@ -81,6 +134,20 @@ fn check_resize_before_present() {
         );
     };
     draw();
+    let resized_to = Rc::new(Cell::new(None));
+    let requested_at = Rc::new(Cell::new(None));
+    window.on_resize(Box::new({
+        let resized_to = resized_to.clone();
+        move |size, _| resized_to.set(Some(size))
+    }));
+    window.on_request_frame(Box::new({
+        let requested_at = requested_at.clone();
+        move |request| {
+            if request.require_presentation {
+                requested_at.set(resized_to.take());
+            }
+        }
+    }));
     let original: Rect = unsafe { msg_send![&*host, frame] };
     for delta in [25., -19., 0.] {
         let resized = Rect {
@@ -94,6 +161,7 @@ fn check_resize_before_present() {
         }
         let bounds: Rect = unsafe { msg_send![content, bounds] };
         assert_eq!(bounds.height, 600. + delta);
+        assert_eq!(requested_at.take(), Some(window.content_size()));
         shown_subview_at(content, "GPUIBackdropHostView", 20., 1.);
         shown_subview_at(content, "GPUIBackdropBlurView", 20., 1.);
         shown_subview_at(content, "GPUIBackdropBlurView", bounds.width - 1., 1.);

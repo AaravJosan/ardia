@@ -29,6 +29,8 @@ Hard-won rules and pitfalls for the Rust/GPUI desktop app in `crates/` and `thir
 
 ## Rendering, Color, Shadows, and Glass
 
+- **macOS window zoom**. AppKit can run the entire zoom or restore before the main run loop reaches its next before-waiting observer. Reserve a Metal drawable large enough for both sizes before zooming. Keep GPUI layout at the actual window size and present each non-nested resize with its Core Animation transaction. Return to the final drawable size after zoom. The offscreen `--layout-cycle` test checks frame ordering, reuse and parking. Check both directions in a single-window recording because endpoint screenshots miss the snap.
+
 - **macOS resize between frames**. Dragging a tiled window can resize it before GPUI presents again. Keep the last Metal drawable, attached pages and visual effects anchored at the top left. AppKit measures backdrop holes from the bottom, so move them by the host height delta and refit the existing blur views during resize. Leave view creation to the next scene. The offscreen `--layout-cycle` test checks coverage before drawing again.
 
 - **AppKit event forwarding**. AppKit looks behind a view for unhandled events. Returning a higher sibling from `hitTest:` can send the event back to its sender until the stack overflows (#9924, #9928). Promoted containers hit their own descendants. `GPUIView` may route only to visible containers behind it in the live `superview.subviews` order, even during a deferred restack. Run `cargo test -p gpui_platform --test attached_macos -- --native-hits` on macOS.
