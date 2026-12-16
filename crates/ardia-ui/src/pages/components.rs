@@ -346,6 +346,11 @@ impl Render for Gallery {
                 this.dark = selection == 1;
                 cx.notify();
             }));
+        let scroll = div().id(("gallery-scroll", self.section as usize));
+        #[cfg(feature = "preview")]
+        let scroll = scroll.when_some(cx.try_global::<super::PreviewScroll>(), |div, handle| {
+            div.track_scroll(&handle.0)
+        });
         let current = self.section.category();
         let category = Segmented::new("gallery-category", current, p)
             .option("Foundations", None)
@@ -519,18 +524,14 @@ impl Render for Gallery {
                     .w_full()
                     .when(backdrop, |body| body.child(self.glass_backdrop(p)))
                     .child(
-                        div()
-                            .id(("gallery-scroll", self.section as usize))
-                            .size_full()
-                            .overflow_y_scroll()
-                            .child(
-                                div()
-                                    .w_full()
-                                    .flex()
-                                    .justify_center()
-                                    .p(px(space::XXXL))
-                                    .child(stack().w_full().max_w(px(PAGE_WIDTH)).child(content)),
-                            ),
+                        scroll.size_full().overflow_y_scroll().child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .justify_center()
+                                .p(px(space::XXXL))
+                                .child(stack().w_full().max_w(px(PAGE_WIDTH)).child(content)),
+                        ),
                     ),
             )
             .children(overlay)

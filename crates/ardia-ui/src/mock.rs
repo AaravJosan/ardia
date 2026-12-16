@@ -382,6 +382,8 @@ struct Recorded {
     page_overlays: HashMap<TabId, crate::window::page_overlays::PageOverlay>,
     icon_themes: HashMap<TabId, IconTheme>,
     find_matches: u32,
+    #[cfg(feature = "preview")]
+    pin_dialog: Option<WindowId>,
     extensions: Vec<ExtensionItem>,
     extension_new_tab_page: Option<String>,
     extension_new_tab_tabs: HashMap<TabId, String>,
@@ -2081,6 +2083,11 @@ impl UiHost for MockUiHost {
         })
     }
 
+    #[cfg(feature = "preview")]
+    fn pin_dialog_open(&self, window_id: &WindowId) -> bool {
+        self.recorded.lock().pin_dialog.as_ref() == Some(window_id)
+    }
+
     fn extension_command(&self, command: crate::host::ExtensionCommand) {
         use crate::host::ExtensionCommand;
         match command {
@@ -2148,8 +2155,14 @@ impl UiHost for MockUiHost {
             ExtensionCommand::Move { .. }
             | ExtensionCommand::ToggleSidePanel { .. }
             | ExtensionCommand::CloseSidePanel(_)
-            | ExtensionCommand::ResolveInstall { .. }
-            | ExtensionCommand::SetPinDialog { .. } => {}
+            | ExtensionCommand::ResolveInstall { .. } => {}
+            #[cfg(feature = "preview")]
+            ExtensionCommand::SetPinDialog { window, open } => {
+                self.recorded.lock().pin_dialog = open.then_some(window);
+                self.signal.emit(HostTopics::EXTENSIONS);
+            }
+            #[cfg(not(feature = "preview"))]
+            ExtensionCommand::SetPinDialog { .. } => {}
         }
     }
 

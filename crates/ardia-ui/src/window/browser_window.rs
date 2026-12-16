@@ -1579,6 +1579,12 @@ impl BrowserWindowView {
         self.toast_stack = crate::popovers::toast::ToastStack::default();
     }
 
+    #[cfg(feature = "preview")]
+    pub fn preview_message(&mut self, msg: Msg, window: &mut Window, cx: &mut Context<Self>) {
+        self.handle(msg, window, cx);
+        cx.notify();
+    }
+
     pub(crate) fn handle(&mut self, msg: Msg, window: &mut Window, cx: &mut Context<Self>) {
         let msg = match msg {
             Msg::PeekChrome(pressed) => {
@@ -5451,6 +5457,16 @@ pub fn peek_page_of(page: Rect, toolbar_lift: f32) -> Rect {
     Rect::new(page.x, page.y + lift, page.w, page.h - lift)
 }
 
+#[cfg(feature = "preview")]
+pub struct PreviewPill(pub Entity<crate::report::pill::RecordingPillView>);
+#[cfg(feature = "preview")]
+impl gpui::Global for PreviewPill {}
+
+#[cfg(feature = "preview")]
+pub struct PreviewAlert;
+#[cfg(feature = "preview")]
+impl gpui::Global for PreviewAlert {}
+
 impl Render for BrowserWindowView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.thumbnail_visible.set(false);
@@ -6717,7 +6733,12 @@ impl BrowserWindowView {
             .children(crate::live::views::window_alert(
                 &chrome,
                 crate::scale::points(window.viewport_size().width),
-                window.is_window_active() || self.keeps_calendar_alert_with_pip(),
+                {
+                    let front = window.is_window_active() || self.keeps_calendar_alert_with_pip();
+                    #[cfg(feature = "preview")]
+                    let front = front || cx.has_global::<PreviewAlert>();
+                    front
+                },
             ))
             .child(self.people.clone())
             .child(self.report_sheet.clone())
@@ -6731,6 +6752,19 @@ impl BrowserWindowView {
                         .with_priority(3),
                 )
             });
+        #[cfg(feature = "preview")]
+        let body = if let Some(pill) = cx.try_global::<PreviewPill>() {
+            body.child(
+                div()
+                    .absolute()
+                    .top(gpui::px(54.))
+                    .w_full()
+                    .h(gpui::px(40.))
+                    .child(pill.0.clone()),
+            )
+        } else {
+            body
+        };
         if crate::sidebar::hover_card::has_pending_leave(self.window_id.as_str()) {
             window.request_animation_frame();
         }

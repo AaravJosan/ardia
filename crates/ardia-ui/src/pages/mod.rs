@@ -1,6 +1,14 @@
 pub mod bookmarks;
 #[cfg(any(debug_assertions, feature = "preview"))]
 mod components;
+#[cfg(feature = "preview")]
+pub struct PreviewScroll(pub gpui::ScrollHandle);
+#[cfg(feature = "preview")]
+impl gpui::Global for PreviewScroll {}
+#[cfg(feature = "preview")]
+pub fn preview_section(name: &str) -> Option<&'static str> {
+    components::section_anchor(&format!("ardia://design-system#{name}"))
+}
 pub mod downloads;
 pub mod history;
 pub mod history_model;
