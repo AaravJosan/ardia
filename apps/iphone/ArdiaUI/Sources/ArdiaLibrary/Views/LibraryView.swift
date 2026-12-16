@@ -22,24 +22,26 @@ struct LibraryView: View {
 
   var body: some View {
     NavigationStack(path: $path) {
+      let title = showsPicker ? "" : section.title
       Group {
         switch section {
         case .history: HistoryList()
-        case .bookmarks: BookmarksList(parent: nil, title: nil)
+        case .bookmarks: BookmarksList(parent: nil, title: title)
         case .readingList: ReadingListView()
         case .downloads: DownloadsList(version: downloadsVersion)
         }
       }
-      .navigationTitle(section.title)
+      .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
       .navigationDestination(for: BookmarkNode.self) { folder in
         BookmarksList(parent: folder.id, title: folder.displayTitle)
       }
       .toolbar {
         if showsPicker {
-          ToolbarItem(placement: .principal) {
+          ToolbarItem(placement: .topBarLeading) {
             LibrarySwitcher(section: $section, budget: CGFloat(LibrarySwitcherFit.toolbarBudget(windowWidth: Double(width))))
           }
+          .sharedBackgroundVisibility(.hidden)
         }
         if section == .downloads {
           ToolbarItem(placement: .primaryAction) {
