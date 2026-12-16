@@ -43,8 +43,11 @@ impl TabControl {
         p: &Palette,
         quiet: bool,
     ) -> Stateful<Div> {
-        Self::frame(id, height, corner)
-            .when(!quiet, |button| button.bg(p.pinned_resting.opacity(0.5)))
+        Self::frame(id, height, corner).when(!quiet, |button| {
+            button.bg(p
+                .pinned_resting
+                .opacity(ardia_theme::profile_theme::NEW_TAB_FILL_OPACITY))
+        })
     }
 
     pub(crate) fn interactive(row: Stateful<Div>, p: &Palette) -> Stateful<Div> {
