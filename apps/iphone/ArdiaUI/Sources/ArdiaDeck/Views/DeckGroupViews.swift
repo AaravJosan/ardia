@@ -63,7 +63,7 @@ struct DeckGroupMenuRow: View {
         }
         .font(.body)
         .foregroundStyle(.primary)
-        .padding(.leading, Spacing.page)
+        .padding(.leading, Spacing.large)
         .frame(minHeight: HitTarget.minimum)
       }
       .buttonStyle(.ardiaRow)
@@ -83,7 +83,7 @@ struct DeckGroupMenuRow: View {
       .menuOrder(.fixed)
       .accessibilityLabel(String(localized: "\(group.name) Options"))
     }
-    .padding(.trailing, Spacing.hairline)
+    .padding(.trailing, Spacing.small)
   }
 }
 #endif

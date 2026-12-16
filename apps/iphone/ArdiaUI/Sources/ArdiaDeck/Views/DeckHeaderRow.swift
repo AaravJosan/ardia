@@ -146,7 +146,7 @@ struct DeckMoreMenu: View {
     VStack(spacing: 0) {
       DeckMenuRow(title: "Stack", systemImage: "square.stack", checked: deck.layout == .stack) { update { deck.layout = .stack } }
       DeckMenuRow(title: "Grid", systemImage: "square.grid.2x2", checked: deck.layout == .grid) { update { deck.layout = .grid } }
-      Divider()
+      menuDivider
       if deck.sideTabCount > 1 {
         DeckMenuRow(title: LocalizedStringKey(TabGroupCopy.tidyTabs), systemImage: "sparkles") { update { deck.tidy() } }
           .accessibilityHint(TabGroupCopy.tidyHint)
@@ -163,7 +163,7 @@ struct DeckMoreMenu: View {
         )
       }
       if deck.sideTabCount > 1 || !deck.groups.isEmpty {
-        Divider()
+        menuDivider
       }
       if deck.snapshot.syncOn {
         DeckMenuRow(title: "Spaces", systemImage: "laptopcomputer.and.iphone") { open(.present(.spaces)) }
@@ -173,7 +173,13 @@ struct DeckMoreMenu: View {
       DeckMenuRow(title: "Downloads", systemImage: "arrow.down.circle") { open(.present(.library(.downloads))) }
       DeckMenuRow(title: "Settings", systemImage: "gearshape") { open(.present(.settings(page: nil))) }
     }
-    .padding(.vertical, Spacing.hairline)
+    .padding(.vertical, Spacing.tight)
+  }
+
+  private var menuDivider: some View {
+    Divider()
+      .padding(.horizontal, Spacing.large)
+      .padding(.vertical, Spacing.tight)
   }
 
   private func update(_ change: () -> Void) {
@@ -205,7 +211,7 @@ struct DeckMenuRow: View {
           .frame(maxWidth: .infinity, alignment: .leading)
         if checked != nil {
           Image(systemName: "checkmark")
-            .fontWeight(.semibold)
+            .font(.footnote.weight(.medium))
             .frame(width: glyph)
             .opacity(checked == true ? 1 : 0)
             .accessibilityHidden(true)
@@ -213,7 +219,7 @@ struct DeckMenuRow: View {
       }
       .font(.body)
       .foregroundStyle(.primary)
-      .padding(.horizontal, Spacing.page)
+      .padding(.horizontal, Spacing.large)
       .frame(minHeight: HitTarget.minimum)
     }
     .buttonStyle(.ardiaRow)
