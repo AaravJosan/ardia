@@ -109,7 +109,7 @@ impl AppCoordinator {
                 )),
             },
             "workspace" => self.control_workspace(params),
-            "apply" => self.control_apply(params),
+            "apply" => self.control_apply(connection, params),
             "subscribe" => self.control_subscribe(connection, params),
             "answer" => crate::control_decide::answer(connection, params),
             tabs if crate::control_tabs::is_tab_method(tabs) => {

@@ -16,6 +16,7 @@ pub const BROWSER: &str = "ardia/browser";
 pub const MAX_URL_BYTES: usize = 8 * 1024;
 pub const TAB_INFO: &str = "{ id: string; windowId: string; url: string; title: string; profile: string; profileName: string; space: string; loading: boolean; active: boolean; pinned: boolean; pinKind: \"tile\" | \"row\" | null; homeUrl: string | null; groupId: string | null; splitId: string | null; order: number | null; favicon: string | null; audible: boolean; muted: boolean; discarded: boolean; asleep: boolean; unloaded: boolean; canGoBack: boolean; canGoForward: boolean; unreadCount: number; lastActiveAt: number; private: boolean }";
 pub const CONTROL_METHODS: &[&str] = &[
+    "apply",
     "tabs.list",
     "tabs.get",
     "tabs.navigate",
@@ -993,6 +994,7 @@ mod tests {
 
     #[test]
     fn browser_call_allows_known_control_methods_and_rejects_unknown_ones() {
+        assert_eq!(call_refusal("apply", false), None);
         assert_eq!(call_refusal("tabs.list", false), None);
         assert_eq!(call_refusal("splits.list", false), None);
         assert_eq!(call_refusal("settings.get", false), None);

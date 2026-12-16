@@ -2463,7 +2463,11 @@ impl<'a> Runner<'a> {
 }
 
 impl AppCoordinator {
-    pub(crate) fn control_apply(&self, params: &Value) -> Result<Value, crate::ipc::ControlError> {
+    pub(crate) fn control_apply(
+        &self,
+        connection: u64,
+        params: &Value,
+    ) -> Result<Value, crate::ipc::ControlError> {
         if let Some(fields) = params.as_object() {
             let unknown: Vec<&str> = fields
                 .keys()
@@ -2487,7 +2491,7 @@ impl AppCoordinator {
         let mut runner = Runner::new(self);
         let mut error: Option<Value> = None;
         for (index, op) in ops.iter().enumerate() {
-            if !self.program_control_on() {
+            if connection != 0 && !self.program_control_on() {
                 error = Some(
                     json!({ "index": index, "code": "failed", "message": crate::ipc::CONTROL_OFF }),
                 );

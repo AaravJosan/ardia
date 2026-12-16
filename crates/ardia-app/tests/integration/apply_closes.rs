@@ -174,6 +174,22 @@ fn tab_close_in_another_profile_keeps_its_answer_without_outcomes() {
     );
 }
 
+#[test]
+fn in_app_apply_groups_tabs_with_cli_control_off() {
+    let _scope = ControlScope::isolated();
+    let h = Harness::new("groups");
+    h.settings(SettingsPatch::new().set("cliControl", false));
+    let tab = h.open(&h.window(), "https://example.org/");
+    let answer = apply(
+        &h,
+        json!([{"op": "group.create", "tabs": [tab.as_str()], "name": "Reading"}]),
+    );
+    assert_eq!(answer["ok"], true, "{answer}");
+    let group = answer["results"][0]["group"].as_str().expect("group id");
+    let state = h.state();
+    assert_eq!(state.group(group).expect("created group").tab_ids, [tab]);
+}
+
 fn grouped(h: &Harness, tabs: &[&TabId]) -> GroupId {
     h.act(Action::GroupTabs {
         tabs: tabs.iter().map(|t| (*t).clone()).collect(),
