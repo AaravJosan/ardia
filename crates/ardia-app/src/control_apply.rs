@@ -2484,7 +2484,9 @@ impl AppCoordinator {
         let ops = match crate::control_ops::parse_ops(params.get("ops")) {
             Ok(ops) => ops,
             Err(problem) => {
-                ardia_telemetry::counts::count("cli_edit_failures");
+                if connection != 0 {
+                    ardia_telemetry::counts::count("cli_edit_failures");
+                }
                 return Err(crate::ipc::ControlError::new(problem.code, problem.message));
             }
         };
@@ -2513,15 +2515,17 @@ impl AppCoordinator {
                 }
             }
         }
-        let applied = &ops[..runner.results.len()];
-        let group_edits = applied
-            .iter()
-            .filter(|op| op.name.starts_with("group."))
-            .count();
-        ardia_telemetry::counts::add("cli_tab_edits", (applied.len() - group_edits) as u64);
-        ardia_telemetry::counts::add("cli_group_edits", group_edits as u64);
-        if error.is_some() {
-            ardia_telemetry::counts::count("cli_edit_failures");
+        if connection != 0 {
+            let applied = &ops[..runner.results.len()];
+            let group_edits = applied
+                .iter()
+                .filter(|op| op.name.starts_with("group."))
+                .count();
+            ardia_telemetry::counts::add("cli_tab_edits", (applied.len() - group_edits) as u64);
+            ardia_telemetry::counts::add("cli_group_edits", group_edits as u64);
+            if error.is_some() {
+                ardia_telemetry::counts::count("cli_edit_failures");
+            }
         }
         let (tabs, groups, windows) = runner.settled(&ops);
         let results: Vec<Value> = runner
