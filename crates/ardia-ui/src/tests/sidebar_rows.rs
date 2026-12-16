@@ -699,6 +699,29 @@ fn single_move_onto_the_page_splits_from_sidebar_and_tab_strip(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn unpinned_sidebar_divider_meets_the_toolbar_hairline(cx: &mut TestAppContext) {
+    let b = H::open(cx);
+    b.new_tab(cx, "https://page.test/");
+    for compact in [false, true] {
+        b.set(
+            cx,
+            &[
+                ("addressBar", json!("toolbar")),
+                ("showClearButton", json!(true)),
+                ("compactToolbar", json!(compact)),
+            ],
+        );
+        b.settle_rows(cx);
+        let divider = b.rect(cx, "clear-divider");
+        let toolbar = b.rect(cx, "toolbar");
+        assert!(
+            (divider.center().y - toolbar.bottom()).abs() <= px(0.5),
+            "compact={compact} divider={divider:?} toolbar={toolbar:?}"
+        );
+    }
+}
+
+#[gpui::test]
 fn sidebar_field_load_fill_and_drop_pinning_zones(cx: &mut TestAppContext) {
     let b = H::open(cx);
     b.set1(cx, "addressBar", "sidebar");

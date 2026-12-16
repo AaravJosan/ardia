@@ -37,6 +37,7 @@ fn layout_probe() -> Retained<AnyObject> {
 }
 
 pub(super) fn run() {
+    check_resize_before_present();
     check_host_resize();
     check_deferred_mutations_in_layout_and_constraints();
     check_hosted_chrome_replacement_in_layout();
@@ -46,6 +47,82 @@ pub(super) fn run() {
     check_layout(hosted_params(&host, None));
     let _: () = unsafe { msg_send![&*host, close] };
     check_observed_host();
+}
+
+fn check_resize_before_present() {
+    let platform = MacPlatform::new_attached();
+    let host = offscreen_host_window();
+    let (window, metal) = open_hosted(&platform, 96, &host, None);
+    let content: *mut AnyObject = unsafe { msg_send![&*host, contentView] };
+    window.set_background_appearance(WindowBackgroundAppearance::LiquidGlass);
+    window.set_backdrop_layer(Some(BackdropLayerSpec::default()));
+    let page: Retained<AnyObject> = unsafe { msg_send![class!(NSView), new] };
+    let id = NativeViewId::for_test(0);
+    let _attachment =
+        unsafe { window.attach_native_view(id, NonNull::from(&*page).cast()) }.unwrap();
+    window.set_native_view_corner_radius(id, px(10.).into());
+    let s = window.scale_factor();
+    let mut scene = Scene::default();
+    scene.insert_primitive(page_view(0, scaled(190. * s, 50. * s, 600. * s, 540. * s)));
+    scene.insert_visual_effect(material_region(
+        scaled(40. * s, 20. * s, 100. * s, 40. * s),
+        1.,
+    ));
+    scene.finish();
+    let draw = || {
+        assert!(window.draw(&scene));
+        gpui_macos::wait_for_last_frame(&*window).unwrap();
+        assert_eq!(
+            shown_classes(content)
+                .iter()
+                .filter(|name| **name == "GPUIBackdropBlurView")
+                .count(),
+            4
+        );
+    };
+    draw();
+    let original: Rect = unsafe { msg_send![&*host, frame] };
+    for delta in [25., -19., 0.] {
+        let resized = Rect {
+            width: original.width + 4. * delta,
+            height: original.height + delta,
+            ..original
+        };
+        unsafe {
+            let _: () = msg_send![&*host, setFrame: resized, display: Bool::NO];
+            let _: () = msg_send![&*host, layoutIfNeeded];
+        }
+        let bounds: Rect = unsafe { msg_send![content, bounds] };
+        assert_eq!(bounds.height, 600. + delta);
+        shown_subview_at(content, "GPUIBackdropHostView", 20., 1.);
+        shown_subview_at(content, "GPUIBackdropBlurView", 20., 1.);
+        shown_subview_at(content, "GPUIBackdropBlurView", bounds.width - 1., 1.);
+        shown_subview_at(content, "GPUIBackdropBlurView", 20., bounds.height - 1.);
+        if delta > 0. {
+            shown_subview_at(content, "GPUIBackdropBlurView", bounds.width - 1., 300.);
+            shown_subview_at(content, "GPUIBackdropBlurView", 400., bounds.height - 1.);
+        }
+        for (class, x, top) in [
+            ("GPUIVisualEffectView", 40., 20.),
+            ("GPUINativeViewContainer", 190., 50.),
+        ] {
+            let view = shown_subview_at(content, class, x + 1., top + 1.);
+            let frame: Rect = unsafe { msg_send![view, frame] };
+            assert_eq!((frame.x, bounds.height - frame.y - frame.height), (x, top));
+        }
+        unsafe {
+            let layer: *mut AnyObject = msg_send![metal, layer];
+            let scale: f64 = msg_send![layer, contentsScale];
+            assert_eq!(scale, f64::from(s));
+            let gravity: *mut AnyObject = msg_send![layer, contentsGravity];
+            let pinned: Bool = msg_send![gravity, isEqualToString: &*ns_string(c"topLeft")];
+            assert!(
+                pinned.as_bool(),
+                "the previous drawable must stay aligned with the page"
+            );
+        }
+    }
+    draw();
 }
 
 fn check_deferred_mutations_in_layout_and_constraints() {
