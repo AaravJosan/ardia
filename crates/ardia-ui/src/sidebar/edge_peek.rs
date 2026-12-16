@@ -142,7 +142,7 @@ impl PointerWatch {
     }
 
     pub fn left_past_outer_edge(&self, x: f32, y: f32) -> bool {
-        if !self.holding || y < -EDGE_REACH || y >= self.height + EDGE_REACH {
+        if !self.holding || y < 0.0 || y >= self.height {
             return false;
         }
         if self.trailing {
@@ -322,14 +322,21 @@ pub struct EdgeOutcome {
     pub crossed: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum PeekStage {
+    #[default]
+    Opening,
+    Drawn,
+    Dwelling,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EdgePeek {
     pub gate: PeekGate,
     pub arm: EdgeArm,
     pub strip_over: bool,
     pub native_over: bool,
-    drawn: bool,
-    dwelling: bool,
+    stage: PeekStage,
 }
 
 impl EdgePeek {
@@ -338,18 +345,32 @@ impl EdgePeek {
     }
 
     pub fn dwelling(&self) -> bool {
-        self.dwelling
+        self.stage == PeekStage::Dwelling
+    }
+
+    fn drawn(&self) -> bool {
+        self.stage != PeekStage::Opening
+    }
+
+    fn end_dwell(&mut self) -> bool {
+        let dwelling = self.dwelling();
+        if dwelling {
+            self.stage = PeekStage::Drawn;
+        }
+        dwelling
     }
 
     pub fn note_drawn(&mut self, on_screen: bool) {
-        self.drawn |= on_screen && self.gate.is_out();
+        if on_screen && self.gate.is_out() && self.stage == PeekStage::Opening {
+            self.stage = PeekStage::Drawn;
+        }
     }
 
     fn reveal(&mut self, enabled: bool, app_in_front: bool, through_overlay: bool) -> EdgeOutcome {
         if !self.arm.armed {
             ardia_telemetry::counts::count("sidebar_peek_reveals_held_back");
         }
-        self.dwelling = false;
+        self.end_dwell();
         let opened = self.arm.armed
             && if through_overlay {
                 self.gate.show_through_overlay(enabled, app_in_front)
@@ -379,12 +400,12 @@ impl EdgePeek {
             self.gate.cancel_pending(self.native_over);
             return EdgeOutcome::default();
         }
-        let dwelling = std::mem::take(&mut self.dwelling);
+        let dwelling = self.end_dwell();
         if self.native_over || !(was || dwelling) {
             return EdgeOutcome::default();
         }
         EdgeOutcome {
-            hide_at: self.gate.hide(now, self.drawn || dwelling),
+            hide_at: self.gate.hide(now, self.drawn()),
             ..EdgeOutcome::default()
         }
     }
@@ -399,7 +420,7 @@ impl EdgePeek {
         if self.native_over {
             return EdgeOutcome::default();
         }
-        self.dwelling = true;
+        self.stage = PeekStage::Dwelling;
         ardia_telemetry::counts::count("sidebar_outer_edge_dwells");
         EdgeOutcome {
             hide_at: self.gate.hide_after(now, OUTER_EDGE_DWELL),
@@ -408,7 +429,7 @@ impl EdgePeek {
     }
 
     pub fn focus_lost(&mut self, now: Instant) -> Option<Instant> {
-        if !std::mem::take(&mut self.dwelling) {
+        if !self.end_dwell() {
             return None;
         }
         self.gate.hide(now, true)
@@ -429,7 +450,7 @@ impl EdgePeek {
             return None;
         }
         let crossed = event.screen_edge == Some(ScreenEdge::Crossed);
-        self.dwelling = false;
+        self.end_dwell();
         self.native_over = event.over;
         self.arm = self.arm.seen(EdgeSource::Native, event.over);
         if crossed {
@@ -446,7 +467,7 @@ impl EdgePeek {
             return Some(EdgeOutcome::default());
         }
         Some(EdgeOutcome {
-            hide_at: self.gate.hide(now, crossed || self.drawn),
+            hide_at: self.gate.hide(now, crossed || self.drawn()),
             crossed,
             ..EdgeOutcome::default()
         })
@@ -454,9 +475,11 @@ impl EdgePeek {
 
     pub fn due(&mut self, now: Instant, held: bool) -> bool {
         let closed = self.gate.due(now, held);
-        self.dwelling &= self.gate.hide_at().is_some();
+        if self.gate.hide_at().is_none() {
+            self.end_dwell();
+        }
         if closed {
-            self.drawn = false;
+            self.stage = PeekStage::Opening;
             self.arm = self.arm.closed();
         }
         closed
@@ -465,8 +488,7 @@ impl EdgePeek {
     pub fn disable(&mut self) -> bool {
         let was_out = self.gate.is_out();
         self.gate.reset();
-        self.drawn = false;
-        self.dwelling = false;
+        self.stage = PeekStage::Opening;
         if was_out {
             self.arm = self.arm.closed();
         }
@@ -475,15 +497,14 @@ impl EdgePeek {
 
     pub fn docked(&mut self) {
         self.gate.reset();
-        self.drawn = false;
-        self.dwelling = false;
+        self.stage = PeekStage::Opening;
     }
 
     pub fn undocked(&mut self) {
         self.arm = EdgeArm::DISARMED;
         self.strip_over = false;
         self.native_over = false;
-        self.dwelling = false;
+        self.end_dwell();
     }
 }
 
@@ -1021,6 +1042,9 @@ mod tests {
         assert!(!leading.left_past_outer_edge(150.0, 300.0));
         assert!(!leading.left_past_outer_edge(-4.0, -30.0));
         assert!(!leading.left_past_outer_edge(-4.0, 630.0));
+        assert!(!leading.left_past_outer_edge(10.0, -1.0));
+        assert!(!leading.left_past_outer_edge(10.0, 600.0));
+        assert!(leading.left_past_outer_edge(10.0, 0.0));
         let trailing = PointerWatch {
             trailing: true,
             ..leading

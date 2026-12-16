@@ -1,14 +1,16 @@
 use gpui::{
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, MouseUpEvent, OperatingSystem, PlatformInput, ScrollDelta, ScrollEvent,
-    TouchPhase, point, px,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, OperatingSystem, PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, point, px,
 };
 #[cfg(target_os = "macos")]
 use objc2_app_kit::NSEventType;
 use serde_json::Value;
 
+mod key_codes;
 #[cfg(target_os = "macos")]
 mod native_view;
+
+use key_codes::native_key_code;
 
 pub const TEST_INPUT_ENV: &str = "ARDIA_TEST_INPUT";
 pub const MAX_STEPS: usize = 256;
@@ -37,11 +39,7 @@ pub enum Step {
         pressed: Option<MouseButton>,
         modifiers: Modifiers,
     },
-    Leave {
-        x: f32,
-        y: f32,
-        modifiers: Modifiers,
-    },
+    Leave(f32, f32, Modifiers),
     Down {
         x: f32,
         y: f32,
@@ -166,7 +164,7 @@ impl Step {
                 pressed_button: pressed,
                 modifiers,
             }),
-            Step::Leave { x, y, modifiers } => PlatformInput::MouseExited(MouseExitEvent {
+            Step::Leave(x, y, modifiers) => PlatformInput::MouseExited(gpui::MouseExitEvent {
                 position: point(px(x), px(y)),
                 pressed_button: None,
                 modifiers,
@@ -349,11 +347,11 @@ fn parse_action(action: &Value, steps: &mut Vec<Step>) -> Result<(), String> {
             pressed: None,
             modifiers: mods,
         }),
-        "leave" => steps.push(Step::Leave {
-            x: number(action, "x")?,
-            y: number(action, "y")?,
-            modifiers: mods,
-        }),
+        "leave" => steps.push(Step::Leave(
+            number(action, "x")?,
+            number(action, "y")?,
+            mods,
+        )),
         "drag" => steps.push(Step::Move {
             x: number(action, "x")?,
             y: number(action, "y")?,
@@ -573,73 +571,6 @@ fn utf16_range(action: &Value, key: &str) -> Result<Option<(usize, usize)>, Stri
         }
         Some(_) => Err(format!("{key} must be [location, length]")),
     }
-}
-
-pub fn native_key_code(key: &str) -> Option<u16> {
-    Some(match key {
-        "a" => 0,
-        "s" => 1,
-        "d" => 2,
-        "f" => 3,
-        "h" => 4,
-        "g" => 5,
-        "z" => 6,
-        "x" => 7,
-        "c" => 8,
-        "v" => 9,
-        "b" => 11,
-        "q" => 12,
-        "w" => 13,
-        "e" => 14,
-        "r" => 15,
-        "y" => 16,
-        "t" => 17,
-        "1" => 18,
-        "2" => 19,
-        "3" => 20,
-        "4" => 21,
-        "6" => 22,
-        "5" => 23,
-        "=" => 24,
-        "9" => 25,
-        "7" => 26,
-        "-" => 27,
-        "8" => 28,
-        "0" => 29,
-        "]" => 30,
-        "o" => 31,
-        "u" => 32,
-        "[" => 33,
-        "i" => 34,
-        "p" => 35,
-        "enter" => 36,
-        "l" => 37,
-        "j" => 38,
-        "'" => 39,
-        "k" => 40,
-        ";" => 41,
-        "\\" => 42,
-        "," => 43,
-        "/" => 44,
-        "n" => 45,
-        "m" => 46,
-        "." => 47,
-        "tab" => 48,
-        "space" => 49,
-        "`" => 50,
-        "backspace" => 51,
-        "escape" => 53,
-        "home" => 115,
-        "pageup" => 116,
-        "delete" => 117,
-        "end" => 119,
-        "pagedown" => 121,
-        "left" => 123,
-        "right" => 124,
-        "down" => 125,
-        "up" => 126,
-        _ => return None,
-    })
 }
 
 #[cfg(any(test, target_os = "macos"))]
@@ -1397,14 +1328,7 @@ mod tests {
     #[test]
     fn a_leave_reaches_the_window_as_a_mouse_exit_where_it_says() {
         let steps = parse(&json!({ "type": "leave", "x": -6, "y": 300 })).unwrap();
-        assert_eq!(
-            steps,
-            vec![Step::Leave {
-                x: -6.0,
-                y: 300.0,
-                modifiers: Modifiers::none()
-            }]
-        );
+        assert_eq!(steps, vec![Step::Leave(-6.0, 300.0, Modifiers::none())]);
         let PlatformInput::MouseExited(exit) = steps[0].clone().into_platform_input() else {
             panic!("a leave is a mouse exit");
         };
