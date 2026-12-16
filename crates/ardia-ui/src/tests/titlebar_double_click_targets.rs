@@ -644,6 +644,36 @@ fn right_clicking_the_app_menu_on_the_strip_or_floating_sidebar_keeps_new_tab(
     }
 }
 
+#[gpui::test]
+fn appended_toolbar_controls_can_grow_into_unused_space(cx: &mut TestAppContext) {
+    use crate::chrome_slots::{self, Composition, Contribution, SlotId};
+    use gpui::prelude::*;
+
+    let browser = open(cx, &LAYOUTS[0]);
+    let toolbar = browser.bounds(cx, "toolbar").unwrap();
+    let _handles = [Composition::Replace, Composition::Append].map(|mode| {
+        cx.update(|cx| {
+            chrome_slots::register(
+                Contribution::new("fixture", SlotId::ToolbarRoot, mode, move |_, _| {
+                    if mode == Composition::Replace {
+                        gpui::div().size(px(24.)).flex_none().into_any_element()
+                    } else {
+                        gpui::div()
+                            .debug_selector(|| "growing-control".into())
+                            .flex_1()
+                            .h(px(24.))
+                            .into_any_element()
+                    }
+                }),
+                cx,
+            )
+        })
+    });
+    browser.redraw(cx);
+    let control = browser.bounds(cx, "growing-control").unwrap();
+    assert_eq!(control.size.width, toolbar.size.width - px(24.));
+}
+
 #[cfg(target_os = "linux")]
 #[gpui::test]
 fn right_clicking_contributed_toolbar_controls_keeps_the_window_menu_closed(

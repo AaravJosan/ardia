@@ -31,7 +31,7 @@ pub fn control_press(_: &MouseDownEvent, window: &mut Window, cx: &mut App) {
 }
 
 pub fn show(event: &MouseDownEvent, window: &mut Window, cx: &mut App) -> bool {
-    if !available(window) {
+    if window.default_prevented() || !available(window) {
         return false;
     }
     cx.stop_propagation();
@@ -39,14 +39,19 @@ pub fn show(event: &MouseDownEvent, window: &mut Window, cx: &mut App) -> bool {
     true
 }
 
-pub fn toolbar(upper: bool) -> gpui::Div {
+pub type ToolbarRight = std::rc::Rc<std::cell::Cell<gpui::Pixels>>;
+
+pub fn toolbar(upper: bool, right: Option<ToolbarRight>) -> gpui::Div {
     use gpui::{InteractiveElement, MouseButton, div};
     let bar = super::window_drag(div());
     if !upper {
         return bar;
     }
-    bar.on_mouse_down(MouseButton::Right, |event, window, cx| {
-        if !window.default_prevented() {
+    bar.on_mouse_down(MouseButton::Right, move |event, window, cx| {
+        if right
+            .as_ref()
+            .is_none_or(|edge| event.position.x < edge.get())
+        {
             show(event, window, cx);
         }
     })

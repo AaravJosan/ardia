@@ -105,31 +105,10 @@ pub(super) fn inline(
             .children(leading_controls("toolbar-append", after))
             .into_any_element();
     }
-    let row = row.children(before).child(base);
-    if cfg!(target_os = "linux") && slot == SlotId::ToolbarRoot {
-        return row
-            .children(toolbar_controls(after).map(|controls| {
-                controls.on_mouse_down(
-                    gpui::MouseButton::Right,
-                    crate::sidebar::header::window_menu::control_press,
-                )
-            }))
-            .into_any_element();
-    }
-    row.children(after).into_any_element()
-}
-
-fn toolbar_controls(controls: impl Iterator<Item = gpui::AnyElement>) -> Option<gpui::Div> {
-    use gpui::prelude::*;
-    let mut controls = controls.peekable();
-    controls.peek()?;
-    Some(
-        gpui::div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .children(controls),
-    )
+    row.children(before)
+        .child(base)
+        .children(after)
+        .into_any_element()
 }
 
 fn leading_controls(
@@ -137,7 +116,8 @@ fn leading_controls(
     controls: impl Iterator<Item = gpui::AnyElement>,
 ) -> Option<gpui::AnyElement> {
     use gpui::prelude::*;
-    let controls = toolbar_controls(controls)?;
+    let mut controls = controls.peekable();
+    controls.peek()?;
     Some(
         gpui::div()
             .id(id)
@@ -147,7 +127,13 @@ fn leading_controls(
             .flex()
             .overflow_x_scroll()
             .on_scroll(|_, _, cx| cx.stop_propagation())
-            .child(controls)
+            .child(
+                gpui::div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .children(controls),
+            )
             .into_any_element(),
     )
 }

@@ -1714,7 +1714,7 @@ fn pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed) -> AnyElement {
     let left = pane.left;
     let key = pane.tab.map(|t| t.id.as_str());
     if !slot_needed(SlotId::ToolbarRoot, window, key) {
-        return stock_pane_bar(c, pane, feed, left);
+        return stock_pane_bar(c, pane, feed, left, None);
     }
     div()
         .absolute()
@@ -1727,17 +1727,37 @@ fn pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed) -> AnyElement {
             window,
             key,
             || {
+                let right = (cfg!(target_os = "linux")
+                    && pane.upper
+                    && chrome_slots::inline_count(SlotId::ToolbarRoot, window, key) > 0)
+                    .then(window_menu::ToolbarRight::default);
                 div()
                     .relative()
                     .size_full()
-                    .child(stock_pane_bar(c, pane, feed, 0.))
+                    .when_some(right.clone(), |this, measured| {
+                        this.child(
+                            gpui::canvas(
+                                move |bounds, _, _| measured.set(bounds.right()),
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                    })
+                    .child(stock_pane_bar(c, pane, feed, 0., right))
                     .into_any_element()
             },
         ))
         .into_any_element()
 }
 
-fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) -> AnyElement {
+fn stock_pane_bar(
+    c: &Chrome,
+    pane: PaneBar,
+    feed: &ToolbarFeed,
+    offset: f32,
+    right: Option<window_menu::ToolbarRight>,
+) -> AnyElement {
     let row = toolbar::row(c.state.settings.compact_toolbar);
     let ink = ink_for(c, pane.tab.map(|t| t.as_ref()));
     let bar = Bar {
@@ -2011,7 +2031,7 @@ fn stock_pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed, offset: f32) ->
                 .child(button),
         );
     }
-    window_menu::toolbar(pane.upper)
+    window_menu::toolbar(pane.upper, right)
         .id(SharedString::from(format!("toolbar:{key}")))
         .debug_selector(|| "toolbar".into())
         .on_scroll(crate::window::page_overlays::tab_swipe_handler(
