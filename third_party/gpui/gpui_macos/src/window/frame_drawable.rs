@@ -305,8 +305,12 @@ mod tests {
         layer.setDrawableSize(objc2_core_foundation::CGSize::new(16.0, 16.0));
         let link = CAMetalDisplayLink::initWithMetalLayer(CAMetalDisplayLink::alloc(), &layer);
         let acquisition = Acquisition::default();
-        let frame = resolve(DrawableNeed::Acquire(acquisition.clone(), layer.retain()));
-        assert!(matches!(frame, FrameDrawable::Unavailable));
+        let request = LayerRequest(layer.retain());
+        let raised = acquisition.run(Duration::from_secs(5), move || request.acquire());
+        assert!(
+            matches!(raised, Some(Acquired(None))),
+            "the worker must finish and return no drawable instead of timing out"
+        );
         assert!(!acquisition.is_pending());
         link.invalidate();
         assert!(
