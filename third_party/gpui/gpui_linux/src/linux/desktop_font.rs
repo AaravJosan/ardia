@@ -187,6 +187,7 @@ fn gsettings_font(schema: &str) -> Option<String> {
         async { command.output().await.ok() },
         async {
             smol::Timer::after(Duration::from_millis(100)).await;
+            log::warn!("GSettings font lookup timed out, falling back to GTK settings");
             None
         },
     ))
