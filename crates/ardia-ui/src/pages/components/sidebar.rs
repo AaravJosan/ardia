@@ -469,11 +469,11 @@ impl Gallery {
                 "Liquid Glass and FieldLoadFill progress",
                 update_example,
             ))
-            .child(group(
+            .child(titled(
                 p,
                 "Return to selected tab",
-                "Click to change direction",
-                pills,
+                "Click to change direction · Uses Liquid Glass in Glass mode",
+                self.preview_stage("gallery-selected-pill-backdrop", p, pills),
             ))
             .child(titled(
                 p,

@@ -226,7 +226,7 @@ fn pinned_tiles(cx: &mut TestAppContext, count: usize) -> Browser {
 }
 
 #[gpui::test]
-fn toolbar_address_material_tracks_the_field(cx: &mut TestAppContext) {
+fn toolbar_address_stays_painted_over_the_opaque_page_toolbar(cx: &mut TestAppContext) {
     let browser = pinned_tiles(cx, 1);
     browser.act(
         cx,
@@ -245,11 +245,11 @@ fn toolbar_address_material_tracks_the_field(cx: &mut TestAppContext) {
             .rendered_scene()
             .liquid_glass_regions
             .iter()
-            .find(|region| region.bounds == rect)
-            .expect("native address glass");
-        assert_eq!(region.alpha, 0.5);
-        assert_eq!(region.style, gpui::LiquidGlassStyle::InteractiveClear);
-        assert!(region.group_id.is_none());
+            .find(|region| region.bounds == rect);
+        assert!(
+            region.is_none(),
+            "horizontal toolbar URL pill must not punch a native glass hole through the opaque toolbar"
+        );
     })
     .expect("the window is open");
 }

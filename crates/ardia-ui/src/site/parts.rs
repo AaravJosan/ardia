@@ -24,13 +24,13 @@ pub type Change = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 pub const SITE_PANEL_WIDTH: f32 = 288.0;
 pub const SITE_GAP: f32 = space::M;
-pub const ACTION_HEIGHT: f32 = 40.0;
-pub const EXTENSION_HEIGHT: f32 = 36.0;
+pub const ACTION_HEIGHT: f32 = 34.0;
+pub const EXTENSION_HEIGHT: f32 = 32.0;
 pub const SECTION_TOP: f32 = space::XL;
 pub const SECTION_GAP: f32 = space::M;
 pub const SETTING_HEIGHT: f32 = 42.0;
-pub const SETTING_BADGE: f32 = 26.0;
-pub const FOOTER_CONTROL: f32 = 26.0;
+pub const SETTING_BADGE: f32 = 30.0;
+pub const FOOTER_CONTROL: f32 = 32.0;
 pub const PERMISSION_WIDTH: f32 = popover_width::S;
 pub const EXTERNAL_APP_WIDTH: f32 = popover_width::M;
 pub const BLOCKED_POPUPS_WIDTH: f32 = popover_width::L;

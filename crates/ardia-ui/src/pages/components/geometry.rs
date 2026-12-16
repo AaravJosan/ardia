@@ -218,15 +218,31 @@ impl Gallery {
 
     pub(super) fn elevation(&self, p: &Palette) -> Div {
         let levels = [
-            ("Card", shadow::CARD, "Grouped content"),
-            ("Popover", shadow::POPOVER, "Anchored menus"),
-            ("Sheet", shadow::SHEET, "A task attached to a window"),
-            ("Dialog", shadow::DIALOG, "A decision that blocks progress"),
+            ("Flat", None, "Cards, grouped sections and inputs"),
+            (
+                "Floating",
+                Some(shadow::POPOVER),
+                "Menus, popovers, hover cards and tooltips",
+            ),
+            (
+                "Overlay",
+                Some(shadow::DIALOG),
+                "Modal dialogs, sheets and command bar",
+            ),
         ];
         let tiles = levels.map(|(name, level, usage)| {
+            let summary = match level {
+                Some(level) => format!(
+                    "{} pt   ·   +{} pt   ·   {:.0}%",
+                    level.radius,
+                    level.offset[1],
+                    level.opacity(p.dark) * 100.
+                ),
+                None => "Border only  ·  No shadow".to_owned(),
+            };
             stack()
                 .flex_1()
-                .min_w(px(304.))
+                .min_w(px(220.))
                 .max_w_full()
                 .child(
                     div()
@@ -243,21 +259,22 @@ impl Gallery {
                                 .items_center()
                                 .bg(p.panel)
                                 .rounded(px(radius::panel()))
+                                .border(px(border::DIVIDER))
+                                .border_color(p.popover_border)
                                 .w(px(170.))
                                 .h(px(82.))
-                                .shadow(shadows(&level, p.dark))
+                                .when_some(level, |card, level| {
+                                    card.shadow(shadows(&level, p.dark))
+                                })
                                 .child(TextRole::Title.apply(div()).child(name)),
                         ),
                 )
-                .child(row().justify_between().child(name).child(metric(
-                    p,
-                    format!(
-                        "{} pt   ·   +{} pt   ·   {:.0}%",
-                        level.radius,
-                        level.offset[1],
-                        level.opacity(p.dark) * 100.
-                    ),
-                )))
+                .child(
+                    row()
+                        .justify_between()
+                        .child(name)
+                        .child(metric(p, summary)),
+                )
                 .child(caption(p, usage))
         });
         stack()
@@ -265,7 +282,7 @@ impl Gallery {
             .child(titled(
                 p,
                 "Elevation",
-                "Blur radius   ·   Vertical offset   ·   Opacity",
+                "Three tiers  ·  Flat border, floating popover, modal overlay",
                 row().gap(px(space::XXXL)).children(tiles),
             ))
     }

@@ -105,7 +105,8 @@ impl GalleryPage {
 
 impl RenderOnce for GalleryPage {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        window.use_keyed_state(
+        let layout = self.layout;
+        let entity = window.use_keyed_state(
             SharedString::from(format!(
                 "component-gallery:{}:{:?}:{}",
                 self.tab, self.initial, self.glass.native_dark
@@ -113,9 +114,11 @@ impl RenderOnce for GalleryPage {
             cx,
             |_, _| Gallery {
                 section: self.initial,
-                ..Gallery::new(self.glass, self.layout)
+                ..Gallery::new(self.glass, layout)
             },
-        )
+        );
+        entity.update(cx, |gallery, _| gallery.layout = layout);
+        entity
     }
 }
 
@@ -429,7 +432,7 @@ impl Render for Gallery {
                 .child(self.spacing(p))
                 .child(self.layout_examples(p, cx)),
             Section::Elevation => self.elevation(p),
-            Section::Materials => self.materials(&look),
+            Section::Materials => self.materials(&look, cx),
             Section::Motion => self.motion(p, window, cx),
         };
         let title = row()
@@ -477,10 +480,19 @@ impl Render for Gallery {
                     .overflow_x_scroll()
                     .child(row().flex_nowrap().child(sections)),
             );
+        let frame_radius = self.layout.frame.radius;
+        let top_radius = if self.layout.toolbar > 0.0 {
+            0.0
+        } else {
+            frame_radius
+        };
         div()
             .id("component-gallery")
             .debug_selector(|| "component-gallery".into())
             .size_full()
+            .rounded_t(px(top_radius))
+            .rounded_b(px(frame_radius))
+            .overflow_hidden()
             .flex()
             .flex_col()
             .bg(p.canvas())

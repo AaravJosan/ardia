@@ -463,7 +463,6 @@ pub const fn dia(dark: bool) -> &'static DiaTokens {
 }
 
 pub const ONBOARDING_CARD_DARK: RgbaColor = hex(0x161616);
-pub const GLASS_ADDRESS_WASH: RgbaColor = white(0.08);
 pub const SPECULAR: RgbaColor = RgbaColor::WHITE;
 pub const SHADE: RgbaColor = RgbaColor::BLACK;
 pub const DRAG_SILHOUETTE_DARK: RgbaColor = hex(0x0F0F14);

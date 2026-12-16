@@ -95,9 +95,9 @@ For full token values, sizes, and component APIs, read [references/primitives-an
 ### Gate 4: Are All Tokens & Geometry Exact?
 
 - **Spacing**: `space::XXS` (2), `XS` (4), `S` (6), `M` (8), `ML` (10), `L` (12), `XL` (16), `XXL` (20), `XXXL` (24), `HUGE` (32).
-- **Radii**: Always role-named (`radius::control()` 4, `toolbar()` 7, `tile()` 8, `chrome()`/`pinned()` 10, `panel()` 12, `sheet()` 16, `HERO` 20, `capsule(h)`). Nested elements **must** use `concentric(outer, inset)`.
+- **Radii (4 tiers)**: Small (`radius::control()` 4), Medium (`radius::tile()` 8), Large (`radius::panel()` 12), Full (`capsule(h)`). Nested elements **must** use `concentric(outer, inset)`. Never invent intermediate radii or leave internal page roots with square `.bg(...)` over rounded `PageFrame` bottom corners (GPUI's `overflow_hidden()` is a rectangular `ContentMask`, not a rounded clip).
 - **Typography**: `TextRole` (`primitives/tokens/typography.rs`) and `type_size::badge()` (9), `tiny()` (10), `caption()` (11), `small()` (12), `body()` (13), `title()` (15), `large()` (17), `display()` (22), `hero()` (26), with matching `line_height::*()`. Never invent intermediate point sizes (`12.5`, `13.5`, `14`).
-- **Shadows**: `shadow::TOOLTIP`, `POPOVER`, `CARD`, `SHEET`, `PEEK`, `DIALOG`, `COMMAND_BAR_NEAR/FAR`. Remember GPUI's `BoxShadow.blur_radius` equals `CALayer.shadowRadius` 1:1 (never double), and glass elements must use `.shadow_outside_only()` (never paint a soft shadow underneath translucent glass — it darkens and inverts light glass via `Underlay::view_alpha`).
+- **Elevation (3 shadcn-style tiers)**: Flat (hairline border only, no shadow: cards, grouped sections, inputs), Floating (`shadow::POPOVER`: menus, popovers, hover cards, tooltips), Overlay (`shadow::DIALOG`: modal dialogs, sheets, command bar). Remember GPUI's `BoxShadow.blur_radius` equals `CALayer.shadowRadius` 1:1 (never double), and glass elements must use `.shadow_outside_only()`.
 - **Accessibility & Contrast**: Every interactive element has an ID + `Role` (and `.aria_pressable()` if driven by `on_mouse_down`). Text >= 4.5:1, UI controls >= 3.0:1 across **all 10 saturated themes** in `visual_invariants.rs` plus `Increase Contrast` and `Reduce Transparency`.
 - **US English Copy**: Always `"color"`, `"behavior"`, `"center"`.
 

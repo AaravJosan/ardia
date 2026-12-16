@@ -41,48 +41,42 @@ fn specimen(p: &Palette, name: &'static str, usage: String, corner: f32) -> Div 
 
 impl Gallery {
     pub(super) fn radii(&self, p: &Palette) -> Div {
-        let roles = [
-            ("Checkboxes", radius::CONTROL, radius::control()),
-            ("Buttons", radius::TILE, radius::tile()),
-            ("Text inputs", radius::TILE, radius::field()),
-            ("Toolbar", radius::TOOLBAR, radius::toolbar()),
-            ("Tabs", radius::CHROME, radius::chrome()),
-            ("Pinned tabs", radius::PINNED, radius::pinned()),
-            ("Popovers", radius::PANEL, radius::panel()),
-            ("Dialogs and sheets", radius::SHEET, radius::sheet()),
-        ];
         let samples = [
-            ("Small", radius::CONTROL),
-            ("Medium", radius::TILE),
-            ("Chrome", radius::CHROME),
-            ("Large", radius::PANEL),
-            ("Extra large", radius::SHEET),
-            ("Full", capsule(SAMPLE_HEIGHT)),
+            (
+                "Small",
+                radius::control(),
+                "Checkboxes, badges and compact tags",
+            ),
+            (
+                "Medium",
+                radius::tile(),
+                "Buttons, inputs, rows, tabs and tiles",
+            ),
+            (
+                "Large",
+                radius::panel(),
+                "Cards, popovers, dialogs and sheets",
+            ),
+            (
+                "Full",
+                capsule(SAMPLE_HEIGHT),
+                "Pills, switches, circular buttons and toasts",
+            ),
         ];
-        let cards = samples.map(|(name, corner)| {
-            let usage = if name == "Full" {
-                "Chips, switches and capsules".to_owned()
-            } else {
-                roles
-                    .iter()
-                    .filter(|(_, base, _)| *base == corner)
-                    .map(|(label, base, actual)| {
-                        if base == actual {
-                            (*label).to_owned()
-                        } else {
-                            format!("{label} ({actual} pt)")
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            };
-            specimen(p, name, usage, corner)
-        });
+        let cards =
+            samples.map(|(name, corner, usage)| specimen(p, name, usage.to_owned(), corner));
         stack()
             .debug_selector(|| "gallery-radius".into())
             .gap(px(space::XXL))
-            .child(titled(p,"Corner radius","Theme overrides appear beside each component",
-                row().items_start().gap(px(space::XXL)).children(cards)))
-            .child(caption(p, "Leave square edges unrounded. For nested corners, subtract the inset from the outer radius."))
+            .child(titled(
+                p,
+                "Corner radius",
+                "Four tiers  ·  Derive nested corners with outer − inset",
+                row().items_start().gap(px(space::XXL)).children(cards),
+            ))
+            .child(caption(
+                p,
+                "Leave square edges unrounded. For nested corners, subtract the inset from the outer radius.",
+            ))
     }
 }

@@ -860,6 +860,17 @@ fn field_page(c: &Chrome, show_incognito: bool) -> Vec<AnyElement> {
     out
 }
 
+fn divider_toolbar_align(c: &Chrome) -> f32 {
+    if c.layout.layout != ardia_state::model::EffectiveLayout::Sidebar || c.layout.toolbar <= 0.0 {
+        return 0.0;
+    }
+    let full_toolbar_row =
+        ardia_theme::layout::toolbar::row(c.state.settings.compact_toolbar).height;
+    let toolbar_y = c.layout.card.y + c.layout.toolbar.max(full_toolbar_row);
+    let divider_y = c.layout.first_row_top + c.look.text_size.clear_divider_height() * 0.5;
+    (divider_y - toolbar_y).max(0.0)
+}
+
 fn native_rows(
     c: &Chrome,
     sections: &model::Sections,
@@ -905,9 +916,15 @@ fn native_rows(
         .when(!pinned_end_inside, |this| this.child(drag::pinned_tail(c)))
         .when(show_divider, |this| {
             let lift = tiles_above == Some(true) && !pinned_rows;
+            let align = if tiles_above.is_none() && !pinned_rows {
+                divider_toolbar_align(c)
+            } else {
+                0.0
+            };
             this.child(
                 div()
                     .when(lift, |this| this.mt(px(-DOCKED_TILES_GAP)))
+                    .when(!lift && align > 0.0, |this| this.mt(px(-align)))
                     .child(clear_divider::clear_divider(c, profile, clearable)),
             )
         })
@@ -1152,7 +1169,13 @@ fn page(c: &Chrome, profile: &ProfileId, page_height: f32, top_apps_anchored: bo
     } else {
         edge_lift(c)
     };
-    let glow_room = list_glow_room(scrolled_past_top(span.offset), lift);
+    let align_room =
+        if !has_tiles && sections.pinned.is_empty() && !live_folders::has_folders(c, profile) {
+            divider_toolbar_align(c)
+        } else {
+            0.0
+        };
+    let glow_room = list_glow_room(scrolled_past_top(span.offset), lift).max(align_room);
     let side_room = list_side_room(paging_index(c).is_some());
     let scrolling = list_scrolling(
         c.window.id.as_str(),

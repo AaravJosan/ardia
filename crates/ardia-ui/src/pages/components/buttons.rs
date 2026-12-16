@@ -35,53 +35,16 @@ fn push_examples(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div 
         }));
     group(
         p,
-        "Action buttons",
-        format!("{PUSH_HEIGHT} pt high"),
+        "Buttons",
+        format!("{PUSH_HEIGHT} pt  ·  Medium radius across settings, dialogs and alerts"),
         controls,
     )
 }
 
-fn push_sizes(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
-    let heights = [
-        (
-            "Settings",
-            "Add",
-            PUSH_HEIGHT,
-            ButtonKind::Plain,
-            Some(Icon::Plus),
-        ),
-        (
-            "Alert",
-            "Confirm",
-            crate::alert::BUTTON_HEIGHT,
-            ButtonKind::Primary,
-            None,
-        ),
-    ];
-    let examples =
-        row()
-            .justify_around()
-            .children(heights.map(|(name, label, height, kind, glyph)| {
-                stack()
-                    .items_center()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .h(px(crate::alert::BUTTON_HEIGHT))
-                            .child(
-                                PushButton::new(name, label, p)
-                                    .kind(kind)
-                                    .when_some(glyph, |button, icon| button.icon(icon))
-                                    .height(height)
-                                    .disabled(state == ButtonState::Disabled)
-                                    .loading(state == ButtonState::Loading)
-                                    .on_click(Gallery::activate(cx, label)),
-                            ),
-                    )
-                    .child(caption(p, format!("{name}  ·  {height} pt")))
-            }));
-    let compact = crate::primitives::controls::compact_action(
+fn compact_examples(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
+    use crate::primitives::controls::{action_chip, compact_action, inline_action, media_action};
+    let height = icon_button::M.box_size;
+    let compact = compact_action(
         "gallery-compact-replace",
         "Replace",
         "Replace",
@@ -90,17 +53,6 @@ fn push_sizes(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
         p,
         Gallery::activate(cx, "Replace"),
     );
-    group(
-        p,
-        "Button sizes",
-        "Settings, alerts and Find",
-        examples.child(sample("Compact", compact, p)),
-    )
-}
-
-fn compact_examples(p: &Palette, cx: &Context<Gallery>) -> Div {
-    use crate::primitives::controls::{action_chip, inline_action, media_action};
-    let height = icon_button::M.box_size;
     let link = inline_action(
         "gallery-inline-watch",
         "Watch",
@@ -136,9 +88,10 @@ fn compact_examples(p: &Palette, cx: &Context<Gallery>) -> Div {
     group(
         p,
         "Inline actions",
-        "Cards and recording controls",
+        "Find, cards and recording controls",
         row()
             .justify_around()
+            .child(sample("Compact", compact, p))
             .child(sample("Link", link, p))
             .child(sample("Action chip", join, p))
             .child(sample("Media", stop, p)),
@@ -146,34 +99,44 @@ fn compact_examples(p: &Palette, cx: &Context<Gallery>) -> Div {
 }
 
 fn pill_examples(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
-    let examples = [
-        ("Chip", "Later", false, true),
-        ("Primary chip", "Done", true, true),
-        ("Prompt", "Back", false, false),
-        ("Primary prompt", "Continue", true, false),
-    ];
     let controls = row()
         .justify_around()
-        .children(examples.map(|(name, label, primary, chip)| {
-            sample(
-                name,
-                PillButton::new(label, label, p)
-                    .when(chip, PillButton::chip)
-                    .primary(primary)
-                    .keyboard()
-                    .disabled(state == ButtonState::Disabled)
-                    .loading(state == ButtonState::Loading)
-                    .on_click(Gallery::activate(cx, label)),
-                p,
-            )
-        }));
+        .child(sample(
+            "Compact chip",
+            PillButton::new("Later", "Later", p)
+                .chip()
+                .keyboard()
+                .disabled(state == ButtonState::Disabled)
+                .loading(state == ButtonState::Loading)
+                .on_click(Gallery::activate(cx, "Later")),
+            p,
+        ))
+        .child(sample(
+            "Primary chip",
+            PillButton::new("Done", "Done", p)
+                .chip()
+                .primary(true)
+                .keyboard()
+                .disabled(state == ButtonState::Disabled)
+                .loading(state == ButtonState::Loading)
+                .on_click(Gallery::activate(cx, "Done")),
+            p,
+        ))
+        .child(sample(
+            "Leading icon",
+            PushButton::new("Add", "Add", p)
+                .icon(Icon::Plus)
+                .disabled(state == ButtonState::Disabled)
+                .loading(state == ButtonState::Loading)
+                .on_click(Gallery::activate(cx, "Add")),
+            p,
+        ));
     group(
         p,
-        "Chips and prompts",
+        "Compact pills and icon labels",
         format!(
-            "Chips  {} pt    Prompts  {} pt",
-            pill_height::CHIP,
-            pill_height::PROMPT
+            "Chips  {} pt (Full)    Buttons  {PUSH_HEIGHT} pt (Medium)",
+            pill_height::CHIP
         ),
         controls,
     )
@@ -217,7 +180,10 @@ fn bar_examples(state: ButtonState, look: &Look, cx: &Context<Gallery>) -> Div {
     group(
         p,
         "Command bar controls",
-        format!("{} pt  ·  Liquid Glass or outline", pill_height::BAR),
+        format!(
+            "{} pt  ·  Full pill  ·  Surface glass or outline",
+            pill_height::BAR
+        ),
         controls,
     )
 }
@@ -421,8 +387,7 @@ impl Gallery {
             .child(push_examples(self.button_state, p, cx))
             .child(pill_examples(self.button_state, p, cx))
             .child(bar_examples(self.button_state, look, cx))
-            .child(push_sizes(self.button_state, p, cx))
-            .child(compact_examples(p, cx))
+            .child(compact_examples(self.button_state, p, cx))
     }
 
     pub(super) fn icons(&self, p: &Palette, cx: &Context<Self>) -> Div {

@@ -73,7 +73,10 @@ impl Gallery {
                     }))
                     .when(
                         p.glass
-                            && matches!(self.section, Section::Playground | Section::Calibration),
+                            && matches!(
+                                self.section,
+                                Section::Playground | Section::Calibration | Section::Materials
+                            ),
                         |row| row.child(caption(p, "Theme tint")).child(tint),
                     ),
             )
@@ -95,7 +98,7 @@ impl Gallery {
         glass::vibrancy_backdrop(
             VisualEffectMaterial::Sidebar,
             "gallery-backdrop",
-            0.,
+            self.layout.frame.radius,
             true,
             if p.dark {
                 BackdropAppearance::Dark
@@ -132,6 +135,84 @@ impl Gallery {
             },
             ..Default::default()
         }
+    }
+
+    pub(super) fn materials_stage(&self, id: &'static str, p: &Palette, content: Div) -> Div {
+        let corner = radius::panel();
+        let primary = hsla(self.profile.spec().swatch);
+        let warm = hsla(ProfileColor::Orange.spec().swatch);
+        let cool = hsla(ProfileColor::Blue.spec().swatch);
+        let layers = VisualEffectLayers {
+            gradients: BackdropGradients {
+                base: Some(BackdropGradient::new(
+                    [
+                        (p.panel.blend(primary.opacity(0.92)).into(), 0.),
+                        (p.panel.blend(warm.opacity(0.78)).into(), 0.48),
+                        (p.panel.blend(cool.opacity(0.88)).into(), 1.),
+                    ],
+                    [0., 0.],
+                    [1., 1.],
+                )),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let marks = div()
+            .absolute()
+            .inset_0()
+            .overflow_hidden()
+            .rounded(px(corner))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(space::L))
+                    .top(px(space::M))
+                    .size(px(space::HUGE * 2.))
+                    .rounded_full()
+                    .bg(warm.opacity(0.75)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .right(px(space::XL))
+                    .bottom(px(space::M))
+                    .w(px(space::HUGE * 3.))
+                    .h(px(space::HUGE * 1.4))
+                    .rounded(px(radius::panel()))
+                    .bg(cool.opacity(0.75)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_around()
+                    .text_size(px(type_size::hero()))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(p.on_accent.opacity(0.35))
+                    .child("Aa")
+                    .child("01"),
+            );
+        div()
+            .relative()
+            .overflow_hidden()
+            .rounded(px(corner))
+            .child(glass::vibrancy_backdrop(
+                VisualEffectMaterial::Sidebar,
+                id,
+                corner,
+                true,
+                if p.dark {
+                    BackdropAppearance::Dark
+                } else {
+                    BackdropAppearance::Light
+                },
+                layers,
+                p.panel.into(),
+            ))
+            .child(marks)
+            .child(content.relative().w_full().p(px(space::XL)))
     }
 
     pub(super) fn preview_stage(&self, id: &'static str, p: &Palette, content: Div) -> Div {
@@ -301,7 +382,7 @@ impl Gallery {
             .child(self.glass_group(look, cx))
     }
 
-    fn glass_group(&self, look: &Look, cx: &Context<Self>) -> Div {
+    pub(super) fn glass_group(&self, look: &Look, cx: &Context<Self>) -> Div {
         let joined = self.comparison.joined;
         let diameter = hover_card::ACTION_HEIGHT;
         let radius = crate::primitives::tokens::capsule(diameter);

@@ -179,21 +179,6 @@ pub(crate) fn merging_glass(radius: f32, tint: gpui::Hsla, group: u64) -> gpui::
         .into_any_element()
 }
 
-pub(crate) fn interactive_plate(
-    id: &'static str,
-    radius: f32,
-    tint: gpui::Hsla,
-) -> impl gpui::IntoElement {
-    liquid_glass()
-        .id(id)
-        .alpha(CONTROL_GLASS_STRENGTH)
-        .absolute()
-        .inset_0()
-        .corner_radius(px(radius))
-        .style(LiquidGlassStyle::InteractiveClear)
-        .tint(Rgba::from(tint))
-}
-
 pub fn clear_glass_plate(
     id: Option<SharedString>,
     radius: f32,

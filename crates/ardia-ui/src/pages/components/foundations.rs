@@ -1,6 +1,10 @@
 use super::*;
 use crate::icon_picker::symbols::SymbolWeight;
 use crate::primitives::controls::{glass_panel, hover_glass_panel};
+use crate::primitives::glass::{GlassState, control_glass_on_surface};
+use crate::primitives::glass_states::{
+    GLASS_CONTROL_GROUP, GlassBacking, GlassStates, stateful_glass,
+};
 
 impl Gallery {
     pub(super) fn profile_swatches(&self, cx: &Context<Self>) -> Div {
@@ -140,72 +144,135 @@ impl Gallery {
             ))
     }
 
-    pub(super) fn materials(&self, look: &Look) -> Div {
+    pub(super) fn materials(&self, look: &Look, cx: &Context<Self>) -> Div {
         let p = &look.p;
-        let previews = [
-            ("Solid", "Forms and settings", "solid-material", false),
-            ("Translucent", "Classic popovers", "classic-material", false),
+        let card = |title: &'static str, note: &'static str| {
+            stack()
+                .relative()
+                .p(px(space::XL))
+                .gap(px(space::S))
+                .child(icon(Icon::Bookmark, type_size::large(), p.text))
+                .child(TextRole::Title.apply(div()).child(title))
+                .child(caption(p, note).text_color(p.text_tab))
+        };
+        let panel_fallback = if p.glass {
+            "Regular glass · Popovers, menus, dialogs"
+        } else {
+            "Classic fallback · Popovers and menus"
+        };
+        let control_note = if p.glass {
+            "InteractiveClear · Sidebar tiles and pills"
+        } else {
+            "Classic fallback · Chrome controls"
+        };
+        let specimens: [(&'static str, &'static str, &'static str, gpui::AnyElement); 6] = [
             (
-                "Liquid Glass",
-                "Folder hover previews",
-                "glass-material",
-                p.glass,
+                "Solid",
+                "Forms, settings and page content",
+                "solid-material",
+                card("Solid surface", "Opaque p.panel fill")
+                    .w_full()
+                    .rounded(px(radius::panel()))
+                    .bg(p.panel)
+                    .border(px(HAIRLINE))
+                    .border_color(p.popover_border)
+                    .into_any_element(),
+            ),
+            (
+                "Panel Glass",
+                panel_fallback,
+                "panel-glass-material",
+                glass_panel("gallery-panel-glass", p.glass, radius::panel(), p)
+                    .w_full()
+                    .child(card("Floating panel", "glass_panel · Regular"))
+                    .into_any_element(),
+            ),
+            (
+                "Hover Panel",
+                "Tab group hover panels · hover_glass_panel",
+                "hover-glass-material",
+                hover_glass_panel("gallery-hover-glass", p.glass, radius::panel(), p)
+                    .w_full()
+                    .child(card("Hover card", "hover_glass_panel · Clear"))
+                    .into_any_element(),
+            ),
+            (
+                "Control Glass",
+                control_note,
+                "control-glass-material",
+                div()
+                    .id("gallery-control-glass")
+                    .group(GLASS_CONTROL_GROUP)
+                    .relative()
+                    .w_full()
+                    .rounded(px(radius::panel()))
+                    .when(p.glass, |this| {
+                        this.child(stateful_glass(
+                            look,
+                            radius::panel(),
+                            GlassStates::TILE,
+                            GlassBacking::Native,
+                        ))
+                    })
+                    .when(!p.glass, |this| {
+                        this.bg(p.control)
+                            .border(px(HAIRLINE))
+                            .border_color(p.control_border)
+                    })
+                    .child(card("Chrome control", "stateful_glass · 50%"))
+                    .into_any_element(),
+            ),
+            (
+                "Surface Glass",
+                "Painted sheen · URL pill and bar buttons",
+                "surface-glass-material",
+                div()
+                    .relative()
+                    .w_full()
+                    .rounded(px(radius::panel()))
+                    .child(control_glass_on_surface(
+                        look,
+                        radius::panel(),
+                        GlassState::Rest,
+                    ))
+                    .child(card("Page control", "No hole through content"))
+                    .into_any_element(),
+            ),
+            (
+                "Classic Vibrancy",
+                "NSVisualEffectView · Glass-off fallback",
+                "classic-vibrancy-material",
+                glass_panel("gallery-classic-vibrancy", false, radius::panel(), p)
+                    .w_full()
+                    .child(card("Vibrancy panel", "popover_material"))
+                    .into_any_element(),
             ),
         ];
-        let samples = previews
-            .into_iter()
-            .enumerate()
-            .map(|(i, (label, usage, id, glass))| {
-                let face = stack()
-                    .p(px(space::XL))
-                    .gap(px(space::M))
-                    .child(icon(Icon::Bookmark, type_size::large(), p.text))
-                    .child(TextRole::Title.apply(div()).child("Reading list"))
-                    .child(caption(p, "12 saved pages").text_color(p.text_tab));
-                let plate = if i == 0 {
-                    face.w_full()
-                        .rounded(px(radius::panel()))
-                        .bg(p.panel)
-                        .into_any_element()
-                } else {
-                    let panel = if i == 1 {
-                        glass_panel((id, 0usize), glass, radius::panel(), p)
-                    } else {
-                        hover_glass_panel((id, 0usize), glass, radius::panel(), p)
-                    };
-                    panel.w_full().child(face).into_any_element()
-                };
-                stack()
-                    .min_w(px(218.))
-                    .max_w_full()
-                    .flex_1()
-                    .child(self.preview_stage(id, p, row().child(plate)))
-                    .child(TextRole::Label.apply(div()).child(label))
-                    .child(caption(
-                        p,
-                        if i == 2 && !glass {
-                            "Classic fallback"
-                        } else {
-                            usage
-                        },
-                    ))
-            });
+        let samples = specimens.into_iter().map(|(label, usage, id, plate)| {
+            stack()
+                .min_w(px(230.))
+                .max_w_full()
+                .flex_1()
+                .child(self.materials_stage(id, p, row().child(plate)))
+                .child(TextRole::Label.apply(div()).child(label))
+                .child(caption(p, usage))
+        });
         let rules = [
             (
-                "Reading and editing",
-                "Keep text, fields and actions on stable fills.",
+                "Content surfaces",
+                "Keep pages, Settings, and form cards solid so text stays sharp.",
             ),
             (
-                "Floating controls",
-                "Use a single glass layer for navigation or a popover.",
+                "Floating overlays",
+                "Use one Regular glass_panel shell; keep rows and buttons inside it solid.",
             ),
             (
-                "Nested controls",
-                "Group related actions. Keep the buttons inside the panel solid.",
+                "Window-frame chrome",
+                "Use InteractiveClear control glass only on Layer 0 (pinned tiles, sidebar pills).",
             ),
             (
-                "High contrast",
-                "Use the classic surface when glass is unavailable or contrast is increased.",
+                "Opaque page chrome",
+                "Use painted Surface Glass (URL pill, command bar buttons) so background windows never bleed through.",
             ),
         ];
         stack()
@@ -213,14 +280,20 @@ impl Gallery {
             .debug_selector(|| "gallery-materials".into())
             .child(titled(
                 p,
-                "Surface materials",
-                "Same content and backdrop",
-                row().items_start().children(samples),
+                "Liquid Glass and materials",
+                "Every material variant over the same high-contrast backdrop",
+                row().items_start().gap(px(space::XL)).children(samples),
+            ))
+            .child(titled(
+                p,
+                "Merging glass group",
+                "InteractiveRegular · Grouped controls fuse when brought together",
+                self.materials_stage("gallery-merging-material", p, self.glass_group(look, cx)),
             ))
             .child(group(
                 p,
-                "Usage",
-                "",
+                "When to use each material",
+                "Never stack native glass on glass or punch holes through opaque page cards",
                 stack()
                     .gap(px(space::XL))
                     .children(rules.map(|(name, rule)| {

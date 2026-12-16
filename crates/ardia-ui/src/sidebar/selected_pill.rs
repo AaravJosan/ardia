@@ -6,14 +6,17 @@ use crate::scale::px;
 use ardia_state::TabId;
 use ardia_theme::layout::sidebar;
 use gpui::{
-    AnchoredPositionMode, AnyElement, Hsla, IntoElement, MouseButton, ParentElement, Pixels,
-    Styled, anchored, deferred, div, point, prelude::*,
+    AnchoredPositionMode, AnyElement, IntoElement, MouseButton, ParentElement, Pixels, Styled,
+    anchored, deferred, div, point, prelude::*,
 };
 
-use crate::primitives::controls::shadow;
 use crate::primitives::favicon::render_favicon;
+use crate::primitives::glass::{GlassShadowSize, glass_shadow};
+use crate::primitives::glass_states::{
+    GLASS_CONTROL_GROUP, GlassBacking, GlassStates, stateful_glass,
+};
 use crate::primitives::icons::{Icon, icon};
-use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::{border, capsule, shadow as shadow_token, shadows};
 use crate::sidebar::{list_motion, row_look, scroll_edge};
 use crate::window::chrome::Chrome;
 
@@ -453,11 +456,16 @@ pub(crate) fn pill_face(
     marks: row_look::RowMarks,
 ) -> gpui::Stateful<gpui::Div> {
     let p = &look.p;
-    let tokens_dark = p.dark;
-    let (fill, stroke) = ardia_theme::tokens::selected_pill(tokens_dark);
-    let fill = hsla(fill);
-    let stroke = hsla(stroke);
+    let radius = capsule(HEIGHT);
+    let fill = if look.glass {
+        p.tab_selected
+    } else {
+        p.popover_fill
+    };
+    let hover_fill = p.row_hover;
+    let active_fill = p.toolbar_pressed;
     let lift = row_look::favicon_lift_on(look, favicon, row_look::surfaces_under(look, &[fill]));
+    let arrow_ink = if look.glass { p.text } else { p.icon };
     div()
         .id(id)
         .a11y_button(match side {
@@ -465,19 +473,31 @@ pub(crate) fn pill_face(
             Side::Above => "Scroll up to the selected tab",
         })
         .debug_selector(move || id.into())
+        .relative()
         .occlude()
         .h(px(HEIGHT))
         .pl(px(PAD_LEFT))
         .pr(px(PAD_RIGHT))
-        .rounded(px(crate::primitives::tokens::capsule(HEIGHT)))
-        .bg(fill)
-        .border(px(crate::primitives::tokens::HAIRLINE))
-        .border_color(stroke)
-        .shadow(vec![shadow(
-            Hsla::black().opacity(if tokens_dark { 0.3 } else { 0.1 }),
-            2.,
-            12.,
-        )])
+        .rounded(px(radius))
+        .when(look.glass, |this| {
+            this.group(GLASS_CONTROL_GROUP)
+                .shadow(glass_shadow(GlassShadowSize::Control))
+                .shadow_outside_only()
+                .child(stateful_glass(
+                    look,
+                    radius,
+                    GlassStates::TILE,
+                    GlassBacking::Native,
+                ))
+        })
+        .when(!look.glass, |this| {
+            this.bg(fill)
+                .border(px(border::DIVIDER))
+                .border_color(p.popover_border)
+                .shadow(shadows(&shadow_token::POPOVER, p.dark))
+                .hover(move |style| style.bg(hover_fill))
+                .active(move |style| style.bg(active_fill))
+        })
         .flex()
         .items_center()
         .gap(px(ICON_GAP))
@@ -494,6 +514,7 @@ pub(crate) fn pill_face(
         )
         .child(
             div()
+                .relative()
                 .w(px(ARROW))
                 .h(px(ARROW + 2.))
                 .flex()
@@ -505,7 +526,7 @@ pub(crate) fn pill_face(
                         Side::Below => Icon::ArrowDown,
                     },
                     ARROW,
-                    p.text_secondary,
+                    arrow_ink,
                 )),
         )
 }

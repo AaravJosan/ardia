@@ -751,8 +751,7 @@ fn component_gallery_uses_native_controls_without_touching_settings(cx: &mut Tes
         "View details",
         "Later",
         "Done",
-        "Back",
-        "Continue",
+        "Add",
     ];
     for label in labels {
         let item = find(&buttons, Role::Button, label);
@@ -984,11 +983,9 @@ fn component_gallery_loading_preserves_button_geometry_and_blocks_activation(
                 "Save",
                 "Remove",
                 "View details",
-                "Add",
                 "Later",
                 "Done",
-                "Back",
-                "Continue",
+                "Add",
                 "Open a tab or file",
                 "Dictate",
                 "Go",

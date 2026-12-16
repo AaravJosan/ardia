@@ -27,7 +27,7 @@ use super::*;
 
 pub const BORDER_WIDTH: f32 = hairline::PANEL * 2.0;
 pub const ROW_GLYPH: f32 = 13.0;
-pub const PUSH_HEIGHT: f32 = 26.0;
+pub const PUSH_HEIGHT: f32 = 28.0;
 pub const PUSH_GLYPH: f32 = 11.0;
 pub const PUSH_GLYPH_BOX: f32 = 13.0;
 pub const STEPPER_WIDTH: f32 = 24.0;
@@ -313,7 +313,7 @@ impl IconButton {
         self.square = pill_height::BAR;
         self.radius = capsule(pill_height::BAR);
         self.glyph = bar_button::ICON_GLYPH;
-        self.color = crate::primitives::theme_bridge::hsla(look.theme.quiet_bar_glyph());
+        self.color = look.p.chip_text;
         self.custom_color = true;
         self.bar = Some(Box::new(look.clone()));
         self
@@ -483,6 +483,7 @@ impl IconButton {
             .relative()
             .flex_none()
             .size(px(self.square))
+            .rounded(px(self.radius))
             .flex()
             .items_center()
             .justify_center()
@@ -1653,7 +1654,7 @@ mod tests {
             assert_eq!(link.rest, None);
             assert_eq!(link.ink, p.panel_text.link);
         }
-        assert_eq!(PUSH_HEIGHT, 26.0);
+        assert_eq!(PUSH_HEIGHT, 28.0);
         assert_eq!(BORDER_WIDTH, 1.0);
     }
 
