@@ -206,6 +206,7 @@ impl Tx<'_> {
             next.insert(id, Arc::new(moved));
         }
         self.set_groups(groups::nest_groups(&next));
+        self.restore_splits(&kept_splits, &window);
         if let Some(w) = self.s.windows.get(&window).cloned() {
             let order: Vec<TabId> = g
                 .tab_ids
@@ -231,7 +232,6 @@ impl Tx<'_> {
             }
             self.reorder_window(&window);
         }
-        self.restore_splits(&kept_splits, &window);
         if let Some(root) = &root {
             if let Some(place) = place {
                 self.place_group(root, place)?;

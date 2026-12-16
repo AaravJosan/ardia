@@ -789,6 +789,41 @@ fn moving_a_block_that_names_a_tab_twice_lists_it_once() {
 }
 
 #[test]
+fn moving_a_nested_pinned_group_to_another_profile_keeps_its_split_together() {
+    use Op::*;
+    replay(&[
+        OpenWindow(0, false),
+        AddToGroup(0, 0),
+        OpenWindow(0, false),
+        OpenWindow(0, false),
+        OpenWindow(0, false),
+        CreateProfile,
+        RestoreCrafted(
+            0,
+            Box::new(Crafted {
+                tabs: vec![
+                    (0, Some(0), None, None, false),
+                    (0, Some(7), None, None, false),
+                    (0, Some(3), None, None, false),
+                    (0, Some(1), None, None, false),
+                ],
+                groups: vec![
+                    (None, true, false),
+                    (Some(0), true, false),
+                    (None, false, false),
+                ],
+                folders: 0,
+                splits: vec![(false, vec![(0, Some(2)), (1, None)])],
+                active: None,
+                wild: false,
+            }),
+            false,
+        ),
+        MoveGroupToProfile(30, 151, false),
+    ]);
+}
+
+#[test]
 fn unpinning_a_mirrored_tab_keeps_a_split_in_another_window_together() {
     use Op::*;
     replay(&[
