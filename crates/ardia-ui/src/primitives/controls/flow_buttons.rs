@@ -1,5 +1,3 @@
-use super::{ButtonKind, push_look};
-use crate::look::Palette;
 use crate::primitives::a11y::Accessible;
 use crate::primitives::hover_fill::pressed_scale;
 use crate::primitives::icons::{Icon, icon};
@@ -28,21 +26,29 @@ pub struct Colors {
     pub glass: bool,
 }
 
+pub fn backdrop_wash(dark: bool, alpha: f32) -> Hsla {
+    let ink = if dark {
+        ardia_theme::tokens::SPECULAR
+    } else {
+        ardia_theme::tokens::SHADE
+    };
+    crate::primitives::theme_bridge::hsla(ink.with_alpha(alpha))
+}
+
 impl Colors {
-    pub fn new(p: &Palette) -> Self {
-        let primary = push_look(p, ButtonKind::Primary);
-        let plain = push_look(p, ButtonKind::Plain);
+    pub fn over_backdrop(dark: bool, glass: bool) -> Self {
+        let wash = |alpha| backdrop_wash(dark, alpha);
         Self {
-            primary: primary.rest.unwrap_or(p.text),
-            primary_hover: primary.hover.unwrap_or(p.text),
-            primary_text: primary.ink,
-            button: plain.rest.unwrap_or(p.prompt_fill),
-            button_hover: plain.hover.unwrap_or(p.prompt_fill_hover),
-            button_text: plain.ink,
-            outlined_hover: p.prompt_fill,
-            no_thanks_border: p.control_border,
-            no_thanks_text: p.text,
-            glass: false,
+            primary: wash(0.85),
+            primary_hover: wash(0.9),
+            primary_text: backdrop_wash(!dark, 1.0),
+            button: wash(0.08),
+            button_hover: wash(0.1),
+            button_text: wash(1.0),
+            outlined_hover: wash(0.03),
+            no_thanks_border: wash(if dark { 0.2 } else { 0.1 }),
+            no_thanks_text: wash(0.5),
+            glass,
         }
     }
 }

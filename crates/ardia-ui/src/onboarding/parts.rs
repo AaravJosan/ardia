@@ -69,26 +69,26 @@ impl Ink {
         let roles = &look.theme.roles;
         let dark = look.dark;
         let p = &look.p;
+        let wash = |alpha| crate::primitives::controls::flow_buttons::backdrop_wash(dark, alpha);
         Ink {
             dark,
             glass: look.glass,
-            actions: crate::primitives::controls::flow_buttons::Colors {
-                glass: look.glass,
-                ..crate::primitives::controls::flow_buttons::Colors::new(p)
-            },
+            actions: crate::primitives::controls::flow_buttons::Colors::over_backdrop(
+                dark, look.glass,
+            ),
             title: p.text,
             subtitle: p.text_secondary,
-            row: p.prompt_fill,
-            row_border: p.control_border,
+            row: wash(if dark { 0.08 } else { 0.015 }),
+            row_border: wash(if dark { 0.16 } else { 0.08 }),
             row_subtitle: p.text_secondary,
-            icon_container: p.control,
+            icon_container: wash(if dark { 0.15 } else { 0.03 }),
             tile: if dark {
-                highlight(0.05)
+                highlight(0.06)
             } else {
                 highlight(0.9)
             },
-            tile_lit: p.prompt_fill_hover,
-            tile_border: p.panel_border,
+            tile_lit: wash(if dark { 0.1 } else { 0.035 }),
+            tile_border: wash(if dark { 0.07 } else { 0.06 }),
             tile_border_selected: p.text.opacity(if look.high_contrast { 1. } else { 0.34 }),
             progress_track: p.progress_track,
             separator: hsla(roles.divider),
