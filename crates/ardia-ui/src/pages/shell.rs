@@ -98,25 +98,10 @@ pub fn page_header(
             search,
             |this, search| {
                 this.child(
-                    div()
-                        .id("page-search")
+                    crate::primitives::controls::search_box(p, None, search)
                         .debug_selector(|| "page-search".into())
                         .w_full()
-                        .max_w(px(SEARCH_MAX_WIDTH))
-                        .h(px(28.))
-                        .px(px(space::M))
-                        .rounded(px(ardia_theme::tokens::concentric(
-                            ardia_theme::tokens::radius::field(),
-                            ardia_theme::tokens::hairline::PANEL * 2.,
-                        )))
-                        .bg(p.field)
-                        .border(px(0.5))
-                        .border_color(p.field_border)
-                        .flex()
-                        .items_center()
-                        .gap(px(space::S))
-                        .child(icon(Icon::Search, 12., p.text_tertiary))
-                        .child(div().flex_1().min_w_0().child(search)),
+                        .max_w(px(SEARCH_MAX_WIDTH)),
                 )
             },
         ))
