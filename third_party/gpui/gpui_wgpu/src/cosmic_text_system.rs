@@ -1483,7 +1483,9 @@ fn pick_covering_slot(
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn needs_glyph(ch: char) -> bool {
-    !matches!(ch, '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
+    use icu_properties::{CodePointSetData, props::DefaultIgnorableCodePoint};
+
+    !CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(ch)
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -1506,9 +1508,15 @@ fn fallback_missing(
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn fallback_ranges(text: &str) -> impl Iterator<Item = (Range<usize>, unicode_script::Script)> {
-    use swash::text::{Codepoint, JoiningType};
+    use icu_properties::{CodePointMapData, props::JoiningType};
 
-    let joins = |ch: char| !matches!(ch.joining_type(), JoiningType::U | JoiningType::T);
+    let joining = CodePointMapData::<JoiningType>::new();
+    let joins = move |ch| {
+        !matches!(
+            joining.get(ch),
+            JoiningType::NonJoining | JoiningType::Transparent
+        )
+    };
     let mut clusters = fallback_scripts(text).peekable();
     std::iter::from_fn(move || {
         let (mut range, ch, script) = clusters.next()?;

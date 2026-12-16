@@ -451,22 +451,38 @@ mod tests {
         let text = crate::linux::CosmicTextSystem::new_without_system_fonts("Ardia Test Mono");
         text.add_fonts(vec![
             Cow::Borrowed(include_bytes!("../../tests/fonts/Mono.ttf")),
-            Cow::Borrowed(include_bytes!("../../tests/fonts/Common.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/MonoSymbols.ttf")),
         ])
         .unwrap();
         let mut font = gpui::font(".SystemUIFont");
         font.weight = FontWeight::SEMIBOLD;
-        let check = |sample: &str, expected| {
+        let layout = |sample: &str| {
             let font_id = text.font_id(&font).unwrap();
-            let line = text.layout_line(
+            text.layout_line(
                 sample,
                 px(16.),
                 &[gpui::FontRun {
                     len: sample.len(),
                     font_id,
                 }],
-            );
+            )
+        };
+        let face_at = |sample: &str, letter: char| {
+            let index = sample.find(letter).unwrap();
+            layout(sample)
+                .runs
+                .into_iter()
+                .find(|run| run.glyphs.iter().any(|glyph| glyph.index == index))
+                .unwrap()
+                .font_id
+        };
+        assert_eq!(face_at("بںب", 'ں'), text.font_id(&font).unwrap());
+        text.add_fonts(vec![Cow::Borrowed(include_bytes!(
+            "../../tests/fonts/Common.ttf"
+        ))])
+        .unwrap();
+        let check = |sample: &str, expected| {
+            let line = layout(sample);
             assert_eq!(line.runs.len(), 1, "{sample}");
             let face = line.runs[0].font_id;
             assert_eq!(
@@ -482,6 +498,12 @@ mod tests {
             }
         };
         check("بںب", FontWeight::NORMAL);
+        check("بـں", FontWeight::NORMAL);
+        let joined = layout("بںب");
+        let run = &joined.runs[0];
+        let initial = run.glyphs.iter().find(|glyph| glyph.index == 0).unwrap();
+        let initial_beh = text.glyph_for_char(run.font_id, '\u{fe91}').unwrap();
+        assert_eq!(initial.id, initial_beh);
         check("ب", FontWeight::BOLD);
         check("→", FontWeight::BOLD);
         check("Հ", FontWeight::BOLD);
@@ -492,26 +514,15 @@ mod tests {
             ("ՀԱ", 'Ա', FontWeight::NORMAL),
             ("ب\u{200c}ب", 'ب', FontWeight::BOLD),
             ("ب\u{200d}ب", 'ب', FontWeight::BOLD),
+            ("ب\u{034f}ب", 'ب', FontWeight::BOLD),
             ("→\u{fe0e}", '→', FontWeight::BOLD),
             ("بںبے", 'ب', FontWeight::NORMAL),
+            ("بںث", 'ب', FontWeight::NORMAL),
         ] {
-            let font_id = text.font_id(&font).unwrap();
-            let line = text.layout_line(
-                sample,
-                px(16.),
-                &[gpui::FontRun {
-                    len: sample.len(),
-                    font_id,
-                }],
-            );
-            let index = sample.find(letter).unwrap();
-            let run = line
-                .runs
-                .iter()
-                .find(|run| run.glyphs.iter().any(|glyph| glyph.index == index))
-                .unwrap();
             assert_eq!(
-                text.font_weight_and_style(run.font_id).unwrap().0,
+                text.font_weight_and_style(face_at(sample, letter))
+                    .unwrap()
+                    .0,
                 expected,
                 "{sample}"
             );
