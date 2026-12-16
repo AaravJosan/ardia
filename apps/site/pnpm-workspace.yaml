@@ -2,5 +2,7 @@ packages:
   - .
 allowBuilds:
   esbuild: true
+minimumReleaseAgeExclude:
+  - astro@7.5.2
 patchedDependencies:
   web-vitals@6.2.2: patches/web-vitals@6.2.2.patch
