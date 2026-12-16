@@ -54,8 +54,8 @@ BACKENDS = {"linux": {"gpui_linux"}, "windows": {"gpui_windows"}, "macos": {"gpu
 MOBILE_ONLY = frozenset({"ardia-mobile", "ardia-mobile-store", "ardia-uniffi-bindgen"})
 MOBILE_ONLY_PATHS = ("crates/ardia-mobile/*", "crates/ardia-mobile-store/*", "crates/ardia-uniffi-bindgen/*")
 ALL_OS = frozenset(BACKENDS)
-LINUX_SHARDS = 4
-WINDOWS_SHARDS = 4
+LINUX_SHARDS = 5
+WINDOWS_SHARDS = 5
 BRACE_TOKEN = re.compile(r'''[{}"']|/[*/]|b?r#*"|b"''')
 CFG = re.compile(r'#(!?)\[cfg\(([^\]]+)\)\]|\bcfg(?:_attr)?!?\(|CARGO_CFG_TARGET_(?:OS|FAMILY)\b[^\n]*')
 CFG_TOKEN = re.compile(r'\w+|"(?:[^"\\]|\\.)*"|[(),=]')
@@ -664,6 +664,16 @@ def impacts_platform(path, only, changes, platform):
     return True
 
 
+def shard_list(names, max_shards, *, full=False):
+    if full or "ardia-app" in names or "ardia-ui" in names:
+        count = max_shards
+    elif len(names) > 2:
+        count = min(max_shards, len(names))
+    else:
+        count = 1
+    return list(range(1, count + 1))
+
+
 def plan(packages, paths, full=False, changes=None, land=False):
     packages = {path: pkg for path, pkg in packages.items() if pkg["name"] not in MOBILE_ONLY}
     paths = [path for path in paths if not matches(path, MOBILE_ONLY_PATHS)]
@@ -674,7 +684,7 @@ def plan(packages, paths, full=False, changes=None, land=False):
     workspace = full or any(matches(path, WORKSPACE) for path in shared)
     native = set(only.values()) | set().union(*changes.values())
     gpui = any(path.startswith(("third_party/gpui/gpui/", "third_party/gpui/gpui_platform/")) for path in shared)
-    gpui_macos = any(
+    gpui_macos = (full or land) and any(
         path.startswith(("third_party/gpui/gpui/", "third_party/gpui/gpui_platform/"))
         and impacts_platform(path, only, changes, "macos")
         for path in shared
@@ -686,13 +696,15 @@ def plan(packages, paths, full=False, changes=None, land=False):
     linux = full or bool(shared) or "linux" in native
     desktop_harness = any(path in ("crates/ardia-app/tests/refusal_dialog_attached.rs", "crates/ardia-app-host/tests/fake_engine.rs") for path in shared)
     linux_os = workspace or gpui or desktop_harness or "linux" in native
-    engine_macos = any(path.startswith("crates/ardia-engine/") and impacts_platform(path, only, changes, "macos") for path in shared)
-    webkit_macos = any(path.startswith("crates/ardia-webkit/") and impacts_platform(path, only, changes, "macos") for path in shared)
+    engine_macos = (full or land) and any(path.startswith("crates/ardia-engine/") and impacts_platform(path, only, changes, "macos") for path in shared)
+    webkit_macos = (full or land) and any(path.startswith("crates/ardia-webkit/") and impacts_platform(path, only, changes, "macos") for path in shared)
     ui_macos = (full or land) and any(path.startswith("crates/ardia-ui/") and impacts_platform(path, only, changes, "macos") for path in shared)
     macos = workspace or gpui_macos or "macos" in native or engine_macos or webkit_macos or ui_macos
-    bundle = full or any(
-        only[path] in (None, "macos") and not matches(path, ("*/tests/*",)) and matches(path, MAC_BUNDLE)
-        for path in paths
+    bundle = full or (
+        land and any(
+            only[path] in (None, "macos") and not matches(path, ("*/tests/*",)) and matches(path, MAC_BUNDLE)
+            for path in paths
+        )
     )
     windows_lint = workspace or gpui or desktop_harness or "windows" in native
     windows_tests_run = (
@@ -734,11 +746,8 @@ def plan(packages, paths, full=False, changes=None, land=False):
     macos_unify_names = names_for("macos", unify_scope_for(macos_scope)) if macos else set()
     windows_unify_names = names_for("windows", unify_scope_for(windows_scope)) if windows_any else set()
     windows_tests = "all" if full or "windows" in native else "focused" if windows_tests_run else "none"
-    linux_shards = (
-        list(range(1, LINUX_SHARDS + 1))
-        if linux and (full or "ardia-app" in linux_names or "ardia-ui" in linux_names or len(linux_names) > 2)
-        else [1]
-    )
+    linux_shards = shard_list(linux_names, LINUX_SHARDS, full=full) if linux else [1]
+    windows_shards = shard_list(windows_names, WINDOWS_SHARDS, full=full) if windows_tests == "all" else [1]
     return {
         "linux_crates_csv": ",".join(sorted(linux_names)),
         "linux_unify_crates_csv": ",".join(sorted(linux_unify_names)),
@@ -749,7 +758,7 @@ def plan(packages, paths, full=False, changes=None, land=False):
         "windows_unify_crates_csv": ",".join(sorted(windows_unify_names)),
         "windows_lint_crates_csv": ",".join(sorted(name for name in windows_names if not name.startswith("gpui"))) or "none",
         "windows_tests": windows_tests,
-        "windows_shards": list(range(1, WINDOWS_SHARDS + 1)) if windows_tests == "all" else [1],
+        "windows_shards": windows_shards,
         "crates": sorted(packages[p]["name"] for p in selected),
         "crates_csv": ",".join(sorted(name for name in linux_names if not name.startswith("gpui"))) or "none",
         "full": workspace,

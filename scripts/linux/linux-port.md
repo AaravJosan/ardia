@@ -1389,6 +1389,37 @@ longer reached from the GPUI app.
 
 ## Platform notes
 
+### Desktop integration in the GPUI app
+
+- The default UI font follows GNOME, Cinnamon or MATE's `font-name` setting, or KDE's `[General]` font in
+  `kdeglobals`. Ardia also checks GTK 4 and GTK 3 `settings.ini` for `gtk-font-name`. Restart Ardia to pick
+  up a new desktop font. Fontconfig resolves aliases, substitutes missing families and handles generic names
+  such as `monospace`. If lookup fails, Ardia tries `system-ui`, then IBM Plex Sans if installed. A theme
+  can still select a specific family.
+- When the chosen face has a variable weight axis, GPUI matches missing glyphs to the closest available
+  weight in the script's preferred families. It keeps joining letters together so the shaper can select
+  their connected forms. With a static primary face, cosmic-text selects the automatic script fallback.
+  For either kind of primary face, GPUI matches explicitly configured fallback families at the requested
+  weight and draws glyphs at the weight used for shaping. The `gpui_linux` desktop font tests cover both.
+- Email Page Location opens a draft through `xdg-open`. The shared desktop opener accepts normalized
+  `mailto`, `https` and `http` URLs and skips the handoff in background mode. The sync callback uses the
+  same opener, but Google Drive sign-in is still limited to configured macOS builds.
+- On Linux and Windows, Ctrl+H opens History, Ctrl+U shows page source, Ctrl+Shift+Delete opens the Clear
+  Browsing Data dialog, and Ctrl+Shift+O opens Bookmarks. F3 and Ctrl+G find the next match. Add Shift for
+  the previous match. Ctrl+Y is free for redo. These defaults apply in browser controls. A focused
+  Linux page gets the first chance to handle them. On Windows, these keys stay with the focused web
+  page so editors can use shortcuts such as Ctrl+U for underline.
+- Right-click empty space in the top toolbar or docked sidebar header to request the window manager's menu
+  when Ardia draws the titlebar. The floating sidebar keeps its New Tab menu.
+  The New Tab menu stays available in the docked header in full screen, with a desktop titlebar, or when the window
+  manager reports no menu support.
+- File reveal actions say **Show in Files** on Linux. Shortcut hints use the desktop's key names. The tab
+  reorder haptics setting requires a haptic feedback provider. The Linux onboarding preview shows traffic
+  lights only if that button style is selected.
+- Ardia reads `contrast` and `reduced-motion` from the settings portal's `org.freedesktop.appearance`
+  namespace. Older portals can expose GNOME's `enable-animations` or KDE's `AnimationDurationFactor`.
+  Ardia follows portal change signals. Desktops that omit a signal may require a restart.
+
 ### Windows, focus and input
 
 - **Window controls.** Linux uses the Windows build's caption buttons, by default on the right: `…`, minimize, maximize
@@ -2046,7 +2077,8 @@ Linux reads calendars from Evolution Data Server, which GNOME Online Accounts, G
   `chromium-linux-settings-overrides.patch` adds Linux, so an extension's `search_provider` reaches `search.engines`
   and can become the default, as on macOS. The key's `homepage` and `startup_pages` stay off on Linux.
 - **The page menu's search item.** Chrome's own page menu searches with Chrome's default engine, so
-  `search.setEngineName` carries Ardia's default engine (`name`, `keyword`, `url`; macOS reads only `name`) and
+  GPUI sends `setDefaultSearchEngine` through `engine.op` at startup and when the search settings change.
+  It carries the same `name`, `keyword` and `url` as the legacy shell's `search.setEngineName` and
   `ac_linux_search_engines.cc` makes it Chrome's default in every regular profile, including ones loaded later.
   "Search … for" then names and uses the same engine as the command bar, custom engines included.
   - A Chrome search engine (one with a search-terms placeholder) with the same name and host is selected as is.
@@ -2054,7 +2086,8 @@ Linux reads calendars from Evolution Data Server, which GNOME Online Accounts, G
     once another engine is the default. It has a fixed sync GUID and a fixed keyword,
     `ardia-default-search-engine`: Chrome resolves the default engine's searches by keyword, so Ardia's own shortcut
     could otherwise send them to another engine that shares it, an extension's say.
-  - A default set by policy or by an extension is left alone. The request is checked first (name up to 256
+  - GPUI sends the user's choice. Chromium preserves policy and extension overrides in each affected profile
+    without copying them into other profiles. The request is checked first (name up to 256
     characters, keyword up to 256, an http or https URL up to 2048 with `%s`, no control characters).
 - **Suggestions from extension engines.** A provider's `suggest_url` gets suggestions, as on macOS. Besides the
   built-in engines' endpoints, `CanFetchSuggestions` (`ac_linux_suggest.cc`) accepts the suggestions endpoint (https
@@ -3122,6 +3155,9 @@ These were open at the time of the PR.
   a fullscreen window to another output can save the old output.
 - **Closing the last window during a download** shows Chromium's own download dialog, not an Ardia dialog.
 - **Window menu.** It has no Arrange in Front, Keep on Top or Profiles submenu.
+- **GPUI app on Linux.** The sidebar is opaque and lacks compositor blur. The About item and a full
+  app menu are missing, the portal's accent color isn't followed, and Alt+1 to 9 switch profiles where Chrome
+  jumps to a tab.
 - **Window corner radius.** `ArdiaAppWindows.windowCornerRadius` answers a fixed 19 (`shellMethods.ts`), the Mac's
   default, so the page card keeps its 10 pt radius at the default inset. Linux doesn't measure the compositor's
   rounding.
