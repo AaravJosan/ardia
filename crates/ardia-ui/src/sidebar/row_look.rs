@@ -158,6 +158,7 @@ pub fn tokens_for(look: &Look) -> SidebarTokens {
             let fit = |fill| hsla(look.theme.fit_row_fill_under_ink(theme_color(fill)));
             tokens.quiet_hover = fit(tokens.quiet_hover);
             tokens.quiet_pressed = fit(tokens.quiet_pressed);
+            tokens.multi_selected = fit(tokens.multi_selected);
         }
     }
     tokens
@@ -816,7 +817,7 @@ mod tests {
     }
 
     #[test]
-    fn adaptive_dark_quiet_rows_keep_white_ink_readable() {
+    fn adaptive_dark_row_fills_keep_white_ink_readable() {
         use ardia_theme::{ProfileTheme, RgbaColor};
 
         let state = crate::mock::fresh_state();
@@ -828,10 +829,15 @@ mod tests {
         let stock = tokens_for(&look);
         assert_eq!(stock.quiet_hover, white(0.045));
         assert_eq!(stock.quiet_pressed, white(0.1));
+        assert_eq!(stock.multi_selected, white(0.1));
         for rgb in [0x5a5959, 0x6a6a6a, 0x707070, 0x767676] {
             look.theme.window_tint = [RgbaColor::hex(rgb); 2];
             let tokens = tokens_for(&look);
-            for fill in [tokens.quiet_hover, tokens.quiet_pressed] {
+            for fill in [
+                tokens.quiet_hover,
+                tokens.quiet_pressed,
+                tokens.multi_selected,
+            ] {
                 let shown = surfaces_under(&look, &[fill])[0].quantized();
                 assert!(
                     RgbaColor::WHITE.contrast_ratio(shown) >= 4.5,
