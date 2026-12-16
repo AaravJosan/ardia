@@ -1776,6 +1776,7 @@ pub fn install(
     }
     {
         let coordinator = coordinator.clone();
+        let drain_ends_telemetry = cfg!(target_os = "macos") && mode == ShellMode::Hosted;
         cx.on_app_quit(move |_| {
             let coordinator = coordinator.clone();
             async move {
@@ -1785,7 +1786,9 @@ pub fn install(
                 if !coordinator.flush() {
                     log::warn!("the session didn't finish saving before quitting");
                 }
-                crate::telemetry::quit();
+                if !drain_ends_telemetry {
+                    crate::telemetry::quit();
+                }
             }
         })
         .detach();
