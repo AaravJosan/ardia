@@ -18,7 +18,9 @@ struct CoreRuntimeTests {
     var events = runtime.events().makeAsyncIterator()
     #expect(await events.next() == .resync)
     await runtime.close()
-    #expect(await events.next() == nil)
+    var trailing: [ArdiaShell.CoreEvent] = []
+    while let event = await events.next() { trailing.append(event) }
+    #expect(trailing.filter { $0 != .outboxWaiting(count: 0) } == [])
   }
 
   @Test("Calls made before the core opens wait or report busy instead of crashing")

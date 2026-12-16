@@ -257,7 +257,11 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
     let (stream, continuation) = AsyncStream.makeStream(of: ArdiaShell.CoreEvent.self, bufferingPolicy: .bufferingNewest(64))
     let key = UUID()
     let phase = state.withLock { state -> CorePhase in
-      if state.phase != .closed { state.listeners[key] = continuation }
+      if state.phase != .closed {
+        state.listeners[key] = continuation
+        if state.phase == .open { continuation.yield(.resync) }
+        if let problem = state.problem { continuation.yield(.storageProblem(code: problem)) }
+      }
       return state.phase
     }
     guard phase != .closed else {
@@ -267,8 +271,6 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
     continuation.onTermination = { [weak self] _ in
       self?.state.withLock { _ = $0.listeners.removeValue(forKey: key) }
     }
-    if phase == .open { continuation.yield(.resync) }
-    if let problem = state.withLock({ $0.problem }) { continuation.yield(.storageProblem(code: problem)) }
     return stream
   }
 
