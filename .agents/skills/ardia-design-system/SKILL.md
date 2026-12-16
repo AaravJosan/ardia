@@ -17,6 +17,17 @@ Ardia combines **Dia's calm visual polish** with **Arc's spatial sidebar** on a 
 6. **Delete Old Styling When Migrating.** When touching an inconsistent view, rebuild it on the canonical primitive and delete its bespoke styling and dead tokens instead of leaving two patterns side by side.
 7. **Zero Comments in Code.** Follow Ardia's hard rule (`node apps/browser/src/conventions.test.mjs`): name types, tokens, and helpers so code reads itself without comments.
 
+## Pick a Variant, Never Restyle
+
+A call site may add only layout to a shared primitive: size, flex, margin and position. Colour, type, padding, shape, borders, shadows, opacity and hover or press states come from the primitive's variant or size.
+
+1. **Pick a variant.** Choose the kind and size that fits (`ButtonKind`, `icon_button::*`, `SheetSize`).
+2. **A generic look becomes a variant.** If no variant fits and other features could use the look, add the variant to the primitive once and show it in Design System.
+3. **Feature looks stay in the feature.** A look only one feature uses lives in that feature's own component, built from tokens and roles.
+4. **Layout goes on the parent.** Wrap the primitive in a `div()` for spacing or placement instead of chaining style onto it.
+
+The `no-restyle-primitive` lint rule enforces this. Exceptions are listed one by one in `tools/lint-rules/allow.txt`, each with a written reason.
+
 ## Migrate a user-facing flow
 
 Choose a frequent action whose presentation code serves several entry points. Trace the action from the visible trigger to the host that draws it. Record which parts already use shared components, which layer owns the material, and which fallback runs when native presentation is unavailable.
