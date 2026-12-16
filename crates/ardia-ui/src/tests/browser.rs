@@ -571,9 +571,9 @@ fn rebound_copy_url_follows_the_highlight_to_an_open_tab(cx: &mut TestAppContext
     b.keys(cx, "cmd-l");
     b.typed(cx, "github");
     b.keys(cx, "cmd-shift-e");
-    assert_eq!(copied_text(cx).as_deref(), Some("https://github.com/"));
-    b.keys_all(cx, "down cmd-shift-e");
     assert_eq!(copied_text(cx).as_deref(), Some(ARDIA_GH));
+    b.keys_all(cx, "down cmd-shift-e");
+    assert_eq!(copied_text(cx).as_deref(), Some("https://github.com/"));
     assert_eq!(b.panel_sel(cx), 1);
     assert_eq!(b.active(), first);
 }
@@ -1054,17 +1054,15 @@ fn command_s_hides_the_sidebar_and_the_edge_peeks_it_back(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn the_sidebar_peek_closes_two_hundred_ms_after_the_pointer_leaves(cx: &mut TestAppContext) {
+fn the_sidebar_peek_closes_as_soon_as_the_pointer_leaves(cx: &mut TestAppContext) {
     let b = H::open(cx);
     b.hide_sidebar(cx);
     b.edges(cx, &[false, true, false]);
     assert!(b.win().chrome.sidebar_peeking);
-    advance(cx, 150);
+    b.edges(cx, &[true]);
+    advance(cx, 250);
     assert!(b.win().chrome.sidebar_peeking);
-    b.edges(cx, &[true, false]);
-    advance(cx, 150);
-    assert!(b.win().chrome.sidebar_peeking);
-    advance(cx, 60);
+    b.edges(cx, &[false]);
     assert!(!b.win().chrome.sidebar_peeking);
 }
 
