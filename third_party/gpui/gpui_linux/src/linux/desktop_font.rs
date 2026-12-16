@@ -186,7 +186,7 @@ fn gsettings_font(schema: &str) -> Option<String> {
     let output = smol::block_on(smol::future::or(
         async { command.output().await.ok() },
         async {
-            smol::Timer::after(Duration::from_millis(250)).await;
+            smol::Timer::after(Duration::from_millis(100)).await;
             None
         },
     ))
