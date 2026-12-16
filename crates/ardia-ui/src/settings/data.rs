@@ -131,6 +131,7 @@ pub enum SettingsCall {
     StopWatch,
     ViewMyData,
     RevokeApproval(String),
+    AllowAdsOn(String),
     AddExtensionFromLink(ProfileId),
     ChooseUnpackedExtension(ProfileId),
     InstallUnpackedExtension {
@@ -184,7 +185,8 @@ impl SettingsCall {
             SettingsCall::ResetAnonymousId
             | SettingsCall::StopWatch
             | SettingsCall::ViewMyData
-            | SettingsCall::RevokeApproval(_) => return None,
+            | SettingsCall::RevokeApproval(_)
+            | SettingsCall::AllowAdsOn(_) => return None,
         })
     }
 
@@ -240,7 +242,8 @@ impl SettingsCall {
             | SettingsCall::ResetAnonymousId
             | SettingsCall::StopWatch
             | SettingsCall::ViewMyData
-            | SettingsCall::RevokeApproval(_) => Vec::new(),
+            | SettingsCall::RevokeApproval(_)
+            | SettingsCall::AllowAdsOn(_) => Vec::new(),
         }
     }
 }

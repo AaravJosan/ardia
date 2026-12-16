@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use ardia_state::ProfileId;
 use ardia_ui::host_data::HostTopics;
 use ardia_ui::settings::data::{CallReply, SettingsCall, SettingsQuery};
+use ardia_ui::site::model::ContentBlockerCommand;
 use futures::channel::oneshot;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
@@ -612,6 +613,39 @@ impl AppCoordinator {
         reply
     }
 
+    fn allow_ads_for_settings(&self, site: String) -> CallReply {
+        let Ok(target) = crate::control_ops::kit::engine_target(self, &json!({})) else {
+            return refused("Ardia isn't ready yet. Try again in a moment.");
+        };
+        let check = ardia_engine::Services::new(target.engine.as_ref(), &target.dir)
+            .sites()
+            .registrable_domains(&crate::control_ops::sites::one_site_probe(&site));
+        let (answer, reply) = oneshot::channel();
+        let me = self.weak();
+        self.spawn(async move {
+            let result = async {
+                let domains = check
+                    .await
+                    .map_err(|_| "Ardia couldn't check that site. Try again.".to_owned())?;
+                if !crate::control_ops::sites::is_one_site(&domains, &site) {
+                    return Err(format!(
+                        "{site} is shared by sites run by others. Add the site itself, like example.com."
+                    ));
+                }
+                let me = me.upgrade().ok_or_else(|| "Ardia is closing.".to_owned())?;
+                me.content_blocker_command(ContentBlockerCommand::SetAllowed {
+                    host: site,
+                    allowed: true,
+                })
+                .await
+                .unwrap_or_else(|_| Err("Ardia couldn't change the ad blocker. Try again.".to_owned()))
+            }
+            .await;
+            let _ = answer.send(result);
+        });
+        reply
+    }
+
     pub(crate) fn run_settings_call(&self, call: SettingsCall) -> CallReply {
         match &call {
             SettingsCall::ExportBookmarks(profile) => {
@@ -650,6 +684,9 @@ impl AppCoordinator {
                     },
                     call.stale(),
                 );
+            }
+            SettingsCall::AllowAdsOn(site) => {
+                return self.allow_ads_for_settings(site.clone());
             }
             SettingsCall::RestoreHiddenElements { profile, filters } => {
                 return self.restore_hidden_for_settings(profile, filters.clone());
@@ -878,6 +915,7 @@ impl AppCoordinator {
                 | SettingsCall::StopWatch
                 | SettingsCall::ViewMyData
                 | SettingsCall::RevokeApproval(_)
+                | SettingsCall::AllowAdsOn(_)
                 | SettingsCall::RestoreHiddenElements { .. }
                 | SettingsCall::ReadUserFilters(_)
                 | SettingsCall::SaveUserFilters { .. }

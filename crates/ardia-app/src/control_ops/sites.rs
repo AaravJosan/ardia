@@ -233,6 +233,22 @@ fn merged(base: Value, extra: Value) -> Value {
     out
 }
 
+pub(crate) fn one_site_probe(site: &str) -> [String; 2] {
+    [site.to_owned(), format!("ardia-probe.{site}")]
+}
+
+pub(crate) fn is_one_site(reply: &Value, site: &str) -> bool {
+    let domains: Vec<Option<String>> = reply
+        .get("domains")
+        .and_then(Value::as_array)
+        .map(|d| d.iter().map(|x| x.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    match domains.as_slice() {
+        [Some(a), Some(b)] if a == b => site == a || site.ends_with(&format!(".{a}")),
+        _ => false,
+    }
+}
+
 fn allow_ads(c: &AppCoordinator, _: u64, p: Value, done: Done) {
     let site = match site_of(p.get("site")) {
         Ok(site) => site,
@@ -241,10 +257,9 @@ fn allow_ads(c: &AppCoordinator, _: u64, p: Value, done: Done) {
     let Some((t, done)) = with_target(c, &json!({}), done) else {
         return;
     };
-    let probe = format!("ardia-probe.{site}");
     let check = Services::new(t.engine.as_ref(), &t.dir)
         .sites()
-        .registrable_domains(&[site.clone(), probe]);
+        .registrable_domains(&one_site_probe(&site));
     let weak = c.weak();
     later(c, done, async move {
         let reply = check.await.map_err(|e| {
@@ -254,19 +269,7 @@ fn allow_ads(c: &AppCoordinator, _: u64, p: Value, done: Done) {
                 failed("Ardia couldn't check whether that's one site; try again.")
             }
         })?;
-        let domains: Vec<Option<String>> = reply
-            .get("domains")
-            .and_then(Value::as_array)
-            .map(|d| d.iter().map(|x| x.as_str().map(str::to_owned)).collect())
-            .unwrap_or_default();
-        let registrable = match domains.as_slice() {
-            [Some(a), Some(b)] if a == b => Some(a.clone()),
-            _ => None,
-        };
-        let one_site = registrable
-            .as_ref()
-            .is_some_and(|r| site == *r || site.ends_with(&format!(".{r}")));
-        if !one_site {
+        if !is_one_site(&reply, &site) {
             return Err(bad(format!(
                 "{site} isn't one site: it's a public suffix or an IP address, so trusting it would cover sites run by others. Give the site itself, like example.com or app.example.com."
             )));

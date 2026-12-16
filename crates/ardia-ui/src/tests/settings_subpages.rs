@@ -560,6 +560,19 @@ fn content_blocking_toggles_and_filter_lists_drive_the_blocker(cx: &mut TestAppC
     );
     assert_eq!(detail(cx, handle), Some(Detail::FilterLists));
     assert!(shown(cx, handle.into(), "custom-list-field"));
+    assert!(shown(cx, handle.into(), "allowed-site-field"));
+    handle
+        .update(cx, |view, _, _| {
+            view.sub.site_typed = "*.salesforce.com".into()
+        })
+        .expect("open");
+    send(cx, handle, "settings:sub:blocker:allowSite");
+    assert!(
+        host.settings_calls()
+            .contains(&crate::settings::data::SettingsCall::AllowAdsOn(
+                "salesforce.com".into()
+            ))
+    );
     send(cx, handle, "settings:sub:blocker:blockAgain:news.example");
     assert!(
         blocker_calls(&host).contains(&ContentBlockerCommand::SetAllowed {

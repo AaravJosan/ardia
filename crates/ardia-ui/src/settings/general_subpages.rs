@@ -26,10 +26,11 @@ use crate::settings::memo::{
 use crate::settings::panes;
 use crate::settings::subpages::{COMMAND, TitleLine, header};
 use crate::site::model::{
-    BlockerList, ContentBlockerCommand, ContentBlockerView, HiddenElement, hidden_element_title,
-    parse_hiding_filter,
+    BlockerList, ContentBlockerCommand, ContentBlockerView, HiddenElement, blocker_covers,
+    hidden_element_title, parse_hiding_filter,
 };
 use ardia_state::ProfileId;
+use ardia_state::omnibox::url::has_known_scheme;
 
 pub const OPEN_FILTER_LISTS: &str = "settings:sub:open:filterLists";
 pub const OPEN_CRASH_DETAILS: &str = "settings:sub:open:crashDetails";
@@ -138,6 +139,45 @@ pub fn list_commands(
     on: bool,
 ) -> Vec<ContentBlockerCommand> {
     set_lists(blocker, &[id.to_owned()], on)
+}
+
+pub fn allowed_site_host(typed: &str) -> Option<String> {
+    let text = typed.trim().to_ascii_lowercase();
+    if text.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let rest = match text
+        .strip_prefix("https://")
+        .or_else(|| text.strip_prefix("http://"))
+    {
+        Some(rest) => rest,
+        None if has_known_scheme(&text) => return None,
+        None => &text,
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let host = match host_port.split_once(':') {
+        Some((host, port)) => {
+            port.parse::<u16>().ok()?;
+            host
+        }
+        None => host_port,
+    };
+    let host = host
+        .strip_prefix("*.")
+        .or_else(|| host.strip_prefix('.'))
+        .unwrap_or(host);
+    let host = host.strip_suffix('.').unwrap_or(host);
+    (host.contains('.')
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        }))
+    .then(|| host.to_owned())
 }
 
 pub fn filter_list_address(typed: &str) -> Option<String> {
@@ -414,6 +454,47 @@ fn checkbox_title(
         .into_any_element()
 }
 
+fn blocker_add_row(
+    view: &SettingsWindowView,
+    id: &'static str,
+    command: &'static str,
+    input: Option<Entity<TextInput>>,
+    invalid: bool,
+    disabled: bool,
+) -> AnyElement {
+    let p = view.look.p;
+    let add = button(
+        view,
+        format!("{id}-add-button"),
+        "Add",
+        cmd(format!("{COMMAND}blocker:{command}")),
+    );
+    row(format!("{id}-add"), &p)
+        .title_element(
+            field_box(&p)
+                .debug_selector(move || format!("{id}-field"))
+                .h(px(22.))
+                .when(invalid, |this| this.border_color(p.destructive))
+                .children(input.map(|input| div().flex_1().min_w_0().child(input))),
+        )
+        .child(add.disabled(disabled))
+        .into_any_element()
+}
+
+fn blocker_note(view: &SettingsWindowView, (text, error): (String, bool)) -> AnyElement {
+    let p = view.look.p;
+    div()
+        .mt(px(6.))
+        .text_size(px(crate::primitives::tokens::type_size::caption()))
+        .text_color(if error {
+            p.destructive
+        } else {
+            p.text_tertiary
+        })
+        .child(text)
+        .into_any_element()
+}
+
 pub fn filter_lists_page(view: &SettingsWindowView) -> AnyElement {
     let p = view.look.p;
     let blocker = frame_blocker(view);
@@ -470,47 +551,17 @@ pub fn filter_lists_page(view: &SettingsWindowView) -> AnyElement {
                 .into_any_element()
         })
         .collect();
-    let typed = view.sub.list_typed.trim().to_owned();
-    let invalid = view.sub.list_tried && filter_list_address(&typed).is_none();
-    custom_rows.push(
-        row("custom-list-add", &p)
-            .title_element(
-                field_box(&p)
-                    .debug_selector(|| "custom-list-field".into())
-                    .h(px(22.))
-                    .when(invalid, |this| this.border_color(p.destructive))
-                    .children(
-                        view.sub
-                            .list_input
-                            .clone()
-                            .map(|input| div().flex_1().min_w_0().child(input)),
-                    ),
-            )
-            .child(
-                button(
-                    view,
-                    "custom-list-add-button".into(),
-                    "Add",
-                    cmd(format!("{COMMAND}blocker:addList")),
-                )
-                .disabled(available.is_none() || typed.is_empty()),
-            )
-            .into_any_element(),
-    );
+    custom_rows.push(blocker_add_row(
+        view,
+        "custom-list",
+        "addList",
+        view.sub.list_input.clone(),
+        view.sub.list_tried,
+        available.is_none() || view.sub.list_typed.trim().is_empty(),
+    ));
     out.push(group(&p, custom_rows).into_any_element());
-    if let Some((text, error)) = view.sub.list_note.clone() {
-        out.push(
-            div()
-                .mt(px(6.))
-                .text_size(px(crate::primitives::tokens::type_size::caption()))
-                .text_color(if error {
-                    p.destructive
-                } else {
-                    p.text_tertiary
-                })
-                .child(text)
-                .into_any_element(),
-        );
+    if let Some(note) = view.sub.list_note.clone() {
+        out.push(blocker_note(view, note));
     }
     for (category, section, _) in CATEGORIES {
         let shown: Vec<&BlockerList> = lists.iter().filter(|l| l.category == category).collect();
@@ -542,42 +593,55 @@ pub fn filter_lists_page(view: &SettingsWindowView) -> AnyElement {
             .into_any_element(),
         );
     }
-    if let Some(blocker) = available
-        && !blocker.allowed_hosts.is_empty()
-    {
+    if let Some(blocker) = available {
         out.push(header(
             &p,
             "Sites without blocking",
             Some(SharedString::new_static(
-                "Turned off from a site's controls. Blocking applies to subdomains too.",
+                "Ardia doesn't block anything on these sites, their subdomains, or what they embed.",
             )),
             None,
         ));
+        let add = blocker_add_row(
+            view,
+            "allowed-site",
+            "allowSite",
+            view.sub.site_input.clone(),
+            view.sub.site_tried,
+            view.sub.site_typed.trim().is_empty(),
+        );
         out.push(
             group(
                 &p,
-                blocker.allowed_hosts.iter().map(|host| {
-                    let mut line = row(format!("allowed:{host}"), &p);
-                    if let Some(profile) = crate::settings::panes::selected_profile(view) {
-                        line = line.icon(crate::settings::subpages::site_icon(
-                            view,
-                            &profile,
-                            &format!("https://{host}"),
-                            16.,
-                        ));
-                    }
-                    line.title_line(host.clone())
-                        .child(button(
-                            view,
-                            format!("allowed-block:{host}"),
-                            "Block Again",
-                            cmd(format!("{COMMAND}blocker:blockAgain:{host}")),
-                        ))
-                        .into_any_element()
-                }),
+                blocker
+                    .allowed_hosts
+                    .iter()
+                    .map(|host| {
+                        let mut line = row(format!("allowed:{host}"), &p);
+                        if let Some(profile) = crate::settings::panes::selected_profile(view) {
+                            line = line.icon(crate::settings::subpages::site_icon(
+                                view,
+                                &profile,
+                                &format!("https://{host}"),
+                                16.,
+                            ));
+                        }
+                        line.title_line(host.clone())
+                            .child(button(
+                                view,
+                                format!("allowed-block:{host}"),
+                                "Block Again",
+                                cmd(format!("{COMMAND}blocker:blockAgain:{host}")),
+                            ))
+                            .into_any_element()
+                    })
+                    .chain([add]),
             )
             .into_any_element(),
         );
+        if let Some(note) = view.sub.site_note.clone() {
+            out.push(blocker_note(view, note));
+        }
     }
     out.extend(hidden_elements_section(view));
     out.extend(my_filters_section(view));
@@ -1409,6 +1473,43 @@ pub fn prepare_list_input(
     ));
 }
 
+pub fn prepare_site_input(
+    view: &mut SettingsWindowView,
+    window: &mut Window,
+    cx: &mut Context<SettingsWindowView>,
+) {
+    let style = text_field_style(&view.look);
+    let input: Entity<TextInput> = view
+        .sub
+        .site_input
+        .get_or_insert_with(|| cx.new(|cx| TextInput::new("example.com", cx).tab_to_next()))
+        .clone();
+    input.update(cx, |input, cx| {
+        input.set_style(style, cx);
+        input.set_text("", false, cx);
+    });
+    view.sub.site_typed.clear();
+    view.sub.site_tried = false;
+    view.sub.site_note = None;
+    view.sub.site_watch = Some(cx.subscribe_in(
+        &input,
+        window,
+        |view, input, event: &InputEvent, window, cx| match event {
+            InputEvent::Submit(_) => {
+                run(view, "blocker:allowSite", window, cx);
+                cx.notify();
+            }
+            InputEvent::Changed { .. } => {
+                view.sub.site_typed = input.read(cx).text().to_owned();
+                view.sub.site_tried = false;
+                view.sub.site_note = None;
+                cx.notify();
+            }
+            _ => {}
+        },
+    ));
+}
+
 pub fn run(
     view: &mut SettingsWindowView,
     rest: &str,
@@ -1497,6 +1598,54 @@ pub fn run(
         }
         "blocker:saveFilters" => save_user_filters(view, cx),
         "blocker:revertFilters" => load_user_filters(view, cx),
+        "blocker:allowSite" => {
+            let Some(blocker) = available else {
+                return true;
+            };
+            match allowed_site_host(&view.sub.site_typed) {
+                None => {
+                    view.sub.site_tried = true;
+                    view.sub.site_note = Some(("That doesn't look like a site.".to_owned(), true));
+                }
+                Some(host) => {
+                    if let Some(listed) = blocker
+                        .allowed_hosts
+                        .iter()
+                        .find(|listed| blocker_covers(listed, &host))
+                    {
+                        let note = if *listed == host {
+                            format!("{host} is already on the list.")
+                        } else {
+                            format!("{listed} already covers {host}.")
+                        };
+                        view.sub.site_note = Some((note, false));
+                        return true;
+                    }
+                    let reply = view.host.settings_call(SettingsCall::AllowAdsOn(host));
+                    cx.spawn(async move |this, cx| {
+                        let result = reply
+                            .await
+                            .unwrap_or_else(|_| Err("Ardia is closing.".to_owned()));
+                        let _ = this.update(cx, |view, cx| {
+                            match result {
+                                Ok(_) => {
+                                    if let Some(input) = &view.sub.site_input {
+                                        input.update(cx, |input, cx| input.set_text("", false, cx));
+                                    }
+                                    view.sub.site_typed.clear();
+                                }
+                                Err(problem) => {
+                                    view.sub.site_tried = true;
+                                    view.sub.site_note = Some((problem, true));
+                                }
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
+            }
+        }
         "blocker:addList" => {
             let Some(blocker) = available else {
                 return true;
@@ -1646,6 +1795,38 @@ mod tests {
         let (start, end) = arc_base_stops(90.0);
         assert!((start - (0.5 - std::f32::consts::FRAC_1_SQRT_2) / 1.0).abs() < 1e-4);
         assert!(end > 0.5);
+    }
+
+    #[test]
+    fn allowed_site_host_keeps_the_requested_scope() {
+        for (typed, host) in [
+            ("salesforce.com", "salesforce.com"),
+            ("*.salesforce.com", "salesforce.com"),
+            (".salesforce.com", "salesforce.com"),
+            (
+                "https://acme.my.salesforce.com/lightning/page",
+                "acme.my.salesforce.com",
+            ),
+            ("ACME.Salesforce.com", "acme.salesforce.com"),
+            (
+                "HTTP://user:pass@www.example.com.:8080?q#part",
+                "www.example.com",
+            ),
+            (" example.com:443 ", "example.com"),
+        ] {
+            assert_eq!(allowed_site_host(typed).as_deref(), Some(host), "{typed}");
+        }
+        for typed in [
+            "",
+            "not a.site",
+            "ftp://x.com",
+            "localhost",
+            "a_b.com",
+            "x..com",
+            "foo.*.com",
+        ] {
+            assert_eq!(allowed_site_host(typed), None, "{typed}");
+        }
     }
 
     #[test]
