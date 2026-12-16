@@ -1,6 +1,6 @@
 id: no-raw-typography
 language: rust
-severity: warning
+severity: error
 message: "Numeric type measurements and preset text utilities bypass the typography scale"
 note: "Use TextRole, type_size, line_height and named FontWeight values."
 files:

@@ -1,6 +1,6 @@
 id: no-restyle-primitive
 language: rust
-severity: warning
+severity: error
 message: "A call site restyles a shared primitive"
 note: "Call sites add layout only (size, flex, margin, position). Pick a variant or size; a generic look becomes a new variant in primitives; a look only one feature uses stays in that feature's own component."
 files:
