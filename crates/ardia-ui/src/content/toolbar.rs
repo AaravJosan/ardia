@@ -1734,16 +1734,7 @@ fn pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed) -> AnyElement {
                 div()
                     .relative()
                     .size_full()
-                    .when_some(right.clone(), |this, measured| {
-                        this.child(
-                            gpui::canvas(
-                                move |bounds, _, _| measured.set(bounds.right()),
-                                |_, _, _, _| {},
-                            )
-                            .absolute()
-                            .inset_0(),
-                        )
-                    })
+                    .children(right.clone().map(window_menu::measure_toolbar_right))
                     .child(stock_pane_bar(c, pane, feed, 0., right))
                     .into_any_element()
             },

@@ -645,7 +645,7 @@ fn right_clicking_the_app_menu_on_the_strip_or_floating_sidebar_keeps_new_tab(
 }
 
 #[gpui::test]
-fn appended_toolbar_controls_can_grow_into_unused_space(cx: &mut TestAppContext) {
+fn appended_controls_can_grow_beside_a_replacement_toolbar(cx: &mut TestAppContext) {
     use crate::chrome_slots::{self, Composition, Contribution, SlotId};
     use gpui::prelude::*;
 
@@ -712,7 +712,8 @@ fn right_clicking_contributed_toolbar_controls_keeps_the_window_menu_closed(
         let selector = slot.as_str();
         let bounds = browser.bounds(cx, selector).expect(selector);
         let edge = bounds.bottom_right() - point(px(EDGE), px(EDGE));
-        for at in [bounds.center(), edge] {
+        let left = point(bounds.left(), bounds.center().y);
+        for at in [bounds.center(), edge, left] {
             let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
             visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
             visual.run_until_parked();

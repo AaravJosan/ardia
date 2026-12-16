@@ -41,6 +41,16 @@ pub fn show(event: &MouseDownEvent, window: &mut Window, cx: &mut App) -> bool {
 
 pub type ToolbarRight = std::rc::Rc<std::cell::Cell<gpui::Pixels>>;
 
+pub fn measure_toolbar_right(right: ToolbarRight) -> impl gpui::IntoElement {
+    use gpui::Styled;
+    gpui::canvas(
+        move |bounds, _, _| right.set(bounds.right()),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
 pub fn toolbar(upper: bool, right: Option<ToolbarRight>) -> gpui::Div {
     use gpui::{InteractiveElement, MouseButton, div};
     let bar = super::window_drag(div());
