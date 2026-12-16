@@ -378,6 +378,8 @@ mod tests {
         .unwrap();
         for (sample, family) in [
             ("I中，。", None),
+            ("I中Ａａ", None),
+            ("IＡ", None),
             ("I中のメー", None),
             ("I中한ㄅ", None),
             ("Iのメー。", None),
@@ -432,6 +434,40 @@ mod tests {
             text.font_weight_and_style(baht.font_id).unwrap().0,
             font.weight
         );
+    }
+
+    #[test]
+    fn monospace_prefers_the_script_family_before_fixed_width_symbols() {
+        use gpui::{FontWeight, PlatformTextSystem, px};
+        use std::borrow::Cow;
+        let text = crate::linux::CosmicTextSystem::new_without_system_fonts("Ardia Test Mono");
+        text.add_fonts(vec![
+            Cow::Borrowed(include_bytes!("../../tests/fonts/Mono.ttf")),
+            Cow::Borrowed(include_bytes!("../../tests/fonts/MonoSymbols.ttf")),
+            Cow::Borrowed(include_bytes!("../../tests/fonts/Arabic.ttf")),
+        ])
+        .unwrap();
+        let mut font = gpui::font(".SystemUIFont");
+        font.weight = FontWeight::SEMIBOLD;
+        let font_id = text.font_id(&font).unwrap();
+        for sample in ["بے", "→"] {
+            let line = text.layout_line(
+                sample,
+                px(16.),
+                &[gpui::FontRun {
+                    len: sample.len(),
+                    font_id,
+                }],
+            );
+            assert_eq!(line.runs.len(), 1, "{sample}");
+            let face = line.runs[0].font_id;
+            for ch in sample.chars() {
+                assert!(
+                    text.glyph_for_char(face, ch).is_some(),
+                    "{sample} missing {ch}"
+                );
+            }
+        }
     }
 
     #[test]

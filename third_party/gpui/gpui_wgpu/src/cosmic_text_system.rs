@@ -476,6 +476,7 @@ impl CosmicTextSystemState {
         let mono = self.fallback_font_class(Some(primary)) == FallbackFontClass::Monospace;
         let strong_script = |ch: char| match ch.script() {
             Script::Common | Script::Inherited | Script::Unknown => None,
+            Script::Latin if matches!(ch, 'Ａ'..='Ｚ' | 'ａ'..='ｚ') => None,
             script => Some(script),
         };
         let mut previous = None;
@@ -522,6 +523,7 @@ impl CosmicTextSystemState {
                 _ => platform.script_fallback(script, self.font_system.locale()),
             };
             let regional = matches!(script, Script::Hiragana | Script::Katakana | Script::Hangul);
+            let prefer_mono = mono && preferred.is_empty();
             let mut selected = None;
             for &name in preferred
                 .iter()
@@ -534,7 +536,8 @@ impl CosmicTextSystemState {
                 if let Some((font, weight)) = *face
                     && charmap_covers(&self.loaded_fonts, font, ch)
                 {
-                    if !mono || self.fallback_font_class(Some(font)) == FallbackFontClass::Monospace
+                    if !prefer_mono
+                        || self.fallback_font_class(Some(font)) == FallbackFontClass::Monospace
                     {
                         selected = Some((name, weight));
                         break;
