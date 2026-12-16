@@ -107,35 +107,31 @@ pub fn footer(
             let (data, color) = completion_glyph(row.state, &colors);
             let item = row.item.clone();
             let open_item = Rc::clone(&open_item);
-            div()
-                .id(SharedString::from(format!(
-                    "completed:{folder}:{}",
-                    row.item
-                )))
-                .flex_none()
-                .h(px(ROW_HEIGHT))
-                .pl(px(sidebar::ROW_CONTENT_LEFT))
-                .pr(px(ROW_PAD_RIGHT))
-                .rounded(px(ROW_RADIUS))
-                .flex()
-                .items_center()
-                .opacity(DONE_OPACITY)
-                .active(move |s| s.bg(p.tab_pressed))
-                .on_click(move |_, window, cx| open_item(&item, window, cx))
-                .child(glyph(data, 12.0, 16.0, color, SymbolWeight::Regular))
-                .child(
-                    div()
-                        .ml(px(TITLE_GAP))
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .child(fade_label(
-                            row.title.clone(),
-                            p.text_secondary,
-                            c.points(12.0),
-                        )),
-                )
-                .into_any_element()
+            crate::primitives::list::ListRow::surface(
+                SharedString::from(format!("completed:{folder}:{}", row.item)),
+                row.title.clone(),
+                ROW_RADIUS,
+                move |_, window, cx| open_item(&item, window, cx),
+            )
+            .h(px(ROW_HEIGHT))
+            .pl(px(sidebar::ROW_CONTENT_LEFT))
+            .pr(px(ROW_PAD_RIGHT))
+            .opacity(DONE_OPACITY)
+            .active(move |s| s.bg(p.tab_pressed))
+            .child(glyph(data, 12.0, 16.0, color, SymbolWeight::Regular))
+            .child(
+                div()
+                    .ml(px(TITLE_GAP))
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .child(fade_label(
+                        row.title.clone(),
+                        p.text_secondary,
+                        c.points(12.0),
+                    )),
+            )
+            .into_any_element()
         })
         .collect();
     let fold_height = sidebar::row_gap()

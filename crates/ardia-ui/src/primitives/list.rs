@@ -128,6 +128,22 @@ pub struct ListRow {
 }
 
 impl ListRow {
+    pub fn surface(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        corner: f32,
+        click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id(id)
+            .a11y_button(label)
+            .flex_none()
+            .rounded(px(corner))
+            .flex()
+            .items_center()
+            .on_click(click)
+    }
+
     pub fn new(id: impl Into<ElementId>, p: &Palette) -> Self {
         ListRow {
             id: id.into(),

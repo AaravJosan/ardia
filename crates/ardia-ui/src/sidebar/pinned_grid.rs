@@ -1,3 +1,4 @@
+use ardia_theme::tokens::SPECULAR;
 pub(super) mod click;
 
 use std::sync::Arc;
@@ -271,7 +272,7 @@ pub fn glass_ring(look: TileLook, theme: IconTheme) -> TileLook {
                 match theme {
                     IconTheme::Blur { .. } => color,
                     IconTheme::Template { .. } | IconTheme::Default => {
-                        Hsla::white().opacity(SOFT_LIGHT_RING_ALPHA)
+                        hsla(SPECULAR).opacity(SOFT_LIGHT_RING_ALPHA)
                     }
                 },
                 GLASS_RING,
@@ -474,7 +475,7 @@ pub(crate) fn tile_glyph(
         let mut white = look.p;
         white.chip_fill = Hsla::transparent_black();
         white.favicon_tile = Hsla::transparent_black();
-        white.text_secondary = Hsla::white();
+        white.text_secondary = hsla(SPECULAR);
         return crate::primitives::favicon::letter_tile(*letter, 16., &white);
     }
     let side = look.icon_points(16.);

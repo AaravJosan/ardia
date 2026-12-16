@@ -1,4 +1,5 @@
 use crate::primitives::controls::TabControl;
+use ardia_theme::tokens::SHADE;
 mod drag_snapshot;
 mod insets;
 mod slots;
@@ -89,7 +90,7 @@ fn measure_probe(texts: Vec<(String, f32)>) -> AnyElement {
                 let run = TextRun {
                     len: text.len(),
                     font: font.clone(),
-                    color: gpui::black(),
+                    color: hsla(SHADE),
                     background_color: None,
                     underline: None,
                     strikethrough: None,
@@ -1010,7 +1011,7 @@ fn strip_group_drop_ring(c: &Chrome, shown: f32) -> AnyElement {
         .border_color(tokens.drop_mark)
         .bg(tokens.folder_drop_fill)
         .shadow(vec![crate::primitives::controls::shadow(
-            gpui::Hsla::black().opacity(alpha),
+            hsla(SHADE).opacity(alpha),
             y,
             blur,
         )])
@@ -2342,7 +2343,7 @@ fn strip_group(c: &Chrome, g: GroupView, ctx: &StripCtx, measures: &Measures) ->
                                 .border_color(tokens.drop_mark)
                                 .bg(tokens.folder_drop_fill)
                                 .shadow(vec![crate::primitives::controls::shadow(
-                                    gpui::Hsla::black().opacity(alpha),
+                                    hsla(SHADE).opacity(alpha),
                                     y,
                                     blur,
                                 )])

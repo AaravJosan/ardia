@@ -34,22 +34,12 @@ pub const SPACE_M: f32 = 8.0;
 pub const TILE_SELECTION_STROKE: f32 = 3.0;
 pub const SELECTED_ROW_SHADOW_Y: f32 = 0.5;
 
-fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
-    Rgba {
-        r: f32::from(r) / 255.0,
-        g: f32::from(g) / 255.0,
-        b: f32::from(b) / 255.0,
-        a,
-    }
-    .into()
-}
-
 fn white(a: f32) -> Hsla {
-    rgba(255, 255, 255, a)
+    hsla(ardia_theme::tokens::SPECULAR).opacity(a)
 }
 
 fn black(a: f32) -> Hsla {
-    rgba(0, 0, 0, a)
+    hsla(ardia_theme::tokens::SHADE).opacity(a)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,7 +72,7 @@ pub fn sidebar_tokens(dark: bool, high_contrast: bool) -> SidebarTokens {
             multi_selected: white(0.1),
             multi_selected_stroke: white(0.14),
             drag_border: white(0.33),
-            drag_silhouette: rgba(0x0F, 0x0F, 0x14, 1.0),
+            drag_silhouette: hsla(ardia_theme::tokens::DRAG_SILHOUETTE_DARK),
             drop_mark: white(0.93),
             edge_glow: white(0.105),
             folder_drop_fill: white(0.08),
@@ -615,9 +605,9 @@ pub const ENGINE_MARK_MIN_ICON: f32 = 14.0;
 
 pub fn engine_mark_plate(dark: bool) -> Hsla {
     if dark {
-        gpui::rgb(0x2C2C2E).into()
+        hsla(ardia_theme::tokens::ICON_PLATE_DARK)
     } else {
-        gpui::rgb(0xFFFFFF).into()
+        hsla(ardia_theme::RgbaColor::WHITE)
     }
 }
 

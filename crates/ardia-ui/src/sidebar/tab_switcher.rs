@@ -1,3 +1,5 @@
+use crate::primitives::theme_bridge::hsla;
+use ardia_theme::tokens::SPECULAR;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -141,7 +143,7 @@ pub fn revealed_offset(index: usize, offset: f32, viewport: f32, size: f32, stri
 }
 
 pub fn is_light(color: [f32; 3]) -> bool {
-    ardia_theme::RgbaColor::new(color[0], color[1], color[2], 1.0).is_light()
+    ardia_theme::RgbaColor::from(color).is_light()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1264,7 +1266,7 @@ fn backdrop(c: &Chrome, tab: &Tab, colors: &SwitcherColors) -> (Hsla, Hsla) {
         .filter(|_| !tab.url.is_empty());
     match theme {
         Some(color) => {
-            let fill = crate::primitives::theme_bridge::hsla(color).opacity(1.0);
+            let fill = hsla(color).opacity(1.0);
             let rgb = gpui::Rgba::from(fill);
             let icon = if is_light([rgb.r, rgb.g, rgb.b]) {
                 colors.on_page
@@ -1295,15 +1297,6 @@ pub(crate) fn highlight_on_move_handler(
     tab: TabId,
 ) -> impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static {
     highlight_on_move(window_key, tab)
-}
-
-pub(crate) fn pick_on_click_handler(
-    window_key: Arc<str>,
-    tab: TabId,
-    overflows: bool,
-    emit: Emit,
-) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static {
-    pick_on_click(window_key, tab, overflows, emit)
 }
 
 pub(crate) fn deck_wheel_handler(
@@ -1394,18 +1387,6 @@ fn highlight_on_move(
     }
 }
 
-fn pick_on_click(
-    window_key: Arc<str>,
-    tab: TabId,
-    overflows: bool,
-    emit: Emit,
-) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static {
-    move |_, window, cx| {
-        cx.stop_propagation();
-        pick_entry(&window_key, &tab, overflows, &emit, window, cx);
-    }
-}
-
 fn pick_entry(
     window_key: &str,
     tab: &TabId,
@@ -1432,13 +1413,13 @@ fn pick_entry(
     emit.send(Msg::command(COMMIT_ID), window, cx);
 }
 
-pub(crate) fn pick_on_press_handler(
+fn pick_on_press(
     window_key: Arc<str>,
     tab: TabId,
     overflows: bool,
     emit: Emit,
-) -> impl FnMut(Option<&gpui::accesskit::ActionData>, &mut Window, &mut App) + 'static {
-    move |_, window, cx| pick_entry(&window_key, &tab, overflows, &emit, window, cx)
+) -> impl Fn(&mut Window, &mut App) + 'static {
+    move |window, cx| pick_entry(&window_key, &tab, overflows, &emit, window, cx)
 }
 
 #[derive(Clone, Copy)]
@@ -1672,27 +1653,26 @@ fn list_row(
     let Pick { focused, overflows } = pick;
     let emit = c.emit.clone();
     let debug_id = entry.clone();
-    div()
-        .id(SharedString::from(format!("switcher-row:{entry}")))
-        .debug_selector(move || format!("switcher-row:{debug_id}"))
-        .h(px(LIST_ROW))
-        .px(px(LIST_INSET))
-        .rounded(px(CARD_RADIUS))
-        .flex()
-        .items_center()
-        .gap(px(LIST_GAP))
-        .when(focused, |this| this.bg(rgba(colors.focus_fill)))
-        .on_mouse_move(highlight_on_move(Arc::clone(window_key), entry.clone()))
-        .on_mouse_down(
-            MouseButton::Left,
-            pick_on_click(Arc::clone(window_key), entry.clone(), overflows, emit),
-        )
-        .children(
-            panes
-                .iter()
-                .map(|pane| list_pane(c, pane, focused, pane_ink(pane, entry, colors), colors)),
-        )
-        .into_any_element()
+    crate::primitives::controls::PushButton::on_press(
+        SharedString::from(format!("switcher-row:{entry}")),
+        SharedString::from(crate::window::chrome::display_title(panes[0])),
+        pick_on_press(Arc::clone(window_key), entry.clone(), overflows, emit),
+    )
+    .debug_selector(move || format!("switcher-row:{debug_id}"))
+    .h(px(LIST_ROW))
+    .px(px(LIST_INSET))
+    .rounded(px(CARD_RADIUS))
+    .flex()
+    .items_center()
+    .gap(px(LIST_GAP))
+    .when(focused, |this| this.bg(rgba(colors.focus_fill)))
+    .on_mouse_move(highlight_on_move(Arc::clone(window_key), entry.clone()))
+    .children(
+        panes
+            .iter()
+            .map(|pane| list_pane(c, pane, focused, pane_ink(pane, entry, colors), colors)),
+    )
+    .into_any_element()
 }
 
 fn deck_picture_range(
@@ -1806,8 +1786,8 @@ impl Element for SwitcherGlassLayer {
             corner_radii,
             gpui::linear_gradient(
                 180.0,
-                gpui::linear_color_stop(gpui::white().opacity(top_sheen), 0.0),
-                gpui::linear_color_stop(gpui::white().opacity(bottom_sheen), 1.0),
+                gpui::linear_color_stop(hsla(SPECULAR).opacity(top_sheen), 0.0),
+                gpui::linear_color_stop(hsla(SPECULAR).opacity(bottom_sheen), 1.0),
             ),
             gpui::Edges::default(),
             gpui::transparent_black(),
@@ -1842,8 +1822,8 @@ impl Element for SwitcherGlassLayer {
                 path,
                 gpui::linear_gradient(
                     135.0,
-                    gpui::linear_color_stop(gpui::white().opacity(rim_top), 0.0),
-                    gpui::linear_color_stop(gpui::white().opacity(rim_bottom), 1.0),
+                    gpui::linear_color_stop(hsla(SPECULAR).opacity(rim_top), 0.0),
+                    gpui::linear_color_stop(hsla(SPECULAR).opacity(rim_bottom), 1.0),
                 ),
             );
         }

@@ -1,3 +1,5 @@
+use crate::primitives::theme_bridge::hsla;
+use ardia_theme::tokens::SHADE;
 use std::sync::Arc;
 
 use crate::scale::px;
@@ -331,7 +333,7 @@ impl Element for ByFit {
         let run = TextRun {
             len: self.text.len(),
             font,
-            color: gpui::black(),
+            color: hsla(SHADE),
             background_color: None,
             underline: None,
             strikethrough: None,
@@ -521,90 +523,86 @@ pub fn downloads_button(c: &Chrome) -> AnyElement {
     let open = c.window.chrome.downloads_open
         || matches!(c.window.chrome.popover, Some(Popover::Downloads));
     let tip = with_shortcut("Downloads", hint(c.state, "downloads"));
-    div()
-        .id("downloads-button")
-        .debug_selector(|| "downloads-button".into())
-        .flex_none()
-        .relative()
-        .size(px(DOWNLOADS_SIZE))
-        .rounded(px(DOWNLOADS_RADIUS))
-        .flex()
-        .items_center()
-        .justify_center()
-        .when(open, |this| this.bg(p.toolbar_pressed))
-        .hover(move |style| style.bg(p.toolbar_hover))
-        .active(move |style| style.bg(p.toolbar_pressed))
-        .on_mouse_down(MouseButton::Left, {
-            let window_id = c.window.id.clone();
-            move |event, _, cx| {
-                crate::popovers::downloads::note_button_press(&window_id, event);
-                cx.stop_propagation();
-            }
-        })
-        .on_click({
-            let emit = c.emit.clone();
-            let window_id = c.window.id.clone();
-            move |event, window, cx| {
-                let pressed = matches!(event, gpui::ClickEvent::Mouse(_));
-                toggle_downloads_panel(&emit, &window_id, open, pressed, window, cx);
-            }
-        })
-        .on_mouse_down(MouseButton::Right, {
-            let emit = c.emit.clone();
-            move |event, window, cx| {
-                cx.stop_propagation();
-                emit.send(
-                    Msg::Menu(Some((MenuTarget::DownloadsButton, event.position))),
-                    window,
-                    cx,
-                );
-            }
-        })
-        .when(
-            !open && !matches!(c.ui.menu, Some((MenuTarget::DownloadsButton, _))),
-            |this| this.tooltip(tooltip(tip, c.p)),
-        )
-        .when_some(
-            crate::pages::downloads::newest_draggable_download(c.state, &c.window.id),
-            |this, newest| {
-                crate::primitives::file_drag::drags_file_privately(
-                    this,
-                    &newest.path,
-                    newest.file,
-                    c.host
-                        .file_icon(&newest.path, crate::primitives::file_drag::FILE_DRAG_ICON),
-                )
-            },
-        )
-        .on_drop({
-            let emit = c.emit.clone();
-            let window_id = c.window.id.clone();
-            move |_: &crate::primitives::file_drag::PrivateFileDrag, window, cx| {
-                toggle_downloads_panel(&emit, &window_id, open, true, window, cx);
-            }
-        })
-        .child(icon(
-            Icon::ArrowDownCircle,
-            DOWNLOADS_GLYPH,
-            p.downloads_tint,
-        ))
-        .when_some(progress, |this, fraction| {
-            this.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(progress_ring(
-                        19.,
-                        fraction as f32,
-                        p.downloads_tint.opacity(0.2),
-                        p.form_accent,
-                    )),
+    crate::primitives::controls::IconButton::toolbar_surface(
+        "downloads-button",
+        "Downloads",
+        DOWNLOADS_SIZE,
+        DOWNLOADS_RADIUS,
+        open,
+        &p,
+    )
+    .debug_selector(|| "downloads-button".into())
+    .on_mouse_down(MouseButton::Left, {
+        let window_id = c.window.id.clone();
+        move |event, _, cx| {
+            crate::popovers::downloads::note_button_press(&window_id, event);
+            cx.stop_propagation();
+        }
+    })
+    .on_click({
+        let emit = c.emit.clone();
+        let window_id = c.window.id.clone();
+        move |event, window, cx| {
+            let pressed = matches!(event, gpui::ClickEvent::Mouse(_));
+            toggle_downloads_panel(&emit, &window_id, open, pressed, window, cx);
+        }
+    })
+    .on_mouse_down(MouseButton::Right, {
+        let emit = c.emit.clone();
+        move |event, window, cx| {
+            cx.stop_propagation();
+            emit.send(
+                Msg::Menu(Some((MenuTarget::DownloadsButton, event.position))),
+                window,
+                cx,
+            );
+        }
+    })
+    .when(
+        !open && !matches!(c.ui.menu, Some((MenuTarget::DownloadsButton, _))),
+        |this| this.tooltip(tooltip(tip, c.p)),
+    )
+    .when_some(
+        crate::pages::downloads::newest_draggable_download(c.state, &c.window.id),
+        |this, newest| {
+            crate::primitives::file_drag::drags_file_privately(
+                this,
+                &newest.path,
+                newest.file,
+                c.host
+                    .file_icon(&newest.path, crate::primitives::file_drag::FILE_DRAG_ICON),
             )
-        })
-        .into_any_element()
+        },
+    )
+    .on_drop({
+        let emit = c.emit.clone();
+        let window_id = c.window.id.clone();
+        move |_: &crate::primitives::file_drag::PrivateFileDrag, window, cx| {
+            toggle_downloads_panel(&emit, &window_id, open, true, window, cx);
+        }
+    })
+    .child(icon(
+        Icon::ArrowDownCircle,
+        DOWNLOADS_GLYPH,
+        p.downloads_tint,
+    ))
+    .when_some(progress, |this, fraction| {
+        this.child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(progress_ring(
+                    19.,
+                    fraction as f32,
+                    p.downloads_tint.opacity(0.2),
+                    p.form_accent,
+                )),
+        )
+    })
+    .into_any_element()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

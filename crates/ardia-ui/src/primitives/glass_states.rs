@@ -166,8 +166,14 @@ pub(crate) fn paint_surface_glass(
     radius: Pixels,
     color: Rgba,
     dark: bool,
+    group: Option<u64>,
     window: &mut Window,
 ) {
+    let border_style = if group.is_some() {
+        BorderStyle::Continuous
+    } else {
+        BorderStyle::Solid
+    };
     let corner_radii = Corners::all(radius).clamp_radii_for_quad_size(bounds.size);
     let fill = Hsla::from(color);
     window.paint_quad(quad(
@@ -176,7 +182,7 @@ pub(crate) fn paint_surface_glass(
         fill,
         Edges::default(),
         fill.opacity(0.),
-        BorderStyle::Solid,
+        border_style,
     ));
     if dark {
         let lift = Hsla::from(Rgba {
@@ -191,7 +197,7 @@ pub(crate) fn paint_surface_glass(
             lift,
             Edges::default(),
             lift.opacity(0.),
-            BorderStyle::Solid,
+            border_style,
         ));
         window.paint_inset_shadows(bounds, corner_radii, &surface_edge_glow());
     }
@@ -211,7 +217,7 @@ pub(crate) fn paint_surface_glass(
         ),
         Edges::default(),
         sheen_top.opacity(0.),
-        BorderStyle::Solid,
+        border_style,
     ));
     let stroke = gpui::px(SURFACE_GLASS_RIM);
     let mut paint_rim = |from: (f32, f32), to: (f32, f32)| {
@@ -247,6 +253,10 @@ fn paint_glass(
     let corner_radii = Corners::all(radius).clamp_radii_for_quad_size(bounds.size);
     match backing {
         GlassBacking::Native | GlassBacking::Grouped(_) => {
+            let group = match backing {
+                GlassBacking::Grouped(group) => Some(group),
+                _ => None,
+            };
             window.paint_drop_shadows_outside(bounds, corner_radii, &control_glass_shadow(dark));
             if window.composites_liquid_glass() {
                 window.paint_liquid_glass(PaintLiquidGlass {
@@ -255,10 +265,7 @@ fn paint_glass(
                     corner_radius: corner_radii.top_left,
                     tint: Some(color),
                     style: LiquidGlassStyle::InteractiveClear,
-                    group_id: match backing {
-                        GlassBacking::Grouped(group) => Some(group),
-                        _ => None,
-                    },
+                    group_id: group,
                     alpha: CONTROL_GLASS_STRENGTH,
                     triangle: None,
                 });
@@ -271,12 +278,13 @@ fn paint_glass(
                         ..color
                     },
                     dark,
+                    group,
                     window,
                 );
             }
         }
         GlassBacking::Surface => {
-            paint_surface_glass(bounds, radius, color, dark, window);
+            paint_surface_glass(bounds, radius, color, dark, None, window);
         }
     }
 }

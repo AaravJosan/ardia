@@ -435,24 +435,25 @@ impl RenderOnce for LettersSlot {
         let scale = crate::scale::current();
         let scrim_key = key;
         deferred(
-            div()
-                .id("tile-letters-scrim")
-                .a11y_button("Cancel")
-                .absolute()
-                .top_0()
-                .left_0()
-                .w(window.viewport_size().width)
-                .h(window.viewport_size().height)
-                .on_mouse_down(MouseButton::Left, move |_, w, _| {
+            crate::primitives::controls::PushButton::on_press(
+                "tile-letters-scrim",
+                "Cancel",
+                move |w, _| {
                     open(&scrim_key, None);
                     w.refresh();
-                })
-                .child(
-                    anchored()
-                        .position_mode(AnchoredPositionMode::Window)
-                        .position(point(gpui::px(left * scale), gpui::px(top * scale)))
-                        .child(view),
-                ),
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .w(window.viewport_size().width)
+            .h(window.viewport_size().height)
+            .child(
+                anchored()
+                    .position_mode(AnchoredPositionMode::Window)
+                    .position(point(gpui::px(left * scale), gpui::px(top * scale)))
+                    .child(view),
+            ),
         )
         .with_priority(3)
     }

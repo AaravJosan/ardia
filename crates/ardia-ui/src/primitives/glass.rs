@@ -335,6 +335,7 @@ impl Element for ControlGlassLayer {
                 self.radius,
                 self.painted_fill,
                 self.dark,
+                self.group,
                 window,
             );
         }

@@ -7,8 +7,8 @@ use ardia_state::clean_up::{
 };
 use ardia_state::settings::SettingsPatch;
 use gpui::{
-    AnyElement, FontWeight, Hsla, IntoElement, MouseButton, ParentElement, SharedString, Styled,
-    div, hsla, prelude::*,
+    AnyElement, FontWeight, IntoElement, MouseButton, ParentElement, SharedString, Styled, div,
+    prelude::*,
 };
 
 use crate::msg::{Emit, Msg};
@@ -28,14 +28,6 @@ thread_local! {
 
 pub fn shown_count(candidates: usize, wanted: bool, declined: bool) -> Option<usize> {
     (wanted && !declined && candidates >= UPSELL_MIN).then_some(candidates)
-}
-
-fn group_fill(dark: bool) -> (Hsla, Hsla) {
-    if dark {
-        (hsla(0., 0., 1., 0.10), hsla(0., 0., 1., 0.10))
-    } else {
-        (hsla(0., 0., 0., 0.05), hsla(0., 0., 0., 0.10))
-    }
 }
 
 fn decline(window: &mut gpui::Window) {
@@ -195,7 +187,7 @@ pub fn upsell(c: &Chrome) -> Option<AnyElement> {
         ardia_telemetry::counts::count("clean_up_suggestion_shows");
     }
     let p = *c.p;
-    let (fill, stroke) = group_fill(c.look.dark);
+    let (fill, stroke) = (p.group_fill, p.group_border);
     let close_tabs = clean_up_messages(&c.window.id, candidates);
     let daily = Msg::Store(Action::UpdateSettings {
         patch: SettingsPatch::new().set("cleanUpInactiveTabsAfterMinutes", DAILY_CLEAN_UP_MINUTES),
@@ -296,17 +288,19 @@ pub fn upsell(c: &Chrome) -> Option<AnyElement> {
             )
             .child(
                 div().flex().justify_center().mt(px(-2.0)).child(
-                    div()
-                        .id("clean-up-never")
-                        .text_size(px(crate::primitives::tokens::type_size::small()))
-                        .text_color(p.text_tertiary)
-                        .hover(move |s| s.text_color(p.text_secondary))
-                        .cursor_pointer()
-                        .on_click(move |_, window, cx| {
+                    crate::primitives::controls::PushButton::surface(
+                        "clean-up-never",
+                        crate::i18n::t("Don’t show again"),
+                        move |_, window, cx| {
                             ardia_telemetry::counts::count("clean_up_suggestion_never_again");
                             send_all(&never_emit, vec![never.clone()], window, cx)
-                        })
-                        .child(crate::i18n::t("Don’t show again")),
+                        },
+                    )
+                    .text_size(px(crate::primitives::tokens::type_size::small()))
+                    .text_color(p.text_tertiary)
+                    .hover(move |s| s.text_color(p.text_secondary))
+                    .cursor_pointer()
+                    .child(crate::i18n::t("Don’t show again")),
                 ),
             )
             .into_any_element(),

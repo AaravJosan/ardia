@@ -608,7 +608,6 @@ fn field_actions_container(
             .children(actions)
             .into_any_element()
     } else if !always && field_hovered {
-        use crate::primitives::a11y::Accessible;
         let trigger_radius = row_look::concentric(row_look::chrome_radius(), FIELD_CONTROL_INSET);
         base.relative()
             .flex_none()
@@ -617,23 +616,23 @@ fn field_actions_container(
             .flex()
             .items_center()
             .child(
-                div()
-                    .id("field-actions-hint")
-                    .a11y_button("Address Bar Actions")
-                    .debug_selector(|| "field-actions-hint".into())
-                    .size(px(FIELD_CONTROL_BOX))
-                    .rounded(px(trigger_radius))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(c.emit.click(Msg::UrlButtonsHover(true)))
-                    .child(crate::primitives::icons::icon(
-                        Icon::Ellipsis,
-                        13.0,
-                        p.text_secondary.opacity(0.65),
-                    )),
+                crate::primitives::controls::PushButton::surface(
+                    "field-actions-hint",
+                    "Address Bar Actions",
+                    c.emit.click(Msg::UrlButtonsHover(true)),
+                )
+                .debug_selector(|| "field-actions-hint".into())
+                .size(px(FIELD_CONTROL_BOX))
+                .rounded(px(trigger_radius))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .child(crate::primitives::icons::icon(
+                    Icon::Ellipsis,
+                    13.0,
+                    p.text_secondary.opacity(0.65),
+                )),
             )
             .into_any_element()
     } else {

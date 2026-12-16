@@ -484,6 +484,7 @@ pub fn hover_card(width: f32, p: &Palette) -> gpui::Div {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardTone {
+    Page,
     Neutral,
     Theme,
 }
@@ -491,6 +492,7 @@ pub enum CardTone {
 pub fn card_surface<E: Styled>(element: E, tone: CardTone, p: &Palette) -> E {
     let fill = match tone {
         CardTone::Neutral => p.panel,
+        CardTone::Page => p.card,
         CardTone::Theme => p.theme_panel,
     };
     element

@@ -249,12 +249,38 @@ impl MediaButton {
             Some(tip.into()),
         )
         .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
+        .active(move |s| {
+            crate::primitives::hover_fill::pressed_scale(s.bg(pressed), ICON_PRESS_SCALE)
+        })
         .tooltip(tooltip(tip.into(), p))
     }
 }
 
 impl IconButton {
+    pub fn toolbar_surface(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        side: f32,
+        corner: f32,
+        open: bool,
+        p: &Palette,
+    ) -> Stateful<Div> {
+        let (hover, pressed) = (p.toolbar_hover, p.toolbar_pressed);
+        div()
+            .id(id)
+            .a11y_button(label)
+            .flex_none()
+            .relative()
+            .size(px(side))
+            .rounded(px(corner))
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(open, |this| this.bg(pressed))
+            .hover(move |style| style.bg(hover))
+            .active(move |style| style.bg(pressed))
+    }
+
     pub fn new(id: impl Into<ElementId>, icon: Icon, p: &Palette) -> Self {
         IconButton {
             id: id.into(),
@@ -1184,6 +1210,25 @@ pub struct PushButton {
 }
 
 impl PushButton {
+    pub fn on_press(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        action: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        let action = Rc::new(action);
+        let accessible = action.clone();
+        div()
+            .id(id)
+            .a11y_button(label)
+            .on_a11y_action(gpui::accesskit::Action::Click, move |_, window, cx| {
+                accessible(window, cx)
+            })
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                action(window, cx);
+            })
+    }
+
     pub fn surface(
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,

@@ -4479,7 +4479,7 @@ pub fn ghost_face(
                             } else {
                                 FontWeight::NORMAL
                             })
-                            .line_height(18.),
+                            .line_height(crate::primitives::tokens::line_height::PROSE_BODY),
                     )
                 }),
         )

@@ -101,7 +101,7 @@ pub fn group_title_color(dark: bool, high_contrast: bool) -> Hsla {
     hsla(match (dark, high_contrast) {
         (true, _) => RgbaColor::WHITE,
         (false, true) => RgbaColor::BLACK,
-        (false, false) => RgbaColor::hexa(0x000000D9),
+        (false, false) => RgbaColor::black(217.0 / 255.0),
     })
 }
 

@@ -1,14 +1,14 @@
+use crate::primitives::theme_bridge::hsla;
+use ardia_theme::tokens::{SHADE, SPECULAR};
 use std::sync::Arc;
 
 use ardia_state::TabId;
 use ardia_state::tabs::Tab;
-use ardia_theme::RgbaColor;
 use gpui::{
-    AnyElement, BoxShadow, FontWeight, Hsla, IntoElement, MouseButton, ParentElement, RenderImage,
-    Rgba, SharedString, Styled, div, linear_color_stop, linear_gradient, prelude::*, rgba,
+    AnyElement, BoxShadow, FontWeight, IntoElement, ParentElement, RenderImage, Rgba, SharedString,
+    Styled, div, linear_color_stop, linear_gradient, prelude::*, rgba,
 };
 
-use crate::primitives::a11y::Accessible;
 use crate::primitives::glass::{self, GlassState};
 use crate::primitives::glass_glow::gradient_rim;
 use crate::scale::px;
@@ -230,15 +230,15 @@ fn active_shadows(dark: bool) -> Vec<BoxShadow> {
     let primary = if dark { 0.32 } else { 0.18 };
     let contact = if dark { 0.22 } else { 0.11 };
     vec![
-        crate::primitives::controls::shadow(gpui::black().opacity(primary), 10.0, 24.0),
-        crate::primitives::controls::shadow(gpui::black().opacity(contact), 3.0, 8.0),
+        crate::primitives::controls::shadow(hsla(SHADE).opacity(primary), 10.0, 24.0),
+        crate::primitives::controls::shadow(hsla(SHADE).opacity(contact), 3.0, 8.0),
     ]
 }
 
 fn receded_shadows(dark: bool, weight: f32) -> Vec<BoxShadow> {
     let alpha = (if dark { 0.24 } else { 0.11 }) * lerp(0.65, 1.0, weight);
     vec![crate::primitives::controls::shadow(
-        gpui::black().opacity(alpha),
+        hsla(SHADE).opacity(alpha),
         6.0,
         16.0,
     )]
@@ -302,7 +302,10 @@ fn render_deck_card(
             .when(d < 0.0, |this| this.left(px(SHOULDER_BADGE_INSET)))
             .when(d >= 0.0, |this| this.right(px(SHOULDER_BADGE_INSET)))
             .size(px(SHOULDER_BADGE_SIDE))
-            .rounded(px(6.0))
+            .rounded(px(ardia_theme::tokens::concentric(
+                CARD_RADIUS,
+                SHOULDER_BADGE_INSET + 1.0,
+            )))
             .bg(rgba(badge_bg))
             .border(px(1.0))
             .border_color(rgba(badge_border))
@@ -327,9 +330,9 @@ fn render_deck_card(
         0x00000016
     };
     let veil_color = if dark {
-        gpui::black().opacity(0.20 * (1.0 - pose.focus_weight))
+        hsla(SHADE).opacity(0.20 * (1.0 - pose.focus_weight))
     } else {
-        Hsla::from(rgba(0xDCE3F0FF)).opacity(0.14 * (1.0 - pose.focus_weight))
+        hsla(ardia_theme::tokens::PREVIEW_HAZE_LIGHT).opacity(0.14 * (1.0 - pose.focus_weight))
     };
 
     let card_id = SharedString::from(format!("switcher-card:{entry}"));
@@ -343,47 +346,36 @@ fn render_deck_card(
     let key = Arc::clone(args.window_key);
     let emit = c.emit.clone();
 
-    let mut card = div()
-        .id(card_id)
-        .debug_selector(move || debug_id.to_string())
-        .a11y_button(card_label)
-        .absolute()
-        .left(px(pose.x))
-        .top(px(pose.y))
-        .w(px(pose.width))
-        .h(px(pose.height))
-        .rounded(px(CARD_RADIUS))
-        .when(pose.opacity < 0.999, |this| {
-            this.opacity(pose.opacity).opacity_group()
-        })
-        .when((pose.scale - 1.0).abs() > 1e-4, |this| {
-            this.scale(pose.scale)
-        })
-        .occlude()
-        .when(args.overflows, |this| {
-            this.on_scroll(tab_switcher::deck_wheel_handler(
-                Arc::clone(&key),
-                args.scroll_content,
-                args.scroll_viewport,
-            ))
-        })
-        .on_mouse_move(tab_switcher::highlight_on_move_handler(
+    let mut card = crate::primitives::controls::PushButton::on_press(
+        card_id,
+        card_label,
+        tab_switcher::pick_on_press(Arc::clone(&key), entry.clone(), args.overflows, emit),
+    )
+    .debug_selector(move || debug_id.to_string())
+    .absolute()
+    .left(px(pose.x))
+    .top(px(pose.y))
+    .w(px(pose.width))
+    .h(px(pose.height))
+    .rounded(px(CARD_RADIUS))
+    .when(pose.opacity < 0.999, |this| {
+        this.opacity(pose.opacity).opacity_group()
+    })
+    .when((pose.scale - 1.0).abs() > 1e-4, |this| {
+        this.scale(pose.scale)
+    })
+    .occlude()
+    .when(args.overflows, |this| {
+        this.on_scroll(tab_switcher::deck_wheel_handler(
             Arc::clone(&key),
-            entry.clone(),
+            args.scroll_content,
+            args.scroll_viewport,
         ))
-        .on_a11y_action(
-            gpui::accesskit::Action::Click,
-            tab_switcher::pick_on_press_handler(
-                Arc::clone(&key),
-                entry.clone(),
-                args.overflows,
-                emit.clone(),
-            ),
-        )
-        .on_mouse_down(
-            MouseButton::Left,
-            tab_switcher::pick_on_click_handler(key, entry.clone(), args.overflows, emit),
-        );
+    })
+    .on_mouse_move(tab_switcher::highlight_on_move_handler(
+        Arc::clone(&key),
+        entry.clone(),
+    ));
 
     if is_center {
         card = card
@@ -414,10 +406,10 @@ fn render_deck_card(
                     .bg(linear_gradient(
                         180.0,
                         linear_color_stop(
-                            gpui::white().opacity(if dark { 0.06 } else { 0.24 }),
+                            hsla(SPECULAR).opacity(if dark { 0.06 } else { 0.24 }),
                             0.0,
                         ),
-                        linear_color_stop(gpui::white().opacity(0.0), 0.45),
+                        linear_color_stop(hsla(SPECULAR).opacity(0.0), 0.45),
                     )),
             );
     }
@@ -448,8 +440,8 @@ fn render_deck_card(
                                 .rounded(px(CARD_PREVIEW_RADIUS))
                                 .bg(linear_gradient(
                                     135.0,
-                                    linear_color_stop(gpui::white().opacity(0.18 * glint), 0.0),
-                                    linear_color_stop(gpui::white().opacity(0.0), 0.56),
+                                    linear_color_stop(hsla(SPECULAR).opacity(0.18 * glint), 0.0),
+                                    linear_color_stop(hsla(SPECULAR).opacity(0.0), 0.56),
                                 )),
                         )
                     })
@@ -574,9 +566,9 @@ fn render_capsule_pill(args: &DeckRenderArgs<'_>, viewport_width: f32) -> Option
     });
 
     let pill_fill = if dark {
-        RgbaColor::new(1.0, 1.0, 1.0, 0.08 + 0.03 * glint)
+        SPECULAR.with_alpha(0.08 + 0.03 * glint)
     } else {
-        RgbaColor::new(1.0, 1.0, 1.0, 0.54 + 0.08 * glint)
+        SPECULAR.with_alpha(0.54 + 0.08 * glint)
     };
     let top_rim = if c.p.glass {
         if dark {
@@ -637,8 +629,8 @@ fn render_capsule_pill(args: &DeckRenderArgs<'_>, viewport_width: f32) -> Option
                 gpui::px(rim_stroke),
                 linear_gradient(
                     180.0,
-                    linear_color_stop(gpui::white().opacity(top_rim), 0.0),
-                    linear_color_stop(gpui::white().opacity(bottom_rim), 1.0),
+                    linear_color_stop(hsla(SPECULAR).opacity(top_rim), 0.0),
+                    linear_color_stop(hsla(SPECULAR).opacity(bottom_rim), 1.0),
                 ),
             ))
             .child(

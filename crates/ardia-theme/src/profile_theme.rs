@@ -1384,15 +1384,18 @@ impl Theme {
         if self.adaptive_ink && self.custom.is_some() {
             let readable = |ink, contrast| sidebar_ink_opacity(ink, &self.window_tint, contrast);
             let roles = &mut tinted.roles;
-            roles.text_tab = readable(roles.text_tab, SIDEBAR_TEXT_CONTRAST);
             let fill = roles.pinned_resting;
             let fill = fill.with_alpha(fill.a * NEW_TAB_FILL_OPACITY);
             let rows = self.window_tint.map(|surface| fill.over(surface.opaque()));
-            roles.text_secondary = sidebar_ink_opacity(
-                readable(roles.text_secondary, SIDEBAR_TEXT_CONTRAST),
-                &rows,
-                SIDEBAR_TEXT_CONTRAST,
-            );
+            let row_text = |ink| {
+                sidebar_ink_opacity(
+                    readable(ink, SIDEBAR_TEXT_CONTRAST),
+                    &rows,
+                    SIDEBAR_TEXT_CONTRAST,
+                )
+            };
+            roles.text_tab = row_text(roles.text_tab);
+            roles.text_secondary = row_text(roles.text_secondary);
             roles.text_tertiary = readable(roles.text_tertiary, MIN_INK_CONTRAST);
             roles.placeholder = readable(roles.placeholder, SIDEBAR_TEXT_CONTRAST);
             roles.icon = readable(roles.icon, MIN_INK_CONTRAST);
@@ -1990,11 +1993,11 @@ mod tests {
                     assert_eq!(sidebar.row_selected_text, RgbaColor::BLACK);
                     let fill = sidebar.roles.pinned_resting;
                     let row = fill.with_alpha(fill.a * NEW_TAB_FILL_OPACITY).over(tint);
-                    assert!(
-                        shown_contrast(sidebar.roles.text_secondary, row) >= SIDEBAR_TEXT_CONTRAST,
-                        "{rgb:x} {mode:?}"
-                    );
                     for label in [sidebar.roles.text_tab, sidebar.roles.text_secondary] {
+                        assert!(
+                            shown_contrast(label, row) >= SIDEBAR_TEXT_CONTRAST,
+                            "{rgb:x} {mode:?} {label:?}"
+                        );
                         assert!(shown_contrast(label, tint) >= 4.5, "{rgb:x} {mode:?}");
                     }
                 }

@@ -122,7 +122,7 @@ pub fn extension_popup(
     let (left, top) = popup_origin(anchor, width, window_width);
     let height = fitted_height(height, top, c.layout.height);
     let sized = popup.sized;
-    let card = card_surface(div(), CardTone::Neutral, c.p)
+    let card = card_surface(div(), CardTone::Page, c.p)
         .id("extension-popup")
         .debug_selector(|| "extension-popup".into())
         .w(px(width))
@@ -135,7 +135,6 @@ pub fn extension_popup(
                 .size_full()
                 .rounded(px(radius::panel()))
                 .overflow_hidden()
-                .bg(c.p.card)
                 .children(body),
         );
     let card = if sized {
