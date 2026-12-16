@@ -25,7 +25,6 @@ const PRIVATE_WINDOW_OFF: &[&str] = &[
     "mergeAllWindows",
     "moveTabToProfile",
     "moveTabToWindow",
-    "moveTabToLittleArdia",
     "switchProfile",
     "nextProfile",
     "previousProfile",
@@ -274,7 +273,10 @@ pub fn menu_marks(
             if !page(Command::Stop).is_some_and(|p| p.live.loading) {
                 marks.disable(["stop"]);
             }
-            if tab.as_ref().is_none_or(|t| t.is_pinned()) {
+            if tab
+                .as_ref()
+                .is_none_or(|t| !state.can_move_to_little_ardia(t.id.as_str()))
+            {
                 marks.disable(["moveTabToLittleArdia"]);
             }
             if w.kind == WindowKind::Incognito {

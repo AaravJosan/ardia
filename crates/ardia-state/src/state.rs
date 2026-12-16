@@ -691,6 +691,18 @@ impl BrowserState {
             .is_some_and(|t| t.is_pinned() || crate::groups::in_pinned_group(&self.groups, tab))
     }
 
+    pub fn can_move_to_little_ardia(&self, tab: &str) -> bool {
+        let Some(t) = self.tab(tab) else {
+            return false;
+        };
+        !t.url.is_empty()
+            && !t.profile_id.is_incognito()
+            && !self.in_pinned_container(tab)
+            && self.windows.get(&t.window_id).is_some_and(|w| {
+                w.kind == WindowKind::Main && w.tab_ids.len() > 1 && w.tab_ids.contains(&t.id)
+            })
+    }
+
     pub(crate) fn ignored_on_close(&self, tab: &Tab) -> bool {
         tab.is_unloaded() || self.hidden_empty_card(tab)
     }

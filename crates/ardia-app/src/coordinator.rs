@@ -3415,6 +3415,7 @@ fn plugin_route(
 fn dispatched_counts(action: &Action) -> Vec<(&'static str, u64)> {
     match action {
         Action::ToggleSidebar { .. } => vec![("auto_hide_tabs_toggles", 1)],
+        Action::MoveTabToLittleArdia { .. } => vec![("tabs_moved_to_little_ardia", 1)],
         Action::NewTab { tab, .. } if tab.url.as_deref() == Some("chrome://settings") => {
             vec![("chrome_settings_opens", 1)]
         }

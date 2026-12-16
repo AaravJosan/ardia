@@ -793,12 +793,20 @@ fn peeks_float_over_the_page_until_promoted_or_source_changes() {
 #[test]
 fn little_ardia_takes_the_same_tab_but_refuses_pins() {
     let mut e = Env::new();
-    let [pinned, page] = e.tabs(["pinned.com", "page.com"]);
+    let page = e.active();
+    e.navigate(&page, "page.com");
+    e.invalid(Action::MoveTabToLittleArdia { tab: page.clone() });
+    let pinned = e.tab("pinned.com");
     e.pin(&pinned, TabPin::Row);
+    e.invalid(Action::MoveTabToLittleArdia {
+        tab: pinned.clone(),
+    });
+    e.group(&[&pinned], "Pinned");
     e.invalid(Action::MoveTabToLittleArdia { tab: pinned });
     let out = e.act(Action::MoveTabToLittleArdia { tab: page.clone() });
     let little = out.window.unwrap();
     assert_eq!(e.s().windows[&little].kind, WindowKind::LittleArdia);
+    assert!(!e.s().windows[&little].chrome.command_bar.open);
     assert_eq!(e.w.order(&little), ids(&[&page]));
     assert_eq!(e.s().focus_order[0], little);
     assert_eq!(e.tab_of(&page).window_id, little);
