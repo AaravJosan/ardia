@@ -485,6 +485,32 @@ mod tests {
         check("ب", FontWeight::BOLD);
         check("→", FontWeight::BOLD);
         check("Հ", FontWeight::BOLD);
+        for (sample, letter, expected) in [
+            ("IՀ", 'Հ', FontWeight::BOLD),
+            ("ՀԲ", 'Հ', FontWeight::BOLD),
+            ("بںبے", 'ب', FontWeight::NORMAL),
+        ] {
+            let font_id = text.font_id(&font).unwrap();
+            let line = text.layout_line(
+                sample,
+                px(16.),
+                &[gpui::FontRun {
+                    len: sample.len(),
+                    font_id,
+                }],
+            );
+            let index = sample.find(letter).unwrap();
+            let run = line
+                .runs
+                .iter()
+                .find(|run| run.glyphs.iter().any(|glyph| glyph.index == index))
+                .unwrap();
+            assert_eq!(
+                text.font_weight_and_style(run.font_id).unwrap().0,
+                expected,
+                "{sample}"
+            );
+        }
         text.add_fonts(vec![Cow::Borrowed(include_bytes!(
             "../../tests/fonts/Arabic.ttf"
         ))])

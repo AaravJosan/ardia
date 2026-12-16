@@ -488,7 +488,7 @@ impl CosmicTextSystemState {
             };
             let regional = matches!(script, Script::Hiragana | Script::Katakana | Script::Hangul);
             let mut selected = None;
-            let mut partial = None;
+            let mut best_rank = (usize::MAX, true);
             let script_fonts = preferred
                 .iter()
                 .chain(if regional { han } else { &[] })
@@ -512,22 +512,28 @@ impl CosmicTextSystemState {
                         word = start..start + part.len();
                         coverage.clear();
                     }
-                    let complete = *coverage.entry(font).or_insert_with(|| {
-                        text[word.clone()]
+                    let rank = *coverage.entry(font).or_insert_with(|| {
+                        let missing = text[word.clone()]
                             .chars()
-                            .all(|c| charmap_covers(&self.loaded_fonts, font, c))
+                            .filter(|&c| {
+                                !charmap_covers(&self.loaded_fonts, font, c)
+                                    && !charmap_covers(&self.loaded_fonts, primary, c)
+                            })
+                            .count();
+                        let proportional =
+                            self.fallback_font_class(Some(font)) != FallbackFontClass::Monospace;
+                        (missing, proportional)
                     });
-                    if !complete {
-                        partial.get_or_insert((name, weight));
-                    } else if self.fallback_font_class(Some(font)) == FallbackFontClass::Monospace {
+                    if rank < best_rank {
+                        best_rank = rank;
                         selected = Some((name, weight));
+                    }
+                    if rank == (0, false) {
                         break;
-                    } else {
-                        selected.get_or_insert((name, weight));
                     }
                 }
             }
-            if let Some((name, weight)) = selected.or(partial) {
+            if let Some((name, weight)) = selected {
                 let fallback = attrs.clone().family(Family::Name(name)).weight(weight);
                 list.add_span(offset + range.start..offset + range.end, &fallback);
             }
@@ -1497,23 +1503,28 @@ fn fallback_scripts(
     };
     let is_cjk = |&s: &Script| script_extensions::BOPO_HANG_HANI_HIRA_KANA.contains_script(s);
     let cjk_script = move |ch| strong_script(ch).filter(is_cjk);
-    let mut line_context = (None, None);
-    let mut word_context = (None, None);
-    let mut cjk_line = None;
-    let mut cjk_word = None;
+    #[derive(Default)]
+    struct ScriptContext {
+        previous: Option<Script>,
+        following: Option<Option<Script>>,
+        cjk: Option<Script>,
+    }
+
+    let mut line = ScriptContext::default();
+    let mut word = ScriptContext::default();
     text.grapheme_indices(true).filter_map(move |(start, cluster)| {
         let ch = cluster.chars().next()?;
         let strong = strong_script(ch);
-        if strong.is_some() {
-            line_context = (strong, None);
-            word_context = line_context;
-            if let Some(script) = strong.filter(is_cjk) {
-                cjk_line = Some(script);
-                cjk_word = Some(script);
+        if let Some(script) = strong {
+            for context in [&mut line, &mut word] {
+                context.previous = strong;
+                context.following = None;
+                if is_cjk(&script) {
+                    context.cjk = strong;
+                }
             }
         } else if ch.is_whitespace() {
-            word_context = (None, None);
-            cjk_word = None;
+            word = ScriptContext::default();
         }
         if ch.is_ascii() {
             return None;
@@ -1525,11 +1536,11 @@ fn fallback_scripts(
                 ch,
                 '\u{3000}'..='\u{303f}' | '\u{30fb}' | '\u{30fc}' | '\u{ff01}'..='\u{ff65}' | '\u{ff70}'
             ) {
-                return *cjk_word.get_or_insert_with(|| {
+                return *word.cjk.get_or_insert_with(|| {
                     let mut ahead = rest.chars();
-                    let mut word = ahead.by_ref().take_while(|c| !c.is_whitespace());
-                    word.find_map(cjk_script).unwrap_or_else(|| {
-                        *cjk_line.get_or_insert_with(|| ahead.find_map(cjk_script).unwrap_or(Script::Han))
+                    let mut nearby = ahead.by_ref().take_while(|c| !c.is_whitespace());
+                    nearby.find_map(cjk_script).unwrap_or_else(|| {
+                        *line.cjk.get_or_insert_with(|| ahead.find_map(cjk_script).unwrap_or(Script::Han))
                     })
                 });
             }
@@ -1540,9 +1551,8 @@ fn fallback_scripts(
             let compatible = |&script: &Script| {
                 script != Script::Latin && scripts.contains_script(script)
             };
-            let (previous, following) = &mut word_context;
-            let nearby = previous.filter(compatible).or_else(|| {
-                following
+            let nearby = word.previous.filter(compatible).or_else(|| {
+                word.following
                     .get_or_insert_with(|| {
                         rest.chars().take_while(|c| !c.is_whitespace()).find_map(strong_script)
                     })
@@ -1554,11 +1564,10 @@ fn fallback_scripts(
             if scripts.is_common() || scripts.is_inherited() {
                 return Script::Common;
             }
-            let (previous, following) = &mut line_context;
-            previous
+            line.previous
                 .filter(compatible)
                 .or_else(|| {
-                    following
+                    line.following
                         .get_or_insert_with(|| rest.chars().find_map(strong_script))
                         .filter(compatible)
                 })
