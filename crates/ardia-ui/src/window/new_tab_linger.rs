@@ -68,10 +68,11 @@ pub struct Lingering {
     pub due: Instant,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct NewTabLinger {
     shown_before: Option<TabId>,
     lingering: Option<Lingering>,
+    task: Option<gpui::Task<()>>,
 }
 
 impl NewTabLinger {
@@ -127,7 +128,6 @@ impl NewTabLinger {
 
     pub fn follow<V: 'static>(
         &mut self,
-        task: &mut Option<gpui::Task<()>>,
         state: &BrowserState,
         window: &WindowId,
         active: Option<&TabId>,
@@ -146,11 +146,11 @@ impl NewTabLinger {
             crate::sidebar::motion_clock::now(),
         );
         if self.over(active).is_none() {
-            *task = None;
+            self.task = None;
         }
         if let Some(lingering) = started {
             let consent = ardia_telemetry::consent_now();
-            *task = Some(cx.spawn(async move |this, cx| {
+            self.task = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(LINGER).await;
                 let _ = this.update(cx, |view, cx| {
                     let ended = ardia_telemetry::counts::counting_under(consent, || {

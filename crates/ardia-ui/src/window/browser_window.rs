@@ -167,7 +167,6 @@ pub struct BrowserWindowView {
     pub(crate) pager: ProfilePager,
     focus_tab: Option<TabId>,
     new_tab_linger: crate::window::new_tab_linger::NewTabLinger,
-    new_tab_linger_task: Option<Task<()>>,
     ntp_reveal: crate::window::ntp_reveal::NtpReveal,
     glow_end_task: Option<(Instant, Task<()>)>,
     page_focus: Option<PageFocusWait>,
@@ -577,7 +576,6 @@ impl BrowserWindowView {
             pager: ProfilePager::default(),
             focus_tab: None,
             new_tab_linger: Default::default(),
-            new_tab_linger_task: None,
             ntp_reveal: Default::default(),
             glow_end_task: None,
             page_focus: None,
@@ -3961,7 +3959,6 @@ impl BrowserWindowView {
         }
         let active = active_tab.map(|tab| tab.id.clone());
         self.new_tab_linger.follow(
-            &mut self.new_tab_linger_task,
             &self.state,
             &self.window_id,
             active.as_ref(),

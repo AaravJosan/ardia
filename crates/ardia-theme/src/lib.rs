@@ -13,6 +13,7 @@ pub mod profile_theme;
 pub mod theme_file;
 pub mod theme_look;
 pub mod tokens;
+mod window_treatment;
 pub mod winter_icon;
 
 pub use color::{ColorSpace, Hsl, Oklab, RgbaColor};

@@ -152,13 +152,12 @@ fn chips_rest_on_the_card(
             .find_map(|quad| quad.background.as_solid().filter(|fill| fill.a >= 1.0))
             .map(Rgba::from)
             .unwrap_or_else(|| panic!("{label}: the card is an opaque fill"));
-        let chips = scene
+        let has_native_chip = scene
             .liquid_glass_regions
             .iter()
-            .filter(|region| inside(region.bounds, scale, chip))
-            .collect::<Vec<_>>();
+            .any(|region| inside(region.bounds, scale, chip));
         assert!(
-            chips.is_empty(),
+            !has_native_chip,
             "{label}: command bar chips stay painted surface glass on the opaque card ({card:?}) so they never detach during motion"
         );
     })
@@ -361,11 +360,11 @@ fn chip_glass_and_its_shadow_cut_out_follow_the_chip_on_every_frame_of_a_sidebar
                     }
                     last = Some(bounds);
                 }
-                for cut in frame
+                if let Some(cut) = frame
                     .0
                     .iter()
                     .chain(&frame.1)
-                    .filter(|b| meets(**b, scale, bounds))
+                    .find(|b| meets(**b, scale, bounds))
                 {
                     panic!(
                         "{label} step {step}: {chip} at {bounds:?} should not have a detached native glass cut-out at {cut:?}"
