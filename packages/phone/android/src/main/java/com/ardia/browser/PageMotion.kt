@@ -35,9 +35,6 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
     var direction = ScrollDirection.Up
         private set
     private var anchor = 0.0
-    private var endOffset: Double? = null
-    private var endExtension = 0
-    private var unfoldingUntil = Long.MIN_VALUE
     private var settlesUntil = Long.MIN_VALUE
     private var fingerY = 0.0
     private var fingerVelocity = 0.0
@@ -45,21 +42,13 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
 
     fun offer(offset: Double, atEnd: Boolean, nowMillis: Long): ScrollDirection? {
         if (offset <= 0) {
-            endOffset = null
             anchor = 0.0
             return update(ScrollDirection.Up)
         }
         if (atEnd) {
-            if (direction == ScrollDirection.Down) unfoldingUntil = nowMillis + resizeSettleMillis
-            endOffset = offset
-            endExtension = 0
-        }
-        val end = endOffset
-        if (end != null && offset in (end - 1)..(end + endExtension + 1)) {
             anchor = offset
             return update(ScrollDirection.Up)
         }
-        endOffset = null
         val delta = offset - anchor + fingerVelocity * PROJECTION_SECONDS
         val heading = if (delta > 0) ScrollDirection.Down else ScrollDirection.Up
         val movedByResize = nowMillis < settlesUntil && heading != dragDirection
@@ -76,10 +65,7 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
         return null
     }
 
-    fun resized(nowMillis: Long, heightChange: Int) {
-        if (heightChange > 0 || (anchor == endOffset && nowMillis < unfoldingUntil)) {
-            endExtension = max(0, endExtension - heightChange)
-        }
+    fun resized(nowMillis: Long) {
         settlesUntil = nowMillis + resizeSettleMillis
         dragDirection = null
     }
@@ -103,16 +89,18 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
         dragDirection = null
     }
 
-    fun reset() = snapTo(0.0)
+    fun reset() {
+        direction = ScrollDirection.Up
+        anchor = 0.0
+    }
 
     fun snapTo(offset: Double) {
         direction = ScrollDirection.Up
-        moveAnchor(offset)
+        anchor = offset
     }
 
     fun moveAnchor(offset: Double) {
         anchor = offset
-        endOffset = null
     }
 
     private fun update(next: ScrollDirection): ScrollDirection? {

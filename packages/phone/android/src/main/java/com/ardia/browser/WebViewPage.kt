@@ -711,9 +711,9 @@ internal class WebViewPage(
             }
             val tracker = velocityTracker
             tracker?.addMovement(event)
-            if (event.actionMasked == MotionEvent.ACTION_MOVE && tracker != null) {
-                tracker.computeCurrentVelocity(1_000)
-                scrollTracker.dragged(event.rawY.toDouble(), -tracker.yVelocity.toDouble())
+            if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+                tracker?.computeCurrentVelocity(1_000)
+                scrollTracker.dragged(event.rawY.toDouble(), -(tracker?.yVelocity ?: 0f).toDouble())
             }
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 if (pageTouched.value) {
@@ -732,10 +732,9 @@ internal class WebViewPage(
             scrolled(web, scrollY)
         }
         web.addOnLayoutChangeListener { view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-            val heightChange = (bottom - top) - (oldBottom - oldTop)
-            if (web === webView && (right - left != oldRight - oldLeft || heightChange != 0)) viewMoved()
+            if (web === webView && (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)) viewMoved()
             engine.notePageSize(view, right - left, bottom - top)
-            if (heightChange != 0) scrollTracker.resized(SystemClock.uptimeMillis(), heightChange)
+            if (bottom - top != oldBottom - oldTop) scrollTracker.resized(SystemClock.uptimeMillis())
         }
         installNightShade(web, mutableState.value.url)
         val documents = if (engine.supportsDocumentStartScripts && engine.supportsMessageListener) {
