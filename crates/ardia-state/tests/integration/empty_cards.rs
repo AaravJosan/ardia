@@ -71,7 +71,7 @@ fn assert_kept(world: &World, tab: &ardia_state::TabId) {
 fn kept_empty_tabs_survive_session_duplicate_close_reopen_and_navigation() {
     let mut world = World::new();
     let window = world.open();
-    set(&mut world, "newTabOpens", "commandBar");
+    world.set_setting("newTabOpens", "commandBar");
     let kept = kept_tab(&mut world, &window);
     assert_kept(&world, &kept);
     let mut world = World::from_state(common::reloaded(&world.state, world.now));
@@ -113,7 +113,7 @@ fn clearing_and_undoing_kept_empty_tabs_restores_them() {
     let mut world = World::new();
     let window = world.open();
     let placeholder = world.active(&window);
-    set(&mut world, "newTabOpens", "commandBar");
+    world.set_setting("newTabOpens", "commandBar");
     let kept = kept_tab(&mut world, &window);
     world.close(&[&placeholder]);
     world.act(Action::ClearUnpinned {
@@ -132,7 +132,7 @@ fn clearing_and_undoing_a_split_with_a_kept_empty_pane_restores_both_panes() {
     let mut world = World::new();
     let window = world.open();
     let placeholder = world.active(&window);
-    set(&mut world, "newTabOpens", "commandBar");
+    world.set_setting("newTabOpens", "commandBar");
     let page = world.open_tab(&window, "https://a.test/");
     let kept = kept_tab(&mut world, &window);
     world.act(Action::SplitTabs {
@@ -168,7 +168,7 @@ fn clearing_and_undoing_a_split_with_a_kept_empty_pane_restores_both_panes() {
 fn a_closed_window_with_a_kept_empty_tab_can_be_reopened() {
     let mut world = World::new();
     let window = world.open();
-    set(&mut world, "newTabOpens", "commandBar");
+    world.set_setting("newTabOpens", "commandBar");
     kept_tab(&mut world, &window);
     world.act(Action::CloseWindow { window });
     assert!(!world.state.closed.windows.is_empty());
@@ -180,7 +180,7 @@ fn a_closed_window_with_a_kept_empty_tab_can_be_reopened() {
 fn kept_empty_pin_copies_keep_their_tab_state_in_another_window() {
     let mut world = World::new();
     let window = world.open();
-    set(&mut world, "newTabOpens", "commandBar");
+    world.set_setting("newTabOpens", "commandBar");
     let other = world.open();
     let kept = kept_tab(&mut world, &window);
     world.act(Action::SetPin {
@@ -212,7 +212,7 @@ fn old_sessions_without_kept_empty_still_load() {
 fn kept_empty_tabs_remain_after_switching_away_and_page_updates_clear_the_flag() {
     let mut world = World::new();
     let window = world.open();
-    set(&mut world, "newTabOpens", "commandBar");
+    world.set_setting("newTabOpens", "commandBar");
     let kept = kept_tab(&mut world, &window);
     let other = world.open_tab(&window, "https://other.test/");
     world.act(Action::ActivateTab { tab: other });
@@ -243,7 +243,7 @@ fn kept_empty_tabs_remain_after_switching_away_and_page_updates_clear_the_flag()
 fn returning_a_kept_empty_pin_to_its_address_drops_the_flag() {
     let mut world = World::new();
     let window = world.open();
-    set(&mut world, "newTabOpens", "commandBar");
+    world.set_setting("newTabOpens", "commandBar");
     let kept = kept_tab(&mut world, &window);
     world.act(Action::SetPin {
         tab: kept.clone(),
@@ -271,7 +271,7 @@ fn deleting_a_group_of_kept_empty_tabs_records_and_reopens_it() {
 fn kept_empty_group_reopens(deleted: bool) {
     let mut world = World::new();
     let window = world.open();
-    set(&mut world, "newTabOpens", "commandBar");
+    world.set_setting("newTabOpens", "commandBar");
     let first = kept_tab(&mut world, &window);
     let second = kept_tab(&mut world, &window);
     let group = world
@@ -318,7 +318,7 @@ fn kept_empty_group_reopens(deleted: bool) {
 fn escape_does_not_remove_a_kept_empty_split_pane() {
     let mut world = World::new();
     let window = world.open();
-    set(&mut world, "newTabOpens", "commandBar");
+    world.set_setting("newTabOpens", "commandBar");
     let page = world.open_tab(&window, "https://a.test/");
     let kept = kept_tab(&mut world, &window);
     world.act(Action::SplitTabs {
@@ -338,7 +338,7 @@ fn escape_does_not_remove_a_kept_empty_split_pane() {
 fn a_kept_empty_tab_reopened_into_little_ardia_shows_no_command_bar() {
     let mut world = World::new();
     let window = world.open();
-    set(&mut world, "newTabOpens", "commandBar");
+    world.set_setting("newTabOpens", "commandBar");
     let kept = kept_tab(&mut world, &window);
     let little = world
         .act(Action::OpenWindow {
