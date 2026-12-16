@@ -2086,7 +2086,8 @@ Linux reads calendars from Evolution Data Server, which GNOME Online Accounts, G
     once another engine is the default. It has a fixed sync GUID and a fixed keyword,
     `ardia-default-search-engine`: Chrome resolves the default engine's searches by keyword, so Ardia's own shortcut
     could otherwise send them to another engine that shares it, an extension's say.
-  - A default set by policy or by an extension is left alone. The request is checked first (name up to 256
+  - GPUI sends the user's choice. Chromium preserves policy and extension overrides in each affected profile
+    without copying them into other profiles. The request is checked first (name up to 256
     characters, keyword up to 256, an http or https URL up to 2048 with `%s`, no control characters).
 - **Suggestions from extension engines.** A provider's `suggest_url` gets suggestions, as on macOS. Besides the
   built-in engines' endpoints, `CanFetchSuggestions` (`ac_linux_suggest.cc`) accepts the suggestions endpoint (https

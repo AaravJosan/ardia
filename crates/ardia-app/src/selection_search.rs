@@ -5,6 +5,7 @@ use ardia_engine::{
     GlobalCommand,
 };
 use ardia_state::BrowserState;
+use ardia_state::omnibox::engines::engine_by_id;
 use ardia_ui::UiHost;
 use serde_json::Value;
 
@@ -56,14 +57,10 @@ impl AppCoordinator {
                 && last.custom_search_url == settings.custom_search_url
                 && last.custom_search_engines == settings.custom_search_engines
                 && last.extension_search_engines == settings.extension_search_engines
-        }) || settings
-            .extension_search_engines
-            .iter()
-            .any(|e| e.is_default)
-        {
+        }) {
             return;
         }
-        let provider = state.default_search_engine();
+        let provider = engine_by_id(&state.search_engines(), &settings.search_engine);
         if let Err(error) = engine.global(GlobalCommand::SetDefaultSearchEngine {
             name: provider.name,
             keyword: provider.keyword,

@@ -55,13 +55,11 @@ fn linux_sends_the_default_to_chromiums_page_menu_on_start_and_when_it_changes()
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        requests(),
-        [json!({
-            "op": "setDefaultSearchEngine", "name": "Google",
-            "keyword": "google.com", "url": "https://www.google.com/search?q=%s",
-        })]
-    );
+    let google = [json!({
+        "op": "setDefaultSearchEngine", "name": "Google",
+        "keyword": "google.com", "url": "https://www.google.com/search?q=%s",
+    })];
+    assert_eq!(requests(), google);
     h.open_active("https://page.example/");
     h.settings(SettingsPatch::new().set("searchSuggestions", false));
     assert!(requests().is_empty());
@@ -82,8 +80,17 @@ fn linux_sends_the_default_to_chromiums_page_menu_on_start_and_when_it_changes()
             "isDefault": controls,
         }])
     };
-    h.settings(SettingsPatch::new().set("extensionSearchEngines", extension(true)));
-    assert!(requests().is_empty());
+    h.settings(
+        SettingsPatch::new()
+            .set("extensionSearchEngines", extension(true))
+            .set("searchEngine", "google"),
+    );
+    assert_eq!(h.state().default_search_engine().name, "Example Search");
+    assert_eq!(
+        requests(),
+        google,
+        "Chromium applies extension control per profile and other profiles still need Google"
+    );
     h.settings(
         SettingsPatch::new()
             .set("extensionSearchEngines", extension(false))
