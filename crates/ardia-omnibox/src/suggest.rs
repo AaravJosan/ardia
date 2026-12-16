@@ -730,6 +730,23 @@ fn strip_web_scheme(query: &str) -> &str {
     }
 }
 
+fn intranet_url(query: &str, index: &SuggestionIndex) -> Option<String> {
+    let (host, path) = query.split_once('/')?;
+    if host.is_empty()
+        || host.starts_with('-')
+        || host.ends_with('-')
+        || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        || path.is_empty()
+        || path.contains(char::is_whitespace)
+    {
+        return None;
+    }
+    index
+        .hosts
+        .contains_key(host.to_ascii_lowercase().as_str())
+        .then(|| format!("http://{query}"))
+}
+
 pub fn build_suggestions(
     raw: &str,
     index: &SuggestionIndex,
@@ -1037,7 +1054,8 @@ pub fn build_suggestions(
 
     let typed = fixup_url(query)
         .map(|url| preserve_chrome_scheme(query, url))
-        .or_else(|| email_domain_url(query));
+        .or_else(|| email_domain_url(query))
+        .or_else(|| intranet_url(query, index));
     let guessed = if typed.is_none() {
         spaced_address_guess(query)
     } else {
@@ -2755,6 +2773,19 @@ mod tests {
         assert_eq!(index.len(), 6);
         let result = suggest("serde", &[]);
         assert!(result.items.iter().any(|s| matches!(s, Suggestion::Page { url, bookmarked: true, .. } if url == "https://docs.rs/serde")));
+    }
+
+    #[test]
+    fn intranet_shortlinks_open_only_for_known_hosts() {
+        let pages = &[("http://go/docs", 1)];
+        assert_eq!(
+            first_url(&suggest_in("go/bar", pages)),
+            Some("http://go/bar")
+        );
+        assert!(matches!(
+            suggest_in("nope/bar", pages).items[0],
+            Suggestion::Search { .. }
+        ));
     }
 
     #[test]
