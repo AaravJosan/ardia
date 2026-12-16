@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use ardia_shell::materialize::{ImageKind, ImageLoader, ImageTracker, MAX_LOCAL_IMAGE_BYTES};
 use futures::AsyncReadExt as _;
 use gpui::{
-    App, Asset, EntityId, Global, Image, ImageCacheError, ImageFormat, ImageSource, RenderImage,
-    SharedUri, SvgRenderer, Window,
+    AnyWindowHandle, App, Asset, BorrowAppContext, EntityId, FocusHandle, Global, Image,
+    ImageCacheError, ImageFormat, ImageSource, RenderImage, SharedUri, SvgRenderer, Window,
 };
 use http_client::AsyncBody;
 use parking_lot::Mutex;
@@ -269,14 +269,26 @@ struct OwnerImageCache {
     order: BTreeMap<u64, PluginImageKey>,
     entries: HashMap<PluginImageKey, CachedEntry>,
     views: HashMap<EntityId, HashSet<PluginImageKey>>,
+    view_handles: HashMap<EntityId, (AnyWindowHandle, FocusHandle)>,
     active: HashMap<PluginImageKey, usize>,
+    fully_pinned: bool,
     refused: bool,
     pending_retry: Option<u64>,
 }
 
 impl OwnerImageCache {
     fn set_view_images(&mut self, view: EntityId, keys: HashSet<PluginImageKey>) {
+        if self.views.get(&view) == Some(&keys) {
+            return;
+        }
         let previous = self.views.remove(&view).unwrap_or_default();
+        if keys.is_empty() {
+            self.view_handles.remove(&view);
+            if previous.is_empty() {
+                return;
+            }
+        }
+        self.fully_pinned = false;
         for key in previous.difference(&keys) {
             if let Some(count) = self.active.get_mut(key) {
                 *count -= 1;
@@ -293,11 +305,35 @@ impl OwnerImageCache {
         }
     }
 
-    fn oldest_inactive(&self) -> Option<&CachedEntry> {
-        self.order
+    fn unpin_hidden_views(&mut self, cx: &mut App) {
+        let hidden = self
+            .view_handles
+            .iter()
+            .filter_map(|(&view, (window, focus))| {
+                let rendered = window
+                    .update(cx, |_, window, _| focus.is_rendered(window))
+                    .unwrap_or(false);
+                (!rendered).then_some(view)
+            })
+            .collect::<Vec<_>>();
+        for view in hidden {
+            self.set_view_images(view, HashSet::new());
+        }
+    }
+
+    fn oldest_inactive(&mut self) -> Option<&CachedEntry> {
+        if self.fully_pinned {
+            return None;
+        }
+        let oldest = self
+            .order
             .values()
             .find(|key| !self.active.contains_key(*key))
-            .and_then(|key| self.entries.get(key))
+            .and_then(|key| self.entries.get(key));
+        if oldest.is_none() && self.view_handles.is_empty() {
+            self.fully_pinned = true;
+        }
+        oldest
     }
 
     fn record(
@@ -349,9 +385,16 @@ impl OwnerImageCache {
         if !self.refused || self.pending_retry.is_some() {
             return None;
         }
-        let age = now.saturating_duration_since(self.oldest_inactive()?.last_used);
+        let wait = if let Some(oldest) = self.oldest_inactive() {
+            min_age.saturating_sub(now.saturating_duration_since(oldest.last_used))
+        } else if self.fully_pinned {
+            return None;
+        } else {
+            self.fully_pinned = true;
+            Duration::ZERO
+        };
         self.pending_retry = Some(token);
-        Some(min_age.saturating_sub(age))
+        Some(wait)
     }
 
     fn retry_due(&mut self, token: u64) -> bool {
@@ -394,25 +437,35 @@ fn schedule_image_retry(owner: &str, cx: &mut App) {
     let now = cx.background_executor().now();
     let images = cx.default_global::<CachedPluginImages>();
     let token = images.next_retry;
-    let Some(wait) = images
-        .by_owner
-        .get_mut(owner)
-        .and_then(|cache| cache.retry_wait(now, MIN_IMAGE_EVICT_AGE, token))
-    else {
+    let Some(cache) = images.by_owner.get_mut(owner) else {
         return;
     };
+    let Some(wait) = cache.retry_wait(now, MIN_IMAGE_EVICT_AGE, token) else {
+        return;
+    };
+    let sweep = cache.fully_pinned;
     images.next_retry += 1;
     let owner = owner.to_owned();
     cx.spawn(async move |cx| {
         cx.background_executor().timer(wait).await;
         cx.update(|cx| {
-            let due = cx
-                .default_global::<CachedPluginImages>()
-                .by_owner
-                .get_mut(&owner)
-                .is_some_and(|cache| cache.retry_due(token));
-            if due {
-                cx.refresh_windows();
+            let retry = cx.update_global::<CachedPluginImages, _>(|images, cx| {
+                let Some(cache) = images.by_owner.get_mut(&owner) else {
+                    return false;
+                };
+                if !cache.retry_due(token) {
+                    return false;
+                }
+                if !sweep {
+                    cx.refresh_windows();
+                    return false;
+                }
+                cache.refused = true;
+                cache.unpin_hidden_views(cx);
+                !cache.fully_pinned
+            });
+            if retry {
+                schedule_image_retry(&owner, cx);
             }
         });
     })
@@ -642,20 +695,19 @@ fn custom_source(owner: String, source: PluginImageSource) -> ImageSource {
     }))
 }
 
-fn http_url(uri: &SharedUri) -> Option<url::Url> {
-    let parsed = url::Url::parse(uri.as_ref()).ok()?;
-    matches!(parsed.scheme(), "http" | "https").then_some(parsed)
-}
-
 pub(super) fn plugin_image_tracker(ctx: &PluginCtx) -> ImageTracker {
     let token = ctx.runtime_token;
     let owner = ctx.owner();
-    Arc::new(move |view, kinds, cx| {
+    Arc::new(move |view, shown, cx| {
+        let (handles, kinds) = shown
+            .map(|shown| ((shown.window, shown.focus), shown.kinds))
+            .unzip();
         let keys = kinds
+            .unwrap_or_default()
             .into_iter()
             .filter_map(|kind| match kind {
                 ImageKind::Inline(image) => Some(PluginImageKey::Inline(token, image.id())),
-                ImageKind::Uri(uri) => http_url(&uri).map(|_| PluginImageKey::Uri(token, uri)),
+                ImageKind::Uri(uri) => Some(PluginImageKey::Uri(token, uri)),
                 ImageKind::File(path) => Some(PluginImageKey::File(token, path)),
                 ImageKind::Asset(_) => None,
             })
@@ -667,7 +719,11 @@ pub(super) fn plugin_image_tracker(ctx: &PluginCtx) -> ImageTracker {
             };
             cache
         } else {
-            images.by_owner.entry(owner.clone()).or_default()
+            let cache = images.by_owner.entry(owner.clone()).or_default();
+            if let Some(handles) = handles {
+                cache.view_handles.insert(view, handles);
+            }
+            cache
         };
         cache.set_view_images(view, keys);
         schedule_image_retry(&owner, cx);
@@ -705,7 +761,10 @@ pub(super) fn plugin_image_loader(
         )),
         ImageKind::Uri(uri) => {
             let allowed = net_hosts.as_ref()?;
-            let parsed = http_url(&uri)?;
+            let parsed = url::Url::parse(uri.as_ref()).ok()?;
+            if !matches!(parsed.scheme(), "http" | "https") {
+                return None;
+            }
             if !allowed.is_empty()
                 && !parsed
                     .host_str()
@@ -904,8 +963,16 @@ mod tests {
             cache.record(&src2, 2, t_later, min_age),
             RecordOutcome::Full
         ));
+        assert!(cache.fully_pinned);
+        cache.set_view_images(other, HashSet::from([handle1.key()]));
+        assert!(cache.fully_pinned);
+        assert!(matches!(
+            cache.record(&src2, 2, t_later, min_age),
+            RecordOutcome::Full
+        ));
         assert_eq!(cache.retry_wait(t_later, min_age, 2), None);
         cache.set_view_images(view, HashSet::from([src3.key()]));
+        assert!(!cache.fully_pinned);
         assert_eq!(cache.retry_wait(t_later, min_age, 2), None);
         cache.set_view_images(other, HashSet::new());
         assert_eq!(cache.retry_wait(t_later, min_age, 2), Some(Duration::ZERO));

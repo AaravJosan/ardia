@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::engine::{ErrorKind, ViewId};
 use crate::materialize::{
-    ImageKind, ImageLoader, MaterializeStats, Materializer, modifiers_payload,
+    ImageKind, ImageLoader, MaterializeStats, Materializer, ShownImages, modifiers_payload,
 };
 use crate::runtime::{Mailbox, MountSpec, ShellRuntime, ViewFailure, ViewUpdate};
 use crate::snapshot::Snapshot;
@@ -71,8 +71,7 @@ impl ShellView {
         let view = runtime.mount(spec.clone(), mailbox.clone());
         if let Some(tracker) = runtime.image_tracker().cloned() {
             let id = cx.entity_id();
-            cx.on_release(move |_, cx| tracker(id, Vec::new(), cx))
-                .detach();
+            cx.on_release(move |_, cx| tracker(id, None, cx)).detach();
         }
         Self {
             runtime,
@@ -199,7 +198,12 @@ impl ShellView {
         };
         let (element, stats) = materializer.build(window, cx);
         if let Some((tracker, images)) = tracker.zip(images) {
-            tracker(cx.entity_id(), std::mem::take(&mut *images.lock()), cx);
+            let shown = ShownImages {
+                window: window.window_handle(),
+                focus: self.focus.clone(),
+                kinds: std::mem::take(&mut *images.lock()),
+            };
+            tracker(cx.entity_id(), Some(shown), cx);
         }
         self.metrics.last_materialize = started.elapsed();
         self.runtime
@@ -321,7 +325,7 @@ impl Render for ShellView {
         if !matches!(self.state, ViewState::Live(_))
             && let Some(tracker) = self.runtime.image_tracker()
         {
-            tracker(cx.entity_id(), Vec::new(), cx);
+            tracker(cx.entity_id(), None, cx);
         }
         match self.state.clone() {
             ViewState::Loading => div().size_full().into_any_element(),
