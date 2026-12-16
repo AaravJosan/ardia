@@ -54,7 +54,7 @@ pub(super) fn address_glass(
     AddressGlass {
         radius,
         tint: Hsla {
-            a: (base.a + tint.a).min(1.),
+            a: crate::primitives::glass::GlassRole::Command.opacity(),
             ..base.blend(hsla(tint))
         },
         fallback: if hovered {

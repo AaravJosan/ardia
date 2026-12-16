@@ -587,11 +587,9 @@ pub fn find_bar(
             this.child(div().flex_none().w_full().h(px(1.)).bg(p.divider))
                 .child(replace_row(c, row, has_query, live, width))
         });
-    crate::primitives::controls::glass_panel(
+    p.command_panel(
         SharedString::from(format!("find-bar:{}", pane.tab)),
-        p.glass,
         FIND_RADIUS,
-        p,
     )
     .occlude()
     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())

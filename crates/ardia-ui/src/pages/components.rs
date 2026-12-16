@@ -1,4 +1,5 @@
 mod buttons;
+mod calibration;
 mod colors;
 mod forms;
 mod foundations;
@@ -143,6 +144,7 @@ enum Section {
     Toolbar,
     Settings,
     Playground,
+    Calibration,
 }
 
 const COMPONENTS: &[(Section, &str)] = &[
@@ -172,6 +174,7 @@ const FOUNDATIONS: &[(Section, &str)] = &[
     (Section::Shape, "Shape"),
     (Section::Elevation, "Elevation"),
     (Section::Materials, "Materials"),
+    (Section::Calibration, "Calibration"),
     (Section::Motion, "Motion"),
     (Section::Glyphs, "Iconography"),
 ];
@@ -403,6 +406,7 @@ impl Render for Gallery {
             Section::Feedback => self.feedback(p, cx),
             Section::Badges => self.badges(p),
             Section::Settings => self.settings(p, cx),
+            Section::Calibration => self.calibration(&look, window),
             Section::Playground => stack()
                 .child(TextRole::Title.apply(div()).child("Glass playground"))
                 .child(self.glass_comparison(&look, cx)),
@@ -535,7 +539,7 @@ mod tests {
                 FOUNDATIONS.contains(&(section, name))
             );
         }
-        assert_eq!(CATEGORIES.map(|group| group.len()), [8, 9, 5]);
+        assert_eq!(CATEGORIES.map(|group| group.len()), [9, 9, 5]);
         for (alias, name) in [
             ("layout", "Spacing & Layout"),
             ("spacing", "Spacing & Layout"),

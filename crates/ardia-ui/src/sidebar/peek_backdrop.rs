@@ -44,6 +44,13 @@ impl SidebarBackdrop {
         }
     }
 
+    fn sidebar_tint(mut self, glass: bool) -> Self {
+        if glass {
+            self.treatment.base_tint.a = crate::primitives::glass::GlassRole::Sidebar.opacity();
+        }
+        self
+    }
+
     pub fn keep_active(mut self, keep: bool) -> Self {
         self.keep_active = keep;
         self
@@ -104,7 +111,9 @@ pub(crate) fn hover_card_surface(
     let panel = panel.relative().w(px(frame.w)).rounded(px(PANEL_RADIUS));
     if look.glass {
         return panel
-            .glass_surface(gpui::GlassSurfaceStyle::default())
+            .glass_surface(
+                crate::primitives::glass::GlassRole::Popover.style(look.p.glass_panel_tint),
+            )
             .child(body);
     }
     panel
@@ -152,6 +161,7 @@ pub fn floating_card(
         .shadow(panel_shadow(look))
         .child(
             SidebarBackdrop::new(backdrop_id, look, window, rect, radius)
+                .sidebar_tint(look.glass)
                 .keep_active(keep_active)
                 .painted(painted),
         )

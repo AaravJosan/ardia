@@ -46,7 +46,7 @@ fn dialog(
                 .on_click(c.emit.click(dismiss)),
         )
         .child(
-            crate::primitives::controls::glass_panel("dialog-surface", p.glass, radius::sheet(), p)
+            p.sheet_panel("dialog-surface", radius::sheet())
                 .w(px(DIALOG_WIDTH))
                 .p(px(space::XXL))
                 .text_color(p.text)

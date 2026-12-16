@@ -1240,7 +1240,9 @@ fn picture_card(view: &SettingsWindowView, card: Card) -> AnyElement {
                 .w_full()
                 .h(px(height))
                 .when(glass, |face| {
-                    face.glass_surface(gpui::GlassSurfaceStyle::default())
+                    face.glass_surface(
+                        crate::primitives::glass::GlassRole::Control.style(p.glass_panel_tint),
+                    )
                 })
                 .rounded(px(radius::panel()))
                 .overflow_hidden()

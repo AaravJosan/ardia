@@ -18,7 +18,7 @@ use crate::msg::{Emit, Msg};
 use crate::pages::links::{OpenMode, open_mode_for, open_url};
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{
-    ButtonKind, MenuRow, PillButton, PushButton, glass_panel, popover, separator, shadow, tooltip,
+    ButtonKind, MenuRow, PillButton, PushButton, popover, separator, shadow, tooltip,
 };
 use crate::primitives::favicon::{favicon_of, render_favicon};
 use crate::primitives::icons::{Icon, icon};
@@ -1588,7 +1588,7 @@ fn unresponsive_dialog(c: &Chrome, page: Rect, tab: &TabId) -> AnyElement {
         .items_center()
         .justify_center()
         .child(
-            glass_panel("unresponsive-surface", p.glass, radius::sheet(), p)
+            p.sheet_panel("unresponsive-surface", radius::sheet())
                 .w(px(UNRESPONSIVE_WIDTH))
                 .p(px(space::XL))
                 .flex()
@@ -1781,22 +1781,17 @@ fn control_pill(
         .justify_center()
         .opacity(appear)
         .child(
-            glass_panel(
-                "control-pill-shell",
-                c.look.glass,
-                capsule(CONTROL_PILL_HEIGHT),
-                c.p,
-            )
-            .debug_selector(|| "control-pill-shell".into())
-            .on_hover(move |hovered, window, cx| {
-                let msg = PaneOverlayMsg::ControlPillHover(*hovered);
-                hover.send(Msg::PaneOverlay(msg), window, cx)
-            })
-            .mr(px(-hide_width))
-            .min_w_0()
-            .max_w_full()
-            .flex()
-            .child(row),
+            c.p.control_panel("control-pill-shell", capsule(CONTROL_PILL_HEIGHT))
+                .debug_selector(|| "control-pill-shell".into())
+                .on_hover(move |hovered, window, cx| {
+                    let msg = PaneOverlayMsg::ControlPillHover(*hovered);
+                    hover.send(Msg::PaneOverlay(msg), window, cx)
+                })
+                .mr(px(-hide_width))
+                .min_w_0()
+                .max_w_full()
+                .flex()
+                .child(row),
         )
         .into_any_element()
 }

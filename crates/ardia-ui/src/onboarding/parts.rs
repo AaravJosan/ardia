@@ -473,7 +473,7 @@ impl SegmentSize {
         let (outer, inset) = self.geometry();
         let track = panel(ink).rounded(px(outer)).p(px(inset - PANEL_BORDER));
         if ink.glass {
-            track.glass_surface(gpui::GlassSurfaceStyle::default())
+            track.glass_surface(crate::primitives::glass::GlassRole::Control.style(ink.stage))
         } else {
             track.bg(ink.title.opacity(0.05))
         }
@@ -605,7 +605,7 @@ pub fn card_face(
     let lit = state == CardState::Selected;
     let interactive = matches!(state, CardState::Rest | CardState::Selected);
     let el = if ink.glass {
-        el.glass_surface(gpui::GlassSurfaceStyle::default())
+        el.glass_surface(crate::primitives::glass::GlassRole::Control.style(ink.stage))
             .when(lit, |el| el.bg(ink.tile))
     } else {
         el.bg(if lit { ink.tile_lit } else { ink.tile })

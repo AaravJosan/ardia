@@ -27,7 +27,7 @@ pub fn dialog_scale(appear: f32) -> f32 {
 pub fn panel_surface(p: &Palette, corner: f32, level: ShadowLevel) -> PageHoleShell<gpui::Div> {
     page_hole_shell(
         if p.glass {
-            crate::primitives::glass::liquid_glass_shell(corner, p.glass_panel_tint)
+            crate::primitives::glass::sheet_shell(corner, p.glass_panel_tint)
         } else {
             div()
                 .rounded(px(corner))

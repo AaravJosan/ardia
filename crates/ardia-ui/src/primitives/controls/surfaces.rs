@@ -359,6 +359,31 @@ pub fn glass_panel(id: impl Into<ElementId>, glass: bool, radius: f32, p: &Palet
     panel_shell(id, glass, radius, p, true, PanelGlass::Underlay)
 }
 
+impl Palette {
+    fn role_panel(
+        &self,
+        id: impl Into<ElementId>,
+        role: crate::primitives::glass::GlassRole,
+        radius: f32,
+    ) -> PagePanel {
+        let mut palette = *self;
+        palette.glass_panel_tint = role.tint(self.glass_panel_tint);
+        glass_panel(id, self.glass, radius, &palette)
+    }
+
+    pub(crate) fn sheet_panel(&self, id: impl Into<ElementId>, radius: f32) -> PagePanel {
+        self.role_panel(id, crate::primitives::glass::GlassRole::Sheet, radius)
+    }
+
+    pub(crate) fn command_panel(&self, id: impl Into<ElementId>, radius: f32) -> PagePanel {
+        self.role_panel(id, crate::primitives::glass::GlassRole::Command, radius)
+    }
+
+    pub(crate) fn control_panel(&self, id: impl Into<ElementId>, radius: f32) -> PagePanel {
+        self.role_panel(id, crate::primitives::glass::GlassRole::Control, radius)
+    }
+}
+
 pub fn hover_glass_panel(
     id: impl Into<ElementId>,
     glass: bool,

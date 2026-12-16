@@ -370,7 +370,7 @@ impl SettingsWindowView {
                 }
                 this.sync(Topics::ALL, window, cx)
             }),
-            cx.observe_global_in::<crate::look::SystemContrast>(window, |this, window, cx| {
+            cx.observe_global_in::<crate::look::DisplayOptions>(window, |this, window, cx| {
                 this.sync(Topics::ALL, window, cx)
             }),
             cx.observe_global_in::<SettingsDestination>(window, |this, window, cx| {

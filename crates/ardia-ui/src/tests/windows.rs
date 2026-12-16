@@ -966,7 +966,13 @@ fn settings_profile_contrast_and_download_policy_behave_correctly(cx: &mut TestA
     let mut s = Win::settings(cx);
     assert!(!s.read(|v| v.look.high_contrast));
     for enabled in [true, false] {
-        s.app_update(|cx| crate::look::set_system_increase_contrast(enabled, cx));
+        s.app_update(|cx| {
+            crate::look::DisplayOptions {
+                increase_contrast: enabled,
+                reduce_transparency: false,
+            }
+            .apply(cx)
+        });
         assert_eq!(s.read(|v| v.look.high_contrast), enabled);
     }
 

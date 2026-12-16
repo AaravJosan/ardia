@@ -10,6 +10,7 @@ enum Preview {
     Bookmarks,
     HoverCard,
     Components,
+    Calibration,
     Settings,
     NewTab(NtpCard),
     Onboarding(Option<OnboardingRecord>),
@@ -68,6 +69,7 @@ fn preview(args: &[String]) -> Result<Preview> {
         [name, card] if name == "browser" && card == "hover-card" => {
             return Ok(Preview::HoverCard);
         }
+        [name] if name == "glass" => return Ok(Preview::Calibration),
         [name] if name == "components" => return Ok(Preview::Components),
         [name] if name == "settings" => return Ok(Preview::Settings),
         [name] if name == "ntp" => return Ok(Preview::NewTab(NtpCard::Ask)),
@@ -84,7 +86,7 @@ fn preview(args: &[String]) -> Result<Preview> {
         [step] => (step.as_str(), None),
         [step, source] => (step.as_str(), Some(source)),
         _ => bail!(
-            "expected browser [hover-card], components, settings, bookmarks, ntp [ask | check-in | postcard | personalize] or an onboarding step and optional source"
+            "expected browser [hover-card], components, glass, settings, bookmarks, ntp [ask | check-in | postcard | personalize] or an onboarding step and optional source"
         ),
     };
     match Step::from_key(step) {
@@ -112,6 +114,12 @@ fn open(preview: Preview, cx: &mut gpui::App) -> Result<()> {
         host.enable_preview_popups();
     }
     let url = match preview {
+        Preview::Calibration => Some(
+            ardia_ui::InternalPage::Components {
+                section: Some("calibration".into()),
+            }
+            .url(),
+        ),
         Preview::Components => Some(ardia_ui::InternalPage::Components { section: None }.url()),
         Preview::Bookmarks => Some(
             ardia_ui::InternalPage::Bookmarks {
@@ -204,7 +212,7 @@ fn open(preview: Preview, cx: &mut gpui::App) -> Result<()> {
                 cx,
             )
         }
-        Preview::Browser | Preview::Components | Preview::NewTab(_) => {
+        Preview::Browser | Preview::Calibration | Preview::Components | Preview::NewTab(_) => {
             ardia_ui::open_browser_window(
                 host,
                 OpenWindowTarget {
@@ -244,6 +252,11 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glass_opens_calibration() {
+        assert_eq!(preview(&["glass".into()]).unwrap(), Preview::Calibration);
+    }
 
     #[test]
     fn bookmarks_opens_the_manager() {

@@ -123,7 +123,7 @@ function launch(executable, args) {
 
 async function main(args) {
   if (args.includes("--help")) {
-    console.log(`Usage: scripts/ui-preview.mjs [--watch] [browser [hover-card] | components | settings | bookmarks | popovers | ntp [ask | check-in | postcard | personalize] | STEP [SOURCE]]
+    console.log(`Usage: scripts/ui-preview.mjs [--watch] [browser [hover-card] | components | glass | settings | bookmarks | popovers | ntp [ask | check-in | postcard | personalize] | STEP [SOURCE]]
 Steps: intro, source (default), layout, tabs, look, searchPrivacy, pins, home, outro
 Example: scripts/ui-preview.mjs --watch layout fresh`);
     return;

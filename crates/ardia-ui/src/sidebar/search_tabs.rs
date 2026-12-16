@@ -989,7 +989,7 @@ pub fn panel(c: &Chrome) -> Option<AnyElement> {
                 window.refresh();
             })
             .child(
-                crate::primitives::controls::glass_panel("search-tabs", p.glass, PANEL_RADIUS, c.p)
+                c.p.command_panel("search-tabs", PANEL_RADIUS)
                     .debug_selector(|| "search-tabs".into())
                     .absolute()
                     .top(px(TOP))

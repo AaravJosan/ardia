@@ -71,9 +71,11 @@ impl Gallery {
                     .child(caption(p, status).when(!available, |label| {
                         label.debug_selector(|| "gallery-glass-fallback".into())
                     }))
-                    .when(p.glass && self.section == Section::Playground, |row| {
-                        row.child(caption(p, "Theme tint")).child(tint)
-                    }),
+                    .when(
+                        p.glass
+                            && matches!(self.section, Section::Playground | Section::Calibration),
+                        |row| row.child(caption(p, "Theme tint")).child(tint),
+                    ),
             )
     }
 
@@ -328,7 +330,7 @@ impl Gallery {
                         .rounded_full()
                         .child(glass::merging_glass(
                             radius,
-                            look.p.glass_panel_tint,
+                            glass::GlassRole::Control.tint(look.p.glass_panel_tint),
                             0x676c617373,
                         ))
                         .child(icon(glyph, type_size::large(), look.p.text))

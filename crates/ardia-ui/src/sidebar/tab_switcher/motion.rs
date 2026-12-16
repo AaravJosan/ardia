@@ -388,7 +388,7 @@ pub fn liquid_lens(
                     r: tint.r,
                     g: tint.g,
                     b: tint.b,
-                    a: tint.a.max(0.14),
+                    a: glass::GlassRole::Control.opacity(),
                 },
             ))
             .child(gradient_rim(

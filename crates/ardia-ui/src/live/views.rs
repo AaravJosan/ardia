@@ -669,7 +669,7 @@ pub fn meeting_alert(
             )
         });
     Some(
-        crate::primitives::controls::glass_panel("meeting-alert", p.glass, tokens::ALERT_RADIUS, p)
+        p.sheet_panel("meeting-alert", tokens::ALERT_RADIUS)
             .debug_selector(|| "meeting-alert".into())
             .absolute()
             .left(px(origin.0))

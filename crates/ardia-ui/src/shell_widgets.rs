@@ -266,15 +266,26 @@ impl NativeWidget for LiquidGlassWidget {
 
     fn render(&self, cx: WidgetContext<'_>, window: &mut Window, _: &mut App) -> AnyElement {
         let radius = finite(cx.prop_f64("radius"), 0.0, 64.0, 12.0);
-        let tint = finite(cx.prop_f64("tint"), 0.0, 1.0, 0.55);
+        let tint = finite(
+            cx.prop_f64("tint"),
+            0.0,
+            1.0,
+            crate::primitives::glass::GlassRole::Popover.opacity(),
+        );
         let surface = color(&cx, "surface", gpui::black());
         let channels = gpui::Rgba::from(surface);
-        let fill = ardia_theme::RgbaColor::new(channels.r, channels.g, channels.b, tint);
+        let permitted = crate::look::glass_permitted();
+        let fill = ardia_theme::RgbaColor::new(
+            channels.r,
+            channels.g,
+            channels.b,
+            if permitted { tint } else { 1. },
+        );
         let glass = crate::primitives::glass::widget_glass(
             fill,
             surface.l < 0.5,
             radius,
-            window.liquid_glass_available(),
+            window.liquid_glass_available() && permitted,
         );
         styled(glass.debug_selector(|| "liquid-glass".to_owned()), cx.style).into_any_element()
     }

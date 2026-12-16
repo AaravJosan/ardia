@@ -198,7 +198,7 @@ pub enum ShellEffect {
         id: u64,
         request: crate::path_picker::PathRequest,
     },
-    SystemContrast(bool),
+    DisplayOptions(ardia_ui::look::DisplayOptions),
     SystemReduceMotion(bool),
     #[cfg(not(target_os = "macos"))]
     ApplyAppIcon,

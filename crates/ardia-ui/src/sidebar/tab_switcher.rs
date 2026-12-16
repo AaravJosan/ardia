@@ -1995,7 +1995,9 @@ fn switcher_panel(
                     crate::primitives::glass::PANEL_GLASS_ID,
                 )),
                 radius: px(PANEL_RADIUS),
-                tint: gpui::Rgba::from(c.p.glass_panel_tint),
+                tint: gpui::Rgba::from(
+                    crate::primitives::glass::GlassRole::Command.tint(c.p.glass_panel_tint),
+                ),
                 dark: c.look.dark,
             });
         return crate::content::web_slot::page_hole_shell(shell, PANEL_RADIUS);

@@ -91,7 +91,9 @@ impl SettingsWindowView {
                 field
                     .bg(gpui::transparent_black())
                     .border_color(gpui::transparent_black())
-                    .glass_surface(gpui::GlassSurfaceStyle::default())
+                    .glass_surface(
+                        crate::primitives::glass::GlassRole::Command.style(p.glass_panel_tint),
+                    )
             })
             .id("settings-search")
             .occlude()

@@ -56,7 +56,7 @@ fn button(face: gpui::Div, id: SharedString, title: SharedString) -> gpui::State
 
 fn glass_or_fill(face: gpui::Div, fill: Hsla, glass: bool) -> gpui::Div {
     if glass {
-        face.glass_surface(gpui::GlassSurfaceStyle::default())
+        face.glass_surface(crate::primitives::glass::GlassRole::Control.style(fill))
     } else {
         face.bg(fill)
     }
@@ -163,7 +163,7 @@ pub fn secondary_button(
 pub fn secondary_button_face(title: SharedString, filled: bool, ink: &Colors) -> gpui::Div {
     let face = button_face().px(px(space::XL));
     if ink.glass {
-        face.glass_surface(gpui::GlassSurfaceStyle::default())
+        face.glass_surface(crate::primitives::glass::GlassRole::Control.style(ink.button))
     } else {
         face.when(filled, |this| this.bg(ink.button))
             .when(!filled, |this| {

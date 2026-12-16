@@ -623,7 +623,7 @@ fn render_capsule_pill(args: &DeckRenderArgs<'_>, viewport_width: f32) -> Option
                 r: tint.r,
                 g: tint.g,
                 b: tint.b,
-                a: tint.a.max(0.14),
+                a: glass::GlassRole::Control.opacity(),
             },
         ));
     } else {

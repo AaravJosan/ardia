@@ -488,7 +488,7 @@ fn panel(
         .relative()
         .rounded(px(PANEL_RADIUS));
     let sheet = if p.glass {
-        sheet.glass_surface(gpui::GlassSurfaceStyle::default())
+        sheet.glass_surface(crate::primitives::glass::GlassRole::Sheet.style(p.glass_panel_tint))
     } else {
         crate::primitives::controls::card_surface(
             sheet,

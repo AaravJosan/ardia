@@ -603,7 +603,13 @@ pub fn style(look: &crate::look::Look, glass: bool) -> AnyElement {
                 .rounded(px(TILE_RADIUS));
             if glass && look.glass {
                 tile_div.glass_surface(gpui::GlassSurfaceStyle {
-                    tint: (index == 0).then_some(tint.opacity(0.3)),
+                    tint: Some(
+                        crate::primitives::glass::GlassRole::Control.tint(if index == 0 {
+                            tint
+                        } else {
+                            p.glass_panel_tint
+                        }),
+                    ),
                     ..Default::default()
                 })
             } else if glass {

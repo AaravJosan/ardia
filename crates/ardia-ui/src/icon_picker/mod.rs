@@ -706,7 +706,7 @@ impl Render for IconPickerView {
         let grid = self.grid(cx);
         let jumps = self.jumps(cx);
         let actions = self.action_row(cx);
-        crate::primitives::controls::glass_panel("icon-picker", p.glass, radius::sheet(), &p)
+        p.sheet_panel("icon-picker", radius::sheet())
             .debug_selector(|| "icon-picker".into())
             .track_focus(&self.focus)
             .absolute()

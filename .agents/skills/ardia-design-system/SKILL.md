@@ -42,6 +42,8 @@ Ardia has exactly **4 layers**, back to front. Nothing outside Layer 2–3 casts
 
 ### Gate 2: Should This Element Use Liquid Glass?
 
+Use `primitives::glass::GlassRole` for Ardia tint values. Control, Popover, Command, Sheet and Sidebar describe the foreground task. The values describe Ardia's color layer, separate from the native material. Let AppKit manage the system appearance and native menus. Keep state-dependent control colors, respect Reduce Transparency and Increase Contrast, and leave content cards solid. Compare the roles in Design System → Calibration with `scripts/ui-preview.mjs glass`.
+
 Use this hard pass/fail test whenever `p.glass` / `look.glass` is true:
 
 - **YES — Use Liquid Glass (`Regular`):**

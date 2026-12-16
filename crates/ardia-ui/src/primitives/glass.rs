@@ -1,3 +1,4 @@
+mod roles;
 use ardia_state::settings::Settings;
 use ardia_theme::{RgbaColor, Theme};
 use gpui::{
@@ -5,6 +6,8 @@ use gpui::{
     LiquidGlassStyle, PaintLiquidGlass, ParentElement, Pixels, Position, Rgba, SharedString, Style,
     Styled, Window, div, liquid_glass, prelude::*,
 };
+pub use roles::GlassRole;
+pub(crate) use roles::sheet_shell;
 
 use crate::look::Look;
 use crate::primitives::glass_glow::gradient_rim;
@@ -12,11 +15,9 @@ use crate::primitives::theme_bridge::rgba;
 use crate::scale::px;
 
 pub const PROFILE_SHARE: f32 = 0.15;
-pub const TINT_LIFT_PER_SHARE: f32 = 0.25;
+pub const TINT_LIFT_PER_SHARE: f32 = GlassRole::Control.opacity() - CONTROL_FILL_SHARE;
 pub const CONTROL_FILL_SHARE: f32 = 0.15;
 pub const CONTROL_GLASS_STRENGTH: f32 = 0.5;
-pub const PANEL_TINT_SHARE: f32 = 0.30;
-pub const PANEL_GLASS_STRENGTH: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GlassState {
@@ -84,9 +85,9 @@ pub fn control_glass_tint_of(
 }
 
 pub fn panel_glass_tint(theme: &Theme, fill: RgbaColor, tint: f32) -> RgbaColor {
-    let glassy = 1.0 - (fill.a * PANEL_TINT_SHARE).min(1.0);
+    let alpha = 0.5 + fill.a * (GlassRole::Popover.opacity() - 0.5);
     profile_tinted(
-        fill.with_alpha(1.0 - glassy * PANEL_GLASS_STRENGTH),
+        fill.with_alpha(alpha),
         PROFILE_SHARE * tint.clamp(0., 1.),
         theme.backdrop.tint.color,
     )
@@ -770,8 +771,7 @@ mod tests {
             ("TINT_LIFT_PER_SHARE", 0.25, TINT_LIFT_PER_SHARE),
             ("CONTROL_FILL_SHARE", 0.15, CONTROL_FILL_SHARE),
             ("CONTROL_GLASS_STRENGTH", 0.5, CONTROL_GLASS_STRENGTH),
-            ("PANEL_TINT_SHARE", 0.30, PANEL_TINT_SHARE),
-            ("PANEL_GLASS_STRENGTH", 0.5, PANEL_GLASS_STRENGTH),
+            ("Popover", 0.65, GlassRole::Popover.opacity()),
         ] {
             assert!(close(expected, ours), "{name}");
         }
