@@ -157,18 +157,10 @@ fn chips_rest_on_the_card(
             .iter()
             .filter(|region| inside(region.bounds, scale, chip))
             .collect::<Vec<_>>();
-        assert!(!chips.is_empty(), "{label}: the chip is native glass");
-        for region in chips {
-            let (beneath, _) = scene
-                .paint_beneath(region.order, region.visible_bounds())
-                .unwrap_or_else(|| panic!("{label}: the chip glass sits on the card"));
-            assert!(
-                (beneath.r - card.r).abs() < 2e-3
-                    && (beneath.g - card.g).abs() < 2e-3
-                    && (beneath.b - card.b).abs() < 2e-3,
-                "{label}: the chip's glass reads the card {card:?}, not {beneath:?}"
-            );
-        }
+        assert!(
+            chips.is_empty(),
+            "{label}: command bar chips stay painted surface glass on the opaque card ({card:?}) so they never detach during motion"
+        );
     })
     .expect("the window is open");
 }
@@ -245,29 +237,9 @@ fn command_t_on_a_new_tab_page_draws_one_search_box_with_native_chips(cx: &mut T
         );
         let hero = browser.bounds(cx, "ntp-bar").expect("the hero box");
         let glass = glass_in(&browser, cx, hero);
-        let chips = cx
-            .update_window(browser.handle.into(), |_, window, _| {
-                let scale = window.scale_factor();
-                let scene = window.rendered_scene();
-                let mut chips = scene
-                    .liquid_glass_regions
-                    .iter()
-                    .filter(|region| inside(region.bounds, scale, hero))
-                    .map(|region| region.bounds)
-                    .collect::<Vec<_>>();
-                let all = chips.len();
-                chips.sort_by(|a, b| a.origin.x.0.total_cmp(&b.origin.x.0));
-                chips.dedup();
-                (all, chips.len())
-            })
-            .expect("the window is open");
         assert_eq!(
-            chips.0, chips.1,
-            "{label}: no chip is drawn twice, once by the hero and once by the box over it"
-        );
-        assert_eq!(
-            glass.frost, 0,
-            "{label}: no chip falls back to painted frost"
+            glass.native, 0,
+            "{label}: hero chips never mount detached native glass views on the opaque box"
         );
         chips_rest_on_the_card(&browser, cx, "command-panel", &label);
     }
@@ -295,14 +267,6 @@ fn drawn_frame(browser: &Browser, cx: &mut TestAppContext, draw: bool) -> (f32, 
         (window.scale_factor(), (knockouts, glass))
     })
     .expect("the window is open")
-}
-
-fn same_box(a: Bounds<ScaledPixels>, scale: f32, chip: Bounds<Pixels>) -> bool {
-    let near = |x: f32, y: Pixels| (x / scale - f32::from(y)).abs() <= 0.5;
-    near(a.origin.x.0, chip.origin.x)
-        && near(a.origin.y.0, chip.origin.y)
-        && near(a.size.width.0, chip.size.width)
-        && near(a.size.height.0, chip.size.height)
 }
 
 fn meets(a: Bounds<ScaledPixels>, scale: f32, chip: Bounds<Pixels>) -> bool {
@@ -403,12 +367,11 @@ fn chip_glass_and_its_shadow_cut_out_follow_the_chip_on_every_frame_of_a_sidebar
                     .chain(&frame.1)
                     .filter(|b| meets(**b, scale, bounds))
                 {
-                    assert!(
-                        same_box(*cut, scale, bounds),
-                        "{label} step {step}: {chip} at {bounds:?} has glass or a cut-out at {cut:?}"
+                    panic!(
+                        "{label} step {step}: {chip} at {bounds:?} should not have a detached native glass cut-out at {cut:?}"
                     );
-                    checked += 1;
                 }
+                checked += 1;
             }
         }
         assert!(checked > 0, "{label}: the chips were checked");

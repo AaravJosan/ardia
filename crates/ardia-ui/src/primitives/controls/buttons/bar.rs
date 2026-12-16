@@ -31,7 +31,7 @@ pub(super) fn bar_surface<E: ParentElement>(
         } else {
             GlassStates::held(GlassState::Rest)
         };
-        return element.child(stateful_glass(look, corner, states, GlassBacking::Native));
+        return element.child(stateful_glass(look, corner, states, GlassBacking::Surface));
     }
     let fill = if shown.pressed {
         look.p.toolbar_pressed
