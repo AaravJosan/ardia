@@ -339,7 +339,7 @@ impl MockLook {
             .find(|color| color.spec().swatch.to_hex_rgb() == accent.to_hex_rgb());
         let preset = exact.unwrap_or_else(|| nearest_preset(accent));
         let theme = Theme::preset(ThemeFamily::Preset(preset), dark);
-        let (hue, tint) = if exact.is_some() {
+        let (hue, tint) = if exact.is_some() || preset == ProfileColor::Neutral {
             (theme.hue(), theme.backdrop.tint.opaque(dark, NEUTRAL_FILL))
         } else {
             let custom = BackdropTint::new(tint_for_hue(accent, false), false);
@@ -3670,6 +3670,13 @@ fn links(k: Kit, phase: f32, opts: &SceneOpts, little: bool) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_grey_custom_colour_keeps_the_preview_glass_neutral() {
+        let neutral = Theme::preset(ThemeFamily::Preset(ProfileColor::Neutral), true).hue();
+        let grey = MockLook::new(true, RgbaColor::hex(0x1D1D1E));
+        assert_eq!(grey.hue, neutral);
+    }
 
     #[gpui::test]
     fn the_preview_draws_traffic_lights_only_where_the_window_wears_them(

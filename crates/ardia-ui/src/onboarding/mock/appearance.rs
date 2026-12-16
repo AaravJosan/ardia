@@ -1,5 +1,5 @@
 use super::*;
-use crate::primitives::glass::{GlassRole, GlassState, control_glass_tint_of};
+use crate::primitives::glass::{GlassState, control_glass_of, control_glass_tint_of};
 
 pub(super) fn glass_tint(settings: &Settings) -> Option<f32> {
     crate::look::glass_shown(settings, crate::look::liquid_glass_available()).then_some(
@@ -22,10 +22,12 @@ impl Kit<'_> {
         if let Some(amount) = self.glass_tint {
             let tint =
                 control_glass_tint_of(t.pinned_resting, self.look.hue, GlassState::Rest, amount);
-            el.glass_surface(gpui::GlassSurfaceStyle {
-                tint: Some(GlassRole::Control.tint(c(tint))),
-                ..Default::default()
-            })
+            el.child(control_glass_of(
+                tint,
+                self.look.dark,
+                radius * self.g.s,
+                None,
+            ))
             .debug_selector(|| "onboarding-preview-glass".into())
         } else {
             el.debug_selector(|| "onboarding-preview-classic".into())

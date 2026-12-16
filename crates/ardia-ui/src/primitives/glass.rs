@@ -329,17 +329,21 @@ impl Element for ControlGlassLayer {
 fn control_glass_in(look: &Look, radius: f32, state: GlassState, group: Option<u64>) -> Div {
     let tint = GlassLook::of_look(look).tint;
     let color = control_glass_tint(&look.theme, state, tint);
+    control_glass_of(color, look.dark, radius, group)
+}
+
+pub fn control_glass_of(color: RgbaColor, dark: bool, radius: f32, group: Option<u64>) -> Div {
     div()
         .absolute()
         .inset_0()
         .rounded(px(radius))
-        .shadow(control_glass_shadow(look.dark))
+        .shadow(control_glass_shadow(dark))
         .shadow_outside_only()
         .child(ControlGlassLayer {
             radius: px(radius),
             tint: glass_rgba(color),
             painted_fill: glass_rgba(color.with_alpha(color.a * CONTROL_GLASS_STRENGTH)),
-            dark: look.dark,
+            dark,
             group,
         })
 }
