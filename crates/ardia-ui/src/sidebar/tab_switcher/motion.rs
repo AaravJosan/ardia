@@ -161,7 +161,9 @@ impl MotionTrack {
 
         let target_focus = f64::from(target_focus);
         if target_index != self.last_index {
-            if self.focus.target != target_focus && !self.focus.is_settled() {
+            let onward =
+                (target_focus - self.focus.target) * (self.focus.target - self.focus.value);
+            if onward > 0.0 && !self.focus.is_settled() {
                 self.focus.snap(self.focus.target);
             }
             self.last_index = target_index;
@@ -513,9 +515,13 @@ mod tests {
         let now = motion_clock::now();
         let mut track = MotionTrack::start(now, 0, false);
         track.tick(now + Duration::from_millis(16), 1, 1.0, 0.0, false, false);
-        assert!(track.focus.value > 0.0 && track.focus.value < 1.0);
+        let mid_glide = track.focus.value;
+        assert!((0.0..1.0).contains(&mid_glide) && mid_glide > 0.0);
+        let mut reversed = track.clone();
         track.tick(now + Duration::from_millis(32), 2, 2.0, 0.0, false, false);
         assert!((1.0..2.0).contains(&track.focus.value));
+        reversed.tick(now + Duration::from_millis(32), 0, 0.0, 0.0, false, false);
+        assert!((0.0..=mid_glide).contains(&reversed.focus.value));
     }
 
     #[test]
