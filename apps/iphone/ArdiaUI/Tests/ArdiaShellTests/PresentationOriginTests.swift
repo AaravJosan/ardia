@@ -54,6 +54,22 @@ struct PresentationOriginTests {
     #expect(!model.isSearchClosing)
   }
 
+  @Test func `a close cut short by another event cannot finish a later search`() {
+    model.send(.openSearch(SearchSession(anchor: .startPlus, incognito: false)))
+    let stale = model.beginSearchClose()
+    model.send(.dismissAll)
+    #expect(!model.isSearchClosing)
+    let next = SearchSession(anchor: nil, query: "dogs", incognito: false)
+    model.send(.openSearch(next))
+    let current = model.beginSearchClose()
+    #expect(current != stale)
+    model.finishSearchClose(stale)
+    #expect(model.shell.search == next)
+    #expect(model.isSearchClosing)
+    model.finishSearchClose(current)
+    #expect(model.shell.search == nil)
+  }
+
   @Test func `a close that finishes for its own search hands back`() {
     model.send(.openSearch(SearchSession(anchor: .startPlus, incognito: false)))
     let epoch = model.beginSearchClose()

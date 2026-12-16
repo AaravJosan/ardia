@@ -362,6 +362,7 @@ struct SearchStage: View {
     let epoch = model.beginSearchClose()
     if fromDrag { model.haptics.play(.commit) }
     if reduceMotion {
+      unpin(animation: Motion.fade)
       withAnimation(Motion.fade) {
         phase = .closing
         contentShown = false

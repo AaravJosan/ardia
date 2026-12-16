@@ -126,7 +126,7 @@ public final class AppModel {
     if next != shell { shell = next }
     if isSearchClosing, shell.search == nil || event.opensSearch {
       isSearchClosing = false
-      if event.opensSearch { searchEpoch += 1 }
+      searchEpoch += 1
     }
     if event.endsPresentation, let origin = presentationOrigin, !origin.isShowing(in: shell) { presentationOrigin = nil }
     if wasOnboarding, !shell.isOnboarding, let held = heldLink {
