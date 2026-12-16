@@ -71,7 +71,12 @@ fn profile_tinted(color: RgbaColor, share: f32, toward: RgbaColor) -> RgbaColor 
 }
 
 pub fn control_glass_tint(theme: &Theme, state: GlassState, tint: f32) -> RgbaColor {
-    control_glass_tint_of(theme.roles.pinned_resting, theme.roles.accent, state, tint)
+    control_glass_tint_of(
+        theme.roles.pinned_resting,
+        theme.backdrop.tint.color,
+        state,
+        tint,
+    )
 }
 
 pub fn control_glass_tint_of(
@@ -541,10 +546,11 @@ mod tests {
     }
 
     #[test]
-    fn a_tinted_control_leans_toward_the_accent_and_lifts_its_alpha() {
+    fn a_tinted_control_leans_toward_the_theme_backdrop_not_the_readability_accent() {
         let theme = Theme::preset(ThemeFamily::Preset(ProfileColor::Plum), false);
         let rest = theme.roles.pinned_resting;
-        let accent = theme.roles.accent;
+        let accent = theme.backdrop.tint.color;
+        assert_ne!(accent, theme.roles.accent);
         let shown = control_glass_tint(&theme, GlassState::Lit, 0.2);
         assert!(close(shown.a, (rest.a * 0.15 * 2.0 + 0.2 * 0.25).min(1.0)));
         assert!(close(shown.r, rest.r + (accent.r - rest.r) * 0.2));
