@@ -1176,11 +1176,14 @@ fn pinned_tiles_are_painted_with_continuous_corners(cx: &mut TestAppContext) {
         })
         .expect("the window");
     let width = f32::from(tile.size.width) * scale;
+    let height = f32::from(tile.size.height) * scale;
     let on_the_tile: Vec<_> = quads
         .iter()
         .filter(|quad| {
             (quad.bounds.size.width.0 - width).abs() < 1.0
+                && (quad.bounds.size.height.0 - height).abs() < 1.0
                 && (quad.bounds.origin.x.0 - f32::from(tile.origin.x) * scale).abs() < 1.0
+                && (quad.bounds.origin.y.0 - f32::from(tile.origin.y) * scale).abs() < 1.0
                 && quad.corner_radii.top_left.0 > 0.0
         })
         .collect();
