@@ -26,8 +26,26 @@ test("hero glass redraws from the live meadow without reading pixels back to the
 
 test("the meadow only checks framebuffer completeness after its last frame's fence has signalled", () => {
   const scene = source("./meadow/scene.ts");
-  const checks = scene.split("checkFramebufferStatus").length - 1;
-  assert.equal(checks, 1);
-  assert.match(body(scene, "  const verifyCellTable = ("), /checkFramebufferStatus/);
-  assert.match(body(scene, "  const gpuBehind = ("), /if \(drained\) verifyCellTable\(\)/);
+  const count = (text: string, needle: string) => text.split(needle).length - 1;
+  assert.equal(count(scene, "checkFramebufferStatus"), 1);
+  assert.match(body(scene, "  const framebufferComplete = ("), /checkFramebufferStatus/);
+  assert.equal(count(scene, "framebufferComplete("), 2);
+  assert.match(body(scene, "  const verifyCellTable = ("), /framebufferComplete\(/);
+  assert.match(body(scene, "  const verifyTable = ("), /framebufferComplete\(/);
+  assert.equal(count(scene, "verifyCellTable()"), 1);
+  assert.equal(count(scene, "verifyTable("), 2);
+  assert.equal(count(scene, "verifyTables()"), 1);
+  const tables = body(scene, "  const verifyTables = (");
+  assert.match(tables, /verifyCellTable\(\)/);
+  assert.equal(count(tables, "verifyTable("), 2);
+  assert.match(body(scene, "  const gpuBehind = ("), /if \(drained\) verifyTables\(\)/);
+});
+
+test("the meadow draws at most 60 frames a second while busy and rests when the site window loses focus", () => {
+  const scene = source("./meadow/scene.ts");
+  assert.match(scene, /const BUSY_FRAME_MS = 1000 \/ 60;/);
+  assert.match(body(scene, "  const frame = ("), /busy \? BUSY_FRAME_MS : AMBIENT_FRAME_MS/);
+  assert.match(body(scene, "  const schedule = ("), /if \(reducedMotion \|\| !windowFocused\) return pause\(\);/);
+  assert.match(source("./meadow/boot.ts"), /restWhenUnfocused: true/);
+  assert.doesNotMatch(source("./meadowApp.ts"), /restWhenUnfocused/);
 });
