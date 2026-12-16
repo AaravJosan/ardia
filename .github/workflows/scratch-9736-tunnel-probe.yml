@@ -1,0 +1,47 @@
+name: Scratch 9736 tunnel probe
+on:
+  push:
+    branches: [t3/scratch-9736-tunnel-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: blacksmith-6vcpu-macos-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build tests
+        run: swift build --build-tests --package-path apps/iphone/ArdiaUI
+      - name: Before, the old 3 s cutoff under a 4 s proxy stall
+        continue-on-error: true
+        run: swift test --skip-build --package-path apps/iphone/ArdiaUI --filter oldThreeSecondCutoffUnderAFourSecondStall
+      - name: After, the end-of-stream helper under a 4 s proxy stall
+        run: swift test --skip-build --package-path apps/iphone/ArdiaUI --filter endOfStreamHelperUnderAFourSecondStall
+      - name: Cancellation ends the round trip instead of hanging
+        timeout-minutes: 3
+        run: swift test --skip-build --package-path apps/iphone/ArdiaUI --filter 'aRoundTripInAnAlreadyCancelledTaskEndsInsteadOfHanging|cancellingAStalledRoundTripEndsPromptly'
+      - name: The one-minute limit ends a proxy that never answers (expected to fail, not hang)
+        continue-on-error: true
+        timeout-minutes: 4
+        run: time swift test --skip-build --package-path apps/iphone/ArdiaUI --filter timeLimitEndsAProxyThatNeverAnswers
+      - name: The tunnel test 100 times, half under CPU stress
+        run: |
+          set -euo pipefail
+          pass=0
+          for i in $(seq 1 100); do
+            if [ "$i" = 51 ]; then for _ in $(seq 1 12); do yes > /dev/null & done; fi
+            out=$(swift test --skip-build --package-path apps/iphone/ArdiaUI --filter authenticatedConnectTunnelForwardsToCheckedRouteAndRejectsUnauthenticated 2>&1) || { echo "$out" | tail -30; echo "iteration $i failed"; exit 1; }
+            echo "$out" | grep -o 'authenticatedConnectTunnel[^ ]* passed after [0-9.]* seconds' | sed "s/^/$i /"
+            pass=$((pass + 1))
+          done
+          pkill yes || true
+          echo "passed $pass of 100"
+      - name: All ArdiaWebTests
+        run: swift test --skip-build --package-path apps/iphone/ArdiaUI --filter ArdiaWebTests --skip ScratchTunnelStallTests

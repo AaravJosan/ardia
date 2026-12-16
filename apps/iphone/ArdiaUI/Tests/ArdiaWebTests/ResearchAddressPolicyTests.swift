@@ -256,7 +256,7 @@ nonisolated final class FakeWeb: @unchecked Sendable {
     #expect(tunnelReply.contains("Belem tower"))
   }
 
-  private static func rawRoundTrip(to endpoint: NWEndpoint, send text: String) async throws -> String {
+  static func rawRoundTrip(to endpoint: NWEndpoint, send text: String) async throws -> String {
     let queue = DispatchQueue(label: "ardia.research.test.tunnel")
     let connection = NWConnection(to: endpoint, using: .tcp)
     return try await withTaskCancellationHandler {
@@ -283,7 +283,7 @@ nonisolated final class FakeWeb: @unchecked Sendable {
   }
 }
 
-nonisolated private final class RawRoundTripReader: @unchecked Sendable {
+nonisolated final class RawRoundTripReader: @unchecked Sendable {
   private let connection: NWConnection
   private let lock = NSLock()
   private var continuation: CheckedContinuation<String, any Error>?

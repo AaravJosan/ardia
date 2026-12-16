@@ -71,6 +71,10 @@ nonisolated public final class ResearchProxy: @unchecked Sendable {
     return .hostPort(host: .ipv4(.loopback), port: port)
   }
 
+  func stallQueueForTesting(_ seconds: TimeInterval) {
+    queue.async { Thread.sleep(forTimeInterval: seconds) }
+  }
+
   public func stop() {
     queue.async { [self] in
       stopped = true
