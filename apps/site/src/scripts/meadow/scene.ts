@@ -20,6 +20,7 @@ import {
 } from "./layout";
 import { invert, lookFrom, type Mat4, multiply, perspective, transformPoint } from "./matrix";
 import { CreeperCharge } from "./creeper";
+import { FramePacer, restsWhenIdle } from "./pacing";
 import { type KeepOut, MOB_CONTACTS, MOB_CUBE, MOB_CUBE_VERTICES, MOB_FLOATS, MOB_PART_LIMIT, MOB_PX, Mobs } from "./mobs";
 import { PARTICLE_STRIDE, Particles } from "./particles";
 import { SHADERS } from "./shaders";
@@ -151,7 +152,6 @@ const TAP_PX = 10;
 const DRAG_THRESHOLD_PX = 5;
 const AMBIENT_FRAME_MS = 1000 / 30;
 const BUSY_FRAME_MS = 1000 / 60;
-const FRAME_EARLY_MS = 4;
 const MIST_UNIT = 6;
 const BLADE_ROOT_UNIT = 7;
 const BLADE_SHAPE_UNIT = 8;
@@ -242,7 +242,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   let raf = 0;
   let ambientTimer = 0;
   let paused = false;
-  let lastRenderAt = 0;
+  const pacer = new FramePacer();
   let activeUntil = 0;
   let previousFrameBusy = false;
   let lost = false;
@@ -1480,7 +1480,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
         if (day.mode !== "drag") readProbe();
         const busy = isBusy(now);
         const interval = busy ? BUSY_FRAME_MS : AMBIENT_FRAME_MS;
-        if (now - lastRenderAt >= interval - FRAME_EARLY_MS && !gpuBehind()) renderLive(now, busy);
+        if (pacer.due(now, interval) && !gpuBehind()) renderLive(now, interval, busy);
       }
     } catch (error) {
       fail(error);
@@ -1489,7 +1489,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     schedule();
   };
 
-  const renderLive = (now: number, busy: boolean) => {
+  const renderLive = (now: number, interval: number, busy: boolean) => {
     const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
     lastNow = now;
     if (windOn && firstFrameSent) windTime += dt;
@@ -1499,7 +1499,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     const capture = (window as unknown as { __lgMeadowCapture?: (c: HTMLCanvasElement) => void }).__lgMeadowCapture;
     if (capture) capture(canvas);
     needsRender = false;
-    lastRenderAt = now;
+    pacer.rendered(now, interval);
     if (terrainRead) pollTerrainRead(terrainRead);
     if (mobBatch?.ready) finishMobs(mobBatch);
     else if (!mobBatch && !mobGpu && !mobsOff && firstFrameSent && ++framesSinceFirst > MOB_COMPILE_AFTER_FRAMES) {
@@ -1540,8 +1540,8 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       if (!heroVisible) return pause();
       const now = performance.now();
       if (!isBusy(now)) {
-        if (reducedMotion || !windowFocused) return pause();
-        const wait = lastRenderAt + AMBIENT_FRAME_MS - now - 6;
+        if (restsWhenIdle({ reducedMotion, windowFocused, scrollPending: scrollStale })) return pause();
+        const wait = pacer.slot + AMBIENT_FRAME_MS - now - 6;
         if (wait > 0) {
           previousFrameBusy = false;
           ambientTimer = window.setTimeout(() => {
