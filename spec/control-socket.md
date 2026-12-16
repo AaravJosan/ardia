@@ -140,7 +140,10 @@ UI update still happens.
 - **Ids, not indexes.** Tabs, windows, groups, splits, bookmarks, downloads and profiles are named by the app's ids
   (`tabId`, `windowId`, `profileId`, …). In `apply`, `tabs.list` and `workspace`, `profile` also accepts a display name.
   An exact ID takes precedence. Otherwise the name must match exactly one non-incognito profile, ignoring case.
-  Ambiguous names return `bad_request` with example IDs. Omit `profile` to use the default or window profile where applicable.
+  Ambiguous names return `bad_request` with example IDs. A public profile whose name looks like a private ID (such as
+  `incognito:Work`) resolves by name, while a real private profile ID stays `no_window`. When `profile` is omitted,
+  `apply` uses the window's profile or the default profile, `tabs.list` does not filter by profile, and `workspace`
+  includes every non-incognito space.
 - **Errors** come from `automationMethods.ts`: `bad_request` (params don't match the schema, or a value is wrong),
   `unknown_method`, `no_window` (no such window, tab, profile, group, split, bookmark or download the command may use),
   `refused` (Ardia won't do that, with the reason), `failed` (it tried and it didn't happen), `password_manager_plugin`
