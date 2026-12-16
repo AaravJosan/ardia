@@ -152,21 +152,21 @@ final class PhonePages {
     return String(data: data, encoding: .utf8)
   }
 
-  private func shownWebView(for address: String) -> WKWebView? {
-    guard let shownPageID, let webView = page(shownPageID)?.webView, let current = webView.url?.absoluteString,
-          current.prefix(while: { $0 != "#" }) == address.prefix(while: { $0 != "#" }) else { return nil }
-    return webView
+  private func pageWebView(at address: String) -> WKWebView? {
+    let wanted = address.prefix(while: { $0 != "#" })
+    return tabIDs.values.lazy.compactMap { self.engine.existingWebTab($0)?.webView }
+      .first { $0.url?.absoluteString.prefix(while: { $0 != "#" }) == wanted }
   }
 
   func canOpenInApp(_ address: String) async -> Bool {
-    guard BrowserURL.isSyncable(address), let webView = shownWebView(for: address) else { return false }
+    guard BrowserURL.isSyncable(address), let webView = pageWebView(at: address) else { return false }
     let script = """
       const meta = document.querySelector('meta[name="apple-itunes-app"]');
       const loaded = document.URL.split("#")[0] === address.split("#")[0];
       return meta && loaded ? String(meta.content).slice(0, 512) : null;
       """
     guard let meta = try? await webView.callAsyncJavaScript(script, arguments: ["address": address], in: nil, contentWorld: .defaultClient) as? String,
-          shownWebView(for: address) === webView else { return false }
+          pageWebView(at: address) === webView else { return false }
     return Self.hasAppID(meta)
   }
 
