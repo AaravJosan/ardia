@@ -371,6 +371,7 @@ mod tests {
             Cow::Borrowed(include_bytes!("../../tests/fonts/Primary.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/Fallback.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/Han.ttf")),
+            Cow::Borrowed(include_bytes!("../../tests/fonts/Thai.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/Static.ttf")),
         ])
         .unwrap();
@@ -380,6 +381,8 @@ mod tests {
             ("I中한ㄅ", None),
             ("Iのメー。", None),
             ("I한。", None),
+            ("Iก", None),
+            ("I。", None),
             ("Iα", Some("Ardia Test Static")),
         ] {
             let mut font = gpui::font(".SystemUIFont");

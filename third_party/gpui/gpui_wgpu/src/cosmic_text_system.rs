@@ -451,7 +451,7 @@ impl CosmicTextSystemState {
     }
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    fn apply_cjk_fallback(
+    fn apply_script_fallback(
         &mut self,
         text: &str,
         offset: usize,
@@ -471,54 +471,64 @@ impl CosmicTextSystemState {
             Some("ko") => "ko",
             _ => locale,
         };
-        let preferred = |script| {
-            PlatformFallback
-                .script_fallback(script, locale)
-                .first()
-                .copied()
+        let platform = PlatformFallback;
+        let han = platform.script_fallback(Script::Han, locale);
+        let is_cjk = |script| {
+            matches!(
+                script,
+                Script::Han
+                    | Script::Bopomofo
+                    | Script::Hiragana
+                    | Script::Katakana
+                    | Script::Hangul
+            )
         };
-        let han = preferred(Script::Han);
-        let kana = preferred(Script::Hiragana);
-        let hangul = preferred(Script::Hangul);
-        let family = |ch: char| match ch.script() {
-            Script::Han | Script::Bopomofo => han,
-            Script::Hiragana | Script::Katakana => kana,
-            Script::Hangul => hangul,
-            _ => None,
-        };
-        let Some(mut active) = text.chars().find_map(family) else {
-            return;
-        };
-        let mut last = None;
-        let mut face = None;
+        let mut active_cjk = None;
+        let mut faces = HashMap::default();
         for (start, cluster) in text.grapheme_indices(true) {
             let Some(ch) = cluster.chars().next() else {
                 continue;
             };
-            if let Some(name) = family(ch) {
-                active = name;
-            } else if !matches!(ch, '\u{3000}'..='\u{303f}' | '\u{30fb}' | '\u{30fc}' | '\u{ff01}'..='\u{ff65}' | '\u{ff70}')
-            {
+            if ch.is_ascii() {
                 continue;
+            }
+            let mut script = ch.script();
+            if is_cjk(script) {
+                active_cjk = Some(script);
+            } else if matches!(ch, '\u{3000}'..='\u{303f}' | '\u{30fb}' | '\u{30fc}' | '\u{ff01}'..='\u{ff65}' | '\u{ff70}')
+            {
+                script = *active_cjk.get_or_insert_with(|| {
+                    text[start..]
+                        .chars()
+                        .map(|c| c.script())
+                        .find(|&s| is_cjk(s))
+                        .unwrap_or(Script::Han)
+                });
             }
             if charmap_covers(&self.loaded_fonts, primary, ch) {
                 continue;
             }
-            if last != Some(active) {
-                last = Some(active);
-                face = std::iter::once(active)
-                    .chain(han.filter(|&name| name != active))
-                    .find_map(|name| {
-                        let fallback = attrs.clone().family(Family::Name(name));
-                        self.fallback_face(&fallback)
-                            .map(|(font, weight)| (font, fallback.weight(weight)))
-                    });
-            }
-            if let Some((font, fallback)) = &face
-                && charmap_covers(&self.loaded_fonts, *font, ch)
+            let preferred = match script {
+                Script::Han | Script::Bopomofo => han,
+                _ => platform.script_fallback(script, self.font_system.locale()),
+            };
+            let regional = matches!(script, Script::Hiragana | Script::Katakana | Script::Hangul);
+            for &name in preferred
+                .iter()
+                .chain(if regional { han } else { &[] })
+                .chain(platform.common_fallback())
             {
-                let start = offset + start;
-                list.add_span(start..start + cluster.len(), fallback);
+                let face = faces.entry(name).or_insert_with(|| {
+                    self.fallback_face(&attrs.clone().family(Family::Name(name)))
+                });
+                if let Some((font, weight)) = *face
+                    && charmap_covers(&self.loaded_fonts, font, ch)
+                {
+                    let start = offset + start;
+                    let fallback = attrs.clone().family(Family::Name(name)).weight(weight);
+                    list.add_span(start..start + cluster.len(), &fallback);
+                    break;
+                }
             }
         }
     }
@@ -1046,7 +1056,7 @@ impl CosmicTextSystemState {
                 attrs_list.add_span(span.start..span.end, attrs);
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 if span.slot.is_none() && !text[span.start..span.end].is_ascii() {
-                    self.apply_cjk_fallback(
+                    self.apply_script_fallback(
                         &text[span.start..span.end],
                         span.start,
                         attrs,
