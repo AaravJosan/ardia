@@ -250,7 +250,11 @@ NSImage* Symbol(NSArray<NSString*>* names,
     return NSMakeRect(box.x - origin.x, box.y - origin.y, box.width,
                       box.height);
   };
-  [_timeline placeTrack:local(layout.track)
+  NSRect track = local(layout.track);
+  if (_state.show_details && layout.shows_timeline) {
+    track = NSInsetRect(track, 0, -0.5);
+  }
+  [_timeline placeTrack:track
                 elapsed:local(layout.elapsed)
               remaining:local(layout.remaining)
              showLabels:layout.shows_labels && _state.show_details];

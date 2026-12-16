@@ -18,7 +18,7 @@ inline constexpr float kSkipCenterOffset = 48;
 inline constexpr float kTimelineHeight = 38;
 inline constexpr float kTimelineBottomInset = 6;
 inline constexpr float kTimelineInset = 16;
-inline constexpr float kTrackHeight = 2;
+inline constexpr float kTrackHeight = 3;
 inline constexpr float kTrackHitHeight = 20;
 inline constexpr float kMinimumLabelGap = 16;
 inline constexpr float kCentreClearance = 12;
@@ -117,8 +117,9 @@ inline Layout LayoutFor(float width,
                         double duration_seconds) {
   Layout layout;
   const float half = kCornerButton / 2;
-  layout.close = Circle(kEdgeInset + half, kEdgeInset + half, kCornerButton);
   layout.back_to_tab =
+      Circle(kEdgeInset + half, kEdgeInset + half, kCornerButton);
+  layout.close =
       Circle(width - kEdgeInset - half, kEdgeInset + half, kCornerButton);
 
   layout.shows_timeline =

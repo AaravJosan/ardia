@@ -24,10 +24,10 @@ bool Inside(const Box& inner, float width, float height) {
 
 void ControlMeasurements() {
   const Layout layout = LayoutFor(320, 180, false, 900);
-  Expect(Near(layout.close.centre_x(), 23) && Near(layout.close.centre_y(), 23),
-         "close sits 23pt into the top left", 320, 180);
-  Expect(Near(layout.back_to_tab.centre_x(), 297) && Near(layout.back_to_tab.centre_y(), 23),
-         "back to tab sits 23pt into the top right", 320, 180);
+  Expect(Near(layout.close.centre_x(), 297) && Near(layout.close.centre_y(), 23),
+         "close sits 23pt into the top right", 320, 180);
+  Expect(Near(layout.back_to_tab.centre_x(), 23) && Near(layout.back_to_tab.centre_y(), 23),
+         "back to tab sits 23pt into the top left", 320, 180);
   Expect(Near(layout.close.width, 26) && Near(layout.back_to_tab.height, 26),
          "corner buttons are 26pt circles", 320, 180);
   Expect(Near(layout.play_pause.width, 40) && Near(layout.play_pause.centre_x(), 160) &&
@@ -37,8 +37,8 @@ void ControlMeasurements() {
              Near(layout.replay.centre_x(), 112) && Near(layout.forward.centre_x(), 208),
          "skips are 30pt circles 48pt either side", 320, 180);
   Expect(Near(layout.track.x, 16) && Near(layout.track.right(), 304) &&
-             Near(layout.track.centre_y(), 164) && Near(layout.track.height, 2),
-         "the 2pt line spans the bottom with 16pt insets", 320, 180);
+             Near(layout.track.centre_y(), 164) && Near(layout.track.height, 3),
+         "the 3pt line spans the bottom with 16pt insets", 320, 180);
   Expect(Near(layout.scrub.height, 20) && Near(layout.scrub.centre_y(), layout.track.centre_y()) &&
              Near(layout.scrub.x, layout.track.x) && Near(layout.scrub.right(), layout.track.right()),
          "the scrub target surrounds the entire line", 320, 180);
