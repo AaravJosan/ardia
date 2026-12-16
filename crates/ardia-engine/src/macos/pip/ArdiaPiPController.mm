@@ -235,6 +235,10 @@ NSString *CornerName(int corner) {
                                                                                  object:nil
                                                                                   queue:nil
                                                                              usingBlock:^(NSNotification *) { [weakSelf activeSpaceChanged]; }];
+    _contrastObserver = [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+                                                                                    object:nil
+                                                                                     queue:nil
+                                                                                usingBlock:^(NSNotification *) { [weakSelf restyleVideoClip]; }];
     self.keepOnTop = KeepOnTop();
   }
   return self;
@@ -261,6 +265,8 @@ NSString *CornerName(int corner) {
   [_observers removeAllObjects];
   if (_spaceObserver) [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:_spaceObserver];
   _spaceObserver = nil;
+  if (_contrastObserver) [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:_contrastObserver];
+  _contrastObserver = nil;
   [NSObject cancelPreviousPerformRequestsWithTarget:self];
   [_resizeCursor detach];
   [_overlay removeFromSuperview];
@@ -276,6 +282,11 @@ NSString *CornerName(int corner) {
   _window.opaque = NO;
   _window.backgroundColor = NSColor.clearColor;
   dispatch_async(dispatch_get_main_queue(), ^{ [self->_window invalidateShadow]; });
+}
+
+- (void)restyleVideoClip {
+  CALayer *layer = _window.contentView.layer;
+  if (layer) StyleVideoClip(layer);
 }
 
 - (CGFloat)cornerRadius {

@@ -18,7 +18,10 @@ struct ArdiaPipGlassState {
   bool shown = false;
   bool animate = true;
   bool centre_controls = true;
-  bool can_skip = true;
+  bool play_pause = true;
+  bool replay = true;
+  bool forward = true;
+  bool timeline = true;
   bool live = false;
   Playback playback = Playback::kPaused;
   double position = 0;

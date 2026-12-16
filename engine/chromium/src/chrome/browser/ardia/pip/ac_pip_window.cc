@@ -301,9 +301,12 @@ void ArdiaVideoOverlayWindow::PushGlassState() {
   state.height = size.height();
   state.shown = ac_controls_shown_;
   state.animate = ac_controls_animate_;
-  state.centre_controls = !vc_controls_container_view_->GetVisible();
-  state.can_skip = replay_10_seconds_button_->GetVisible() ||
-                   forward_10_seconds_button_->GetVisible();
+  state.centre_controls = !vc_controls_container_view_->GetVisible() &&
+                          playback_controls_container_view_->GetVisible();
+  state.play_pause = play_pause_controls_view_->GetVisible();
+  state.replay = replay_10_seconds_button_->GetVisible();
+  state.forward = forward_10_seconds_button_->GetVisible();
+  state.timeline = ac_progress_bar_->GetVisible();
   state.live = is_live_;
   const PlaybackState playback =
       static_cast<ArdiaPlaybackButton*>(play_pause_controls_view_.get())

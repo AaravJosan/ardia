@@ -34,8 +34,11 @@ BOOL GlassAvailable() {
 }
 
 Material WantedMaterial() {
-  return g_ardia_pip_glass && GlassAvailable() ? Material::kGlass
-                                               : Material::kVibrancy;
+  const BOOL reduced_transparency = NSWorkspace.sharedWorkspace
+                                        .accessibilityDisplayShouldReduceTransparency;
+  return g_ardia_pip_glass && GlassAvailable() && !reduced_transparency
+             ? Material::kGlass
+             : Material::kVibrancy;
 }
 
 BOOL IncreasedContrast() {
@@ -271,11 +274,11 @@ NSImage* Symbol(NSArray<NSString*>* names,
                                @"goforward.10" ],
                             std::round(24 * scale), NSFontWeightMedium)];
   const BOOL centre_shown = _state.centre_controls;
-  _playPause.hidden = !centre_shown;
-  _replay.hidden =
-      !centre_shown || !_state.can_skip || !_layout.shows_skip;
-  _forward.hidden = _replay.hidden;
-  _timeline.hidden = !centre_shown || !_layout.shows_timeline;
+  _playPause.hidden = !centre_shown || !_state.play_pause;
+  _replay.hidden = !centre_shown || !_state.replay || !_layout.shows_skip;
+  _forward.hidden = !centre_shown || !_state.forward || !_layout.shows_skip;
+  _timeline.hidden =
+      !centre_shown || !_state.timeline || !_layout.shows_timeline;
   [self cutScrim];
 }
 
