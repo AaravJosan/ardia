@@ -1035,9 +1035,19 @@ impl AppCoordinator {
                 },
                 Err(error) => unavailable(version, error),
             };
-            let answered = view.stats.error.is_none();
+            let mut answered = view.stats.error.is_none();
             let user_filters = if let Some(me) = me.upgrade() {
-                let changed = me.bridge.lock().blocker.view.replace(view.clone()) != Some(view);
+                let changed = {
+                    let mut bridge = me.bridge.lock();
+                    let current = &mut bridge.blocker.view;
+                    let superseded = deadline.is_some()
+                        && !answered
+                        && current
+                            .as_ref()
+                            .is_some_and(|view| view.stats.error.is_none());
+                    answered |= superseded;
+                    !superseded && current.replace(view.clone()) != Some(view)
+                };
                 if changed {
                     me.signal.emit(HostTopics::SITE);
                 }

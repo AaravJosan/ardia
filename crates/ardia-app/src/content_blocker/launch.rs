@@ -146,4 +146,54 @@ mod tests {
             now + Duration::from_secs(16)
         );
     }
+
+    #[test]
+    fn a_recovery_read_queued_behind_a_successful_refresh_keeps_the_ready_view() {
+        use ardia_engine::{BrowserEngine, MockBrowserEngine};
+        use ardia_state::{BrowserState, BrowserStore, ids::IdGen};
+        use ardia_ui::site::model::ContentBlockerView;
+        use futures::FutureExt;
+        use std::sync::Arc;
+
+        let engine = Arc::new(MockBrowserEngine::started());
+        let store = Arc::new(BrowserStore::in_memory(
+            BrowserState::default(),
+            IdGen::new(1),
+        ));
+        let app = AppCoordinator::new(store, engine.clone(), crate::CoordinatorConfig::default());
+        let started = Instant::now();
+        let now = Arc::new(parking_lot::Mutex::new(started));
+        let reading = Arc::clone(&now);
+        app.set_clock(move || *reading.lock());
+        app.set_content_blocker_extension(Some("blocker-fixture".into()));
+        app.start();
+        app.pump();
+        let default = futures::executor::block_on(engine.load_profile("Profile 1")).unwrap();
+        let lock = {
+            let mut bridge = app.bridge.lock();
+            bridge.blocker.default_profile = Some(default);
+            bridge.blocker.view = Some(unavailable(
+                "1.77.0".into(),
+                "uBlock Origin: timed out (1)".into(),
+            ));
+            bridge.blocker.lock_for(default)
+        };
+        let refreshing = futures::executor::block_on(lock.lock());
+        let mut recovery = Box::pin(
+            app.read_content_blocker(Some(started + LAUNCH_RECOVERY_FOR))
+                .expect("a default profile to read"),
+        );
+        assert!(recovery.as_mut().now_or_never().is_none());
+
+        let refreshed = ContentBlockerView {
+            enabled: true,
+            ..ContentBlockerView::default()
+        };
+        app.bridge.lock().blocker.view = Some(refreshed.clone());
+        *now.lock() = started + LAUNCH_RECOVERY_FOR + Duration::from_secs(1);
+        drop(refreshing);
+
+        assert!(futures::executor::block_on(recovery));
+        assert_eq!(app.content_blocker_view(), Some(refreshed));
+    }
 }
