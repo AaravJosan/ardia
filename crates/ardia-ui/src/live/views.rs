@@ -289,14 +289,19 @@ pub fn calendar_preview(
                     .text_size(px(crate::primitives::tokens::type_size::small()))
                     .line_height(px(crate::primitives::tokens::line_height::body()))
                     .text_color(p.text_secondary)
-                    .child(
-                        div()
-                            .id("calendar-connect")
-                            .text_color(p.accent)
-                            .cursor_pointer()
-                            .when(!view.requesting, |d| d.hover(|s| s.underline()).on_click(emit.click(Msg::Calendar(CalendarCommand::Connect))))
-                            .child(if view.requesting { "Connecting…" } else { "Connect your calendar" }),
-                    )
+                    .child(if view.requesting {
+                        div().text_color(p.accent).child("Connecting…").into_any_element()
+                    } else {
+                        crate::primitives::controls::inline_action(
+                            "calendar-connect",
+                            "Connect your calendar",
+                            p.accent,
+                            emit.click(Msg::Calendar(CalendarCommand::Connect)),
+                        )
+                        .text_size(px(crate::primitives::tokens::type_size::small()))
+                        .child("Connect your calendar")
+                        .into_any_element()
+                    })
                     .child(" to see your meetings here and get alerts before they start."),
             )
             .when_some(view.request_error.clone(), |d, failure| d.child(note(failure)).child(settings_link()))

@@ -594,15 +594,7 @@ pub fn speaker_badge(
         .tooltip(tooltip(title.into(), c.p))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(toggle_mute_press(c, tab))
-        .child(
-            div()
-                .id("fill")
-                .absolute()
-                .inset_0()
-                .rounded(px(badge.radius))
-                .hover(|s| s.bg(c.p.toolbar_hover))
-                .active(|s| s.bg(c.p.toolbar_pressed)),
-        )
+        .child(TabControl::press_fill(badge.radius, c.p))
         .child(glyph)
 }
 

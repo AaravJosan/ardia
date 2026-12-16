@@ -418,50 +418,47 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
             .child(status_line(ctx, name, color, summary.text))
             .children(failing.iter().take(shown).map(|check| {
                 let url = check.url.clone();
-                div()
-                    .id(SharedString::from(format!("failing:{}", check.name)))
-                    .h(px(CHECK_ROW))
-                    .px(px(CHECK_PAD))
-                    .rounded(px(radius::control()))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .group("failing-check")
-                    .hover(|s| s.bg(p.row_hover))
-                    .when_some(url, |this, url| {
-                        this.on_click(ctx.emit.click(open_url(ctx, url)))
-                    })
-                    .child(symbol(
-                        ctx.host,
-                        "xmark",
-                        9.,
-                        12.,
-                        SymbolWeight::Bold,
-                        colors.failure,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(crate::primitives::tokens::type_size::small()))
-                            .line_height(px(crate::primitives::tokens::line_height::small()))
-                            .text_color(p.text)
-                            .child(check.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .opacity(0.)
-                            .group_hover("failing-check", |s| s.opacity(1.))
-                            .child(symbol(
-                                ctx.host,
-                                "arrow.up.forward",
-                                9.,
-                                12.,
-                                SymbolWeight::Regular,
-                                p.text_secondary,
-                            )),
-                    )
+                let arrow = symbol(
+                    ctx.host,
+                    "arrow.up.forward",
+                    9.,
+                    12.,
+                    SymbolWeight::Regular,
+                    p.text_secondary,
+                );
+                crate::primitives::list::ListRow::new(
+                    SharedString::from(format!("failing:{}", check.name)),
+                    p,
+                )
+                .height(CHECK_ROW)
+                .padding(CHECK_PAD, 0.)
+                .when_some(url, |this, url| {
+                    this.on_click(ctx.emit.click(open_url(ctx, url)))
+                })
+                .child(symbol(
+                    ctx.host,
+                    "xmark",
+                    9.,
+                    12.,
+                    SymbolWeight::Bold,
+                    colors.failure,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(crate::primitives::tokens::type_size::small()))
+                        .line_height(px(crate::primitives::tokens::line_height::small()))
+                        .text_color(p.text)
+                        .child(check.name.clone()),
+                )
+                .with_state(move |state| {
+                    div()
+                        .opacity(if state.hovered { 1. } else { 0. })
+                        .child(arrow)
+                        .into_any_element()
+                })
             }))
             .when(failing.len() > FAILURES_SHOWN && !all, |this| {
                 this.child(

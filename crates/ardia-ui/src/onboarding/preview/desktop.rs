@@ -439,19 +439,31 @@ impl OnboardingWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
+        self.demo_focus(button, corner, window, cx)
+            .cursor_pointer()
+            .on_click(self.demo_press(action, cx))
+    }
+
+    fn demo_press(&self, action: Action, cx: &mut Context<Self>) -> crate::onboarding::Click {
+        self.listen(cx, move |this, _, cx| {
+            this.stage.desktop.show(action, motion_clock::now());
+            cx.notify();
+        })
+    }
+
+    fn demo_focus(
+        &self,
+        button: gpui::Stateful<Div>,
+        corner: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
         let id = gpui::Element::id(&button).unwrap();
         let focus = keyboard_focus(&id, true, window, cx);
-        button
-            .track_focus(&focus)
-            .when(
-                focus.is_focused(window) && window.last_input_was_keyboard(),
-                |el| el.child(focus_ring(self.ink().ring_on, corner, false)),
-            )
-            .cursor_pointer()
-            .on_click(self.listen(cx, move |this, _, cx| {
-                this.stage.desktop.show(action, motion_clock::now());
-                cx.notify();
-            }))
+        button.track_focus(&focus).when(
+            focus.is_focused(window) && window.last_input_was_keyboard(),
+            |el| el.child(focus_ring(self.ink().ring_on, corner, false)),
+        )
     }
 
     pub(super) fn warm_desktop_icons(&self) {

@@ -24,6 +24,17 @@ impl TabControl {
         Self::frame(id, height, corner).a11y_button(label)
     }
 
+    pub(crate) fn press_fill(corner: f32, p: &Palette) -> Stateful<Div> {
+        let (hover, pressed) = (p.toolbar_hover, p.toolbar_pressed);
+        div()
+            .id("fill")
+            .absolute()
+            .inset_0()
+            .rounded(px(corner))
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+    }
+
     pub(crate) fn icon(
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,

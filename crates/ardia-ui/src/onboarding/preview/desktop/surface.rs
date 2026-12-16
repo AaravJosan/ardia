@@ -189,27 +189,33 @@ impl OnboardingWindowView {
                                     .items_center()
                                     .justify_between()
                                     .child(text(frame.caption(), 14., FontWeight::NORMAL))
-                                    .child(
+                                    .child(if self.demo_interactive(frame) {
+                                        self.demo_focus(
+                                            crate::primitives::controls::inline_action(
+                                                "onboarding-replay-login",
+                                                "Replay sign-in",
+                                                ink.subtitle,
+                                                self.demo_press(Action::Login, cx),
+                                            )
+                                            .debug_selector(|| "onboarding-replay-login".into())
+                                            .rounded(px(radius::control())),
+                                            radius::control(),
+                                            window,
+                                            cx,
+                                        )
+                                        .child(text("↻  Replay sign-in", 14., FontWeight::MEDIUM))
+                                        .into_any_element()
+                                    } else {
                                         div()
                                             .id("onboarding-replay-login")
                                             .debug_selector(|| "onboarding-replay-login".into())
-                                            .rounded(px(radius::control()))
-                                            .when(self.demo_interactive(frame), |el| {
-                                                self.demo_button(
-                                                    el.a11y_button("Replay sign-in"),
-                                                    Action::Login,
-                                                    radius::control(),
-                                                    window,
-                                                    cx,
-                                                )
-                                            })
-                                            .hover(|el| el.text_color(ink.title))
                                             .child(text(
                                                 "↻  Replay sign-in",
                                                 14.,
                                                 FontWeight::MEDIUM,
-                                            )),
-                                    ),
+                                            ))
+                                            .into_any_element()
+                                    }),
                             )
                         }),
                 ),
