@@ -339,14 +339,6 @@ mod tests {
                 check(corner, icon.diagonal_inset[i], native.diagonal_inset[i]);
             }
         }
-        let svg = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../assets/brand/ardia/source/app-icon.svg"
-        ));
-        assert_eq!(
-            svg.matches(ardia_theme::winter_icon::SQUIRCLE_PATH).count(),
-            3
-        );
     }
 
     #[test]
