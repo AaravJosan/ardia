@@ -1727,9 +1727,7 @@ fn pane_bar(c: &Chrome, pane: PaneBar, feed: &ToolbarFeed) -> AnyElement {
             window,
             key,
             || {
-                let right = (cfg!(target_os = "linux")
-                    && pane.upper
-                    && chrome_slots::inline_count(SlotId::ToolbarRoot, window, key) > 0)
+                let right = (cfg!(target_os = "linux") && pane.upper)
                     .then(window_menu::ToolbarRight::default);
                 div()
                     .relative()

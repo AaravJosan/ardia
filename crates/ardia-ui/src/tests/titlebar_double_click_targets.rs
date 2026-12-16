@@ -683,48 +683,67 @@ fn right_clicking_contributed_toolbar_controls_keeps_the_window_menu_closed(
     use gpui::prelude::*;
 
     let browser = open(cx, &LAYOUTS[0]);
-    let controls = [
-        (SlotId::ToolbarRoot, Composition::Append),
-        (SlotId::ToolbarTrailing, Composition::Append),
-        (SlotId::ToolbarLeading, Composition::Prepend),
-        (SlotId::ToolbarOmnibox, Composition::Prepend),
-        (SlotId::ToolbarExtensions, Composition::Append),
-    ];
-    let _handles = controls.map(|(slot, mode)| {
-        let selector = slot.as_str();
-        cx.update(|cx| {
-            chrome_slots::register(
-                Contribution::new("fixture", slot, mode, move |_, _| {
-                    gpui::div()
-                        .id(selector)
-                        .debug_selector(move || selector.into())
-                        .size(px(24.))
-                        .flex_none()
-                        .on_click(|_, _, _| {})
-                        .into_any_element()
-                }),
-                cx,
-            )
-        })
-    });
-    browser.redraw(cx);
-    for (slot, _) in controls {
-        let selector = slot.as_str();
-        let bounds = browser.bounds(cx, selector).expect(selector);
-        let edge = bounds.bottom_right() - point(px(EDGE), px(EDGE));
-        let left = point(bounds.left(), bounds.center().y);
-        for at in [bounds.center(), edge, left] {
-            let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
-            visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
-            visual.run_until_parked();
-            assert_eq!(visual.take_window_menu(), None, "{selector} at {at:?}");
+    for root in [Composition::Wrap, Composition::Replace, Composition::Append] {
+        let controls = [
+            (SlotId::ToolbarRoot, root),
+            (SlotId::ToolbarTrailing, Composition::Append),
+            (SlotId::ToolbarLeading, Composition::Prepend),
+            (SlotId::ToolbarOmnibox, Composition::Prepend),
+            (SlotId::ToolbarExtensions, Composition::Append),
+        ];
+        let handles = controls.map(|(slot, mode)| {
+            let selector = slot.as_str();
+            cx.update(|cx| {
+                chrome_slots::register(
+                    Contribution::new("fixture", slot, mode, move |_, inner| {
+                        let control = gpui::div()
+                            .id(selector)
+                            .debug_selector(move || selector.into())
+                            .size(px(24.))
+                            .flex_none()
+                            .on_click(|_, _, _| {});
+                        match inner {
+                            Some(bar) => gpui::div()
+                                .flex()
+                                .size_full()
+                                .child(bar)
+                                .child(control)
+                                .into_any_element(),
+                            None => control.into_any_element(),
+                        }
+                    }),
+                    cx,
+                )
+            })
+        });
+        browser.redraw(cx);
+        for (slot, _) in controls {
+            let selector = slot.as_str();
+            let bounds = browser.bounds(cx, selector).expect(selector);
+            let edge = bounds.bottom_right() - point(px(EDGE), px(EDGE));
+            let left = point(bounds.left(), bounds.center().y);
+            for at in [bounds.center(), edge, left] {
+                let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+                visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+                visual.run_until_parked();
+                assert_eq!(
+                    visual.take_window_menu(),
+                    None,
+                    "{root:?} {selector} at {at:?}"
+                );
+            }
         }
+        let at = empty_band(&browser, cx, &LAYOUTS[0]);
+        let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+        visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        visual.run_until_parked();
+        assert_eq!(visual.take_window_menu(), Some(at), "{root:?}");
+        cx.update(|cx| {
+            for handle in handles {
+                assert!(handle.dispose(cx));
+            }
+        });
     }
-    let at = empty_band(&browser, cx, &LAYOUTS[0]);
-    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
-    visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
-    visual.run_until_parked();
-    assert_eq!(visual.take_window_menu(), Some(at));
 }
 
 #[cfg(target_os = "linux")]
