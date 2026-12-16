@@ -5,7 +5,7 @@ use ardia_state::model::TabLayout;
 use ardia_state::settings::SettingsPatch;
 use gpui::{Modifiers, TestAppContext, point, px};
 
-use super::support::{Browser, InWindow, SteppedClock};
+use super::support::{Browser, InWindow, OpenWindow, SteppedClock};
 use crate::UiHost;
 use crate::content::auto_hide::{GLIDE, PEEK_DELAY, STRIP_HEIGHT, UNPEEK_DELAY, with_motion};
 
@@ -238,24 +238,20 @@ fn page_frame(browser: &Browser, cx: &mut TestAppContext) -> PageFrame {
     })
 }
 
-fn glide_frames<T>(
-    browser: &Browser,
-    cx: &mut TestAppContext,
-    sample: impl Fn(&Browser, &mut TestAppContext) -> T,
-) -> Vec<T> {
-    let mut frames = vec![sample(browser, cx)];
+fn glide_frames(browser: &Browser, cx: &mut TestAppContext) -> Vec<PageFrame> {
+    let mut frames = vec![page_frame(browser, cx)];
     for _ in 0..40 {
         crate::sidebar::motion_clock::advance(GLIDE / 32);
         cx.in_window(browser.handle.into(), |_, window, cx| {
             window.simulate_next_frame(cx)
         });
         cx.run_until_parked();
-        frames.push(sample(browser, cx));
+        frames.push(page_frame(browser, cx));
     }
     frames
 }
 
-fn sizes<T>(frames: &[T], size: impl Fn(&T) -> f32) -> Vec<f32> {
+fn sizes(frames: &[PageFrame], size: impl Fn(&PageFrame) -> f32) -> Vec<f32> {
     let mut sizes: Vec<f32> = Vec::new();
     for frame in frames {
         if sizes.last() != Some(&size(frame)) {
@@ -263,6 +259,23 @@ fn sizes<T>(frames: &[T], size: impl Fn(&T) -> f32) -> Vec<f32> {
         }
     }
     sizes
+}
+
+fn glide_samples<T>(
+    browser: &Browser,
+    cx: &mut TestAppContext,
+    sample: impl Fn(&Browser, &mut TestAppContext) -> T,
+) -> Vec<T> {
+    let mut samples = vec![sample(browser, cx)];
+    for _ in 0..40 {
+        crate::sidebar::motion_clock::advance(GLIDE / 32);
+        cx.in_window(browser.handle.into(), |_, window, cx| {
+            window.simulate_next_frame(cx)
+        });
+        cx.run_until_parked();
+        samples.push(sample(browser, cx));
+    }
+    samples
 }
 
 #[gpui::test]
@@ -289,7 +302,7 @@ fn the_page_keeps_one_size_while_the_toolbar_glides(cx: &mut TestAppContext) {
     browser.host.scroll_toolbar_down(&tab);
     cx.run_until_parked();
     let collapse: Vec<PageFrame> = std::iter::once(shown)
-        .chain(glide_frames(&browser, cx, page_frame))
+        .chain(glide_frames(&browser, cx))
         .collect();
     let collapsed = *collapse.last().expect("a frame");
     assert_eq!(
@@ -307,7 +320,7 @@ fn the_page_keeps_one_size_while_the_toolbar_glides(cx: &mut TestAppContext) {
     browser.host.reveal_toolbar(&tab);
     cx.run_until_parked();
     let show: Vec<PageFrame> = std::iter::once(collapsed)
-        .chain(glide_frames(&browser, cx, page_frame))
+        .chain(glide_frames(&browser, cx))
         .collect();
     assert_eq!(
         sizes(&show, |frame| frame.height),
@@ -376,35 +389,37 @@ fn split_pages_keep_one_size_while_the_toolbar_glides_back(cx: &mut TestAppConte
     );
     b.host.scroll_toolbar_down(&left);
     cx.run_until_parked();
-    glide_frames(&b, cx, page_frame);
+    glide_frames(&b, cx);
     let tabs = vec![left.clone(), right.clone()];
     let orientation = ardia_state::model::Orientation::Horizontal;
     b.act(cx, Action::SplitTabs { tabs, orientation });
     let wid = b.handle.window_id();
     let bottom = f32::from(b.bounds(cx, "split-view").expect("the split").bottom());
     let sample = |b: &Browser, cx: &mut TestAppContext| {
-        b.handle
-            .update(cx, |v, w, cx| {
-                let scene = w.rendered_scene().flatten_groups();
-                [&left, &right].map(|tab| {
-                    let id = v.natives.view_of(tab, wid, cx).expect("a pane").id();
-                    let page = scene.attached_native_views().find(|n| n.id == id).unwrap();
-                    let shown = page.bounds.intersect(&page.content_mask.bounds);
-                    let scale = w.scale_factor();
-                    assert!((shown.bottom().0 / scale - bottom).abs() < 0.5);
-                    assert_eq!(shown.top(), page.bounds.top());
-                    if shown.size.height < page.bounds.size.height {
-                        assert!(page.round_visible_clip);
-                    }
-                    page.bounds.size.height.0 / scale
-                })
+        b.handle.with_view(cx, |v, w, cx| {
+            let scene = w.rendered_scene().flatten_groups();
+            [&left, &right].map(|tab| {
+                let id = v.natives.view_of(tab, wid, cx).expect("a pane").id();
+                let page = scene.attached_native_views().find(|n| n.id == id).unwrap();
+                let shown = page.bounds.intersect(&page.content_mask.bounds);
+                let scale = w.scale_factor();
+                assert!((shown.bottom().0 / scale - bottom).abs() < 0.5);
+                assert_eq!(shown.top(), page.bounds.top());
+                let clipped = shown.size.height < page.bounds.size.height;
+                assert!(!clipped || page.round_visible_clip);
+                (page.bounds.size.height.0 / scale, clipped)
             })
-            .expect("the window is open")
+        })
     };
-    let reveal = glide_frames(&b, cx, sample);
-    let (held, shown) = (reveal[0], *reveal.last().expect("a frame"));
+    let reveal = glide_samples(&b, cx, sample);
     for i in 0..2 {
-        assert_eq!(sizes(&reveal, |h| h[i]), [held[i], shown[i]], "{reveal:?}");
+        assert!(
+            reveal.iter().any(|f| f[i].1),
+            "the reveal glides: {reveal:?}"
+        );
+        let mut heights: Vec<f32> = reveal.iter().map(|f| f[i].0).collect();
+        heights.dedup();
+        assert_eq!(heights.len(), 2, "one resize per pane: {reveal:?}");
     }
 }
 
