@@ -168,6 +168,7 @@ pub struct BrowserWindowView {
     focus_tab: Option<TabId>,
     new_tab_linger: crate::window::new_tab_linger::NewTabLinger,
     new_tab_linger_task: Option<Task<()>>,
+    ntp_reveal: crate::window::ntp_reveal::NtpReveal,
     glow_end_task: Option<(Instant, Task<()>)>,
     page_focus: Option<PageFocusWait>,
     commit_refocus_after_menu: Vec<TabId>,
@@ -577,6 +578,7 @@ impl BrowserWindowView {
             focus_tab: None,
             new_tab_linger: Default::default(),
             new_tab_linger_task: None,
+            ntp_reveal: Default::default(),
             glow_end_task: None,
             page_focus: None,
             commit_refocus_after_menu: Vec::new(),
@@ -632,6 +634,11 @@ impl BrowserWindowView {
         };
         view.panel
             .warm_active_index(&view.state, &view.window_id, cx);
+        view.ntp_reveal.prime(
+            view.state
+                .active_tab(view.window_id.as_str())
+                .map(|t| t.as_ref()),
+        );
         view.sync_shortcuts(cx);
         view.sync_app_appearance(cx);
         view.sync_key_appearance(window, cx);
@@ -3945,38 +3952,23 @@ impl BrowserWindowView {
     }
 
     fn follow_new_tab_linger(&mut self, cx: &mut Context<Self>) {
-        let active = self.active_tab().map(|tab| tab.id.clone());
-        let host = Arc::clone(&self.host);
-        let started = self.new_tab_linger.shown(
+        let active_tab = self.active_tab();
+        if self
+            .ntp_reveal
+            .sync(active_tab.as_deref(), |v| &mut v.ntp_reveal, cx)
+        {
+            cx.notify();
+        }
+        let active = active_tab.map(|tab| tab.id.clone());
+        self.new_tab_linger.follow(
+            &mut self.new_tab_linger_task,
             &self.state,
             &self.window_id,
             active.as_ref(),
-            |tab| {
-                host.tab_native_views(tab.clone())
-                    .is_some_and(|views| views.page_view.is_some())
-            },
-            motion_clock::now(),
+            &self.host,
+            |v| &mut v.new_tab_linger,
+            cx,
         );
-        if self.new_tab_linger.over(active.as_ref()).is_none() {
-            self.new_tab_linger_task = None;
-        }
-        let Some(lingering) = started else {
-            return;
-        };
-        let consent = ardia_telemetry::consent_now();
-        self.new_tab_linger_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(crate::window::new_tab_linger::LINGER)
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                let ended = ardia_telemetry::counts::counting_under(consent, || {
-                    view.new_tab_linger.expire(&lingering, motion_clock::now())
-                });
-                if ended {
-                    cx.notify();
-                }
-            });
-        }));
     }
 
     fn restore_page_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -4918,9 +4910,13 @@ impl BrowserWindowView {
                 .and_then(|v| v.page_view)
                 .filter(|_| !drawn_page);
             let devtools = views.as_ref().and_then(|v| v.devtools_view);
+            let page_bg = crate::window::ntp_reveal::page_attach_background(
+                tab.live.loading || self.ntp_reveal.is_holding(&tab.id),
+                &self.look,
+            );
             let page = self
                 .natives
-                .attach(&tab.id, false, handle, background, window, cx);
+                .attach(&tab.id, false, handle, page_bg, window, cx);
             if let Some(view) = &page {
                 view.set_scales_by_layer(tab.live.peek);
             }
@@ -5250,7 +5246,7 @@ impl BrowserWindowView {
                     &tab.id,
                 );
             }
-            live
+            self.ntp_reveal.wrap(&tab.id, live)
         };
         if let Some(full) = self.full_screen_page() {
             let local = Rect::new(0.0, 0.0, page.w, page.h);

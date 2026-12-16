@@ -23,6 +23,7 @@ pub mod leaving_key;
 pub mod motion;
 pub mod native_views;
 pub mod new_tab_linger;
+pub mod ntp_reveal;
 pub mod page_full_screen;
 pub mod page_overlays;
 pub mod panes;
