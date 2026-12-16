@@ -82,7 +82,8 @@ impl Tx<'_> {
                         None => has_outside = true,
                     }
                 }
-                let placement = if !mixed_groups
+                let placement = if !contiguous
+                    && !mixed_groups
                     && has_outside
                     && let Some(gid) = inside_group
                 {

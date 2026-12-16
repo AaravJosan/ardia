@@ -1155,27 +1155,42 @@ fn state_refusals_name_the_entry() {
 
 #[test]
 fn a_split_of_a_loose_tab_and_a_tab_from_the_middle_of_a_group_keeps_the_group_whole() {
-    for (members, pairs, whole_groups) in [
+    for (members, nested, pairs, whole_groups) in [
         (
             vec![("x", 0), ("c", 0), ("s", 0)],
+            true,
             vec![(0, 3)],
             vec![vec![2, 3, 4]],
         ),
         (
             vec![("z", 0), ("c", 1), ("d", 1)],
+            true,
             vec![(0, 3)],
             vec![vec![2, 3, 4], vec![3, 4]],
         ),
         (
             vec![("g1", 0), ("c", 0), ("g3", 0)],
+            true,
             vec![(0, 2), (1, 3)],
             vec![vec![2, 3, 4]],
         ),
-        (vec![("c", 1), ("s", 0)], vec![(0, 2)], vec![vec![2, 3]]),
+        (
+            vec![("c", 1), ("s", 0)],
+            true,
+            vec![(0, 2)],
+            vec![vec![2, 3]],
+        ),
         (
             vec![("c", 1), ("d", 1), ("o", 0)],
+            true,
             vec![(0, 2), (1, 3)],
             vec![vec![2, 3]],
+        ),
+        (
+            vec![("p", 0), ("q", 0), ("r", 1), ("s", 1), ("t", 1)],
+            false,
+            vec![(2, 4), (3, 0), (5, 1)],
+            vec![],
         ),
     ] {
         let mut w = World::new();
@@ -1183,7 +1198,7 @@ fn a_split_of_a_loose_tab_and_a_tab_from_the_middle_of_a_group_keeps_the_group_w
         let mut groups = vec![LayoutGroup::default()];
         if members.iter().any(|&(_, group)| group == 1) {
             groups.push(LayoutGroup {
-                parent: Some(0),
+                parent: nested.then_some(0),
                 ..LayoutGroup::default()
             });
         }
@@ -1230,6 +1245,13 @@ fn a_split_of_a_loose_tab_and_a_tab_from_the_middle_of_a_group_keeps_the_group_w
                 spots.windows(2).all(|pair| pair[1] == pair[0] + 1),
                 "{spots:?}"
             );
+        }
+        for _ in 0..2 {
+            w.act(Action::SetPin {
+                tab: order[0].clone(),
+                pin: None,
+            });
+            assert_eq!(w.order(&win), order);
         }
     }
 }
