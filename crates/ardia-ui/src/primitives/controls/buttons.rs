@@ -755,7 +755,7 @@ impl PillButton {
         let quiet = self
             .bar
             .as_ref()
-            .filter(|_| !enabled)
+            .filter(|_| self.activity.disabled)
             .map(|bar| crate::primitives::theme_bridge::hsla(bar.theme.quiet_bar_glyph()));
         let primary = self.primary && quiet.is_none();
         let look = pill_look(&self.p, tone, primary, pressed, hovered);
@@ -828,7 +828,7 @@ impl PillButton {
                     .when(self.activity.loading, |icon| icon.opacity(0.))
             }))
             .when(self.activity.loading, |body| {
-                body.child(button_spinner(look.text))
+                body.child(button_spinner(ink))
             });
         let tip = self.icon_only.then(|| self.title.clone());
         block_disabled_mouse(

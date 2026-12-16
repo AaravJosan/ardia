@@ -41,6 +41,13 @@ impl NtpReveal {
         }
     }
 
+    pub fn retain(&mut self, mut keep: impl FnMut(&TabId) -> bool) {
+        self.was_ntp.retain(&mut keep);
+        if self.holding.as_ref().is_some_and(|hold| !keep(&hold.tab)) {
+            self.clear();
+        }
+    }
+
     pub fn sync<V: 'static>(
         &mut self,
         active: Option<&Tab>,
@@ -56,6 +63,9 @@ impl NtpReveal {
             return self.clear();
         }
         if self.was_ntp.remove(&tab.id) && crate::pages::InternalPage::of(&tab.url).is_none() {
+            if !tab.live.loading && !tab.title.is_empty() {
+                return self.clear();
+            }
             let target = tab.id.clone();
             self.holding = Some(Hold {
                 tab: target.clone(),
@@ -177,6 +187,19 @@ mod tests {
             );
             assert!(h.reveal.sync(Some(&ready), |v| &mut v.reveal, cx));
             assert!(!h.reveal.is_holding(&id));
+
+            let bg_ntp = make_tab("t2", "", "", false, 0.0);
+            h.reveal.sync(Some(&bg_ntp), |v| &mut v.reveal, cx);
+            let bg_done = make_tab("t2", "https://example.com", "Example Domain", false, 0.0);
+            assert!(!h.reveal.sync(Some(&bg_done), |v| &mut v.reveal, cx));
+            assert!(!h.reveal.is_holding(&TabId::new("t2")));
+
+            let closed_ntp = make_tab("t3", "", "", false, 0.0);
+            h.reveal.sync(Some(&closed_ntp), |v| &mut v.reveal, cx);
+            h.reveal.retain(|tab| tab != &TabId::new("t3"));
+            let reopened = make_tab("t3", "https://example.com", "", true, 0.1);
+            assert!(!h.reveal.sync(Some(&reopened), |v| &mut v.reveal, cx));
+            assert!(!h.reveal.is_holding(&TabId::new("t3")));
         });
     }
 }

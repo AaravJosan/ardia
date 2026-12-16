@@ -101,7 +101,7 @@ pub(super) fn shortcut_key_fields(
             .id(SharedString::from(format!("{prefix}:{id}")))
             .a11y_button(format!(
                 "{}, {}",
-                entry.title,
+                shortcut_label(id, &entry.title),
                 if recording {
                     crate::i18n::t("Type Shortcut").to_owned()
                 } else if entry.shown.is_empty() {
@@ -134,7 +134,7 @@ pub(super) fn shortcut_key_fields(
             .child({
                 let empty = !recording && entry.shown.is_empty();
                 let text = if recording {
-                    SharedString::new_static("Type Shortcut")
+                    crate::i18n::text("Type Shortcut")
                 } else if empty {
                     SharedString::new_static("—")
                 } else {

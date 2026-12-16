@@ -933,7 +933,7 @@ fn native_rows(
         .when(show_divider, |this| {
             let lift = tiles_above == Some(true) && !pinned_rows;
             let align = if tiles_above.is_none() && !pinned_rows {
-                divider_toolbar_align(c)
+                empty_divider_align(c, profile)
             } else {
                 0.0
             };

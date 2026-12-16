@@ -651,8 +651,12 @@ fn speaker(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
         return None;
     }
     let (w, h) = STATUS_GLYPH_FRAME;
-    let slot_w = c.points(w);
-    let slot_h = c.look.icon_points(h);
+    let slot_w = c.points(if shown { row_look::CLOSE_BOX } else { w });
+    let slot_h = if shown {
+        c.points(row_look::CLOSE_BOX)
+    } else {
+        c.look.icon_points(h)
+    };
     let glyph = animated_speaker_glyph(frame, c.points(12.), c.p.text_tab);
     let content = if shown {
         speaker_badge(
