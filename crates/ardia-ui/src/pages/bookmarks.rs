@@ -261,7 +261,7 @@ impl Render for BookmarkDrag {
             .h(px(model::ROW))
             .px(px(space::ML))
             .gap(px(space::ML))
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .bg(p.row_selected)
             .opacity(model::DRAG_OPACITY)
             .flex()
@@ -907,7 +907,7 @@ fn folder_tree(
                     let marker = probe.marker();
                     div()
                         .flex_none()
-                        .rounded(px(radius::control()))
+                        .rounded(px(radius::badge()))
                         .when(highlighted, |this| this.bg(drop_target(&p)))
                         .child(tree_row(
                             ctx.host.as_ref(),
@@ -960,7 +960,7 @@ pub fn tree_row(
     crate::primitives::list::ListRow::surface(
         id.clone(),
         row.title.clone(),
-        radius::control(),
+        radius::badge(),
         move |_, window, cx| on_select(window, cx),
     )
     .debug_selector(move || selector)
@@ -1201,7 +1201,7 @@ fn list_card(
         .h_full()
         .flex()
         .flex_col()
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
         .bg(p.group_box)
         .border(px(0.5))
         .border_color(p.group_stroke)
@@ -1404,7 +1404,7 @@ fn bookmark_row(
             .when(top, |this| this.top(px(-model::DROP_LINE / 2.)))
             .when(!top, |this| this.bottom(px(-model::DROP_LINE / 2.)))
     };
-    crate::primitives::list::ListRow::base(("bookmark-row", row.index), radius::tile())
+    crate::primitives::list::ListRow::base(("bookmark-row", row.index), radius::control())
         .debug_selector({
             let title = row.title.clone();
             move || format!("bookmark-row:{title}")
@@ -1583,7 +1583,7 @@ fn undo_toast(ctx: &PageCtx, count: usize) -> AnyElement {
                 .max_w(px(420.))
                 .px(px(space::XL))
                 .py(px(space::ML))
-                .rounded(px(radius::panel()))
+                .rounded(px(radius::card()))
                 .bg(p.toast_fill)
                 .border(px(0.5))
                 .border_color(p.popover_border)

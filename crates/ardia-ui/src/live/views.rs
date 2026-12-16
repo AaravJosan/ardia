@@ -319,7 +319,7 @@ pub fn calendar_preview(
                     .flex()
                     .items_center()
                     .gap(px(space::M))
-                    .child(div().size(px(7.)).rounded(px(radius::control() / 2.)).bg(hex_color(&e.color)))
+                    .child(div().size(px(7.)).rounded(px(radius::badge() / 2.)).bg(hex_color(&e.color)))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(crate::primitives::tokens::type_size::small())).text_color(p.text_secondary).child(super::alert_title(e).to_owned()))
                     .child(div().text_size(px(crate::primitives::tokens::type_size::caption())).text_color(p.text_tertiary).child(crate::i18n::t("All day")))
             }))
@@ -647,7 +647,7 @@ pub fn meeting_alert(
                     .child(
                         div()
                             .size(px(tokens::CALENDAR_DOT))
-                            .rounded(px(radius::control() / 2.))
+                            .rounded(px(radius::badge() / 2.))
                             .bg(hex_color(&event.color)),
                     )
                     .child(
@@ -823,7 +823,7 @@ pub fn calendar_card(c: &crate::window::chrome::Chrome, tab: &Tab) -> Option<Any
     Some(
         div()
             .p(px(space::L))
-            .rounded(px(radius::panel()))
+            .rounded(px(radius::card()))
             .bg(crate::primitives::theme_bridge::hsla(theme.roles.panel))
             .border(px(0.5))
             .border_color(crate::primitives::theme_bridge::hsla(

@@ -44,7 +44,7 @@ impl Gallery {
                     .flex_1()
                     .min_w_0()
                     .h(px(64.))
-                    .rounded(px(radius::panel()))
+                    .rounded(px(radius::card()))
                     .overflow_hidden()
                     .flex()
                     .items_center()
@@ -52,7 +52,7 @@ impl Gallery {
                     .child(crate::primitives::glass::vibrancy_backdrop(
                         gpui::VisualEffectMaterial::Sidebar,
                         "sample-base",
-                        radius::panel(),
+                        radius::card(),
                         true,
                         if index == 1 {
                             gpui::BackdropAppearance::Dark
@@ -74,7 +74,7 @@ impl Gallery {
                         div().bg(role.tint(p.glass_panel_tint))
                     } else {
                         crate::primitives::glass::liquid_glass_shell(
-                            radius::control(),
+                            radius::badge(),
                             role.tint(p.glass_panel_tint),
                         )
                     }
@@ -83,7 +83,7 @@ impl Gallery {
                 };
                 let plate = plate
                     .relative()
-                    .rounded(px(radius::control()))
+                    .rounded(px(radius::badge()))
                     .px(px(space::L))
                     .py(px(space::S))
                     .text_color(p.text)

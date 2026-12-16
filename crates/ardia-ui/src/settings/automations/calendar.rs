@@ -306,7 +306,7 @@ fn calendar_list(
                 .icon(
                     div()
                         .size(px(10.))
-                        .rounded(px(crate::primitives::tokens::radius::control()))
+                        .rounded(px(crate::primitives::tokens::radius::badge()))
                         .bg(color_of(&calendar.color, p.text_tertiary)),
                 )
                 .title_element(

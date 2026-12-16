@@ -69,7 +69,7 @@ pub fn popup_size(popup: &ExtensionPopupView) -> (f32, f32) {
 }
 
 pub fn popup_corners() -> Corners<Pixels> {
-    Corners::all(px(radius::panel()))
+    Corners::all(px(radius::card()))
 }
 
 pub fn popup_origin(anchor: (f32, f32, f32, f32), width: f32, window_width: f32) -> (f32, f32) {
@@ -129,18 +129,18 @@ pub fn extension_popup(
         .h(px(height))
         .occlude()
         .opacity(if popup.sized { 1.0 } else { 0.0 })
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
         .child(
             div()
                 .size_full()
-                .rounded(px(radius::panel()))
+                .rounded(px(radius::card()))
                 .overflow_hidden()
                 .children(body),
         );
     let card = if sized {
         crate::primitives::appear::rise(
             "extension-popup-in",
-            crate::content::web_slot::page_hole_shell(card, radius::panel()),
+            crate::content::web_slot::page_hole_shell(card, radius::card()),
             crate::primitives::appear::Rise::lift(false),
         )
     } else {

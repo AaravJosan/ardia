@@ -84,7 +84,7 @@ fn linked_rows_paint_their_own_inner_corners_on_hover(cx: &mut TestAppContext) {
             let inset = spacing(space::XS);
             let expected = row.inset(px(inset)).scale(scale);
             let scene = window.rendered_scene().flatten_groups();
-            let inner = px(radius::panel() - THICK_HAIRLINE - inset).scale(scale);
+            let inner = px(radius::card() - THICK_HAIRLINE - inset).scale(scale);
             let corners = expected.inset(gpui::ScaledPixels(1.));
             let mut seen = [false; 4];
             for fill in scene.quads.iter().filter(|q| q.bounds == expected) {

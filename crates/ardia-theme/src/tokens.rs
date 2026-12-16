@@ -1046,7 +1046,7 @@ pub mod toast_layout {
 
 pub mod tooltip {
     pub const PAD_X: f32 = 6.5;
-    pub const RADIUS: f32 = super::radius::CONTROL;
+    pub const RADIUS: f32 = super::radius::BADGE;
 }
 
 pub const fn concentric(outer: f32, inset: f32) -> f32 {

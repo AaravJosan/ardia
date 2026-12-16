@@ -179,7 +179,7 @@ fn file_drop(view: &ImportWindowView) -> gpui::AnyElement {
             }
         })
         .h(px(DROP_HEIGHT))
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
         .border(px(1.))
         .border_dashed()
         .border_color(p.group_stroke)

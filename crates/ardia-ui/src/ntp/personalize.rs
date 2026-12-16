@@ -24,7 +24,7 @@ pub const GLYPH: f32 = 14.0;
 pub const GLYPH_DROP: f32 = 1.5;
 pub const PANEL_WIDTH: f32 = 432.0;
 pub const PANEL_PRIORITY: usize = 3;
-pub const PANEL_RADIUS: f32 = ardia_theme::tokens::radius::PANEL;
+pub const PANEL_RADIUS: f32 = ardia_theme::tokens::radius::CARD;
 pub const PANEL_GAP_ABOVE_BUTTON: f32 = 8.0;
 pub const PANEL_PAD: f32 = 16.0;
 pub const SWATCH: f32 = 28.0;
@@ -180,7 +180,10 @@ fn mini_window(kind: TabLayout, side: SidebarSide, p: &Palette) -> AnyElement {
     let page = div()
         .flex_1()
         .m(px(page_margin))
-        .rounded(px(concentric(radius::tile(), page_margin + frame_border)))
+        .rounded(px(concentric(
+            radius::control(),
+            page_margin + frame_border,
+        )))
         .border(px(0.5))
         .border_color(p.hairline)
         .bg(p.group_fill);
@@ -193,7 +196,7 @@ fn mini_window(kind: TabLayout, side: SidebarSide, p: &Palette) -> AnyElement {
     };
     div()
         .h(px(LAYOUT_PREVIEW))
-        .rounded(px(radius::tile()))
+        .rounded(px(radius::control()))
         .overflow_hidden()
         .border(px(frame_border))
         .border_color(p.hairline)
@@ -223,7 +226,7 @@ fn layout_card(
         .gap(px(space::ML))
         .flex()
         .flex_col()
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
         .border(px(1.))
         .border_color(if selected {
             p.ring_radio_border

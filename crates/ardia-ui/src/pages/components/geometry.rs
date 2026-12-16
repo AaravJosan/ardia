@@ -95,7 +95,7 @@ impl Gallery {
                             .h(px(space::HUGE * 2.))
                             .justify_center()
                             .bg(p.panel)
-                            .rounded(px(radius::tile())),
+                            .rounded(px(radius::control())),
                     )
             }));
         let bars = scale.map(|(name, value)| {
@@ -107,7 +107,7 @@ impl Gallery {
                     div()
                         .w(px(value))
                         .h(px(space::XL))
-                        .rounded(px(radius::control()))
+                        .rounded(px(radius::badge()))
                         .bg(p.accent),
                 ),
             )
@@ -250,7 +250,7 @@ impl Gallery {
                         .justify_center()
                         .items_center()
                         .h(px(156.))
-                        .rounded(px(radius::panel()))
+                        .rounded(px(radius::card()))
                         .bg(p.group_fill)
                         .child(
                             div()
@@ -258,7 +258,7 @@ impl Gallery {
                                 .justify_center()
                                 .items_center()
                                 .bg(p.panel)
-                                .rounded(px(radius::panel()))
+                                .rounded(px(radius::card()))
                                 .border(px(border::DIVIDER))
                                 .border_color(p.popover_border)
                                 .w(px(170.))
@@ -317,7 +317,7 @@ impl Gallery {
                     .min_w(px(COLUMN_MIN))
                     .max_w_full()
                     .bg(p.control)
-                    .rounded(px(radius::tile()))
+                    .rounded(px(radius::control()))
                     .p(px(space::XL))
                     .child(
                         row()
@@ -403,7 +403,7 @@ impl Gallery {
                         .child(
                             row()
                                 .h(px(height))
-                                .rounded(px(radius::tile()))
+                                .rounded(px(radius::control()))
                                 .px(px(space::L))
                                 .bg(p.control)
                                 .child(icon(Icon::Globe, panel::ICON_SIZE, p.icon))

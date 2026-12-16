@@ -15,7 +15,7 @@ use crate::window::chrome::Chrome;
 
 pub const HEIGHT: f32 = 34.0;
 pub const BUTTON: f32 = 24.0;
-pub const BUTTON_RADIUS: f32 = 6.0;
+pub const BUTTON_RADIUS: f32 = ardia_theme::tokens::radius::TOOLBAR;
 pub fn url_size() -> f32 {
     crate::primitives::tokens::type_size::caption()
 }

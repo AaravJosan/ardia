@@ -242,7 +242,7 @@ fn group(p: &Palette, title: &'static str, detail: impl Into<SharedString>, cont
     let surface = content
         .p(px(space::XL))
         .bg(p.group_fill)
-        .rounded(px(radius::panel()));
+        .rounded(px(radius::card()));
     titled(p, title, detail, surface)
 }
 

@@ -698,7 +698,7 @@ impl SwipeOverlay {
                     div()
                         .size(px(16.0 * k))
                         .flex_none()
-                        .rounded(px(radius::control() * k))
+                        .rounded(px(radius::badge() * k))
                         .overflow_hidden()
                         .child(render_favicon(&favicon, 16.0 * k, &p)),
                 )

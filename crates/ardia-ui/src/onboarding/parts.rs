@@ -206,7 +206,7 @@ pub fn check_ring(on: bool, small: bool, ink: &Ink) -> AnyElement {
 
 pub fn panel(ink: &Ink) -> gpui::Div {
     div()
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
         .border(px(PANEL_BORDER))
         .border_color(ink.tile_border)
 }
@@ -218,14 +218,14 @@ fn panel_overlay() -> gpui::Div {
         .left(px(-PANEL_BORDER))
         .right(px(-PANEL_BORDER))
         .bottom(px(-PANEL_BORDER))
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
 }
 
 pub fn icon_box(side: f32, ink: &Ink) -> gpui::Div {
     div()
         .flex_none()
         .size(px(side))
-        .rounded(px(radius::tile()))
+        .rounded(px(radius::control()))
         .bg(ink.icon_container)
         .flex()
         .items_center()
@@ -441,7 +441,7 @@ fn role_tile(
             div()
                 .absolute()
                 .inset_0()
-                .rounded(px(concentric(radius::panel(), PANEL_BORDER)))
+                .rounded(px(concentric(radius::card(), PANEL_BORDER)))
                 .border(px(width))
                 .border_color(color),
         )
@@ -479,8 +479,8 @@ pub enum SegmentSize {
 impl SegmentSize {
     fn geometry(self) -> (f32, f32) {
         match self {
-            Self::Regular => (radius::panel(), space::XS),
-            Self::Compact => (radius::tile(), space::XXS),
+            Self::Regular => (radius::card(), space::XS),
+            Self::Compact => (radius::control(), space::XXS),
         }
     }
 

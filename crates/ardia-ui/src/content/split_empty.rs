@@ -28,8 +28,8 @@ use crate::window::layout::Rect;
 
 pub const EMPTY_STATE_WIDTH: f32 = 420.0;
 pub const SPLIT_ROW_HEIGHT: f32 = 36.0;
-pub const SPLIT_ROW_RADIUS: f32 = 10.0;
-pub const EMPTY_STATE_RADIUS: f32 = 16.0;
+pub const SPLIT_ROW_RADIUS: f32 = ardia_theme::tokens::radius::CONTROL;
+pub const EMPTY_STATE_RADIUS: f32 = ardia_theme::tokens::radius::CARD;
 pub const PANE_PADDING: f32 = 16.0;
 pub const PANEL_PADDING_Y: f32 = 10.0;
 pub const HEADER_HEIGHT: f32 = 4.0 + 16.0 + 10.0 + SPLIT_ROW_HEIGHT;

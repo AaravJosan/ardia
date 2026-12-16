@@ -123,7 +123,7 @@ fn mac_stops(sidebar_keys: Option<&str>) -> Vec<TourStop> {
             body: "Everything else is in the menu bar and in Settings (⌘,). You can take this tour again from the Help menu.".to_owned(),
             anchor: None,
             placement: Placement::Below,
-            radius: radius::tile(),
+            radius: radius::control(),
             pad: 4.0,
         },
     ]

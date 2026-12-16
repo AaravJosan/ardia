@@ -870,7 +870,7 @@ fn missing_notice(name: &str, p: &crate::look::Palette) -> gpui::AnyElement {
         .mb(px(space::L))
         .px(px(space::L))
         .py(px(space::M))
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
         .border(px(1.))
         .border_color(p.group_stroke)
         .bg(p.group_box)
@@ -926,7 +926,7 @@ fn command(text: String) -> Msg {
 fn selectable(selected: bool, p: &crate::look::Palette) -> gpui::Div {
     let selected_fill = p.form_accent.opacity(0x26 as f32 / 255.0);
     div()
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
         .border(px(if selected { 2.0 } else { 1.0 }))
         .border_color(if selected {
             p.form_accent
@@ -1298,7 +1298,7 @@ fn profiles_body(view: &ImportWindowView) -> gpui::AnyElement {
             .child(
                 div()
                     .rounded(px(ardia_theme::tokens::concentric(
-                        ardia_theme::tokens::radius::panel(),
+                        ardia_theme::tokens::radius::card(),
                         ardia_theme::tokens::space::XXS,
                     )))
                     .bg(p.group_box)
@@ -1326,7 +1326,7 @@ fn profiles_body(view: &ImportWindowView) -> gpui::AnyElement {
         .child(
             div()
                 .rounded(px(ardia_theme::tokens::concentric(
-                    ardia_theme::tokens::radius::panel(),
+                    ardia_theme::tokens::radius::card(),
                     ardia_theme::tokens::space::XXS,
                 )))
                 .bg(p.group_box)
@@ -1561,7 +1561,7 @@ fn category_row(stage: &ImportStage, p: &crate::look::Palette) -> gpui::AnyEleme
         .flex()
         .items_center()
         .gap(px(space::L))
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
         .border(px(if active { 2.0 } else { 1.0 }))
         .border_color(if active {
             p.form_accent

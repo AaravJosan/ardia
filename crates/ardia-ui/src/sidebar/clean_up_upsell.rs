@@ -17,7 +17,7 @@ use crate::primitives::icons::{Icon, icon};
 use crate::window::chrome::Chrome;
 
 pub const CARD_TOP: f32 = 10.0;
-pub const CARD_RADIUS: f32 = 12.0;
+pub const CARD_RADIUS: f32 = ardia_theme::tokens::radius::CARD;
 pub const CARD_PAD: f32 = 10.0;
 pub const CARD_GAP: f32 = 6.0;
 

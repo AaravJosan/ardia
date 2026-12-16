@@ -396,7 +396,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
             this.child(
                 div()
                     .px(px(5.))
-                    .rounded(px(radius::control()))
+                    .rounded(px(radius::badge()))
                     .border(px(1.))
                     .border_color(colors.draft)
                     .text_size(px(crate::primitives::tokens::type_size::tiny()))
@@ -546,7 +546,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
                 let border = parsed.map(|c| c.opacity(0.45)).unwrap_or(colors.badge_ring);
                 div()
                     .px(px(5.))
-                    .rounded(px(radius::control()))
+                    .rounded(px(radius::badge()))
                     .border(px(1.))
                     .border_color(border)
                     .bg(fill)
@@ -559,7 +559,7 @@ fn pr_preview(ctx: &CardContext, folder: &str, item: &LiveItem) -> AnyElement {
                 this.child(
                     div()
                         .px(px(5.))
-                        .rounded(px(radius::control()))
+                        .rounded(px(radius::badge()))
                         .border(px(1.))
                         .border_color(colors.badge_ring)
                         .bg(colors.chip)

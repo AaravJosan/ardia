@@ -44,7 +44,7 @@ const LIVE_DOT: f32 = 6.0;
 const BUTTON: f32 = 24.0;
 
 pub fn close_corner_inset() -> f32 {
-    (radius::panel() - radius::control()).max(TRAILING_INSET)
+    (radius::card() - radius::badge()).max(TRAILING_INSET)
 }
 const TITLE_HEIGHT: f32 = 16.0;
 const ARTIST_HEIGHT: f32 = 14.0;
@@ -857,8 +857,8 @@ fn stack_row(
         .relative()
         .size_full()
         .group(group.clone())
-        .child(surface(c, radius::panel(), false))
-        .child(press_overlay(c, group.clone(), radius::panel()))
+        .child(surface(c, radius::card(), false))
+        .child(press_overlay(c, group.clone(), radius::card()))
         .child(
             div()
                 .absolute()
@@ -877,7 +877,7 @@ fn stack_row(
                             this.cursor_pointer()
                                 .group_active(group, |s| s.scale(press_scale::CONTROL))
                         })
-                        .child(art_tile(c, tab, session, STACK_ART, radius::control())),
+                        .child(art_tile(c, tab, session, STACK_ART, radius::badge())),
                 )
                 .child(
                     div()
@@ -926,7 +926,7 @@ fn stack_row(
         id,
         element,
         enabled,
-        radius::panel(),
+        radius::card(),
         Some((motion_key.to_owned(), index)),
     )
 }
@@ -954,7 +954,7 @@ fn icon_button(
         glyph_selector: None,
     }
     .render(c.host.as_ref(), c.p, run);
-    keyboard_switch(c, element_id, element, enabled, radius::control(), holds)
+    keyboard_switch(c, element_id, element, enabled, radius::badge(), holds)
 }
 
 fn act(c: &Chrome, tab: &TabId, action: MediaAction) -> impl Fn(&mut Window, &mut App) + 'static {
@@ -1215,7 +1215,7 @@ fn row(
                 .debug_selector(|| "sidebar-player-art".into())
                 .flex_none()
                 .size(px(ART))
-                .rounded(px(radius::control()))
+                .rounded(px(radius::badge()))
                 .overflow_hidden()
                 .bg(tokens.art_placeholder)
                 .flex()
@@ -1229,7 +1229,7 @@ fn row(
                     Some(image) => this.child(
                         img(image)
                             .size(px(ART))
-                            .rounded(px(radius::control()))
+                            .rounded(px(radius::badge()))
                             .object_fit(ObjectFit::Cover),
                     ),
                     None => this.child(render_favicon(&c.favicon(tab), 16.0, c.p)),
@@ -1297,7 +1297,7 @@ fn row(
         return element.into_any_element();
     };
     let holds = (step.expanded && step.slot_expanded).then(|| (motion_key.to_owned(), PILL_HOLD));
-    keyboard_switch(c, id, element, true, radius::control(), holds)
+    keyboard_switch(c, id, element, true, radius::badge(), holds)
 }
 
 fn sidebar_tick_ms(
@@ -1359,7 +1359,7 @@ fn time_left(c: &Chrome, key: &str, tab: &TabId, session: &Session, enabled: boo
                     run(window, cx);
                 })
         });
-    keyboard_switch(c, id, element, enabled, radius::control(), None)
+    keyboard_switch(c, id, element, enabled, radius::badge(), None)
 }
 
 fn shown_players(c: &Chrome, profile: &ProfileId) -> Vec<Player> {
@@ -1585,7 +1585,7 @@ fn card(
     let shrink = chips_width * (1.0 - step.p.clamp(0.0, 1.0));
     let hover_key = motion_key.clone();
     let trailing_key = motion_key.clone();
-    let fill = visible.then(|| surface(c, radius::panel(), step.want));
+    let fill = visible.then(|| surface(c, radius::card(), step.want));
     let close_host = Arc::clone(c.host);
     let close_tab = tab_id.clone();
     let room = if show_time_left {
@@ -1616,7 +1616,7 @@ fn card(
             div()
                 .absolute()
                 .inset_0()
-                .rounded(px(radius::panel()))
+                .rounded(px(radius::card()))
                 .overflow_hidden()
                 .opacity(step.switch)
                 .child(

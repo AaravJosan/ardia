@@ -563,12 +563,12 @@ impl OnboardingWindowView {
                         .id("onboarding-preview-launch")
                         .debug_selector(|| "onboarding-preview-launch".into())
                         .opacity(dock.visibility)
-                        .rounded(px(radius::panel()))
+                        .rounded(px(radius::card()))
                         .when(self.demo_interactive(frame), |el| {
                             self.demo_button(
                                 el.a11y_button("Preview opening Ardia from the Dock"),
                                 Action::Launch,
-                                radius::panel(),
+                                radius::card(),
                                 window,
                                 cx,
                             )

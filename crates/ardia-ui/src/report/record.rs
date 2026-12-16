@@ -92,7 +92,7 @@ pub fn record_section(
     };
     div()
         .mt(px(space::L))
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
         .bg(p.group_box)
         .border(px(1.))
         .border_color(p.group_stroke)
@@ -152,7 +152,7 @@ fn recorded_row(
             .child(
                 div()
                     .h(px(tokens::PLAYER_HEIGHT))
-                    .rounded(px(radius::tile()))
+                    .rounded(px(radius::control()))
                     .overflow_hidden()
                     .bg(crate::primitives::theme_bridge::hsla(
                         ardia_theme::tokens::media::BACKDROP,
@@ -183,7 +183,7 @@ fn recorded_row(
         .flex_none()
         .w(px(tw))
         .h(px(th))
-        .rounded(px(radius::tile()))
+        .rounded(px(radius::control()))
         .overflow_hidden()
         .bg(crate::primitives::theme_bridge::hsla(
             ardia_theme::tokens::media::BACKDROP,
@@ -199,7 +199,7 @@ fn recorded_row(
                 .top(px(4.))
                 .right(px(4.))
                 .px(px(space::XS))
-                .rounded(px(radius::control()))
+                .rounded(px(radius::badge()))
                 .bg(p.scrim)
                 .text_size(px(crate::primitives::tokens::type_size::tiny()))
                 .line_height(px(crate::primitives::tokens::line_height::tiny()))

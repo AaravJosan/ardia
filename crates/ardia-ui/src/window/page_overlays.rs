@@ -281,7 +281,7 @@ pub enum HudShape {
 pub fn hud_radius(shape: HudShape, height: f32) -> f32 {
     match shape {
         HudShape::Capsule => height / 2.0,
-        HudShape::Tile => radius::tile(),
+        HudShape::Tile => radius::control(),
     }
 }
 
@@ -1654,7 +1654,7 @@ fn control_pill_badge(c: &Chrome, control: &ProgramControl, line: &str) -> AnyEl
         div()
             .debug_selector(|| "control-pill-app-icon".into())
             .size(px(CONTROL_DOT))
-            .rounded(px(radius::control()))
+            .rounded(px(radius::badge()))
             .overflow_hidden()
             .child(
                 gpui::img(image)
@@ -2514,7 +2514,7 @@ mod tests {
         assert!((light.status_fill.a - 0.97).abs() < 1e-4);
         assert!((light.status_text.a - 0xC7 as f32 / 255.0).abs() < 1e-4);
         assert_eq!(hud_radius(HudShape::Capsule, 28.0), 14.0);
-        assert_eq!(hud_radius(HudShape::Tile, 22.0), radius::tile());
+        assert_eq!(hud_radius(HudShape::Tile, 22.0), radius::control());
     }
 
     fn layout_of(kind: EffectiveLayout, dock: f32, peek: f32) -> ChromeLayout {

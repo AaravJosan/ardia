@@ -400,7 +400,7 @@ pub fn hover_glass_panel(
 }
 
 pub fn popover(id: impl Into<ElementId>, glass: bool, width: f32, p: &Palette) -> PagePanel {
-    menu_layout(glass_panel(id, glass, radius::panel(), p), width, p)
+    menu_layout(glass_panel(id, glass, radius::card(), p), width, p)
 }
 
 pub fn surface_popover(
@@ -410,7 +410,7 @@ pub fn surface_popover(
     p: &Palette,
 ) -> PagePanel {
     menu_layout(
-        panel_shell(id, glass, radius::panel(), p, true, PanelGlass::Surface),
+        panel_shell(id, glass, radius::card(), p, true, PanelGlass::Surface),
         width,
         p,
     )
@@ -454,7 +454,7 @@ pub const TOOLTIP_SHADOW_Y: f32 = 1.;
 pub const TOOLTIP_SHADOW_RADIUS: f32 = 4.;
 
 pub fn tooltip_above_plate_raw(text: impl Into<SharedString>, p: &Palette) -> gpui::Div {
-    let radius = ardia_theme::tokens::radius::control();
+    let radius = ardia_theme::tokens::radius::badge();
     div()
         .p(px(TOOLTIP_RING))
         .rounded(px(radius + TOOLTIP_RING))
@@ -536,7 +536,7 @@ pub fn animated_hover_card(
 }
 
 pub fn hover_card_surface(p: &Palette) -> gpui::Div {
-    card_surface(div().rounded(px(radius::panel())), CardTone::Neutral, p)
+    card_surface(div().rounded(px(radius::card())), CardTone::Neutral, p)
 }
 
 pub(crate) fn theme_panel_fill(treatment: &ardia_theme::WindowTreatment) -> gpui::Hsla {

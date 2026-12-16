@@ -35,8 +35,8 @@ pub const LABEL_PAD: f32 = 4.0;
 pub const URL_GAP: f32 = 4.0;
 pub const TITLE_LEAD: f32 = 2.0;
 pub const CLOSED_SHOWN: usize = 8;
-pub const PANEL_RADIUS: f32 = 16.0;
-pub const ROW_RADIUS: f32 = 8.0;
+pub const PANEL_RADIUS: f32 = ardia_theme::tokens::radius::PANEL;
+pub const ROW_RADIUS: f32 = ardia_theme::tokens::radius::CONTROL;
 pub const ROW_PAD: f32 = 8.0;
 pub fn title_size() -> f32 {
     crate::primitives::tokens::type_size::title()

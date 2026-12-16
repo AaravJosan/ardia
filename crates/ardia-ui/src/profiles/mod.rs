@@ -155,7 +155,7 @@ pub fn hold_plate(icon: bool, cell: f32, p: &crate::look::Palette) -> AnyElement
         (
             cell,
             tokens::HOLD_PLATE_ICON,
-            ardia_theme::tokens::radius::tile().min(cell / 2.),
+            ardia_theme::tokens::radius::control().min(cell / 2.),
         )
     } else {
         (

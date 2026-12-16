@@ -19,7 +19,7 @@ pub fn surface(
     width: f32,
     p: &Palette,
 ) -> crate::primitives::controls::PagePanel {
-    glass_panel(id, p.glass, radius::panel(), p)
+    glass_panel(id, p.glass, radius::card(), p)
         .w(px(width))
         .flex()
         .flex_col()
@@ -85,7 +85,7 @@ pub fn pill_with(
         .flex_none()
         .h(px(PILL_HEIGHT))
         .px(px(space::L))
-        .rounded(px(radius::tile()))
+        .rounded(px(radius::control()))
         .flex()
         .items_center()
         .justify_center()
@@ -133,7 +133,7 @@ pub fn value_button(
         .h(px(VALUE_HEIGHT))
         .pl(px(space::M))
         .pr(px(VALUE_PAD))
-        .rounded(px(radius::control()))
+        .rounded(px(radius::badge()))
         .flex()
         .items_center()
         .gap(px(space::XS))
@@ -153,7 +153,7 @@ pub fn icon_tile(glyph: Icon, fill: Hsla, ink: Hsla) -> AnyElement {
     div()
         .flex_none()
         .size(px(28.))
-        .rounded(px(radius::tile()))
+        .rounded(px(radius::control()))
         .bg(fill)
         .flex()
         .items_center()

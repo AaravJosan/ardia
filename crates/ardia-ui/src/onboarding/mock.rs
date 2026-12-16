@@ -1600,7 +1600,7 @@ fn new_tab_page(k: Kit, top: f32, width: f32) -> AnyElement {
                 .flex_row()
                 .gap(px(space::XL * s))
                 .children(TABS.iter().take(6).map(|tb| {
-                    k.paint_surface(div().size(px(46.0 * s)), radius::panel())
+                    k.paint_surface(div().size(px(46.0 * s)), radius::card())
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1879,7 +1879,7 @@ fn keycap(k: Kit, x: f32, y: f32, label: &str, opacity: f32, scale: f32) -> AnyE
                 .min_w(px(38.0 * s))
                 .h(px(24.0 * s))
                 .px(px(space::M * s))
-                .rounded(px(radius::control() * s))
+                .rounded(px(radius::badge() * s))
                 .bg(c(t.control))
                 .border(px(1.0))
                 .border_color(c(t.control_border))
@@ -2074,7 +2074,7 @@ fn suggestion_row(k: Kit, sg: &Suggestion, sel: bool, opacity: f32, dy: f32) -> 
     div()
         .h(px(SUGGESTION_H * s))
         .mt(px(dy))
-        .rounded(px(radius::tile() * s))
+        .rounded(px(radius::control() * s))
         .px(px(SUGGESTION_PAD_X * s))
         .flex()
         .flex_row()
@@ -2132,7 +2132,7 @@ fn suggestion_list(k: Kit, t: &Tracker, rows: &[Suggestion], ms: f32) -> AnyElem
 fn selected_url(k: Kit) -> AnyElement {
     div()
         .flex_shrink(1.)
-        .rounded(px(radius::CONTROL * k.g.s))
+        .rounded(px(radius::BADGE * k.g.s))
         .bg(c(k.look.t.selection))
         .child(k.label(
             TITLE,
@@ -2322,11 +2322,7 @@ fn cmdl_field(k: Kit, t: &Tracker, opts: &SceneOpts) -> AnyElement {
             k,
             trip.rect,
             trip.scale,
-            if field {
-                radius::panel()
-            } else {
-                radius::SHEET
-            },
+            if field { radius::card() } else { radius::SHEET },
             vec![
                 input_row(k, if field { 40.0 } else { 52.0 }, vec![selected_url(k)]),
                 divider(k),
@@ -2700,12 +2696,12 @@ fn switcher(k: Kit, accent: RgbaColor, opacity: f32) -> AnyElement {
             div()
                 .w(px(CARD * s))
                 .p(px(space::XS * s))
-                .rounded(px(radius::panel() * s))
+                .rounded(px(radius::card() * s))
                 .when(focused, |this| this.bg(c(k.look.t.command_bar_selected)))
                 .child(
                     div()
                         .h(px(SHOT * s))
-                        .rounded(px(radius::tile() * s))
+                        .rounded(px(radius::control() * s))
                         .bg(c(k.look.page))
                         .border(px(if focused { 2.0 * s } else { (1.0 * s).max(0.5) }))
                         .border_color(c(if focused { accent } else { k.look.t.divider }))
@@ -2966,14 +2962,14 @@ fn away_to_desktop(
 fn app_window(k: Kit, rect: Rect, children: Vec<AnyElement>) -> AnyElement {
     let edge = RgbaColor::hexa(if k.look.dark { 0xFFFFFF26 } else { 0x0000001F });
     let s = k.g.s;
-    window_frame(k, edge, radius::panel())
+    window_frame(k, edge, radius::card())
         .left(px(rect.x * s))
         .top(px(rect.y * s))
         .w(px(rect.w * s))
         .h(px(rect.h * s))
         .child(
             fill()
-                .rounded(px(radius::panel() * s))
+                .rounded(px(radius::card() * s))
                 .overflow_hidden()
                 .children(children),
         )
@@ -3014,7 +3010,7 @@ fn mini_ardia(
         );
     let body = card_content.unwrap_or_else(|| page(ck, &NOTES, TOOLBAR_H, card.w, None));
     let mut children: Vec<AnyElement> = vec![
-        backdrop(k, radius::panel()).into_any_element(),
+        backdrop(k, radius::card()).into_any_element(),
         lights(k, 25.0, LIGHTS_TOOLBAR).into_any_element(),
     ];
     children.extend(extra);
@@ -3302,7 +3298,7 @@ fn ad_box(k: Kit, h: f32, opacity: f32, scale: f32) -> Div {
     let l = k.look;
     div()
         .h(px(h * s * scale))
-        .rounded(px(radius::tile() * s))
+        .rounded(px(radius::control() * s))
         .bg(l.pick([0xF6F1DE, 0x2A2719]))
         .border(px(0.5))
         .border_color(l.pick([0xE2D6A8, 0x5A5130]))
@@ -3400,7 +3396,7 @@ fn block(k: Kit, t: &Tracker, opts: &SceneOpts, on: bool) -> AnyElement {
         .bottom(px(18.0 * s - banner_y))
         .opacity(banner_o.clamp(0.0, 1.0))
         .child(
-            mock_surface(k, radius::panel(), (0.5, 0.14), 16.0, 4.0, None, None)
+            mock_surface(k, radius::card(), (0.5, 0.14), 16.0, 4.0, None, None)
                 .h(px(52.0 * s))
                 .flex()
                 .flex_row()
@@ -3417,7 +3413,7 @@ fn block(k: Kit, t: &Tracker, opts: &SceneOpts, on: bool) -> AnyElement {
                     div()
                         .h(px(28.0 * s))
                         .px(px(space::L * s))
-                        .rounded(px(radius::tile() * s))
+                        .rounded(px(radius::control() * s))
                         .bg(c(k.look.t.go_button))
                         .flex()
                         .items_center()
@@ -3584,7 +3580,7 @@ fn links(k: Kit, phase: f32, opts: &SceneOpts, little: bool) -> AnyElement {
         chat,
         vec![
             fill()
-                .rounded(px((radius::panel() * s - FRAME_BORDER).max(0.)))
+                .rounded(px((radius::card() * s - FRAME_BORDER).max(0.)))
                 .bg(l.pick([0xFFFFFF, 0x1E1E1E]))
                 .into_any_element(),
             lights(k, 20.0, 20.0).into_any_element(),
@@ -3622,7 +3618,7 @@ fn links(k: Kit, phase: f32, opts: &SceneOpts, little: bool) -> AnyElement {
         let fh = float.h * scale;
         let fk = k.scaled(scale);
         let fck = Kit {
-            page_corners: gpui::Corners::all(radius::panel()),
+            page_corners: gpui::Corners::all(radius::card()),
             toolbar_height: 38.,
             g: Geo {
                 w: float.w,

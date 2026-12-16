@@ -37,7 +37,7 @@ pub const CHECK_IN_ICON: f32 = 36.0;
 pub const ASK_WIDTH: f32 = 300.0;
 pub const ASK_ESTIMATED_HEIGHT: f32 = 118.0;
 pub const ASK_CLEAR_OF_BAR: f32 = 24.0;
-pub const CARD_RADIUS: f32 = radius::PANEL;
+pub const CARD_RADIUS: f32 = radius::CARD;
 const CLOSE_INSET: f32 = 6.0;
 const NOTES_CLOSE_BOX: f32 = postcard::CLOSE.box_size;
 pub const CHECK_IN_DELAY_MS: u64 = 300;
@@ -450,7 +450,7 @@ fn telemetry_ask(
                     div()
                         .flex_none()
                         .size(px(28.))
-                        .rounded(px(radius::tile()))
+                        .rounded(px(radius::control()))
                         .bg(layer.p.badge_fill)
                         .flex()
                         .items_center()
@@ -849,7 +849,7 @@ fn notes_page(
                         .occlude()
                         .w(px(width))
                         .h(px(height))
-                        .rounded(px(radius::tile()))
+                        .rounded(px(radius::control()))
                         .bg(hsla(postcard::PAPER))
                         .border(px(0.5))
                         .border_color(hsla(postcard::EDGE))

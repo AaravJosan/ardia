@@ -42,7 +42,7 @@ pub fn section_header_with(
         .when_some(anchor, |this, id| {
             this.debug_selector(move || format!("setting:{id}"))
         })
-        .rounded(px(crate::primitives::tokens::radius::panel()))
+        .rounded(px(crate::primitives::tokens::radius::card()))
         .when(flashing, |this| {
             this.bg(crate::settings::panes::search_flash(&p).opacity(glow))
         })

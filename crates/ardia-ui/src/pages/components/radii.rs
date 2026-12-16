@@ -44,17 +44,17 @@ impl Gallery {
         let samples = [
             (
                 "Small",
-                radius::control(),
+                radius::badge(),
                 "Checkboxes, badges and compact tags",
             ),
             (
                 "Medium",
-                radius::tile(),
+                radius::control(),
                 "Buttons, inputs, rows, tabs and tiles",
             ),
             (
                 "Large",
-                radius::panel(),
+                radius::card(),
                 "Cards, popovers, dialogs and sheets",
             ),
             (

@@ -222,7 +222,7 @@ impl MediaButton {
             .debug_selector(move || id)
             .flex_none()
             .size(px(side))
-            .rounded(px(radius::control()))
+            .rounded(px(radius::badge()))
             .flex()
             .items_center()
             .justify_center()
@@ -362,7 +362,7 @@ impl IconButton {
         self.radius = if size == ardia_theme::tokens::icon_button::TOOLBAR {
             radius::toolbar()
         } else {
-            radius::control()
+            radius::badge()
         };
         self
     }
@@ -729,7 +729,7 @@ impl PillButton {
         match self.tone {
             PillTone::Bar => (pill_height::BAR, capsule(pill_height::BAR)),
             PillTone::Chip => (pill_height::CHIP, capsule(pill_height::CHIP)),
-            PillTone::Prompt => (pill_height::PROMPT, radius::tile()),
+            PillTone::Prompt => (pill_height::PROMPT, radius::control()),
         }
     }
 }
@@ -949,7 +949,7 @@ impl StepperButton {
         .items_center()
         .justify_center()
         .when(!enabled, |this| this.opacity(DISABLED_OPACITY))
-        .children(hover_swap(shown, p.control, fill, radius::control()))
+        .children(hover_swap(shown, p.control, fill, radius::badge()))
         .child(div().relative().child(scaled_glyph(
             self.glyph,
             STEPPER_GLYPH,
@@ -961,7 +961,7 @@ impl StepperButton {
         .child(border_layer(
             p.control_border,
             BORDER_WIDTH,
-            radius::control(),
+            radius::badge(),
         ))
         .tooltip(tooltip(tip, &p))
     }
@@ -1018,7 +1018,7 @@ impl CloseButton {
             .justify_center()
             .tooltip(tooltip(self.tip, &p))
             .size(px(PANEL_CLOSE_BOX))
-            .children(hover_fill(shown, p.toolbar_hover, radius::control()))
+            .children(hover_fill(shown, p.toolbar_hover, radius::badge()))
             .child(div().relative().child(scaled_glyph(
                 Icon::XMark,
                 PANEL_CLOSE_GLYPH,
@@ -1273,7 +1273,7 @@ impl PushButton {
         Self::surface(id, label.clone(), handler)
             .px(gpui::px(space::L))
             .py(gpui::px(space::S))
-            .rounded(gpui::px(radius::tile()))
+            .rounded(gpui::px(radius::control()))
             .when_some(border, |button, color| {
                 button.border_1().border_color(color)
             })
@@ -1350,7 +1350,7 @@ impl PushButton {
             |hovered, pressed| enabled && swaps && (hovered || pressed),
             false,
         );
-        let corner = radius::tile().min(capsule(self.height));
+        let corner = radius::control().min(capsule(self.height));
         let swap = if shown.pressed {
             look.pressed
         } else {
@@ -1500,7 +1500,7 @@ impl KeyCap {
         div()
             .relative()
             .size(px(space::XL))
-            .rounded(px(radius::control()))
+            .rounded(px(radius::badge()))
             .bg(p.control)
             .flex()
             .items_center()
@@ -1620,7 +1620,7 @@ impl RenderOnce for KeyCap {
                     } else {
                         space::S
                     } * scale))
-                    .rounded(px(radius::control() * scale))
+                    .rounded(px(radius::badge() * scale))
                     .bg(fill)
                     .border(px(ring_width * scale))
                     .border_color(ring)
@@ -1717,7 +1717,7 @@ mod tests {
             assert!(primary_chip.dim);
             assert!(!pill_look(&p, PillTone::Chip, true, false, false).dim);
             let prompt = PillButton::new("pill", "Go", &p);
-            assert_eq!(prompt.metrics(), (28.0, radius::tile()));
+            assert_eq!(prompt.metrics(), (28.0, radius::control()));
             assert_eq!(
                 PillButton::new("chip", "Go", &p).chip().metrics(),
                 (24.0, 12.0)
@@ -1766,7 +1766,7 @@ mod tests {
         let small = IconButton::new("b", Icon::XMark, &p).size(ardia_theme::tokens::icon_button::S);
         assert_eq!(
             (small.square, small.glyph, small.radius),
-            (22.0, 10.0, radius::control())
+            (22.0, 10.0, radius::badge())
         );
         let toolbar =
             IconButton::new("b", Icon::XMark, &p).size(ardia_theme::tokens::icon_button::TOOLBAR);

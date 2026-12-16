@@ -139,7 +139,7 @@ impl Gallery {
     }
 
     pub(super) fn materials_stage(&self, id: &'static str, p: &Palette, content: Div) -> Div {
-        let corner = radius::panel();
+        let corner = radius::card();
         let primary = hsla(self.profile.spec().swatch);
         let warm = hsla(ProfileColor::Orange.spec().swatch);
         let cool = hsla(ProfileColor::Blue.spec().swatch);
@@ -179,7 +179,7 @@ impl Gallery {
                     .bottom(px(space::M))
                     .w(px(space::HUGE * 3.))
                     .h(px(space::HUGE * 1.4))
-                    .rounded(px(radius::panel()))
+                    .rounded(px(radius::card()))
                     .bg(cool.opacity(0.75)),
             )
             .child(
@@ -217,7 +217,7 @@ impl Gallery {
     }
 
     pub(super) fn preview_stage(&self, id: &'static str, p: &Palette, content: Div) -> Div {
-        let corner = radius::panel();
+        let corner = radius::card();
         div()
             .relative()
             .rounded(px(corner))
@@ -361,12 +361,12 @@ impl Gallery {
                                 .id(SharedString::from(format!("glass-sample-{name}")))
                                 .justify_center()
                                 .py(px(space::XXL))
-                                .rounded(px(radius::panel()))
+                                .rounded(px(radius::card()))
                                 .relative()
                                 .child(glass::vibrancy_backdrop(
                                     VisualEffectMaterial::Sidebar,
                                     name,
-                                    radius::panel(),
+                                    radius::card(),
                                     true,
                                     if p.dark {
                                         BackdropAppearance::Dark

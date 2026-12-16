@@ -1,31 +1,41 @@
 pub const NONE: f32 = 0.;
-pub const CONTROL: f32 = 4.;
-pub const TILE: f32 = 8.;
-pub const CHROME: f32 = TILE;
-pub const PANEL: f32 = 12.;
+pub const BADGE: f32 = 4.;
+pub const CONTROL: f32 = 8.;
+pub const FIELD: f32 = CONTROL;
+pub const ROW: f32 = CONTROL;
+pub const CARD: f32 = 12.;
+pub const PANEL: f32 = 16.;
 pub const SHEET: f32 = PANEL;
 
-pub const TOOLBAR: f32 = TILE;
-pub const PINNED: f32 = PANEL;
+pub const fn capsule(height: f32) -> f32 {
+    height / 2.
+}
+
+pub const TOOLBAR: f32 = CONTROL;
+pub const PINNED: f32 = CARD;
 
 fn themed(name: &str, base: f32) -> f32 {
     crate::theme_look::themed_radius(name).unwrap_or(base)
 }
 
+pub fn badge() -> f32 {
+    themed("control", BADGE)
+}
+
 pub fn control() -> f32 {
-    themed("control", CONTROL)
+    themed("tile", CONTROL)
 }
 
 pub fn field() -> f32 {
-    tile()
+    control()
 }
 
-pub fn tile() -> f32 {
-    themed("tile", TILE)
+pub fn card() -> f32 {
+    themed("panel", CARD)
 }
 
 pub fn panel() -> f32 {
-    themed("panel", PANEL)
+    PANEL
 }
 
 pub fn sheet() -> f32 {
@@ -37,7 +47,7 @@ pub fn toolbar() -> f32 {
 }
 
 pub fn chrome() -> f32 {
-    themed("row", CHROME)
+    themed("row", ROW)
 }
 
 pub fn pinned() -> f32 {

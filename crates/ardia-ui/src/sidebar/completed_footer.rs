@@ -26,7 +26,7 @@ pub const SHOWN_FOR: i64 = 24 * 3_600_000;
 pub const LEAVE_DELAY: Duration = Duration::from_millis(250);
 pub const DONE_OPACITY: f32 = 0.75;
 pub const ROW_PAD_RIGHT: f32 = 8.0;
-pub const ROW_RADIUS: f32 = 8.0;
+pub const ROW_RADIUS: f32 = ardia_theme::tokens::radius::CONTROL;
 pub const TITLE_GAP: f32 = sidebar::DIA_ROW_TITLE_GAP;
 
 #[derive(Clone, Debug, PartialEq)]

@@ -398,7 +398,7 @@ pub fn site_controls_panel(
             .into_any_element(),
     );
     let content = div().flex().flex_col().pt(px(panel::INSET)).children(body);
-    glass_panel("site-controls", c.look.glass, radius::panel(), p)
+    glass_panel("site-controls", c.look.glass, radius::card(), p)
         .debug_selector(|| "site-controls".into())
         .when(c.look.glass, |panel| {
             panel.p(px(crate::primitives::controls::POPOVER_BORDER))
@@ -484,7 +484,7 @@ pub fn zoom_panel(c: &Chrome, ui: &SiteUi, tab: &Tab, place: PanelPlace) -> AnyE
                     )),
                 ),
         );
-    let panel = glass_panel("site-zoom-panel", p.glass, radius::panel(), p)
+    let panel = glass_panel("site-zoom-panel", p.glass, radius::card(), p)
         .debug_selector(|| "site-zoom-panel".into())
         .w(px(ZOOM_WIDTH))
         .text_color(p.text)
@@ -539,7 +539,7 @@ pub fn hidden_elements_panel(
         })
         .collect();
     let all: Vec<String> = elements.iter().map(|e| e.filter.clone()).collect();
-    let panel = glass_panel("site-hidden-elements", c.look.glass, radius::panel(), p)
+    let panel = glass_panel("site-hidden-elements", c.look.glass, radius::card(), p)
         .debug_selector(|| "site-hidden-elements".into())
         .w(px(HIDDEN_ELEMENTS_WIDTH))
         .flex()

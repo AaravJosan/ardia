@@ -2268,7 +2268,7 @@ impl SettingsWindowView {
                         div()
                             .flex_none()
                             .size(px(PANE_TILE))
-                            .rounded(px(radius::control()))
+                            .rounded(px(radius::badge()))
                             .bg(crate::primitives::theme_bridge::hsla(
                                 pane.tint().spec().swatch,
                             ))

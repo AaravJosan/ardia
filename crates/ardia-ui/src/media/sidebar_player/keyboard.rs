@@ -97,7 +97,7 @@ impl RenderOnce for StackOpener {
             .inset_0()
             .child(keyboard_only(self.target, &focus))
             .when(focused, |this| {
-                this.child(focus_ring(self.ring, radius::panel(), false))
+                this.child(focus_ring(self.ring, radius::card(), false))
             })
     }
 }

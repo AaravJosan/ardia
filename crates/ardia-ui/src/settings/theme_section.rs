@@ -125,7 +125,7 @@ pub fn store_theme(profile: &ProfileId, theme: Option<ProfileTheme>) -> Msg {
 
 pub const PREVIEW_WIDTH: f32 = 338.0;
 const PREVIEW_PIXELS_PER_POINT: usize = 2;
-const PREVIEW_RADIUS: f64 = radius::TILE as f64;
+const PREVIEW_RADIUS: f64 = radius::CONTROL as f64;
 
 fn corner_coverage(x: f64, y: f64, width: f64, height: f64, radius: f64) -> f64 {
     let radius = radius.min(width / 2.0).min(height / 2.0).max(0.0);
@@ -208,7 +208,7 @@ fn preview(shown: &ShownLook) -> AnyElement {
         .debug_selector(|| "theme-preview".into())
         .relative()
         .h(px(PREVIEW_HEIGHT))
-        .rounded(px(radius::TILE))
+        .rounded(px(radius::CONTROL))
         .overflow_hidden()
         .child(
             gpui::img(backdrop)
@@ -239,7 +239,7 @@ fn preview(shown: &ShownLook) -> AnyElement {
                         .debug_selector(|| "theme-preview-page".into())
                         .flex_1()
                         .min_w_0()
-                        .rounded(px(radius::CONTROL))
+                        .rounded(px(radius::BADGE))
                         .bg(page),
                 ),
         )

@@ -9,7 +9,7 @@ use crate::sidebar::row_look::{ContainerMark, container_wash_inset};
 
 const TAB_HEIGHT: f32 = 14.0;
 const TAB_WIDTH: f32 = 34.0;
-const TAB_RADIUS: f32 = crate::primitives::tokens::radius::CONTROL;
+const TAB_RADIUS: f32 = crate::primitives::tokens::radius::BADGE;
 const LINE_INSET: f32 = 3.0;
 
 fn tab(base: Hsla, style: Option<ContainerIndicator>) -> AnyElement {

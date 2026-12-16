@@ -220,7 +220,7 @@ impl RenderOnce for IconTile {
         div()
             .flex_none()
             .size(px(side))
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .bg(self.fill)
             .flex()
             .items_center()

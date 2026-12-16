@@ -108,7 +108,7 @@ pub fn with_shortcut(title: &str, hint: Option<String>) -> SharedString {
 fn find_button(id: &'static str, glyph: Icon, c: &Chrome, live: bool) -> IconButton {
     IconButton::new(id, glyph, c.p)
         .when(live, |button| button.selector(id))
-        .square(BUTTON_BOX, radius::control())
+        .square(BUTTON_BOX, radius::badge())
         .glyph(bar_button::ICON_GLYPH)
 }
 
@@ -570,7 +570,7 @@ pub fn find_bar(
         });
     p.command_panel(
         SharedString::from(format!("find-bar:{}", pane.tab)),
-        radius::panel(),
+        radius::card(),
     )
     .occlude()
     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())

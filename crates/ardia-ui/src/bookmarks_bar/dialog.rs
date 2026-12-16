@@ -679,7 +679,7 @@ fn picker(ctx: &BarCtx, tree: &BookmarkTree, fields: &Fields) -> AnyElement {
         .id("bookmark-folder-picker")
         .debug_selector(|| "bookmark-folder-picker".into())
         .h(px(model::PICKER_HEIGHT))
-        .rounded(px(radius::tile()))
+        .rounded(px(radius::control()))
         .bg(p.field)
         .border(px(0.5))
         .border_color(p.field_border)

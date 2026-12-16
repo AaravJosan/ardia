@@ -92,7 +92,7 @@ impl Render for RecordingPillView {
                         .child(
                             div()
                                 .size(px(DOT))
-                                .rounded(px(ardia_theme::tokens::radius::control().min(DOT / 4.)))
+                                .rounded(px(ardia_theme::tokens::radius::badge().min(DOT / 4.)))
                                 .bg(white),
                         )
                         .child(

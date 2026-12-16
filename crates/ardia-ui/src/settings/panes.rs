@@ -786,7 +786,7 @@ fn form_field(view: &SettingsWindowView, row: &'static Row, body: AnyElement) ->
     div()
         .id(SharedString::from(format!("setting:{}", row.id)))
         .debug_selector(move || format!("setting:{}", row.id))
-        .rounded(px(radius::panel()))
+        .rounded(px(radius::card()))
         .when(view.flashing(row.id), |this| {
             this.bg(search_flash(&p).opacity(view.flash_glow(row.id)))
         })
@@ -1262,7 +1262,7 @@ fn picture_card(view: &SettingsWindowView, card: Card) -> AnyElement {
                         crate::primitives::glass::GlassRole::Control.style(p.glass_panel_tint),
                     )
                 })
-                .rounded(px(radius::panel()))
+                .rounded(px(radius::card()))
                 .overflow_hidden()
                 .flex()
                 .border(px(if selected { 2. } else { 1. }))
@@ -1424,7 +1424,7 @@ fn cards(
         div()
             .id(SharedString::from(format!("setting:{}", row.id)))
             .debug_selector(move || format!("setting:{}", row.id))
-            .rounded(px(radius::panel()))
+            .rounded(px(radius::card()))
             .when(view.flashing(row.id), |this| {
                 this.bg(search_flash(&view.look.p).opacity(view.flash_glow(row.id)))
             })

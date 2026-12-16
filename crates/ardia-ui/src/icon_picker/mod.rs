@@ -474,7 +474,7 @@ impl IconPickerView {
             SharedString::from(format!("icon-cell:{}", item.icon)),
             item.label.clone(),
             tokens::CELL,
-            radius::tile(),
+            radius::control(),
             selected,
             (hover, hover),
         )
@@ -577,7 +577,7 @@ impl IconPickerView {
                         SharedString::from(format!("icon-jump:{i}")),
                         section.title.unwrap_or_default(),
                         tokens::JUMP_BOX,
-                        radius::control(),
+                        radius::badge(),
                         active,
                         &p,
                     )
@@ -691,7 +691,7 @@ impl Render for IconPickerView {
                         div()
                             .flex_1()
                             .h(px(tokens::SEARCH_HEIGHT))
-                            .rounded(px(radius::tile()))
+                            .rounded(px(radius::control()))
                             .px(px(space::M))
                             .bg(p.field)
                             .flex()

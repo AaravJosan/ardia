@@ -1552,7 +1552,7 @@ pub fn key_cap(keys: &str, ink: &Ink) -> AnyElement {
         .h(px(22.))
         .min_w(px(22.))
         .px(px(space::S))
-        .rounded(px(radius::control() + 1.))
+        .rounded(px(radius::badge() + 1.))
         .bg(ink.actions.button)
         .border(px(1.))
         .border_color(ink.row_border)

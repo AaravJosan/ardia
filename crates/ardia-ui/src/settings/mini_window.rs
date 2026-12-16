@@ -6,9 +6,9 @@ use crate::look::Palette;
 use crate::primitives::tokens::space;
 use crate::scale::px;
 
-pub const CHROME_RADIUS: f32 = radius::CHROME;
-pub const TILE_RADIUS: f32 = radius::TILE;
-pub const CARD_INNER_RADIUS: f32 = radius::PANEL - crate::primitives::tokens::THICK_HAIRLINE;
+pub const CHROME_RADIUS: f32 = radius::CONTROL;
+pub const TILE_RADIUS: f32 = radius::CONTROL;
+pub const CARD_INNER_RADIUS: f32 = radius::CARD - crate::primitives::tokens::THICK_HAIRLINE;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
@@ -667,7 +667,7 @@ mod tests {
             closed: None,
         };
         let preview = MiniWindow::new(Layout::Top, look, LARGE);
-        assert_eq!(preview.chrome_radius(LARGE.toolbar), radius::CHROME / 2.);
+        assert_eq!(preview.chrome_radius(LARGE.toolbar), radius::CONTROL / 2.);
         assert_eq!(preview.chrome_radius(LARGE.bar), LARGE.bar / 2.);
     }
 }

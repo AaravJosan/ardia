@@ -776,7 +776,7 @@ impl Render for BarDrag {
             .w(px(self.width.max(fit::ITEM)))
             .h(px(fit::ITEM))
             .when(titled, |this| this.px(px(fit::PADDING)))
-            .rounded(px(ardia_theme::tokens::radius::control()))
+            .rounded(px(ardia_theme::tokens::radius::badge()))
             .bg(p.panel)
             .border(px(if to_sidebar { fit::DROP_RING } else { 0.5 }))
             .border_color(if to_sidebar {
@@ -1389,7 +1389,7 @@ fn chip(
         .h(px(fit::ITEM))
         .flex_none()
         .max_w(px(fit::ITEM_MAX_WIDTH))
-        .rounded(px(ardia_theme::tokens::radius::control()))
+        .rounded(px(ardia_theme::tokens::radius::badge()))
         .flex()
         .items_center()
         .justify_center()

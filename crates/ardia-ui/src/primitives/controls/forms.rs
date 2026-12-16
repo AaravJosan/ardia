@@ -693,7 +693,7 @@ impl RenderOnce for Checkbox {
         let face = div()
             .flex_none()
             .size(px(CHECK_BOX))
-            .rounded(px(radius::control()))
+            .rounded(px(radius::badge()))
             .flex()
             .items_center()
             .justify_center()
@@ -709,7 +709,7 @@ impl RenderOnce for Checkbox {
         let label = self.label;
         let face = press_scaled(
             div().flex_none().relative().child(face).when(ring, |this| {
-                this.child(focus_ring(p.form_accent, radius::control(), false))
+                this.child(focus_ring(p.form_accent, radius::badge(), false))
             }),
             pressed.scale,
         );
@@ -942,7 +942,7 @@ impl RenderOnce for PopUp {
             .aria_disabled(self.disabled)
             .aria_value(self.title.clone())
             .h(px(m::HEIGHT))
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .flex()
             .flex_row()
             .items_center()
@@ -987,7 +987,7 @@ impl RenderOnce for PopUp {
                     .child(icon(Icon::ChevronUpDown, m::PLAIN_GLYPH, p.text_secondary)),
             )
             .when(ring, |this| {
-                this.child(focus_ring(p.form_accent, radius::tile(), false))
+                this.child(focus_ring(p.form_accent, radius::control(), false))
             })
             .into_any_element()
     }
@@ -1024,7 +1024,7 @@ impl PopUp {
         let body = div()
             .h(px(m::HEIGHT))
             .min_w(px(self.min_width))
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .flex()
             .flex_row()
             .items_center()
@@ -1069,7 +1069,7 @@ impl PopUp {
             })
             .child(press_scaled(body, shown.scale))
             .when(ring, |this| {
-                this.child(focus_ring(p.form_accent, radius::tile(), false))
+                this.child(focus_ring(p.form_accent, radius::control(), false))
             })
     }
 }

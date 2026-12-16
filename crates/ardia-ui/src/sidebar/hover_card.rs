@@ -31,7 +31,7 @@ pub const WINDOW_MARGIN: f32 = 8.0;
 pub const LEAVE_TOWARD_MS: u64 = ardia_theme::motion::HOVER_CARD_LEAVE_TOWARD_MS;
 pub const ACTION_HEIGHT: f32 = 44.0;
 pub const ACTION_GAP: f32 = 4.0;
-pub const PANEL_RADIUS: f32 = 12.0;
+pub const PANEL_RADIUS: f32 = ardia_theme::tokens::radius::CARD;
 pub const CAPTION_RISE: f32 = 1.0;
 
 #[derive(Clone, Debug, PartialEq)]

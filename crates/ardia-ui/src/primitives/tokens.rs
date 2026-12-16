@@ -310,9 +310,9 @@ mod tests {
     fn tokens_match_the_old_tokens_ts() {
         assert_eq!(space::ML, 10.0);
         assert_eq!(space::XXXL, 24.0);
-        assert_eq!(radius::control(), 4.0);
-        assert_eq!(radius::tile(), 8.0);
-        assert_eq!(radius::sheet(), 12.0);
+        assert_eq!(radius::badge(), 4.0);
+        assert_eq!(radius::control(), 8.0);
+        assert_eq!(radius::sheet(), 16.0);
         assert_eq!(SheetSize::Xs.width(), 320.0);
         assert_eq!(SheetSize::L.width(), 480.0);
         assert_eq!(toast_layout::CAPSULE_HEIGHT, 32.0);

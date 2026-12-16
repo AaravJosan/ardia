@@ -345,7 +345,7 @@ fn source_card(
         })
         .w(px(width))
         .p(px(space::M - ring))
-        .rounded(px(radius::tile()))
+        .rounded(px(radius::control()))
         .border(px(ring))
         .border_color(c.p.form_accent)
         .when(selected, |this| this.bg(picked_fill))
@@ -354,7 +354,7 @@ fn source_card(
             div()
                 .w(px(preview_width))
                 .h(px(preview_height))
-                .rounded(px(radius::control()))
+                .rounded(px(radius::badge()))
                 .border(px(0.5))
                 .border_color(border)
                 .bg(fill)
@@ -367,7 +367,7 @@ fn source_card(
                         img(image)
                             .w(px(preview_width))
                             .h(px(preview_height))
-                            .rounded(px(radius::control()))
+                            .rounded(px(radius::badge()))
                             .object_fit(ObjectFit::Cover),
                     ),
                     None => this.child(card_glyph(c, &card, 32.0, 28.0)),

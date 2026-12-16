@@ -281,7 +281,7 @@ pub mod sidebar {
     pub const ROW_SELECTED_HAIRLINE: f32 = 0.5;
     pub const GROUP_INDENT: f32 = 16.0;
     pub const GROUP_BORDER: f32 = 0.5;
-    pub const GROUP_RADIUS: f32 = crate::tokens::radius::PANEL;
+    pub const GROUP_RADIUS: f32 = crate::tokens::radius::CARD;
     pub const GROUP_INSET: f32 = 3.0;
     pub const SCROLL_EDGE_LINE: f32 = 1.0;
     pub const FOOTER_HEIGHT: f32 = 41.0;
@@ -445,9 +445,9 @@ pub mod toolbar {
         button: crate::tokens::icon_button::TOOLBAR.box_size,
         button_radius: crate::tokens::icon_button::TOOLBAR_RADIUS,
         field: 30.0,
-        field_radius: crate::tokens::radius::TILE,
+        field_radius: crate::tokens::radius::CONTROL,
         field_button: 24.0,
-        field_button_radius: crate::tokens::concentric(crate::tokens::radius::TILE, 3.),
+        field_button_radius: crate::tokens::concentric(crate::tokens::radius::CONTROL, 3.),
         extension_button: crate::tokens::icon_button::TOOLBAR.box_size,
         item_gap: crate::tokens::icon_button::TOOLBAR_GAP,
     };
@@ -456,11 +456,11 @@ pub mod toolbar {
         height: 28.0,
         center: 14.0,
         button: 22.0,
-        button_radius: crate::tokens::radius::CONTROL,
+        button_radius: crate::tokens::radius::BADGE,
         field: 22.0,
-        field_radius: crate::tokens::radius::CONTROL,
+        field_radius: crate::tokens::radius::BADGE,
         field_button: 18.0,
-        field_button_radius: crate::tokens::concentric(crate::tokens::radius::CONTROL, 2.),
+        field_button_radius: crate::tokens::concentric(crate::tokens::radius::BADGE, 2.),
         extension_button: 22.0,
         item_gap: crate::tokens::space::XXS,
     };
@@ -489,11 +489,11 @@ pub mod toolbar {
 
 pub mod panel {
     pub const INSET: f32 = 16.0;
-    pub const RADIUS: f32 = crate::tokens::radius::PANEL;
+    pub const RADIUS: f32 = crate::tokens::radius::CARD;
     pub const ROW_INSET: f32 = 6.0;
     pub const ROW_PADDING: f32 = INSET - ROW_INSET;
     pub fn row_radius() -> f32 {
-        crate::tokens::concentric(crate::tokens::radius::panel(), ROW_INSET)
+        crate::tokens::concentric(crate::tokens::radius::card(), ROW_INSET)
     }
     pub const ROW_HEIGHT: f32 = 32.0;
     pub const ICON_SLOT: f32 = 20.0;

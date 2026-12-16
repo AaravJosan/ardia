@@ -840,7 +840,7 @@ pub fn hover_player(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
         emit.send(crate::msg::Msg::SwitchToTab(id.clone()), window, cx);
     })?;
     Some(
-        hover_glass_panel("mini-player-panel", c.p.glass, radius::panel(), c.p)
+        hover_glass_panel("mini-player-panel", c.p.glass, radius::card(), c.p)
             .w(px(WIDTH))
             .h(px(HEIGHT))
             .child(body)
@@ -883,7 +883,7 @@ fn album_art(
                 .debug_selector(|| "mini-player-art".into())
                 .group(group.clone())
                 .size(px(ART))
-                .rounded(px(radius::tile()))
+                .rounded(px(radius::control()))
                 .overflow_hidden()
                 .bg(tokens.art_placeholder)
                 .flex()
@@ -899,7 +899,7 @@ fn album_art(
                             .left_0()
                             .top_0()
                             .size(px(ART))
-                            .rounded(px(radius::tile()))
+                            .rounded(px(radius::control()))
                             .object_fit(ObjectFit::Cover)
                             .opacity(fade.unwrap_or(1.0)),
                     ),
@@ -915,7 +915,7 @@ fn album_art(
                         .left_0()
                         .top_0()
                         .size(px(ART))
-                        .rounded(px(radius::tile()))
+                        .rounded(px(radius::control()))
                         .bg(rgba(ART_HOVER_SCRIM))
                         .flex()
                         .items_center()

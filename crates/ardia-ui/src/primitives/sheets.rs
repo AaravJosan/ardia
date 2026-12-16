@@ -579,7 +579,7 @@ pub fn toast_card_lines(
     title_lines: Option<usize>,
 ) -> PageHoleShell<gpui::Div> {
     let two_actions = actions.len() > 1;
-    toast_shell(p, radius::panel())
+    toast_shell(p, radius::card())
         .max_w(px(toast_width(room, two_actions)))
         .px(px(spacing(space::XL)))
         .py(px(spacing(space::ML)))
@@ -781,7 +781,7 @@ mod tests {
             );
             assert_eq!(
                 edges,
-                vec![(HAIRLINE, HAIRLINE, radius::panel())],
+                vec![(HAIRLINE, HAIRLINE, radius::card())],
                 "{appearance:?}: one even hairline at the panel radius, as the old Panel drew it, never a second edge thickening the corners"
             );
 

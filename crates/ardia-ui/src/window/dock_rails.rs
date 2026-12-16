@@ -206,7 +206,7 @@ fn header(plan: &RailPlan, host: &Arc<dyn UiHost>, window: &WindowId, p: &Palett
             .px(px(space::M))
             .py(px(3.0))
             .rounded(px(ardia_theme::tokens::concentric(
-                ardia_theme::tokens::radius::tile(),
+                ardia_theme::tokens::radius::control(),
                 2.0,
             )))
             .text_size(px(crate::primitives::tokens::type_size::small()))

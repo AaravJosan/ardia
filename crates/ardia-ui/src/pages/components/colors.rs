@@ -165,7 +165,7 @@ fn pairings(p: &Palette) -> Div {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(radius::tile()))
+                    .rounded(px(radius::control()))
                     .child(label),
             )
             .child(
@@ -209,7 +209,7 @@ impl Gallery {
                     .child(
                         div()
                             .size(px(space::HUGE))
-                            .rounded(px(radius::tile()))
+                            .rounded(px(radius::control()))
                             .bg(fill)
                             .border(px(HAIRLINE))
                             .border_color(p.control_border),
@@ -290,7 +290,7 @@ impl Gallery {
                             .bg(hsla(group.color))
                             .border_1()
                             .border_color(p.control_border)
-                            .rounded(px(radius::tile())),
+                            .rounded(px(radius::control())),
                     )
                     .child(
                         div()
@@ -303,7 +303,7 @@ impl Gallery {
                     .child(row().flex_1().min_w_0().gap(px(space::S)).children(
                         group.names.into_iter().map(|name| {
                             div()
-                                .rounded(px(radius::control()))
+                                .rounded(px(radius::badge()))
                                 .bg(p.group_fill)
                                 .px(px(space::M))
                                 .py(px(space::XS))

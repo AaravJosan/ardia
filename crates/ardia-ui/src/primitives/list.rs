@@ -49,7 +49,7 @@ impl ListRowState {
         div()
             .flex()
             .items_center()
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .when_some(self.interaction_fill(p), |row, fill| row.bg(fill))
     }
 
@@ -64,8 +64,8 @@ impl ListRowState {
             .flex()
             .items_center()
             .bg(fill)
-            .when(first, |row| row.rounded_t(px(radius::panel())))
-            .when(last, |row| row.rounded_b(px(radius::panel())))
+            .when(first, |row| row.rounded_t(px(radius::card())))
+            .when(last, |row| row.rounded_b(px(radius::card())))
     }
 }
 
@@ -268,7 +268,7 @@ impl RenderOnce for ListRow {
             .when_some(self.height, |this, height| this.h(px(height)))
             .px(px(self.padding.0))
             .py(px(self.padding.1))
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .flex()
             .flex_row()
             .items_center()
@@ -309,7 +309,7 @@ impl RenderOnce for ListRow {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
             })
             .when(opacity > 0.0, |this| {
-                this.child(hover_fill_layer(p.row_hover, radius::tile(), opacity))
+                this.child(hover_fill_layer(p.row_hover, radius::control(), opacity))
             })
             .children(self.children)
             .when_some(self.with_state, |this, build| this.child(build(row_state)))
@@ -453,7 +453,7 @@ pub fn row_padding(native: bool) -> (f32, f32, f32) {
 
 fn row_fill(color: Hsla) -> gpui::Div {
     let inset = spacing(space::XS);
-    let corner = crate::primitives::tokens::concentric(radius::panel(), THICK_HAIRLINE + inset);
+    let corner = crate::primitives::tokens::concentric(radius::card(), THICK_HAIRLINE + inset);
     div()
         .absolute()
         .inset(px(inset))
@@ -593,11 +593,11 @@ pub(crate) fn group_frame(p: &Palette, first: bool, last: bool) -> gpui::Div {
         .overflow_hidden()
         .when(first, |this| {
             this.border_t(px(THICK_HAIRLINE))
-                .rounded_t(px(radius::panel()))
+                .rounded_t(px(radius::card()))
         })
         .when(last, |this| {
             this.border_b(px(THICK_HAIRLINE))
-                .rounded_b(px(radius::panel()))
+                .rounded_b(px(radius::card()))
         })
 }
 

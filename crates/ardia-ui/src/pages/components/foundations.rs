@@ -89,7 +89,7 @@ impl Gallery {
                     p.dark,
                 ))
                 .size(px(space::HUGE + space::XL))
-                .rounded(px(radius::panel())),
+                .rounded(px(radius::card())),
                 p,
             ))
             .child(sample(
@@ -172,7 +172,7 @@ impl Gallery {
                 "solid-material",
                 card("Solid surface", "Opaque p.panel fill")
                     .w_full()
-                    .rounded(px(radius::panel()))
+                    .rounded(px(radius::card()))
                     .bg(p.panel)
                     .border(px(HAIRLINE))
                     .border_color(p.popover_border)
@@ -182,7 +182,7 @@ impl Gallery {
                 "Panel Glass",
                 panel_fallback,
                 "panel-glass-material",
-                glass_panel("gallery-panel-glass", p.glass, radius::panel(), p)
+                glass_panel("gallery-panel-glass", p.glass, radius::card(), p)
                     .w_full()
                     .child(card("Floating panel", "glass_panel · Regular"))
                     .into_any_element(),
@@ -191,7 +191,7 @@ impl Gallery {
                 "Hover Panel",
                 "Tab group hover panels · hover_glass_panel",
                 "hover-glass-material",
-                hover_glass_panel("gallery-hover-glass", p.glass, radius::panel(), p)
+                hover_glass_panel("gallery-hover-glass", p.glass, radius::card(), p)
                     .w_full()
                     .child(card("Hover card", "hover_glass_panel · Clear"))
                     .into_any_element(),
@@ -205,11 +205,11 @@ impl Gallery {
                     .group(GLASS_CONTROL_GROUP)
                     .relative()
                     .w_full()
-                    .rounded(px(radius::panel()))
+                    .rounded(px(radius::card()))
                     .when(p.glass, |this| {
                         this.child(stateful_glass(
                             look,
-                            radius::panel(),
+                            radius::card(),
                             GlassStates::TILE,
                             GlassBacking::Native,
                         ))
@@ -229,10 +229,10 @@ impl Gallery {
                 div()
                     .relative()
                     .w_full()
-                    .rounded(px(radius::panel()))
+                    .rounded(px(radius::card()))
                     .child(control_glass_on_surface(
                         look,
-                        radius::panel(),
+                        radius::card(),
                         GlassState::Rest,
                     ))
                     .child(card("Page control", "No hole through content"))
@@ -242,7 +242,7 @@ impl Gallery {
                 "Theme Backdrop",
                 "Glass-off fallback · Profile sidebar gradient & vibrancy",
                 "theme-backdrop-material",
-                glass_panel("gallery-theme-backdrop", false, radius::panel(), p)
+                glass_panel("gallery-theme-backdrop", false, radius::card(), p)
                     .w_full()
                     .child(card("Profile theme", "Matches sidebar gradient"))
                     .into_any_element(),

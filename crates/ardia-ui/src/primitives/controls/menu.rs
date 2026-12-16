@@ -252,7 +252,7 @@ impl RenderOnce for MenuRow {
                         .line_height(px(line_height::body()))
                         .px(px(spacing(space::S)))
                         .gap(px(spacing(space::S)))
-                        .rounded(px(concentric(radius::panel(), inset)))
+                        .rounded(px(concentric(radius::card(), inset)))
                         .when(highlighted, |this| this.bg(p.form_accent))
                         .cursor_pointer()
                 })

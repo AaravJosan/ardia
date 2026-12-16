@@ -113,7 +113,7 @@ pub fn network_badge(host: &dyn crate::host::UiHost, network: &str) -> AnyElemen
     let frame = div()
         .w(px(28.))
         .h(px(19.))
-        .rounded(px(radius::control()))
+        .rounded(px(radius::badge()))
         .bg(rgb(badge.fill))
         .flex()
         .flex_row()
@@ -314,7 +314,7 @@ pub fn prompt_popover(
     close: Option<Click>,
 ) -> crate::primitives::controls::PagePanel {
     let p = c.p;
-    glass_panel(id, p.glass, radius::panel(), p)
+    glass_panel(id, p.glass, radius::card(), p)
         .w(px(width))
         .relative()
         .text_color(p.text)
@@ -341,7 +341,7 @@ pub fn well(
     children: Vec<AnyElement>,
 ) -> AnyElement {
     div()
-        .rounded(px(radius::tile()))
+        .rounded(px(radius::control()))
         .when(!list, |this| this.px(px(space::ML)))
         .py(px(if list { space::XS } else { space::M }))
         .flex()
@@ -738,7 +738,7 @@ pub fn tile(
     let id: SharedString = id.into();
     let selector = id.to_string();
     let corner = match shape {
-        TileShape::Tile => radius::tile(),
+        TileShape::Tile => radius::control(),
         TileShape::Capsule => ardia_theme::tokens::capsule(height),
     };
     let hover = if quiet { p.row_hover } else { t.tile_hover };

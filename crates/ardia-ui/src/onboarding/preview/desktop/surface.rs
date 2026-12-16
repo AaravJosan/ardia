@@ -199,8 +199,8 @@ impl OnboardingWindowView {
                                                 self.demo_press(Action::Login, cx),
                                             )
                                             .debug_selector(|| "onboarding-replay-login".into())
-                                            .rounded(px(radius::control())),
-                                            radius::control(),
+                                            .rounded(px(radius::badge())),
+                                            radius::badge(),
                                             window,
                                             cx,
                                         )

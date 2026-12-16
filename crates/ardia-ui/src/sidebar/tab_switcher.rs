@@ -42,16 +42,16 @@ pub const LABEL_INSET: f32 = 2.0;
 pub const CARD_INSET: f32 = 4.0;
 pub const WINDOW_MARGIN: f32 = 80.0;
 pub const MAX_CARDS: usize = 7;
-pub const PANEL_RADIUS: f32 = 18.0;
-pub const CARD_RADIUS: f32 = 12.0;
-pub const PREVIEW_RADIUS: f32 = 8.0;
+pub const PANEL_RADIUS: f32 = ardia_theme::tokens::radius::PANEL;
+pub const CARD_RADIUS: f32 = ardia_theme::tokens::radius::CARD;
+pub const PREVIEW_RADIUS: f32 = ardia_theme::tokens::radius::CONTROL;
 pub const RING_FOCUSED: f32 = 2.0;
 pub const RING_REST: f32 = 1.0;
 pub const ICON_PREVIEW: f32 = 30.0;
 pub const ICON_LABEL: f32 = 13.0;
 pub const ICON_GLOBE: f32 = 12.0;
 pub const PANE_GAP: f32 = 2.0;
-pub const PANE_RADIUS: f32 = 4.0;
+pub const PANE_RADIUS: f32 = ardia_theme::tokens::radius::BADGE;
 pub const PANE_LABEL_GAP: f32 = 10.0;
 pub fn title_size() -> f32 {
     crate::primitives::tokens::type_size::small()

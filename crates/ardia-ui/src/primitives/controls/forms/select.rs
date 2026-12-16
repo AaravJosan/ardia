@@ -155,7 +155,7 @@ impl RenderOnce for Select {
         };
         let close = state.clone();
         let scroll = state.clone();
-        let radius = radius::panel();
+        let radius = radius::card();
         let leave = state.clone();
         let panel = glass_panel("select-panel", p.glass, radius, &p)
             .w(px(pop_up_metrics::PLAIN_MAX_WIDTH))

@@ -450,7 +450,7 @@ impl NativeWidget for TextInputWidget {
                 .items_center()
                 .h(px(28.0))
                 .px(px(space::M))
-                .rounded(px(concentric(radius::tile(), 2.0)))
+                .rounded(px(concentric(radius::control(), 2.0)))
                 .border_1()
                 .border_color(border),
             cx.style,
@@ -592,7 +592,7 @@ fn block(block: &Block, text: Hsla, muted: Hsla, code: Hsla, depth: usize) -> An
             .into_any_element(),
         Block::Code { text: body, .. } => div()
             .p(px(space::M))
-            .rounded(px(concentric(radius::tile(), 2.0)))
+            .rounded(px(concentric(radius::control(), 2.0)))
             .bg(code)
             .text_size(px(crate::primitives::tokens::type_size::small()))
             .font_family(crate::look::mono_font())
