@@ -10,7 +10,6 @@ pub use ardia_theme::tokens::{
     space, swatch, toast_layout,
 };
 
-pub mod illustration;
 pub mod typography;
 
 pub mod border {

@@ -15,9 +15,9 @@ pub(super) use preview_frame::PreviewFrame;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::primitives::tokens::illustration as art;
 use ardia_state::settings::Settings;
 use ardia_theme::layout::{CARD_INSET, DEFAULT_WINDOW_CORNER_RADIUS};
+use ardia_theme::tokens::illustration as art;
 use ardia_theme::tokens::{radius, site_toolbar_roles, space};
 use ardia_theme::{
     BackdropTint, ColorRoles, NEUTRAL_FILL, ProfileColor, ProfileTheme, RgbaColor, Theme,

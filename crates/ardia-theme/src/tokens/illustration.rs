@@ -1,4 +1,4 @@
-use ardia_theme::RgbaColor;
+use super::RgbaColor;
 
 pub const DOCK_RADIUS: f32 = 20.;
 pub const PAGE_DARK: RgbaColor = RgbaColor::hex(0x161718);

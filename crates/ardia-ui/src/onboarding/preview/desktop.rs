@@ -1,6 +1,6 @@
 use crate::onboarding::parts::{highlight, shade};
 use crate::primitives::theme_bridge::hsla;
-use crate::primitives::tokens::illustration as art;
+use ardia_theme::tokens::illustration as art;
 mod surface;
 
 use super::super::source;
