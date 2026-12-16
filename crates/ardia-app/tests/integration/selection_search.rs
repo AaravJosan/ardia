@@ -75,6 +75,27 @@ fn linux_sends_the_default_to_chromiums_page_menu_on_start_and_when_it_changes()
         );
         assert_eq!(requests()[0]["url"], url);
     }
+    let extension = |controls| {
+        json!([{
+            "profile": "default", "extensionId": "example", "extensionName": "Example",
+            "name": "Example Search", "keyword": "ex", "url": "https://example.org/?q=%s",
+            "isDefault": controls,
+        }])
+    };
+    h.settings(SettingsPatch::new().set("extensionSearchEngines", extension(true)));
+    assert!(requests().is_empty());
+    h.settings(
+        SettingsPatch::new()
+            .set("extensionSearchEngines", extension(false))
+            .set("searchEngine", "extension:example"),
+    );
+    assert_eq!(
+        requests(),
+        [json!({
+            "op": "setDefaultSearchEngine", "name": "Example Search",
+            "keyword": "ex", "url": "https://example.org/?q=%s",
+        })]
+    );
 }
 
 #[test]

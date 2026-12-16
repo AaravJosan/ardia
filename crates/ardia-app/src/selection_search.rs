@@ -40,39 +40,43 @@ impl AppCoordinator {
             return;
         }
         let settings = &state.settings;
-        {
+        let last = {
             let mut bridge = self.bridge.lock();
-            if let Some(last) = &bridge.search_settings_sent {
-                if Arc::ptr_eq(last, settings) {
-                    return;
-                }
-                if last.search_engine == settings.search_engine
-                    && last.custom_search_url == settings.custom_search_url
-                    && last.custom_search_engines == settings.custom_search_engines
-                    && last.extension_search_engines == settings.extension_search_engines
-                {
-                    bridge.search_settings_sent = Some(settings.clone());
-                    return;
-                }
+            if bridge
+                .search_settings_sent
+                .as_ref()
+                .is_some_and(|last| Arc::ptr_eq(last, settings))
+            {
+                return;
             }
+            bridge.search_settings_sent.replace(settings.clone())
+        };
+        if last.is_some_and(|last| {
+            last.search_engine == settings.search_engine
+                && last.custom_search_url == settings.custom_search_url
+                && last.custom_search_engines == settings.custom_search_engines
+                && last.extension_search_engines == settings.extension_search_engines
+        }) || settings
+            .extension_search_engines
+            .iter()
+            .any(|e| e.is_default)
+        {
+            return;
         }
         let provider = state.default_search_engine();
-        if provider.extension.is_none()
-            && let Err(error) = engine.global(GlobalCommand::SetDefaultSearchEngine {
-                name: provider.name,
-                keyword: provider.keyword,
-                url: provider.url,
-            })
-        {
+        if let Err(error) = engine.global(GlobalCommand::SetDefaultSearchEngine {
+            name: provider.name,
+            keyword: provider.keyword,
+            url: provider.url,
+        }) {
             log::debug!("Could not set the page menu search engine: {error}");
             if !matches!(
                 error,
                 EngineError::Unsupported(_) | EngineError::Service { .. }
             ) {
-                return;
+                self.bridge.lock().search_settings_sent = None;
             }
         }
-        self.bridge.lock().search_settings_sent = Some(settings.clone());
     }
 
     pub fn context_menu_items_for(
