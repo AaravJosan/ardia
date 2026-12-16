@@ -850,12 +850,12 @@ mod tests {
 
     #[test]
     fn only_one_shutdown_hook_claims_the_relaunch_even_without_a_bundle() {
-        for target in [Some(target(&[], &[])), None] {
+        for expected in [Some(target(&[], &[])), None] {
             let mut gpu = GpuAccess {
-                target: target.clone(),
+                target: expected.clone(),
                 ..Default::default()
             };
-            assert_eq!(claim_relaunch(&mut gpu), Some(target));
+            assert_eq!(claim_relaunch(&mut gpu), Some(expected));
             assert_eq!(claim_relaunch(&mut gpu), None);
         }
     }
