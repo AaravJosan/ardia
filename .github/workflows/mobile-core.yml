@@ -346,19 +346,18 @@ jobs:
         run: |
           set -euo pipefail
           ncpu="$(sysctl -n hw.ncpu)"
-          sim_log="$RUNNER_TEMP/sim-tests.log"
           ui_log="$RUNNER_TEMP/ui-app.log"
           (
             set -euo pipefail
             (
               cd packages/mobile-core
               xcodebuild test -scheme ArdiaMobileCore -destination "id=$SIM_DEVICE" -derivedDataPath "$RUNNER_TEMP/dd" -jobs "$ncpu" COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$SCRATCH/cas"
-            )
+            ) >"$RUNNER_TEMP/sim-ArdiaMobileCore.log" 2>&1
             (
               cd apps/iphone/ArdiaRuntime
               xcodebuild test -scheme ArdiaRuntime SWIFT_SUPPRESS_WARNINGS=NO -destination "id=$SIM_DEVICE" -clonedSourcePackagesDirPath "$SCRATCH/spm-runtime" -derivedDataPath "$RUNNER_TEMP/runtime" -jobs "$ncpu" COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$SCRATCH/cas"
-            )
-          ) >"$sim_log" 2>&1 &
+            ) >"$RUNNER_TEMP/sim-ArdiaRuntime.log" 2>&1
+          ) &
           pid_sim=$!
           (
             set -euo pipefail
@@ -370,13 +369,18 @@ jobs:
           wait "$pid_sim" || rc_sim=$?
           rc_ui=0
           wait "$pid_ui" || rc_ui=$?
-          echo "::group::Swift package tests on a simulator (exit $rc_sim)"
-          if [ "$rc_sim" = 0 ]; then
-            tail -80 "$sim_log"
-          else
-            tail -200 "$sim_log"
-          fi
-          echo "::endgroup::"
+          for scheme in ArdiaMobileCore ArdiaRuntime; do
+            sim_log="$RUNNER_TEMP/sim-$scheme.log"
+            echo "::group::$scheme tests on a simulator"
+            if [ ! -f "$sim_log" ]; then
+              echo "$scheme did not run"
+            elif [ "$rc_sim" = 0 ]; then
+              tail -80 "$sim_log"
+            else
+              tail -200 "$sim_log"
+            fi
+            echo "::endgroup::"
+          done
           echo "::group::iPhone UI tests and app build (exit $rc_ui)"
           cat "$ui_log"
           echo "::endgroup::"
