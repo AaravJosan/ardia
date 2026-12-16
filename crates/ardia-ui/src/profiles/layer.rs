@@ -17,6 +17,7 @@ use crate::look::{Look, Palette};
 use crate::primitives::controls::{
     ButtonKind, PushButton, RadioLook, Toggle, profile_swatch, radio,
 };
+use crate::primitives::list::{ListRow, Row, group_frame};
 use crate::primitives::text_input::{InputEvent, TextInput, focus_input};
 use crate::profiles::create::{
     self, CreateForm, SHEET_WIDTH, SUBTITLE, TITLE, chosen_name, selected_group, share_description,
@@ -489,95 +490,58 @@ impl PeopleLayer {
                     }))
             }),
         );
-        let toggle = Toggle::new("create-share", form.share, p).on_toggle(cx.processor(
-            |layer, on, _, cx| {
+        let toggle = Toggle::new("create-share", form.share, p)
+            .label(share_title(single))
+            .on_toggle(cx.processor(|layer, on, _, cx| {
                 if let Some(sheet) = layer.create.as_mut() {
                     sheet.form.share = on;
                     cx.notify();
                 }
-            },
-        ));
-        let share_row = div()
-            .min_h(px(40.))
-            .px(px(space::L))
-            .py(px(space::M))
-            .flex()
-            .items_center()
-            .gap(px(space::L))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_size(px(crate::primitives::tokens::type_size::body()))
-                            .text_color(p.text)
-                            .child(share_title(single)),
-                    )
-                    .when(form.share, |this| {
-                        this.child(
-                            div()
-                                .mt(px(space::XXS))
-                                .text_size(px(crate::primitives::tokens::type_size::caption()))
-                                .line_height(px(crate::primitives::tokens::line_height::caption()))
-                                .text_color(p.text_secondary)
-                                .child(share_description(single)),
-                        )
-                    }),
-            )
+            }));
+        let share_row = Row::new("create-share-row", p)
+            .title(share_title(single))
+            .when(form.share, |row| row.description(share_description(single)))
             .child(toggle);
         let group_list = (form.share && !single).then(|| {
-            div().p(px(space::L)).child(
-                div()
-                    .rounded(px(radius::tile()))
-                    .bg(p.field)
-                    .border(px(1.))
-                    .border_color(p.field_border)
-                    .overflow_hidden()
-                    .children(groups.iter().enumerate().map(|(i, group)| {
-                        let first = group.profile_ids.first().cloned();
-                        let on = selected.as_deref() == Some(group.data_id.as_str());
+            div()
+                .flex()
+                .flex_col()
+                .px(px(space::XS))
+                .pb(px(space::XS))
+                .children(groups.iter().map(|group| {
+                    let first = group.profile_ids.first().cloned();
+                    let on = selected.as_deref() == Some(group.data_id.as_str());
+                    let label = create::group_label(&state, group);
+                    ListRow::new(
+                        SharedString::from(format!("create-share:{}", group.data_id)),
+                        p,
+                    )
+                    .label(label.clone())
+                    .selected(on)
+                    .height(tokens::SHARE_ROW_HEIGHT)
+                    .on_click(cx.listener(move |layer, _, _, cx| {
+                        if let Some(sheet) = layer.create.as_mut() {
+                            sheet.form.share_with = first.clone();
+                            cx.notify();
+                        }
+                    }))
+                    .child(radio(on, RadioLook::Compact, p))
+                    .child(create::color_stack(
+                        &create::group_swatches(&state, group),
+                        p.dark,
+                    ))
+                    .child(
                         div()
-                            .id(SharedString::from(format!(
-                                "create-share:{}",
-                                group.data_id
-                            )))
-                            .when(i > 0, |this| this.border_t(px(1.)).border_color(p.divider))
-                            .h(px(tokens::SHARE_ROW_HEIGHT))
-                            .px(px(space::ML))
-                            .flex()
-                            .items_center()
-                            .gap(px(space::ML))
-                            .on_click(cx.listener(move |layer, _, _, cx| {
-                                if let Some(sheet) = layer.create.as_mut() {
-                                    sheet.form.share_with = first.clone();
-                                    cx.notify();
-                                }
-                            }))
-                            .child(radio(on, RadioLook::Compact, p))
-                            .child(create::color_stack(
-                                &create::group_swatches(&state, group),
-                                p.dark,
-                            ))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(crate::primitives::tokens::type_size::body()))
-                                    .text_color(p.text)
-                                    .child(create::group_label(&state, group)),
-                            )
-                    })),
-            )
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(crate::primitives::tokens::type_size::body()))
+                            .text_color(p.text)
+                            .child(label),
+                    )
+                }))
         });
-        let group = div()
-            .rounded(px(radius::panel()))
-            .bg(p.group_box)
-            .border(px(1.))
-            .border_color(p.group_stroke)
-            .overflow_hidden()
+        let group = group_frame(p, true, true)
             .child(share_row)
             .children(group_list);
         sheet_frame(

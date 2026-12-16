@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use crate::primitives::a11y::Accessible;
 use crate::scale::px;
 use ardia_state::TabId;
 use ardia_state::tabs::FindState;
+use ardia_theme::tokens::{bar_button, icon_button, radius, space};
 use gpui::{
     Animation, AnimationExt, AnyElement, Entity, FontWeight, Hsla, IntoElement, ParentElement,
     SharedString, Styled, div, prelude::*,
@@ -21,16 +21,14 @@ pub const FIND_WIDTH: f32 = 340.0;
 pub const FIND_HEIGHT: f32 = 40.0;
 pub const FIND_TOP: f32 = FIND_RIGHT;
 pub const FIND_RIGHT: f32 = 12.0;
-pub const FIND_RADIUS: f32 = 12.0;
+
 pub fn find_font() -> f32 {
     crate::primitives::tokens::type_size::title()
 }
 pub const FIND_PLACEHOLDER: &str = "Find on Page";
 pub const FIND_APPEAR: Duration = Duration::from_millis(150);
 pub const FIND_APPEAR_RISE: f32 = 6.0;
-const BUTTON_BOX: f32 = 26.0;
-const BUTTON_GLYPH: f32 = 14.0;
-const BUTTON_RADIUS: f32 = 4.0;
+const BUTTON_BOX: f32 = icon_button::L.box_size;
 const INLINE_WIDTH: f32 = 264.;
 const ACTION_ROW: f32 = BUTTON_BOX + 2.;
 const DECORATED_WIDTH: f32 = 112.;
@@ -110,8 +108,8 @@ pub fn with_shortcut(title: &str, hint: Option<String>) -> SharedString {
 fn find_button(id: &'static str, glyph: Icon, c: &Chrome, live: bool) -> IconButton {
     IconButton::new(id, glyph, c.p)
         .when(live, |button| button.selector(id))
-        .square(BUTTON_BOX, BUTTON_RADIUS)
-        .glyph(BUTTON_GLYPH)
+        .square(BUTTON_BOX, radius::control())
+        .glyph(bar_button::ICON_GLYPH)
 }
 
 pub const REPLACE_HEIGHT: f32 = 38.0;
@@ -240,38 +238,21 @@ fn replace_button(c: &Chrome, width: f32, live: bool, has_query: bool, all: bool
             .on_click(c.emit.click(msg))
             .into_any_element();
     }
-    let hover = p.toolbar_hover;
-    let pressed = p.toolbar_pressed;
-    div()
-        .id(id)
-        .a11y_button(title)
-        .aria_disabled(!enabled)
-        .debug_selector(move || id.to_owned())
-        .flex_none()
-        .min_w(px(BUTTON_BOX))
-        .h(px(24.))
-        .justify_center()
-        .px(px(if width < DECORATED_WIDTH {
-            ((width - ROW_INSETS - BUTTON_BOX) / 2.).clamp(0., 4.)
-        } else {
-            8.
-        }))
-        .rounded(px(4.))
-        .flex()
-        .items_center()
-        .text_size(px(crate::primitives::tokens::type_size::body()))
-        .text_color(if enabled {
-            p.text
-        } else {
-            p.text.opacity(0.45)
-        })
-        .when(enabled, |this| {
-            this.hover(move |style| style.bg(hover))
-                .active(move |style| style.bg(pressed))
-                .on_click(c.emit.click(msg))
-        })
-        .child(crate::i18n::t(title))
-        .into_any_element()
+    let padding = if width < DECORATED_WIDTH {
+        ((width - ROW_INSETS - BUTTON_BOX) / 2.).clamp(0., space::XS)
+    } else {
+        space::M
+    };
+    crate::primitives::controls::compact_action(
+        id,
+        title,
+        if all { "Replace All" } else { title },
+        padding,
+        enabled,
+        p,
+        c.emit.click(msg),
+    )
+    .into_any_element()
 }
 
 #[derive(IntoElement)]
@@ -589,7 +570,7 @@ pub fn find_bar(
         });
     p.command_panel(
         SharedString::from(format!("find-bar:{}", pane.tab)),
-        FIND_RADIUS,
+        radius::panel(),
     )
     .occlude()
     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())

@@ -81,7 +81,21 @@ fn push_sizes(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {
                     )
                     .child(caption(p, format!("{name}  ·  {height} pt")))
             }));
-    group(p, "Button sizes", "Settings and alerts", examples)
+    let compact = crate::primitives::controls::compact_action(
+        "gallery-compact-replace",
+        "Replace",
+        "Replace",
+        ardia_theme::tokens::space::M,
+        state == ButtonState::Enabled,
+        p,
+        Gallery::activate(cx, "Replace"),
+    );
+    group(
+        p,
+        "Button sizes",
+        "Settings, alerts and Find",
+        examples.child(sample("Compact", compact, p)),
+    )
 }
 
 fn pill_examples(state: ButtonState, p: &Palette, cx: &Context<Gallery>) -> Div {

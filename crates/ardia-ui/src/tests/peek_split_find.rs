@@ -406,6 +406,13 @@ fn find_and_replace_controls_fit_and_work_in_narrow_splits(cx: &mut TestAppConte
         h.visual().simulate_resize(small);
         h.send(Msg::Find(FindMsg::OpenReplace));
         check_find_controls(&mut h);
+        h.click("find-replace-all");
+        assert!(
+            !h.host
+                .calls()
+                .iter()
+                .any(|call| matches!(call, HostCall::Replace { .. }))
+        );
         h.click("find-input");
         h.typed("docs");
         check_find_controls(&mut h);

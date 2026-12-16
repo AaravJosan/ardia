@@ -28,7 +28,6 @@ pub mod tokens {
     pub const BADGE_EDGE_MIN: f32 = 22.0;
     pub const HOLD_PLATE_DOT: f32 = 16.0;
     pub const HOLD_PLATE_ICON: f32 = 22.0;
-    pub const HOLD_PLATE_RADIUS: f32 = 6.0;
 }
 
 pub const PROFILE_SYMBOLS: &[PickerSymbol] = &[
@@ -151,14 +150,14 @@ pub fn badge_initial(name: &str) -> String {
         .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect())
 }
 
-pub fn hold_plate(icon: bool, cell: f32, dark: bool) -> AnyElement {
-    let fill: gpui::Hsla = if dark {
-        gpui::white().opacity(0.1)
-    } else {
-        gpui::black().opacity(0.1)
-    };
+pub fn hold_plate(icon: bool, cell: f32, p: &crate::look::Palette) -> AnyElement {
+    let fill = p.toolbar_pressed;
     let (width, height, corner) = if icon {
-        (cell, tokens::HOLD_PLATE_ICON, tokens::HOLD_PLATE_RADIUS)
+        (
+            cell,
+            tokens::HOLD_PLATE_ICON,
+            ardia_theme::tokens::radius::tile().min(cell / 2.),
+        )
     } else {
         (
             tokens::HOLD_PLATE_DOT,
