@@ -3172,7 +3172,7 @@ const SEARCH_FIELD_NAMES: [&str; 4] = [
     "Name",
     "Shortcut",
     "URL with %s in place of the query",
-    "Brand colour (optional)",
+    "Brand color (optional)",
 ];
 
 const CARD_FIELD_NAMES: [&str; 2] = ["Card Number", "Name on Card"];

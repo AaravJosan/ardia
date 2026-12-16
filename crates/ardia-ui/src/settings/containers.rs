@@ -252,11 +252,11 @@ pub fn sheet(view: &SettingsWindowView) -> Vec<AnyElement> {
                     .child(crate::i18n::t("Enter a name.")),
             )
         })
-        .child(sheet_label(&p).child(crate::i18n::t("Colour")))
+        .child(sheet_label(&p).child(crate::i18n::t("Color")))
         .child(
             div()
                 .id("container-colors")
-                .a11y(Role::RadioGroup, "Container colour")
+                .a11y(Role::RadioGroup, "Container color")
                 .flex()
                 .flex_wrap()
                 .gap(px(4.))

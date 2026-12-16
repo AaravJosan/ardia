@@ -48,11 +48,10 @@ use crate::host_data::{HostLink, HostTopics, SyncStatus};
 use crate::keybindings::{self, Dismiss, RunCommand, RunReservedCommand};
 use crate::look::{Look, ui_font};
 use crate::msg::{Emit, Msg};
-use crate::primitives::controls::NavigationCapsule;
 use crate::primitives::icons::{Icon, icon};
-use crate::primitives::list::ListRow;
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput};
 use crate::primitives::tokens::{radius, space, type_size};
+use crate::primitives::{controls::NavigationCapsule, list::ListRow};
 use crate::settings::rows::Pane;
 use crate::store_link::StoreLink;
 use crate::window::backdrop::BackdropDriver;
@@ -1038,7 +1037,10 @@ impl SettingsWindowView {
             official_ai: official
                 .as_deref()
                 .is_some_and(|plugins| extras::official_offered(plugins, "ai")),
-            global_shortcut: self.host.offers_global_shortcut(),
+            input: rows::InputCapabilities {
+                global_shortcut: self.host.offers_global_shortcut(),
+                haptics: crate::primitives::haptics::available(),
+            },
             top_tabs: Some(self.shows_top_tabs()),
         };
     }
