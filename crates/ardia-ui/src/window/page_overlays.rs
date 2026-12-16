@@ -603,8 +603,7 @@ pub(crate) fn crx_drop(paths: &[std::path::PathBuf]) -> Option<Msg> {
         .iter()
         .map(|path| path.to_str().map(str::to_owned))
         .collect::<Option<Vec<_>>>()?;
-    let paths = crate::host_data::crx_paths(&paths);
-    (!paths.is_empty()).then_some(Msg::DropFiles(paths))
+    crate::host_data::has_crx_path(&paths).then_some(Msg::DropFiles(paths))
 }
 
 fn drop_files_on_new_tab(

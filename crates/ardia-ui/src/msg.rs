@@ -382,7 +382,22 @@ impl Msg {
             }
             Msg::DropFiles(paths) => match window {
                 Some(window) => {
-                    for path in crate::host_data::crx_paths(&paths) {
+                    let installable = crate::host_data::crx_paths(&paths);
+                    if installable.is_empty() && crate::host_data::has_crx_path(&paths) {
+                        let toast = crate::popovers::toast::toast(
+                            crate::i18n::t(
+                                "Couldn't add the extension: Drop the .crx file by itself.",
+                            ),
+                            ardia_state::windows::ToastKind::Error,
+                            None,
+                            crate::sidebar::motion_clock::now_ms(),
+                        );
+                        host.dispatch(Action::PushToast {
+                            window: window.clone(),
+                            toast,
+                        });
+                    }
+                    for path in installable {
                         host.extension_command(crate::host::ExtensionCommand::InstallCrx {
                             window: window.clone(),
                             path,

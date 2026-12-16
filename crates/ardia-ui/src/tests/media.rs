@@ -697,6 +697,27 @@ fn a_crx_dropped_on_a_sidebar_tab_installs_without_opening_a_tab(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn a_mixed_crx_drop_on_a_sidebar_tab_shows_an_error_without_opening_tabs(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let at = super::support::tab_row(&browser, cx, &browser.active()).center();
+    let before = browser.tab_count();
+    let root = scratch_dir("mixed-crx-row-drop");
+    let text = root.join("notes.txt");
+    let crx = root.join("blocker.CRX");
+    std::fs::write(&text, b"notes").unwrap();
+    std::fs::write(&crx, b"Cr24").unwrap();
+
+    assert!(drop_paths_at(&browser, cx, &[text, crx], at).is_empty());
+    assert_eq!(browser.tab_count(), before);
+    let state = browser.state();
+    let toasts = &state.window(browser.window.as_str()).unwrap().chrome.toasts;
+    assert!(toasts.iter().any(|toast| {
+        toast.kind == ardia_state::windows::ToastKind::Error
+            && toast.message == "Couldn't add the extension: Drop the .crx file by itself."
+    }));
+}
+
+#[gpui::test]
 fn a_drop_installs_nothing_unless_every_file_is_a_crx_on_disk(cx: &mut TestAppContext) {
     let root = scratch_dir("crx-refused");
     let crx = root.join("blocker.crx");

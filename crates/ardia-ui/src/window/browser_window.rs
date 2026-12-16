@@ -6417,16 +6417,16 @@ impl BrowserWindowView {
                 Self::close_prompt_takes_escape_first::<crate::primitives::text_input::Cancel>,
             ))
             .on_action(cx.listener(Self::on_dismiss))
-            .when(!browser.profile_id.is_incognito(), |this| {
+            .on_drop({
                 let emit = self.emit.clone();
-                this.on_drop(move |paths: &gpui::ExternalPaths, window, cx| {
+                move |paths: &gpui::ExternalPaths, window, cx| {
                     let paths: Vec<String> = paths
                         .paths()
                         .iter()
                         .map(|path| path.to_string_lossy().into_owned())
                         .collect();
                     emit.send(Msg::DropFiles(paths), window, cx);
-                })
+                }
             })
             .children(crate::sidebar::header::frame_drag_strips(
                 crate::window::layout::frame_drag_rects(&layout, window_full, page_full),

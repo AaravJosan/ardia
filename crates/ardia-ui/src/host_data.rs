@@ -461,14 +461,21 @@ pub fn capture_badge(camera: bool, microphone: bool, screen: bool) -> Option<Cap
     }
 }
 
+fn has_crx_extension(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("crx"))
+}
+
+pub fn has_crx_path(paths: &[String]) -> bool {
+    paths.iter().any(|path| has_crx_extension(path.as_ref()))
+}
+
 pub fn crx_paths(paths: &[String]) -> Vec<String> {
     let every_one_a_crx = !paths.is_empty()
         && paths.iter().all(|path| {
             let path = std::path::Path::new(path);
             path.is_absolute()
-                && path
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("crx"))
+                && has_crx_extension(path)
                 && std::fs::metadata(path).is_ok_and(|meta| meta.is_file())
         });
     if every_one_a_crx {
