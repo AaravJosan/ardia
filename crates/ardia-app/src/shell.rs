@@ -1785,6 +1785,8 @@ pub fn install(
                 if !coordinator.flush() {
                     log::warn!("the session didn't finish saving before quitting");
                 }
+                #[cfg(target_os = "macos")]
+                crate::gpu_access::relaunch_if_chosen(&coordinator);
                 crate::telemetry::quit();
             }
         })

@@ -334,6 +334,7 @@ pub struct GpuAccess {
     pub target: Option<RelaunchTarget>,
     pub enabled: bool,
     pub watching: bool,
+    relaunch_claimed: bool,
     generation: u64,
     #[cfg(target_os = "macos")]
     exit: Option<ExitWatch>,
@@ -354,11 +355,21 @@ pub fn relaunch(target: &RelaunchTarget) {
     }
 }
 
+fn claim_relaunch(gpu: &mut GpuAccess) -> Option<Option<RelaunchTarget>> {
+    if gpu.relaunch_claimed {
+        return None;
+    }
+    gpu.relaunch_claimed = true;
+    Some(gpu.target.take())
+}
+
 pub fn relaunch_if_chosen(app: &AppCoordinator) {
     if !app.quit_relaunches() {
         return;
     }
-    let target = app.bridge.lock().gpu_access.target.clone();
+    let Some(target) = claim_relaunch(&mut app.bridge.lock().gpu_access) else {
+        return;
+    };
     match target {
         Some(target) => relaunch(&target),
         None => log::warn!("no app bundle to relaunch after the graphics fallback"),
@@ -835,6 +846,18 @@ mod tests {
 
     fn installed() -> String {
         launch(&[], &[]).data_dir.display().to_string()
+    }
+
+    #[test]
+    fn only_one_shutdown_hook_claims_the_relaunch_even_without_a_bundle() {
+        for target in [Some(target(&[], &[])), None] {
+            let mut gpu = GpuAccess {
+                target: target.clone(),
+                ..Default::default()
+            };
+            assert_eq!(claim_relaunch(&mut gpu), Some(target));
+            assert_eq!(claim_relaunch(&mut gpu), None);
+        }
     }
 
     #[test]
