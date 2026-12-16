@@ -1,4 +1,4 @@
-use crate::common::World;
+use crate::common::{self, World};
 use ardia_state::actions::Action;
 use ardia_state::settings::SettingsPatch;
 
