@@ -2234,11 +2234,8 @@ impl AppCoordinator {
     }
 
     pub(crate) fn install_crx_dropped_on_page(&self, tab: Option<EngineTabId>, paths: &[String]) {
-        let Some(tab) = tab else {
-            return self.crx_install_error("The tab closed.");
-        };
-        let Some((profile, _)) = self.page_drop_target(tab) else {
-            return self.crx_install_error("Drop the file on a tab in a regular window.");
+        let Some((profile, _)) = tab.and_then(|tab| self.page_drop_target(tab)) else {
+            return self.crx_install_error("The tab is no longer available.");
         };
         if paths.len() > 16 || paths.iter().map(String::len).sum::<usize>() > 128 * 1024 {
             ardia_telemetry::counts::count("dropped_crx_refused");
@@ -2246,11 +2243,11 @@ impl AppCoordinator {
         }
         let paths = ardia_ui::host_data::crx_paths(paths);
         if paths.is_empty() {
-            return self.crx_install_error("Choose only .crx files that exist on disk.");
+            return self.crx_install_error("The file is missing or isn't a .crx file.");
         }
         for path in paths {
             ardia_telemetry::counts::count("dropped_crx_from_pages");
-            self.stage_crx_install(&profile, Some(tab), &path);
+            self.stage_crx_install(&profile, tab, &path);
         }
     }
 
