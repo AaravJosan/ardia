@@ -1020,4 +1020,5 @@ mod tests {
 
     mod freezing;
     mod middle_click_autoscroll;
+    mod system_voice_processing;
 }
