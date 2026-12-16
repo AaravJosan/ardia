@@ -245,6 +245,15 @@
   "synced": true
  },
  {
+  "key": "revealSidebarInPageFullScreen",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": true,
+  "writable": true,
+  "synced": true
+ },
+ {
   "key": "hideToolbarWhileScrolling",
   "schema": {
    "type": "boolean"

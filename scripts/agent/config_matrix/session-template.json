@@ -32,6 +32,7 @@
   "tabLayout": "sidebar",
   "sidebarSide": "left",
   "autoHideTabs": false,
+  "revealSidebarInPageFullScreen": true,
   "hideToolbarWhileScrolling": false,
   "newTabPosition": "bottom",
   "newTabButtonPosition": "bottom",

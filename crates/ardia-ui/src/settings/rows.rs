@@ -880,6 +880,10 @@ pub const ROWS: &[Row] = &[
     row("tabs.autoHideTabs", Tabs, "Layout", "Auto-hide tabs", Toggle("autoHideTabs"))
         .says("Tabs slide away until you point at the edge.")
         .keys("hide tabs hide sidebar show sidebar toggle sidebar sidebar shortcut cmd s hide tab bar tab strip top tabs focus mode full screen zen window edge slide"),
+    row("tabs.revealSidebarInPageFullScreen", Tabs, "Layout", "Show the sidebar when you point at the edge of a full-screen site", Toggle("revealSidebarInPageFullScreen"))
+        .explains("Off, pointing at the edge does nothing until the site leaves full screen.")
+        .keys("fullscreen full screen website video game hover window edge show sidebar hide sidebar auto hide")
+        .when(When::Sidebar, ""),
     row("tabs.sidebarSide", Tabs, "Layout", "Sidebar position", Segmented("sidebarSide", SIDEBAR_SIDES))
         .says("Left, like Dia, or right, like Arc.")
         .keys("right left side position flip mirror sidebar on the right right sidebar arc")

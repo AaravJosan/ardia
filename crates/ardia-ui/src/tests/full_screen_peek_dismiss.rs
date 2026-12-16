@@ -189,6 +189,62 @@ fn assert_returning_to_the_edge_reveals_again(
 }
 
 #[gpui::test]
+fn turning_off_edge_reveal_closes_the_sidebar_until_the_site_leaves_full_screen(
+    cx: &mut TestAppContext,
+) {
+    let browser = Browser::open(cx);
+    let tab = browser.new_tab(cx, "https://www.youtube.com/watch?v=video");
+    browser.redraw(cx);
+    hide_sidebar(&browser, cx);
+    enter_page_full_screen(&browser, cx);
+    let away = middle(&browser, cx);
+    move_to(&browser, cx, away);
+    let edge = point(px(1.), away.y);
+    native_report(&browser, cx, edge, true);
+    assert!(peeking(&browser));
+
+    browser.act(
+        cx,
+        Action::UpdateSettings {
+            patch: SettingsPatch::new().set("revealSidebarInPageFullScreen", false),
+            from_sync: false,
+        },
+    );
+    browser.redraw(cx);
+    assert!(!peeking(&browser));
+    move_to(&browser, cx, edge);
+    assert!(
+        !browser.host.native_sidebar_edge(
+            &browser.window,
+            SidebarEdgeEvent {
+                over: true,
+                ..SidebarEdgeEvent::default()
+            },
+        ),
+        "the window stops watching the screen edge"
+    );
+    assert!(!peeking(&browser));
+
+    browser.act(
+        cx,
+        Action::UpdatePage {
+            tab,
+            update: PageUpdate {
+                fullscreen: Some(false),
+                ..PageUpdate::default()
+            },
+        },
+    );
+    browser.redraw(cx);
+    assert!(!page_full_screen(&browser));
+    move_to(&browser, cx, away);
+    native_report(&browser, cx, away, false);
+    move_to(&browser, cx, edge);
+    native_report(&browser, cx, edge, true);
+    assert!(peeking(&browser));
+}
+
+#[gpui::test]
 fn command_s_closes_the_sidebar_slid_out_over_a_full_screen_video(cx: &mut TestAppContext) {
     let (browser, edge) = full_screen_video_with_peek(cx, true, false);
     browser.keys(cx, "cmd-s");

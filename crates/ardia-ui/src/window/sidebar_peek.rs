@@ -152,7 +152,15 @@ impl PeekHolders {
 }
 
 impl BrowserWindowView {
+    fn page_full_screen_hides_edge(&self) -> bool {
+        !self.state.settings.reveal_sidebar_in_page_full_screen
+            && self.state.fullscreen_tab(self.window_id.as_str()).is_some()
+    }
+
     fn sidebar_edge_enabled(&self) -> bool {
+        if self.page_full_screen_hides_edge() {
+            return false;
+        }
         let held = self
             .visible_tabs()
             .iter()
@@ -435,7 +443,7 @@ impl BrowserWindowView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         self.sync_empty_window_peek(window, cx);
-        if !(watches_edge(layout) && self.has_sidebar()) {
+        if !(watches_edge(layout) && self.has_sidebar()) || self.page_full_screen_hides_edge() {
             if self.sidebar_edge.sent.take().is_some() {
                 self.host
                     .watch_sidebar_edge(window, self.window_id.clone(), None);
