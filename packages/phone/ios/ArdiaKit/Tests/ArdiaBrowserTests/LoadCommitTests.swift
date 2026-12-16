@@ -41,7 +41,7 @@ import WebKit
     page.load(pending)
     try #require(await responses.waitUntilHolding(within: .seconds(5)))
     #expect(page.pageZoom == 1)
-    #expect(webView.pageZoom == 1)
+    #expect(webView.pageScale == 1)
     #expect(page.setPageZoom(1.15, expectedURL: committed.absoluteString, expectedGeneration: page.navigationGeneration) == nil)
 
     if stop {
@@ -49,7 +49,7 @@ import WebKit
       page.stopLoading()
       #expect(webView.url == pending)
       #expect(page.pageZoom == 1.5)
-      #expect(webView.pageZoom == 1.5)
+      #expect(webView.pageScale == 1.5)
       let endedLoads = page.endedLoads
       webView.defersStop = false
       webView.stopLoading()
@@ -62,10 +62,10 @@ import WebKit
     }
 
     #expect(page.pageZoom == 1.5)
-    #expect(webView.pageZoom == 1.5)
+    #expect(webView.pageScale == 1.5)
     page.zoomIn()
     #expect(page.pageZoom == 1.75)
-    #expect(webView.pageZoom == 1.75)
+    #expect(webView.pageScale == 1.75)
     #expect(fixture.engine.preferences.settings(for: "committed.example").pageZoom == 1.75)
   }
   #endif

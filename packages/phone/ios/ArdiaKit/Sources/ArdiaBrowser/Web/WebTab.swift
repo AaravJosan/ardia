@@ -409,7 +409,7 @@ public final class WebTab: DiscardablePage, Identifiable {
       return nil
     }
     pageZoom = clamped
-    webView?.pageZoom = clamped
+    webView?.pageScale = CGFloat(clamped)
     return clamped
   }
 
@@ -477,7 +477,7 @@ public final class WebTab: DiscardablePage, Identifiable {
     observe(webView)
     if let zoom = engine.preferences.settings(for: host, isPrivate: isPrivate).pageZoom {
       pageZoom = zoom
-      webView.pageZoom = zoom
+      webView.pageScale = CGFloat(zoom)
     }
     guard loads else { return }
     loadContent(into: webView)
@@ -824,7 +824,8 @@ public final class WebTab: DiscardablePage, Identifiable {
   private func applySavedPageZoom(for host: String?) {
     let zoom = engine?.preferences.settings(for: host, isPrivate: isPrivate).pageZoom ?? 1
     if pageZoom != zoom { pageZoom = zoom }
-    if let webView, webView.pageZoom != zoom { webView.pageZoom = zoom }
+    let scale = CGFloat(zoom)
+    if let webView, webView.pageScale != scale { webView.pageScale = scale }
   }
 
   fileprivate func didFail(_ error: Error, navigation: WKNavigation?, provisional: Bool) {
