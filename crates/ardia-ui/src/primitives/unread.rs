@@ -1,7 +1,7 @@
+use crate::primitives::theme_bridge::hsla;
 use ardia_state::unread::Unread;
-use gpui::{
-    AnyElement, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div, rgba,
-};
+use ardia_theme::tokens::system;
+use gpui::{AnyElement, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
 
 use crate::scale::px;
 
@@ -41,17 +41,17 @@ pub struct UnreadInk {
 pub fn unread_ink(dark: bool) -> UnreadInk {
     if dark {
         UnreadInk {
-            row_fill: rgba(0xFFFFFF29).into(),
-            row_ink: rgba(0xFFFFFFE6).into(),
-            row_dot: rgba(0xFFFFFFCC).into(),
-            tile_fill: rgba(0x55555AFF).into(),
+            row_fill: hsla(system::UNREAD_ROW_FILL_DARK),
+            row_ink: hsla(system::UNREAD_ROW_INK_DARK),
+            row_dot: hsla(system::UNREAD_ROW_DOT_DARK),
+            tile_fill: hsla(system::UNREAD_TILE_FILL_DARK),
         }
     } else {
         UnreadInk {
-            row_fill: rgba(0x0000001C).into(),
-            row_ink: rgba(0x000000CC).into(),
-            row_dot: rgba(0x000000A6).into(),
-            tile_fill: rgba(0xD4D4D8FF).into(),
+            row_fill: hsla(system::UNREAD_ROW_FILL_LIGHT),
+            row_ink: hsla(system::UNREAD_ROW_INK_LIGHT),
+            row_dot: hsla(system::UNREAD_ROW_DOT_LIGHT),
+            tile_fill: hsla(system::UNREAD_TILE_FILL_LIGHT),
         }
     }
 }

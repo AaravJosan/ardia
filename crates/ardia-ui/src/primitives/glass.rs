@@ -10,7 +10,7 @@ pub use roles::GlassRole;
 pub(crate) use roles::sheet_shell;
 
 use crate::look::Look;
-use crate::primitives::glass_glow::gradient_rim;
+use crate::primitives::glass_glow::{gradient_rim, specular};
 use crate::primitives::theme_bridge::rgba;
 use crate::scale::px;
 
@@ -115,7 +115,7 @@ pub fn glass_shadow(size: GlassShadowSize) -> Vec<gpui::BoxShadow> {
     GLASS_SHADOW_LAYERS
         .iter()
         .map(|&(y, blur, alpha)| gpui::BoxShadow {
-            color: gpui::black().opacity(alpha),
+            color: crate::primitives::theme_bridge::hsla(ardia_theme::tokens::SHADE).opacity(alpha),
             offset: gpui::point(gpui::px(0.), px(y * scale)),
             blur_radius: px(blur * scale),
             spread_radius: gpui::px(0.),
@@ -406,8 +406,8 @@ pub fn surface_glass(fill: RgbaColor, dark: bool, radius: f32) -> Div {
                 .rounded(px(radius))
                 .bg(gpui::linear_gradient(
                     180.,
-                    gpui::linear_color_stop(gpui::white().opacity(sheen), 0.),
-                    gpui::linear_color_stop(gpui::white().opacity(0.), SURFACE_GLASS_SHEEN_END),
+                    gpui::linear_color_stop(specular(sheen), 0.),
+                    gpui::linear_color_stop(specular(0.), SURFACE_GLASS_SHEEN_END),
                 )),
         )
         .children(surface_rim(dark, radius, rim))
@@ -421,7 +421,7 @@ pub fn surface_edge_glow() -> Vec<gpui::BoxShadow> {
     [SURFACE_EDGE_GLOW_OFFSET, -SURFACE_EDGE_GLOW_OFFSET]
         .into_iter()
         .map(|dy| gpui::BoxShadow {
-            color: gpui::white().opacity(SURFACE_EDGE_GLOW),
+            color: specular(SURFACE_EDGE_GLOW),
             offset: gpui::point(gpui::px(0.), px(dy)),
             blur_radius: px(SURFACE_EDGE_GLOW_BLUR),
             spread_radius: gpui::px(0.),
@@ -438,8 +438,8 @@ pub fn surface_rim(dark: bool, radius: f32, rim: [f32; 2]) -> Vec<gpui::AnyEleme
             stroke,
             gpui::linear_gradient(
                 180.,
-                gpui::linear_color_stop(gpui::white().opacity(from.0), from.1),
-                gpui::linear_color_stop(gpui::white().opacity(to.0), to.1),
+                gpui::linear_color_stop(specular(from.0), from.1),
+                gpui::linear_color_stop(specular(to.0), to.1),
             ),
         )
         .into_any_element()

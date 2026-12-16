@@ -1,3 +1,4 @@
+use crate::primitives::glass_glow::specular;
 use std::hash::{Hash, Hasher};
 
 use gpui::{
@@ -200,14 +201,14 @@ pub(crate) fn paint_surface_glass(
     } else {
         (SURFACE_GLASS_RIM_LIGHT, SURFACE_GLASS_SHEEN_LIGHT)
     };
-    let sheen_top = gpui::white().opacity(sheen);
+    let sheen_top = specular(sheen);
     window.paint_quad(quad(
         bounds,
         corner_radii,
         linear_gradient(
             180.,
             linear_color_stop(sheen_top, 0.),
-            linear_color_stop(gpui::white().opacity(0.), SURFACE_GLASS_SHEEN_END),
+            linear_color_stop(specular(0.), SURFACE_GLASS_SHEEN_END),
         ),
         Edges::default(),
         sheen_top.opacity(0.),
@@ -221,8 +222,8 @@ pub(crate) fn paint_surface_glass(
             stroke,
             linear_gradient(
                 180.,
-                linear_color_stop(gpui::white().opacity(from.0), from.1),
-                linear_color_stop(gpui::white().opacity(to.0), to.1),
+                linear_color_stop(specular(from.0), from.1),
+                linear_color_stop(specular(to.0), to.1),
             ),
             window,
         );
