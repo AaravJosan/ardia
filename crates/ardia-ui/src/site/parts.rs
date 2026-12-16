@@ -307,7 +307,7 @@ pub fn prompt_popover(
     close: Option<Click>,
 ) -> crate::primitives::controls::PagePanel {
     let p = c.p;
-    glass_panel(id, p.glass, panel::RADIUS, p)
+    glass_panel(id, p.glass, radius::panel(), p)
         .w(px(width))
         .relative()
         .text_color(p.text)
@@ -530,7 +530,7 @@ impl PanelRow {
             .min_h(px(panel::ROW_HEIGHT))
             .mx(px(panel::ROW_INSET))
             .px(px(panel::ROW_PADDING))
-            .rounded(px(panel::ROW_RADIUS))
+            .rounded(px(panel::row_radius()))
             .flex()
             .flex_row()
             .items_center()
@@ -916,7 +916,7 @@ pub fn setting_row(
         .h(px(SETTING_HEIGHT))
         .mx(px(panel::ROW_INSET))
         .px(px(panel::ROW_PADDING))
-        .rounded(px(panel::ROW_RADIUS))
+        .rounded(px(panel::row_radius()))
         .flex()
         .flex_row()
         .items_center()

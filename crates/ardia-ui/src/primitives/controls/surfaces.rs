@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use crate::scale::px;
 use crate::sidebar::motion_clock;
 use ardia_theme::layout::panel;
-use ardia_theme::tokens::concentric;
+use ardia_theme::tokens::{concentric, radius};
 use gpui::{
     AnyElement, AnyView, App, BoxShadow, Context, ElementId, FontWeight, Hsla, IntoElement,
     LiquidGlassStyle, MouseButton, ParentElement, Render, SharedString, Styled, VisualEffect,
@@ -369,7 +369,7 @@ pub fn hover_glass_panel(
 }
 
 pub fn popover(id: impl Into<ElementId>, glass: bool, width: f32, p: &Palette) -> PagePanel {
-    menu_layout(glass_panel(id, glass, panel::RADIUS, p), width, p)
+    menu_layout(glass_panel(id, glass, radius::panel(), p), width, p)
 }
 
 pub fn surface_popover(
@@ -379,7 +379,7 @@ pub fn surface_popover(
     p: &Palette,
 ) -> PagePanel {
     menu_layout(
-        panel_shell(id, glass, panel::RADIUS, p, true, PanelGlass::Surface),
+        panel_shell(id, glass, radius::panel(), p, true, PanelGlass::Surface),
         width,
         p,
     )
@@ -480,7 +480,7 @@ pub fn card_surface<E: Styled>(element: E, tone: CardTone, p: &Palette) -> E {
 }
 
 pub fn hover_card_surface(p: &Palette) -> gpui::Div {
-    card_surface(div().rounded(px(panel::RADIUS)), CardTone::Neutral, p)
+    card_surface(div().rounded(px(radius::panel())), CardTone::Neutral, p)
 }
 
 pub(crate) fn theme_panel_fill(treatment: &ardia_theme::WindowTreatment) -> gpui::Hsla {

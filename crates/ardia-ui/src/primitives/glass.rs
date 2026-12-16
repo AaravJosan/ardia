@@ -15,7 +15,7 @@ pub const PROFILE_SHARE: f32 = 0.15;
 pub const TINT_LIFT_PER_SHARE: f32 = 0.25;
 pub const CONTROL_FILL_SHARE: f32 = 0.15;
 pub const CONTROL_GLASS_STRENGTH: f32 = 0.5;
-pub const PANEL_TINT_SHARE: f32 = 0.85;
+pub const PANEL_TINT_SHARE: f32 = 0.30;
 pub const PANEL_GLASS_STRENGTH: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -569,8 +569,7 @@ mod tests {
         let theme = Theme::preset(ThemeFamily::Preset(ProfileColor::Blue), true);
         let fill = RgbaColor::new(0.15, 0.15, 0.15, 0.94);
         let plain = panel_glass_tint(&theme, fill, 0.0);
-        let glassy = 1.0 - (0.94_f32 * 0.85).min(1.0);
-        assert!(close(plain.a, 1.0 - glassy * 0.5));
+        assert!(close(plain.a, 0.641));
         assert!(close(plain.r, 0.15));
         let toward = theme.backdrop.tint.color;
         let tinted = panel_glass_tint(&theme, fill, 1.0);
@@ -585,7 +584,7 @@ mod tests {
             let plain = panel_glass_tint(&theme, fill, 0.);
             let half = panel_glass_tint(&theme, fill, 0.5);
             let full = panel_glass_tint(&theme, fill, 1.);
-            assert!(close(plain.a, 0.925));
+            assert!(close(plain.a, 0.65));
             assert_eq!(plain, fill.with_alpha(plain.a));
             assert_eq!(plain.a, half.a);
             assert_eq!(plain.a, full.a);
@@ -765,13 +764,13 @@ mod tests {
     const OLD_TREATMENT: &str = include_str!("../../tests/fixtures/WindowTreatmentView.swift");
 
     #[test]
-    fn every_glass_parameter_matches_the_old_app() {
+    fn glass_parameters_match_the_design_tokens() {
         for (name, expected, ours) in [
             ("PROFILE_SHARE", 0.15, PROFILE_SHARE),
             ("TINT_LIFT_PER_SHARE", 0.25, TINT_LIFT_PER_SHARE),
             ("CONTROL_FILL_SHARE", 0.15, CONTROL_FILL_SHARE),
             ("CONTROL_GLASS_STRENGTH", 0.5, CONTROL_GLASS_STRENGTH),
-            ("PANEL_TINT_SHARE", 0.85, PANEL_TINT_SHARE),
+            ("PANEL_TINT_SHARE", 0.30, PANEL_TINT_SHARE),
             ("PANEL_GLASS_STRENGTH", 0.5, PANEL_GLASS_STRENGTH),
         ] {
             assert!(close(expected, ours), "{name}");
@@ -854,7 +853,7 @@ mod tests {
             for region in &scene.liquid_glass_regions {
                 if region.style == LiquidGlassStyle::Regular {
                     panels += 1;
-                    assert!(region.tint.is_some_and(|tint| close(tint.a, 0.925)));
+                    assert!(region.tint.is_some_and(|tint| close(tint.a, 0.65)));
                 } else {
                     assert!(close(region.alpha, 0.5));
                 }

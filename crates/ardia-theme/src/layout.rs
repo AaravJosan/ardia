@@ -492,7 +492,9 @@ pub mod panel {
     pub const RADIUS: f32 = crate::tokens::radius::PANEL;
     pub const ROW_INSET: f32 = 6.0;
     pub const ROW_PADDING: f32 = INSET - ROW_INSET;
-    pub const ROW_RADIUS: f32 = crate::tokens::concentric(RADIUS, ROW_INSET);
+    pub fn row_radius() -> f32 {
+        crate::tokens::concentric(crate::tokens::radius::panel(), ROW_INSET)
+    }
     pub const ROW_HEIGHT: f32 = 32.0;
     pub const ICON_SLOT: f32 = 20.0;
     pub const ICON_SIZE: f32 = 13.0;
@@ -871,7 +873,7 @@ mod tests {
     fn panel_grid_lands_titles_on_one_column() {
         assert_eq!(panel::TEXT_COLUMN, 46.0);
         assert_eq!(panel::LIST_PADDING, 10.0);
-        assert_eq!(panel::ROW_RADIUS, 6.0);
+        assert_eq!(panel::row_radius(), 6.0);
         assert_eq!(panel::ROW_PADDING, 10.0);
     }
 

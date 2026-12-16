@@ -215,7 +215,7 @@ impl RenderOnce for MenuRow {
                 .when(self.selected, |this| this.bg(p.row_selected))
                 .when(focused, |this| this.bg(p.menu_hover))
                 .px(px(panel::ROW_PADDING))
-                .rounded(px(panel::ROW_RADIUS))
+                .rounded(px(panel::row_radius()))
                 .flex()
                 .items_center()
                 .gap(px(panel::ICON_GAP))

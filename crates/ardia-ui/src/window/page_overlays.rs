@@ -1837,7 +1837,7 @@ fn history_popover(c: &Chrome, menu: &HistoryMenu, fits: usize, left: f32, top: 
                     .debug_selector(move || format!("history-item-{index}"))
                     .h(px(panel::ROW_HEIGHT))
                     .px(px(panel::ROW_PADDING))
-                    .rounded(px(panel::ROW_RADIUS))
+                    .rounded(px(panel::row_radius()))
                     .flex()
                     .items_center()
                     .gap(px(panel::ICON_GAP))

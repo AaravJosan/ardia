@@ -82,7 +82,7 @@ fn device_row(c: &Chrome, tab: &TabId, device: &CastDevice) -> AnyElement {
             move || format!("cast-device:{id}")
         })
         .min_h(px(ROW_MIN_HEIGHT))
-        .rounded(px(panel::ROW_RADIUS))
+        .rounded(px(panel::row_radius()))
         .flex()
         .items_center()
         .gap(px(panel::ICON_GAP))

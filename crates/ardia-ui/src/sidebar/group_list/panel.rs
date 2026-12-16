@@ -4,6 +4,7 @@ use std::sync::Arc;
 use ardia_state::group_panel::{PanelTab, by_recent_use, group_tab_ids, matching_rows};
 use ardia_state::{BrowserState, TabId};
 use ardia_theme::layout::panel;
+use ardia_theme::tokens::radius;
 use gpui::{
     AnyView, App, AppContext, Context, Entity, Focusable, IntoElement, ParentElement, Render,
     ScrollHandle, SharedString, Styled, Subscription, Window, div, prelude::*,
@@ -453,7 +454,7 @@ impl Render for GroupPanel {
                 panel_height(self.all.len()) + 2.0 * BORDER,
             )
         };
-        crate::primitives::controls::hover_glass_panel("group-panel", p.glass, panel::RADIUS, &p)
+        crate::primitives::controls::hover_glass_panel("group-panel", p.glass, radius::panel(), &p)
             .debug_selector(|| "group-panel".into())
             .w(px(WIDTH))
             .h(px(panel_h))
@@ -538,7 +539,7 @@ impl Render for GroupPanel {
                             .min_h(px(ROW))
                             .mx(px(panel::ROW_INSET))
                             .px(px(panel::ROW_PADDING))
-                            .rounded(px(panel::ROW_RADIUS))
+                            .rounded(px(panel::row_radius()))
                             .flex()
                             .items_center()
                             .gap(px(panel::ICON_GAP))
