@@ -7,8 +7,7 @@ use ardia_state::windows::WindowKind;
 use ardia_state::{Action, ProfileId};
 use ardia_theme::layout::sidebar;
 use gpui::{
-    Animation, AnimationExt, AnyElement, ElementId, IntoElement, MouseButton, ParentElement,
-    SharedString, Styled, deferred, div, prelude::*,
+    AnyElement, IntoElement, MouseButton, ParentElement, SharedString, Styled, div, prelude::*,
 };
 
 use crate::chrome_slots::SlotId;
@@ -19,6 +18,7 @@ use crate::sidebar::header::{
     window_drag,
 };
 use crate::sidebar::pager::with_pager;
+use crate::sidebar::switcher_marks::Tween;
 use crate::window::chrome::Chrome;
 
 pub const SWITCHER_ICON_CELL: f32 = 26.0;
@@ -31,7 +31,6 @@ pub const DOT_DRAG_START: f32 = 4.0;
 pub const DOT_SETTLE: Duration = Duration::from_millis(150);
 pub const SQUEEZED_DOT_GAP: f32 = 2.0;
 pub const SQUEEZED_CELL_MIN: f32 = 4.0;
-pub const HOVER_ICON_GROW_FROM: f32 = 0.8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SwitcherLevels {
@@ -224,33 +223,11 @@ struct Reorder {
     to: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Tween {
-    from: f32,
-    to: f32,
-    start: Instant,
-}
-
-impl Tween {
-    fn value(&self, now: Instant) -> f32 {
-        let t = (now.saturating_duration_since(self.start).as_secs_f32()
-            / DOT_SETTLE.as_secs_f32())
-        .clamp(0.0, 1.0);
-        let eased = 1.0 - (1.0 - t).powi(3);
-        self.from + (self.to - self.from) * eased
-    }
-
-    fn done(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.start) >= DOT_SETTLE
-    }
-}
-
 #[derive(Default)]
 struct FooterState {
     down_x: f32,
     reorder: Option<Reorder>,
     tweens: HashMap<ProfileId, Tween>,
-    morphs: HashMap<ProfileId, Tween>,
     hovered: Option<(ProfileId, Instant)>,
     pressed: Option<ProfileId>,
 }
@@ -264,45 +241,8 @@ fn with_footer<R>(window: &str, f: impl FnOnce(&mut FooterState) -> R) -> R {
 }
 
 pub fn footer_moving(window: &str, now: Instant) -> bool {
-    with_footer(window, |s| {
-        s.tweens
-            .values()
-            .chain(s.morphs.values())
-            .any(|t| !t.done(now))
-    })
-}
-
-pub fn note_dot_hover(window: &str, id: &ProfileId, hovered: bool, now: Instant) {
-    let to = if hovered { 1.0 } else { 0.0 };
-    with_footer(window, |s| {
-        let unchanged = s
-            .morphs
-            .get(id)
-            .is_some_and(|t| (t.to - to).abs() <= f32::EPSILON);
-        if unchanged || (!hovered && !s.morphs.contains_key(id)) {
-            return;
-        }
-        let from = s.morphs.get(id).map_or(0.0, |t| t.value(now));
-        s.morphs.insert(
-            id.clone(),
-            Tween {
-                from,
-                to,
-                start: now,
-            },
-        );
-    });
-}
-
-pub fn hover_icon_progress(window: &str, id: &ProfileId, now: Instant) -> f32 {
-    with_footer(window, |s| s.morphs.get(id).map_or(0.0, |t| t.value(now)))
-}
-
-pub fn hover_icon<'a>(shown: Option<&'a str>, saved: Option<&'a str>) -> Option<&'a str> {
-    match shown {
-        Some(_) => None,
-        None => saved,
-    }
+    with_footer(window, |s| s.tweens.values().any(|t| !t.done(now)))
+        || crate::sidebar::switcher_marks::revealing(window, now)
 }
 
 #[derive(Clone)]
@@ -325,83 +265,6 @@ fn shifted(state: &mut FooterState, id: &ProfileId, target: f32, now: Instant) -
         );
     }
     state.tweens.get(id).map_or(target, |t| t.value(now))
-}
-
-fn tooltip_above(c: &Chrome, name: SharedString, cell: f32, key: String) -> AnyElement {
-    let p = *c.surface().p;
-    let delay = TOOLTIP_DELAY.as_secs_f32();
-    let total = delay + TOOLTIP_FADE.as_secs_f32();
-    deferred(
-        div()
-            .absolute()
-            .left(px(cell / 2.0 - 140.0))
-            .w(px(280.0))
-            .bottom(px(sidebar::SWITCHER_BAND_HEIGHT / 2.0 + DOT_TOOLTIP_LIFT))
-            .flex()
-            .justify_center()
-            .child(
-                crate::primitives::controls::tooltip_above_plate_raw(name.clone(), &p)
-                    .relative()
-                    .children(crate::sidebar::paint_log::probe(|| {
-                        crate::sidebar::paint_log::Probe {
-                            mark: crate::sidebar::paint_log::Mark::ProfileTooltip,
-                            key: name.clone(),
-                            text: name,
-                            icon: false,
-                            active: false,
-                            stand_in: false,
-                        }
-                    })),
-            )
-            .with_animation(
-                ElementId::Name(SharedString::from(key)),
-                Animation::new(Duration::from_secs_f32(total)),
-                move |this, delta| {
-                    let at = delta * total;
-                    this.opacity(((at - delay) / (total - delay)).clamp(0.0, 1.0))
-                },
-            ),
-    )
-    .into_any_element()
-}
-
-fn mark(
-    host: &dyn crate::host::UiHost,
-    icon: Option<&str>,
-    cell: f32,
-    color: gpui::Hsla,
-    opacity: f32,
-) -> AnyElement {
-    if let Some(name) = crate::icon_picker::symbols::icon_symbol(icon) {
-        return div()
-            .opacity(opacity)
-            .child(crate::icon_picker::symbols::symbol(
-                host,
-                name,
-                SWITCHER_ICON,
-                SWITCHER_ICON_CELL,
-                crate::icon_picker::symbols::SymbolWeight::Semibold,
-                color,
-            ))
-            .into_any_element();
-    }
-    match icon {
-        Some(text) => div()
-            .w(px(SWITCHER_ICON_CELL))
-            .flex()
-            .justify_center()
-            .text_size(px(SWITCHER_ICON))
-            .line_height(px(SWITCHER_ICON_CELL))
-            .text_color(color)
-            .opacity(opacity)
-            .child(SharedString::from(text.to_owned()))
-            .into_any_element(),
-        None => div()
-            .size(px(dot_size(cell)))
-            .rounded_full()
-            .bg(color.opacity(opacity))
-            .into_any_element(),
-    }
 }
 
 pub fn dots_shown(c: &Chrome) -> bool {
@@ -476,10 +339,7 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
         (s.reorder.clone(), s.hovered.clone(), s.pressed.clone())
     });
     let reordering = reorder.as_ref().is_some_and(|r| r.started);
-    with_footer(&key, |s| {
-        s.morphs
-            .retain(|id, t| ids.contains(id) && !(t.to == 0.0 && t.done(now)))
-    });
+    crate::sidebar::switcher_marks::forget_settled(&key, &ids, now);
     let tab_dragging = crate::sidebar::drag::live_drag(&key).is_some();
     let shifts = reorder.as_ref().filter(|r| r.started).and_then(|r| {
         let from = ids.iter().position(|id| *id == r.id)?;
@@ -574,15 +434,11 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
             levels.idle
         };
         let opacity = levels.at(index as f32 - position, rest);
-        let reveal = hover_icon(icon.as_deref(), saved.get(index).and_then(Option::as_deref))
-            .filter(|_| !reordering)
-            .map(str::to_owned)
-            .map(|revealed| (revealed, hover_icon_progress(&key, id, now)))
-            .filter(|(_, progress)| *progress > 0.0);
-        let morph = reveal.as_ref().map_or(0.0, |(_, progress)| *progress);
-        let revealed_opacity = switcher_levels(true)
-            .at(index as f32 - position, switcher_levels(true).hovered)
-            * morph;
+        let saved_icon = saved.get(index).and_then(Option::as_deref);
+        let reveal =
+            crate::sidebar::switcher_marks::reveal(&key, id, icon.as_deref(), saved_icon, now)
+                .filter(|_| !reordering);
+        let morph = reveal.as_ref().map_or(0.0, |r| r.progress);
         let cell = widths.get(index).copied().unwrap_or(0.0);
         let name = SharedString::from(profile.name.clone());
         let lifted = reorder.as_ref().is_some_and(|r| r.started && r.id == *id);
@@ -629,7 +485,7 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                     move || format!("profile-dot:{id}")
                 })
                 .on_hover(move |hovered, window, _| {
-                    note_dot_hover(
+                    crate::sidebar::switcher_marks::note_dot_hover(
                         &hover_key,
                         &hover_id,
                         *hovered,
@@ -695,7 +551,12 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                     page_to_profile(&window_for_click, &click_id, index, &emit, window, cx);
                 })
                 .when(show_tip, |this| {
-                    this.child(tooltip_above(c, name.clone(), cell, tip_key))
+                    this.child(crate::sidebar::switcher_marks::tooltip_above(
+                        c,
+                        name.clone(),
+                        cell,
+                        tip_key,
+                    ))
                 })
                 .when(lifted || held, |this| {
                     this.child(crate::profiles::hold_plate(icon.is_some(), cell, p.dark))
@@ -706,7 +567,7 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                         .when(pressed_here, |this| {
                             this.scale(crate::primitives::tokens::press_scale::ICON)
                         })
-                        .child(mark(
+                        .child(crate::sidebar::switcher_marks::mark(
                             c.host.as_ref(),
                             icon.as_deref(),
                             cell,
@@ -714,37 +575,16 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                             opacity * (1.0 - morph),
                         )),
                 )
-                .when_some(reveal, |this, (revealed, _)| {
-                    this.child(
-                        div()
-                            .debug_selector({
-                                let id = id.clone();
-                                move || format!("profile-dot-icon:{id}")
-                            })
-                            .absolute()
-                            .top_0()
-                            .left(px((cell - SWITCHER_ICON_CELL) / 2.0))
-                            .w(px(SWITCHER_ICON_CELL))
-                            .h(px(sidebar::SWITCHER_BAND_HEIGHT))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .scale(
-                                (HOVER_ICON_GROW_FROM + (1.0 - HOVER_ICON_GROW_FROM) * morph)
-                                    * if pressed_here {
-                                        crate::primitives::tokens::press_scale::ICON
-                                    } else {
-                                        1.0
-                                    },
-                            )
-                            .child(mark(
-                                c.host.as_ref(),
-                                Some(&revealed),
-                                SWITCHER_ICON_CELL,
-                                p.mark,
-                                revealed_opacity,
-                            )),
-                    )
+                .when_some(reveal, |this, reveal| {
+                    this.child(crate::sidebar::switcher_marks::revealed_icon(
+                        c.host.as_ref(),
+                        id,
+                        &reveal,
+                        cell,
+                        p.mark,
+                        index as f32 - position,
+                        pressed_here,
+                    ))
                 })
                 .into_any_element(),
         )
@@ -1075,43 +915,6 @@ mod tests {
         assert_eq!(dots_row_left_inset(240.0, 48.0, 43.0), 0.0);
         assert_eq!(dots_row_left_inset(160.0, 104.0, 43.0), 30.0);
         assert_eq!(dots_row_left_inset(100.0, 104.0, 43.0), 43.0);
-    }
-
-    #[test]
-    fn a_hovered_dot_eases_into_its_icon_and_back_without_overshoot() {
-        let window = "hover-icon-test";
-        let id = ProfileId::new("work");
-        let start = Instant::now();
-        assert_eq!(hover_icon_progress(window, &id, start), 0.0);
-        note_dot_hover(window, &id, true, start);
-        let mut last = 0.0;
-        for step in 1..=10 {
-            let at = start + DOT_SETTLE * step / 10;
-            let progress = hover_icon_progress(window, &id, at);
-            assert!(
-                progress >= last && progress <= 1.0,
-                "{progress} after {last}"
-            );
-            last = progress;
-        }
-        assert_eq!(last, 1.0);
-        assert!(!footer_moving(window, start + DOT_SETTLE));
-        let left = start + DOT_SETTLE * 2;
-        note_dot_hover(window, &id, false, left);
-        assert!(footer_moving(window, left));
-        assert_eq!(hover_icon_progress(window, &id, left + DOT_SETTLE), 0.0);
-        note_dot_hover(window, &ProfileId::new("never-hovered"), false, left);
-        assert_eq!(
-            hover_icon_progress(window, &ProfileId::new("never-hovered"), left),
-            0.0
-        );
-    }
-
-    #[test]
-    fn only_a_dot_reveals_an_icon_on_hover() {
-        assert_eq!(hover_icon(None, Some("🏠")), Some("🏠"));
-        assert_eq!(hover_icon(Some("🏠"), Some("🏠")), None);
-        assert_eq!(hover_icon(None, None), None);
     }
 
     #[test]

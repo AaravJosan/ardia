@@ -44,6 +44,7 @@ pub mod strip_hover;
 pub mod strip_layout;
 pub mod strip_modes;
 pub mod strip_motion;
+pub mod switcher_marks;
 pub mod tab_badge_motion;
 pub mod tab_row;
 pub mod tab_strip;
