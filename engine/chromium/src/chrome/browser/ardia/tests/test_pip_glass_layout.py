@@ -6,7 +6,7 @@ import unittest
 
 
 class PipGlassLayoutTests(unittest.TestCase):
-    def test_layout_matches_safari_and_fits_every_window_size(self):
+    def test_layout_sizes_controls_and_fits_every_window_size(self):
         compiler = shutil.which('c++')
         if not compiler:
             self.skipTest('C++ compiler unavailable')
