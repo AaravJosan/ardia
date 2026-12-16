@@ -630,28 +630,16 @@ pub fn card_face(
         return el
             .relative()
             .group(group)
-            .child(card_glass(if raised {
-                ink.glass_active
-            } else {
-                ink.glass_rest
-            }))
+            .glass_surface(gpui::GlassSurfaceStyle {
+                tint: Some(if raised {
+                    ink.glass_active
+                } else {
+                    ink.glass_rest
+                }),
+                style: gpui::LiquidGlassStyle::Clear,
+            })
             .child(overlay);
     }
     el.bg(if lit { ink.tile_lit } else { ink.tile })
         .when(interactive, |el| el.hover(move |s| s.bg(ink.tile_lit)))
-}
-
-fn card_glass(tint: Hsla) -> AnyElement {
-    let corner = concentric(radius::panel(), PANEL_BORDER);
-    div()
-        .absolute()
-        .inset_0()
-        .rounded(px(corner))
-        .child(crate::primitives::glass::clear_glass_plate(
-            None,
-            corner,
-            crate::primitives::glass::CONTROL_GLASS_STRENGTH,
-            gpui::Rgba::from(tint),
-        ))
-        .into_any_element()
 }
