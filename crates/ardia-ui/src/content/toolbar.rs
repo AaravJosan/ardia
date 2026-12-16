@@ -361,6 +361,8 @@ pub fn trailing_layout(row: &toolbar::ToolbarRow, items: usize, card_radius: f32
     }
 }
 
+pub const SPLIT_GLYPH_BOX: f32 = 15.0;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SplitTrailing {
     pub buttons_right: f32,
@@ -368,10 +370,13 @@ pub struct SplitTrailing {
 }
 
 pub fn split_trailing(row: &toolbar::ToolbarRow) -> SplitTrailing {
-    let buttons_right = toolbar::ICON_CENTERS[0] - row.button / 2.0;
+    let icon_inset = (row.extension_button - toolbar::EXTENSION_ICON) / 2.0;
+    let ink_gap = row.item_gap + 2.0 * icon_inset;
+    let split_inset = (row.button - SPLIT_GLYPH_BOX) / 2.0;
+    let buttons_right = ink_gap - split_inset;
     SplitTrailing {
         buttons_right,
-        field_right: buttons_right + 2.0 * row.button + row.item_gap,
+        field_right: buttons_right + 2.0 * row.button - split_inset + ink_gap,
     }
 }
 
@@ -2191,13 +2196,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn split_pane_buttons_match_single_pane_trailing_spacing() {
+    fn split_pane_buttons_sit_where_the_old_trailing_math_puts_them() {
         let row = toolbar::row(false);
         let split = split_trailing(row);
-        let single = trailing_layout(row, 1, 0.0);
-        assert!((split.buttons_right - single.items_right).abs() < 1e-4);
+        let icon_inset = (row.extension_button - toolbar::EXTENSION_ICON) / 2.0;
+        let ink_gap = row.item_gap + 2.0 * icon_inset;
+        let split_inset = (row.button - SPLIT_GLYPH_BOX) / 2.0;
+        assert!((split.buttons_right - (ink_gap - split_inset)).abs() < 1e-4);
         assert!(
-            (split.field_right - (split.buttons_right + 2.0 * row.button + row.item_gap)).abs()
+            (split.field_right - (split.buttons_right + 2.0 * row.button - split_inset + ink_gap))
+                .abs()
                 < 1e-4
         );
     }
