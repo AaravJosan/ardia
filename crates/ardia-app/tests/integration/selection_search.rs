@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use ardia_app::CoordinatorConfig;
-use ardia_engine::{BrowserEngine, ContextMenuTarget, EngineEvent, MockBrowserEngine};
+use ardia_engine::mock::MockCall;
+use ardia_engine::{
+    BrowserEngine, ContextMenuTarget, EngineBackend, EngineEvent, GlobalCommand, MockBrowserEngine,
+};
 use ardia_state::settings::SettingsPatch;
 use serde_json::json;
 
@@ -29,6 +32,48 @@ impl Harness {
 
     fn urls(&self) -> Vec<String> {
         self.state().tabs.values().map(|t| t.url.clone()).collect()
+    }
+}
+
+#[test]
+fn linux_sends_the_default_to_chromiums_page_menu_on_start_and_when_it_changes() {
+    let _scope = ardia_app::control_scope::ControlScope::isolated();
+    let h = Harness::started(
+        fresh_store("linux-selection-search"),
+        MockBrowserEngine::started().reporting(EngineBackend::Linux),
+        CoordinatorConfig::default(),
+    );
+    let requests = || {
+        h.engine
+            .take_calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                MockCall::Global(command @ GlobalCommand::SetDefaultSearchEngine { .. }) => {
+                    Some(serde_json::to_value(command).unwrap())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        requests(),
+        [json!({
+            "op": "setDefaultSearchEngine", "name": "Google",
+            "keyword": "google.com", "url": "https://www.google.com/search?q=%s",
+        })]
+    );
+    h.open_active("https://page.example/");
+    h.settings(SettingsPatch::new().set("searchSuggestions", false));
+    assert!(requests().is_empty());
+    h.engine_choice("bing");
+    assert_eq!(requests()[0]["name"], "Bing");
+    for url in ["https://one.example/?q=%s", "https://two.example/?q=%s"] {
+        h.settings(
+            SettingsPatch::new()
+                .set("customSearchUrl", url)
+                .set("searchEngine", "custom"),
+        );
+        assert_eq!(requests()[0]["url"], url);
     }
 }
 
