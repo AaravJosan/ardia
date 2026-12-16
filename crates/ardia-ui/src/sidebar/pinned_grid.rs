@@ -323,7 +323,7 @@ fn status(
 ) -> Option<AnyElement> {
     let badges_on = c.state.settings.show_top_app_badges;
     let (box_w, box_h) = row_look::TILE_STATUS_BOX;
-    let corners = row_look::tile_status_corners(under_folder_badge);
+    let corners = row_look::tile_status_corners(under_folder_badge, sidebar::pinned_tile_height());
     let mute = ardia_state::mute::mute_state(c.state, tab);
     let playing = tab.live.audible || mute.is_some();
     let pip_open = badges_on && c.host.media_pip_open(&tab.id);
@@ -1302,7 +1302,7 @@ fn cell_element(
                     Some(std::rc::Rc::new(folders::folder_press(c, folder))),
                     None,
                 ))
-                .child(folders::folder_badge(c.p.text_secondary))
+                .child(folders::folder_badge(c.p.text_secondary, width))
                 .into_any_element(),
             None => folder_tile(c, glass_group, folder, members, width),
         },

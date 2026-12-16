@@ -269,7 +269,7 @@ fn tile_status(
         return None;
     }
     let (box_w, box_h) = row_look::TILE_STATUS_BOX;
-    let corners = row_look::tile_status_corners(under_folder_badge);
+    let corners = row_look::tile_status_corners(under_folder_badge, sidebar::pinned_tile_height());
     Some(
         div()
             .absolute()

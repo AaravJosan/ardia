@@ -200,11 +200,21 @@ pub(crate) fn mosaic<T, G: IntoElement>(
         .into_any_element()
 }
 
-pub fn folder_badge(color: gpui::Hsla) -> AnyElement {
+pub fn badge_right(width: f32, height: f32) -> f32 {
+    let pip = row_look::tile_status_corners(true, height).pip;
+    if pip == row_look::TileCorner::BesideBottomLeft {
+        let pip_end = row_look::TILE_STATUS_INSET.0 + 2.0 * row_look::TILE_STATUS_BOX.0;
+        (width - pip_end - BADGE_BOX.0).clamp(0.0, BADGE_INSET.0)
+    } else {
+        BADGE_INSET.0
+    }
+}
+
+pub fn folder_badge(color: gpui::Hsla, width: f32) -> AnyElement {
     div()
         .debug_selector(|| "folder-badge".into())
         .absolute()
-        .right(px(BADGE_INSET.0))
+        .right(px(badge_right(width, sidebar::pinned_tile_height())))
         .bottom(px(BADGE_INSET.1))
         .w(px(BADGE_BOX.0))
         .h(px(BADGE_BOX.1))

@@ -6,12 +6,14 @@ pub const TILE_STATUS_SPEAKER: f32 = 9.5;
 pub const TILE_STATUS_PIP: f32 = 8.0;
 pub const TILE_STATUS_BOX: (f32, f32) = (14.0, 12.0);
 pub const TILE_STATUS_INSET: (f32, f32) = (5.0, 4.0);
+pub const TILE_STATUS_STACK_HEIGHT: f32 = 2.0 * (TILE_STATUS_BOX.1 + TILE_STATUS_INSET.1);
 pub const TILE_STATUS_RADIUS: f32 = ardia_theme::tokens::radius::BADGE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TileCorner {
     TopLeft,
     BottomLeft,
+    BesideBottomLeft,
     BottomRight,
 }
 
@@ -21,11 +23,15 @@ pub struct TileStatusCorners {
     pub pip: TileCorner,
 }
 
-pub const fn tile_status_corners(under_folder_badge: bool) -> TileStatusCorners {
+pub const fn tile_status_corners(under_folder_badge: bool, tile_height: f32) -> TileStatusCorners {
     if under_folder_badge {
         TileStatusCorners {
             speaker: TileCorner::BottomLeft,
-            pip: TileCorner::TopLeft,
+            pip: if tile_height < TILE_STATUS_STACK_HEIGHT {
+                TileCorner::BesideBottomLeft
+            } else {
+                TileCorner::TopLeft
+            },
         }
     } else {
         TileStatusCorners {
@@ -40,6 +46,9 @@ pub fn at_tile_corner<E: Styled>(element: E, corner: TileCorner) -> E {
     match corner {
         TileCorner::TopLeft => element.top(px(inset_y)).left(px(inset_x)),
         TileCorner::BottomLeft => element.bottom(px(inset_y)).left(px(inset_x)),
+        TileCorner::BesideBottomLeft => element
+            .bottom(px(inset_y))
+            .left(px(inset_x + TILE_STATUS_BOX.0)),
         TileCorner::BottomRight => element.bottom(px(inset_y)).right(px(inset_x)),
     }
 }

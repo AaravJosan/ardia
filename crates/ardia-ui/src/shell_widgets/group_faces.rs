@@ -107,7 +107,7 @@ impl NativeWidget for PinnedFolderWidget {
                     &cx,
                     true,
                 ))
-                .child(folders::folder_badge(look.p.text_secondary)),
+                .child(folders::folder_badge(look.p.text_secondary, width)),
             None => pinned_grid::folder_face(
                 cx.id.clone(),
                 width,

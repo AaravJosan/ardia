@@ -630,13 +630,40 @@ fn a_top_app_folders_speaker_badge_clears_the_folder_badge_and_mutes(cx: &mut Te
 
 #[test]
 fn tile_status_corners_leave_the_folder_badge_corner_free() {
-    use crate::sidebar::row_look::{TileCorner, tile_status_corners};
-    let folder = tile_status_corners(true);
-    assert_ne!(folder.speaker, TileCorner::BottomRight);
-    assert_ne!(folder.pip, TileCorner::BottomRight);
-    assert_ne!(folder.speaker, folder.pip);
-    let plain = tile_status_corners(false);
-    assert_ne!(plain.speaker, plain.pip);
+    use crate::sidebar::row_look::{
+        TILE_STATUS_BOX, TILE_STATUS_INSET, TileCorner, tile_status_corners,
+    };
+    use crate::sidebar::{folders, pinned_grid::MIN_TILE};
+
+    let (w, h) = TILE_STATUS_BOX;
+    let (x, y) = TILE_STATUS_INSET;
+    for height in (24..=72).map(|points| points as f32) {
+        let bounds = |corner| {
+            let bottom = height - y - h;
+            let origin = match corner {
+                TileCorner::TopLeft => point(x, y),
+                TileCorner::BottomLeft => point(x, bottom),
+                TileCorner::BesideBottomLeft => point(x + w, bottom),
+                TileCorner::BottomRight => panic!("reserved for the folder badge"),
+            };
+            gpui::Bounds::new(origin, gpui::size(w, h))
+        };
+        let folder = tile_status_corners(true, height);
+        assert_eq!(folder.speaker, TileCorner::BottomLeft);
+        assert!(
+            !bounds(folder.speaker).intersects(&bounds(folder.pip)),
+            "{folder:?} overlap at height {height}"
+        );
+        let (badge_w, badge_h) = folders::BADGE_BOX;
+        let left = MIN_TILE - folders::badge_right(MIN_TILE, height) - badge_w;
+        let top = height - folders::BADGE_INSET.1 - badge_h;
+        let badge = gpui::Bounds::new(point(left, top), gpui::size(badge_w, badge_h));
+        assert!(!bounds(folder.pip).intersects(&badge));
+        assert!(!bounds(folder.speaker).intersects(&badge));
+        let plain = tile_status_corners(false, height);
+        assert_eq!(plain.speaker, TileCorner::BottomRight);
+        assert_eq!(plain.pip, TileCorner::BottomLeft);
+    }
 }
 
 #[gpui::test]
