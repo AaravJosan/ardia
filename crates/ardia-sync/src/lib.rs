@@ -226,6 +226,17 @@ fn now_ms() -> i64 {
 }
 
 pub fn device_name() -> String {
+    #[cfg(target_os = "linux")]
+    {
+        let mut buffer = [0u8; 256];
+        if unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } == 0
+            && let Ok(name) = std::ffi::CStr::from_bytes_until_nul(&buffer)
+            && let Ok(name) = name.to_str().map(str::trim)
+            && !name.is_empty()
+        {
+            return name.to_owned();
+        }
+    }
     #[cfg(target_os = "macos")]
     {
         use objc2::msg_send;
