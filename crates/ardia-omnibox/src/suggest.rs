@@ -741,10 +741,26 @@ fn intranet_url(query: &str, index: &SuggestionIndex) -> Option<String> {
     {
         return None;
     }
-    index
-        .hosts
-        .contains_key(host.to_ascii_lowercase().as_str())
-        .then(|| format!("http://{query}"))
+    let host = host.to_ascii_lowercase();
+    if !index.hosts.contains_key(host.as_str()) {
+        return None;
+    }
+    let mut origins = index
+        .ordered_pages()
+        .filter(|c| c.host_lower == host)
+        .filter_map(|c| c.origin.as_deref());
+    let first = origins.next()?;
+    let secure = |origin: &str| {
+        origin
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+    };
+    let scheme = if secure(first) || origins.any(secure) {
+        "https"
+    } else {
+        "http"
+    };
+    Some(format!("{scheme}://{query}"))
 }
 
 pub fn build_suggestions(
@@ -2777,10 +2793,14 @@ mod tests {
 
     #[test]
     fn intranet_shortlinks_open_only_for_known_hosts() {
-        let pages = &[("http://go/docs", 1)];
+        let pages = &[("http://go/docs", 1), ("https://wiki/home", 1)];
         assert_eq!(
             first_url(&suggest_in("go/bar", pages)),
             Some("http://go/bar")
+        );
+        assert_eq!(
+            first_url(&suggest_in("wiki/team", pages)),
+            Some("https://wiki/team")
         );
         assert!(matches!(
             suggest_in("nope/bar", pages).items[0],
