@@ -37,7 +37,7 @@ pub(super) const LENS_PADDING: f32 = 6.0;
 const HINT_TOP: f32 = 12.0;
 const BADGE_GAP: f32 = 6.0;
 const BADGE_EDGE_ROOM: f32 = 60.0;
-const CORNER: f32 = 7.0;
+const CORNER: f32 = ardia_theme::tokens::radius::CONTROL;
 const WASH: f32 = 0.25;
 
 pub struct LensScene {

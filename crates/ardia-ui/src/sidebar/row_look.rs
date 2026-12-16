@@ -145,7 +145,7 @@ pub fn quiet(c: &Chrome) -> bool {
     c.state.minimalism_in(c.window.id.as_str())
 }
 
-pub const MINIMALISM_CHROME_RADIUS: f32 = 9.0;
+pub const MINIMALISM_CHROME_RADIUS: f32 = ardia_theme::tokens::radius::CONTROL;
 
 thread_local! {
     static CHROME_RADIUS: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };

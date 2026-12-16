@@ -2,7 +2,7 @@
 # Usage: scripts/lint-patterns.sh [--test] [paths...]
 # Runs the ast-grep rules in tools/lint-rules over crates/ (third_party is ignored) and exits 1 on any error-level finding.
 # Warnings are printed and counted but do not fail. Findings listed in tools/lint-rules/pending.txt ("<rule> <path> <reason>")
-# are reported as pending, for code another change is replacing. Statics listed in tools/lint-rules/allow.txt
+# are reported as pending, for code another change is replacing. Statics and consts listed in tools/lint-rules/allow.txt
 # ("<rule> <path>::<NAME> <reason>") are accepted, and an entry no finding matches is an error, so the list stays current.
 # --test also runs each rule's valid/invalid snippets first.
 # Install ast-grep with `brew install ast-grep` (or `cargo install ast-grep --locked`).
@@ -68,7 +68,7 @@ for (const line of lines) {
   const first = m.lines.split("\n")[0].trim().slice(0, 120);
   const key = `${m.ruleId} ${m.file}`;
   counts[m.ruleId] = (counts[m.ruleId] || 0) + 1;
-  const name = (m.lines.match(/\bstatic\s+(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/) || [])[1];
+  const name = (m.lines.match(/\b(?:static\s+(?:mut\s+)?|const\s+)([A-Za-z_][A-Za-z0-9_]*)/) || [])[1];
   const allow = name && allowed.get(`${m.ruleId} ${m.file}::${name}`);
   const regression = design.regression(m, changed);
   if (!regression && allow) {

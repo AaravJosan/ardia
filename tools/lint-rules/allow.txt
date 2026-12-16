@@ -25,3 +25,14 @@ process-wide-view-state crates/ardia-ui/src/settings/section_telemetry.rs::OPEN_
 process-wide-view-state crates/ardia-ui/src/sidebar/overflow_menu.rs::LAST_CLEAR_CLOSED_DUPLICATES the app's single undo of Clear
 process-wide-view-state crates/ardia-ui/src/content/stop_breathing.rs::CLOCK the app's stop-button time; only tests::usage_counts takes it
 process-wide-view-state crates/ardia-ui/src/primitives/symbol_glyphs.rs::RENDERER the symbol renderer the app installs once at launch
+no-raw-radius-const crates/ardia-ui/src/window/client_frame.rs::CORNER the window frame's Dia-measured radius 10 (spec/dia-spec.md, Frame)
+no-raw-radius-const crates/ardia-ui/src/little_ardia/mod.rs::LITTLE_ARDIA_TOP_RADIUS Little Ardia's top corners keep at least 6 pt under the bar (spec/dia-spec.md)
+no-raw-radius-const crates/ardia-ui/src/little_ardia/small_chrome.rs::SMALL_WINDOW_RADIUS a window corner, which follows the system window shape, not a role
+no-raw-radius-const crates/ardia-ui/src/onboarding/preview/desktop/surface.rs::WINDOW_RADIUS a scaled drawing of a window in the onboarding illustration
+no-raw-radius-const crates/ardia-ui/src/onboarding/mock.rs::NAV_RADIUS a scaled drawing of the toolbar in the onboarding illustration
+no-raw-radius-const crates/ardia-ui/src/content/peek_overlay.rs::PEEK_MARK_RADIUS the peek mark's own drawn geometry, sized to its glyph
+no-raw-radius-const crates/ardia-ui/src/primitives/favicon.rs::FAVICON_HAIR_RADIUS the favicon mask at hairline sizes, below the smallest role
+no-raw-radius-const crates/ardia-ui/src/primitives/favicon.rs::LETTER_TILE_RADIUS a fraction of the letter tile's side, not points
+no-raw-radius-const crates/ardia-ui/src/primitives/controls/surfaces.rs::NATIVE_TOOLTIP_RADIUS matches the macOS native tooltip it stands in for
+no-raw-radius-const crates/ardia-ui/src/sidebar/group_list/folder_art.rs::REAR_CORNER_RADIUS the folder illustration's rear sheet
+no-raw-radius-const crates/ardia-ui/src/sidebar/group_list/folder_art.rs::FRONT_CORNER_RADIUS the folder illustration's front sheet

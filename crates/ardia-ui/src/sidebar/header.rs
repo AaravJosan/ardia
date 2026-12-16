@@ -35,17 +35,17 @@ pub const NAME_LIFT: f32 = 1.5;
 pub const INDICATOR_PAD: f32 = 9.0;
 pub const INDICATOR_ICON_WIDTH: f32 = 32.0;
 pub const INDICATOR_ICON_MIN_WIDTH: f32 = 26.0;
-pub const INDICATOR_RADIUS: f32 = ardia_theme::tokens::icon_button::TOOLBAR_RADIUS;
+pub const INDICATOR_RADIUS: f32 = ardia_theme::tokens::radius::TOOLBAR;
 pub fn indicator_font() -> f32 {
     crate::primitives::tokens::type_size::body()
 }
 pub const HEADER_RIGHT: f32 = 8.0;
 pub const DOWNLOADS_SIZE: f32 = ardia_theme::tokens::icon_button::TOOLBAR.box_size;
 pub const DOWNLOADS_GLYPH: f32 = ardia_theme::tokens::icon_button::TOOLBAR.glyph;
-pub const DOWNLOADS_RADIUS: f32 = ardia_theme::tokens::icon_button::TOOLBAR_RADIUS;
-pub const DOWNLOADS_GAP: f32 = ardia_theme::tokens::icon_button::TOOLBAR_GAP;
+pub const DOWNLOADS_RADIUS: f32 = ardia_theme::tokens::radius::TOOLBAR;
+pub const DOWNLOADS_GAP: f32 = ardia_theme::layout::toolbar::BUTTON_GAP;
 pub const FOOTER_BAND_BOTTOM: f32 = 3.0;
-pub const TOOLS_PITCH: f32 = ardia_theme::tokens::icon_button::TOOLBAR_PITCH;
+pub const TOOLS_PITCH: f32 = ardia_theme::layout::toolbar::BUTTON_PITCH;
 pub const TOOLS_PLATE: f32 = ardia_theme::tokens::icon_button::TOOLBAR.box_size;
 pub const TOOLS_BUTTON: f32 = ardia_theme::tokens::icon_button::TOOLBAR.box_size;
 const TOOLS_MIN_PLATE: f32 = 28.0;
@@ -64,7 +64,7 @@ pub fn toggle_x(window_full_screen: bool) -> f32 {
         TOOLS_TOGGLE_X
     }
 }
-pub const TOOLS_RADIUS: f32 = ardia_theme::tokens::icon_button::TOOLBAR_RADIUS;
+pub const TOOLS_RADIUS: f32 = ardia_theme::tokens::radius::TOOLBAR;
 
 pub fn footer_downloads_inset() -> f32 {
     FOOTER_BAND_BOTTOM + (sidebar::FOOTER_HEIGHT - FOOTER_BAND_BOTTOM - DOWNLOADS_SIZE) / 2.0

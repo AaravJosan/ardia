@@ -661,7 +661,7 @@ fn fallback_favicon(site: Option<SiteIcon>, letter: Option<char>) -> Favicon {
 }
 
 pub const FAVICON_HAIR_RADIUS: f32 = 2.0;
-pub const FAVICON_CONTROL_RADIUS: f32 = 4.0;
+pub const FAVICON_CONTROL_RADIUS: f32 = ardia_theme::tokens::radius::BADGE;
 pub const FAVICON_CONTROL_ABOVE: f32 = 18.0;
 
 pub fn favicon_radius(side: f32) -> f32 {

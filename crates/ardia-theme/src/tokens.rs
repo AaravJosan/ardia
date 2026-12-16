@@ -1002,9 +1002,6 @@ pub mod icon_button {
         box_size: 30.0,
         glyph: 15.0,
     };
-    pub const TOOLBAR_RADIUS: f32 = super::radius::TOOLBAR;
-    pub const TOOLBAR_GAP: f32 = super::space::XS;
-    pub const TOOLBAR_PITCH: f32 = TOOLBAR.box_size + TOOLBAR_GAP;
 }
 
 pub mod bar_button {
