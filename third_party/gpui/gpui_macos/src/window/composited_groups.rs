@@ -263,6 +263,7 @@ struct CompositedLayer {
     container: Retained<NSView>,
     glass: Option<Retained<NSView>>,
     stage: Option<Retained<NSView>>,
+    stage_hosted: bool,
     children: Vec<(u64, Retained<NSView>)>,
     content: Retained<NSView>,
     layer: Retained<CAMetalLayer>,
@@ -313,9 +314,12 @@ impl CompositedLayer {
             } else {
                 container.addSubview(&stage);
             }
-            (view, stage)
+            (view, stage, hosts_content)
         });
-        let (glass, stage) = glass.unzip();
+        let (glass, stage, stage_hosted) = match glass {
+            Some((view, stage, hosted)) => (Some(view), Some(stage), hosted),
+            None => (None, None, false),
+        };
         if glass.is_none() {
             unsafe {
                 let backing: Option<Retained<objc2::runtime::AnyObject>> =
@@ -331,6 +335,7 @@ impl CompositedLayer {
             container,
             glass,
             stage,
+            stage_hosted,
             children: Vec::new(),
             content,
             layer,
@@ -371,7 +376,12 @@ impl CompositedLayer {
         }
         let [gx, gy, gw, gh] = placement.glass_frame.unwrap_or([0., 0., width, height]);
         let glass_rect = NSRect::new(NSPoint::new(gx, gy), NSSize::new(gw, gh));
-        let stage_rect = NSRect::new(NSPoint::new(0., 0.), NSSize::new(gw, gh));
+        let stage_origin = if self.stage_hosted {
+            NSPoint::new(0., 0.)
+        } else {
+            NSPoint::new(gx, gy)
+        };
+        let stage_rect = NSRect::new(stage_origin, NSSize::new(gw, gh));
         let content_frame = if self.stage.is_some() {
             NSRect::new(NSPoint::new(-gx, -gy), NSSize::new(width, height))
         } else {
