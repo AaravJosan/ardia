@@ -63,6 +63,7 @@ enum Op {
     ForgetTabs(Vec<u8>),
     TearOff(Vec<u8>),
     MoveGroupToProfile(u8, u8, bool),
+    MoveGroupToWindow(u8, u8),
     Tidy(u8),
     DuplicateGroup(u8),
     DeleteGroup(u8),
@@ -271,6 +272,7 @@ fn op() -> impl Strategy<Value = Op> {
         1 => proptest::collection::vec(n, 1..3).prop_map(Op::ForgetTabs),
         1 => proptest::collection::vec(n, 1..3).prop_map(Op::TearOff),
         1 => (n, n, any::<bool>()).prop_map(|(g, p, bg)| Op::MoveGroupToProfile(g, p, bg)),
+        1 => (n, n).prop_map(|(g, w)| Op::MoveGroupToWindow(g, w)),
         1 => n.prop_map(Op::Tidy),
         1 => n.prop_map(Op::DuplicateGroup),
         1 => n.prop_map(Op::DeleteGroup),
@@ -562,6 +564,10 @@ fn action(s: &BrowserState, op: &Op) -> Option<Action> {
             profile: pick(&p.profiles, *pr)?,
             background: *background,
             place: None,
+        },
+        Op::MoveGroupToWindow(g, w) => Action::MoveGroupToWindow {
+            group: pick(&p.groups, *g)?,
+            window: window(w)?,
         },
         Op::Tidy(w) => Action::TidyTabs {
             window: window(w)?,
