@@ -2740,22 +2740,19 @@ fn custom_control(view: &SettingsWindowView, row: &'static Row, which: Custom) -
         }
         Custom::NewTabUrl => {
             let invalid = invalid_tab_address(&view.new_tab_typed);
-            crate::primitives::controls::field_box(&view.look.p)
+            crate::primitives::controls::text_field(&view.new_tab_url, &view.look.p, invalid)
                 .debug_selector(|| "new-tab-url".into())
                 .w(px(220.))
-                .h(px(24.))
-                .when(invalid, |this| this.border_color(view.look.p.destructive))
-                .child(div().flex_1().min_w_0().child(view.new_tab_url.clone()))
                 .into_any_element()
         }
         Custom::ProfileIcon => crate::settings::profiles::icon_control(view),
         Custom::ProfileSync => crate::settings::profiles::sync_toggle(view),
-        Custom::ProfileName => crate::primitives::controls::field_box(&view.look.p)
-            .debug_selector(|| "profile-name".into())
-            .w(px(220.))
-            .h(px(24.))
-            .child(div().flex_1().min_w_0().child(view.profile_name.clone()))
-            .into_any_element(),
+        Custom::ProfileName => {
+            crate::primitives::controls::text_field(&view.profile_name, &view.look.p, false)
+                .debug_selector(|| "profile-name".into())
+                .w(px(220.))
+                .into_any_element()
+        }
         Custom::OpenAtLogin => {
             let on = view.login.is_some_and(|login| login.on);
             toggle(view, "openAtLogin", on, |on| {
@@ -3146,11 +3143,9 @@ pub fn rename_sheet(view: &SettingsWindowView) -> AnyElement {
         ))))
         .child(dialog_title("Rename Profile", None, None, &p))
         .child(
-            crate::primitives::controls::field_box(&p)
+            crate::primitives::controls::text_field(&view.rename_input, &p, false)
                 .debug_selector(|| "rename-field".into())
-                .mt(px(12.))
-                .h(px(22.))
-                .child(div().flex_1().min_w_0().child(view.rename_input.clone())),
+                .mt(px(12.)),
         )
         .child(dialog_actions(
             None,
@@ -3195,10 +3190,8 @@ pub fn kept_site_sheet(view: &SettingsWindowView, error: Option<&'static str>) -
         ))
         .child(crate::primitives::sheets::sheet_label(&p).child(crate::i18n::t("Site")))
         .child(
-            crate::primitives::controls::field_box(&p)
-                .debug_selector(|| "kept-site-field".into())
-                .h(px(22.))
-                .child(div().flex_1().min_w_0().child(view.site_input.clone())),
+            crate::primitives::controls::text_field(&view.site_input, &p, error.is_some())
+                .debug_selector(|| "kept-site-field".into()),
         )
         .when_some(error, |this, error| {
             this.child(
@@ -3400,11 +3393,9 @@ pub fn clean_up_sheet(view: &SettingsWindowView, unit: &'static str, invalid: bo
                 .items_center()
                 .gap(px(8.))
                 .child(
-                    crate::primitives::controls::field_box(&p)
+                    crate::primitives::controls::text_field(&view.sheet_amount, &p, invalid)
                         .debug_selector(|| "clean-up-amount".into())
-                        .h(px(22.))
-                        .w(px(80.))
-                        .child(div().flex_1().min_w_0().child(view.sheet_amount.clone())),
+                        .w(px(80.)),
                 )
                 .child(popup(view, "cleanUpUnit", unit_label, 110., false, units)),
         )

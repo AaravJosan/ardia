@@ -241,37 +241,23 @@ fn recorded_row(
 fn trace_row(host: &Arc<dyn UiHost>, view: &ReportView, locked: bool, p: &Palette) -> AnyElement {
     let host = Arc::clone(host);
     let failed = view.trace == super::state::TraceState::Failed;
-    div()
-        .flex()
-        .items_start()
-        .gap(px(8.))
-        .child(
-            Checkbox::new("report-trace", view.draft.trace, "", p)
-                .disabled(locked)
-                .on_toggle(move |on, _, _| host.report_command(ReportCommand::SetTrace(on))),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(crate::primitives::tokens::type_size::body()))
-                        .text_color(p.text)
-                        .child(crate::i18n::t("Record a performance trace")),
-                )
-                .child(small(
-                    view.trace.status_text(),
-                    if failed {
-                        p.destructive
-                    } else {
-                        p.text_secondary
-                    },
-                )),
-        )
-        .into_any_element()
+    Checkbox::new(
+        "report-trace",
+        view.draft.trace,
+        "Record a performance trace",
+        p,
+    )
+    .disabled(locked)
+    .on_toggle(move |on, _, _| host.report_command(ReportCommand::SetTrace(on)))
+    .with_detail(small(
+        view.trace.status_text(),
+        if failed {
+            p.destructive
+        } else {
+            p.text_secondary
+        },
+    ))
+    .into_any_element()
 }
 
 fn pages_choice(
@@ -284,9 +270,7 @@ fn pages_choice(
     let toggle = Arc::clone(host);
     let again = Arc::clone(host);
     let note = if view.private_window {
-        small(PRIVATE_NOTE, p.text_secondary)
-            .mt(px(2.))
-            .into_any_element()
+        small(PRIVATE_NOTE, p.text_secondary).into_any_element()
     } else if locked {
         div()
             .flex()
@@ -306,34 +290,20 @@ fn pages_choice(
             ))
             .into_any_element()
     } else {
-        small(PAGES_WARNING, p.text_secondary)
-            .mt(px(2.))
-            .into_any_element()
+        small(PAGES_WARNING, p.text_secondary).into_any_element()
     };
     div()
         .flex()
         .items_start()
         .gap(px(8.))
         .child(
-            Checkbox::new("report-include-pages", on, "", p)
+            Checkbox::new("report-include-pages", on, "Include web pages", p)
                 .disabled(locked || view.private_window)
                 .on_toggle(move |on, _, _| {
                     toggle.report_command(ReportCommand::SetIncludePages(on))
-                }),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(crate::primitives::tokens::type_size::body()))
-                        .text_color(if locked { p.text_secondary } else { p.text })
-                        .child(crate::i18n::t("Include web pages")),
-                )
-                .child(note),
+                })
+                .with_detail(note)
+                .flex_1(),
         )
         .when(on && !locked, |d| {
             d.child(

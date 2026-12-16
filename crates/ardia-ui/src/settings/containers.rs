@@ -14,7 +14,7 @@ use crate::icon_picker::tokens;
 use crate::icon_picker::{IconPickerEvent, IconPickerView, PickerSetup, Room, near_anchor};
 use crate::msg::Msg;
 use crate::primitives::a11y::{Accessible, Role};
-use crate::primitives::controls::{ButtonKind, IconButton, PushButton, field_box, profile_swatch};
+use crate::primitives::controls::{ButtonKind, IconButton, PushButton, profile_swatch, text_field};
 use crate::primitives::icons::Icon;
 use crate::primitives::sheets::{Dialog, dialog_actions, dialog_title, sheet_label, sheet_note};
 use crate::primitives::text_input::{InputEvent, TextInput};
@@ -239,11 +239,8 @@ pub fn sheet(view: &SettingsWindowView) -> Vec<AnyElement> {
         .child(dialog_title(title, None, None, &p))
         .child(sheet_label(&p).child(crate::i18n::t("Name")))
         .child(
-            field_box(&p)
-                .debug_selector(|| "container-name-field".into())
-                .h(px(22.))
-                .when(sheet.unnamed, |this| this.border_color(p.destructive))
-                .child(div().flex_1().min_w_0().child(view.container_name.clone())),
+            text_field(&view.container_name, &p, sheet.unnamed)
+                .debug_selector(|| "container-name-field".into()),
         )
         .when(sheet.unnamed, |this| {
             this.child(

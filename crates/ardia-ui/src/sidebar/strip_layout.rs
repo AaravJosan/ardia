@@ -93,8 +93,8 @@ pub fn strip_control_radius(side: f32) -> f32 {
     crate::sidebar::row_look::concentric(tab_radius(), (ITEM_HEIGHT - side) / 2.)
 }
 
-pub const CLOSE_BOX: f32 = 20.0;
-pub const CLOSE_GLYPH: f32 = 9.0;
+pub const CLOSE_BOX: f32 = ardia_theme::tokens::icon_button::XS.box_size;
+pub const CLOSE_GLYPH: f32 = ardia_theme::tokens::icon_button::XS.glyph;
 pub const EDGE_FADE: f32 = 88.0;
 pub const LIGHTS_GAP: f32 = 8.0;
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 78.0;

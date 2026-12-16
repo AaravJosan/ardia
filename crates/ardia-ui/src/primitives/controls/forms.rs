@@ -595,6 +595,16 @@ impl Checkbox {
         }
     }
 
+    pub fn with_detail(self, detail: impl IntoElement) -> gpui::Div {
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .gap(px(space::XXS))
+            .child(self)
+            .child(div().ml(px(CHECK_BOX + spacing(space::M))).child(detail))
+    }
+
     pub fn mixed(mut self, mixed: bool) -> Self {
         self.mixed = mixed;
         self
@@ -718,7 +728,10 @@ impl RenderOnce for Checkbox {
             (false, on) => crate::primitives::a11y::toggled(on),
         })
         .flex()
-        .items_center()
+        .when(label.is_empty(), |row| row.items_center())
+        .when(!label.is_empty(), |row| {
+            row.items_start().line_height(px(line_height::body()))
+        })
         .gap(px(spacing(space::M)))
         .text_size(px(type_size::body()))
         .text_color(p.text)
@@ -731,7 +744,9 @@ impl RenderOnce for Checkbox {
         .when_some(self.on_toggle.filter(|_| interactive), |this, handler| {
             this.on_click(move |_, window, cx| handler(!checked, window, cx))
         })
-        .child(face)
+        .child(face.when(!label.is_empty(), |face| {
+            face.mt(px((line_height::body() - CHECK_BOX).max(0.) / 2.))
+        }))
         .when(!label.is_empty(), |this| this.child(label))
     }
 }

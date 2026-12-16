@@ -610,7 +610,6 @@ pub fn rule_sheet(
     use crate::primitives::sheets::{Dialog, dialog_actions, dialog_title};
     use crate::primitives::tokens::SheetSize;
     let p = view.look.p;
-    let field = view.sub.fields.first().cloned();
     let remove = site.map(|_| {
         tagged(
             "engine-rule-sheet-remove",
@@ -647,10 +646,8 @@ pub fn rule_sheet(
                         .child(crate::i18n::t("Website")),
                 )
                 .child(
-                    crate::primitives::controls::field_box(&p)
-                        .debug_selector(|| "engine-rule-field".into())
-                        .h(px(22.))
-                        .child(div().flex_1().min_w_0().children(field)),
+                    crate::primitives::controls::text_field(view.sub.fields.first(), &p, false)
+                        .debug_selector(|| "engine-rule-field".into()),
                 ),
         )
         .child(

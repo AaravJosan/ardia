@@ -13,8 +13,10 @@ use crate::icon_picker::symbols::{SymbolWeight, symbol};
 use crate::look::{Look, Palette};
 use crate::msg::Msg;
 use crate::primitives::a11y::{Accessible, Role};
-use crate::primitives::controls::{ButtonKind, Checkbox, PushButton, Segmented};
-use crate::primitives::text_input::{InputEvent, InputStyle, TextInput, focus_input};
+use crate::primitives::controls::{ButtonKind, Checkbox, PushButton, Segmented, text_field};
+use crate::primitives::text_input::{
+    InputEvent, InputStyle, TextInput, focus_input, multiline_text_field,
+};
 use crate::primitives::tokens::radius;
 use crate::scale::px;
 
@@ -29,8 +31,6 @@ use super::{
 pub const WIDTH: f32 = 560.0;
 pub const SENT_WIDTH: f32 = 480.0;
 pub const PAD: f32 = 20.0;
-pub const FIELD_HEIGHT: f32 = 24.0;
-pub const DESCRIPTION_HEIGHT: f32 = 96.0;
 pub const APPEAR_MS: u64 = 150;
 pub const MAX_HEIGHT_SHARE: f32 = 0.9;
 
@@ -215,31 +215,6 @@ impl ReportSheetView {
         focus_input(&self.title, window, cx);
     }
 
-    fn field(input: &Entity<TextInput>, p: &Palette, invalid: bool, height: f32) -> AnyElement {
-        div()
-            .h(px(height))
-            .px(px(8.))
-            .rounded(px(radius::control()))
-            .bg(p.field)
-            .border(px(1.))
-            .border_color(if invalid {
-                p.destructive
-            } else {
-                p.field_border
-            })
-            .flex()
-            .when(height > FIELD_HEIGHT, |d| d.items_start().py(px(6.)))
-            .when(height <= FIELD_HEIGHT, |d| d.items_center())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when(height > FIELD_HEIGHT, |d| d.h_full())
-                    .child(input.clone()),
-            )
-            .into_any_element()
-    }
-
     fn hint(text: Option<String>, p: &Palette) -> Option<AnyElement> {
         text.map(|t| {
             div()
@@ -340,11 +315,10 @@ impl ReportSheetView {
                             .child(format!("{}/{}", counter.count, counter.max)),
                     ),
             )
-            .child(Self::field(
+            .child(text_field(
                 &self.title,
                 p,
                 counter.full || hint_of(DraftField::Title).is_some(),
-                FIELD_HEIGHT,
             ))
             .child(
                 div()
@@ -356,11 +330,10 @@ impl ReportSheetView {
                     .child(label("What happened?"))
                     .children(Self::hint(hint_of(DraftField::Description), p)),
             )
-            .child(Self::field(
+            .child(multiline_text_field(
                 &self.description,
                 p,
                 hint_of(DraftField::Description).is_some(),
-                DESCRIPTION_HEIGHT,
             ));
         let rows = attached_rows(view);
         let summary = attached_summary(
@@ -492,31 +465,24 @@ impl ReportSheetView {
             });
         let watch = (!view.sharing).then(|| {
             let host = Arc::clone(&self.host);
-            div()
-                .mt(px(12.))
-                .flex()
-                .items_start()
-                .gap(px(8.))
-                .child(
-                    Checkbox::new("report-watch", view.draft.watch, "", p).on_toggle(
-                        move |on, _, _| host.report_command(ReportCommand::SetWatch(on)),
-                    ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .child(div().text_size(px(crate::primitives::tokens::type_size::body())).text_color(p.text).child(
-                            "Help confirm the fix: share crash reports and usage for 14 days",
-                        ))
-                        .child(div().text_size(px(crate::primitives::tokens::type_size::small())).text_color(p.text_secondary).child(
-                            format!(
-                                "Turns itself off on {}.",
-                                format_day(watch_end_date(chrono::Utc::now().timestamp_millis()))
-                            ),
-                        )),
-                )
+            Checkbox::new(
+                "report-watch",
+                view.draft.watch,
+                "Help confirm the fix: share crash reports and usage for 14 days",
+                p,
+            )
+            .on_toggle(move |on, _, _| host.report_command(ReportCommand::SetWatch(on)))
+            .with_detail(
+                div()
+                    .text_size(px(crate::primitives::tokens::type_size::small()))
+                    .line_height(px(crate::primitives::tokens::line_height::body()))
+                    .text_color(p.text_secondary)
+                    .child(format!(
+                        "Turns itself off on {}.",
+                        format_day(watch_end_date(chrono::Utc::now().timestamp_millis()))
+                    )),
+            )
+            .mt(px(12.))
         });
         let contact = div()
             .mt(px(12.))
@@ -531,11 +497,10 @@ impl ReportSheetView {
                     .text_color(p.text_secondary)
                     .child(crate::i18n::t("Contact")),
             )
-            .child(div().flex_1().child(Self::field(
+            .child(div().flex_1().child(text_field(
                 &self.contact,
                 p,
                 hint_of(DraftField::Contact).is_some(),
-                FIELD_HEIGHT,
             )))
             .children(Self::hint(hint_of(DraftField::Contact), p));
         let footer = div()
@@ -810,14 +775,14 @@ impl Render for ReportSheetView {
                         .debug_selector(|| "report-sheet".into())
                         .w(px(width))
                         .max_h(px(max_height))
-                        .p(px(PAD))
+                        .py(px(PAD))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(
                             div()
                                 .id("report-sheet-scroll")
                                 .max_h(px(max_height - PAD * 2.0))
                                 .overflow_y_scroll()
-                                .child(body),
+                                .child(div().px(px(PAD)).child(body)),
                         )
                         .opacity_group()
                         .with_animation(

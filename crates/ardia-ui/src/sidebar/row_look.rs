@@ -26,8 +26,8 @@ pub const CONTAINER_LINE_INSET: f32 = 6.0;
 
 pub const SLEEPING_ICON_OPACITY: f32 = 0.45;
 pub const SLEEPING_TITLE_OPACITY: f32 = 0.6;
-pub const CLOSE_BOX: f32 = 22.0;
-pub const CLOSE_GLYPH: f32 = 13.0;
+pub const CLOSE_BOX: f32 = ardia_theme::tokens::icon_button::S.box_size;
+pub const CLOSE_GLYPH: f32 = crate::primitives::controls::ROW_GLYPH;
 pub const SPACE_XXS: f32 = 2.0;
 pub const SPACE_XS: f32 = 4.0;
 pub const SPACE_M: f32 = 8.0;

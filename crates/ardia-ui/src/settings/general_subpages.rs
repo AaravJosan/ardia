@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::msg::Msg;
 use crate::primitives::controls::{
-    ButtonKind, Checkbox, IconButton, PushButton, Toggle, field_box,
+    ButtonKind, Checkbox, IconButton, PushButton, Toggle, text_field,
 };
 use crate::primitives::icons::Icon;
 use crate::primitives::list::group;
@@ -472,16 +472,8 @@ pub fn filter_lists_page(view: &SettingsWindowView) -> AnyElement {
     custom_rows.push(
         row("custom-list-add", &p)
             .title_element(
-                field_box(&p)
-                    .debug_selector(|| "custom-list-field".into())
-                    .h(px(22.))
-                    .when(invalid, |this| this.border_color(p.destructive))
-                    .children(
-                        view.sub
-                            .list_input
-                            .clone()
-                            .map(|input| div().flex_1().min_w_0().child(input)),
-                    ),
+                text_field(view.sub.list_input.as_ref(), &p, invalid)
+                    .debug_selector(|| "custom-list-field".into()),
             )
             .child(
                 button(

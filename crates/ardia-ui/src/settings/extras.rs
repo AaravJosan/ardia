@@ -16,7 +16,7 @@ use crate::host::{OfficialPlugin, OfficialPluginState, PluginCommand, PluginDeta
 use crate::msg::Msg;
 use crate::onboarding::setup_code::{self, SetupChoices};
 use crate::plugins::model::{PluginPrograms, ProgramsStatus};
-use crate::primitives::controls::{ButtonKind, PopUp, PushButton, Toggle, field_box, spinner};
+use crate::primitives::controls::{ButtonKind, PopUp, PushButton, Toggle, spinner, text_field};
 use crate::primitives::icons::{Icon, symbol_icon};
 use crate::primitives::list::{Row, group};
 use crate::primitives::shapes::{IconTile, IconTileSize};
@@ -152,16 +152,9 @@ pub fn setup_code_row(view: &SettingsWindowView) -> AnyElement {
                     .items_center()
                     .gap(px(8.))
                     .child(
-                        field_box(&p)
+                        text_field(&view.extras.setup_input, &p, false)
                             .debug_selector(|| "setup-code-field".into())
-                            .w(px(SETUP_FIELD_WIDTH))
-                            .h(px(24.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(view.extras.setup_input.clone()),
-                            ),
+                            .w(px(SETUP_FIELD_WIDTH)),
                     )
                     .child(
                         PushButton::new("setup-code-apply", "Apply", &p)

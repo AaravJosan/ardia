@@ -2,7 +2,7 @@ use super::*;
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{
     Checkbox, PopUp, RadioLook, Segmented, Select, Slider, Toggle, ToggleLook, field_metrics,
-    pop_up_metrics, radio, search_field_box, text_field_box,
+    pop_up_metrics, radio, search_field_box, text_field, text_field_box,
 };
 use crate::primitives::text_input::{InputStyle, TextInput, multiline_text_field};
 use gpui::Entity;
@@ -144,7 +144,8 @@ impl Gallery {
                     .on_toggle(cx.processor(|this, on, _, cx| {
                         this.form.checks.fill(on);
                         cx.notify();
-                    })),
+                    }))
+                    .with_detail(caption(p, "Bookmarks and history")),
             )
             .child(Checkbox::new("gallery-check-off", false, "Off", p).disabled(true))
             .child(Checkbox::new("gallery-check-on", true, "On", p).disabled(true))
@@ -404,17 +405,10 @@ impl Fields {
         };
         let search_box = search_field_box(&search, p);
         let fields = row()
-            .child(cell(
-                "Text",
-                text_field_box(&text, p, false)
-                    .child(text)
-                    .into_any_element(),
-            ))
+            .child(cell("Text", text_field(&text, p, false).into_any_element()))
             .child(cell(
                 "Invalid",
-                text_field_box(&invalid, p, true)
-                    .child(invalid)
-                    .into_any_element(),
+                text_field(&invalid, p, true).into_any_element(),
             ))
             .child(cell(
                 "Masked",

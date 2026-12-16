@@ -3,7 +3,7 @@ use crate::primitives::text_input::{TextInput, focus_input};
 use gpui::Entity;
 
 pub mod field_metrics {
-    pub const TEXT_HEIGHT: f32 = 28.;
+    pub const TEXT_HEIGHT: f32 = super::PUSH_HEIGHT;
     pub const MULTILINE_HEIGHT: f32 = 96.;
 }
 
@@ -44,6 +44,19 @@ impl RenderOnce for FieldFocus {
 
 pub fn text_field_box(input: &Entity<TextInput>, p: &Palette, invalid: bool) -> gpui::Div {
     input_box(input, p, invalid, radius::field())
+}
+
+pub fn text_field<'a>(
+    input: impl Into<Option<&'a Entity<TextInput>>>,
+    p: &Palette,
+    invalid: bool,
+) -> gpui::Div {
+    match input.into() {
+        Some(input) => {
+            text_field_box(input, p, invalid).child(div().flex_1().min_w_0().child(input.clone()))
+        }
+        None => field_box(p).when(invalid, |field| field.border_color(p.destructive)),
+    }
 }
 
 pub fn search_field_box(input: &Entity<TextInput>, p: &Palette) -> gpui::Div {

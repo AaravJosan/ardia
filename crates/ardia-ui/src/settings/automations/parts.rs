@@ -344,11 +344,9 @@ pub fn field(
     input: &gpui::Entity<crate::primitives::text_input::TextInput>,
     selector: &'static str,
 ) -> AnyElement {
-    crate::primitives::controls::field_box(&view.look.p)
+    crate::primitives::controls::text_field(input, &view.look.p, false)
         .debug_selector(move || selector.into())
         .w_full()
-        .h(px(22.))
-        .child(div().flex_1().min_w_0().child(input.clone()))
         .into_any_element()
 }
 

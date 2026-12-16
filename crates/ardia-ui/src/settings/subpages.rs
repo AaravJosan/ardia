@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::look::Palette;
 use crate::msg::Msg;
-use crate::primitives::controls::{ButtonKind, IconButton, PushButton, Toggle, field_box};
+use crate::primitives::controls::{ButtonKind, IconButton, PushButton, Toggle, text_field};
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::list::{Row, group};
 use crate::primitives::text_input::{InputEvent, TextInput, focus_input, text_field_style};
@@ -3432,11 +3432,7 @@ fn confirm_then(
 
 fn sheet_field(p: &Palette, input: Option<&Entity<TextInput>>, width: f32) -> AnyElement {
     match input {
-        Some(input) => field_box(p)
-            .w(px(width))
-            .h(px(22.))
-            .child(div().flex_1().min_w_0().child(input.clone()))
-            .into_any_element(),
+        Some(input) => text_field(input, p, false).w(px(width)).into_any_element(),
         None => div().into_any_element(),
     }
 }
@@ -3522,10 +3518,8 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
                 ))
                 .child(crate::primitives::sheets::sheet_label(&p).child(crate::i18n::t("Site")))
                 .child(
-                    field_box(&p)
-                        .debug_selector(|| "add-site-field".into())
-                        .h(px(22.))
-                        .child(div().flex_1().min_w_0().children(fields.first().cloned())),
+                    text_field(fields.first(), &p, false)
+                        .debug_selector(|| "add-site-field".into()),
                 )
                 .when_some(error, |this, error| {
                     this.child(
@@ -3914,14 +3908,7 @@ pub fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> Option<AnyElement> {
             let label = |text: &'static str| {
                 crate::primitives::sheets::sheet_label(&p).child(crate::i18n::t(text))
             };
-            let field = |index: usize| {
-                field_box(&p).h(px(22.)).child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .children(fields.get(index).cloned()),
-                )
-            };
+            let field = |index: usize| text_field(fields.get(index), &p, false);
             let color_preview = fields
                 .get(3)
                 .and_then(|input| brand_swatch(input.read(cx).text(), 14., &p));

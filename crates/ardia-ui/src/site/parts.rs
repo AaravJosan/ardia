@@ -12,7 +12,8 @@ use crate::icon_picker::symbols::{SymbolWeight, symbol};
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::appear::{OriginX, Rise, rise};
 use crate::primitives::controls::{
-    ButtonKind, Checkbox, CloseButton, PushButton, glass_panel, tooltip,
+    ButtonKind, Checkbox, CloseButton, PANEL_CLOSE_BOX, PANEL_CLOSE_GLYPH, PushButton, glass_panel,
+    tooltip,
 };
 use crate::primitives::shapes::IconTile;
 use crate::primitives::tokens::{line_height, type_size};
@@ -39,9 +40,7 @@ pub const ENGINE_OFFER_WIDTH: f32 = popover_width::S;
 pub const HIDDEN_ELEMENTS_WIDTH: f32 = popover_width::L;
 pub const ZOOM_WIDTH: f32 = 236.0;
 pub const UNAVAILABLE_OPACITY: f32 = 0.4;
-pub const PANEL_CLOSE_SIZE: f32 = 22.0;
-pub const PANEL_CLOSE_GLYPH: f32 = 7.0;
-pub const PANEL_CLOSE_OFFSET: f32 = panel::INSET - (PANEL_CLOSE_SIZE - PANEL_CLOSE_GLYPH) / 2.0;
+pub const PANEL_CLOSE_OFFSET: f32 = panel::INSET - (PANEL_CLOSE_BOX - PANEL_CLOSE_GLYPH) / 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SiteTokens {

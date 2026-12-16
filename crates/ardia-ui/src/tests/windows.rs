@@ -907,6 +907,13 @@ fn the_custom_clean_up_sheet_checks_and_saves_its_time(cx: &mut TestAppContext) 
     let mut s = Win::settings(cx);
     s.update(|v, w, cx| v.open_clean_up_sheet(w, cx));
     s.cx.run_until_parked();
+    assert_eq!(
+        s.bounds("clean-up-amount")
+            .expect("amount field")
+            .size
+            .height,
+        s.bounds("clean-up-save").expect("save button").size.height
+    );
     s.replace_field("clean-up-amount", "0");
     let typed = s.read_cx(|v, cx| (v.sheet_amount.read(cx).text().to_owned(), v.clean_up_sheet));
     assert_eq!(typed, ("0".to_owned(), Some(("days", false))));
