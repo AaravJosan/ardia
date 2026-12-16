@@ -1374,6 +1374,15 @@
   "synced": true
  },
  {
+  "key": "showLinkPreview",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": true,
+  "writable": true,
+  "synced": true
+ },
+ {
   "key": "commandBarPlacement",
   "schema": {
    "type": "string",

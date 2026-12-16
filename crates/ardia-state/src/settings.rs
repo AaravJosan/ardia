@@ -487,6 +487,7 @@ settings! {
     page_frame_zero_when_tabs_hidden: "pageFrameZeroWhenTabsHidden" => bool = false, any, true;
     drag_window_from_any_site: "dragWindowFromAnySite" => bool = false, any, true;
     sliding_tab_highlight: "slidingTabHighlight" => bool = false, any, true;
+    show_link_preview: "showLinkPreview" => bool = true, any, true;
     command_bar_placement: "commandBarPlacement" => CommandBarPlacement = CommandBarPlacement::Field, any, true;
     command_bar_start: "commandBarStart" => Value = empty_object(), command_bar_start, false;
     press_motion: "pressMotion" => PressMotion = PressMotion::Still, any, false;
@@ -878,7 +879,7 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 151);
+        assert_eq!(SETTINGS.len(), 152);
         assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 18);
     }
 

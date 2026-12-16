@@ -5629,10 +5629,14 @@ impl BrowserWindowView {
         self.overlays.close_history_of(active_id.as_ref());
         self.overlays
             .place_history(crate::window::page_overlays::HistoryPlacement::of(&layout));
-        let pane_overlay = active_id
+        let mut pane_overlay = active_id
             .as_ref()
             .map(|tab| self.host.page_overlay(tab))
             .unwrap_or_default();
+        if !state.shows_link_preview_in(self.window_id.as_str()) {
+            pane_overlay.status = None;
+            pane_overlay.status_at_top = false;
+        }
         let pill_room = layout.toolbar <= 0.0
             && !(layout.sidebar_shows_address() && layout.sidebar.is_some())
             && browser.kind != ardia_state::windows::WindowKind::LittleArdia;

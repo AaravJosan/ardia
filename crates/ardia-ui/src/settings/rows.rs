@@ -227,6 +227,7 @@ pub enum When {
     ToolbarAddress,
     CentredCommandBar,
     Minimalism,
+    NotMinimalism,
     Framed,
     NewTabPage,
     NeverCleansUp,
@@ -343,6 +344,7 @@ impl Row {
             | When::ToolbarAddress
             | When::CentredCommandBar
             | When::Minimalism
+            | When::NotMinimalism
             | When::Framed
             | When::NewTabPage
             | When::NeverCleansUp
@@ -395,6 +397,7 @@ impl Row {
             When::ToolbarAddress => top || settings.address_bar == AddressBar::Toolbar,
             When::CentredCommandBar => settings.command_bar_placement != CommandBarPlacement::Field,
             When::Minimalism => settings.minimalism_mode,
+            When::NotMinimalism => !settings.minimalism_mode,
             When::Framed => !settings.borderless_mode,
             When::NewTabPage => {
                 settings.new_tab_opens == NewTabOpens::Page && !settings.minimalism_mode
@@ -1085,6 +1088,10 @@ pub const ROWS: &[Row] = &[
         .explains("Letters or each site’s logo on Top Apps. With Letters, right-click a tile to change its letters.")
         .keys("minimalism minimal letters letter initials logos logo site logos favicons favicon site icons icons top apps tiles")
         .when(When::Minimalism, "Turn on Minimalism mode to use this"),
+    row("appearance.showLinkPreview", Appearance, "Toolbar", "Show link preview", Toggle("showLinkPreview"))
+        .explains("The address of a link you point at, in the corner of the page. Minimalism mode hides it.")
+        .keys("link preview status bar status bubble hover url link url bottom corner safari vivaldi")
+        .when(When::NotMinimalism, "Turn off Minimalism mode to use this"),
     row("appearance.bookmarksBar", Appearance, "Toolbar", "Bookmarks bar", Control::Custom(C::BookmarksBar))
         .says("Below the toolbar. ⇧⌘B toggles it.")
         .keys("bookmarks bar favorites bar favourites bar toolbar hide bookmarks show bookmarks show bookmarks bar bookmark button star bookmarks menu copy url arc no bookmarks"),

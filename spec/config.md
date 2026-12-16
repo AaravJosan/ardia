@@ -82,6 +82,8 @@ Ardia never creates the folder. `ardia config init` does, or the user does.
   Links, buttons, text, images and anything the page drags or listens to for the mouse keep the press.
 - `slidingTabHighlight` (`false`) slides the selected tab's highlight to the tab you switch to, in the sidebar and in
   tabs across the top. Off, it appears there at once. Reduce Motion always turns it off.
+- `showLinkPreview` (`true`) shows the link address in a corner of the page when you hover over a link.
+  Minimalism mode hides it without changing this setting.
 - `mouseGestures` (`false`) turns on Edge-style mouse gestures on the Mac: hold the right button over a page and draw
   (← Back, → Forward, ↑↓ Reload, ↓→ Close Tab, ←↑ Reopen Closed Tab, →↑ New Tab, ↑← Previous Tab, ↑→ Next Tab). A
   right-click that doesn't draw still opens the page's menu, on release.

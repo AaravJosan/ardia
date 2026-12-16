@@ -580,6 +580,47 @@ fn a_link_status_bubble_leaves_with_its_tab(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_link_status_bubble_stays_hidden_while_link_previews_are_off_or_minimalism_is_on(
+    cx: &mut TestAppContext,
+) {
+    let (browser, _, second) = two_pages(cx);
+    let settings = |browser: &Browser, cx: &mut TestAppContext, preview: bool, minimal: bool| {
+        browser.act(
+            cx,
+            Action::UpdateSettings {
+                patch: ardia_state::settings::SettingsPatch::new()
+                    .set("showLinkPreview", preview)
+                    .set("minimalismMode", minimal),
+                from_sync: false,
+            },
+        );
+        browser.redraw(cx);
+        browser.bounds(cx, "status-bubble").is_some()
+    };
+    settings(&browser, cx, false, false);
+    browser.host.set_page_overlay(
+        second,
+        crate::window::page_overlays::PageOverlay {
+            status: Some("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into()),
+            ..Default::default()
+        },
+    );
+    assert!(
+        !settings(&browser, cx, false, false),
+        "the setting hides it"
+    );
+    assert!(
+        !settings(&browser, cx, true, true),
+        "Minimalism mode hides it"
+    );
+    assert!(
+        settings(&browser, cx, true, false),
+        "it shows once neither hides it"
+    );
+    crate::sidebar::motion_clock::run_freely();
+}
+
+#[gpui::test]
 fn switching_to_a_cold_page_wakes_it_behind_the_outgoing_page_before_draw(cx: &mut TestAppContext) {
     let (browser, first, second) = two_pages(cx);
     let first_view = view_id(&browser, cx, &first);

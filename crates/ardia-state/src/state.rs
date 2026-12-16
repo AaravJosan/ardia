@@ -847,6 +847,10 @@ impl BrowserState {
                 .is_none_or(|w| w.kind != WindowKind::LittleArdia)
     }
 
+    pub fn shows_link_preview_in(&self, window: &str) -> bool {
+        self.settings.show_link_preview && !self.minimalism_in(window)
+    }
+
     pub fn effective_layout(&self, window: &str) -> EffectiveLayout {
         EffectiveLayout::of(
             self.tab_layout(window),

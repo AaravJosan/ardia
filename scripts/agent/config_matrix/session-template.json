@@ -121,6 +121,7 @@
   "pageFrameZeroWhenTabsHidden": false,
   "dragWindowFromAnySite": false,
   "slidingTabHighlight": false,
+  "showLinkPreview": true,
   "commandBarPlacement": "field",
   "commandBarStart": {},
   "pressMotion": "still",
