@@ -1,6 +1,7 @@
 use gpui::{
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, OperatingSystem, PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, point, px,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MouseUpEvent, OperatingSystem, PlatformInput, ScrollDelta, ScrollEvent,
+    TouchPhase, point, px,
 };
 #[cfg(target_os = "macos")]
 use objc2_app_kit::NSEventType;
@@ -34,6 +35,11 @@ pub enum Step {
         x: f32,
         y: f32,
         pressed: Option<MouseButton>,
+        modifiers: Modifiers,
+    },
+    Leave {
+        x: f32,
+        y: f32,
         modifiers: Modifiers,
     },
     Down {
@@ -158,6 +164,11 @@ impl Step {
             } => PlatformInput::MouseMove(MouseMoveEvent {
                 position: point(px(x), px(y)),
                 pressed_button: pressed,
+                modifiers,
+            }),
+            Step::Leave { x, y, modifiers } => PlatformInput::MouseExited(MouseExitEvent {
+                position: point(px(x), px(y)),
+                pressed_button: None,
                 modifiers,
             }),
             Step::Down {
@@ -336,6 +347,11 @@ fn parse_action(action: &Value, steps: &mut Vec<Step>) -> Result<(), String> {
             x: number(action, "x")?,
             y: number(action, "y")?,
             pressed: None,
+            modifiers: mods,
+        }),
+        "leave" => steps.push(Step::Leave {
+            x: number(action, "x")?,
+            y: number(action, "y")?,
             modifiers: mods,
         }),
         "drag" => steps.push(Step::Move {
@@ -1376,6 +1392,24 @@ mod tests {
             }
         ));
         assert!(parse(&json!({ "type": "drag", "x": "1", "y": 2, "native": true })).is_err());
+    }
+
+    #[test]
+    fn a_leave_reaches_the_window_as_a_mouse_exit_where_it_says() {
+        let steps = parse(&json!({ "type": "leave", "x": -6, "y": 300 })).unwrap();
+        assert_eq!(
+            steps,
+            vec![Step::Leave {
+                x: -6.0,
+                y: 300.0,
+                modifiers: Modifiers::none()
+            }]
+        );
+        let PlatformInput::MouseExited(exit) = steps[0].clone().into_platform_input() else {
+            panic!("a leave is a mouse exit");
+        };
+        assert_eq!(exit.position, point(px(-6.0), px(300.0)));
+        assert!(parse(&json!({ "type": "leave", "x": "far", "y": 1 })).is_err());
     }
 
     #[test]
