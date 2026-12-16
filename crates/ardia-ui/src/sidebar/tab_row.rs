@@ -660,7 +660,7 @@ fn speaker(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
             tab,
             SpeakerBadge {
                 id: "row-mute",
-                size: (slot_w, slot_h),
+                size: (row_look::CLOSE_BOX, row_look::CLOSE_BOX),
                 radius: row_look::close_radius(),
                 backing: None,
             },
