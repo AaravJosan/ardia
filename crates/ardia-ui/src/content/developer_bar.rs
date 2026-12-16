@@ -1,4 +1,3 @@
-use crate::primitives::a11y::Accessible;
 use crate::primitives::symbol_glyphs::tinted_png_mask;
 use crate::scale::px;
 use ardia_state::BrowserState;
@@ -11,7 +10,7 @@ use gpui::{
 use crate::content::toolbar::{ToolbarInk, ink_for};
 use crate::look::Palette;
 use crate::msg::{Emit, Msg};
-use crate::primitives::controls::tooltip;
+use crate::primitives::controls::{PushButton, tooltip};
 use crate::window::chrome::Chrome;
 
 pub const HEIGHT: f32 = 34.0;
@@ -201,28 +200,25 @@ impl DevButton {
         let (hover, pressed) = (self.ink.hover, self.ink.pressed);
         let emit = self.emit;
         let msgs = self.msgs;
-        div()
-            .id(self.id)
-            .a11y_button(self.tip.clone())
-            .flex_none()
-            .size(px(self.square))
-            .rounded(px(self.radius))
-            .flex()
-            .items_center()
-            .justify_center()
-            .when(self.toggled, move |this| this.bg(pressed))
-            .hover(move |style| style.bg(hover))
-            .active(move |style| style.bg(pressed))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(move |_, window, cx| {
-                cx.stop_propagation();
-                for msg in msgs.clone() {
-                    emit.send(msg, window, cx);
-                }
-            })
-            .tooltip(tooltip(self.tip, &self.p))
-            .child(tinted_png_mask(png(self.icon), self.glyph, self.ink.icon))
-            .into_any_element()
+        crate::primitives::controls::IconButton::toolbar_surface_on(
+            div(),
+            self.id,
+            self.tip.clone(),
+            self.square,
+            self.radius,
+            self.toggled,
+            (hover, pressed),
+        )
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            for msg in msgs.clone() {
+                emit.send(msg, window, cx);
+            }
+        })
+        .tooltip(tooltip(self.tip, &self.p))
+        .child(tinted_png_mask(png(self.icon), self.glyph, self.ink.icon))
+        .into_any_element()
     }
 }
 
@@ -396,9 +392,7 @@ pub fn developer_bar(c: &Chrome, tab: &Tab, width: f32) -> AnyElement {
                     ],
                 ))
                 .child(
-                    div()
-                        .id("developer-bar-url")
-                        .a11y_button("Edit Address")
+                    PushButton::target("developer-bar-url", "Edit Address")
                         .flex_1()
                         .min_w_0()
                         .h(px(BUTTON))

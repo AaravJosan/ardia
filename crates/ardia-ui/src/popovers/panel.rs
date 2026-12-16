@@ -6,7 +6,6 @@ use gpui::{
 };
 
 use crate::look::Palette;
-use crate::primitives::a11y::Accessible;
 use crate::primitives::controls::{glass_panel, shadow};
 use crate::primitives::icons::{Icon, icon};
 use crate::scale::px;
@@ -82,9 +81,7 @@ pub fn pill_with(
         )
     };
     let title: SharedString = title.into();
-    div()
-        .id(id)
-        .a11y_button(title.clone())
+    crate::primitives::controls::PushButton::surface(id, title.clone(), on_click)
         .flex_none()
         .h(px(PILL_HEIGHT))
         .px(px(space::L))
@@ -99,10 +96,6 @@ pub fn pill_with(
         .text_size(px(TypeSize::Body.points()))
         .font_weight(FontWeight::MEDIUM)
         .text_color(ink)
-        .on_click(move |event, window, cx| {
-            cx.stop_propagation();
-            on_click(event, window, cx);
-        })
         .child(title)
         .into_any_element()
 }
@@ -133,8 +126,8 @@ pub fn value_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let hover = p.toolbar_hover;
-    div()
-        .id(id)
+    let title: SharedString = title.into();
+    crate::primitives::controls::PushButton::surface(id, title.clone(), on_click)
         .flex_none()
         .mr(px(-VALUE_PAD))
         .h(px(VALUE_HEIGHT))
@@ -146,12 +139,11 @@ pub fn value_button(
         .gap(px(space::XS))
         .hover(move |style| style.bg(hover))
         .cursor_pointer()
-        .on_click(on_click)
         .child(
             div()
                 .text_size(px(TypeSize::Small.points()))
                 .text_color(p.text_secondary)
-                .child(title.into()),
+                .child(title),
         )
         .child(icon(chevron, 9., p.text_secondary))
         .into_any_element()

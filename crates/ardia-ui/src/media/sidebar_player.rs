@@ -1192,10 +1192,13 @@ fn row(
     let art = artwork(c, tab, session);
     let has_artist = !artist.is_empty();
     let id = gpui::ElementId::from(SharedString::from(format!("{key}:row")));
-    let element = div()
-        .id(id.clone())
+    let opener = crate::primitives::controls::PushButton::surface(
+        id.clone(),
+        "Back to Tab",
+        c.emit.click(Msg::SwitchToTab(tab.id.clone())),
+    );
+    let element = opener
         .debug_selector(|| "sidebar-player-row".into())
-        .a11y_button("Back to Tab")
         .aria_description(title.clone())
         .flex_1()
         .min_w_0()
@@ -1206,7 +1209,6 @@ fn row(
         .mr(px(TRAILING_INSET))
         .cursor_pointer()
         .group(SharedString::from(format!("{key}:row-press")))
-        .on_click(c.emit.click(Msg::SwitchToTab(tab.id.clone())))
         .child(
             div()
                 .id(gpui::SharedString::from(format!("{key}:art")))

@@ -265,9 +265,27 @@ impl IconButton {
         open: bool,
         p: &Palette,
     ) -> Stateful<Div> {
-        let (hover, pressed) = (p.toolbar_hover, p.toolbar_pressed);
-        div()
-            .id(id)
+        Self::toolbar_surface_on(
+            div(),
+            id,
+            label,
+            side,
+            corner,
+            open,
+            (p.toolbar_hover, p.toolbar_pressed),
+        )
+    }
+
+    pub(crate) fn toolbar_surface_on(
+        base: Div,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        side: f32,
+        corner: f32,
+        open: bool,
+        (hover, pressed): (Hsla, Hsla),
+    ) -> Stateful<Div> {
+        base.id(id)
             .a11y_button(label)
             .flex_none()
             .relative()
@@ -1211,6 +1229,13 @@ pub struct PushButton {
 }
 
 impl PushButton {
+    pub(crate) fn target(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+    ) -> Stateful<Div> {
+        div().id(id).a11y_button(label)
+    }
+
     pub fn on_press(
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,
@@ -1218,9 +1243,7 @@ impl PushButton {
     ) -> Stateful<Div> {
         let action = Rc::new(action);
         let accessible = action.clone();
-        div()
-            .id(id)
-            .a11y_button(label)
+        Self::target(id, label)
             .on_a11y_action(gpui::accesskit::Action::Click, move |_, window, cx| {
                 accessible(window, cx)
             })

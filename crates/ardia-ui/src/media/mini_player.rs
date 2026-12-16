@@ -865,17 +865,20 @@ fn album_art(
     let is_muted = muted(c, tab);
     let unmute_host = Arc::clone(c.host);
     let unmute_tab = tab.clone();
+    let artwork_button = crate::primitives::controls::PushButton::surface(
+        gpui::SharedString::from(format!("mini-art-button:{}", tab.id)),
+        "Back to Tab",
+        move |_, window, cx| {
+            on_back(window, cx);
+        },
+    );
     div()
         .absolute()
         .left(px(INSET))
         .top(px(INSET))
         .size(px(ART))
         .child(
-            div()
-                .id(gpui::SharedString::from(format!(
-                    "mini-art-button:{}",
-                    tab.id
-                )))
+            artwork_button
                 .debug_selector(|| "mini-player-art".into())
                 .group(group.clone())
                 .size(px(ART))
@@ -888,11 +891,6 @@ fn album_art(
                 .cursor_pointer()
                 .active(|s| pressed_scale(s, press_scale::CONTROL))
                 .tooltip(tooltip("Back to Tab".into(), c.p))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    on_back(window, cx);
-                })
                 .map(|this| match art {
                     Some(image) => this.child(animating(fade.is_some_and(|f| f < 1.0))).child(
                         img(image)
@@ -929,38 +927,40 @@ fn album_art(
                             16.0,
                             22.0,
                             SymbolWeight::Semibold,
-                            gpui::white(),
+                            crate::primitives::theme_bridge::hsla(
+                                ardia_theme::tokens::media::FOREGROUND,
+                            ),
                         )),
                 ),
         )
         .when(is_muted, |this| {
             this.child(
-                div()
-                    .id(gpui::SharedString::from(format!("mini-unmute:{}", tab.id)))
-                    .absolute()
-                    .right(px(-5.0))
-                    .bottom(px(-5.0))
-                    .size(px(20.0))
-                    .rounded_full()
-                    .bg(tokens.background)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .active(|s| pressed_scale(s, press_scale::ICON))
-                    .tooltip(tooltip("Unmute Site".into(), c.p))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |_, _, cx| {
-                        cx.stop_propagation();
+                crate::primitives::controls::PushButton::surface(
+                    gpui::SharedString::from(format!("mini-unmute:{}", tab.id)),
+                    "Unmute Site",
+                    move |_, _, _| {
                         toggle_mute(&unmute_host, &unmute_tab);
-                    })
-                    .child(symbol(
-                        c.host.as_ref(),
-                        "speaker.slash.fill",
-                        10.0,
-                        16.0,
-                        SymbolWeight::Regular,
-                        tokens.label,
-                    )),
+                    },
+                )
+                .absolute()
+                .right(px(-5.0))
+                .bottom(px(-5.0))
+                .size(px(20.0))
+                .rounded_full()
+                .bg(tokens.background)
+                .flex()
+                .items_center()
+                .justify_center()
+                .active(|s| pressed_scale(s, press_scale::ICON))
+                .tooltip(tooltip("Unmute Site".into(), c.p))
+                .child(symbol(
+                    c.host.as_ref(),
+                    "speaker.slash.fill",
+                    10.0,
+                    16.0,
+                    SymbolWeight::Regular,
+                    tokens.label,
+                )),
             )
         })
         .into_any_element()

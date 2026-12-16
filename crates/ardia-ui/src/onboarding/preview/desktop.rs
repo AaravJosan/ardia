@@ -1,3 +1,6 @@
+use crate::onboarding::parts::{highlight, shade};
+use crate::primitives::theme_bridge::hsla;
+use crate::primitives::tokens::illustration as art;
 mod surface;
 
 use super::super::source;
@@ -515,11 +518,11 @@ impl OnboardingWindowView {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(20.))
-                    .bg(gpui::rgba(0xeeeeee47))
+                    .rounded(px(art::DOCK_RADIUS))
+                    .bg(hsla(art::DOCK_FILL))
                     .border(px(1.))
-                    .border_color(gpui::rgba(0xffffff60))
-                    .shadow(vec![shadow(gpui::rgba(0x00000035).into(), 5., 16.)]),
+                    .border_color(highlight(96. / 255.))
+                    .shadow(vec![shadow(shade(53. / 255.), 5., 16.)]),
             )
             .child(app(dock.icon(DOCK_PAD), FINDER))
             .children(DOCK_APPS.into_iter().enumerate().map(|(index, path)| {
@@ -538,7 +541,7 @@ impl OnboardingWindowView {
                 el.child(
                     at(end.x + end.side + dock.separator * 0.5, 16., 1., 34.)
                         .opacity(dock.separator / DIVIDER)
-                        .bg(gpui::rgba(0xffffff55)),
+                        .bg(highlight(1. / 3.)),
                 )
             })
             .when(dock.visibility > 0., |el| {

@@ -107,7 +107,7 @@ pub fn empty_state_fill(dark: bool) -> Hsla {
         }
         .into()
     } else {
-        gpui::white().opacity(0.92)
+        crate::primitives::theme_bridge::hsla(ardia_theme::tokens::SPECULAR).opacity(0.92)
     }
 }
 
@@ -575,15 +575,16 @@ fn row(c: &Chrome, spec: RowSpec) -> AnyElement {
     let p = c.p;
     let (hover_fill, pressed_fill) = (p.row_hover, p.row_selected);
     let hover_emit = c.emit.clone();
-    div()
-        .id(id.clone())
-        .debug_selector(move || id.to_string())
+    let row = crate::primitives::list::ListRow::surface(
+        id.clone(),
+        label.clone(),
+        SPLIT_ROW_RADIUS,
+        c.emit.click(press),
+    );
+    row.debug_selector(move || id.to_string())
         .h(px(SPLIT_ROW_HEIGHT))
         .mx(px(6.))
         .px(px(10.))
-        .rounded(px(SPLIT_ROW_RADIUS))
-        .flex()
-        .items_center()
         .gap(px(8.))
         .when(highlighted, |this| this.bg(hover_fill))
         .when(hover.is_none(), |this| {
@@ -598,7 +599,6 @@ fn row(c: &Chrome, spec: RowSpec) -> AnyElement {
             })
         })
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(c.emit.click(press))
         .child(leading)
         .child(
             div()

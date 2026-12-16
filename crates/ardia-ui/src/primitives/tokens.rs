@@ -10,6 +10,7 @@ pub use ardia_theme::tokens::{
     space, swatch, toast_layout,
 };
 
+pub mod illustration;
 pub mod typography;
 
 pub mod border {
@@ -89,6 +90,7 @@ pub mod line_height {
         TypeSize::Large.line_height()
     }
 
+    pub const CODE_LARGE: f32 = 25.0;
     pub const PROSE_SMALL: f32 = 17.0;
     pub const PROSE_BODY: f32 = 18.0;
 }

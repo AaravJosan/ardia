@@ -134,14 +134,16 @@ impl ListRow {
         corner: f32,
         click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> gpui::Stateful<gpui::Div> {
+        Self::base(id, corner).a11y_button(label).on_click(click)
+    }
+
+    pub(crate) fn base(id: impl Into<ElementId>, corner: f32) -> gpui::Stateful<gpui::Div> {
         div()
             .id(id)
-            .a11y_button(label)
             .flex_none()
             .rounded(px(corner))
             .flex()
             .items_center()
-            .on_click(click)
     }
 
     pub fn new(id: impl Into<ElementId>, p: &Palette) -> Self {

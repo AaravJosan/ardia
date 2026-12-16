@@ -20,7 +20,6 @@ use super::source::SourceTile;
 use crate::primitives::a11y::Accessible;
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::site_icons::site_icon;
-use crate::primitives::theme_bridge::hsla;
 use crate::scale::px;
 
 const TABS_MORE: [&str; 4] = [
@@ -695,7 +694,7 @@ impl OnboardingWindowView {
     fn setup_mode_selector(&mut self, cx: &mut Context<Self>) -> AnyElement {
         use super::parts::SegmentSize;
         use crate::primitives::a11y::Role;
-        use crate::primitives::tokens::{Curve, Tween, duration, type_size};
+        use crate::primitives::tokens::{Curve, Tween, duration};
 
         let ink = self.ink();
         let now = crate::sidebar::motion_clock::now();
@@ -740,26 +739,7 @@ impl OnboardingWindowView {
                     cx.notify();
                 }
             });
-            div()
-                .id(id)
-                .a11y(Role::RadioButton, label)
-                .a11y_toggled(selected)
-                .flex_1()
-                .h(px(flow_buttons::BUTTON_HEIGHT))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .text_size(px(type_size::body()))
-                .font_weight(if selected {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::MEDIUM
-                })
-                .text_color(if selected { ink.title } else { ink.subtitle })
-                .hover(move |style| style.text_color(ink.title))
-                .on_click(pick)
-                .child(label)
+            flow_buttons::radio_segment(id, label, selected, ink.title, ink.subtitle).on_click(pick)
         });
         SegmentSize::Regular
             .track(&ink)
@@ -888,24 +868,12 @@ impl OnboardingWindowView {
             .children(ProfileColor::ALL.into_iter().map(|color| {
                 let selected = chosen == Some(color);
                 let click = self.listen(cx, move |this, _, cx| this.preview_color(color, cx));
-                div()
-                    .id(SharedString::from(format!(
-                        "onboarding-color-{}",
-                        color.key()
-                    )))
-                    .size(px(32.))
-                    .rounded_full()
-                    .p(px(3.))
-                    .border(px(if selected { 2. } else { 0. }))
-                    .border_color(ink.title)
-                    .cursor_pointer()
-                    .on_click(click)
-                    .child(
-                        div()
-                            .size_full()
-                            .rounded_full()
-                            .bg(hsla(color.spec().swatch)),
-                    )
+                crate::primitives::controls::large_profile_swatch(
+                    format!("onboarding-color-{}", color.key()),
+                    color,
+                    selected,
+                )
+                .on_click(click)
             }));
         let editor = self.theme_editor_card(cx);
         let body = vec![

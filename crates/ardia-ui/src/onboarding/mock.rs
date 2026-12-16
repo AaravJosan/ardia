@@ -15,6 +15,7 @@ pub(super) use preview_frame::PreviewFrame;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::primitives::tokens::illustration as art;
 use ardia_state::settings::Settings;
 use ardia_theme::layout::{CARD_INSET, DEFAULT_WINDOW_CORNER_RADIUS};
 use ardia_theme::tokens::{radius, site_toolbar_roles, space};
@@ -326,13 +327,7 @@ pub struct MockLook {
 }
 
 fn opaque_card(card: RgbaColor, tint: [RgbaColor; 2]) -> RgbaColor {
-    let mix = |v: f32, top: f32, bottom: f32| card.a * v + (1.0 - card.a) * (top + bottom) / 2.0;
-    RgbaColor::new(
-        mix(card.r, tint[0].r, tint[1].r),
-        mix(card.g, tint[0].g, tint[1].g),
-        mix(card.b, tint[0].b, tint[1].b),
-        1.0,
-    )
+    card.over(tint[0].mix(tint[1], 0.5).with_alpha(1.0))
 }
 
 impl MockLook {
@@ -349,19 +344,12 @@ impl MockLook {
         };
         let t = theme.roles;
         let card = opaque_card(t.card, tint);
-        let (page, ink, ink_dim) = if dark {
-            (
-                RgbaColor::hex(0x161718),
-                RgbaColor::hex(0xECECEE),
-                RgbaColor::new(0.925490, 0.925490, 0.933333, 0.62),
-            )
+        let (page, ink) = if dark {
+            (art::PAGE_DARK, art::INK_DARK)
         } else {
-            (
-                RgbaColor::WHITE,
-                RgbaColor::hex(0x1D1D1F),
-                RgbaColor::new(0.113725, 0.113725, 0.121569, 0.62),
-            )
+            (RgbaColor::WHITE, art::INK_LIGHT)
         };
+        let ink_dim = ink.with_alpha(0.62);
         MockLook {
             dark,
             tint,
@@ -1091,9 +1079,10 @@ impl<'a> Kit<'a> {
                             weight,
                             scale: window.scale_factor(),
                         };
-                        if let Some(glyph) =
-                            crate::primitives::symbol_glyphs::symbol_glyph(&raster, gpui::white())
-                        {
+                        if let Some(glyph) = crate::primitives::symbol_glyphs::symbol_glyph(
+                            &raster,
+                            crate::onboarding::parts::highlight(1.),
+                        ) {
                             let placed = crate::primitives::symbol_glyphs::glyph_bounds(
                                 bounds,
                                 &glyph,
@@ -1222,7 +1211,7 @@ fn lights_at(scale: f32, x: f32, y: f32) -> Div {
                 .rounded_full()
                 .bg(c(RgbaColor::hex(color)))
                 .border(px(0.5))
-                .border_color(c(RgbaColor::black(0.14)))
+                .border_color(super::parts::shade(0.14))
         }))
 }
 
@@ -3063,7 +3052,7 @@ fn cursor(k: Kit, x: f32, y: f32, opacity: f32, scale: f32) -> AnyElement {
         .child(div().absolute().left_0().top_0().child(ck.glyph(
             "cursorarrow",
             15.0,
-            RgbaColor::hex(0x111111),
+            art::POINTER,
             SymbolWeight::Regular,
             18.0,
         )))
@@ -3470,7 +3459,7 @@ fn bubble(k: Kit, mine: bool, text: &str) -> AnyElement {
                 .px(px(space::L * s))
                 .py(px(space::M * s))
                 .bg(if mine {
-                    c(RgbaColor::hex(0x2F7BF6))
+                    c(art::MESSAGE_BLUE)
                 } else {
                     l.pick([0xE9E9EB, 0x3A3A3C])
                 })
@@ -3568,7 +3557,7 @@ fn links(k: Kit, phase: f32, opts: &SceneOpts, little: bool) -> AnyElement {
         .child(
             fill()
                 .rounded(px(journal::corner(210.) * s))
-                .bg(c(RgbaColor::black(0.12)))
+                .bg(super::parts::shade(0.12))
                 .opacity(t.with(&[(470.0, 0.0), (510.0, 1.0), (700.0, 0.0)], linear)),
         );
     let chat_el = app_window(

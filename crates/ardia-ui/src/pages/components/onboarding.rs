@@ -4,6 +4,7 @@ use crate::primitives::controls::flow_buttons;
 
 #[derive(Default)]
 pub(super) struct Choices {
+    mode: usize,
     layout: usize,
     side: usize,
     checks: [bool; 2],
@@ -66,6 +67,60 @@ impl Gallery {
                 &ink.actions,
                 None,
             ));
+        let mode = parts::SegmentSize::Regular.track(ink).flex().children(
+            ["Quick setup", "Custom setup"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, label)| {
+                    let selected = self.onboarding.mode == i;
+                    parts::SegmentSize::Regular
+                        .indicator(ink, selected)
+                        .flex()
+                        .flex_1()
+                        .child(
+                            flow_buttons::radio_segment(
+                                label,
+                                label,
+                                selected,
+                                ink.title,
+                                ink.subtitle,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.onboarding.mode = i;
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                }),
+        );
+        let links = row()
+            .child(
+                flow_buttons::text_action("gallery-cancel", "Cancel", ink.subtitle)
+                    .on_click(press("Cancel")),
+            )
+            .child(
+                flow_buttons::text_link(
+                    "gallery-setup-code",
+                    "Have a setup code?",
+                    ink.subtitle,
+                    ink.title,
+                )
+                .on_click(press("Setup code")),
+            );
+        let colors = row()
+            .gap(px(space::XS))
+            .children(ProfileColor::ALL.into_iter().map(|color| {
+                crate::primitives::controls::large_profile_swatch(
+                    format!("gallery-color-{}", color.key()),
+                    color,
+                    self.profile == color,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.profile = color;
+                    cx.notify();
+                }))
+            }));
         let layout = row().children(
             ["Vertical tabs", "Horizontal tabs"]
                 .into_iter()
@@ -188,7 +243,13 @@ impl Gallery {
                     "{} pt  ·  Flow buttons stay solid in both material modes",
                     flow_buttons::BUTTON_HEIGHT
                 ),
-                actions,
+                stack().child(actions).child(links),
+            ))
+            .child(group(
+                p,
+                "Setup preferences",
+                "Setup mode and profile color",
+                stack().child(mode).child(colors),
             ))
             .child(group(
                 p,

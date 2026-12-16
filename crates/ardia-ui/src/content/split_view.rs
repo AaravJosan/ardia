@@ -1230,9 +1230,11 @@ pub fn drop_preview(rect: Rect, side: PaneDropSide, stacked: bool) -> gpui::Stat
             a: 0.58,
         })
         .border(px(1.5))
-        .border_color(gpui::white().opacity(0.85))
+        .border_color(
+            crate::primitives::theme_bridge::hsla(ardia_theme::tokens::SPECULAR).opacity(0.85),
+        )
         .shadow(vec![crate::primitives::controls::shadow(
-            gpui::black().opacity(0.3),
+            crate::primitives::theme_bridge::hsla(ardia_theme::tokens::SHADE).opacity(0.3),
             2.,
             12.,
         )])
@@ -1247,7 +1249,11 @@ pub fn drop_preview(rect: Rect, side: PaneDropSide, stacked: bool) -> gpui::Stat
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon(side.glyph(stacked), 16., gpui::white())),
+                .child(icon(
+                    side.glyph(stacked),
+                    16.,
+                    crate::primitives::theme_bridge::hsla(ardia_theme::tokens::SPECULAR),
+                )),
         )
         .when(labelled, |this| {
             this.child(
@@ -1257,7 +1263,9 @@ pub fn drop_preview(rect: Rect, side: PaneDropSide, stacked: bool) -> gpui::Stat
                     .truncate()
                     .text_size(px(crate::primitives::tokens::type_size::body()))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(gpui::white())
+                    .text_color(crate::primitives::theme_bridge::hsla(
+                        ardia_theme::tokens::SPECULAR,
+                    ))
                     .child(side.label(short)),
             )
         })

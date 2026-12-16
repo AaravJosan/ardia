@@ -1,4 +1,4 @@
-use ardia_theme::RgbaColor;
+use ardia_theme::tokens::{SHADE, SPECULAR};
 use ardia_theme::tokens::{concentric, radius, space};
 use gpui::{
     AnyElement, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div, prelude::*,
@@ -56,12 +56,12 @@ pub struct Ink {
     pub flow_glyph: Hsla,
 }
 
-fn w(alpha: f32) -> Hsla {
-    hsla(RgbaColor::white(alpha))
+pub(super) fn highlight(alpha: f32) -> Hsla {
+    hsla(SPECULAR.with_alpha(alpha))
 }
 
-fn b(alpha: f32) -> Hsla {
-    hsla(RgbaColor::black(alpha))
+pub(super) fn shade(alpha: f32) -> Hsla {
+    hsla(SHADE.with_alpha(alpha))
 }
 
 impl Ink {
@@ -82,7 +82,11 @@ impl Ink {
             row_border: p.control_border,
             row_subtitle: p.text_secondary,
             icon_container: p.control,
-            tile: if dark { w(0.05) } else { w(0.9) },
+            tile: if dark {
+                highlight(0.05)
+            } else {
+                highlight(0.9)
+            },
             tile_lit: p.prompt_fill_hover,
             tile_border: p.panel_border,
             tile_border_selected: p.text.opacity(if look.high_contrast { 1. } else { 0.34 }),
@@ -95,10 +99,10 @@ impl Ink {
             card: if dark {
                 hsla(ardia_theme::tokens::ONBOARDING_CARD_DARK)
             } else {
-                w(1.)
+                highlight(1.)
             },
-            tile_shadow: b(if dark { 0.3 } else { 0.06 }),
-            pane_shadow: b(if dark { 0.35 } else { 0.08 }),
+            tile_shadow: shade(if dark { 0.3 } else { 0.06 }),
+            pane_shadow: shade(if dark { 0.35 } else { 0.08 }),
             steps: p.text_tertiary,
             flow_glyph: p.icon,
         }

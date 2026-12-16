@@ -785,15 +785,39 @@ pub fn color_swatch(
     fill: Hsla,
     selected: bool,
 ) -> gpui::Stateful<gpui::Div> {
-    let id = id.into();
-    let disc = swatch::SIZE - 2. * (swatch::INSET + swatch::RING);
+    sized_swatch(id.into(), label.into(), fill, selected, swatch::SIZE)
+}
+
+pub fn large_profile_swatch(
+    id: impl Into<SharedString>,
+    color: ardia_theme::ProfileColor,
+    selected: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let spec = color.spec();
+    sized_swatch(
+        id.into(),
+        spec.name.into(),
+        crate::primitives::theme_bridge::hsla(spec.swatch),
+        selected,
+        32.,
+    )
+}
+
+fn sized_swatch(
+    id: SharedString,
+    label: SharedString,
+    fill: Hsla,
+    selected: bool,
+    size: f32,
+) -> gpui::Stateful<gpui::Div> {
+    let disc = size - 2. * (swatch::INSET + swatch::RING);
     div()
         .id(id.clone())
         .group(id.clone())
         .a11y(Role::RadioButton, label)
         .a11y_toggled(selected)
         .flex_none()
-        .size(px(swatch::SIZE))
+        .size(px(size))
         .flex()
         .items_center()
         .justify_center()

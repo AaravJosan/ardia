@@ -806,10 +806,9 @@ pub const DARK_SITE_GLASS_FILL: f32 = 0.135;
 
 pub fn dark_site_glass(ink: &ToolbarInk) -> bool {
     match ink.fill {
-        Some(fill) => {
-            let fill = fill.to_rgb();
-            !ardia_theme::RgbaColor::new(fill.r, fill.g, fill.b, 1.0).is_light()
-        }
+        Some(fill) => !crate::primitives::theme_bridge::theme_color(fill)
+            .opaque()
+            .is_light(),
         None => ink.text.l > 0.5,
     }
 }
@@ -1036,9 +1035,7 @@ fn address(
         c.window.id.as_str(),
         Some(tab.id.as_str()),
     );
-    let field = div()
-        .id("url-field")
-        .a11y_button("Edit Address")
+    let field = crate::primitives::controls::PushButton::target("url-field", "Edit Address")
         .aria_value(if blank {
             String::new()
         } else {

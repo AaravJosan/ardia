@@ -40,7 +40,7 @@ impl OnboardingWindowView {
             .items_center()
             .justify_center()
             .rounded_t(px(WINDOW_RADIUS - WINDOW_BORDER))
-            .bg(gpui::rgb(0x353537))
+            .bg(hsla(art::TERMINAL_BAR))
             .child(
                 at(13., 12., 54., 12.).flex().gap(px(7.)).children(
                     [0xff5f57, 0xffbd2e, 0x28c840]
@@ -48,7 +48,8 @@ impl OnboardingWindowView {
                 ),
             )
             .child(
-                text("Terminal — zsh", 14., FontWeight::SEMIBOLD).text_color(gpui::rgb(0xd9d9db)),
+                text("Terminal — zsh", 14., FontWeight::SEMIBOLD)
+                    .text_color(hsla(art::TERMINAL_TITLE)),
             );
         let lines = self.terminal_commands();
         let last = lines.len().saturating_sub(1);
@@ -56,15 +57,15 @@ impl OnboardingWindowView {
             .p(px(18.))
             .font_family(crate::look::mono_font())
             .text_size(px(crate::primitives::tokens::type_size::large()))
-            .line_height(px(25.))
+            .line_height(px(crate::primitives::tokens::line_height::CODE_LARGE))
             .children(lines.into_iter().enumerate().map(|(index, line)| {
                 div()
                     .flex()
                     .items_center()
-                    .text_color(gpui::rgb(if line.starts_with('$') {
-                        0xf6f6f6
+                    .text_color(hsla(if line.starts_with('$') {
+                        art::TERMINAL_COMMAND
                     } else {
-                        0xb8b8be
+                        art::TERMINAL_OUTPUT
                     }))
                     .child(line)
                     .when(index == last, |el| {
@@ -73,7 +74,7 @@ impl OnboardingWindowView {
                                 .ml(px(2.))
                                 .w(px(9.))
                                 .h(px(19.))
-                                .bg(gpui::rgb(0xcdcdcf)),
+                                .bg(hsla(art::TERMINAL_CURSOR)),
                         )
                     })
             }));
@@ -88,10 +89,10 @@ impl OnboardingWindowView {
         .opacity((t * 4.0).min(1.0))
         .rounded(px(WINDOW_RADIUS))
         .overflow_hidden()
-        .bg(gpui::rgb(0x18181a))
+        .bg(hsla(art::TERMINAL_BASE))
         .border(px(WINDOW_BORDER))
-        .border_color(gpui::rgba(0xffffff38))
-        .shadow(vec![shadow(gpui::rgba(0x00000067).into(), 10., 30.)])
+        .border_color(highlight(56. / 255.))
+        .shadow(vec![shadow(shade(103. / 255.), 10., 30.)])
         .child(bar)
         .child(shell)
     }
@@ -122,7 +123,7 @@ impl OnboardingWindowView {
                 .inset_0()
                 .opacity_group()
                 .opacity(t)
-                .text_color(gpui::white())
+                .text_color(crate::onboarding::parts::highlight(1.))
         };
         let menu = at(16., 0., WIDTH - 32., 30.)
             .flex()

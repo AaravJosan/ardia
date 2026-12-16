@@ -39,12 +39,7 @@ fn dialog(
         .items_center()
         .justify_center()
         .child(
-            div()
-                .id("dialog-scrim")
-                .absolute()
-                .inset_0()
-                .bg(p.scrim)
-                .child(crate::content::web_slot::page_cover())
+            crate::primitives::sheets::Dialog::backdrop("dialog-scrim", p.scrim)
                 .on_click(c.emit.click(dismiss)),
         )
         .child(

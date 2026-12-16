@@ -216,6 +216,18 @@ pub struct Dialog {
 }
 
 impl Dialog {
+    pub(crate) fn backdrop(
+        id: impl Into<ElementId>,
+        fill: gpui::Hsla,
+    ) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id(id)
+            .absolute()
+            .inset_0()
+            .bg(fill)
+            .child(crate::content::web_slot::page_cover())
+    }
+
     pub fn new(id: impl Into<ElementId>, width: SheetSize, p: &Palette) -> Self {
         Dialog {
             id: id.into(),
@@ -348,12 +360,7 @@ impl RenderOnce for Dialog {
             .children(self.children);
         Self::layer(self.id)
             .child(
-                div()
-                    .id("dialog-backdrop")
-                    .absolute()
-                    .inset_0()
-                    .bg(p.scrim.opacity(appear))
-                    .child(crate::content::web_slot::page_cover())
+                Self::backdrop("dialog-backdrop", p.scrim.opacity(appear))
                     .when_some(dismiss.filter(|_| closes), |this, dismiss| {
                         this.on_click(move |_, window, cx| dismiss(window, cx))
                     }),

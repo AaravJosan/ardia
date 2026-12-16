@@ -1128,9 +1128,9 @@ impl OnboardingWindowView {
             .absolute()
             .inset_0()
             .bg(if ink.dark {
-                gpui::black()
+                crate::onboarding::parts::shade(1.)
             } else {
-                gpui::white()
+                crate::onboarding::parts::highlight(1.)
             })
             .opacity(opacity)
             .flex()

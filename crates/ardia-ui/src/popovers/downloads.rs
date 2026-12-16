@@ -233,19 +233,16 @@ fn row(c: &Chrome, download: &Download) -> AnyElement {
     } else {
         "Show in File Explorer"
     };
-    div()
-        .id(SharedString::from(format!("download:{id}")))
+    let id_element = SharedString::from(format!("download:{id}"));
+    crate::primitives::list::ListRow::base(id_element, panel::row_radius())
+        .a11y(crate::primitives::a11y::Role::Group, name.clone())
         .debug_selector({
             let id = id.clone();
             move || format!("download-row-{id}")
         })
-        .a11y(crate::primitives::a11y::Role::Group, name.clone())
         .group(group.clone())
         .h(px(ROW))
         .px(px(panel::ROW_PADDING))
-        .rounded(px(panel::row_radius()))
-        .flex()
-        .items_center()
         .gap(px(panel::ICON_GAP))
         .hover(move |style| style.bg(p.menu_hover))
         .when(done, |this| {
@@ -1009,40 +1006,39 @@ fn view_all(c: &Chrome) -> AnyElement {
     div()
         .px(px(panel::ROW_INSET))
         .child(
-            div()
-                .id("downloads-view-all")
-                .a11y_button("View all downloads")
-                .debug_selector(|| "downloads-view-all".into())
-                .group("downloads-view-all")
-                .h(px(panel::ROW_HEIGHT))
-                .px(px(panel::ROW_PADDING))
-                .rounded(px(panel::row_radius()))
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .hover(move |style| style.bg(p.menu_hover))
-                .active(move |style| style.bg(p.popover_row_pressed))
-                .on_click(move |_, window, cx| {
+            crate::primitives::list::ListRow::surface(
+                "downloads-view-all",
+                "View all downloads",
+                panel::row_radius(),
+                move |_, window, cx| {
                     emit.send(Msg::TogglePopover(Popover::Downloads), window, cx);
                     emit.send(open.clone(), window, cx);
-                })
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(crate::primitives::tokens::type_size::body()))
-                        .text_color(p.text_secondary)
-                        .group_hover("downloads-view-all", move |style| style.text_color(p.text))
-                        .child(crate::i18n::t("View all downloads")),
-                )
-                .child(
-                    div()
-                        .size(px(12.))
-                        .mr(px(-3.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(icon(Icon::ChevronRight, 9., p.text_tertiary)),
-                ),
+                },
+            )
+            .debug_selector(|| "downloads-view-all".into())
+            .group("downloads-view-all")
+            .h(px(panel::ROW_HEIGHT))
+            .px(px(panel::ROW_PADDING))
+            .cursor_pointer()
+            .hover(move |style| style.bg(p.menu_hover))
+            .active(move |style| style.bg(p.popover_row_pressed))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(crate::primitives::tokens::type_size::body()))
+                    .text_color(p.text_secondary)
+                    .group_hover("downloads-view-all", move |style| style.text_color(p.text))
+                    .child(crate::i18n::t("View all downloads")),
+            )
+            .child(
+                div()
+                    .size(px(12.))
+                    .mr(px(-3.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(Icon::ChevronRight, 9., p.text_tertiary)),
+            ),
         )
         .into_any_element()
 }
