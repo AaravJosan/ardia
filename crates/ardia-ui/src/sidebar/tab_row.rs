@@ -588,7 +588,7 @@ pub fn speaker_badge(
         .debug_selector(move || selector.to_string())
         .w(px(w))
         .justify_center()
-        .bg(badge.backing.unwrap_or(c.p.toolbar_hover))
+        .when_some(badge.backing, |this, fill| this.bg(fill))
         .tooltip(tooltip(title.into(), c.p))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(toggle_mute_press(c, tab))
@@ -660,7 +660,7 @@ fn speaker(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
             tab,
             SpeakerBadge {
                 id: "row-mute",
-                size: (row_look::CLOSE_BOX, row_look::CLOSE_BOX),
+                size: (slot_w, slot_h),
                 radius: row_look::close_radius(),
                 backing: None,
             },

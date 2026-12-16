@@ -1942,6 +1942,7 @@ fn remove_plugin(
     let Some(detail) = view.host.plugin_detail(&name) else {
         return;
     };
+    let official = detail.official;
     let title = detail.title.clone();
     let consent = ardia_telemetry::counts::consent_in_scope();
     view.extras.removal_notes.remove(&name);
@@ -1972,18 +1973,26 @@ fn remove_plugin(
                 }
             };
             if removal.removed {
-                view.extras.official_failures.remove(&name);
                 view.leave_detail(cx);
             }
-            if let Some(reason) = removal.reason {
-                view.extras.removal_notes.insert(
-                    name.clone(),
-                    RemovalNote {
-                        removed: removal.removed,
-                        title,
-                        reason,
-                    },
-                );
+            match (official, removal.reason) {
+                (true, Some(reason)) => {
+                    view.extras.official_failures.insert(name.clone(), reason);
+                }
+                (true, None) => {
+                    view.extras.official_failures.remove(&name);
+                }
+                (false, Some(reason)) => {
+                    view.extras.removal_notes.insert(
+                        name.clone(),
+                        RemovalNote {
+                            removed: removal.removed,
+                            title,
+                            reason,
+                        },
+                    );
+                }
+                (false, None) => {}
             }
             cx.notify();
         });
