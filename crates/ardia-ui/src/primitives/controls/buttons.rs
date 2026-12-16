@@ -8,9 +8,9 @@ use ardia_theme::tokens::{
     hairline, pill_height, radius, space,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, FontFeatures, FontWeight, Hsla, IntoElement,
-    MouseButton, ParentElement, RenderOnce, SharedString, Stateful, Styled, TimedTransformation,
-    Transformation, Window, canvas, div, point, prelude::*, svg,
+    AnyElement, App, ClickEvent, Div, ElementId, FontWeight, Hsla, IntoElement, MouseButton,
+    ParentElement, RenderOnce, SharedString, Stateful, Styled, TimedTransformation, Transformation,
+    Window, canvas, div, point, prelude::*, svg,
 };
 
 use crate::icon_picker::symbols::SymbolWeight;
@@ -979,31 +979,7 @@ impl Badge {
     }
 }
 
-impl RenderOnce for Badge {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let (height, size, weight_token) = self.size.metrics();
-        let (fill, ink) = badge_look(&self.p, self.tone);
-        let features = FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
-        div()
-            .flex_none()
-            .h(px(height))
-            .min_w(px(height))
-            .rounded(px(capsule(height)))
-            .px(px(space::XS))
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(fill)
-            .text_size(px(size.points()))
-            .line_height(px(size.line_height()))
-            .font_weight(weight(weight_token))
-            .font_features(features)
-            .text_color(ink)
-            .whitespace_nowrap()
-            .child(self.text)
-    }
-}
-
+mod badge_face;
 mod bar;
 mod slots;
 

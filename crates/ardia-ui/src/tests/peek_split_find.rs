@@ -713,11 +713,19 @@ fn a_short_find_panel_keeps_its_glass_and_reveals_the_refocused_query(cx: &mut T
         let panel = bar.scale(window.scale_factor());
         let scene = window.rendered_scene().flatten_groups();
         let pixel = gpui::ScaledPixels(1.);
-        assert!(scene.liquid_glass_regions.iter().any(|glass| {
-            let visible = glass.visible_bounds();
-            panel.is_contained_within(&visible.dilate(pixel))
-                && visible.is_contained_within(&panel.dilate(pixel))
-        }));
+        let mut layers = scene
+            .liquid_glass_regions
+            .iter()
+            .map(|glass| glass.visible_bounds())
+            .filter(|visible| visible.is_contained_within(&panel.dilate(pixel)));
+        let shell = layers
+            .next()
+            .expect("Find and Replace shares a native glass shell");
+        assert!(panel.is_contained_within(&shell.dilate(pixel)));
+        assert!(
+            layers.next().is_none(),
+            "Find controls must not stack glass"
+        );
     });
     h.click("find-replace-input");
     h.typed("pages");

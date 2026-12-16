@@ -1,13 +1,14 @@
 use ardia_theme::tokens::{TypeSize, radius, space};
 use gpui::{
-    AnyElement, FontWeight, IntoElement, ObjectFit, ParentElement, SharedString, Styled, div, img,
-    prelude::*,
+    AnyElement, IntoElement, ObjectFit, ParentElement, SharedString, Styled, div, img, prelude::*,
 };
 
 use crate::host_data::{ExtensionInstallView, ExtensionList};
 use crate::msg::Msg;
-use crate::popovers::panel::{pill, primary_pill};
-use crate::primitives::controls::Checkbox;
+use crate::primitives::a11y::{Accessible, Role};
+use crate::primitives::controls::{ButtonKind, Checkbox, PushButton};
+use crate::primitives::list::ListRowState;
+use crate::primitives::sheets::{dialog_actions, dialog_title};
 use crate::scale::px;
 use crate::window::chrome::Chrome;
 
@@ -26,7 +27,7 @@ fn dialog(
     actions: Vec<AnyElement>,
 ) -> AnyElement {
     let p = c.p;
-    let scrim = p.shadow.opacity(0.25);
+
     div()
         .id(id)
         .debug_selector(move || id.into())
@@ -41,7 +42,7 @@ fn dialog(
                 .id("dialog-scrim")
                 .absolute()
                 .inset_0()
-                .bg(scrim)
+                .bg(p.scrim)
                 .child(crate::content::web_slot::page_cover())
                 .on_click(c.emit.click(dismiss)),
         )
@@ -54,51 +55,7 @@ fn dialog(
                 .flex()
                 .flex_col()
                 .children(body)
-                .child(
-                    div()
-                        .mt(px(space::XL))
-                        .flex()
-                        .items_center()
-                        .gap(px(space::M))
-                        .child(div().flex_1())
-                        .children(actions),
-                ),
-        )
-        .into_any_element()
-}
-
-fn title(
-    text: String,
-    subtitle: Option<&'static str>,
-    glyph: Option<AnyElement>,
-    c: &Chrome,
-) -> AnyElement {
-    let p = c.p;
-    div()
-        .flex()
-        .items_center()
-        .gap(px(space::L))
-        .children(glyph)
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(TypeSize::Title.points()))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(SharedString::from(text)),
-                )
-                .when_some(subtitle, |this, subtitle| {
-                    this.child(
-                        div()
-                            .mt(px(space::S))
-                            .text_size(px(TypeSize::Small.points()))
-                            .text_color(p.text_secondary)
-                            .child(subtitle),
-                    )
-                }),
+                .child(dialog_actions(None, None, actions, p)),
         )
         .into_any_element()
 }
@@ -128,7 +85,7 @@ pub fn install_dialog(c: &Chrome, install: &ExtensionInstallView) -> AnyElement 
             .object_fit(ObjectFit::Contain)
             .into_any_element()
     });
-    let mut body = vec![title(install.title(), None, glyph, c)];
+    let mut body = vec![dialog_title(install.title(), None, glyph, p).into_any_element()];
     if install.permissions.is_empty() {
         body.push(
             div()
@@ -178,8 +135,13 @@ pub fn install_dialog(c: &Chrome, install: &ExtensionInstallView) -> AnyElement 
         cancel.clone(),
         body,
         vec![
-            pill("install-cancel", "Cancel", p, send(c, cancel)),
-            primary_pill("install-accept", install.action(), p, send(c, accept)),
+            PushButton::new("install-cancel", "Cancel", p)
+                .on_click(send(c, cancel))
+                .into_any_element(),
+            PushButton::new("install-accept", install.action(), p)
+                .kind(ButtonKind::Primary)
+                .on_click(send(c, accept))
+                .into_any_element(),
         ],
     )
 }
@@ -187,12 +149,8 @@ pub fn install_dialog(c: &Chrome, install: &ExtensionInstallView) -> AnyElement 
 pub fn pin_dialog(c: &Chrome, list: &ExtensionList) -> AnyElement {
     let p = c.p;
     let enabled = list.menu();
-    let mut body = vec![title(
-        "Pin Extensions".to_owned(),
-        Some(PIN_SUBTITLE),
-        None,
-        c,
-    )];
+    let mut body =
+        vec![dialog_title("Pin Extensions", Some(PIN_SUBTITLE.into()), None, p).into_any_element()];
     if enabled.is_empty() {
         body.push(
             div()
@@ -203,6 +161,7 @@ pub fn pin_dialog(c: &Chrome, list: &ExtensionList) -> AnyElement {
                 .into_any_element(),
         );
     } else {
+        let count = enabled.len();
         body.push(
             div()
                 .id("pin-list")
@@ -211,20 +170,25 @@ pub fn pin_dialog(c: &Chrome, list: &ExtensionList) -> AnyElement {
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .children(enabled.into_iter().map(|item| {
+                .children(enabled.into_iter().enumerate().map(|(index, item)| {
                     let toggle = Msg::PinExtension {
                         extension: item.id.clone(),
                         pinned: !item.pinned,
                     };
                     let key = item.id.clone();
-                    div()
+                    let hover = p.row_hover;
+                    ListRowState::default()
+                        .grouped(p, index == 0, index + 1 == count)
                         .id(SharedString::from(format!("pin-row:{}", item.id)))
+                        .a11y_raw(Role::CheckBox, SharedString::from(item.name.clone()))
+                        .a11y_toggled(item.pinned)
                         .debug_selector(move || format!("pin-row:{key}"))
-                        .py(px(space::S))
-                        .flex()
-                        .items_center()
+                        .py(px(space::M))
+                        .px(px(space::L))
+                        .flex_none()
                         .gap(px(space::ML))
                         .cursor_pointer()
+                        .hover(move |row| row.bg(hover))
                         .on_click(send(c, toggle.clone()))
                         .child(
                             Checkbox::new(
@@ -235,7 +199,10 @@ pub fn pin_dialog(c: &Chrome, list: &ExtensionList) -> AnyElement {
                             )
                             .on_toggle({
                                 let emit = c.emit.clone();
-                                move |_, window, cx| emit.send(toggle.clone(), window, cx)
+                                move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    emit.send(toggle.clone(), window, cx)
+                                }
                             }),
                         )
                         .children(item.icon.clone().map(|icon| {
@@ -261,12 +228,12 @@ pub fn pin_dialog(c: &Chrome, list: &ExtensionList) -> AnyElement {
         "pin-extensions",
         Msg::PinDialog(false),
         body,
-        vec![primary_pill(
-            "pin-done",
-            "Done",
-            p,
-            send(c, Msg::PinDialog(false)),
-        )],
+        vec![
+            PushButton::new("pin-done", "Done", p)
+                .kind(ButtonKind::Primary)
+                .on_click(send(c, Msg::PinDialog(false)))
+                .into_any_element(),
+        ],
     )
 }
 

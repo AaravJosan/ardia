@@ -41,6 +41,24 @@ pub enum SelectedTone {
     Accent,
 }
 
+impl ListRowState {
+    pub(crate) fn grouped(self, p: &Palette, first: bool, last: bool) -> gpui::Div {
+        let fill = list_row_fill(self.selected, SelectedTone::Row, p).unwrap_or(
+            if self.hovered || self.pressed {
+                p.row_hover
+            } else {
+                p.group_fill
+            },
+        );
+        div()
+            .flex()
+            .items_center()
+            .bg(fill)
+            .when(first, |row| row.rounded_t(px(radius::panel())))
+            .when(last, |row| row.rounded_b(px(radius::panel())))
+    }
+}
+
 struct HoverMotion {
     hovered: bool,
     pressed: bool,

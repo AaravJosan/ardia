@@ -10,9 +10,9 @@ use ardia_state::{Action, ProfileId, TabId, WindowId};
 use ardia_theme::layout::panel;
 use gpui::{
     AnyElement, App, AsyncApp, ClickEvent, Context, ElementId, Entity, FocusHandle, FontWeight,
-    Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    ParentElement, Pixels, Point, RenderOnce, ScrollHandle, SharedString, Styled, Task, Window,
-    anchored, deferred, div, prelude::*,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
+    Pixels, Point, RenderOnce, ScrollHandle, SharedString, Styled, Task, Window, anchored,
+    deferred, div, prelude::*,
 };
 
 use super::history_model::{
@@ -26,12 +26,13 @@ use crate::host::{ClearBrowsingData, Confirmation, NativeMenuItem, UiHost};
 use crate::keybindings::Dismiss;
 use crate::look::Palette;
 
+use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{
     ButtonKind, Checkbox, IconButton, MenuRow, PopUp, PushButton, popover, separator,
 };
 use crate::primitives::favicon::{Favicon, favicon_of, render_favicon, resolve_favicon};
 use crate::primitives::icons::Icon;
-use crate::primitives::list::{Row, group};
+use crate::primitives::list::{ListRowState, Row, group};
 use crate::primitives::sheets::{dialog_actions, dialog_title, panel_surface};
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput};
 use crate::primitives::tokens::{SheetSize, radius, shadow, space, type_size};
@@ -106,14 +107,6 @@ fn take_clear_request(window: &WindowId) -> bool {
         let before = requests.len();
         requests.retain(|waiting| waiting != window);
         requests.len() != before
-    })
-}
-
-pub fn row_selected_fill(p: &Palette) -> Hsla {
-    p.form_accent.opacity(if p.dark {
-        0x59 as f32 / 255.0
-    } else {
-        0x33 as f32 / 255.0
     })
 }
 
@@ -846,13 +839,10 @@ fn history_row(ctx: &Ctx, layout: &HistoryLayout, at: usize, view: &RowView) -> 
             &ctx.profile,
         ),
     };
-    let radius = panel::RADIUS;
-    let fill = if selected {
-        row_selected_fill(&p)
-    } else if highlighted || hovered {
-        p.row_hover
-    } else {
-        p.group_box
+    let state = ListRowState {
+        selected,
+        hovered: highlighted || hovered,
+        pressed: false,
     };
     let toggle = ctx.clone();
     let toggle_url = row.url.clone();
@@ -895,16 +885,12 @@ fn history_row(ctx: &Ctx, layout: &HistoryLayout, at: usize, view: &RowView) -> 
                     });
                 })
                 .child(
-                    div()
+                    state
+                        .grouped(&p, row.first, row.last)
                         .id(("history-row", at))
                         .size_full()
-                        .flex()
-                        .items_center()
                         .px(px(ROW_PAD_X))
                         .gap(px(ROW_GAP))
-                        .bg(fill)
-                        .when(row.first, |this| this.rounded_t(px(radius)))
-                        .when(row.last, |this| this.rounded_b(px(radius)))
                         .on_mouse_down(MouseButton::Right, move |event: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
                             open_row_menu(
@@ -946,6 +932,15 @@ fn history_row(ctx: &Ctx, layout: &HistoryLayout, at: usize, view: &RowView) -> 
                         .child(
                             div()
                                 .id(("history-link", at))
+                                .a11y_raw(
+                                    if selecting {
+                                        Role::CheckBox
+                                    } else {
+                                        Role::Link
+                                    },
+                                    SharedString::from(title.clone()),
+                                )
+                                .when(selecting, |link| link.a11y_toggled(selected))
                                 .debug_selector(move || format!("history-link-{at}"))
                                 .flex_1()
                                 .min_w_0()
