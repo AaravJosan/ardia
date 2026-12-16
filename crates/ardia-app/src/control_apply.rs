@@ -2356,7 +2356,7 @@ impl<'a> Runner<'a> {
 
     pub fn run_op(&self, op: &mut Op) -> Done<OpResult> {
         if let Some(given) = op.text("profile") {
-            let profile = crate::control_methods::control_profile(&self.s(), given)
+            let profile = crate::control_profiles::control_profile(&self.s(), given)
                 .map_err(|error| err(error.code, error.message))?;
             if profile.as_str() != given {
                 op.fields.insert("profile".into(), json!(profile.as_str()));

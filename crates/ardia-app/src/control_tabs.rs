@@ -694,7 +694,7 @@ impl AppCoordinator {
                         .collect(),
                 };
                 let profile = text("profile")
-                    .map(|p| crate::control_methods::control_profile(&state, p))
+                    .map(|p| crate::control_profiles::control_profile(&state, p))
                     .transpose()?;
                 let rows: Vec<Value> = windows
                     .iter()

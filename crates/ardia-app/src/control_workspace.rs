@@ -353,7 +353,7 @@ pub fn workspace_ask(state: &BrowserState, params: &Value) -> Result<WorkspaceAs
         ));
     }
     let profile = profile
-        .map(|given| crate::control_methods::control_profile(state, given))
+        .map(|given| crate::control_profiles::control_profile(state, given))
         .transpose()?;
     Ok(WorkspaceAsk {
         window: window.map(str::to_owned),
