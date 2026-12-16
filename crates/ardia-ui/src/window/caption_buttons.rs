@@ -14,6 +14,7 @@ use crate::primitives::controls::{keyboard_focus, presses_focused_button};
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::{a11y::Accessible, theme_bridge::hsla};
 use crate::scale::px;
+use crate::sidebar::header::window_menu;
 use crate::window::chrome::Chrome;
 
 pub const BUTTON: f32 = 16.0;
@@ -1155,6 +1156,7 @@ pub fn corner_captions(
             let center = [m.button / 2.0 + index as f32 * m.pitch, m.height / 2.0];
             if control == Control::Menu {
                 menu_element(c.emit, c.p, menu_look, center, [left, top], window, cx)
+                    .into_any_element()
             } else {
                 inked_caption_button(control, center, ink, m, closes_the_browser_window(c))
             }
@@ -1208,7 +1210,10 @@ fn menu_control(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let titlebar = c.layout.sidebar.is_some() && c.layout.peek.is_none();
     menu_element(c.emit, c.p, MenuLook::of(m), center, origin, window, cx)
+        .when(titlebar, window_menu::guard)
+        .into_any_element()
 }
 
 fn menu_element(
@@ -1219,7 +1224,7 @@ fn menu_element(
     origin: [f32; 2],
     window: &mut Window,
     cx: &mut App,
-) -> AnyElement {
+) -> gpui::Stateful<gpui::Div> {
     let id: gpui::ElementId = "app-menu-key".into();
     let focus = keyboard_focus(&id, true, window, cx);
     let opens = emit.clone();
@@ -1235,9 +1240,7 @@ fn menu_element(
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
             if presses_focused_button(&event.keystroke) {
                 cx.stop_propagation();
-                let anchor = drawn.get().map_or(laid_out, |bounds| {
-                    gpui::point(bounds.left(), bounds.bottom())
-                });
+                let anchor = drawn.get().map_or(laid_out, |b| b.bottom_left());
                 opens.send(Msg::Menu(Some((MenuTarget::App, anchor))), window, cx);
             }
         })
@@ -1260,11 +1263,11 @@ fn menu_element(
             look.radius,
             look.glyph,
         ))
-        .into_any_element()
 }
 
 #[derive(IntoElement)]
 pub struct HeaderMenu {
+    pub docked: bool,
     pub emit: crate::msg::Emit,
     pub p: Palette,
     pub look: MenuLook,
@@ -1283,6 +1286,7 @@ impl RenderOnce for HeaderMenu {
             window,
             cx,
         )
+        .when(self.docked, window_menu::guard)
     }
 }
 
@@ -1422,14 +1426,8 @@ fn draw_controls(
         .map(|(index, control)| {
             let center = control_center(first, index, frame);
             if control == Control::Menu {
-                menu_control(
-                    c,
-                    caption_metrics_of(platform()),
-                    center,
-                    origin,
-                    window,
-                    cx,
-                )
+                let m = caption_metrics_of(platform());
+                menu_control(c, m, center, origin, window, cx)
             } else {
                 caption_button(control, center, c.p, closes_the_browser_window(c))
             }
