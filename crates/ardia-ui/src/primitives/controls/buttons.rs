@@ -36,7 +36,7 @@ pub const STEPPER_GLYPH: f32 = 10.0;
 pub const STEPPER_GLYPH_BOX: f32 = 12.0;
 pub const CHIP_DIM: f32 = 0.85;
 pub const PANEL_CLOSE_BOX: f32 = 22.0;
-pub const PANEL_CLOSE_GLYPH: f32 = 9.0;
+pub const PANEL_CLOSE_GLYPH: f32 = PUSH_GLYPH;
 pub const PANEL_CLOSE_GLYPH_BOX: f32 = 14.0;
 fn weight(token: Weight) -> FontWeight {
     FontWeight(f32::from(token.value()))
