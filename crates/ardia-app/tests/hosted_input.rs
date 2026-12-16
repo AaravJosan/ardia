@@ -1446,8 +1446,12 @@ mod macos {
     }
 
     fn focused_page_leaves_window_cycling_to_the_host() -> Result<(), String> {
+        use ardia_app::menu_bridge::native::{apply_shortcuts, menu_bar};
         use ardia_engine::Modifiers;
-        use objc2_app_kit::NSWindowCollectionBehavior;
+        use ardia_state::shortcuts::{
+            Platform, Shortcut, ShortcutMap, default_sources, set_override,
+        };
+        use objc2_app_kit::{NSApplication, NSWindowCollectionBehavior};
 
         ardia_engine::macos::platform::install_background_guard().map_err(|e| e.to_string())?;
         let (hooks, _) = install()?;
@@ -1488,6 +1492,28 @@ mod macos {
         };
         let index = |w: &AnyObject| -> isize { unsafe { msg_send![w, orderedIndex] } };
         let cmd = Modifiers::COMMAND;
+        let sources = default_sources(Platform::Mac, &[]);
+        let mut overrides = Default::default();
+        set_override(
+            &mut overrides,
+            "tabSwitcher:forward",
+            Shortcut::parse_glyphs("⌘`").as_ref(),
+        );
+        let mut bar = menu_bar(&Default::default());
+        apply_shortcuts(&mut bar, &ShortcutMap::resolve(&sources, &overrides));
+        let capture = MenuCommandCapture::install()?;
+        let app =
+            NSApplication::sharedApplication(objc2::MainThreadMarker::new().ok_or("main thread")?);
+        let previous = app.mainMenu();
+        app.setMainMenu(None);
+        let order = || [index(&host), index(&next), index(&last)];
+        let before = order();
+        let handled = bar.install().map(|_| cycle(&host, c"`", cmd));
+        app.setMainMenu(previous.as_deref());
+        let commands = capture.take();
+        let rebound = handled.map_err(|e| e.to_string())?
+            && commands == ["tabSwitcher:forward"]
+            && order() == before;
         let forward =
             cycle(&host, c"`", cmd) && index(&next) < index(&last) && index(&last) < index(&host);
         let reverse = cycle(&next, c"~", cmd | Modifiers::SHIFT)
@@ -1506,9 +1532,9 @@ mod macos {
             }
         }
         ensure(
-            forward && reverse && alternate && fallback,
+            rebound && forward && reverse && alternate && fallback,
             format!(
-                "forward={forward}, reverse={reverse}, alternate={alternate}, fallback={fallback}"
+                "rebound={rebound} commands={commands:?}, forward={forward}, reverse={reverse}, alternate={alternate}, fallback={fallback}"
             ),
         )
     }

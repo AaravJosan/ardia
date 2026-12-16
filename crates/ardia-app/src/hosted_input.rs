@@ -101,6 +101,12 @@ impl HostedWindowRoutes for GpuiInputRoutes {
             && is_window_cycle_shortcut(native_event.keyCode(), modifiers)
         {
             let current = unsafe { window.cast::<NSWindow>().as_ref() };
+            if NSApplication::sharedApplication(current.mtm())
+                .mainMenu()
+                .is_some_and(|menu| menu.performKeyEquivalent(native_event))
+            {
+                return true;
+            }
             if call_super.call() || cycle_window(current, modifiers.contains(Modifiers::SHIFT)) {
                 return true;
             }
