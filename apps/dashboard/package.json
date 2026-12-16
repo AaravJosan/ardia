@@ -38,6 +38,6 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "tsrs": "7.1.0-beta.tsrs4",
-    "vite": "^8.4.4"
+    "vite": "^8.4.3"
   }
 }
