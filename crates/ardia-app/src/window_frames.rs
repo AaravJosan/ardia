@@ -158,7 +158,7 @@ pub struct Placement<'a> {
     pub frame: Option<Frame>,
     pub display: Option<&'a str>,
     pub little_size: [f64; 2],
-    pub pointer: Option<[f64; 2]>,
+    pub from_link: bool,
 }
 
 pub type FrameSink = std::rc::Rc<dyn Fn(WindowId, Frame, bool)>;
@@ -482,12 +482,12 @@ mod mac {
     unsafe fn place_small(
         window: *mut AnyObject,
         size: [f64; 2],
-        pointer: Option<[f64; 2]>,
+        from_link: bool,
     ) -> Option<[f64; 2]> {
         unsafe {
-            let mouse = pointer.map_or_else(mouse_location, |[x, y]| NSPoint::new(x, y));
+            let mouse = mouse_location();
             let active: bool = msg_send![app(), isActive];
-            let key_screen: *mut AnyObject = if pointer.is_none() && active {
+            let key_screen: *mut AnyObject = if !from_link && active {
                 let key: *mut AnyObject = msg_send![app(), keyWindow];
                 if key.is_null() {
                     std::ptr::null_mut()
@@ -638,7 +638,7 @@ mod mac {
         let small = placement.kind == WindowKind::LittleArdia;
         let fit = unsafe {
             if small && placement.frame.is_none() {
-                place_small(window, placement.little_size, placement.pointer)
+                place_small(window, placement.little_size, placement.from_link)
             } else {
                 place_main(window, placement.frame, placement.display);
                 None

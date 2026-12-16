@@ -163,7 +163,6 @@ pub struct WindowChrome {
     pub peek: Option<PeekCard>,
     pub toasts: VecDeque<Toast>,
     pub downloads_open: bool,
-    pub link_pointer: Option<[f64; 2]>,
     pub link_app: Option<String>,
     pub strip_detours: IndexMap<ProfileId, crate::strip_mode::StripDetour>,
     pub strip_returns: IndexMap<ProfileId, TabId>,

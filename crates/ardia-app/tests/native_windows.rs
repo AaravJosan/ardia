@@ -68,7 +68,7 @@ mod macos {
             frame: None,
             display: None,
             little_size: [900.0, 640.0],
-            pointer: None,
+            from_link: false,
         }
     }
 

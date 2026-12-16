@@ -164,9 +164,13 @@ pub fn forget_opening(window: &WindowId) {
     });
 }
 
+pub(crate) fn opened_from_link(window: &WindowId) -> bool {
+    PENDING.with(|p| p.borrow().link_opens.contains_key(window))
+}
+
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn opens_link_over_other_spaces(window: &WindowId, background: bool) -> bool {
-    !background && PENDING.with(|p| p.borrow().link_opens.contains_key(window))
+    !background && opened_from_link(window)
 }
 
 pub fn take_opening(window: &WindowId) -> Opening {

@@ -617,7 +617,7 @@ impl AppCoordinator {
                                 frame: window.frame,
                                 display: window.display.as_deref(),
                                 little_size: state.settings.little_ardia_size,
-                                pointer: window.chrome.link_pointer,
+                                from_link: crate::little_handoff::opened_from_link(&window.id),
                             },
                         )
                     });
