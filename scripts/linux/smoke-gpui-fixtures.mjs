@@ -212,11 +212,28 @@ function fullScreenOnScreen(dir) {
 })()`;
 }
 
-function fakeSwaymsg(dir, { output = OUTPUT, clicks = 1 } = {}) {
+function swayTree({ mapped, pid = 4242, rect = OUTPUT }) {
+  const view = { id: 7, type: "con", name: "Ardia", focused: true, pid, app_id: "ardia", visible: true, rect, nodes: [], floating_nodes: [] };
+  const workspace = { id: 4, type: "workspace", name: "1", focused: !mapped, rect, nodes: mapped ? [view] : [], floating_nodes: [] };
+  const scratch = { id: 2, type: "output", name: "__i3", focused: false, nodes: [{ id: 3, type: "workspace", name: "__i3_scratch", focused: false, nodes: [], floating_nodes: [] }], floating_nodes: [] };
+  const output = { id: 5, type: "output", name: "HEADLESS-1", focused: false, rect, nodes: [workspace], floating_nodes: [] };
+  return { id: 1, type: "root", name: "root", focused: false, rect, nodes: [scratch, output], floating_nodes: [] };
+}
+
+function fakeSwaymsg(dir, { output = OUTPUT, clicks = 1, mapAfter = 0 } = {}) {
   return script(join(dir, "swaymsg"), `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 if (args.includes("get_outputs")) {
   console.log(JSON.stringify([{ name: "HEADLESS-1", active: true, scale: 1, rect: { x: 0, y: 0, width: ${output.width}, height: ${output.height} } }]));
+  process.exit(0);
+}
+if (args.includes("get_tree")) {
+  const polls = ${JSON.stringify(join(dir, "swaymsg-tree.log"))};
+  const seen = existsSync(polls) ? readFileSync(polls, "utf8").trim().split("\\n").length : 0;
+  appendFileSync(polls, JSON.stringify({ args, swaysock: process.env.SWAYSOCK, wayland: process.env.WAYLAND_DISPLAY }) + "\\n");
+  const mapped = seen >= ${mapAfter};
+  if (mapped) writeFileSync(${JSON.stringify(join(dir, "window-mapped"))}, "mapped");
+  console.log(JSON.stringify(mapped ? ${JSON.stringify(swayTree({ mapped: true }))} : ${JSON.stringify(swayTree({ mapped: false }))}));
   process.exit(0);
 }
 const fullScreen = ${fullScreenOnScreen(dir)};
@@ -273,7 +290,7 @@ if (args.includes("-M") && existsSync(${JSON.stringify(join(dir, "settings.json"
   process.exit(0);
 }
 if (args.includes("-M")) {
-  if (!${deafChrome}) writeFileSync(${JSON.stringify(join(dir, "chrome-keys"))}, args.join(" "));
+  if (!${deafChrome} && existsSync(${JSON.stringify(join(dir, "window-mapped"))})) writeFileSync(${JSON.stringify(join(dir, "chrome-keys"))}, args.join(" "));
   process.exit(0);
 }
 if (args.at(-1) !== "-") throw new Error("missing keyboard hold");
@@ -402,4 +419,4 @@ async function failingWaylandSmoke(t, tools, pattern, { strayLibrary = false } =
   return { dir, out, results };
 }
 
-export { paintedScreen, blankScreen, makeTempDir, killRecorded, fakeApp, alive, OUTPUT, PAGE_RECT, FIELD_RECT, script, fakeSway, fakeSwaymsg, fakeWtype, fakeGrim, waylandApp, waylandOptions, withEnv, failingWaylandSmoke };
+export { swayTree, paintedScreen, blankScreen, makeTempDir, killRecorded, fakeApp, alive, OUTPUT, PAGE_RECT, FIELD_RECT, script, fakeSway, fakeSwaymsg, fakeWtype, fakeGrim, waylandApp, waylandOptions, withEnv, failingWaylandSmoke };
