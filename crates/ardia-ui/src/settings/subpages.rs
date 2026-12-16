@@ -1688,21 +1688,20 @@ fn extension_page(view: &SettingsWindowView, profile: &ProfileId, id: &str) -> A
                 .into_any_element(),
         );
     }
-    if let Some(url) = &ext.options_url {
+    if let Some(open) = crate::settings::SettingsDestination::extension_options(&ext.id)
+        .map(Msg::SettingsTo)
+        .or_else(|| {
+            ext.options_url
+                .as_ref()
+                .map(|url| panes::open_page_in_profile(profile, url.clone()))
+        })
+    {
         settings_rows.push(
             row("ext-options", &p)
                 .title_line("Extension options")
                 .child(tagged(
                     "ext-options-open".into(),
-                    button(
-                        view,
-                        "ext-options-open",
-                        "Open",
-                        match crate::settings::SettingsDestination::extension_options(&ext.id) {
-                            Some(destination) => Msg::SettingsTo(destination),
-                            None => panes::open_page_in_profile(profile, url.clone()),
-                        },
-                    ),
+                    button(view, "ext-options-open", "Open", open),
                 ))
                 .into_any_element(),
         );

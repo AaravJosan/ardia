@@ -357,7 +357,7 @@ fn bundled_content_blocker_options_open_ardia_filter_lists_not_its_dashboard(
         id: blocker.into(),
         name: "uBlock Origin".into(),
         enabled: true,
-        options_url: Some(format!("chrome-extension://{blocker}/dashboard.html")),
+        options_url: None,
         ..ExtensionItem::default()
     }]);
     browser.redraw(cx);

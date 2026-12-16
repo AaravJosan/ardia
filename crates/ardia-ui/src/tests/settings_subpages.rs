@@ -989,10 +989,9 @@ fn bundled_content_blocker_detail_options_open_filter_lists(cx: &mut TestAppCont
         json!({"extensions": [{
             "id": blocker,
             "name": "uBlock Origin",
-            "version": "1.77.4.43",
+            "version": "1.77.4.44",
             "enabled": true,
             "location": "HELIUM_COMPONENT",
-            "optionsUrl": format!("chrome-extension://{blocker}/dashboard.html"),
             "mayModify": true
         }]}),
     );

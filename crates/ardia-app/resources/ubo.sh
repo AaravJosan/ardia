@@ -7,7 +7,7 @@ UBO_REPO="imputnet/uBlock"
 UBO_VERSION="1.77.4-4"
 UBO_SHA256="f09711455a572af42c925cb38746a4c6f001472b9d95d81edd15d5601ac9fe6d"
 UBO_KEY="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyqQYDhKkM6NlQjOgb11DpHQHsqvK4IMPDIDhvmR47JDGOrf/UyI6+wmx9MfMuqzUBFigip+57UUr+mWoWtI4eNga1zKb8wEphTDmm0Oo0NHInSlN5t8FmUEPjJ0WVf+CiwA3ucf32OAe+1akOLtMAgHqe4jax7k/b69miKDz3gvi7lEPmP+H4XDoQ3dOSgEHyjyP4Nf7QgPPrvK2zkB+8q17T0w2bTApETDDkr45K563pxBqb7i9JmYPP+sXQEB8qDevA5BlPAYBAINFZPOO+SOPpMUguOSA/eb1mjNcfLMGwJs1Zn5ejxqT3RgceqjrN86AgpQvCVeqFtcal/LZFwIDAQAB"
-UBO_PATCH="43"
+UBO_PATCH="44"
 ubo="$vendor/ubo"
 stamp="$UBO_VERSION-$UBO_PATCH"
 installed() { [ -f "$ubo/.version" ] && [ "$(cat "$ubo/.version")" = "$stamp" ]; }
@@ -48,6 +48,12 @@ manifest["key"] = key
 manifest["version_name"] = manifest["version"]
 manifest["version"] = f"{manifest['version']}.{level}"
 manifest["incognito"] = "spanning"
+if manifest.get("options_ui", {}).get("page") != "dashboard.html":
+    sys.exit("ubo.sh: manifest.json no longer declares dashboard.html as its options page")
+del manifest["options_ui"]
+if "open-dashboard" not in manifest.get("commands", {}):
+    sys.exit("ubo.sh: manifest.json no longer declares the open-dashboard command")
+del manifest["commands"]["open-dashboard"]
 web = ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"]
 if manifest["permissions"].count("<all_urls>") != 1:
     sys.exit("ubo.sh: manifest.json no longer asks for <all_urls>")
@@ -129,6 +135,9 @@ patch("js/about.js",
       "    dom.text('#aboutNameVer', appData.name + ' ' + appData.version);\n")
 patch("js/background.js", "prefetchingDisabled: true,", "prefetchingDisabled: false,")
 patch("js/background.js", "    noDashboard: false,", "    noDashboard: true,")
+patch("popup-fenix.html",
+      '            <a href="dashboard.html" class="fa-icon tool enabled" target="uBODashboard" tabindex="0" data-i18n-title="popupTipDashboard">cogs<span class="caption" data-i18n="popupTipDashboard"></span></a>\n',
+      "")
 patch("js/background.js", "    autoUpdateDelayAfterLaunch: 37,", "    autoUpdateDelayAfterLaunch: 600,")
 patch("js/background.js", "    selfieDelayInSeconds: 53,", "    selfieDelayInSeconds: 3,")
 patch("js/background.js", "    showIconBadge: true,", "    showIconBadge: false,")

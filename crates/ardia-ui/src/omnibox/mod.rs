@@ -43,6 +43,7 @@ use gpui::{AppContext, Entity, Pixels, Point, Window};
 
 use crate::keybindings;
 use crate::primitives::text_input::{InputStyle, TextInput};
+use crate::settings::SettingsDestination;
 
 pub use frame::Variant;
 pub use view::command_panel;
@@ -1887,7 +1888,8 @@ pub fn extension_candidates(list: &crate::host_data::ExtensionList) -> Vec<Exten
             title: x.name.clone(),
             icon: None,
             action: x.has_action,
-            options: x.options_url.is_some(),
+            options: x.options_url.is_some()
+                || SettingsDestination::extension_options(&x.id).is_some(),
         })
         .filter(|x| x.action || x.options)
         .collect()
