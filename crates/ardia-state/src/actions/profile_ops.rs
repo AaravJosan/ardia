@@ -222,6 +222,13 @@ impl Tx<'_> {
         if engine_left {
             Arc::make_mut(&mut self.s.history).shift_remove(&engine);
             Arc::make_mut(&mut self.s.bookmarks).shift_remove(&engine);
+            if let Some(rows) = persisted
+                .extra
+                .get_mut(groups::BOOKMARK_KEYWORDS)
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                rows.remove(&engine);
+            }
             let looks = self.s.orphaned_folder_looks(&engine);
             self.forget_folder_looks(&engine, &looks);
             if self.s.typed_redirects.profiles().any(|(e, _)| e == engine) {

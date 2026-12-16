@@ -85,6 +85,8 @@ pub enum ActionError {
     Invalid(&'static str),
     #[error("{at}: {why}")]
     LayoutEntry { at: String, why: &'static str },
+    #[error("That keyword belongs to bookmark “{title}” ({id}).")]
+    KeywordTaken { id: BookmarkId, title: String },
     #[error(transparent)]
     Bookmark(#[from] BookmarkError),
 }
@@ -966,6 +968,12 @@ impl<'a> Tx<'a> {
                 title,
                 url,
             } => self.update_bookmark(profile, id, title, url),
+            Action::SetBookmarkKeyword {
+                profile,
+                id,
+                keyword,
+                move_keyword,
+            } => self.set_bookmark_keyword(&profile, &id, &keyword, move_keyword),
             Action::AddBookmarkFolder {
                 profile,
                 parent,

@@ -6,13 +6,21 @@ use ardia_state::state::BookmarkMap;
 pub(super) struct Baseline {
     source: std::sync::Weak<BookmarkMap>,
     nodes: Arc<BookmarkMap>,
+    pub(super) persisted: Arc<ardia_state::state::Persisted>,
 }
 
 impl Baseline {
     pub(super) fn capture(state: &BrowserState, previous: Option<&Arc<Self>>) -> Arc<Self> {
         let source = Arc::downgrade(&state.bookmarks);
         if let Some(old) = previous.filter(|old| old.source.ptr_eq(&source)) {
-            return Arc::clone(old);
+            if Arc::ptr_eq(&state.persisted, &old.persisted) {
+                return Arc::clone(old);
+            }
+            return Arc::new(Self {
+                source,
+                persisted: Arc::clone(&state.persisted),
+                nodes: Arc::clone(&old.nodes),
+            });
         }
         let nodes = state
             .bookmarks
@@ -21,6 +29,7 @@ impl Baseline {
             .collect();
         Arc::new(Self {
             source,
+            persisted: Arc::clone(&state.persisted),
             nodes: Arc::new(nodes),
         })
     }
@@ -92,8 +101,9 @@ pub fn bookmark_changes(prev: &BrowserState, next: &BrowserState) -> Vec<Value> 
         }
     };
     for (key, tree) in next.bookmarks.iter() {
+        let changed = prev.keyword_rows(key) != next.keyword_rows(key);
         let before = prev.bookmarks.get(key);
-        if before.is_some_and(|b| b.shares_nodes(tree)) {
+        if !changed && before.is_some_and(|b| b.shares_nodes(tree)) {
             continue;
         }
         let owners = bookmark_owners(next, key);
@@ -102,7 +112,14 @@ pub fn bookmark_changes(prev: &BrowserState, next: &BrowserState) -> Vec<Value> 
             match before.and_then(|b| b.get(node.id().as_str())) {
                 None if loaded_before => note(&owners, 0, node.id().as_str()),
                 None => {}
-                Some(was) if !same_bookmark(was, node) => note(&owners, 1, node.id().as_str()),
+                Some(was)
+                    if !same_bookmark(was, node)
+                        || (changed
+                            && prev.bookmark_keyword(key, node.id())
+                                != next.bookmark_keyword(key, node.id())) =>
+                {
+                    note(&owners, 1, node.id().as_str())
+                }
                 Some(_) => {}
             }
         }

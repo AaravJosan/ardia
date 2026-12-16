@@ -3144,11 +3144,7 @@ impl AppCoordinator {
                             entry.need_read = true;
                         }
                         entry.need_read |= !key_updates.is_empty()
-                            || !self
-                                .store
-                                .snapshot()
-                                .orphaned_folder_looks(engine)
-                                .is_empty();
+                            || self.store.snapshot().has_orphaned_bookmark_metadata(engine);
                         if !opt_arc_ptr_eq(&latest_tree, &Some(final_tree)) {
                             entry.need_push = true;
                         }
@@ -3744,7 +3740,9 @@ impl AppCoordinator {
         consent: crate::counted::Token,
     ) {
         let candidates = self.looks_missing_from(engine, chrome);
-        if candidates.is_empty() {
+        let mut keywords = self.store.snapshot().orphaned_bookmark_keywords(engine);
+        keywords.retain(|id| !chrome.nodes.contains_key(id.as_str()));
+        if candidates.is_empty() && keywords.is_empty() {
             return;
         }
         let mut gone = Vec::new();
@@ -3768,7 +3766,7 @@ impl AppCoordinator {
             .get(engine)
             .is_none_or(|e| e.need_read);
         if !reread && self.bookmark_token_valid(token) {
-            self.forget_folder_looks(engine, gone, consent);
+            self.forget_folder_looks(engine, gone, keywords, consent);
         }
     }
 
@@ -3784,13 +3782,15 @@ impl AppCoordinator {
     fn forget_folder_looks(
         &self,
         engine: &str,
-        folders: Vec<BookmarkId>,
+        mut folders: Vec<BookmarkId>,
+        keywords: Vec<BookmarkId>,
         consent: crate::counted::Token,
     ) {
+        let gone = folders.len() as u64;
+        folders.extend(keywords);
         if folders.is_empty() {
             return;
         }
-        let gone = folders.len() as u64;
         self.dispatch_quietly(Action::ForgetFolderLooks {
             engine: engine.to_owned(),
             folders,
@@ -3799,12 +3799,7 @@ impl AppCoordinator {
     }
 
     fn read_again_for_looks(&self, engine: &str) {
-        if self
-            .store
-            .snapshot()
-            .orphaned_folder_looks(engine)
-            .is_empty()
-        {
+        if !self.store.snapshot().has_orphaned_bookmark_metadata(engine) {
             return;
         }
         if let Some(entry) = self.bridge.lock().bookmark_sync.engines.get_mut(engine) {

@@ -1,5 +1,7 @@
 use crate::closed::{ClosedGroup, ClosedLists, ClosedTab, ClosedWindow, ParkedPins};
-use crate::groups::{FOLDER_LOOKS, TabGroup, bounded_folder_looks};
+use crate::groups::{
+    BOOKMARK_KEYWORDS, FOLDER_LOOKS, TabGroup, bounded_bookmark_keywords, bounded_folder_looks,
+};
 use crate::ids::{ContainerId, GroupId, ProfileId, SplitId, TabId, WindowId};
 use crate::json::Fields;
 use crate::model::Millis;
@@ -432,6 +434,7 @@ pub fn session_from_doc(mut doc: Map<String, Value>, options: LoadOptions) -> (S
                 !KNOWN_KEYS.contains(&k.as_str()) && !TRANSIENT_KEYS.contains(&k.as_str())
             })
             .filter_map(|(k, v)| match k.as_str() {
+                BOOKMARK_KEYWORDS => bounded_bookmark_keywords(&v).map(|v| (k, v)),
                 FOLDER_LOOKS => bounded_folder_looks(&v).map(|v| (k, v)),
                 _ => Some((k, v)),
             })

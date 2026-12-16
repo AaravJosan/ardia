@@ -642,6 +642,12 @@ pub enum Action {
         id: BookmarkId,
         title: String,
     },
+    SetBookmarkKeyword {
+        profile: ProfileId,
+        id: BookmarkId,
+        keyword: String,
+        move_keyword: bool,
+    },
     UpdateBookmark {
         profile: ProfileId,
         id: BookmarkId,

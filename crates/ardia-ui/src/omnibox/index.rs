@@ -130,10 +130,15 @@ impl CommandPanel {
         let bookmarks = state.suggestion_bookmarks(&profile);
         let redirects =
             (!state.suggestion_redirects(&profile).is_empty()).then_some(&state.typed_redirects);
+        let persisted = &state.persisted;
         let stale = self.index.take_if(|cached| {
-            let same_inputs = cached
-                .key
-                .same_inputs(&profile, &data_store, bookmarks, redirects);
+            let same_inputs =
+                cached
+                    .key
+                    .same_inputs(&profile, &data_store, bookmarks, redirects, persisted);
+            if same_inputs && !Arc::ptr_eq(&cached.key.persisted, persisted) {
+                cached.key.persisted = Arc::clone(persisted);
+            }
             if same_inputs
                 && cached.key.history.as_ref().map(Arc::as_ptr) == history.map(Arc::as_ptr)
             {
@@ -146,7 +151,9 @@ impl CommandPanel {
             !same_inputs || !history.is_some_and(|current| cached.refresh_history(current))
         });
         let cache = self.index.get_or_insert_with(|| IndexCache {
-            key: IndexKey::of(profile, data_store, history, bookmarks, redirects),
+            key: IndexKey::of(
+                profile, data_store, history, bookmarks, redirects, persisted,
+            ),
             data: Arc::default(),
         });
         (cache, stale)

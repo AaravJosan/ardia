@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 
 use super::Tx;
 use super::changes::Topics;
-use crate::groups::{FOLDER_LOOKS, FolderLook, GroupColor};
+use crate::groups::{BOOKMARK_KEYWORDS, FOLDER_LOOKS, FolderLook, GroupColor};
 use crate::ids::BookmarkId;
 use crate::state::BrowserState;
 
@@ -42,6 +42,21 @@ impl BrowserState {
             .filter(|(folder, _)| tree.is_none_or(|t| t.get(folder).is_none()))
             .map(|(folder, _)| BookmarkId::new(folder))
             .collect()
+    }
+
+    pub fn orphaned_bookmark_keywords(&self, engine: &str) -> Vec<BookmarkId> {
+        let tree = self.bookmarks.get(engine);
+        self.keyword_rows(engine)
+            .into_iter()
+            .flatten()
+            .filter(|(id, _)| tree.is_none_or(|t| t.get(id).is_none()))
+            .map(|(id, _)| BookmarkId::new(id))
+            .collect()
+    }
+
+    pub fn has_orphaned_bookmark_metadata(&self, engine: &str) -> bool {
+        !self.orphaned_folder_looks(engine).is_empty()
+            || !self.orphaned_bookmark_keywords(engine).is_empty()
     }
 
     fn engine_holding(&self, folder: &BookmarkId) -> Option<&str> {
@@ -90,6 +105,21 @@ impl Tx<'_> {
 
     pub(super) fn forget_folder_looks(&mut self, engine: &str, folders: &[BookmarkId]) {
         let tree = self.s.bookmarks.get(engine);
+        if let Some(rows) = self.s.keyword_rows(engine)
+            && folders.iter().any(|id| rows.contains_key(id.as_str()))
+            && let Some(rows) = Arc::make_mut(&mut self.s.persisted)
+                .extra
+                .get_mut(BOOKMARK_KEYWORDS)
+                .and_then(|table| table.get_mut(engine))
+                .and_then(Value::as_object_mut)
+        {
+            for id in folders {
+                if tree.is_none_or(|t| t.get(id.as_str()).is_none()) {
+                    rows.remove(id.as_str());
+                }
+            }
+            self.out.changes.note(Topics::BOOKKEEPING, false);
+        }
         let Some(Value::Object(table)) = self.s.persisted.extra.get(FOLDER_LOOKS) else {
             return;
         };

@@ -37,6 +37,7 @@ use ardia_state::omnibox::suggest::{
 };
 use ardia_state::omnibox::typed_redirects::TypedRedirects;
 use ardia_state::omnibox::url::{preserve_chrome_scheme, resolve_input};
+use ardia_state::state::Persisted;
 use ardia_state::windows::{CommandBarPlacementState, NewTabTarget};
 use ardia_state::{BrowserState, TabId, WindowId};
 use gpui::{AppContext, Entity, Pixels, Point, Window};
@@ -58,6 +59,7 @@ struct IndexKey {
     history: Option<Arc<History>>,
     bookmarks: Option<Weak<BookmarkTree>>,
     redirects: Option<Weak<TypedRedirects>>,
+    persisted: Arc<Persisted>,
 }
 
 fn same_weak<T>(seen: &Option<Weak<T>>, current: Option<&Arc<T>>) -> bool {
@@ -75,6 +77,7 @@ impl IndexKey {
         history: Option<&Arc<History>>,
         bookmarks: Option<&Arc<BookmarkTree>>,
         redirects: Option<&Arc<TypedRedirects>>,
+        persisted: &Arc<Persisted>,
     ) -> Self {
         IndexKey {
             profile,
@@ -82,6 +85,7 @@ impl IndexKey {
             history: history.cloned(),
             bookmarks: bookmarks.map(Arc::downgrade),
             redirects: redirects.map(Arc::downgrade),
+            persisted: Arc::clone(persisted),
         }
     }
 
@@ -91,11 +95,13 @@ impl IndexKey {
         data_store: &str,
         bookmarks: Option<&Arc<BookmarkTree>>,
         redirects: Option<&Arc<TypedRedirects>>,
+        persisted: &Arc<Persisted>,
     ) -> bool {
         self.profile == *profile
             && self.data_store == data_store
             && same_weak(&self.bookmarks, bookmarks)
             && same_weak(&self.redirects, redirects)
+            && self.persisted.same_bookmark_keywords(persisted)
     }
 }
 

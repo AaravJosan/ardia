@@ -2,7 +2,8 @@ use super::*;
 
 impl PartialEq for SuggestionIndex {
     fn eq(&self, other: &Self) -> bool {
-        self.visits_at == other.visits_at
+        self.keywords == other.keywords
+            && self.visits_at == other.visits_at
             && self.marks_at == other.marks_at
             && self.ordered_pages().eq(other.ordered_pages())
     }
@@ -53,6 +54,26 @@ impl SuggestionIndex {
             self.pages[at] = c;
         }
         at
+    }
+
+    pub fn add_bookmark_keyword(
+        &mut self,
+        keyword: &str,
+        url: &str,
+        title: &str,
+        favicon: Option<&str>,
+    ) {
+        self.keywords.insert(
+            keyword.to_owned(),
+            Suggestion::Page {
+                url: url.to_owned(),
+                title: title.to_owned(),
+                favicon: favicon.map(str::to_owned),
+                tab_id: None,
+                bookmarked: true,
+                visited: self.visits_at.contains_key(with_root_slash(url).as_str()),
+            },
+        );
     }
 
     pub fn build<'a>(

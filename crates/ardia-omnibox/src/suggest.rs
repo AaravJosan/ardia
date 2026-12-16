@@ -357,6 +357,7 @@ impl Candidate {
 
 #[derive(Clone, Debug, Default)]
 pub struct SuggestionIndex {
+    keywords: std::collections::BTreeMap<String, Suggestion>,
     pages: Vec<Candidate>,
     filters: Planes,
     by_key: HashMap<Arc<str>, usize>,
@@ -787,7 +788,16 @@ pub fn build_suggestions(
     let one_word = parsed.tokens.len() == 1;
     let no_inline = options.prevent_inline
         || (one_word && raw.len() != query.len() && raw.ends_with(char::is_whitespace));
-    let completes = one_word && !no_inline;
+    let mut matches = index
+        .keywords
+        .range::<str, _>((
+            std::ops::Bound::Included(q.as_str()),
+            std::ops::Bound::Unbounded,
+        ))
+        .take_while(|(key, _)| one_word && bare == query && key.starts_with(&q))
+        .peekable();
+    let exact = matches.next_if(|(key, _)| **key == q);
+    let completes = one_word && !no_inline && exact.is_none();
     let current_key = options.current_url.map(page_key);
 
     let mut tab_of: HashMap<std::borrow::Cow<'_, str>, &TabId> = HashMap::with_capacity(tabs.len());
@@ -1230,6 +1240,15 @@ pub fn build_suggestions(
         .as_ref()
         .filter(|_| site_tab_leads)
         .map(|(row, _)| row.clone());
+    if let Some((_, row)) = exact {
+        out.push(row.clone());
+        if let Some((action, _, _)) = exact_action {
+            out.push(action_row(action));
+        }
+        if let Some(row) = extension_rows.first().filter(|_| extension_exact) {
+            out.push(row.clone());
+        }
+    }
     let first = if let Some((row, is_literal)) = completed_row {
         if let Some(tab) = tab_at_inline {
             tag(tab, Some(SuggestionVia::OpenTab))
@@ -1245,7 +1264,7 @@ pub fn build_suggestions(
             );
             tag(row, segment_cut.then_some(SuggestionVia::PathSegment))
         }
-    } else if let Some((action, _, _)) = exact_action {
+    } else if let Some((action, _, _)) = exact_action.filter(|_| exact.is_none()) {
         action_row(action)
     } else if let Some(url) = &typed {
         match (open_tab_at(url, true), known(url)) {
@@ -1260,6 +1279,8 @@ pub fn build_suggestions(
                 visited: false,
             },
         }
+    } else if exact.is_some() {
+        search.clone()
     } else if let Some(row) = extension_rows.first().filter(|_| extension_exact) {
         row.clone()
     } else if let Some(best) = ranked
@@ -1285,6 +1306,13 @@ pub fn build_suggestions(
         out.push(row);
     }
     out.push(search);
+    let listed_urls = out.items.iter().filter_map(Suggestion::url);
+    if let Some((_, row)) = matches.find(|(_, row)| {
+        row.url()
+            .is_some_and(|url| !listed_urls.clone().any(|listed| same_address(url, listed)))
+    }) {
+        out.push(row.clone());
+    }
     let mut guess_row = None;
     if let Some(guess) = &guessed {
         let row = tabs
@@ -1660,6 +1688,23 @@ mod tests {
         let index = SuggestionIndex::build(history(), bookmarks());
         let engines = built_in_engines();
         build_suggestions(text, &index, tabs, &SuggestOptions::new(&engines[0], NOW))
+    }
+
+    #[test]
+    fn only_an_exact_bookmark_keyword_takes_enter() {
+        let mut index = SuggestionIndex::build(history(), bookmarks());
+        let url = "https://rust-lang.org/";
+        index.add_bookmark_keyword("git", url, "Rust", None);
+        let engines = built_in_engines();
+        let options = SuggestOptions::new(&engines[0], NOW);
+        let exact = build_suggestions("GIT", &index, &[], &options);
+        assert!(exact.completion.is_empty());
+        assert!(
+            matches!(&exact.items[0], Suggestion::Page {url: u, bookmarked: true, ..} if u == url)
+        );
+        let partial = build_suggestions("gi", &index, &[], &options);
+        assert_ne!(partial.items[0].url(), Some(url));
+        assert!(partial.items.iter().any(|row| row.url() == Some(url)));
     }
 
     #[test]

@@ -27,14 +27,43 @@ fn group_color<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Grou
 }
 
 pub const FOLDER_LOOKS: &str = "folderLooks";
-const MAX_FOLDER_LOOK_TEXT: usize = 1024;
+pub const BOOKMARK_KEYWORDS: &str = "bookmarkKeywords";
+const MAX_BOOKMARK_TEXT: usize = 1024;
+
+pub(crate) fn valid_bookmark_keyword(keyword: &str) -> bool {
+    keyword.chars().count() <= crate::omnibox::site_search::MAX_SITE_SEARCH_KEYWORD
+        && !keyword.contains(char::is_whitespace)
+        && !keyword.starts_with(['!', '?', '@'])
+}
+
+pub(crate) fn bounded_bookmark_keywords(table: &Value) -> Option<Value> {
+    let engines: Fields = table
+        .as_object()?
+        .iter()
+        .filter(|(engine, _)| engine.len() <= MAX_BOOKMARK_TEXT)
+        .filter_map(|(engine, rows)| {
+            let mut seen = HashSet::new();
+            let rows = bounded_rows(rows, |value| {
+                let word = value.as_str()?.trim().to_lowercase();
+                (!word.is_empty() && valid_bookmark_keyword(&word) && seen.insert(word.clone()))
+                    .then_some(Value::String(word))
+            })?;
+            Some((engine.clone(), rows))
+        })
+        .collect();
+    (!engines.is_empty()).then_some(Value::Object(engines))
+}
 
 pub(crate) fn bounded_folder_looks(table: &Value) -> Option<Value> {
+    bounded_rows(table, bounded_folder_look)
+}
+
+fn bounded_rows(table: &Value, mut bound: impl FnMut(&Value) -> Option<Value>) -> Option<Value> {
     let rows: serde_json::Map<String, Value> = table
         .as_object()?
         .iter()
-        .filter(|(folder, _)| !folder.is_empty() && folder.len() <= MAX_FOLDER_LOOK_TEXT)
-        .filter_map(|(folder, row)| Some((folder.clone(), bounded_folder_look(row)?)))
+        .filter(|(folder, _)| !folder.is_empty() && folder.len() <= MAX_BOOKMARK_TEXT)
+        .filter_map(|(folder, row)| Some((folder.clone(), bound(row)?)))
         .collect();
     (!rows.is_empty()).then_some(Value::Object(rows))
 }
@@ -43,7 +72,7 @@ fn bounded_folder_look(row: &Value) -> Option<Value> {
     let row = row.as_object()?;
     let text = |key: &str| match row.get(key) {
         None | Some(Value::Null) => Some(None),
-        Some(Value::String(s)) if s.len() <= MAX_FOLDER_LOOK_TEXT => Some(Some(s.clone())),
+        Some(Value::String(s)) if s.len() <= MAX_BOOKMARK_TEXT => Some(Some(s.clone())),
         _ => None,
     };
     let color = match row.get("color") {

@@ -1,5 +1,31 @@
 use super::*;
-use crate::bookmarks::{MAX_BOOKMARK_DEPTH, RemovedBookmarks};
+use crate::bookmarks::{BookmarkNode, MAX_BOOKMARK_DEPTH, RemovedBookmarks};
+use crate::omnibox::site_search::{ScopeSources, built_in_shortcut, find_scope};
+use serde_json::{Value, json};
+
+impl BrowserState {
+    pub fn bookmark_keyword(&self, engine: &str, id: &BookmarkId) -> Option<&str> {
+        self.keyword_rows(engine)?.get(id.as_str())?.as_str()
+    }
+
+    pub fn keyword_rows(&self, engine: &str) -> Option<&crate::json::Fields> {
+        self.persisted
+            .extra
+            .get(groups::BOOKMARK_KEYWORDS)?
+            .get(engine)?
+            .as_object()
+    }
+
+    pub fn bookmark_with_keyword(&self, engine: &str, keyword: &str) -> Option<&BookmarkNode> {
+        let tree = self.bookmarks.get(engine)?;
+        let keyword = keyword.trim().to_lowercase();
+        let (id, _) = self
+            .keyword_rows(engine)?
+            .iter()
+            .find(|(_, word)| word.as_str() == Some(keyword.as_str()))?;
+        tree.get(id)
+    }
+}
 
 impl Tx<'_> {
     fn bookmark_tree(&self, profile: &ProfileId) -> Option<&BookmarkTree> {
@@ -48,6 +74,77 @@ impl Tx<'_> {
         if let Some(url) = url.filter(|_| !folder) {
             tree.set_url(id.as_str(), &url)?;
         }
+        Ok(())
+    }
+
+    pub(super) fn set_bookmark_keyword(
+        &mut self,
+        profile: &ProfileId,
+        id: &BookmarkId,
+        keyword: &str,
+        move_keyword: bool,
+    ) -> Result<(), ActionError> {
+        let engine = self.s.engine_profile(profile);
+        let tree = self
+            .s
+            .bookmarks
+            .get(&engine)
+            .ok_or(BookmarkError::Missing)?;
+        let node = tree.get(id.as_str()).ok_or(BookmarkError::Missing)?;
+        if matches!(node, BookmarkNode::Folder { .. }) {
+            return Err(ActionError::Invalid("Folders can't have keywords."));
+        }
+        let keyword = keyword.trim().to_lowercase();
+        if !groups::valid_bookmark_keyword(&keyword) {
+            return Err(ActionError::Invalid(
+                "Use one word of up to 64 characters without a leading !, ? or @.",
+            ));
+        }
+        if keyword.is_empty() && self.s.bookmark_keyword(&engine, id).is_none() {
+            return Ok(());
+        }
+        let sources = ScopeSources {
+            engines: &self.s.search_engines(),
+            custom_sites: &self.s.settings.custom_site_searches,
+            hosts: &[],
+            providers: &[],
+            hosts_sorted: false,
+        };
+        if !keyword.is_empty()
+            && (built_in_shortcut(&keyword) || find_scope(&keyword, &sources).is_some())
+        {
+            return Err(ActionError::Invalid(
+                "A search engine or site search already uses that keyword.",
+            ));
+        }
+        if !move_keyword
+            && let Some(other) = self.s.bookmark_with_keyword(&engine, &keyword)
+            && other.id() != id
+        {
+            return Err(ActionError::KeywordTaken {
+                id: other.id().clone(),
+                title: other.title().to_owned(),
+            });
+        }
+        let extra = &mut Arc::make_mut(&mut self.s.persisted).extra;
+        let rows = extra
+            .entry(groups::BOOKMARK_KEYWORDS)
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .and_then(|table| {
+                table
+                    .entry(engine)
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+            })
+            .ok_or(ActionError::Invalid("Invalid bookmark keyword table."))?;
+        if keyword.is_empty() {
+            rows.remove(id.as_str());
+        } else {
+            rows.retain(|_, word| word.as_str() != Some(keyword.as_str()));
+            rows.insert(id.to_string(), Value::String(keyword));
+        }
+        self.out.changes.note(Topics::BOOKKEEPING, false);
         Ok(())
     }
 
@@ -151,6 +248,9 @@ impl Tx<'_> {
         }
         self.bookmarks_mut(&profile).restore_removed(&removed);
         self.remember_folder_looks(removed.looks);
+        for (id, keyword) in removed.keywords {
+            let _ = self.set_bookmark_keyword(&profile, &id, &keyword, false);
+        }
         Ok(())
     }
 }
@@ -211,6 +311,41 @@ mod tests {
 
     fn bar(store: &BrowserStore, profile: &ProfileId) -> BookmarkId {
         store.snapshot().bookmarks_of(profile).unwrap().bar()
+    }
+
+    #[test]
+    fn moving_a_keyword_requires_consent_from_the_caller() {
+        let (store, profile) = store();
+        let first = add(&store, &profile, "first");
+        let second = add(&store, &profile, "second");
+        let set = |id: &BookmarkId, keyword: &str, move_keyword| {
+            store.dispatch(Action::SetBookmarkKeyword {
+                profile: profile.clone(),
+                id: id.clone(),
+                keyword: keyword.into(),
+                move_keyword,
+            })
+        };
+        let before = store.snapshot();
+        let engine = before.engine_profile(&profile);
+        for reserved in ["drive", "github", "youtube.com", "!a", "?a", "@a"] {
+            assert!(set(&first, reserved, false).is_err());
+        }
+        set(&first, " GD ", false).unwrap();
+        assert_eq!(
+            set(&second, "gd", false).unwrap_err(),
+            super::ActionError::KeywordTaken {
+                id: first.clone(),
+                title: "first".into()
+            }
+        );
+        set(&second, "gd", true).unwrap();
+        let state = store.snapshot();
+        assert!(std::sync::Arc::ptr_eq(&before.bookmarks, &state.bookmarks));
+        assert_eq!(state.bookmark_keyword(&engine, &first), None);
+        assert_eq!(state.bookmark_keyword(&engine, &second), Some("gd"));
+        set(&second, "", false).unwrap();
+        assert_eq!(store.snapshot().bookmark_keyword(&engine, &second), None);
     }
 
     #[test]

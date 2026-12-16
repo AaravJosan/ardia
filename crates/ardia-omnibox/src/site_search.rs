@@ -182,7 +182,7 @@ pub fn same_shortcut(a: &str, b: &str) -> bool {
     keyword_key(a) == keyword_key(b)
 }
 
-fn built_in_shortcut(keyword: &str) -> bool {
+pub fn built_in_shortcut(keyword: &str) -> bool {
     let key = keyword_key(keyword);
     super::engines::built_in_engines()
         .iter()

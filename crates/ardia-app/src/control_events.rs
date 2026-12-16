@@ -271,6 +271,7 @@ impl EventSnapshot {
         state.downloads = Arc::clone(&self.downloads);
         if let Some(bookmarks) = &self.bookmarks {
             state.bookmarks = bookmarks.view();
+            state.persisted = Arc::clone(&bookmarks.persisted);
         }
         state
     }
@@ -1461,7 +1462,10 @@ pub fn diff(
             }
         }
     }
-    if wanted("bookmarks.changed") && !Arc::ptr_eq(&prev.bookmarks, &next.bookmarks) {
+    if wanted("bookmarks.changed")
+        && (!Arc::ptr_eq(&prev.bookmarks, &next.bookmarks)
+            || !prev.persisted.same_bookmark_keywords(&next.persisted))
+    {
         for data in bookmark_changes(prev, next) {
             send("bookmarks.changed", data);
         }

@@ -1,5 +1,5 @@
 use crate::air_traffic::{AirTrafficConfig, LinkSource, OpenAs, RoutedBy};
-use crate::bookmarks::BookmarkTree;
+use crate::bookmarks::{BookmarkNode, BookmarkTree};
 use crate::closed::{ClearedTabs, ClosedEntry, ClosedLists, ParkedPins};
 use crate::downloads::DownloadList;
 use crate::groups::{self, Groups, TabGroup};
@@ -60,6 +60,14 @@ pub struct Persisted {
     pub top_apps_merged: String,
     pub extra: Fields,
     pub row_tables: bool,
+}
+
+impl Persisted {
+    pub fn same_bookmark_keywords(self: &Arc<Self>, other: &Arc<Self>) -> bool {
+        Arc::ptr_eq(self, other)
+            || self.extra.get(groups::BOOKMARK_KEYWORDS)
+                == other.extra.get(groups::BOOKMARK_KEYWORDS)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1100,11 +1108,28 @@ impl BrowserState {
         let history = self.suggestion_history(profile);
         let bookmarks = self.suggestion_bookmarks(profile);
         let redirects = self.suggestion_redirects(profile);
-        SuggestionIndex::build_with_redirects(
+        let mut index = SuggestionIndex::build_with_redirects(
             history.into_iter().flat_map(|h| h.rows()),
             redirects.iter().map(TypedRedirect::row),
             bookmarks.into_iter().flat_map(|b| b.rows()),
-        )
+        );
+        if let Some(tree) = bookmarks
+            && let Some(rows) = self.keyword_rows(&tree.engine_profile)
+        {
+            for (id, row) in rows {
+                if let Some(keyword) = row.as_str()
+                    && let Some(BookmarkNode::Url {
+                        url,
+                        title,
+                        favicon,
+                        ..
+                    }) = tree.get(id)
+                {
+                    index.add_bookmark_keyword(keyword, url, title, favicon.as_deref());
+                }
+            }
+        }
+        index
     }
 
     pub fn search_engines(&self) -> Vec<SearchEngine> {
