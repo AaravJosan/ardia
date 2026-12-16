@@ -72,8 +72,8 @@ pub(crate) fn desktop_family(current_desktop: Option<&str>) -> DesktopFamily {
 }
 
 pub(crate) fn pango_family(description: &str) -> Option<String> {
-    let description = description.trim().trim_matches('\'').trim();
     let mut words: Vec<&str> = description
+        .trim()
         .trim_end_matches(',')
         .split_whitespace()
         .collect();
@@ -141,7 +141,7 @@ pub(crate) fn gtk_settings_family(settings_ini: &str) -> Option<String> {
             continue;
         };
         if key.trim() == "gtk-font-name" {
-            return pango_family(value.trim().trim_matches('"'));
+            return pango_family(value.trim().trim_matches(['"', '\'']));
         }
     }
     None
@@ -168,8 +168,36 @@ fn read_small(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+fn gsettings_family(value: &str) -> Option<String> {
+    let value = value.trim();
+    let quote = value.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+    let mut chars = value.strip_prefix(quote)?.strip_suffix(quote)?.chars();
+    let mut description = String::new();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            description.push(ch);
+            continue;
+        }
+        description.push(match chars.next()? {
+            'n' | 'r' | 't' | 'v' | 'f' => ' ',
+            escape @ ('u' | 'U') => {
+                let digits = if escape == 'u' { 4 } else { 8 };
+                let (hex, rest) = chars.as_str().split_at_checked(digits)?;
+                chars = rest.chars();
+                char::from_u32(u32::from_str_radix(hex, 16).ok()?)?
+            }
+            '\\' => '\\',
+            ch if ch == quote => ch,
+            _ => return None,
+        });
+    }
+    pango_family(&description)
+}
+
 fn gsettings_font(schema: &str) -> Option<String> {
     let gsettings = [
+        #[cfg(target_os = "freebsd")]
+        "/usr/local/bin/gsettings",
         "/usr/bin/gsettings",
         "/bin/gsettings",
         "/run/current-system/sw/bin/gsettings",
@@ -192,7 +220,7 @@ fn gsettings_font(schema: &str) -> Option<String> {
         },
     ))
     .filter(|output| output.status.success())?;
-    pango_family(&String::from_utf8_lossy(&output.stdout))
+    gsettings_family(std::str::from_utf8(&output.stdout).ok()?)
 }
 
 fn gtk_family(config: &Path) -> Option<String> {
@@ -420,13 +448,18 @@ mod tests {
         let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/linux/test-fonts.conf");
         if std::env::var_os("FONTCONFIG_FILE").as_deref() != Some(config.as_os_str()) {
             let exe = std::env::current_exe().unwrap();
-            let status = std::process::Command::new(&exe)
+            let output = std::process::Command::new(&exe)
                 .env("XDG_CACHE_HOME", exe.parent().unwrap().join("test-cache"))
                 .arg("generic_families_resolve_to_installed_faces")
                 .env("FONTCONFIG_FILE", config)
-                .status()
+                .output()
                 .unwrap();
-            assert!(status.success());
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("test result: ok. 1 passed;"),
+                "{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
             return;
         }
         let text = crate::linux::CosmicTextSystem::new("system-ui");
@@ -454,9 +487,26 @@ mod tests {
     }
 
     #[test]
+    fn reads_quoted_gsettings_fonts() {
+        for (value, family) in [
+            ("'Adwaita Sans 11'\n", "Adwaita Sans"),
+            ("\"O'Brien 11\"\n", "O'Brien"),
+            (r#""O'Brien \"Studio\" 11""#, "O'Brien \"Studio\""),
+            (r"'Studio\\North 11'", r"Studio\North"),
+            (r"'Café\tSans 11'", "Café Sans"),
+            (r"'Font\u200dName 11'", "Font\u{200d}Name"),
+            ("\"'Studio' 11\"", "'Studio'"),
+        ] {
+            assert_eq!(gsettings_family(value).as_deref(), Some(family), "{value}");
+        }
+        assert_eq!(gsettings_family("''"), None);
+        assert_eq!(gsettings_family("'Unclosed 11"), None);
+    }
+
+    #[test]
     fn reads_the_family_out_of_a_pango_description() {
         for (description, family) in [
-            ("'Adwaita Sans 11'", "Adwaita Sans"),
+            ("Adwaita Sans 11", "Adwaita Sans"),
             ("Inter Roman 11", "Inter"),
             ("Inter, Noto Sans 11", "Inter"),
             ("Cantarell 11", "Cantarell"),
@@ -488,7 +538,6 @@ mod tests {
                 "{description}"
             );
         }
-        assert_eq!(pango_family("''"), None);
         assert_eq!(pango_family("11"), None);
     }
 
