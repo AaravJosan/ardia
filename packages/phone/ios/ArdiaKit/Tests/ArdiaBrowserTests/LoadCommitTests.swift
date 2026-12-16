@@ -66,6 +66,7 @@ import WebKit
     page.zoomIn()
     #expect(page.pageZoom == 1.75)
     #expect(webView.pageScale == 1.75)
+    #expect(webView.pageZoom == 1)
     #expect(fixture.engine.preferences.settings(for: "committed.example").pageZoom == 1.75)
   }
   #endif

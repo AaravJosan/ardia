@@ -401,6 +401,7 @@ public final class WebTab: DiscardablePage, Identifiable {
 
   @discardableResult
   public func setPageZoom(_ zoom: Double, expectedURL: String? = nil, expectedGeneration: Int? = nil) -> Double? {
+    guard zoom.isFinite else { return nil }
     if let expectedURL, let provisionalAddress, provisionalAddress.absoluteString != expectedURL { return nil }
     let clamped = min(max(zoom, Self.zoomLevels.first!), Self.zoomLevels.last!)
     if let engine {
