@@ -7,8 +7,9 @@ use ardia_state::windows::WindowKind;
 use gpui::{TestAppContext, WindowHandle};
 use serde_json::json;
 
+use super::support::settings_window;
 use super::support::{
-    Browser, click_selector as click, send_settings_command as send, sheet, shown,
+    Browser, OpenWindow, click_selector as click, send_settings_command as send, sheet, shown,
 };
 use crate::mock::{HostCall, MockUiHost};
 use crate::settings::SettingsWindowView;
@@ -16,7 +17,7 @@ use crate::settings::engines::{RULE_ERROR, blocking_off};
 use crate::settings::rows::Pane;
 use crate::settings::subpages::Sheet;
 use crate::site::model::ContentBlockerView;
-use crate::{UiHost, bind_global_keybindings, open_settings_window};
+use crate::{UiHost, bind_global_keybindings};
 
 fn settings_with(
     cx: &mut TestAppContext,
@@ -28,11 +29,7 @@ fn settings_with(
     host.open_window(WindowKind::Main, Some("https://example.com"))
         .expect("a main window");
     let shared: Arc<dyn UiHost> = host.clone();
-    let handle = cx
-        .update(|cx| open_settings_window(shared, cx))
-        .expect("settings open")
-        .downcast::<SettingsWindowView>()
-        .expect("a settings window");
+    let handle = settings_window(cx, shared);
     cx.run_until_parked();
     (host, handle)
 }
@@ -47,13 +44,11 @@ fn set(host: &MockUiHost, cx: &mut TestAppContext, key: &str, value: serde_json:
 
 fn type_into_sheet(cx: &mut TestAppContext, handle: WindowHandle<SettingsWindowView>, text: &str) {
     let text = text.to_owned();
-    handle
-        .update(cx, |view, _, cx| {
-            if let Some(field) = view.sub.fields.first().cloned() {
-                field.update(cx, |input, cx| input.set_text(text, false, cx));
-            }
-        })
-        .expect("open");
+    handle.with_view(cx, |view, _, cx| {
+        if let Some(field) = view.sub.fields.first().cloned() {
+            field.update(cx, |input, cx| input.set_text(text, false, cx));
+        }
+    });
     cx.run_until_parked();
 }
 
@@ -100,9 +95,7 @@ fn the_engine_tooltip_tracks_the_mode_and_only_switching_is_inline(cx: &mut Test
     };
     assert_eq!(inline(cx), None);
     let footer = |cx: &mut TestAppContext| {
-        handle
-            .read_with(cx, |view, _| crate::settings::engines::mode_footer(view))
-            .expect("open")
+        handle.read_view(cx, |view, _| crate::settings::engines::mode_footer(view))
     };
     assert_eq!(
         footer(cx),
@@ -148,9 +141,7 @@ fn the_engine_tooltip_tracks_the_mode_and_only_switching_is_inline(cx: &mut Test
 #[gpui::test]
 fn the_advanced_pane_gates_engine_rows_by_mode(cx: &mut TestAppContext) {
     let (host, handle) = settings_with(cx, true);
-    handle
-        .update(cx, |view, _, cx| view.select(Pane::Advanced, cx))
-        .expect("open");
+    handle.with_view(cx, |view, _, cx| view.select(Pane::Advanced, cx));
     cx.run_until_parked();
     assert!(!shown(cx, handle.into(), "setting:advanced.pageEngine"));
     click(cx, handle.into(), "settings-open:webEngine");
@@ -177,15 +168,13 @@ fn the_advanced_pane_gates_engine_rows_by_mode(cx: &mut TestAppContext) {
         "engine-rule-remove:https://example.com"
     ));
     assert!(shown(cx, handle.into(), "engine-streaming-remove"));
-    handle
-        .update(cx, |view, window, cx| {
-            view.handle(
-                crate::settings::panes::set("protectedVideoInWebKit", false),
-                window,
-                cx,
-            )
-        })
-        .expect("open");
+    handle.with_view(cx, |view, window, cx| {
+        view.handle(
+            crate::settings::panes::set("protectedVideoInWebKit", false),
+            window,
+            cx,
+        )
+    });
     cx.run_until_parked();
     assert!(!host.store().snapshot().settings.protected_video_in_webkit);
     assert!(shown(cx, handle.into(), "engine-add-streaming"));
@@ -295,12 +284,9 @@ fn the_tab_menu_and_command_toggle_the_page_engine(cx: &mut TestAppContext) {
         ardia_state::engines::tab_menu_engine_item(&state, &listed).as_deref(),
         Some("Open in WebKit")
     );
-    browser
-        .handle
-        .update(cx, |view, window, cx| {
-            view.run_command(&format!("togglePageEngine:{tab}"), window, cx)
-        })
-        .expect("open");
+    browser.update(cx, |view, window, cx| {
+        view.run_command(&format!("togglePageEngine:{tab}"), window, cx)
+    });
     cx.run_until_parked();
     assert!(browser.host.calls().contains(&HostCall::PageEngine(
         crate::host::PageEngineCommand::Toggle(tab.clone())
@@ -315,14 +301,12 @@ fn typed_search_hits(
     click(cx, handle.into(), "settings-search");
     cx.simulate_input(handle.into(), query);
     cx.run_until_parked();
-    handle
-        .read_with(cx, |view, _| {
-            crate::settings::panes::result_rows(view)
-                .iter()
-                .map(|row| row.id)
-                .collect()
-        })
-        .expect("open")
+    handle.read_view(cx, |view, _| {
+        crate::settings::panes::result_rows(view)
+            .iter()
+            .map(|row| row.id)
+            .collect()
+    })
 }
 
 #[gpui::test]
@@ -351,41 +335,35 @@ fn settings_search_only_offers_webkit_rows_where_webkit_is_offered(cx: &mut Test
 fn every_settings_search_hit_is_a_row_this_machine_can_show(cx: &mut TestAppContext) {
     for webkit in [false, true] {
         let (_, handle) = settings_with(cx, webkit);
-        handle
-            .read_with(cx, |view, _| {
-                for row in crate::settings::rows::ROWS {
-                    let hits = crate::settings::rows::search_in(
-                        row.title,
-                        &view.state.settings,
-                        &view.system,
-                    );
-                    let found = hits.iter().any(|hit| hit.id == row.id);
-                    assert_eq!(
-                        found,
-                        row.searchable_in(&view.state.settings, &view.system),
-                        "{}",
+        handle.read_view(cx, |view, _| {
+            for row in crate::settings::rows::ROWS {
+                let hits =
+                    crate::settings::rows::search_in(row.title, &view.state.settings, &view.system);
+                let found = hits.iter().any(|hit| hit.id == row.id);
+                assert_eq!(
+                    found,
+                    row.searchable_in(&view.state.settings, &view.system),
+                    "{}",
+                    row.id
+                );
+                if found {
+                    assert!(row.available_in(&view.system), "{} webkit={webkit}", row.id);
+                }
+                if row.shown_in(&view.state.settings, &view.system) && row.pane != Pane::Automations
+                {
+                    assert!(
+                        crate::settings::panes::block_index(
+                            &view.state.settings,
+                            &view.system,
+                            row.pane,
+                            row.id,
+                        )
+                        .is_some(),
+                        "{} webkit={webkit}",
                         row.id
                     );
-                    if found {
-                        assert!(row.available_in(&view.system), "{} webkit={webkit}", row.id);
-                    }
-                    if row.shown_in(&view.state.settings, &view.system)
-                        && row.pane != Pane::Automations
-                    {
-                        assert!(
-                            crate::settings::panes::block_index(
-                                &view.state.settings,
-                                &view.system,
-                                row.pane,
-                                row.id,
-                            )
-                            .is_some(),
-                            "{} webkit={webkit}",
-                            row.id
-                        );
-                    }
                 }
-            })
-            .expect("open");
+            }
+        });
     }
 }
