@@ -2082,16 +2082,15 @@ mod tests {
     fn mac_only_tab_controls_are_available_and_searchable_together() {
         let system = System::default();
         let settings = Settings::default();
-        for id in ["tabs.videoUpscaling"] {
-            assert_eq!(
-                row(id).shown_in(&settings, &system),
-                cfg!(target_os = "macos")
-            );
-            assert_eq!(
-                found_by_title(row(id), &settings, &system),
-                cfg!(target_os = "macos")
-            );
-        }
+        let upscaling = row("tabs.videoUpscaling");
+        assert_eq!(
+            upscaling.shown_in(&settings, &system),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(
+            found_by_title(upscaling, &settings, &system),
+            cfg!(target_os = "macos")
+        );
     }
 
     #[test]
