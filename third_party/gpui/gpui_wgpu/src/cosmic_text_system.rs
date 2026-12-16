@@ -475,11 +475,13 @@ impl CosmicTextSystemState {
         let han = platform.script_fallback(Script::Han, locale);
         let mono = self.fallback_font_class(Some(primary)) == FallbackFontClass::Monospace;
         let mut faces = HashMap::default();
-        let mut words = text.split_word_bound_indices();
-        let mut word = 0..0;
-        let mut coverage = HashMap::default();
-        for (range, ch, script) in fallback_scripts(text) {
-            if charmap_covers(&self.loaded_fonts, primary, ch) {
+        for (range, script) in fallback_ranges(text) {
+            let run = &text[range.clone()];
+            let primary_missing = run
+                .chars()
+                .filter(|&ch| needs_glyph(ch) && !charmap_covers(&self.loaded_fonts, primary, ch))
+                .count();
+            if primary_missing == 0 {
                 continue;
             }
             let preferred = match script {
@@ -498,39 +500,28 @@ impl CosmicTextSystemState {
                 let face = faces.entry(name).or_insert_with(|| {
                     self.fallback_face(&attrs.clone().family(Family::Name(name)))
                 });
-                if let Some((font, weight)) = *face
-                    && charmap_covers(&self.loaded_fonts, font, ch)
-                {
-                    if !prefer_mono {
-                        selected = Some((name, weight));
-                        break;
-                    }
-                    if range.start >= word.end
-                        && let Some((start, part)) =
-                            words.find(|(start, part)| start + part.len() > range.start)
-                    {
-                        word = start..start + part.len();
-                        coverage.clear();
-                    }
-                    let rank = *coverage.entry(font).or_insert_with(|| {
-                        let missing = text[word.clone()]
-                            .chars()
-                            .filter(|&c| {
-                                !charmap_covers(&self.loaded_fonts, font, c)
-                                    && !charmap_covers(&self.loaded_fonts, primary, c)
-                            })
-                            .count();
-                        let proportional =
-                            self.fallback_font_class(Some(font)) != FallbackFontClass::Monospace;
-                        (missing, proportional)
-                    });
-                    if rank < best_rank {
-                        best_rank = rank;
-                        selected = Some((name, weight));
-                    }
-                    if rank == (0, false) {
-                        break;
-                    }
+                let Some((font, weight)) = *face else {
+                    continue;
+                };
+                let Some(missing) = fallback_missing(
+                    run,
+                    |ch| charmap_covers(&self.loaded_fonts, primary, ch),
+                    |ch| charmap_covers(&self.loaded_fonts, font, ch),
+                ) else {
+                    continue;
+                };
+                if missing >= primary_missing {
+                    continue;
+                }
+                let proportional = prefer_mono
+                    && self.fallback_font_class(Some(font)) != FallbackFontClass::Monospace;
+                let rank = (missing, proportional);
+                if rank < best_rank {
+                    best_rank = rank;
+                    selected = Some((name, weight));
+                }
+                if rank == (0, false) {
+                    break;
                 }
             }
             if let Some((name, weight)) = selected {
@@ -1488,6 +1479,48 @@ fn pick_covering_slot(
     fallback_chain
         .iter()
         .position(|(fb_id, _)| covers(*fb_id, ch))
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn needs_glyph(ch: char) -> bool {
+    !matches!(ch, '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn fallback_missing(
+    run: &str,
+    primary_covers: impl Fn(char) -> bool,
+    fallback_covers: impl Fn(char) -> bool,
+) -> Option<usize> {
+    let mut missing = 0;
+    for ch in run.chars() {
+        if needs_glyph(ch) && !fallback_covers(ch) {
+            if primary_covers(ch) {
+                return None;
+            }
+            missing += 1;
+        }
+    }
+    Some(missing)
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn fallback_ranges(text: &str) -> impl Iterator<Item = (Range<usize>, unicode_script::Script)> {
+    use swash::text::{Codepoint, JoiningType};
+
+    let joins = |ch: char| !matches!(ch.joining_type(), JoiningType::U | JoiningType::T);
+    let mut clusters = fallback_scripts(text).peekable();
+    std::iter::from_fn(move || {
+        let (mut range, ch, script) = clusters.next()?;
+        if joins(ch) {
+            while let Some((next, _, _)) = clusters.next_if(|(next, letter, next_script)| {
+                next.start == range.end && *next_script == script && joins(*letter)
+            }) {
+                range.end = next.end;
+            }
+        }
+        Some((range, script))
+    })
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]

@@ -488,6 +488,11 @@ mod tests {
         for (sample, letter, expected) in [
             ("IՀ", 'Հ', FontWeight::BOLD),
             ("ՀԲ", 'Հ', FontWeight::BOLD),
+            ("ՀԱ", 'Հ', FontWeight::BOLD),
+            ("ՀԱ", 'Ա', FontWeight::NORMAL),
+            ("ب\u{200c}ب", 'ب', FontWeight::BOLD),
+            ("ب\u{200d}ب", 'ب', FontWeight::BOLD),
+            ("→\u{fe0e}", '→', FontWeight::BOLD),
             ("بںبے", 'ب', FontWeight::NORMAL),
         ] {
             let font_id = text.font_id(&font).unwrap();
