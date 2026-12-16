@@ -2,10 +2,17 @@
 
 #import <Cocoa/Cocoa.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 
 #include <cstdio>
 
 #include "chrome/browser/ardia/pip/ac_pip_glass_mac.h"
+
+@interface PipTestWindow : NSWindow
+@end
+
+@implementation PipTestWindow
+@end
 
 int failures = 0;
 
@@ -31,10 +38,10 @@ void CollectGlass(NSView* view, NSMutableArray<NSView*>* found) {
 }
 
 NSWindow* MakeWindow() {
-  return [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 437, 245)
-                                     styleMask:NSWindowStyleMaskBorderless
-                                       backing:NSBackingStoreBuffered
-                                         defer:YES];
+  return [[PipTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 437, 245)
+                                          styleMask:NSWindowStyleMaskBorderless
+                                            backing:NSBackingStoreBuffered
+                                              defer:YES];
 }
 
 int main() {
@@ -53,7 +60,8 @@ int main() {
     state.animate = false;
     glass->Update(state);
     Expect(HasActiveAppearance(pip), "the PiP window keeps active glass while another window is key");
-    Expect(!HasActiveAppearance(other), "other windows keep AppKit's answer");
+    Expect(!HasActiveAppearance(other), "other windows of the same class keep AppKit's answer");
+    Expect(class_getInstanceMethod(NSWindow.class, NSSelectorFromString(@"_hasActiveAppearance")) != class_getInstanceMethod(PipTestWindow.class, NSSelectorFromString(@"_hasActiveAppearance")), "only the PiP window's own class answers, not every NSWindow");
     NSMutableArray<NSView*>* views = [NSMutableArray array];
     CollectGlass(pip.contentView, views);
     NSWorkspace* workspace = NSWorkspace.sharedWorkspace;
