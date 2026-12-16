@@ -836,8 +836,7 @@ fn sized_swatch(
                 .rounded_full()
                 .bg(fill)
                 .when(!selected, |dot| {
-                    dot.opacity(0.85)
-                        .group_hover(id, |hover| hover.opacity(1.).size(px(disc + swatch::INSET)))
+                    dot.group_hover(id, |hover| hover.size(px(disc + swatch::INSET)))
                 }),
         )
 }
