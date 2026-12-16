@@ -17,10 +17,9 @@ use crate::primitives::theme_bridge::hsla;
 use crate::scale::px;
 
 pub mod tokens {
-    pub const STACK_RING_DARK: u32 = 0x0000_0059;
-    pub const STACK_RING_LIGHT: u32 = 0xFFFF_FFFF;
-    pub const BADGE_EDGE: u32 = 0x0000_001F;
-    pub const UNKNOWN_SWATCH: u32 = 0x8888_88FF;
+    pub use ardia_theme::tokens::system::{
+        BADGE_EDGE, STACK_RING_DARK, STACK_RING_LIGHT, UNKNOWN_SWATCH,
+    };
     pub const SHARE_ROW_HEIGHT: f32 = 32.0;
     pub const BADGE_INITIAL_SCALE: f32 = 0.425;
     pub const BADGE_EMOJI_SCALE: f32 = 0.55;
@@ -214,7 +213,7 @@ impl RenderOnce for BadgeInitial {
                 shift_x: 0.0,
             },
             FontWeight::SEMIBOLD,
-            gpui::white(),
+            hsla(ardia_theme::tokens::system::BADGE_INK),
         )
     }
 }
@@ -222,7 +221,7 @@ impl RenderOnce for BadgeInitial {
 pub fn profile_badge(host: &dyn UiHost, profile: &Profile, size: f32) -> AnyElement {
     let swatch = hsla(ardia_theme::profile_accent(profile.look()));
     let edge = badge_edge(size);
-    let white = gpui::white();
+    let white = hsla(ardia_theme::tokens::system::BADGE_INK);
     let body = match (
         icon_symbol(profile.icon.as_deref()),
         profile.icon.as_deref(),

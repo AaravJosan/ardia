@@ -1102,13 +1102,17 @@ fn monogram(name: &str, p: &crate::look::Palette) -> gpui::AnyElement {
         .flex_none()
         .size(px(AVATAR))
         .rounded_full()
-        .bg(gpui::rgb(0x8E8E93))
+        .bg(crate::primitives::theme_bridge::hsla(
+            ardia_theme::ProfileColor::Neutral.spec().swatch,
+        ))
         .flex()
         .items_center()
         .justify_center()
         .text_size(px(TypeSize::Body.points()))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(gpui::white())
+        .text_color(crate::primitives::theme_bridge::hsla(
+            ardia_theme::RgbaColor::WHITE,
+        ))
         .child(letter)
         .into_any_element()
 }
@@ -1167,18 +1171,15 @@ fn select_row(
 ) -> gpui::AnyElement {
     let p = view.look.p;
     let selector = key.clone();
-    div()
-        .id(SharedString::from(key.clone()))
+    crate::primitives::controls::Checkbox::row(SharedString::from(key.clone()), title.clone(), on)
         .debug_selector(move || selector)
         .min_h(px(46.))
         .px(px(14.))
         .py(px(8.))
-        .flex()
         .items_center()
         .gap(px(space::ML))
         .border_b(px(0.5))
         .border_color(p.divider)
-        .cursor_pointer()
         .on_click(view.emit.click(toggle))
         .child({
             let boxed = format!("{key}-box");
@@ -1295,7 +1296,10 @@ fn profiles_body(view: &ImportWindowView) -> gpui::AnyElement {
             )
             .child(
                 div()
-                    .rounded(px(10.))
+                    .rounded(px(ardia_theme::tokens::concentric(
+                        ardia_theme::tokens::radius::panel(),
+                        ardia_theme::tokens::space::XXS,
+                    )))
                     .bg(p.group_box)
                     .border(px(0.5))
                     .border_color(p.group_stroke)
@@ -1320,7 +1324,10 @@ fn profiles_body(view: &ImportWindowView) -> gpui::AnyElement {
         )
         .child(
             div()
-                .rounded(px(10.))
+                .rounded(px(ardia_theme::tokens::concentric(
+                    ardia_theme::tokens::radius::panel(),
+                    ardia_theme::tokens::space::XXS,
+                )))
                 .bg(p.group_box)
                 .border(px(0.5))
                 .border_color(p.group_stroke)
@@ -1498,9 +1505,9 @@ pub fn failures(progress: &ImportProgress) -> Vec<String> {
 
 fn window_fill(dark: bool) -> gpui::Hsla {
     if dark {
-        gpui::rgb(0x1E1E1E).into()
+        crate::primitives::theme_bridge::hsla(ardia_theme::tokens::system::WINDOW_GROUND_DARK)
     } else {
-        gpui::rgb(0xF4F4F4).into()
+        crate::primitives::theme_bridge::hsla(ardia_theme::tokens::system::WINDOW_GROUND_LIGHT)
     }
 }
 

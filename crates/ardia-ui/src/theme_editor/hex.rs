@@ -212,12 +212,14 @@ impl RenderOnce for HexEntry {
                     .flex_1()
                     .min_w_0()
                     .h(px(24.))
-                    .rounded(px(6.))
-                    .font_family(crate::look::mono_font())
-                    .text_size(px(crate::primitives::tokens::type_size::small()))
-                    .text_color(p.text)
                     .cursor_text()
-                    .child(field),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(crate::look::mono_font())
+                            .child(field),
+                    ),
             )
     }
 }

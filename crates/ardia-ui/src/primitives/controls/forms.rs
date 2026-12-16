@@ -811,34 +811,19 @@ fn sized_swatch(
     size: f32,
 ) -> gpui::Stateful<gpui::Div> {
     let disc = size - 2. * (swatch::INSET + swatch::RING);
-    div()
-        .id(id.clone())
-        .group(id.clone())
-        .a11y(Role::RadioButton, label)
-        .a11y_toggled(selected)
-        .flex_none()
-        .size(px(size))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .cursor_pointer()
-        .when(selected, |this| {
-            this.border(px(swatch::RING)).border_color(fill)
-        })
-        .child(
-            div()
-                .size(px(if selected {
-                    disc - 2. * swatch::INSET
-                } else {
-                    disc
-                }))
-                .rounded_full()
-                .bg(fill)
-                .when(!selected, |dot| {
-                    dot.group_hover(id, |hover| hover.size(px(disc + swatch::INSET)))
-                }),
-        )
+    super::PushButton::swatch(id.clone(), label, fill, selected, size).child(
+        div()
+            .size(px(if selected {
+                disc - 2. * swatch::INSET
+            } else {
+                disc
+            }))
+            .rounded_full()
+            .bg(fill)
+            .when(!selected, |dot| {
+                dot.group_hover(id, |hover| hover.size(px(disc + swatch::INSET)))
+            }),
+    )
 }
 
 pub mod pop_up_metrics {

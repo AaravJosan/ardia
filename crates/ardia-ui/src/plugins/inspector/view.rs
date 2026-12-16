@@ -125,25 +125,14 @@ fn button(
     cx: &mut Context<PluginInspectorView>,
     on: impl Fn(&mut PluginInspectorView, &mut Context<PluginInspectorView>) + 'static,
 ) -> AnyElement {
-    let id: SharedString = id.into();
-    div()
-        .id(id.clone())
-        .debug_selector(move || id.to_string())
-        .px(px(8.0))
-        .py(px(3.0))
-        .rounded(px(5.0))
-        .border_1()
-        .border_color(p.divider)
-        .text_color(color)
-        .text_size(px(crate::primitives::tokens::type_size::caption()))
-        .cursor_pointer()
-        .hover({
-            let fill = p.divider;
-            move |style| style.bg(fill)
-        })
-        .child(crate::i18n::t(label))
-        .on_click(cx.listener(move |view, _, _, cx| on(view, cx)))
-        .into_any_element()
+    crate::primitives::controls::PushButton::outlined_caption(
+        id.into(),
+        label,
+        color,
+        p,
+        cx.listener(move |view, _, _, cx| on(view, cx)),
+    )
+    .into_any_element()
 }
 
 fn heading(text: impl Into<SharedString>, p: &Palette) -> AnyElement {
@@ -245,7 +234,7 @@ fn slot_row(
         .gap(px(8.0))
         .mx(px(-4.0))
         .px(px(4.0))
-        .rounded(px(4.0))
+        .rounded(px(ardia_theme::tokens::radius::control()))
         .when_hovered(hovered, p.divider)
         .on_hover(cx.listener(move |view, entered: &bool, _, cx| {
             view.hover(entered.then_some(contribution), cx)
@@ -422,7 +411,7 @@ fn plugin_card(
         .flex_col()
         .gap(px(2.0))
         .p(px(12.0))
-        .rounded(px(8.0))
+        .rounded(px(ardia_theme::tokens::radius::tile()))
         .bg(p.card)
         .border_1()
         .border_color(p.divider)
@@ -579,7 +568,7 @@ impl Render for PluginInspectorView {
                     .id("inspector-safe-mode-banner")
                     .debug_selector(|| "inspector-safe-mode-banner".into())
                     .p(px(10.0))
-                    .rounded(px(8.0))
+                    .rounded(px(ardia_theme::tokens::radius::tile()))
                     .bg(p.warning.opacity(0.15))
                     .text_color(p.text)
                     .text_size(px(crate::primitives::tokens::type_size::small()))

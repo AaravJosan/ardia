@@ -512,6 +512,29 @@ pub fn card_surface<E: Styled>(element: E, tone: CardTone, p: &Palette) -> E {
         )])
 }
 
+pub enum HoverCardLayout {
+    Row,
+    Column,
+}
+
+pub fn animated_hover_card(
+    p: &Palette,
+    layout: HoverCardLayout,
+    scale: f32,
+    opacity: f32,
+) -> gpui::Div {
+    use ardia_theme::tokens::space;
+    let card = hover_card_surface(p)
+        .relative()
+        .scale(scale)
+        .opacity(opacity)
+        .flex();
+    match layout {
+        HoverCardLayout::Row => card.items_center().px(px(space::ML)).gap(px(space::ML)),
+        HoverCardLayout::Column => card.flex_col().p(px(space::L)).gap(px(space::L)),
+    }
+}
+
 pub fn hover_card_surface(p: &Palette) -> gpui::Div {
     card_surface(div().rounded(px(radius::panel())), CardTone::Neutral, p)
 }

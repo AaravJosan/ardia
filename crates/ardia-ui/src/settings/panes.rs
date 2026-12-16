@@ -658,15 +658,14 @@ fn version_details(view: &SettingsWindowView) -> AnyElement {
         .map(|about| about.app_version)
         .unwrap_or_default();
     let link = |id: &'static str, label: &'static str, msg: Msg| {
-        div()
-            .id(id)
-            .a11y(crate::primitives::a11y::Role::Link, label)
-            .debug_selector(move || id.into())
-            .text_size(px(crate::primitives::tokens::type_size::caption()))
-            .text_color(p.form_accent)
-            .cursor_pointer()
-            .on_click(view.emit.click(msg))
-            .child(label)
+        crate::primitives::controls::PushButton::link(
+            id,
+            crate::i18n::t(label),
+            view.emit.click(msg),
+        )
+        .debug_selector(move || id.into())
+        .text_size(px(crate::primitives::tokens::type_size::caption()))
+        .text_color(p.form_accent)
     };
     div()
         .flex()
@@ -1216,10 +1215,7 @@ fn picture_card(view: &SettingsWindowView, card: Card) -> AnyElement {
     let selector = id.clone();
     let picture_selector = id.clone();
     let group_name = SharedString::from(format!("picture:{id}"));
-    div()
-        .id(id)
-        .a11y(crate::primitives::a11y::Role::RadioButton, title)
-        .a11y_toggled(selected)
+    crate::primitives::controls::PushButton::choice(id, title, selected)
         .when(!show_caption && !caption.is_empty(), |this| {
             this.aria_description(caption.clone())
         })
@@ -1231,7 +1227,6 @@ fn picture_card(view: &SettingsWindowView, card: Card) -> AnyElement {
         .flex_col()
         .items_center()
         .gap(px(8.))
-        .cursor_pointer()
         .on_click(view.emit.click(msg))
         .child(
             div()
@@ -2345,27 +2340,23 @@ fn clear_button(
     let p = view.look.p;
     let selector = id.clone();
     let emit = view.emit.clone();
-    div()
-        .id(id)
-        .a11y_button(label)
-        .debug_selector(move || selector.to_string())
-        .absolute()
-        .right(px(4.))
-        .top_0()
-        .bottom_0()
-        .flex()
-        .items_center()
-        .cursor_pointer()
-        .tooltip(crate::primitives::controls::tooltip(
-            SharedString::new_static(label),
-            &p,
-        ))
-        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            emit.send(msg.clone(), window, cx);
-        })
-        .child(icon(Icon::XMark, 11., p.text_tertiary))
+    crate::primitives::controls::PushButton::surface(id, label, move |_, window, cx| {
+        cx.stop_propagation();
+        emit.send(msg.clone(), window, cx);
+    })
+    .debug_selector(move || selector.to_string())
+    .absolute()
+    .right(px(4.))
+    .top_0()
+    .bottom_0()
+    .flex()
+    .items_center()
+    .cursor_pointer()
+    .tooltip(crate::primitives::controls::tooltip(
+        SharedString::new_static(label),
+        &p,
+    ))
+    .child(icon(Icon::XMark, 11., p.text_tertiary))
 }
 
 pub(super) fn shortcut_override_count(settings: &Settings) -> usize {
@@ -2550,63 +2541,63 @@ fn app_icon_picker(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
                 choice.name.clone()
             });
             let id = choice.id.clone();
-            div()
-                .id(SharedString::from(format!("app-icon:{id}")))
-                .a11y(crate::primitives::a11y::Role::RadioButton, label.clone())
-                .a11y_toggled(selected)
-                .debug_selector({
-                    let id = id.clone();
-                    move || format!("app-icon:{id}")
-                })
-                .w(px(APP_ICON_COLUMN))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(8.))
-                .cursor_pointer()
-                .tooltip(crate::primitives::controls::tooltip(label, &p))
-                .on_click(view.emit.click(Msg::Command(SharedString::from(format!(
-                    "settings:appIcon:{id}"
-                )))))
-                .child(
-                    div()
-                        .size(px(APP_ICON_CARD))
-                        .rounded(px(radius::sheet()))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .border(px(if selected { 2. } else { 1. }))
-                        .border_color(if selected {
-                            p.form_accent
-                        } else {
-                            p.group_stroke
-                        })
-                        .when(!selected, |this| {
-                            this.hover(move |style| style.bg(hover_fill))
-                        })
-                        .children(
-                            choice
-                                .preview
-                                .clone()
-                                .map(|image| gpui::img(image).size(px(APP_ICON_SIZE))),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .when(selected, |this| {
-                            this.child(icon(Icon::CheckCircleFill, 12., p.form_accent))
-                        })
-                        .child(
-                            div()
-                                .text_size(px(crate::primitives::tokens::type_size::small()))
-                                .text_color(if selected { p.text } else { p.text_secondary })
-                                .truncate()
-                                .child(choice.name.clone()),
-                        ),
-                )
+            crate::primitives::controls::PushButton::choice(
+                SharedString::from(format!("app-icon:{id}")),
+                label.clone(),
+                selected,
+            )
+            .debug_selector({
+                let id = id.clone();
+                move || format!("app-icon:{id}")
+            })
+            .w(px(APP_ICON_COLUMN))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(8.))
+            .tooltip(crate::primitives::controls::tooltip(label, &p))
+            .on_click(view.emit.click(Msg::Command(SharedString::from(format!(
+                "settings:appIcon:{id}"
+            )))))
+            .child(
+                div()
+                    .size(px(APP_ICON_CARD))
+                    .rounded(px(radius::sheet()))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .border(px(if selected { 2. } else { 1. }))
+                    .border_color(if selected {
+                        p.form_accent
+                    } else {
+                        p.group_stroke
+                    })
+                    .when(!selected, |this| {
+                        this.hover(move |style| style.bg(hover_fill))
+                    })
+                    .children(
+                        choice
+                            .preview
+                            .clone()
+                            .map(|image| gpui::img(image).size(px(APP_ICON_SIZE))),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .when(selected, |this| {
+                        this.child(icon(Icon::CheckCircleFill, 12., p.form_accent))
+                    })
+                    .child(
+                        div()
+                            .text_size(px(crate::primitives::tokens::type_size::small()))
+                            .text_color(if selected { p.text } else { p.text_secondary })
+                            .truncate()
+                            .child(choice.name.clone()),
+                    ),
+            )
         }));
     let picker = div()
         .flex()

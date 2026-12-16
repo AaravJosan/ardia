@@ -645,14 +645,8 @@ fn sheet_frame(
     cx: &mut Context<PeopleLayer>,
     body: Vec<AnyElement>,
 ) -> AnyElement {
-    div()
-        .id(SharedString::new_static(id))
-        .absolute()
-        .inset_0()
+    crate::primitives::sheets::Dialog::layer(SharedString::new_static(id))
         .bg(p.scrim)
-        .flex()
-        .items_center()
-        .justify_center()
         .occlude()
         .child(crate::content::web_slot::page_cover())
         .on_click(cx.listener(|layer, _, _, cx| layer.close(cx)))

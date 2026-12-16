@@ -952,23 +952,9 @@ function unthemedSurfaces(source) {
 }
 
 
-const paperSurfaces = {
-  [`${ui}/settings/sync_sheets.rs::recovery_kit_sheet`]: { hits: 1, why: "the recovery kit preview is a picture of a printed white page" },
-  [`${ui}/settings/sync_sheets.rs::connect_sheet`]: { hits: 1, why: "a QR code needs a light quiet zone to scan in either appearance" },
-  [`${ui}/theme_editor.rs::track`]: { hits: 1, why: "a slider thumb with no colour sample is a white knob, as in AppKit" },
-};
-
 test("UI surfaces paint the theme, never a hard-coded white", () => {
-  const found = rust(ui).flatMap((path) => {
-    const source = read(path);
-    const code = maskLiterals(production(source));
-    const fns = fnBodies(code);
-    const offsets = [0, ...[...code.matchAll(/\n/g)].map((match) => match.index + 1)];
-    return unthemedSurfaces(source).map((line) => ({ at: `${path}:${line}`, owner: `${path}::${enclosingFn(fns, offsets[line - 1])}` }));
-  });
-  assert.deepEqual(found.filter(({ owner }) => !paperSurfaces[owner]).map(({ at }) => at), [], "paint a palette token, or add a reasoned paperSurfaces entry for a surface that is white in both appearances");
-  const hits = Object.fromEntries(Object.keys(paperSurfaces).map((owner) => [owner, found.filter((hit) => hit.owner === owner).length]));
-  assert.deepEqual(hits, Object.fromEntries(Object.entries(paperSurfaces).map(([owner, { hits: count }]) => [owner, count])), "each paperSurfaces entry names exactly the white surfaces it allows; paint any new one from the palette and drop entries no surface matches");
+  const found = rust(ui).flatMap((path) => unthemedSurfaces(read(path)).map((line) => `${path}:${line}`));
+  assert.deepEqual(found, [], "paint a palette token for every surface");
 });
 
 test("hard-coded white surfaces are caught however they reach the paint call", () => {

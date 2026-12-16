@@ -55,8 +55,12 @@ pub struct SiteTokens {
 }
 
 pub fn site_tokens(dark: bool) -> SiteTokens {
-    let ink = if dark { 1.0 } else { 0.0 };
-    let shade = |alpha: f32| gpui::hsla(0.0, 0.0, ink, alpha);
+    let ink = if dark {
+        ardia_theme::RgbaColor::WHITE
+    } else {
+        ardia_theme::RgbaColor::BLACK
+    };
+    let shade = |alpha: f32| crate::primitives::theme_bridge::hsla(ink.with_alpha(alpha));
     if dark {
         SiteTokens {
             tile: shade(0.07),
@@ -81,7 +85,7 @@ pub fn site_tokens(dark: bool) -> SiteTokens {
 }
 
 pub fn caution() -> Hsla {
-    rgb(0xF2B33D).into()
+    crate::primitives::theme_bridge::hsla(ardia_theme::tokens::system::CAUTION_AMBER)
 }
 
 pub struct CardBadge {
@@ -106,7 +110,7 @@ pub fn card_badge(network: &str) -> CardBadge {
 pub fn network_badge(host: &dyn crate::host::UiHost, network: &str) -> AnyElement {
     let badge = card_badge(network);
     let ring = 10.0;
-    let white = gpui::white();
+    let white = crate::primitives::theme_bridge::hsla(ardia_theme::RgbaColor::WHITE);
     let frame = div()
         .w(px(28.))
         .h(px(19.))
@@ -122,14 +126,18 @@ pub fn network_badge(host: &dyn crate::host::UiHost, network: &str) -> AnyElemen
                 div()
                     .size(px(ring))
                     .rounded_full()
-                    .bg(rgb(0xEB001B))
+                    .bg(crate::primitives::theme_bridge::hsla(
+                        ardia_theme::tokens::system::MASTERCARD_RED,
+                    ))
                     .mr(px(-space::XS)),
             )
             .child(
                 div()
                     .size(px(ring))
                     .rounded_full()
-                    .bg(rgb(0xF79E1B))
+                    .bg(crate::primitives::theme_bridge::hsla(
+                        ardia_theme::tokens::system::MASTERCARD_ORANGE,
+                    ))
                     .opacity(0.9),
             )
             .into_any_element();
@@ -357,16 +365,11 @@ pub fn check_row(
     let label_selector = format!("{id}-label");
     let toggle = on_change.clone();
     let label: SharedString = label.into();
-    div()
-        .id(ElementId::Name(id.clone()))
-        .a11y(Role::CheckBox, label.clone())
-        .a11y_toggled(value)
+    crate::primitives::controls::Checkbox::row(ElementId::Name(id.clone()), label.clone(), value)
         .debug_selector(move || id.to_string())
-        .flex()
         .flex_row()
         .items_start()
         .gap(px(space::M))
-        .cursor_pointer()
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             toggle(!value, window, cx)

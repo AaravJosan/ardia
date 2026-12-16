@@ -989,74 +989,74 @@ pub fn tree_row(
         &p,
     );
     let selector = format!("bookmarks-folder:{}", row.title);
-    div()
-        .id(id.clone())
-        .debug_selector(move || selector)
-        .h(px(height))
-        .rounded(px(radius::control()))
-        .flex()
-        .items_center()
-        .pl(px(space::XS + row.depth as f32 * model::TREE_INDENT))
-        .pr(px(space::M))
-        .cursor_pointer()
-        .when_some(fill, |this, fill| this.bg(fill))
-        .when(!selected, |this| {
-            this.hover(move |style| style.bg(p.row_hover))
-        })
-        .on_click(move |_, window, cx| on_select(window, cx))
-        .child(
-            div()
-                .id(ElementId::NamedChild(Arc::new(id), "chevron".into()))
-                .w(px(model::TREE_CHEVRON_BOX))
-                .h(px(height))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(row.has_children, |this| {
-                    this.on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        on_toggle(window, cx);
-                    })
-                    .child(crate::bookmarks_bar::sf_semibold(
-                        host,
-                        if expanded {
-                            "chevron.down"
-                        } else {
-                            "chevron.right"
-                        },
-                        model::TREE_CHEVRON,
-                        model::TREE_CHEVRON_BOX,
-                        p.text_secondary,
-                    ))
-                }),
-        )
-        .child(
-            div()
-                .size(px(model::TREE_FOLDER_BOX))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(crate::bookmarks_bar::sf(
+    crate::primitives::list::ListRow::surface(
+        id.clone(),
+        row.title.clone(),
+        radius::control(),
+        move |_, window, cx| on_select(window, cx),
+    )
+    .debug_selector(move || selector)
+    .h(px(height))
+    .pl(px(space::XS + row.depth as f32 * model::TREE_INDENT))
+    .pr(px(space::M))
+    .cursor_pointer()
+    .when_some(fill, |this, fill| this.bg(fill))
+    .when(!selected, |this| {
+        this.hover(move |style| style.bg(p.row_hover))
+    })
+    .child(
+        div()
+            .id(ElementId::NamedChild(Arc::new(id), "chevron".into()))
+            .w(px(model::TREE_CHEVRON_BOX))
+            .h(px(height))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(row.has_children, |this| {
+                this.on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    on_toggle(window, cx);
+                })
+                .child(crate::bookmarks_bar::sf_semibold(
                     host,
-                    "folder",
-                    model::TREE_FOLDER_ICON,
-                    model::TREE_FOLDER_BOX,
-                    p.icon,
-                )),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .ml(px(space::S))
-                .truncate()
-                .text_size(px(crate::primitives::tokens::type_size::body()))
-                .text_color(p.text)
-                .child(SharedString::from(row.title.clone())),
-        )
-        .into_any_element()
+                    if expanded {
+                        "chevron.down"
+                    } else {
+                        "chevron.right"
+                    },
+                    model::TREE_CHEVRON,
+                    model::TREE_CHEVRON_BOX,
+                    p.text_secondary,
+                ))
+            }),
+    )
+    .child(
+        div()
+            .size(px(model::TREE_FOLDER_BOX))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(crate::bookmarks_bar::sf(
+                host,
+                "folder",
+                model::TREE_FOLDER_ICON,
+                model::TREE_FOLDER_BOX,
+                p.icon,
+            )),
+    )
+    .child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .ml(px(space::S))
+            .truncate()
+            .text_size(px(crate::primitives::tokens::type_size::body()))
+            .text_color(p.text)
+            .child(SharedString::from(row.title.clone())),
+    )
+    .into_any_element()
 }
 
 fn aims_drops(
@@ -1436,19 +1436,14 @@ fn bookmark_row(
             .when(top, |this| this.top(px(-model::DROP_LINE / 2.)))
             .when(!top, |this| this.bottom(px(-model::DROP_LINE / 2.)))
     };
-    div()
-        .id(("bookmark-row", row.index))
+    crate::primitives::list::ListRow::base(("bookmark-row", row.index), radius::tile())
         .debug_selector({
             let title = row.title.clone();
             move || format!("bookmark-row:{title}")
         })
         .group(group.clone())
         .relative()
-        .flex_none()
         .h(px(model::ROW))
-        .rounded(px(radius::tile()))
-        .flex()
-        .items_center()
         .px(px(space::ML))
         .gap(px(space::ML))
         .when_some(fill, |this, fill| this.bg(fill))

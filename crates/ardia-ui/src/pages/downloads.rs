@@ -815,14 +815,10 @@ fn download_card(ctx: &Ctx, download: &Download) -> AnyElement {
                         .child(SharedString::from(name)),
                 )
                 .child(
-                    div()
-                        .id(SharedString::from(format!("download-source:{id}")))
-                        .truncate()
-                        .cursor_pointer()
-                        .text_size(px(crate::primitives::tokens::type_size::small()))
-                        .line_height(px(crate::primitives::tokens::line_height::small()))
-                        .text_color(p.text_tertiary)
-                        .on_click(move |_, _, _| {
+                    crate::primitives::controls::PushButton::link(
+                        SharedString::from(format!("download-source:{id}")),
+                        SharedString::from(host_label(&download.url)),
+                        move |_, _, _| {
                             open_url(
                                 &opened.host,
                                 &opened.window,
@@ -830,8 +826,12 @@ fn download_card(ctx: &Ctx, download: &Download) -> AnyElement {
                                 &source,
                                 OpenMode::Foreground,
                             )
-                        })
-                        .child(SharedString::from(host_label(&download.url))),
+                        },
+                    )
+                    .truncate()
+                    .text_size(px(crate::primitives::tokens::type_size::small()))
+                    .line_height(px(crate::primitives::tokens::line_height::small()))
+                    .text_color(p.text_tertiary),
                 )
                 .when(downloading && !blocked, |this| {
                     this.child(div().mt(px(PROGRESS_TOP)).h(px(PROGRESS_HEIGHT)).child(

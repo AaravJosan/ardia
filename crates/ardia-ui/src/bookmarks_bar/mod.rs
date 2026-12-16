@@ -939,7 +939,7 @@ fn text_width(text: &str, window: &mut Window) -> f32 {
     let run = gpui::TextRun {
         len: text.len(),
         font,
-        color: gpui::black(),
+        color: crate::primitives::theme_bridge::hsla(ardia_theme::RgbaColor::BLACK),
         background_color: None,
         underline: None,
         strikethrough: None,
@@ -1343,7 +1343,7 @@ impl RenderOnce for BarView {
                                 .top(px(fit::DROP_LINE_INSET))
                                 .w(px(fit::DROP_LINE))
                                 .h(px(fit::ITEM - fit::DROP_LINE_INSET * 2.))
-                                .rounded(px(1.))
+                                .rounded(px(ardia_theme::tokens::capsule(fit::DROP_LINE)))
                                 .bg(ink_accent),
                         )
                     }),

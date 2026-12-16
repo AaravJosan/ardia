@@ -1106,7 +1106,9 @@ fn recovery_kit_sheet(
         .overflow_hidden()
         .border_1()
         .border_color(p.group_border)
-        .bg(gpui::white())
+        .bg(crate::primitives::theme_bridge::hsla(
+            ardia_theme::RgbaColor::WHITE,
+        ))
         .children(preview.map(|image| gpui::img(image).w(px(PREVIEW_WIDTH)).h(px(PREVIEW_HEIGHT))));
     Dialog::sheet("sync-kit-sheet", SheetSize::L, &p)
         .on_dismiss(view.emit.dismiss(command("close")))
@@ -1477,7 +1479,11 @@ fn connect_sheet(
         .rounded(px(radius::tile()))
         .border_1()
         .border_color(p.group_border)
-        .bg(if shown { gpui::white() } else { p.group_fill })
+        .bg(if shown {
+            crate::primitives::theme_bridge::hsla(ardia_theme::RgbaColor::WHITE)
+        } else {
+            p.group_fill
+        })
         .flex()
         .items_center()
         .justify_center()

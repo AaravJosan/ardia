@@ -482,6 +482,20 @@ impl Gallery {
                 self.preview_stage("gallery-cards-backdrop", p, cards),
             ))
             .child(caption(p, hint))
+            .child(titled(p, "New tab cards", "Compact and stacked layouts", {
+                use crate::primitives::controls::{HoverCardLayout, animated_hover_card};
+                row()
+                    .child(
+                        animated_hover_card(p, HoverCardLayout::Row, 1., 1.)
+                            .h(px(hover_card::ACTION_HEIGHT))
+                            .child("Check in"),
+                    )
+                    .child(
+                        animated_hover_card(p, HoverCardLayout::Column, 1., 1.)
+                            .child("Share usage data")
+                            .child(caption(p, "Help improve Ardia")),
+                    )
+            }))
             .child(titled(
                 p,
                 "Pinned tiles",

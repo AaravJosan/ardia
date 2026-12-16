@@ -62,7 +62,6 @@ pub const SPINNER_PERIOD_MS: u64 = 900;
 pub const LIVE_FOLD_MS: u64 = 400;
 pub const ICON_POP_MS: u64 = 250;
 pub const CAPTION_LINE: f32 = 14.0;
-pub const CARD_PAD: f32 = 12.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum LiveCommand {
@@ -627,17 +626,18 @@ fn live_item_row(x: &Ctx, item: &Item, in_stack: bool) -> AnyElement {
             let window_id = c.window.id.clone();
             crate::sidebar::hover_card::attach_card(row, c, &card_key, width, hover, move || {
                 crate::primitives::controls::hover_card(width, &p)
-                    .p(px(CARD_PAD))
-                    .child(crate::live::card::live_item_card(
-                        &crate::live::card::CardContext {
-                            host: host.as_ref(),
-                            p: &p,
-                            emit: &emit,
-                            window: &window_id,
-                            now: now_millis(),
-                        },
-                        &folder,
-                        &stored,
+                    .child(div().p(px(ardia_theme::tokens::space::L)).child(
+                        crate::live::card::live_item_card(
+                            &crate::live::card::CardContext {
+                                host: host.as_ref(),
+                                p: &p,
+                                emit: &emit,
+                                window: &window_id,
+                                now: now_millis(),
+                            },
+                            &folder,
+                            &stored,
+                        ),
                     ))
                     .into_any_element()
             })

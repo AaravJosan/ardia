@@ -650,12 +650,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn geometry_matches_the_old_tokens() {
+    fn geometry_scales_chrome_and_caps_it_at_half_the_bar_height() {
         assert_eq!(LARGE.pad, 8.);
         assert_eq!(LARGE.bar, 7.);
         assert_eq!(LARGE.tabs_left, 24.);
         assert_eq!(SMALL.side, SideWidth::Points(36.));
         assert_eq!(MEDIUM.side, SideWidth::Share(0.26));
-        assert_eq!(CHROME_RADIUS * LARGE.scale, 5.);
+        let look = Look {
+            window: Hsla::default(),
+            bar: Hsla::default(),
+            page: Hsla::default(),
+            field: None,
+            accent: None,
+            edge: None,
+            closed: None,
+        };
+        let preview = MiniWindow::new(Layout::Top, look, LARGE);
+        assert_eq!(preview.chrome_radius(LARGE.toolbar), radius::CHROME / 2.);
+        assert_eq!(preview.chrome_radius(LARGE.bar), LARGE.bar / 2.);
     }
 }

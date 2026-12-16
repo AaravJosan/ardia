@@ -1,10 +1,7 @@
-use gpui::{
-    AnyElement, App, Context, IntoElement, MouseButton, ParentElement, Styled, Window, div,
-    prelude::*,
-};
+use gpui::{AnyElement, App, Context, IntoElement, ParentElement, Styled, Window, prelude::*};
 
 use super::SettingsWindowView;
-use crate::primitives::a11y::Accessible;
+
 use crate::primitives::controls::{KeyCap, search_field_box};
 use crate::primitives::text_input;
 
@@ -71,20 +68,18 @@ impl SettingsWindowView {
         let p = self.look.p;
         let hint =
             (self.query.is_empty() && self.can_focus_search_with_slash(window, cx)).then(|| {
-                div()
-                    .id("settings-search-hint")
-                    .a11y_button("Focus Settings search")
-                    .debug_selector(|| "settings-search-hint".into())
-                    .flex_none()
-                    .cursor_text()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|view, _, window, cx| {
-                            window.prevent_default();
-                            text_input::focus_input(&view.search, window, cx);
-                        }),
-                    )
-                    .child(KeyCap::hint("/", &p))
+                crate::primitives::controls::PushButton::press_target(
+                    "settings-search-hint",
+                    "Focus Settings search",
+                    cx.listener(|view, _, window, cx| {
+                        window.prevent_default();
+                        text_input::focus_input(&view.search, window, cx);
+                    }),
+                )
+                .debug_selector(|| "settings-search-hint".into())
+                .flex_none()
+                .cursor_text()
+                .child(KeyCap::hint("/", &p))
             });
         search_field_box(&self.search, &p)
             .when(self.look.glass, |field| {

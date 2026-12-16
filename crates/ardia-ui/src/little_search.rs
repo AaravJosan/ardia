@@ -19,7 +19,7 @@ use crate::omnibox::{
     CommandPanel, Disposition, IndexReady, Outcome, PanelKey, PanelRequest, SUGGESTION_LIMIT,
     Variant,
 };
-use crate::primitives::a11y::{Accessible, Role};
+
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::text_input::{AcceptCompletion, Backspace, InputEvent, TextInput};
 use crate::scale::px;
@@ -465,67 +465,68 @@ impl LittleSearchView {
             _ => Icon::Globe,
         };
         let spoken = subtitle.iter().fold(title.clone(), |a, b| a + " — " + b);
-        div()
-            .id(("little-search-row", index))
-            .a11y(Role::ListBoxOption, spoken)
-            .aria_selected(selected)
-            .h(px(ROW_HEIGHT))
-            .mx(px(LIST_PADDING))
-            .px(px(12.0))
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .rounded(px(crate::omnibox::view::ROW_RADIUS))
-            .when(selected, |this| this.bg(p.command_selected))
-            .when(!selected, |this| {
-                this.hover(|this| this.bg(p.command_hover))
-            })
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, window, cx| this.pick(index, window, cx)))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(18.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icon(glyph, 14.0, p.text_secondary)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .flex_none()
-                            .max_w(px(BAR_WIDTH * 0.6))
-                            .truncate()
-                            .text_size(px(crate::omnibox::view::font_panel()))
-                            .text_color(p.command_text)
-                            .child(SharedString::from(title)),
-                    )
-                    .children(subtitle.map(|subtitle| {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(crate::omnibox::view::font_small()))
-                            .text_color(p.text_tertiary)
-                            .child(SharedString::from(subtitle))
-                    })),
-            )
-            .children(crate::omnibox::labels::row_hint(s).map(|hint| {
-                div()
-                    .flex_none()
-                    .text_size(px(crate::omnibox::view::font_small()))
-                    .text_color(p.text_tertiary)
-                    .child(SharedString::from(hint))
-            }))
-            .into_any_element()
+        crate::primitives::list::ListRow::option_surface(
+            ("little-search-row", index),
+            crate::i18n::shared(spoken.into()),
+            selected,
+            p.command_selected,
+            if selected {
+                p.command_selected
+            } else {
+                p.command_hover
+            },
+        )
+        .h(px(ROW_HEIGHT))
+        .mx(px(LIST_PADDING))
+        .px(px(12.))
+        .gap(px(10.))
+        .rounded(px(crate::omnibox::view::ROW_RADIUS))
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _, window, cx| this.pick(index, window, cx)))
+        .child(
+            div()
+                .flex_none()
+                .size(px(18.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(glyph, 14.0, p.text_secondary)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .overflow_hidden()
+                .child(
+                    div()
+                        .flex_none()
+                        .max_w(px(BAR_WIDTH * 0.6))
+                        .truncate()
+                        .text_size(px(crate::omnibox::view::font_panel()))
+                        .text_color(p.command_text)
+                        .child(SharedString::from(title)),
+                )
+                .children(subtitle.map(|subtitle| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(crate::omnibox::view::font_small()))
+                        .text_color(p.text_tertiary)
+                        .child(SharedString::from(subtitle))
+                })),
+        )
+        .children(crate::omnibox::labels::row_hint(s).map(|hint| {
+            div()
+                .flex_none()
+                .text_size(px(crate::omnibox::view::font_small()))
+                .text_color(p.text_tertiary)
+                .child(SharedString::from(hint))
+        }))
+        .into_any_element()
     }
 }
 

@@ -930,59 +930,57 @@ fn history_row(ctx: &Ctx, layout: &HistoryLayout, at: usize, view: &RowView) -> 
                                 .child(time_label(row.last_visit)),
                         )
                         .child(
-                            div()
-                                .id(("history-link", at))
-                                .a11y_raw(
-                                    if selecting {
-                                        Role::CheckBox
-                                    } else {
-                                        Role::Link
-                                    },
-                                    SharedString::from(title.clone()),
-                                )
-                                .when(selecting, |link| link.a11y_toggled(selected))
-                                .debug_selector(move || format!("history-link-{at}"))
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap(px(10.))
-                                .cursor_pointer()
-                                .on_click(move |event: &ClickEvent, window, cx| {
-                                    let modifiers = event.modifiers();
-                                    if !open.ui.read(cx).selection.selected.is_empty() {
-                                        open.toggle(&open_url_of, modifiers.shift, window, cx);
-                                        return;
-                                    }
-                                    let mode = open_mode_for(
-                                        crate::keybindings::primary_held(&modifiers),
-                                        modifiers.shift,
-                                        modifiers.alt,
-                                        false,
-                                    );
-                                    open.open(&open_url_of, mode);
-                                })
-                                .child(render_favicon(&shown, 16., &p))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_shrink(1.)
-                                        .truncate()
-                                        .text_size(px(crate::primitives::tokens::type_size::body()))
-                                        .text_color(p.text)
-                                        .child(SharedString::from(title)),
-                                )
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .max_w(px(HOST_MAX_WIDTH))
-                                        .truncate()
-                                        .text_size(
-                                            px(crate::primitives::tokens::type_size::small()),
-                                        )
-                                        .text_color(p.text_tertiary)
-                                        .child(SharedString::from(label)),
-                                ),
+                            crate::primitives::list::ListRow::base(
+                                ("history-link", at),
+                                ardia_theme::tokens::radius::NONE,
+                            )
+                            .a11y_raw(
+                                if selecting {
+                                    Role::CheckBox
+                                } else {
+                                    Role::Link
+                                },
+                                SharedString::from(title.clone()),
+                            )
+                            .when(selecting, |link| link.a11y_toggled(selected))
+                            .debug_selector(move || format!("history-link-{at}"))
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(10.))
+                            .cursor_pointer()
+                            .on_click(move |event: &ClickEvent, window, cx| {
+                                let modifiers = event.modifiers();
+                                if !open.ui.read(cx).selection.selected.is_empty() {
+                                    open.toggle(&open_url_of, modifiers.shift, window, cx);
+                                    return;
+                                }
+                                let mode = open_mode_for(
+                                    crate::keybindings::primary_held(&modifiers),
+                                    modifiers.shift,
+                                    modifiers.alt,
+                                    false,
+                                );
+                                open.open(&open_url_of, mode);
+                            })
+                            .child(render_favicon(&shown, 16., &p))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_shrink(1.)
+                                    .truncate()
+                                    .text_size(px(crate::primitives::tokens::type_size::body()))
+                                    .text_color(p.text)
+                                    .child(SharedString::from(title)),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .max_w(px(HOST_MAX_WIDTH))
+                                    .truncate()
+                                    .text_size(px(crate::primitives::tokens::type_size::small()))
+                                    .text_color(p.text_tertiary)
+                                    .child(SharedString::from(label)),
+                            ),
                         )
                         .child(
                             div()
@@ -1513,16 +1511,8 @@ fn clear_dialog(
                     ),
                 ),
         );
-    div()
-        .id("clear-data-scrim")
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
+    crate::primitives::sheets::Dialog::layer("clear-data-scrim")
         .bg(p.scrim)
-        .flex()
-        .items_center()
-        .justify_center()
         .on_mouse_down(MouseButton::Left, move |_, _, cx| close_clear(&leave, cx))
         .child(card)
         .into_any_element()

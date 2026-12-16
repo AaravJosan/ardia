@@ -105,47 +105,42 @@ fn swatch(
 ) -> AnyElement {
     let fill = hsla(color.spec().swatch);
     let emit = emit.clone();
-    div()
-        .id(SharedString::from(format!(
-            "personalize-color:{}",
-            color.key()
-        )))
-        .debug_selector(move || format!("personalize-color:{}", color.key()))
-        .flex_none()
-        .size(px(SWATCH))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .tooltip(tooltip(color.spec().name.into(), p))
-        .active(|style| style.opacity(0.9))
-        .when(selected, |this| {
-            this.border(px(SWATCH_RING)).border_color(fill).child(
-                div()
-                    .size(px(SWATCH - 2.0 * (SWATCH_RING + SWATCH_INSET)))
-                    .rounded_full()
-                    .bg(fill),
-            )
-        })
-        .when(!selected, |this| this.bg(fill))
-        .on_click(move |_, window, cx| {
-            if let Some(profile) = profile.clone() {
-                emit.send(
-                    Msg::Store(Action::UpdateProfile {
-                        profile,
-                        patch: ProfilePatch {
-                            color: Some(color),
-                            theme: Some(None),
-                            ..ProfilePatch::default()
-                        },
-                    }),
-                    window,
-                    cx,
-                );
-            }
-        })
-        .into_any_element()
+    crate::primitives::controls::PushButton::swatch(
+        SharedString::from(format!("personalize-color:{}", color.key())),
+        color.spec().name,
+        fill,
+        selected,
+        SWATCH,
+    )
+    .debug_selector(move || format!("personalize-color:{}", color.key()))
+    .tooltip(tooltip(color.spec().name.into(), p))
+    .active(|style| style.opacity(0.9))
+    .when(selected, |this| {
+        this.child(
+            div()
+                .size(px(SWATCH - 2.0 * (SWATCH_RING + SWATCH_INSET)))
+                .rounded_full()
+                .bg(fill),
+        )
+    })
+    .when(!selected, |this| this.bg(fill))
+    .on_click(move |_, window, cx| {
+        if let Some(profile) = profile.clone() {
+            emit.send(
+                Msg::Store(Action::UpdateProfile {
+                    profile,
+                    patch: ProfilePatch {
+                        color: Some(color),
+                        theme: Some(None),
+                        ..ProfilePatch::default()
+                    },
+                }),
+                window,
+                cx,
+            );
+        }
+    })
+    .into_any_element()
 }
 
 fn mini_window(kind: TabLayout, side: SidebarSide, p: &Palette) -> AnyElement {
@@ -222,10 +217,7 @@ fn layout_card(
 ) -> AnyElement {
     let emit = emit.clone();
     let lit = p.control_hover;
-    div()
-        .id(id)
-        .a11y(crate::primitives::a11y::Role::RadioButton, title)
-        .a11y_toggled(selected)
+    crate::primitives::controls::PushButton::choice(id, title, selected)
         .debug_selector(move || id.into())
         .flex_1()
         .p(px(10.))
@@ -241,7 +233,6 @@ fn layout_card(
         })
         .bg(if selected { lit } else { p.control })
         .hover(move |style| style.bg(lit))
-        .cursor_pointer()
         .on_click(move |_, w, cx| {
             if !selected {
                 emit.send(
@@ -473,16 +464,17 @@ fn panel(
     let p = &corner.p;
     let side_on = corner.layout == TabLayout::Sidebar;
     let side_emit = corner.emit.clone();
-    let catcher = div()
-        .id("personalize-catcher")
-        .a11y_button("Close Personalize")
-        .absolute()
-        .inset_0()
-        .occlude()
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+    let catcher = crate::primitives::controls::PushButton::press_target(
+        "personalize-catcher",
+        "Close Personalize",
+        move |_, window, cx| {
             cx.stop_propagation();
             close(window, cx);
-        });
+        },
+    )
+    .absolute()
+    .inset_0()
+    .occlude();
     let sheet = div()
         .id("personalize-panel")
         .relative()
@@ -693,31 +685,32 @@ impl RenderOnce for PersonalizeCorner {
                 )
             })
             .child(
-                div()
-                    .id("ntp-customize")
-                    .a11y_button("Personalize")
-                    .aria_expanded(open)
-                    .debug_selector(|| "ntp-customize".into())
-                    .absolute()
-                    .right(px(INSET))
-                    .bottom(px(INSET - GLYPH_DROP))
-                    .size(px(BUTTON))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .when(open, |this| this.bg(hover))
-                    .hover(move |style| style.bg(hover))
-                    .active(move |style| style.bg(pressed))
-                    .tooltip(tooltip("Personalize".into(), &p))
-                    .on_click(move |_, _, cx| {
+                crate::primitives::controls::PushButton::surface(
+                    "ntp-customize",
+                    "Personalize",
+                    move |_, _, cx| {
                         toggle.update(cx, |open, cx| {
                             open.open = !open.open;
                             cx.notify();
                         })
-                    })
-                    .child(icon(Icon::Palette, GLYPH, glyph)),
+                    },
+                )
+                .aria_expanded(open)
+                .debug_selector(|| "ntp-customize".into())
+                .absolute()
+                .right(px(INSET))
+                .bottom(px(INSET - GLYPH_DROP))
+                .size(px(BUTTON))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when(open, |this| this.bg(hover))
+                .hover(move |style| style.bg(hover))
+                .active(move |style| style.bg(pressed))
+                .tooltip(tooltip("Personalize".into(), &p))
+                .child(icon(Icon::Palette, GLYPH, glyph)),
             )
             .into_any_element()
     }

@@ -606,32 +606,27 @@ fn suggestion_row(
             )
         })
         .when(remove_shown, |this| {
-            let hover = c.p.toolbar_hover;
-            let pressed = c.p.toolbar_pressed;
             this.child(
-                div()
-                    .id(("suggestion-remove", index))
-                    .a11y_button("Remove from History")
-                    .debug_selector(move || format!("suggestion-remove-{index}"))
-                    .flex_none()
-                    .size(px(REMOVE_BOX))
-                    .rounded(px(REMOVE_RADIUS))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(!selected, |this| {
-                        this.opacity(0.)
-                            .group_hover(group.clone(), |style| style.opacity(1.))
-                    })
-                    .hover(move |style| style.bg(hover))
-                    .active(move |style| style.bg(pressed))
-                    .tooltip(tooltip("Remove from History".into(), c.p))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_up(MouseButton::Left, move |_, window, cx| {
-                        cx.stop_propagation();
-                        remove.send(Msg::Panel(PanelMsg::Remove(index)), window, cx);
-                    })
-                    .child(icon(Icon::XMark, REMOVE_GLYPH, c.p.text_secondary)),
+                crate::primitives::controls::IconButton::toolbar_surface(
+                    ("suggestion-remove", index),
+                    "Remove from History",
+                    REMOVE_BOX,
+                    REMOVE_RADIUS,
+                    false,
+                    c.p,
+                )
+                .debug_selector(move || format!("suggestion-remove-{index}"))
+                .when(!selected, |this| {
+                    this.opacity(0.)
+                        .group_hover(group.clone(), |style| style.opacity(1.))
+                })
+                .tooltip(tooltip("Remove from History".into(), c.p))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                    cx.stop_propagation();
+                    remove.send(Msg::Panel(PanelMsg::Remove(index)), window, cx);
+                })
+                .child(icon(Icon::XMark, REMOVE_GLYPH, c.p.text_secondary)),
             )
         })
         .into_any_element()
@@ -805,7 +800,7 @@ fn body(
 
 fn surface(c: &Chrome, variant: Variant) -> gpui::Div {
     let p = c.p;
-    let black = gpui::black();
+    let black = crate::primitives::theme_bridge::hsla(ardia_theme::RgbaColor::BLACK);
     let radius = if variant == Variant::Dropdown {
         DROPDOWN_RADIUS
     } else {

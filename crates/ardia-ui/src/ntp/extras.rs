@@ -20,7 +20,9 @@ use crate::host::UiHost;
 use crate::look::Palette;
 use crate::msg::{Emit, Msg};
 use crate::ntp::motion::{Curve, SMOOTH, SNAPPY, Tween};
-use crate::primitives::controls::{IconButton, PillButton, hover_card_surface, shadow};
+use crate::primitives::controls::{
+    HoverCardLayout, IconButton, PillButton, animated_hover_card, shadow,
+};
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::theme_bridge::hsla;
 use crate::window::chrome::Chrome;
@@ -330,21 +332,14 @@ fn check_in(
     let up_ui = ui.clone();
     let click_ui = ui.clone();
     let close_ui = ui.clone();
-    let card = hover_card_surface(&layer.p)
+    let card = animated_hover_card(&layer.p, HoverCardLayout::Row, scale, opacity)
         .id("ntp-check-in")
         .a11y_button(format!("{CHECK_IN_TITLE} {CHECK_IN_ACTION}"))
         .debug_selector(|| "ntp-check-in".into())
         .group(group)
-        .relative()
         .w(px(CHECK_IN_WIDTH))
         .h(px(CHECK_IN_HEIGHT))
-        .px(px(10.))
-        .gap(px(10.))
-        .flex()
-        .items_center()
         .cursor_pointer()
-        .scale(scale)
-        .opacity(opacity)
         .on_hover(move |hovered, window, cx| {
             retarget_lift(&hover_ui, cx, |ui| ui.hovered = *hovered);
             window.refresh();
@@ -445,18 +440,11 @@ fn telemetry_ask(
     let share_ui = ui.clone();
     let not_now_ui = ui.clone();
     let close_ui = ui.clone();
-    let card = hover_card_surface(&layer.p)
+    let card = animated_hover_card(&layer.p, HoverCardLayout::Column, scale, opacity)
         .id("ntp-telemetry-ask")
         .debug_selector(|| "ntp-telemetry-ask".into())
         .group(group)
-        .relative()
-        .scale(scale)
-        .opacity(opacity)
         .w(px(ASK_WIDTH))
-        .p(px(12.))
-        .flex()
-        .flex_col()
-        .gap(px(12.))
         .child(
             div()
                 .flex()
@@ -633,23 +621,24 @@ fn postcard(
             .w(px(card.w))
             .h(px(card.h + TOOLTIP_GAP + TOOLTIP_HEIGHT))
             .child(
-                div()
-                    .id("ntp-postcard-card")
-                    .a11y_button("What's new in Ardia")
-                    .w(px(card.w))
-                    .h(px(card.h))
-                    .rounded(px(CARD_RADIUS))
-                    .shadow(vec![shadow(hsla(postcard::SHADOW), -6., 20.)])
-                    .scale(state.postcard_scale.value(now) * leave_scale)
-                    .rotate(gpui::radians(POSTCARD_TILT.to_radians()))
-                    .cursor_pointer()
-                    .on_click(move |_, window, cx| open(window, cx))
-                    .child(artwork(
-                        layer.accent,
-                        CARD_RADIUS,
-                        40.,
-                        (POSTCARD_OVERHANG_TOP, POSTCARD_OVERHANG_RIGHT),
-                    )),
+                crate::primitives::controls::PushButton::surface(
+                    "ntp-postcard-card",
+                    "What's new in Ardia",
+                    move |_, window, cx| open(window, cx),
+                )
+                .w(px(card.w))
+                .h(px(card.h))
+                .rounded(px(CARD_RADIUS))
+                .shadow(vec![shadow(hsla(postcard::SHADOW), -6., 20.)])
+                .scale(state.postcard_scale.value(now) * leave_scale)
+                .rotate(gpui::radians(POSTCARD_TILT.to_radians()))
+                .cursor_pointer()
+                .child(artwork(
+                    layer.accent,
+                    CARD_RADIUS,
+                    40.,
+                    (POSTCARD_OVERHANG_TOP, POSTCARD_OVERHANG_RIGHT),
+                )),
             )
             .child(
                 div()
@@ -660,41 +649,42 @@ fn postcard(
                     .focus_visible(|style| style.opacity(1.))
                     .group_hover(group, |style| style.opacity(1.))
                     .child(
-                        div()
-                            .id("ntp-postcard-tooltip")
-                            .a11y_button("Latest Release Notes")
-                            .h(px(TOOLTIP_HEIGHT))
-                            .rounded(px(postcard::DETAIL_RADIUS))
-                            .bg(layer.p.tooltip_fill)
-                            .pl(px(8.))
-                            .pr(px(4.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .cursor_pointer()
-                            .on_click(move |_, window, cx| open_tip(window, cx))
-                            .child(
-                                div()
-                                    .text_size(px(crate::primitives::tokens::type_size::small()))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(layer.p.tooltip_text)
-                                    .child(crate::i18n::t("Latest Release Notes")),
-                            )
-                            .child(
-                                IconButton::new("ntp-postcard-dismiss", Icon::XMark, &layer.p)
-                                    .size(postcard::DISMISS)
-                                    .capsule()
-                                    .color(layer.p.tooltip_text)
-                                    .fills(gpui::transparent_black(), gpui::transparent_black())
-                                    .tooltip("Dismiss release notes", &layer.p)
-                                    .on_click(move |_, window, cx| {
-                                        retire_ui.update(cx, |ui, cx| {
-                                            ui.postcard_leaving.get_or_insert(motion_clock::now());
-                                            cx.notify();
-                                        });
-                                        window.refresh();
-                                    }),
-                            ),
+                        crate::primitives::controls::PushButton::surface(
+                            "ntp-postcard-tooltip",
+                            "Latest Release Notes",
+                            move |_, window, cx| open_tip(window, cx),
+                        )
+                        .h(px(TOOLTIP_HEIGHT))
+                        .rounded(px(postcard::DETAIL_RADIUS))
+                        .bg(layer.p.tooltip_fill)
+                        .pl(px(8.))
+                        .pr(px(4.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .cursor_pointer()
+                        .child(
+                            div()
+                                .text_size(px(crate::primitives::tokens::type_size::small()))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(layer.p.tooltip_text)
+                                .child(crate::i18n::t("Latest Release Notes")),
+                        )
+                        .child(
+                            IconButton::new("ntp-postcard-dismiss", Icon::XMark, &layer.p)
+                                .size(postcard::DISMISS)
+                                .capsule()
+                                .color(layer.p.tooltip_text)
+                                .fills(gpui::transparent_black(), gpui::transparent_black())
+                                .tooltip("Dismiss release notes", &layer.p)
+                                .on_click(move |_, window, cx| {
+                                    retire_ui.update(cx, |ui, cx| {
+                                        ui.postcard_leaving.get_or_insert(motion_clock::now());
+                                        cx.notify();
+                                    });
+                                    window.refresh();
+                                }),
+                        ),
                     ),
             )
             .into_any_element(),
@@ -787,7 +777,7 @@ fn notes_page(
                 .mt(px(8.))
                 .mr(px(PAGE_GUTTER))
                 .text_size(px(crate::primitives::tokens::type_size::body()))
-                .line_height(px(18.))
+                .line_height(px(crate::primitives::tokens::line_height::PROSE_BODY))
                 .text_color(hsla(postcard::SUMMARY))
                 .child(notes.summary),
         )
@@ -819,7 +809,9 @@ fn notes_page(
                         .child(
                             div()
                                 .text_size(px(crate::primitives::tokens::type_size::small()))
-                                .line_height(px(17.))
+                                .line_height(px(
+                                    crate::primitives::tokens::line_height::PROSE_SMALL,
+                                ))
                                 .text_color(hsla(postcard::ITEM_BODY))
                                 .child(item.body),
                         )
@@ -829,15 +821,16 @@ fn notes_page(
         .absolute()
         .inset_0()
         .child(
-            div()
-                .id("ntp-notes-scrim")
-                .a11y_button("Close release notes")
-                .absolute()
-                .inset_0()
-                .bg(hsla(postcard::backdrop(layer.dark)))
-                .opacity(t.clamp(0.0, 1.0))
-                .occlude()
-                .on_click(move |_, window, cx| close(window, cx)),
+            crate::primitives::controls::PushButton::surface(
+                "ntp-notes-scrim",
+                "Close release notes",
+                move |_, window, cx| close(window, cx),
+            )
+            .absolute()
+            .inset_0()
+            .bg(hsla(postcard::backdrop(layer.dark)))
+            .opacity(t.clamp(0.0, 1.0))
+            .occlude(),
         )
         .child(
             div()

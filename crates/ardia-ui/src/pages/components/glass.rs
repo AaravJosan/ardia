@@ -1,5 +1,6 @@
 use super::*;
 use crate::primitives::a11y::Accessible;
+
 use crate::primitives::glass::{self, GlassState};
 use crate::primitives::glass_states::{
     GLASS_CONTROL_GROUP, GlassBacking, GlassStates, stateful_glass,
@@ -321,29 +322,31 @@ impl Gallery {
             row()
                 .items_start()
                 .children(examples.into_iter().map(|(name, detail, layer)| {
-                    let button = div()
-                        .id(name)
-                        .group(GLASS_CONTROL_GROUP)
-                        .a11y_button(format!("{label} · {name}"))
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(space::M))
-                        .h(px(hover_card::ACTION_HEIGHT))
-                        .w(px(hover_card::WIDTH / 2.))
-                        .rounded(px(radius))
-                        .continuous_corners()
-                        .cursor_pointer()
-                        .text_color(p.text)
-                        .child(layer)
-                        .child(icon(glyph, type_size::body(), p.text))
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    let button = crate::primitives::controls::PushButton::surface(
+                        name,
+                        format!("{label} · {name}"),
+                        cx.listener(move |this, _, _, cx| {
                             this.sidebar.toggle_pin(0);
                             this.last = Some(name);
                             cx.notify();
-                        }));
+                        }),
+                    )
+                    .group(GLASS_CONTROL_GROUP)
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(space::M))
+                    .h(px(hover_card::ACTION_HEIGHT))
+                    .w(px(hover_card::WIDTH / 2.))
+                    .rounded(px(radius))
+                    .continuous_corners()
+                    .cursor_pointer()
+                    .text_color(p.text)
+                    .child(layer)
+                    .child(icon(glyph, type_size::body(), p.text))
+                    .child(label);
+
                     stack()
                         .flex_1()
                         .min_w(px(hover_card::WIDTH * 0.7))
@@ -399,23 +402,24 @@ impl Gallery {
             .flex_nowrap()
             .children(
                 [("Pin", Icon::Pin), ("Bookmark", Icon::Bookmark)].map(|(name, glyph)| {
-                    div()
-                        .id(SharedString::from(format!("glass-pair-{name}")))
-                        .a11y_button(format!("{name} in glass group"))
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(diameter))
-                        .cursor_pointer()
-                        .rounded_full()
-                        .child(glass::merging_glass(
-                            radius,
-                            glass::GlassRole::Control.tint(look.p.glass_panel_tint),
-                            0x676c617373,
-                        ))
-                        .child(icon(glyph, type_size::large(), look.p.text))
-                        .on_click(Self::activate(cx, name))
+                    crate::primitives::controls::PushButton::surface(
+                        SharedString::from(format!("glass-pair-{name}")),
+                        format!("{name} in glass group"),
+                        Self::activate(cx, name),
+                    )
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(diameter))
+                    .cursor_pointer()
+                    .rounded_full()
+                    .child(glass::merging_glass(
+                        radius,
+                        glass::GlassRole::Control.tint(look.p.glass_panel_tint),
+                        0x676c617373,
+                    ))
+                    .child(icon(glyph, type_size::large(), look.p.text))
                 }),
             )
             .with_spring("glass-spacing", motion, |pair, distance| pair.gap(distance));
