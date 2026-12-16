@@ -21,6 +21,8 @@ class OnDeviceWriterAvailabilityTest {
     fun anAICoreErrorIsNeverReportedAsAPhoneThatCantRunTheModel() {
         assertEquals(OnDeviceWriter.Availability.NeedsUpdate, failure(GenAiException.ErrorCode.AICORE_INCOMPATIBLE))
         assertEquals(OnDeviceWriter.Availability.NeedsUpdate, failure(GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE))
+        assertEquals(OnDeviceWriter.Availability.NeedsUpdate, failure(GenAiException.ErrorCode.FEATURE_NOT_FOUND))
+        assertEquals(OnDeviceWriter.Availability.NeedsUpdate, failure(606))
         assertEquals(OnDeviceWriter.Availability.NeedsSpace, failure(GenAiException.ErrorCode.NOT_ENOUGH_DISK_SPACE))
         assertEquals(OnDeviceWriter.Availability.Busy, failure(GenAiException.ErrorCode.BUSY))
         assertEquals(OnDeviceWriter.Availability.Busy, failure(GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED))

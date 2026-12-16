@@ -40,7 +40,7 @@ internal object OnDeviceWriter {
 
             fun of(error: Throwable?): Availability = when ((error as? GenAiException)?.errorCode) {
                 GenAiException.ErrorCode.NOT_AVAILABLE -> NotOffered
-                GenAiException.ErrorCode.AICORE_INCOMPATIBLE, GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE -> NeedsUpdate
+                GenAiException.ErrorCode.AICORE_INCOMPATIBLE, GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE, GenAiException.ErrorCode.FEATURE_NOT_FOUND -> NeedsUpdate
                 GenAiException.ErrorCode.NOT_ENOUGH_DISK_SPACE -> NeedsSpace
                 GenAiException.ErrorCode.BUSY, GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED, GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> Busy
                 else -> Failed
