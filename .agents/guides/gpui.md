@@ -48,7 +48,7 @@ Hard-won rules and pitfalls for the Rust/GPUI desktop app in `crates/` and `thir
 
 When a GPUI test flakes only in parallel runs or a race lab passes vacuously, check these first:
 
-- **`CARGO_TARGET_DIR`**: never share a target dir across checkouts or trees (cargo maps trees to the same artifact slots and silently builds stale code). Keep per-agent targets under the git-ignored `target/<name>` inside your checkout so `scripts/agent/run` CI snapshots never upload them.
+- **`CARGO_TARGET_DIR`**: one target dir per checkout or worktree, as `AGENTS.md` sets out (an existing tree built into another tree's target dir can silently run that tree's code). Keep per-agent targets under the git-ignored `target/<name>` inside your checkout so `scripts/agent/run` CI snapshots never upload them.
 - **`rustfmt` recursion**: `rustfmt --edition 2024 <file>` reformats every out-of-line `mod x;` child file it declares. Use `--check` on files with `mod` declarations and edit only your own lines.
 - **Race lab (`race_lab::explore`)**: ends immediately once nothing is pending; model late engine events via `lab.add_worker(...)`, not ad-hoc injections. Never gate product code on a FIFO path that product code can unlink (use a symlink to a hidden FIFO).
 - **Process-wide state and `ControlScope`**: every `MockBrowserEngine` mints tab IDs starting at 1, so process-wide statics keyed by engine tab ID collide across parallel tests. Put per-coordinator state in `coordinator::Bridge` and control state in `control_scope::PerScope`. Every `ardia-app` test that builds an `AppCoordinator` and opens links or runs decide hooks must enter `ControlScope::isolated()` first.
