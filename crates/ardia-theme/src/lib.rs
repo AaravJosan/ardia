@@ -11,6 +11,7 @@ pub mod plugin_overlay;
 pub mod plugin_style;
 pub mod profile_theme;
 pub mod theme_file;
+mod theme_hue;
 pub mod theme_look;
 pub mod tokens;
 mod window_treatment;
