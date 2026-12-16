@@ -19,7 +19,7 @@ impl GlassRole {
             Self::Control => 0.40,
             Self::Popover => 0.65,
             Self::Command => 0.70,
-            Self::Sheet => 0.75,
+            Self::Sheet => 0.0,
             Self::Sidebar => 0.85,
         }
     }
@@ -44,14 +44,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tint_strength_preserves_the_profile_hue_and_orders_surfaces_by_density() {
+    fn sheets_are_clear_glass_and_other_tints_keep_the_profile_hue_in_density_order() {
         let base = gpui::hsla(0.6, 0.4, 0.3, 1.);
-        let mut previous = 0.;
+        let mut previous = -1.;
         for role in [
+            GlassRole::Sheet,
             GlassRole::Control,
             GlassRole::Popover,
             GlassRole::Command,
-            GlassRole::Sheet,
             GlassRole::Sidebar,
         ] {
             let tint = role.tint(base);
