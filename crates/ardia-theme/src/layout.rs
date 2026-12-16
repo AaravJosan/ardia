@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const CARD_INSET: f32 = 9.0;
-pub const DEFAULT_WINDOW_CORNER_RADIUS: f32 = crate::tokens::radius::SHEET;
+pub const DEFAULT_WINDOW_CORNER_RADIUS: f32 = 16.0;
 pub const PAGE_FRAME_MIN: u8 = 0;
 pub const PAGE_FRAME_MAX: u8 = 12;
 pub const PAGE_FRAME_DEFAULT: u8 = 9;

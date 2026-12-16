@@ -495,6 +495,11 @@ fn panel(
             crate::primitives::controls::CardTone::Theme,
             p,
         )
+        .child(crate::primitives::controls::theme_backdrop_layer(
+            PANEL_RADIUS,
+            0.5,
+            p,
+        ))
     };
     let sheet = crate::content::web_slot::page_hole_shell(sheet, PANEL_RADIUS)
         .debug_selector(|| "personalize-panel".into())

@@ -19,8 +19,8 @@ use gpui::{PathBuilder, canvas};
 use crate::msg::{MenuTarget, Msg};
 use crate::popovers::context_menu::{MenuEntry, MenuItem, sections};
 use crate::primitives::controls::{
-    ButtonKind, IconButton, PushButton, panel_triangle_glass, popover, popover_tint,
-    popover_triangle_material, progress_bar, separator,
+    ButtonKind, IconButton, PushButton, panel_triangle_glass, popover, popover_triangle_material,
+    progress_bar, separator,
 };
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::virtual_list::{self, VirtualItem, virtual_list};
@@ -840,11 +840,11 @@ fn arrow(glass: bool, p: &crate::look::Palette, up: bool, x: f32) -> impl IntoEl
             )
         })
         .when(!glass, |this| {
-            this.child(triangle_paint(corners, p.popover_fill, None))
-                .child(popover_triangle_material(corners, p.surface_dark))
+            this.child(triangle_paint(corners, p.theme_panel, None))
+                .child(popover_triangle_material(corners, p))
                 .child(triangle_paint(
                     corners,
-                    popover_tint(p.surface_dark),
+                    gpui::transparent_black(),
                     Some(p.popover_border),
                 ))
         })

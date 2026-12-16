@@ -215,6 +215,7 @@ pub struct Palette {
     pub glass_panel_tint: Hsla,
     pub glass: bool,
     pub theme_panel: Hsla,
+    pub theme_backdrop: crate::sidebar::peek_backdrop::PeekBackdrop,
 }
 
 impl Palette {
@@ -347,6 +348,15 @@ impl Palette {
             glass_panel_tint: c(panel_glass_tint(theme, roles.panel, 0.0)),
             glass: false,
             theme_panel: crate::primitives::controls::theme_panel_fill(treatment),
+            theme_backdrop: {
+                let nominal = crate::primitives::theme_bridge::NOMINAL_BACKDROP_SIZE;
+                crate::sidebar::peek_backdrop::peek_backdrop(
+                    treatment,
+                    true,
+                    nominal,
+                    crate::window::layout::Rect::new(0.0, 0.0, nominal[0], nominal[1]),
+                )
+            },
             tooltip_shadow: c(RgbaColor::black(if roles.dark {
                 TOOLTIP_SHADOW_DARK
             } else {

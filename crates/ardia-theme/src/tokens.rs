@@ -955,8 +955,8 @@ pub mod shadow {
         offset: [0.0, 8.0],
     };
     pub const DIALOG: ShadowLevel = panel_share(1.0, 24.0, [0.0, 10.0]);
-    pub const CARD: ShadowLevel = panel_share(0.8, 16.0, [0.0, 6.0]);
-    pub const SHEET: ShadowLevel = panel_share(1.0, 20.0, [0.0, 8.0]);
+    pub const CARD: ShadowLevel = POPOVER;
+    pub const SHEET: ShadowLevel = DIALOG;
 }
 
 pub mod hairline {
@@ -1147,7 +1147,7 @@ mod tests {
 
     #[test]
     fn shadows_follow_the_panel_share() {
-        assert!((shadow::CARD.opacity(true) - 0.4).abs() < 1e-6);
+        assert!((shadow::CARD.opacity(true) - shadow::POPOVER.opacity(true)).abs() < 1e-6);
         assert!((shadow::DIALOG.opacity(false) - 0.18).abs() < 1e-6);
         assert_eq!(concentric(12.0, 6.0), 6.0);
         assert_eq!(concentric(4.0, 6.0), 0.0);

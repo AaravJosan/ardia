@@ -8,8 +8,8 @@ use ardia_theme::tokens::{concentric, radius};
 use gpui::{
     AnyElement, AnyView, App, BoxShadow, Context, ElementId, FontWeight, Hsla, IntoElement,
     LiquidGlassStyle, MouseButton, ParentElement, Render, SharedString, Styled, VisualEffect,
-    VisualEffectBlending, VisualEffectMaterial, VisualEffectState, Window, div, liquid_glass,
-    point, prelude::*, visual_effect,
+    VisualEffectBlending, VisualEffectState, Window, div, liquid_glass, point, prelude::*,
+    visual_effect,
 };
 
 use crate::look::Palette;
@@ -95,6 +95,8 @@ pub struct TooltipView {
     color: Hsla,
     glass: bool,
     glass_tint: Hsla,
+    theme_backdrop: Option<crate::sidebar::peek_backdrop::PeekBackdrop>,
+    theme_panel: Hsla,
     reveal_at: Instant,
     waiting: bool,
     was_shown: bool,
@@ -111,8 +113,16 @@ impl TooltipView {
 
     #[cfg(any(debug_assertions, feature = "preview"))]
     pub(crate) fn preview(text: SharedString, p: &Palette) -> Self {
-        let mut tip = Self::with_glass(text, p.surface_dark, p.glass, p.glass_panel_tint);
+        let mut tip = Self::with_palette(crate::i18n::shared(text), p);
         tip.reveal_at = motion_clock::now();
+        tip
+    }
+
+    fn with_palette(text: SharedString, p: &Palette) -> Self {
+        let mut tip = Self::with_glass_raw(text, p.surface_dark, p.glass, p.glass_panel_tint);
+        tip.theme_backdrop = Some(p.theme_backdrop);
+        tip.theme_panel = p.theme_panel;
+        tip.color = p.text;
         tip
     }
 
@@ -131,6 +141,8 @@ impl TooltipView {
             color,
             glass,
             glass_tint,
+            theme_backdrop: None,
+            theme_panel: fill,
             reveal_at: now + wait,
             waiting: false,
             was_shown: false,
@@ -195,7 +207,21 @@ impl Render for TooltipView {
                                 .inset_0(),
                             )
                         },
-                        |this| this.bg(self.fill),
+                        |this| match self.theme_backdrop {
+                            Some(backdrop) => this.bg(self.theme_panel).child(
+                                visual_effect(backdrop.material)
+                                    .blending(VisualEffectBlending::WithinWindow)
+                                    .state(VisualEffectState::Active)
+                                    .emphasized(true)
+                                    .appearance(backdrop.appearance)
+                                    .layers(backdrop.layers)
+                                    .bg(self.theme_panel)
+                                    .absolute()
+                                    .inset_0()
+                                    .rounded(px(NATIVE_TOOLTIP_RADIUS)),
+                            ),
+                            None => this.bg(self.fill),
+                        },
                     )
                     .text_size(px(NATIVE_TOOLTIP_TEXT))
                     .text_color(self.color)
@@ -215,13 +241,10 @@ pub fn tooltip(
     text: SharedString,
     p: &Palette,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    let dark = p.surface_dark;
-    let glass = p.glass;
-    let glass_tint = p.glass_panel_tint;
+    let p = *p;
     move |_, cx| {
-        let text = text.clone();
-        cx.new(|_| TooltipView::with_glass(text, dark, glass, glass_tint))
-            .into()
+        let text = crate::i18n::shared(text.clone());
+        cx.new(|_| TooltipView::with_palette(text, &p)).into()
     }
 }
 
@@ -229,52 +252,34 @@ pub fn tooltip_raw(
     text: SharedString,
     p: &Palette,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    let dark = p.surface_dark;
-    let glass = p.glass;
-    let glass_tint = p.glass_panel_tint;
+    let p = *p;
     move |_, cx| {
         let text = text.clone();
-        cx.new(|_| TooltipView::with_glass_raw(text, dark, glass, glass_tint))
-            .into()
+        cx.new(|_| TooltipView::with_palette(text, &p)).into()
     }
 }
 
-pub const POPOVER_MATERIAL: VisualEffectMaterial = VisualEffectMaterial::Menu;
 pub const POPOVER_BORDER: f32 = crate::primitives::tokens::hairline::PANEL;
 
-pub fn material_layer(
-    material: VisualEffectMaterial,
-    radius: f32,
-    border: f32,
-    dark: bool,
-) -> VisualEffect {
-    visual_effect(material)
+pub(crate) fn theme_backdrop_layer(radius: f32, border: f32, p: &Palette) -> VisualEffect {
+    let backdrop = p.theme_backdrop;
+    visual_effect(backdrop.material)
         .blending(VisualEffectBlending::WithinWindow)
         .state(VisualEffectState::Active)
-        .appearance(crate::primitives::theme_bridge::backdrop_appearance(dark))
+        .emphasized(true)
+        .appearance(backdrop.appearance)
+        .layers(backdrop.layers)
         .absolute()
         .inset_0()
         .rounded(px(concentric(radius, border)))
 }
 
-pub fn popover_tint(dark: bool) -> Hsla {
-    crate::primitives::theme_bridge::hsla(ardia_theme::theme_file::base_roles(dark).popover_tint)
+pub fn popover_material(radius: f32, p: &Palette) -> [AnyElement; 1] {
+    [theme_backdrop_layer(radius, POPOVER_BORDER, p).into_any_element()]
 }
 
-pub fn popover_material(radius: f32, p: &Palette) -> [AnyElement; 2] {
-    [
-        material_layer(POPOVER_MATERIAL, radius, POPOVER_BORDER, p.surface_dark).into_any_element(),
-        div()
-            .absolute()
-            .inset_0()
-            .rounded(px(concentric(radius, POPOVER_BORDER)))
-            .bg(popover_tint(p.surface_dark))
-            .into_any_element(),
-    ]
-}
-
-pub fn popover_triangle_material(corners: [[f32; 2]; 3], dark: bool) -> VisualEffect {
-    material_layer(POPOVER_MATERIAL, 0., 0., dark).triangle(corners)
+pub fn popover_triangle_material(corners: [[f32; 2]; 3], p: &Palette) -> VisualEffect {
+    theme_backdrop_layer(0., 0., p).triangle(corners)
 }
 
 pub fn panel_triangle_glass(corners: [[f32; 2]; 3], p: &Palette) -> impl IntoElement {
@@ -291,8 +296,9 @@ pub fn surface(glass: bool, radius: f32, p: &Palette) -> gpui::Div {
         div().rounded(px(radius))
     } else {
         div()
+            .relative()
             .rounded(px(radius))
-            .bg(p.popover_fill)
+            .bg(p.theme_panel)
             .border(px(POPOVER_BORDER))
             .border_color(p.popover_border)
             .shadow(panel_shadows(p))
@@ -346,7 +352,7 @@ fn panel_shell(
         }
     } else {
         shell
-            .bg(p.popover_fill)
+            .bg(p.theme_panel)
             .border(px(POPOVER_BORDER))
             .border_color(p.popover_border)
             .shadow(panel_shadows(p))
@@ -475,8 +481,8 @@ pub fn tooltip_above_plate_raw(text: impl Into<SharedString>, p: &Palette) -> gp
         )
 }
 
-pub const CARD_SHADOW_Y: f32 = 6.;
-pub const CARD_SHADOW_RADIUS: f32 = 16.;
+pub const CARD_SHADOW_Y: f32 = POPOVER_SHADOW_Y;
+pub const CARD_SHADOW_RADIUS: f32 = POPOVER_SHADOW_RADIUS;
 
 pub fn hover_card(width: f32, p: &Palette) -> gpui::Div {
     hover_card_surface(p).w(px(width))
@@ -554,6 +560,8 @@ mod tests {
                 color: gpui::white(),
                 glass: false,
                 glass_tint: gpui::transparent_black(),
+                theme_backdrop: None,
+                theme_panel: gpui::black(),
                 reveal_at: Instant::now() + Duration::from_secs(1),
                 waiting: false,
                 was_shown: false,
@@ -567,6 +575,8 @@ mod tests {
                 color: gpui::white(),
                 glass: false,
                 glass_tint: gpui::transparent_black(),
+                theme_backdrop: None,
+                theme_panel: gpui::black(),
                 reveal_at: Instant::now(),
                 waiting: false,
                 was_shown: true,

@@ -239,12 +239,12 @@ impl Gallery {
                     .into_any_element(),
             ),
             (
-                "Classic Vibrancy",
-                "NSVisualEffectView · Glass-off fallback",
-                "classic-vibrancy-material",
-                glass_panel("gallery-classic-vibrancy", false, radius::panel(), p)
+                "Theme Backdrop",
+                "Glass-off fallback · Profile sidebar gradient & vibrancy",
+                "theme-backdrop-material",
+                glass_panel("gallery-theme-backdrop", false, radius::panel(), p)
                     .w_full()
-                    .child(card("Vibrancy panel", "popover_material"))
+                    .child(card("Profile theme", "Matches sidebar gradient"))
                     .into_any_element(),
             ),
         ];
@@ -271,8 +271,8 @@ impl Gallery {
                 "Use InteractiveClear control glass only on Layer 0 (pinned tiles, sidebar pills).",
             ),
             (
-                "Opaque page chrome",
-                "Use painted Surface Glass (URL pill, command bar buttons) so background windows never bleed through.",
+                "Liquid Glass off",
+                "Every glass panel, popover, sheet, toast, tooltip, and pill takes the active profile's sidebar gradient and vibrancy.",
             ),
         ];
         stack()

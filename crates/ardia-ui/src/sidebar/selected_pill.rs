@@ -460,7 +460,7 @@ pub(crate) fn pill_face(
     let fill = if look.glass {
         p.tab_selected
     } else {
-        p.popover_fill
+        p.theme_panel
     };
     let hover_fill = p.row_hover;
     let active_fill = p.toolbar_pressed;
@@ -495,6 +495,11 @@ pub(crate) fn pill_face(
                 .border(px(border::DIVIDER))
                 .border_color(p.popover_border)
                 .shadow(shadows(&shadow_token::POPOVER, p.dark))
+                .child(crate::primitives::controls::theme_backdrop_layer(
+                    radius,
+                    border::DIVIDER,
+                    p,
+                ))
                 .hover(move |style| style.bg(hover_fill))
                 .active(move |style| style.bg(active_fill))
         })
