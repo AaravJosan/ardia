@@ -221,6 +221,94 @@ fn the_active_profile_keeps_its_icon_when_the_others_fall_back_to_dots(cx: &mut 
     }
 }
 
+fn icon_selector(id: &ProfileId) -> &'static str {
+    Box::leak(format!("profile-dot-icon:{id}").into_boxed_str())
+}
+
+fn move_pointer(browser: &Browser, cx: &mut TestAppContext, at: gpui::Point<gpui::Pixels>) {
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    crate::sidebar::motion_clock::advance(crate::sidebar::footer::DOT_SETTLE);
+    browser.redraw(cx);
+}
+
+#[gpui::test]
+fn hovering_a_profile_dot_shows_that_profile_icon_and_leaving_restores_the_dot(
+    cx: &mut TestAppContext,
+) {
+    let _clock = super::support::SteppedClock::start();
+    let browser = Browser::open(cx);
+    for (name, icon) in [
+        ("Work", "💼"),
+        ("Home", "🏠"),
+        ("Gym", "🏋️"),
+        ("Music", "🎵"),
+        ("Travel", "✈️"),
+        ("Games", "🎮"),
+        ("Study", "📚"),
+    ] {
+        browser.act(
+            cx,
+            ardia_state::Action::CreateProfile {
+                name: name.into(),
+                color: None,
+                icon: Some(icon.into()),
+            },
+        );
+    }
+    let order = browser.state().profile_order.clone();
+    let active = order[3].clone();
+    browser.act(
+        cx,
+        ardia_state::Action::SwitchProfile {
+            window: browser.window.clone(),
+            profile: active.clone(),
+        },
+    );
+    browser.redraw(cx);
+    let dot_cell = crate::sidebar::footer::switcher_cell(false);
+    let first = order[1].clone();
+    let second = order[5].clone();
+    for id in [&first, &second] {
+        assert_eq!(switcher_cell_width(&browser, cx, id), dot_cell);
+        assert!(browser.bounds(cx, icon_selector(id)).is_none());
+    }
+    let first_dot = browser
+        .bounds(cx, super::support::dot_selector(&first))
+        .expect("the first dot");
+    move_pointer(&browser, cx, first_dot.center());
+    let shown = browser
+        .bounds(cx, icon_selector(&first))
+        .expect("the hovered dot turns into its profile icon");
+    assert!((shown.center().x - first_dot.center().x).abs() < gpui::px(0.5));
+    assert_eq!(
+        switcher_cell_width(&browser, cx, &first),
+        dot_cell,
+        "the icon takes the dot's place without moving its neighbours"
+    );
+    assert!(browser.bounds(cx, icon_selector(&second)).is_none());
+    let second_dot = browser
+        .bounds(cx, super::support::dot_selector(&second))
+        .expect("the second dot");
+    move_pointer(&browser, cx, second_dot.center());
+    assert!(
+        browser.bounds(cx, icon_selector(&first)).is_none(),
+        "the dot the pointer left turns back into a dot"
+    );
+    assert!(browser.bounds(cx, icon_selector(&second)).is_some());
+    let switcher = browser
+        .bounds(cx, "profile-switcher")
+        .expect("the switcher");
+    move_pointer(
+        &browser,
+        cx,
+        gpui::point(switcher.center().x, switcher.top() - gpui::px(80.0)),
+    );
+    assert!(browser.bounds(cx, icon_selector(&second)).is_none());
+    assert!(browser.bounds(cx, icon_selector(&active)).is_none());
+}
+
 #[gpui::test]
 fn a_pressed_profile_dot_shrinks_on_the_press_like_the_old_switcher(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
