@@ -3193,6 +3193,7 @@ dependencies = [
  "fontconfig",
  "gpui",
  "gpui_util",
+ "icu_normalizer",
  "icu_properties",
  "image",
  "itertools 0.14.0",

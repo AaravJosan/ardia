@@ -477,6 +477,13 @@ mod tests {
                 .font_id
         };
         assert_eq!(face_at("بںب", 'ں'), text.font_id(&font).unwrap());
+        for sample in ["ε\u{313}", "έ"] {
+            assert_eq!(
+                face_at(sample, sample.chars().next().unwrap()),
+                text.font_id(&font).unwrap(),
+                "{sample}"
+            );
+        }
         text.add_fonts(vec![Cow::Borrowed(include_bytes!(
             "../../tests/fonts/Common.ttf"
         ))])

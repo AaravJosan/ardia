@@ -63,6 +63,6 @@ if __name__ == "__main__":
     build("Kana", "Noto Sans CJK JP", "。の", weight=400)
     build("Thai", "Noto Sans Thai", " ก฿")
     build("Arabic", "Noto Sans Arabic", " " + arabic + "ے")
-    build("Mono", "Ardia Test Mono", " Imں", axis=700, mono=True)
-    build("MonoSymbols", "DejaVu Sans Mono", " Հبث→", mono=True)
+    build("Mono", "Ardia Test Mono", " Imںεἐ\u0301", axis=700, mono=True)
+    build("MonoSymbols", "DejaVu Sans Mono", " Հبث→ε\u0313έ", mono=True)
     build("Common", "DejaVu Sans", " I\u034fԱՀبـں\u200c\u200d→\ufe0e\ufe0f", weight=400, initial=True)

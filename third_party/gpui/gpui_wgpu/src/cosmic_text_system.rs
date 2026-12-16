@@ -459,6 +459,7 @@ impl CosmicTextSystemState {
         list: &mut AttrsList,
     ) {
         use cosmic_text::{Fallback, PlatformFallback};
+        use icu_normalizer::{ComposingNormalizer, DecomposingNormalizer};
         use unicode_script::Script;
 
         let primary = FontId(attrs.metadata);
@@ -474,14 +475,17 @@ impl CosmicTextSystemState {
         let platform = PlatformFallback;
         let han = platform.script_fallback(Script::Han, locale);
         let mono = self.fallback_font_class(Some(primary)) == FallbackFontClass::Monospace;
+        let nfc = ComposingNormalizer::new_nfc();
+        let nfd = DecomposingNormalizer::new_nfd();
         let mut faces = HashMap::default();
         for (range, script) in fallback_ranges(text) {
             let run = &text[range.clone()];
-            let primary_missing = run
-                .chars()
-                .filter(|&ch| needs_glyph(ch) && !charmap_covers(&self.loaded_fonts, primary, ch))
-                .count();
-            if primary_missing == 0 {
+            let covered = |ch| !needs_glyph(ch) || charmap_covers(&self.loaded_fonts, primary, ch);
+            let primary_missing = run.chars().filter(|&ch| !covered(ch)).count();
+            if primary_missing == 0
+                || (!nfc.is_normalized(run) && nfc.normalize_iter(run.chars()).all(covered))
+                || (!nfd.is_normalized(run) && nfd.normalize_iter(run.chars()).all(covered))
+            {
                 continue;
             }
             let preferred = match script {
