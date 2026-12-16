@@ -479,17 +479,19 @@ impl CosmicTextSystemState {
             Script::Latin if matches!(ch, 'Ａ'..='Ｚ' | 'ａ'..='ｚ') => None,
             script => Some(script),
         };
-        let mut previous = None;
-        let mut following = None;
+        let mut line_context = (None, None);
+        let mut word_context = (None, None);
         let mut faces = HashMap::default();
         for (start, cluster) in text.grapheme_indices(true) {
             let Some(ch) = cluster.chars().next() else {
                 continue;
             };
             let strong = strong_script(ch);
-            if strong.is_some() || ch.is_whitespace() {
-                previous = strong;
-                following = None;
+            if strong.is_some() {
+                line_context = (strong, None);
+                word_context = line_context;
+            } else if ch.is_whitespace() {
+                word_context = (None, None);
             }
             if ch.is_ascii() || charmap_covers(&self.loaded_fonts, primary, ch) {
                 continue;
@@ -504,6 +506,12 @@ impl CosmicTextSystemState {
                 let compatible = |&script: &Script| {
                     script != Script::Latin && scripts.contains_script(script)
                 };
+                let within_word = scripts.is_common() || scripts.is_inherited();
+                let (previous, following) = if within_word {
+                    &mut word_context
+                } else {
+                    &mut line_context
+                };
                 previous
                     .filter(compatible)
                     .or_else(|| {
@@ -511,7 +519,7 @@ impl CosmicTextSystemState {
                             .get_or_insert_with(|| {
                                 text[start..]
                                     .chars()
-                                    .take_while(|c| !c.is_whitespace())
+                                    .take_while(|c| !within_word || !c.is_whitespace())
                                     .find_map(strong_script)
                             })
                             .filter(compatible)
@@ -523,13 +531,13 @@ impl CosmicTextSystemState {
                 _ => platform.script_fallback(script, self.font_system.locale()),
             };
             let regional = matches!(script, Script::Hiragana | Script::Katakana | Script::Hangul);
-            let prefer_mono = mono && preferred.is_empty();
             let mut selected = None;
-            for &name in preferred
+            let script_fonts = preferred
                 .iter()
                 .chain(if regional { han } else { &[] })
-                .chain(platform.common_fallback())
-            {
+                .map(|&name| (name, false));
+            let common_fonts = platform.common_fallback().iter().map(|&name| (name, mono));
+            for (name, prefer_mono) in script_fonts.chain(common_fonts) {
                 let face = faces.entry(name).or_insert_with(|| {
                     self.fallback_face(&attrs.clone().family(Family::Name(name)))
                 });

@@ -416,24 +416,31 @@ mod tests {
         }
         let mut font = gpui::font(".SystemUIFont");
         font.weight = FontWeight::MEDIUM;
-        let sample = "ก ฿ ก";
-        let line = text.layout_line(
-            sample,
-            px(16.),
-            &[gpui::FontRun {
-                len: sample.len(),
-                font_id: text.font_id(&font).unwrap(),
-            }],
-        );
-        let baht = line
-            .runs
-            .iter()
-            .find(|run| run.glyphs.iter().any(|glyph| glyph.index == "ก ".len()))
-            .unwrap();
-        assert_eq!(
-            text.font_weight_and_style(baht.font_id).unwrap().0,
-            font.weight
-        );
+        for (sample, symbol, expected) in [
+            ("ก ฿ ก", '฿', font.weight),
+            ("ب ؟", '؟', FontWeight::BOLD),
+            ("؟ ب", '؟', FontWeight::BOLD),
+        ] {
+            let line = text.layout_line(
+                sample,
+                px(16.),
+                &[gpui::FontRun {
+                    len: sample.len(),
+                    font_id: text.font_id(&font).unwrap(),
+                }],
+            );
+            let index = sample.find(symbol).unwrap();
+            let run = line
+                .runs
+                .iter()
+                .find(|run| run.glyphs.iter().any(|glyph| glyph.index == index))
+                .unwrap();
+            assert_eq!(
+                text.font_weight_and_style(run.font_id).unwrap().0,
+                expected,
+                "{sample}"
+            );
+        }
     }
 
     #[test]
@@ -443,6 +450,7 @@ mod tests {
         let text = crate::linux::CosmicTextSystem::new_without_system_fonts("Ardia Test Mono");
         text.add_fonts(vec![
             Cow::Borrowed(include_bytes!("../../tests/fonts/Mono.ttf")),
+            Cow::Borrowed(include_bytes!("../../tests/fonts/Common.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/MonoSymbols.ttf")),
             Cow::Borrowed(include_bytes!("../../tests/fonts/Arabic.ttf")),
         ])
@@ -450,7 +458,7 @@ mod tests {
         let mut font = gpui::font(".SystemUIFont");
         font.weight = FontWeight::SEMIBOLD;
         let font_id = text.font_id(&font).unwrap();
-        for sample in ["بے", "→"] {
+        for sample in ["بے", "→", "Հ"] {
             let line = text.layout_line(
                 sample,
                 px(16.),
@@ -461,6 +469,11 @@ mod tests {
             );
             assert_eq!(line.runs.len(), 1, "{sample}");
             let face = line.runs[0].font_id;
+            assert_eq!(
+                text.font_weight_and_style(face).unwrap().0,
+                FontWeight::BOLD,
+                "{sample}"
+            );
             for ch in sample.chars() {
                 assert!(
                     text.glyph_for_char(face, ch).is_some(),
