@@ -5928,10 +5928,12 @@ impl BrowserWindowView {
             crate::sidebar::hover_card::interrupt_now(self.window_id.as_str(), window, cx);
             crate::sidebar::strip_hover::interrupt_now(self.window_id.as_str());
         }
-        let panel_priority = if self.panel.is_hero() && popup.is_some() {
+        let panel_priority = if !self.panel.is_hero() {
+            2
+        } else if catcher_occludes {
             0
         } else {
-            2
+            1
         };
         let panel_layer = crate::omnibox::motion::panel_layer(&chrome, &self.panel, window, cx);
         crate::window::hover_hold::note_slides(

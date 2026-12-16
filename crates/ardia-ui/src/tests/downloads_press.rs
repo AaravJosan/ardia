@@ -1,4 +1,5 @@
 use ardia_state::TabId;
+use ardia_state::model::TabLayout;
 use ardia_state::windows::Popover;
 use gpui::{Modifiers, MouseButton, TestAppContext};
 
@@ -43,6 +44,35 @@ fn press(browser: &Browser, cx: &mut TestAppContext, at: gpui::Point<gpui::Pixel
     let mut visual = browser.visual(cx);
     visual.simulate_click(at, Modifiers::none());
     visual.run_until_parked();
+}
+
+#[gpui::test]
+fn downloads_receives_clicks_over_the_new_tab_search_box(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    for layout in [TabLayout::Sidebar, TabLayout::Top] {
+        let browser = Browser::open(cx);
+        browser.set_tab_layout(cx, layout);
+        browser.keys(cx, "cmd-t");
+        let visual = browser.visual(cx);
+        visual.simulate_resize(gpui::size(gpui::px(760.0), gpui::px(260.0)));
+        visual.run_until_parked();
+        open_downloads_as_a_download_does(&browser, cx);
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(150));
+        browser.redraw(cx);
+        assert!(browser.view(cx, |view| view.panel.is_hero()));
+        let search = browser.drawn(cx, "command-panel");
+        let button = browser.drawn(cx, "downloads-view-all");
+        assert!(
+            button.intersects(&search),
+            "{layout:?}: {button:?} {search:?}"
+        );
+        press(&browser, cx, button.intersect(&search).center());
+        assert_eq!(
+            browser.state().tab(browser.active().as_str()).unwrap().url,
+            "ardia://downloads",
+            "{layout:?}"
+        );
+    }
 }
 
 #[gpui::test]
