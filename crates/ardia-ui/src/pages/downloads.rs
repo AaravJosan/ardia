@@ -21,9 +21,8 @@ use super::links::{OpenMode, open_url};
 use super::shell::{PAGE_WIDTH, empty_state, page_frame_with, page_header};
 use crate::host::{HostCommand, NativeMenuItem, UiHost};
 use crate::look::Palette;
-
 use crate::primitives::controls::{
-    ButtonKind, IconButton, MenuRow, PushButton, popover, progress_bar, separator,
+    ButtonKind, IconButton, MenuRow, PushButton, popover, progress_bar, search_box, separator,
 };
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput};
@@ -564,7 +563,7 @@ impl RenderOnce for DownloadsPage {
                 filtered.clearable,
             )
         });
-        let clear_all = clearable.then(|| {
+        let action = clearable.then(|| {
             let clear = ctx.clone();
             let all = Rc::clone(&self.downloads.items);
             div()
@@ -580,12 +579,7 @@ impl RenderOnce for DownloadsPage {
                 )
                 .into_any_element()
         });
-        let header = page_header(
-            "Downloads",
-            Some(crate::primitives::controls::search_box(&p, None, search)),
-            clear_all,
-            &p,
-        );
+        let header = page_header("Downloads", Some(search_box(&p, None, search)), action, &p);
         let body = if indices.is_empty() {
             empty_state(
                 Icon::ArrowDownCircle,
@@ -820,7 +814,7 @@ fn download_card(ctx: &Ctx, download: &Download) -> AnyElement {
                         .child(SharedString::from(name)),
                 )
                 .child(
-                    crate::primitives::controls::PushButton::link(
+                    PushButton::link(
                         SharedString::from(format!("download-source:{id}")),
                         SharedString::from(host_label(&download.url)),
                         move |_, _, _| {
