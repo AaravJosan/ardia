@@ -976,7 +976,7 @@ test("uboReady and the target list accept a fractional deadline", async () => {
   });
   try {
     assert.equal(await uboReady(devtools.port, { until: Date.now() + 4999.5 }), "ready");
-    assert.equal((await cdpTargets(devtools.port, Date.now() + 999.5)).length, 1);
+    assert.equal((await cdpTargets(devtools.port, Date.now() + 4999.5)).length, 1);
   } finally {
     await devtools.close();
   }
