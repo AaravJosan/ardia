@@ -4405,6 +4405,21 @@ extern "C" fn handle_key_equivalent(
 }
 
 extern "C" fn handle_key_down(this: &AnyObject, _: Sel, native_event: *mut AnyObject) {
+    const JIS_EISU_KEY_CODE: u16 = 0x66;
+    const JIS_KANA_KEY_CODE: u16 = 0x68;
+
+    unsafe {
+        let key_code: u16 = msg_send![native_event, keyCode];
+        if matches!(key_code, JIS_EISU_KEY_CODE | JIS_KANA_KEY_CODE) {
+            let input_context = class!(NSTextInputContext);
+            let can_process: Bool =
+                msg_send![input_context, respondsToSelector: sel!(processInputKeyBindings:)];
+            if can_process.as_bool() {
+                let _: Bool = msg_send![input_context, processInputKeyBindings: native_event];
+                return;
+            }
+        }
+    }
     handle_key_event(this, native_event, false);
 }
 
