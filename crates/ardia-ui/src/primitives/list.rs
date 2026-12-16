@@ -42,14 +42,24 @@ pub enum SelectedTone {
 }
 
 impl ListRowState {
+    pub(crate) fn in_sheet(self, p: &Palette, first: bool, last: bool) -> gpui::Div {
+        if !p.glass {
+            return self.grouped(p, first, last);
+        }
+        div()
+            .flex()
+            .items_center()
+            .rounded(px(radius::tile()))
+            .when_some(self.interaction_fill(p), |row, fill| row.bg(fill))
+    }
+
+    fn interaction_fill(self, p: &Palette) -> Option<Hsla> {
+        list_row_fill(self.selected, SelectedTone::Row, p)
+            .or_else(|| (self.hovered || self.pressed).then_some(p.row_hover))
+    }
+
     pub(crate) fn grouped(self, p: &Palette, first: bool, last: bool) -> gpui::Div {
-        let fill = list_row_fill(self.selected, SelectedTone::Row, p).unwrap_or(
-            if self.hovered || self.pressed {
-                p.row_hover
-            } else {
-                p.group_fill
-            },
-        );
+        let fill = self.interaction_fill(p).unwrap_or(p.group_fill);
         div()
             .flex()
             .items_center()
@@ -610,6 +620,29 @@ pub fn empty_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glass_sheet_rows_leave_the_shell_visible_at_rest() {
+        let state = crate::mock::fresh_state();
+        let mut p = crate::look::Look::new(&state, "missing", gpui::WindowAppearance::Dark).p;
+        let row = ListRowState::default();
+        p.glass = true;
+        assert!(row.in_sheet(&p, true, true).style().background.is_none());
+        assert!(row.grouped(&p, true, true).style().background.is_some());
+        let selected = ListRowState {
+            selected: true,
+            ..row
+        };
+        assert!(
+            selected
+                .in_sheet(&p, true, true)
+                .style()
+                .background
+                .is_some()
+        );
+        p.glass = false;
+        assert!(row.in_sheet(&p, true, true).style().background.is_some());
+    }
 
     #[test]
     fn rows_use_the_old_padding() {

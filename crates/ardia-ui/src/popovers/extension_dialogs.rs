@@ -8,7 +8,8 @@ use crate::msg::Msg;
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{ButtonKind, Checkbox, PushButton};
 use crate::primitives::list::ListRowState;
-use crate::primitives::sheets::{dialog_actions, dialog_title};
+use crate::primitives::sheets::{dialog_actions, dialog_title, panel_surface};
+use crate::primitives::tokens::shadow;
 use crate::scale::px;
 use crate::window::chrome::Chrome;
 
@@ -47,7 +48,10 @@ fn dialog(
                 .on_click(c.emit.click(dismiss)),
         )
         .child(
-            p.sheet_panel("dialog-surface", radius::sheet())
+            panel_surface(p, radius::sheet(), shadow::DIALOG)
+                .id("dialog-surface")
+                .occlude()
+                .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .w(px(DIALOG_WIDTH))
                 .p(px(space::XXL))
                 .text_color(p.text)
@@ -178,7 +182,7 @@ pub fn pin_dialog(c: &Chrome, list: &ExtensionList) -> AnyElement {
                     let key = item.id.clone();
                     let hover = p.row_hover;
                     ListRowState::default()
-                        .grouped(p, index == 0, index + 1 == count)
+                        .in_sheet(p, index == 0, index + 1 == count)
                         .id(SharedString::from(format!("pin-row:{}", item.id)))
                         .a11y_raw(Role::CheckBox, SharedString::from(item.name.clone()))
                         .a11y_toggled(item.pinned)
