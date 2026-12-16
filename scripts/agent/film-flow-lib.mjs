@@ -101,7 +101,7 @@ export const SCENARIOS = Object.freeze({
   },
   "sidebar-outer-edge": {
     name: "sidebar-outer-edge",
-    description: "Reveal the hidden sidebar, let the pointer leave past its outer window edge, come back, then leave and enter the page",
+    description: "Reveal the hidden sidebar, let the pointer leave past its outer window edge, come back, then leave and enter the page (both builds need the input method's leave action, so a before build predating it must be this branch with the sidebar change reverted)",
     route: "ardia://newtab",
     fps: DEFAULT_FPS,
     window: "main",

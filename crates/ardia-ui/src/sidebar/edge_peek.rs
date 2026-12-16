@@ -145,11 +145,9 @@ impl PointerWatch {
         if !self.holding || y < 0.0 || y >= self.height {
             return false;
         }
-        if self.trailing {
-            x >= self.width - EDGE_REACH
-        } else {
-            x < EDGE_REACH
-        }
+        let to_outer_edge = if self.trailing { self.width - x } else { x };
+        let to_top_or_bottom = y.min(self.height - y);
+        to_outer_edge < EDGE_REACH && to_outer_edge <= to_top_or_bottom
     }
 }
 
@@ -1053,7 +1051,11 @@ mod tests {
         assert!(!leading.left_past_outer_edge(-4.0, 630.0));
         assert!(!leading.left_past_outer_edge(10.0, -1.0));
         assert!(!leading.left_past_outer_edge(10.0, 600.0));
-        assert!(leading.left_past_outer_edge(10.0, 0.0));
+        assert!(!leading.left_past_outer_edge(10.0, 0.0));
+        assert!(leading.left_past_outer_edge(1.0, 300.0));
+        assert!(leading.left_past_outer_edge(2.0, 3.0));
+        assert!(!leading.left_past_outer_edge(4.0, 1.0));
+        assert!(!leading.left_past_outer_edge(4.0, 599.0));
         let trailing = PointerWatch {
             trailing: true,
             ..leading
@@ -1062,6 +1064,9 @@ mod tests {
         assert!(trailing.left_past_outer_edge(977.0, 300.0));
         assert!(!trailing.left_past_outer_edge(975.0, 300.0));
         assert!(!trailing.left_past_outer_edge(-4.0, 300.0));
+        assert!(trailing.left_past_outer_edge(999.0, 300.0));
+        assert!(!trailing.left_past_outer_edge(996.0, 1.0));
+        assert!(!trailing.left_past_outer_edge(996.0, 599.0));
         let resting = PointerWatch {
             holding: false,
             ..leading
