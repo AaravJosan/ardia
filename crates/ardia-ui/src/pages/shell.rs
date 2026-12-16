@@ -10,6 +10,7 @@ use crate::primitives::text_input::{InputStyle, TextInput};
 use crate::primitives::tokens::space;
 
 pub const SEARCH_MAX_WIDTH: f32 = 480.0;
+pub const SEARCH_MIN_WIDTH: f32 = 160.0;
 
 pub fn search_field(
     key: impl Into<SharedString>,
@@ -72,7 +73,7 @@ pub const PAGE_TITLE_NUDGE: f32 = -2.0;
 
 pub fn page_header(
     title: &'static str,
-    search: Option<AnyElement>,
+    search: Option<gpui::Div>,
     actions: Option<AnyElement>,
     p: &Palette,
 ) -> AnyElement {
@@ -85,29 +86,32 @@ pub fn page_header(
         .gap(px(PAGE_TOOLBAR_GAP))
         .child(
             div()
-                .flex_none()
                 .w(px(PAGE_SIDE_WIDTH))
+                .whitespace_nowrap()
                 .relative()
                 .top(px(PAGE_TITLE_NUDGE))
                 .text_size(px(PAGE_TITLE_SIZE))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
-                .child(title),
+                .child(crate::i18n::t(title)),
         )
-        .child(div().flex_1().min_w_0().flex().justify_center().when_some(
-            search,
-            |this, search| {
-                this.child(
-                    crate::primitives::controls::search_box(p, None, search)
-                        .debug_selector(|| "page-search".into())
-                        .w_full()
-                        .max_w(px(SEARCH_MAX_WIDTH)),
-                )
-            },
-        ))
         .child(
             div()
-                .flex_none()
+                .flex_1()
+                .min_w(px(SEARCH_MIN_WIDTH))
+                .flex()
+                .justify_center()
+                .when_some(search, |this, search| {
+                    this.child(
+                        search
+                            .debug_selector(|| "page-search".into())
+                            .w_full()
+                            .max_w(px(SEARCH_MAX_WIDTH)),
+                    )
+                }),
+        )
+        .child(
+            div()
                 .w(px(PAGE_SIDE_WIDTH))
                 .flex()
                 .justify_end()

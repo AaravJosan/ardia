@@ -35,10 +35,6 @@ use crate::primitives::text_input::TextInput;
 use crate::primitives::virtual_list::{self, VirtualItem, virtual_list};
 use crate::window::chrome::Chrome;
 
-pub const PAGE_TOOLBAR_HEIGHT: f32 = 64.0;
-pub const PAGE_TOOLBAR_PAD: f32 = space::XXXL;
-pub const PAGE_SIDE_WIDTH: f32 = 200.0;
-pub const SEARCH_MAX_WIDTH: f32 = 480.0;
 pub const MENU_WIDTH: f32 = 240.0;
 const DROP_TARGET_ALPHA: f32 = 0x40 as f32 / 255.0;
 
@@ -863,40 +859,12 @@ fn header(
             )
             .into_any_element()
     };
-    div()
-        .flex_none()
-        .h(px(PAGE_TOOLBAR_HEIGHT))
-        .px(px(PAGE_TOOLBAR_PAD))
-        .flex()
-        .items_center()
-        .gap(px(space::XL))
-        .child(
-            div()
-                .w(px(PAGE_SIDE_WIDTH))
-                .flex_none()
-                .text_size(px(crate::primitives::tokens::type_size::display()))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .child(crate::i18n::t("Bookmarks")),
-        )
-        .child(
-            div().flex_1().flex().justify_center().child(
-                crate::primitives::controls::search_field_box(search, &p)
-                    .w_full()
-                    .max_w(px(SEARCH_MAX_WIDTH)),
-            ),
-        )
-        .child(
-            div()
-                .w(px(PAGE_SIDE_WIDTH))
-                .flex_none()
-                .flex()
-                .justify_end()
-                .items_center()
-                .gap(px(space::M))
-                .child(actions),
-        )
-        .into_any_element()
+    super::shell::page_header(
+        "Bookmarks",
+        Some(crate::primitives::controls::search_field_box(search, &p)),
+        Some(actions),
+        &p,
+    )
 }
 
 fn folder_tree(

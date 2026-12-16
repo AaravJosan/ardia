@@ -580,7 +580,12 @@ impl RenderOnce for DownloadsPage {
                 )
                 .into_any_element()
         });
-        let header = page_header("Downloads", Some(search.into_any_element()), clear_all, &p);
+        let header = page_header(
+            "Downloads",
+            Some(crate::primitives::controls::search_box(&p, None, search)),
+            clear_all,
+            &p,
+        );
         let body = if indices.is_empty() {
             empty_state(
                 Icon::ArrowDownCircle,

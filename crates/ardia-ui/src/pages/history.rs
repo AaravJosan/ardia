@@ -645,7 +645,11 @@ impl RenderOnce for HistoryPage {
             .child(search.clone());
         let header = page_header(
             "History",
-            Some(header_search.into_any_element()),
+            Some(crate::primitives::controls::search_box(
+                &p,
+                None,
+                header_search,
+            )),
             Some(actions),
             &p,
         );
