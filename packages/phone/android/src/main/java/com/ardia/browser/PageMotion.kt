@@ -35,25 +35,22 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
     var direction = ScrollDirection.Up
         private set
     private var anchor = 0.0
-    private var lastOffset = Double.NaN
-    private var lastMillis = 0L
     private var endOffset: Double? = null
     private var endExtension = 0
+    private var unfoldingUntil = Long.MIN_VALUE
     private var settlesUntil = Long.MIN_VALUE
     private var fingerY = 0.0
+    private var fingerVelocity = 0.0
     private var dragDirection: ScrollDirection? = null
 
     fun offer(offset: Double, atEnd: Boolean, nowMillis: Long): ScrollDirection? {
-        val elapsed = nowMillis - lastMillis
-        val velocity = if (lastOffset.isFinite() && elapsed in 1..250) (offset - lastOffset) * 1_000 / elapsed else 0.0
-        lastOffset = offset
-        lastMillis = nowMillis
         if (offset <= 0) {
             endOffset = null
             anchor = 0.0
             return update(ScrollDirection.Up)
         }
         if (atEnd) {
+            if (direction == ScrollDirection.Down) unfoldingUntil = nowMillis + resizeSettleMillis
             endOffset = offset
             endExtension = 0
         }
@@ -63,7 +60,7 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
             return update(ScrollDirection.Up)
         }
         endOffset = null
-        val delta = offset - anchor + velocity * PROJECTION_SECONDS
+        val delta = offset - anchor + fingerVelocity * PROJECTION_SECONDS
         val heading = if (delta > 0) ScrollDirection.Down else ScrollDirection.Up
         val movedByResize = nowMillis < settlesUntil && heading != dragDirection
         if (movedByResize) {
@@ -80,7 +77,9 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
     }
 
     fun resized(nowMillis: Long, heightChange: Int) {
-        if (endOffset != null) endExtension = max(0, endExtension - heightChange)
+        if (heightChange > 0 || (anchor == endOffset && nowMillis < unfoldingUntil)) {
+            endExtension = max(0, endExtension - heightChange)
+        }
         settlesUntil = nowMillis + resizeSettleMillis
         dragDirection = null
     }
@@ -88,9 +87,11 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
     fun touched(y: Double) {
         settlesUntil = Long.MIN_VALUE
         fingerY = y
+        fingerVelocity = 0.0
     }
 
-    fun dragged(y: Double) {
+    fun dragged(y: Double, velocity: Double = 0.0) {
+        fingerVelocity = velocity
         val travel = fingerY - y
         if (abs(travel) <= threshold) return
         dragDirection = if (travel > 0) ScrollDirection.Down else ScrollDirection.Up
@@ -98,6 +99,7 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
     }
 
     fun released() {
+        fingerVelocity = 0.0
         dragDirection = null
     }
 
@@ -110,7 +112,6 @@ class ScrollDirectionTracker(private val threshold: Double = 24.0, private val r
 
     fun moveAnchor(offset: Double) {
         anchor = offset
-        lastOffset = Double.NaN
         endOffset = null
     }
 

@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -692,8 +693,11 @@ internal class WebViewPage(
         web.setFindListener { ordinal, count, isDone ->
             if (findQuery.isNotEmpty()) mutableFind.value = FindResult(findQuery, if (count == 0) -1 else ordinal, count, isDone)
         }
+        var velocityTracker: VelocityTracker? = null
         web.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain()
                 lastTouchX = event.x
                 lastTouchY = event.y
                 pageTouched.value = true
@@ -705,12 +709,19 @@ internal class WebViewPage(
                     scrollSource = ROOT_SCROLLER
                 }
             }
-            if (event.actionMasked == MotionEvent.ACTION_MOVE) scrollTracker.dragged(event.rawY.toDouble())
+            val tracker = velocityTracker
+            tracker?.addMovement(event)
+            if (event.actionMasked == MotionEvent.ACTION_MOVE && tracker != null) {
+                tracker.computeCurrentVelocity(1_000)
+                scrollTracker.dragged(event.rawY.toDouble(), -tracker.yVelocity.toDouble())
+            }
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 if (pageTouched.value) {
                     touchReleasedAt = SystemClock.uptimeMillis()
                     pageTouched.value = false
                 }
+                tracker?.recycle()
+                velocityTracker = null
                 scrollTracker.released()
             }
             false

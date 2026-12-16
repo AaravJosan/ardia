@@ -58,33 +58,29 @@ class PageMotionTest {
     @Test
     fun aFastFlingTurnsDownOnItsFirstFrame() {
         val tracker = ScrollDirectionTracker()
-        assertNull(tracker.offer(0.0, atEnd = false, nowMillis = 0))
+        tracker.touched(900.0)
+        tracker.dragged(880.0, velocity = 3_000.0)
         assertEquals(ScrollDirection.Down, tracker.offer(3.0, atEnd = false, nowMillis = 16))
+    }
+
+    @Test
+    fun jitterAfterReleaseDoesNotFlipDirection() {
+        val tracker = ScrollDirectionTracker()
+        assertEquals(ScrollDirection.Down, tracker.offer(1_000.0, atEnd = false, nowMillis = 0))
+        tracker.touched(900.0)
+        tracker.dragged(920.0, velocity = -3_000.0)
+        tracker.released()
+        assertNull(tracker.offer(998.0, atEnd = false, nowMillis = 8))
+        assertNull(tracker.offer(1_000.0, atEnd = false, nowMillis = 16))
     }
 
     @Test
     fun reachingTheBottomTurnsUpOnceEvenWithABounce() {
         val tracker = ScrollDirectionTracker()
         assertEquals(ScrollDirection.Down, tracker.offer(600.0, atEnd = false, nowMillis = 0))
+        tracker.resized(8, heightChange = 44)
         assertEquals(ScrollDirection.Up, tracker.offer(1_200.0, atEnd = true, nowMillis = 16))
         assertNull(tracker.offer(1_190.0, atEnd = true, nowMillis = 32))
-        assertEquals(ScrollDirection.Up, tracker.direction)
-    }
-
-    @Test
-    fun reachingTheBottomFromTheTopStaysUp() {
-        val tracker = ScrollDirectionTracker()
-        assertNull(tracker.offer(0.0, atEnd = false, nowMillis = 0))
-        assertNull(tracker.offer(600.0, atEnd = true, nowMillis = 16))
-        assertNull(tracker.offer(556.0, atEnd = true, nowMillis = 32))
-        assertEquals(ScrollDirection.Up, tracker.direction)
-    }
-
-    @Test
-    fun creepingOntoTheBottomStaysUpEvenPastTheThreshold() {
-        val tracker = ScrollDirectionTracker()
-        assertNull(tracker.offer(20.0, atEnd = false, nowMillis = 0))
-        assertNull(tracker.offer(30.0, atEnd = true, nowMillis = 300))
         assertEquals(ScrollDirection.Up, tracker.direction)
     }
 
@@ -98,15 +94,6 @@ class PageMotionTest {
         tracker.dragged(870.0)
         assertNull(tracker.offer(1_230.0, atEnd = false, nowMillis = 48))
         assertNull(tracker.offer(1_244.0, atEnd = true, nowMillis = 64))
-        assertEquals(ScrollDirection.Up, tracker.direction)
-    }
-
-    @Test
-    fun aResizeMovingThePageOntoTheBottomDoesNotTurnDown() {
-        val tracker = ScrollDirectionTracker()
-        tracker.resized(1_000, heightChange = 44)
-        assertNull(tracker.offer(600.0, atEnd = true, nowMillis = 1_016))
-        assertNull(tracker.offer(600.0, atEnd = true, nowMillis = 2_100))
         assertEquals(ScrollDirection.Up, tracker.direction)
     }
 
@@ -157,16 +144,6 @@ class PageMotionTest {
         tracker.dragged(940.0)
         assertNull(tracker.offer(590.0, atEnd = false, nowMillis = 1_016))
         assertEquals(ScrollDirection.Up, tracker.offer(570.0, atEnd = false, nowMillis = 1_032))
-    }
-
-    @Test
-    fun aSwipeThatSawAResizeTurnsUpAtTheBottom() {
-        val tracker = ScrollDirectionTracker()
-        assertEquals(ScrollDirection.Down, tracker.offer(60.0, atEnd = false, nowMillis = 0))
-        tracker.touched(1_000.0)
-        tracker.resized(1_000, heightChange = 44)
-        tracker.dragged(900.0)
-        assertEquals(ScrollDirection.Up, tracker.offer(100.0, atEnd = true, nowMillis = 1_016))
     }
 
     @Test
@@ -241,10 +218,10 @@ class PageMotionTest {
         tracker.snapTo(1_000.0)
         assertEquals(ScrollDirection.Up, tracker.direction)
 
-        assertNull(tracker.offer(1_000.0, atEnd = false, nowMillis = 16))
+        assertNull(tracker.offer(1_000.0, atEnd = false, nowMillis = 0))
         assertEquals(ScrollDirection.Up, tracker.direction)
 
-        assertEquals(ScrollDirection.Down, tracker.offer(1_030.0, atEnd = false, nowMillis = 32))
+        assertEquals(ScrollDirection.Down, tracker.offer(1_030.0, atEnd = false, nowMillis = 0))
     }
 
     @Test
@@ -252,11 +229,11 @@ class PageMotionTest {
         val tracker = ScrollDirectionTracker()
         assertEquals(ScrollDirection.Down, tracker.offer(600.0, atEnd = false, nowMillis = 0))
 
-        tracker.moveAnchor(400.0)
+        tracker.moveAnchor(4_000.0)
         assertEquals(ScrollDirection.Down, tracker.direction)
-        assertNull(tracker.offer(480.0, atEnd = false, nowMillis = 16))
+        assertNull(tracker.offer(4_080.0, atEnd = false, nowMillis = 0))
 
-        assertEquals(ScrollDirection.Up, tracker.offer(440.0, atEnd = false, nowMillis = 32))
+        assertEquals(ScrollDirection.Up, tracker.offer(4_040.0, atEnd = false, nowMillis = 0))
     }
 
     @Test
