@@ -22,17 +22,17 @@ struct LibraryView: View {
 
   var body: some View {
     NavigationStack(path: $path) {
-      let title = showsPicker ? "" : section.title
       Group {
         switch section {
         case .history: HistoryList()
-        case .bookmarks: BookmarksList(parent: nil, title: title)
+        case .bookmarks: BookmarksList(parent: nil, title: nil)
         case .readingList: ReadingListView()
         case .downloads: DownloadsList(version: downloadsVersion)
         }
       }
-      .navigationTitle(title)
+      .navigationTitle(section.title)
       .navigationBarTitleDisplayMode(.inline)
+      .toolbar(removing: showsPicker ? .title : nil)
       .navigationDestination(for: BookmarkNode.self) { folder in
         BookmarksList(parent: folder.id, title: folder.displayTitle)
       }
