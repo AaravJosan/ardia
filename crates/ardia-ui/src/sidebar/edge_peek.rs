@@ -14,7 +14,7 @@ pub use crate::sidebar::tab_strip::PEEK_CLOSE_DELAY;
 
 pub const EDGE_REACH: f32 = 24.0;
 
-pub const OUTER_EDGE_DWELL: Duration = Duration::from_millis(1000);
+pub const OUTER_EDGE_DWELL: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SidebarEdgeWatch {
@@ -967,11 +967,20 @@ mod tests {
     }
 
     #[test]
+    fn the_outer_edge_dwell_closes_within_three_hundred_milliseconds() {
+        let now = Instant::now();
+        let mut edge = drawn_peek(now);
+        edge.left_past_outer_edge(now);
+        assert!(!edge.due(now + Duration::from_millis(299), false));
+        assert!(edge.due(now + Duration::from_millis(300), false));
+    }
+
+    #[test]
     fn coming_back_to_the_sidebar_cancels_the_dwell() {
         let now = Instant::now();
         let mut edge = drawn_peek(now);
         edge.left_past_outer_edge(now);
-        let back = now + Duration::from_millis(400);
+        let back = now + OUTER_EDGE_DWELL / 2;
         assert!(!edge.strip(true, true, true, back).opened);
         assert_eq!(edge.gate.hide_at(), None);
         assert!(!edge.dwelling());
