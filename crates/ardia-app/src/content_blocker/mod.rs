@@ -28,7 +28,7 @@ use futures::channel::oneshot;
 use serde_json::{Value, json};
 
 pub use grammar::{MAX_HIDING_FILTER, hidden_list, hiding_filter, savable_picked_selector};
-pub use launch::{LAUNCH_READ_FOR, LAUNCH_READ_LONGEST_WAIT, slow_start_wait};
+pub use launch::{LAUNCH_READ_FOR, LAUNCH_READ_LONGEST_WAIT, LAUNCH_RECOVERY_FOR, slow_start_wait};
 pub use migration::migrate_legacy_storage;
 pub use scripts::{is_blocked_page, opens_behind};
 

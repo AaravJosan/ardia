@@ -7,10 +7,8 @@ use crate::coordinator::AppCoordinator;
 
 use super::{OP_SECONDS, bundled_version, unavailable};
 
-#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-pub const LAUNCH_READ_FOR: Duration = Duration::from_secs(180);
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 pub const LAUNCH_READ_FOR: Duration = Duration::from_secs(16);
+pub const LAUNCH_RECOVERY_FOR: Duration = Duration::from_secs(180);
 pub const LAUNCH_READ_LONGEST_WAIT: Duration = Duration::from_secs(8);
 
 pub fn slow_start_wait(retry: u32) -> Duration {
@@ -45,13 +43,14 @@ impl AppCoordinator {
                 .take()
                 .unwrap_or_else(|| clock.now() + LAUNCH_READ_FOR)
         };
+        let recover_until = deadline + LAUNCH_RECOVERY_FOR.saturating_sub(LAUNCH_READ_FOR);
         let reading = LaunchReading(me.clone());
         self.spawn(async move {
             let _reading = reading;
             for attempt in 0.. {
                 if attempt > 0 {
                     let due = clock.now() + slow_start_wait(attempt - 1);
-                    if due >= deadline {
+                    if due >= recover_until {
                         break;
                     }
                     if let Some(me) = me.upgrade() {
@@ -82,10 +81,17 @@ impl AppCoordinator {
                     }
                     ardia_telemetry::counts::count("content_blocker_launch_read_retried");
                 }
-                if clock.now() >= deadline {
+                let now = clock.now();
+                if now >= recover_until {
                     break;
                 }
-                let Some(read) = coordinator.read_content_blocker(Some(deadline)) else {
+                let window = if now < deadline {
+                    deadline
+                } else {
+                    coordinator.publish_launch_read_timed_out();
+                    recover_until
+                };
+                let Some(read) = coordinator.read_content_blocker(Some(window)) else {
                     return;
                 };
                 drop(coordinator);
@@ -95,25 +101,31 @@ impl AppCoordinator {
             }
             if let Some(coordinator) = me.upgrade()
                 && !coordinator.is_shutting_down()
-                && let Some(extension) = coordinator.blocker_extension()
             {
-                let version = bundled_version(Some(&extension));
-                let published = {
-                    let mut bridge = coordinator.bridge.lock();
-                    if bridge.blocker.view.is_none() {
-                        bridge.blocker.view =
-                            Some(unavailable(version, "the launch read timed out".into()));
-                        true
-                    } else {
-                        false
-                    }
-                };
-                if published {
-                    coordinator.signal.emit(HostTopics::SITE);
-                }
+                coordinator.publish_launch_read_timed_out();
             }
             ardia_telemetry::counts::count("content_blocker_launch_read_gave_up");
         });
+    }
+
+    fn publish_launch_read_timed_out(&self) {
+        let Some(extension) = self.blocker_extension() else {
+            return;
+        };
+        let version = bundled_version(Some(&extension));
+        let published = {
+            let mut bridge = self.bridge.lock();
+            if bridge.blocker.view.is_none() {
+                bridge.blocker.view =
+                    Some(unavailable(version, "the launch read timed out".into()));
+                true
+            } else {
+                false
+            }
+        };
+        if published {
+            self.signal.emit(HostTopics::SITE);
+        }
     }
 }
 
