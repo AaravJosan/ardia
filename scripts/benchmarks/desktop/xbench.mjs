@@ -507,7 +507,8 @@ class Instance {
     return { totalMB: total, processes: snap.length, outsideTree: snap.filter((u) => !u.inTree).length, kinds, renderers };
   }
   async launch(url) {
-    if (spawnSync("pgrep", ["-f", `^${this.info.exe.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`]).status === 0) throw new Error(`a ${this.name} instance is still running`);
+    this.main = `^${this.info.exe.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`;
+    if (spawnSync("pgrep", ["-f", this.main]).status === 0) throw new Error(`a ${this.name} instance is still running`);
     if ((await this.cdp.get("/json/version"))) throw new Error(`port ${port} is already taken`);
     if (this.b.readOnly) {
       let writable = true;
@@ -523,15 +524,14 @@ class Instance {
     const argv = ["-g", "-n", ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), "-a", this.app, ...(url ? [url] : []), "--args", ...this.args()];
     this.front = probe("state").front;
     this.t0 = Date.now();
+    live.add(this);
     execFileSync("open", argv);
-    const main = `^${this.info.exe.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`;
     for (let i = 0; i < 1000 && !this.pid; i++) {
-      const r = spawnSync("pgrep", ["-f", main], { encoding: "utf8" });
+      const r = spawnSync("pgrep", ["-f", this.main], { encoding: "utf8" });
       if (r.status === 0) this.pid = +r.stdout.trim().split("\n")[0];
       else await sleep(5);
     }
     if (!this.pid) throw new Error(`${this.name} didn't start`);
-    live.add(this);
     this.window = new Promise((done) => {
       const p = spawn(acperfBin(), ["waitwindow", String(this.pid), "60"], { stdio: ["ignore", "pipe", "ignore"] });
       let said = "";
@@ -563,6 +563,13 @@ class Instance {
     return now !== this.front && this.ownPids().some((p) => p.pid === now) ? now : 0;
   }
   async quit() {
+    if (!this.pid && live.has(this)) {
+      for (const end = Date.now() + 10_000; !this.pid && Date.now() < end; ) {
+        const r = spawnSync("pgrep", ["-f", this.main], { encoding: "utf8" });
+        if (r.status === 0) this.pid = +r.stdout.trim().split("\n")[0];
+        else await sleep(100);
+      }
+    }
     const pids = () => this.ownPids().map((p) => p.pid);
     let left = pids();
     if (left.length) {
@@ -651,9 +658,10 @@ async function makeTemplate(name) {
     writeFileSync(join(dir, "home/data/onboarding.json"), JSON.stringify({ version: 1, completedAt: 1 }));
   }
   log(`making ${name}'s template profile`);
-  const app = await new Instance(name, dir).launch(null);
+  const app = new Instance(name, dir);
   let version;
   try {
+    await app.launch(null);
     version = await app.ready();
     await app.hold(3000);
     await app.cdp.call("Target.createTarget", { url: pageUrl("seed") });
@@ -663,7 +671,7 @@ async function makeTemplate(name) {
     const left = (await app.cdp.pages()).map((t) => t.url);
     writeFileSync(join(dir, "template.json"), JSON.stringify({ made: new Date().toISOString(), browser: version.Browser, userAgent: version["User-Agent"], pages: left, info: app.info }, null, 2));
   } finally {
-    await app.quit();
+    if (live.has(app)) await app.quit();
   }
   if (isArdia(name)) fixArdiaSession(join(dir, "home/data/session.json"));
   for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) rmSync(join(dir, "home/udd", f), { force: true });
@@ -1218,11 +1226,14 @@ async function signin(names) {
     mkdirSync(home, { recursive: true });
     const app = new Instance(name, dirname(resolve(home)));
     app.home = resolve(home);
-    await app.launch(null);
-    log(`${name} is open (pid ${app.pid}) on ${app.home}: sign in, then quit it (⌘Q)`);
-    const deadline = Date.now() + +opt.deadline * 60_000;
-    while (app.alive() && Date.now() < deadline) await sleep(1000);
-    await app.quit();
+    try {
+      await app.launch(null);
+      log(`${name} is open (pid ${app.pid}) on ${app.home}: sign in, then quit it (⌘Q)`);
+      const deadline = Date.now() + +opt.deadline * 60_000;
+      while (app.alive() && Date.now() < deadline) await sleep(1000);
+    } finally {
+      if (live.has(app)) await app.quit();
+    }
     log(`${name} quit; its HOME is ${app.home}`);
   }
 }

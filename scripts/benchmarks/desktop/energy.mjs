@@ -446,6 +446,7 @@ class Instance {
     if (this.b.guardPrefs) this.prefs = new PrefsGuard(this.info.id).save();
     const argv = ["-g", "-n", ...Object.entries(this.env()).flatMap(([k, v]) => ["--env", `${k}=${v}`]), "-a", this.app, "--args", ...this.args()];
     this.t0 = Date.now();
+    live.add(this);
     execFileSync("open", argv);
     for (let i = 0; i < 400 && !this.pid; i++) {
       const r = spawnSync("pgrep", ["-f", exeRe(this.info.exe)], { encoding: "utf8" });
@@ -453,7 +454,6 @@ class Instance {
       else await sleep(25);
     }
     if (!this.pid) throw new Error(`${this.name} didn't start`);
-    live.add(this);
     for (const end = Date.now() + 60_000; Date.now() < end; await sleep(100)) {
       if (!this.alive()) throw new Error(`${this.name} died at launch`);
       if (await this.cdp.browser().catch(() => null)) return this;
@@ -569,8 +569,9 @@ async function makeTemplate(name) {
     writeFileSync(join(dir, "home/data/onboarding.json"), JSON.stringify({ version: 1, completedAt: 1 }));
   }
   log(`making ${name}'s template profile`);
-  const app = await new Instance(name, dir, "visible").launch();
+  const app = new Instance(name, dir, "visible");
   try {
+    await app.launch();
     await app.hold(3000);
     await app.cdp.call("Target.createTarget", { url: "https://en.wikipedia.org/wiki/Main_Page" });
     await app.hold(90_000);
@@ -578,7 +579,7 @@ async function makeTemplate(name) {
     await app.hold(5000);
     writeFileSync(join(dir, "template.json"), JSON.stringify({ made: new Date().toISOString(), browser: app.cdp.version?.Browser, info: app.info }, null, 2));
   } finally {
-    await app.quit();
+    if (live.has(app)) await app.quit();
   }
   if (isArdia(name)) fixArdiaSession(join(dir, "home/data/session.json"));
   for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) rmSync(join(dir, "home/udd", f), { force: true });

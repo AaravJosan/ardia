@@ -539,6 +539,8 @@ class Instance {
       ...(this.gpui ? { AC_MARK_METAL: "1", ARDIA_TEST_INPUT: "1" } : {}),
       ...(this.turns ? { AC_BENCH_TURNS: "1" } : {}),
     }, ...extra.map((e) => ({ [e.slice(0, e.indexOf("="))]: e.slice(e.indexOf("=") + 1) }))));
+    this.main = main;
+    live.add(this);
     execFileSync("open", ["-g", "-n", ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), this.app,
       "--args", "--mute-audio", ...(process.env.BENCH_ALLOW_APP_NAP ? [] : ["-NSAppSleepDisabled", "YES"])]);
     for (let i = 0; i < 400 && !this.pid; i++) {
@@ -547,7 +549,6 @@ class Instance {
       else await sleep(5);
     }
     if (!this.pid) throw new Error("the app didn't start");
-    live.add(this);
     const w = acperf("waitwindow", String(this.pid), "60");
     this.windowAt = w.code === 0 ? +w.out : NaN;
     if (this.gpui) {
@@ -621,6 +622,14 @@ class Instance {
     this.cdp.close();
     this.ctl?.close();
     live.delete(this);
+    if (!this.pid && this.main) {
+      for (const end = Date.now() + 10_000; !this.pid && Date.now() < end; ) {
+        const r = spawnSync("pgrep", ["-f", this.main], { encoding: "utf8" });
+        if (r.status === 0) this.pid = +r.stdout.trim().split("\n")[0];
+        else await sleep(100);
+      }
+      if (this.pid) await this.confirmOwnBrowser().catch(() => {});
+    }
     if (!this.pid) return;
     const app = realpathSync(this.app);
     if (!this.confirmed && listenerPid(this.port) === this.pid) this.confirmed = true;
@@ -712,9 +721,10 @@ async function makeTemplate(side) {
     writeFileSync(join(dir, "session.json"), JSON.stringify(gpuiSeedSession(`${base()}/static?id=seed`, {}, { secondProfileUrl: opt.quick ? `${base()}/static?id=work` : null })));
     writeGpuiAccess(dir);
   }
-  const app = await new Instance(side, dir).launch();
+  const app = new Instance(side, dir);
   const waited = {};
   try {
+    await app.launch();
     if (side.gpui) await app.pageState("id=seed", 30_000, (s) => s.fcp);
     else {
       await app.run(`const w = ${WINDOW}; ac.store.getState().newTab(w, { url: "${base()}/static?id=seed" }); return w;`);
