@@ -179,6 +179,8 @@ fn gsettings_family(value: &str) -> Option<String> {
             continue;
         }
         description.push(match chars.next()? {
+            'a' => '\x07',
+            'b' => '\x08',
             'n' | 'r' | 't' | 'v' | 'f' => ' ',
             escape @ ('u' | 'U') => {
                 let digits = if escape == 'u' { 4 } else { 8 };
@@ -450,7 +452,10 @@ mod tests {
             let exe = std::env::current_exe().unwrap();
             let output = std::process::Command::new(&exe)
                 .env("XDG_CACHE_HOME", exe.parent().unwrap().join("test-cache"))
-                .arg("generic_families_resolve_to_installed_faces")
+                .args([
+                    "--exact",
+                    "linux::desktop_font::tests::generic_families_resolve_to_installed_faces",
+                ])
                 .env("FONTCONFIG_FILE", config)
                 .output()
                 .unwrap();
@@ -494,6 +499,7 @@ mod tests {
             (r#""O'Brien \"Studio\" 11""#, "O'Brien \"Studio\""),
             (r"'Studio\\North 11'", r"Studio\North"),
             (r"'Café\tSans 11'", "Café Sans"),
+            (r"'Studio\a\bSans 11'", "Studio\x07\x08Sans"),
             (r"'Font\u200dName 11'", "Font\u{200d}Name"),
             ("\"'Studio' 11\"", "'Studio'"),
         ] {
