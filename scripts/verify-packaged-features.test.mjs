@@ -968,6 +968,18 @@ test("uboReady and DevTools sends leave no timer holding Node open until their d
   assert.equal(liveTimers(), before, `uboReady and send left ${liveTimers() - before} timers running, so a smoke that awaits them lingers until their 20 s deadline`);
 });
 
+test("uboReady accepts a fractional deadline", async () => {
+  const devtools = await silentDevtools({
+    targets: [{ id: "ubo", ...UBO_TARGET }],
+    answers: { "Runtime.evaluate": { result: { type: "string", value: "ready" } } },
+  });
+  try {
+    assert.equal(await uboReady(devtools.port, { until: Date.now() + 4999.5 }), "ready");
+  } finally {
+    await devtools.close();
+  }
+});
+
 for (const crashOn of ["Inspector.enable", "Page.navigate", "Runtime.evaluate"]) {
   test(`a Settings renderer crash during ${crashOn} fails even if a retry would pass`, async () => {
     const rendered = { url: "chrome://settings/", readyState: "complete", main: true };
