@@ -386,7 +386,7 @@ impl Msg {
                     if installable.is_empty() && crate::host_data::has_crx_path(&paths) {
                         let toast = crate::popovers::toast::toast(
                             crate::i18n::t(
-                                "Couldn't add the extension: Drop the .crx file by itself.",
+                                "Couldn't add the extension: Drop .crx files without other files.",
                             ),
                             ardia_state::windows::ToastKind::Error,
                             None,

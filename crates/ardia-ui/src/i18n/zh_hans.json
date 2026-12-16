@@ -481,7 +481,7 @@
  "Copy Words": "拷贝恢复短语",
  "Correct Spelling Automatically": "自动纠正拼写",
  "Couldn't add the extension": "无法添加扩展程序",
- "Couldn't add the extension: Drop the .crx file by itself.": "无法添加扩展程序：请单独拖放 .crx 文件。",
+ "Couldn't add the extension: Drop .crx files without other files.": "无法添加扩展程序：请不要将 .crx 文件与其他文件一起拖放。",
  "Couldn't check github.com sign-in.": "无法检查 github.com 的登录状态。",
  "Couldn't confirm that the change was saved. It may still appear in the list in a moment.": "无法确认更改是否已保存。它可能稍后会出现在列表中。",
  "Couldn't connect": "无法连接",

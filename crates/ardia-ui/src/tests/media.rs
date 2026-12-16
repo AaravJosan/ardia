@@ -713,7 +713,7 @@ fn a_mixed_crx_drop_on_a_sidebar_tab_shows_an_error_without_opening_tabs(cx: &mu
     let toasts = &state.window(browser.window.as_str()).unwrap().chrome.toasts;
     assert!(toasts.iter().any(|toast| {
         toast.kind == ardia_state::windows::ToastKind::Error
-            && toast.message == "Couldn't add the extension: Drop the .crx file by itself."
+            && toast.message == "Couldn't add the extension: Drop .crx files without other files."
     }));
 }
 
