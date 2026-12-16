@@ -1086,7 +1086,9 @@ async function waitUntil(test, timeoutMs, what, exited) {
   }
 }
 
-export const NEW_TAB_KEYS = ["-s", "1000", "-k", "Shift_L", "-s", "200", "-M", "ctrl", "-k", "t", "-m", "ctrl"];
+export const NEW_TAB_KEYS = ["-s", "1000", "-M", "ctrl", "-k", "t", "-m", "ctrl"];
+
+export const PAGE_TYPING_KEYS = ["-s", "1000", "-k", "Shift_L", "-s", "200", "-d", "30", TYPED_TEXT, "-"];
 
 const SWAY_VIEW_TYPES = new Set(["con", "floating_con"]);
 
@@ -1222,7 +1224,7 @@ export async function verifyWaylandPage({ sway, server, outRoot, runtime, pids, 
     const received = (finished) => waitUntil(() => finished() || typed() === TYPED_TEXT || (typed() ?? "").length > TYPED_TEXT.length, tools.stageTimeoutMs ?? 15_000, `the page to see '${TYPED_TEXT}' typed`, exited).catch((error) => {
       throw new Error(`keyboard: ${error.message} (it holds '${typed() ?? ""}')`);
     });
-    await runTool(tools.wtype ?? "wtype", ["-s", "1000", "-k", "Shift_L", "-s", "200", "-d", "30", TYPED_TEXT, "-"], env, "wtype", 60_000, received);
+    await runTool(tools.wtype ?? "wtype", PAGE_TYPING_KEYS, env, "wtype", 60_000, received);
     await waitTick(500);
     const inputs = server.events("input");
     if (typed() !== TYPED_TEXT) throw new Error(`keyboard: wtype typed '${TYPED_TEXT}' once, but the field holds '${typed()}'`);

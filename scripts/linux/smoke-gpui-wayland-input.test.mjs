@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { NEW_TAB_KEYS, TYPED_TEXT, focusedSwayView, parseArgs, runSmoke, verifyWaylandChromeInput } from "./smoke-gpui.mjs";
+import { NEW_TAB_KEYS, PAGE_TYPING_KEYS, TYPED_TEXT, focusedSwayView, parseArgs, runSmoke, verifyWaylandChromeInput } from "./smoke-gpui.mjs";
 import { test } from "node:test";
-import { makeTempDir, alive, fakeSway, fakeSwaymsg, fakeWtype, swayTree, waylandApp, waylandOptions, failingWaylandSmoke } from "./smoke-gpui-fixtures.mjs";
+import { WTYPE_MODIFIER_KEYS, wtypeKeycodes, makeTempDir, alive, fakeSway, fakeSwaymsg, fakeWtype, swayTree, waylandApp, waylandOptions, failingWaylandSmoke } from "./smoke-gpui-fixtures.mjs";
 
 test("a nearest engine's input gap with no web page open is a warning, and the smoke goes on to the page", async (t) => {
   const dir = makeTempDir(t);
@@ -100,9 +100,40 @@ test("Ctrl+T with no web page open waits for sway to focus Ardia's window before
   assert.ok(res.results.includes("PASS  chrome input: with no web page open, wtype typed Ctrl+T into Ardia and it opened a tab (0 -> 1)"), res.results.join("\n"));
 });
 
-test("Ctrl+T wakes the virtual keyboard with a Shift tap before the chord", () => {
-  assert.deepEqual(NEW_TAB_KEYS.slice(0, 6), ["-s", "1000", "-k", "Shift_L", "-s", "200"]);
-  assert.deepEqual(NEW_TAB_KEYS.slice(6), ["-M", "ctrl", "-k", "t", "-m", "ctrl"]);
+test("wtypeKeycodes numbers keys the way wtype builds its keymap, in first-use order from 1", () => {
+  assert.deepEqual(wtypeKeycodes(["-s", "1000", "-M", "ctrl", "-k", "t", "-m", "ctrl"]), [{ name: "t", code: 1 }]);
+  assert.deepEqual(wtypeKeycodes(["-k", "Shift_L", "-d", "30", "aba", "-"]), [{ name: "Shift_L", code: 1 }, { name: "a", code: 2 }, { name: "b", code: 3 }, { name: "a", code: 2 }]);
+  assert.deepEqual(wtypeKeycodes(["-k", "t", "t"]), [{ name: "t", code: 1 }, { name: "t", code: 2 }]);
+});
+
+test("a key Ardia claims from the Ctrl+T wtype can only alias a modifier the page's wtype presses first, since wtype sends every key at time 0", () => {
+  const modifiers = new Set(WTYPE_MODIFIER_KEYS);
+  const claimed = wtypeKeycodes(NEW_TAB_KEYS).filter((key) => !modifiers.has(key.name));
+  assert.deepEqual(claimed, [{ name: "t", code: 1 }]);
+  const page = wtypeKeycodes(PAGE_TYPING_KEYS);
+  for (const key of claimed) {
+    const aliased = page.find((pressed) => pressed.code === key.code);
+    assert.ok(!aliased || modifiers.has(aliased.name), `Ctrl+T's '${key.name}' (keycode ${key.code}) would swallow the page's first '${aliased?.name}'`);
+  }
+  assert.deepEqual(page.map((key) => key.name).join(""), `Shift_L${TYPED_TEXT}`);
+});
+
+test("a key Ardia still holds a claim on swallows the first page letter wtype types at that keycode, as on CI", async (t) => {
+  await failingWaylandSmoke(t, (dir) => {
+    writeFileSync(join(dir, "claimed-keycodes"), JSON.stringify([wtypeKeycodes(PAGE_TYPING_KEYS)[1].code]));
+    return { stageTimeoutMs: 400 };
+  }, new RegExp(`keyboard: timed out after 400 ms waiting for the page to see '${TYPED_TEXT}' typed \\(it holds '${TYPED_TEXT.slice(1)}'\\)`));
+});
+
+test("the Ctrl+T check leaves Ardia a claim only on the keycode the page's wtype spends on Shift", async (t) => {
+  const dir = makeTempDir(t);
+  const out = join(dir, "out");
+  const procRoot = join(dir, "proc");
+  writeFileSync(join(waylandApp(dir, procRoot), "libwayland-client.so.0"), "so");
+  const res = await runSmoke(waylandOptions(dir, out, procRoot));
+  assert.equal(res.ok, true, res.results.join("\n"));
+  assert.ok(res.results.includes(`PASS  keyboard: wtype typed '${TYPED_TEXT}' through a virtual keyboard and the focused field holds it exactly once (${TYPED_TEXT.length} input events)`), res.results.join("\n"));
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "claimed-keycodes"), "utf8")), []);
 });
 
 test("a window sway never focuses fails the Wayland smoke before wtype types Ctrl+T", async (t) => {
