@@ -140,6 +140,7 @@ mod macos {
     static MENU_PERFORM_NEXT: AtomicUsize = AtomicUsize::new(0);
 
     unsafe extern "C" {
+        fn class_getClassMethod(class: *const AnyClass, selector: Sel) -> *mut c_void;
         fn class_getInstanceMethod(class: *const AnyClass, selector: Sel) -> *mut c_void;
         fn method_setImplementation(
             method: *mut c_void,
@@ -1054,6 +1055,73 @@ mod macos {
         Ok(())
     }
 
+    fn eisu_and_kana_go_to_the_input_methods_key_bindings() -> Result<(), String> {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+        extern "C" fn record(_: &AnyClass, _: Sel, _: *mut AnyObject) -> Bool {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+            Bool::NO
+        }
+
+        struct KeyBindingCapture {
+            method: *mut c_void,
+            previous: *const c_void,
+        }
+
+        impl Drop for KeyBindingCapture {
+            fn drop(&mut self) {
+                unsafe { method_setImplementation(self.method, self.previous) };
+            }
+        }
+
+        let selector = sel!(processInputKeyBindings:);
+        let method = unsafe { class_getClassMethod(class!(NSTextInputContext), selector) };
+        if method.is_null() {
+            return Ok(());
+        }
+        let (hooks, _) = install()?;
+        let platform = MacPlatform::new_attached();
+        let host = host_window(class!(NSWindow));
+        hooks.attach(&native(&host)).map_err(|e| e.to_string())?;
+        let (window, gpui_view) = open_hosted(&platform, 75, &host, None)?;
+        let key_down = Rc::new(Cell::new(false));
+        window.on_input(Box::new({
+            let key_down = key_down.clone();
+            move |input| {
+                if matches!(input, PlatformInput::KeyDown(_)) {
+                    key_down.set(true);
+                }
+                DispatchEventResult::default()
+            }
+        }));
+        let accepted: Bool = unsafe { msg_send![&*host, makeFirstResponder: gpui_view] };
+        ensure(accepted.as_bool(), "GPUI accepts first responder")?;
+        let send = |code| unsafe {
+            let event = key_event(&host, c" ", code, false);
+            let _: () = msg_send![gpui_view, keyDown: &*event];
+        };
+        CALLS.store(0, Ordering::Relaxed);
+        let capture = KeyBindingCapture {
+            method,
+            previous: unsafe { method_setImplementation(method, record as *const c_void) },
+        };
+        send(0x66);
+        send(0x68);
+        let calls = CALLS.load(Ordering::Relaxed);
+        let reached_gpui = key_down.get();
+        send(49);
+        let after_space = CALLS.load(Ordering::Relaxed);
+        drop(capture);
+        drop(window);
+        run_main_queue(0.2);
+        drop(hooks);
+        ensure(
+            calls == 2 && !reached_gpui,
+            format!("英数 and かな made {calls} input method calls, GPUI KeyDown={reached_gpui}"),
+        )?;
+        ensure(after_space == 2, "space triggered input key bindings")
+    }
+
     fn hosted_window_delivers_control_release_while_appkit_owns_first_responder()
     -> Result<(), String> {
         use ardia_engine::Modifiers;
@@ -1515,7 +1583,7 @@ mod macos {
 
     pub fn run() -> i32 {
         let _app: *mut AnyObject = unsafe { msg_send![class!(NSApplication), sharedApplication] };
-        let checks: [(&str, Check); 13] = [
+        let checks: [(&str, Check); 14] = [
             (
                 "hooks install once and track windows",
                 hooks_install_once_and_track_windows,
@@ -1523,6 +1591,10 @@ mod macos {
             (
                 "GPUI routes input through a plain host window",
                 gpui_routes_input_through_a_plain_host_window,
+            ),
+            (
+                "英数 and かな go to the input method's key bindings",
+                eisu_and_kana_go_to_the_input_methods_key_bindings,
             ),
             (
                 "the hosted window delivers Control release while AppKit owns first responder",
