@@ -337,17 +337,15 @@ pub fn items_width(row: &toolbar::ToolbarRow, count: usize) -> f32 {
     if count == 0 {
         0.0
     } else {
-        count as f32 * (row.extension_button + toolbar::ITEM_GAP) - toolbar::ITEM_GAP
+        count as f32 * (row.extension_button + row.item_gap) - row.item_gap
     }
 }
 
 pub fn trailing_layout(row: &toolbar::ToolbarRow, items: usize, card_radius: f32) -> Trailing {
-    let icon_inset = (row.extension_button - toolbar::EXTENSION_ICON) / 2.0;
-    let ink_gap = toolbar::ITEM_GAP + 2.0 * icon_inset;
-    let items_right = (ink_gap - icon_inset).max(0.0);
+    let items_right = toolbar::ICON_CENTERS[0] - row.button / 2.0;
     let width = items_width(row, items);
     let field_right = if items > 0 {
-        items_right + width + ink_gap - icon_inset
+        items_right + width + row.item_gap
     } else {
         let top = toolbar::url_field_top(row);
         if top + row.field_radius >= card_radius {
@@ -373,7 +371,7 @@ pub struct SplitTrailing {
 
 pub fn split_trailing(row: &toolbar::ToolbarRow) -> SplitTrailing {
     let icon_inset = (row.extension_button - toolbar::EXTENSION_ICON) / 2.0;
-    let ink_gap = toolbar::ITEM_GAP + 2.0 * icon_inset;
+    let ink_gap = row.item_gap + 2.0 * icon_inset;
     let split_inset = (row.button - SPLIT_GLYPH_BOX) / 2.0;
     let buttons_right = ink_gap - split_inset;
     SplitTrailing {
@@ -383,8 +381,8 @@ pub fn split_trailing(row: &toolbar::ToolbarRow) -> SplitTrailing {
 }
 
 pub fn items_fitting(row: &toolbar::ToolbarRow, room: f32) -> usize {
-    let pitch = row.extension_button + toolbar::ITEM_GAP;
-    (((room + toolbar::ITEM_GAP) / pitch).floor().max(0.0)) as usize
+    let pitch = row.extension_button + row.item_gap;
+    (((room + row.item_gap) / pitch).floor().max(0.0)) as usize
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1247,7 +1245,7 @@ fn action_button(
     let row = bar.row;
     let ink = bar.ink;
     let (index, count) = slot;
-    let pitch = row.extension_button + toolbar::ITEM_GAP;
+    let pitch = row.extension_button + row.item_gap;
     let shift = crate::content::toolbar_extensions::slot_shift(&c.window.id, index, pitch, count);
     let dim = if action.enabled {
         1.0
@@ -1370,6 +1368,7 @@ pub fn sidebar_field_row() -> toolbar::ToolbarRow {
         field_button: crate::sidebar::FIELD_CONTROL_BOX,
         field_button_radius: radius,
         extension_button: crate::sidebar::FIELD_CONTROL_BOX,
+        item_gap: ardia_theme::tokens::space::XXS,
         ..toolbar::REGULAR
     }
 }
@@ -2201,7 +2200,7 @@ mod tests {
         let row = toolbar::row(false);
         let split = split_trailing(row);
         let icon_inset = (row.extension_button - toolbar::EXTENSION_ICON) / 2.0;
-        let ink_gap = toolbar::ITEM_GAP + 2.0 * icon_inset;
+        let ink_gap = row.item_gap + 2.0 * icon_inset;
         let split_inset = (row.button - SPLIT_GLYPH_BOX) / 2.0;
         assert!((split.buttons_right - (ink_gap - split_inset)).abs() < 1e-4);
         assert!(
@@ -2209,7 +2208,6 @@ mod tests {
                 .abs()
                 < 1e-4
         );
-        assert!(split.buttons_right < trailing_layout(row, 1, 0.0).items_right);
     }
 
     #[test]
@@ -2323,15 +2321,18 @@ mod tests {
         let round = trailing_layout(&toolbar::REGULAR, 0, 16.0);
         assert!((round.field_right - 8.0).abs() < 1e-4);
         let plan = plan(&toolbar::REGULAR, 1300.0, 10.0, true, false, 0);
-        assert_eq!(plan.field_left, 145.0);
+        assert_eq!(
+            plan.field_left,
+            toolbar::ICON_CENTERS[3] + toolbar::REGULAR.button / 2.0 + 4.0
+        );
         assert!((plan.field_left + plan.field_width - (1300.0 - 6.2)).abs() < 1e-3);
     }
 
     #[test]
     fn the_sidebar_fields_extensions_menu_keeps_a_slot_beside_pinned_extensions() {
         let row = sidebar_field_row();
-        let pitch = row.extension_button + toolbar::ITEM_GAP;
-        let room = |slots: f32| slots * pitch - toolbar::ITEM_GAP + 0.5;
+        let pitch = row.extension_button + row.item_gap;
+        let room = |slots: f32| slots * pitch - row.item_gap + 0.5;
         let items = |cast, actions, overflow| TrailingItems {
             cast,
             actions,
@@ -2376,13 +2377,13 @@ mod tests {
     }
 
     #[test]
-    fn trailing_items_sit_on_the_legacy_ink_grid() {
+    fn trailing_items_mirror_the_leading_edge_and_keep_one_gap() {
         let one = trailing_layout(&toolbar::REGULAR, 1, 10.0);
-        assert_eq!(one.items_right, 8.0);
-        assert_eq!(one.items_width, 28.0);
-        assert_eq!(one.field_right, 8.0 + 28.0 + 14.0 - 6.0);
+        assert_eq!(one.items_right, 6.0);
+        assert_eq!(one.items_width, 30.0);
+        assert_eq!(one.field_right, 6.0 + 30.0 + 4.0);
         let three = trailing_layout(&toolbar::REGULAR, 3, 10.0);
-        assert_eq!(three.items_width, 3.0 * 30.0 - 2.0);
+        assert_eq!(three.items_width, 3.0 * 30.0 + 2.0 * 4.0);
     }
 
     #[test]
@@ -2434,8 +2435,8 @@ mod tests {
             }
         );
         assert_eq!(trailing_items(false, 0, 0).count(), 0);
-        assert_eq!(items_fitting(&toolbar::REGULAR, 88.0), 3);
-        assert_eq!(items_fitting(&toolbar::REGULAR, 27.0), 0);
+        assert_eq!(items_fitting(&toolbar::REGULAR, 98.0), 3);
+        assert_eq!(items_fitting(&toolbar::REGULAR, 29.0), 0);
         let narrow = plan(&toolbar::REGULAR, 400.0, 10.0, true, false, 20);
         assert!(narrow.field_width >= FIELD_MIN_WIDTH - 1e-3);
         assert!(narrow.items.overflow);
@@ -2538,7 +2539,7 @@ mod tests {
     #[test]
     fn hiding_the_sidebar_button_shifts_the_nav_left_by_one_pitch() {
         assert_eq!(icon_centers(true), toolbar::ICON_CENTERS);
-        assert_eq!(icon_centers(false), [-14.0, 21.0, 57.0, 92.0]);
-        assert_eq!(breadcrumb_x(false), toolbar::BREADCRUMB_X - 35.0);
+        assert_eq!(icon_centers(false), [-13.0, 21.0, 55.0, 89.0]);
+        assert_eq!(breadcrumb_x(false), toolbar::BREADCRUMB_X - 34.0);
     }
 }

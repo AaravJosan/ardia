@@ -572,7 +572,7 @@ fn field_accessories(
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(ardia_theme::layout::toolbar::ITEM_GAP))
+            .gap(px(crate::content::toolbar::sidebar_field_row().item_gap))
             .child(extensions)
             .into_any_element(),
     )

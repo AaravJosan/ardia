@@ -980,7 +980,7 @@ mod tests {
 
     #[test]
     fn the_row_beside_downloads_moves_right_only_when_it_must() {
-        assert_eq!(side_room_beside_downloads(), 43.0);
+        assert_eq!(side_room_beside_downloads(), 41.0);
         assert_eq!(dots_row_left_inset(240.0, 48.0, 43.0), 0.0);
         assert_eq!(dots_row_left_inset(160.0, 104.0, 43.0), 30.0);
         assert_eq!(dots_row_left_inset(100.0, 104.0, 43.0), 43.0);

@@ -436,18 +436,20 @@ pub mod toolbar {
         pub field_button: f32,
         pub field_button_radius: f32,
         pub extension_button: f32,
+        pub item_gap: f32,
     }
 
     pub const REGULAR: ToolbarRow = ToolbarRow {
         height: 41.0,
         center: 21.2,
-        button: 30.0,
-        button_radius: crate::tokens::radius::TOOLBAR,
+        button: crate::tokens::icon_button::TOOLBAR.box_size,
+        button_radius: crate::tokens::icon_button::TOOLBAR_RADIUS,
         field: 30.0,
         field_radius: crate::tokens::radius::TILE,
         field_button: 24.0,
         field_button_radius: crate::tokens::concentric(crate::tokens::radius::TILE, 3.),
-        extension_button: 28.0,
+        extension_button: crate::tokens::icon_button::TOOLBAR.box_size,
+        item_gap: crate::tokens::icon_button::TOOLBAR_GAP,
     };
 
     pub const COMPACT: ToolbarRow = ToolbarRow {
@@ -460,13 +462,17 @@ pub mod toolbar {
         field_button: 18.0,
         field_button_radius: crate::tokens::concentric(crate::tokens::radius::CONTROL, 2.),
         extension_button: 22.0,
+        item_gap: crate::tokens::space::XXS,
     };
 
-    pub const ICON_CENTERS: [f32; 4] = [21.0, 56.0, 92.0, 127.0];
-    pub const GLYPH: f32 = 13.0;
-    pub const BREADCRUMB_X: f32 = 153.0;
+    const PITCH: f32 = crate::tokens::icon_button::TOOLBAR_PITCH;
+    pub const ICON_CENTERS: [f32; 4] = [21.0, 21.0 + PITCH, 21.0 + 2.0 * PITCH, 21.0 + 3.0 * PITCH];
+    pub const GLYPH: f32 = crate::tokens::icon_button::TOOLBAR.glyph;
+    pub const BREADCRUMB_X: f32 = ICON_CENTERS[3]
+        + crate::tokens::icon_button::TOOLBAR.box_size / 2.0
+        + crate::tokens::icon_button::TOOLBAR_GAP
+        + 8.0;
     pub const EXTENSION_ICON: f32 = 16.0;
-    pub const ITEM_GAP: f32 = 2.0;
 
     pub const fn row(compact: bool) -> &'static ToolbarRow {
         if compact { &COMPACT } else { &REGULAR }
