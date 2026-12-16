@@ -27,6 +27,7 @@ import {
   EXTENSIONS_PROBE,
   UBO_ID,
   spawnPlan,
+  cdpTargets,
   checkExtensionsPage,
   checkSettingsPage,
   classify,
@@ -968,13 +969,14 @@ test("uboReady and DevTools sends leave no timer holding Node open until their d
   assert.equal(liveTimers(), before, `uboReady and send left ${liveTimers() - before} timers running, so a smoke that awaits them lingers until their 20 s deadline`);
 });
 
-test("uboReady accepts a fractional deadline", async () => {
+test("uboReady and the target list accept a fractional deadline", async () => {
   const devtools = await silentDevtools({
     targets: [{ id: "ubo", ...UBO_TARGET }],
     answers: { "Runtime.evaluate": { result: { type: "string", value: "ready" } } },
   });
   try {
     assert.equal(await uboReady(devtools.port, { until: Date.now() + 4999.5 }), "ready");
+    assert.equal((await cdpTargets(devtools.port, Date.now() + 999.5)).length, 1);
   } finally {
     await devtools.close();
   }
