@@ -7,6 +7,7 @@ use ardia_ui::{MockUiHost, OnboardingRecord, OpenWindowTarget, UiHost};
 #[derive(Debug, PartialEq)]
 enum Preview {
     Browser,
+    Tabs(ardia_state::model::TabLayout),
     Bookmarks,
     HoverCard,
     Components,
@@ -65,6 +66,12 @@ impl NtpCard {
 fn preview(args: &[String]) -> Result<Preview> {
     let (step, source) = match args {
         [name] if name == "bookmarks" => return Ok(Preview::Bookmarks),
+        [name, layout] if name == "browser" && layout == "sidebar" => {
+            return Ok(Preview::Tabs(ardia_state::model::TabLayout::Sidebar));
+        }
+        [name, layout] if name == "browser" && layout == "tabs" => {
+            return Ok(Preview::Tabs(ardia_state::model::TabLayout::Top));
+        }
         [name] if name == "browser" => return Ok(Preview::Browser),
         [name, card] if name == "browser" && card == "hover-card" => {
             return Ok(Preview::HoverCard);
@@ -86,7 +93,7 @@ fn preview(args: &[String]) -> Result<Preview> {
         [step] => (step.as_str(), None),
         [step, source] => (step.as_str(), Some(source)),
         _ => bail!(
-            "expected browser [hover-card], components, glass, settings, bookmarks, ntp [ask | check-in | postcard | personalize] or an onboarding step and optional source"
+            "expected browser [hover-card | sidebar | tabs], components, glass, settings, bookmarks, ntp [ask | check-in | postcard | personalize] or an onboarding step and optional source"
         ),
     };
     match Step::from_key(step) {
@@ -132,6 +139,44 @@ fn open(preview: Preview, cx: &mut gpui::App) -> Result<()> {
     let window_id = host
         .open_window(WindowKind::Main, url.as_deref())
         .context("opening the in-memory browser")?;
+    if let Preview::Tabs(layout) = preview {
+        use ardia_state::{Action, NewTab, actions::PageUpdate, model::TabPin};
+        host.dispatch(Action::SetTabLayout {
+            window: Some(window_id.clone()),
+            layout,
+        });
+        for (title, domain, pin, audible) in [
+            ("GitHub", "github.com", Some(TabPin::TILE), false),
+            ("Calendar", "calendar.google.com", Some(TabPin::TILE), false),
+            ("Inbox", "mail.google.com", Some(TabPin::TILE), false),
+            ("Design library", "figma.com", Some(TabPin::Row), false),
+            ("Focus playlist", "music.apple.com", None, true),
+            ("Release notes", "ardia.dev", None, false),
+            ("Apple Design", "developer.apple.com", None, false),
+        ] {
+            let tab = host
+                .store()
+                .dispatch(Action::NewTab {
+                    window: window_id.clone(),
+                    tab: NewTab {
+                        url: Some(format!("https://{domain}/")),
+                        pin,
+                        ..Default::default()
+                    },
+                })
+                .context("create preview tab")?
+                .tab
+                .context("missing preview tab")?;
+            host.dispatch(Action::UpdatePage {
+                tab,
+                update: PageUpdate {
+                    title: Some(title.into()),
+                    audible: Some(audible),
+                    ..Default::default()
+                },
+            });
+        }
+    }
     if let Preview::NewTab(card) = preview {
         host.stage(|staged| staged.ntp_extras = Some(card.extras()));
         if card == NtpCard::Personalize {
@@ -212,16 +257,18 @@ fn open(preview: Preview, cx: &mut gpui::App) -> Result<()> {
                 cx,
             )
         }
-        Preview::Browser | Preview::Calibration | Preview::Components | Preview::NewTab(_) => {
-            ardia_ui::open_browser_window(
-                host,
-                OpenWindowTarget {
-                    window_id,
-                    ..Default::default()
-                },
-                cx,
-            )
-        }
+        Preview::Browser
+        | Preview::Tabs(_)
+        | Preview::Calibration
+        | Preview::Components
+        | Preview::NewTab(_) => ardia_ui::open_browser_window(
+            host,
+            OpenWindowTarget {
+                window_id,
+                ..Default::default()
+            },
+            cx,
+        ),
         Preview::Settings => ardia_ui::open_settings_window(host, cx),
         Preview::Onboarding(record) => {
             if let Some(record) = record {
@@ -252,6 +299,21 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_layout_previews_preserve_the_tabs_onboarding_step() {
+        use ardia_state::model::TabLayout;
+        for (name, layout) in [("sidebar", TabLayout::Sidebar), ("tabs", TabLayout::Top)] {
+            assert_eq!(
+                preview(&["browser".into(), name.into()]).unwrap(),
+                Preview::Tabs(layout)
+            );
+        }
+        assert!(matches!(
+            preview(&["tabs".into()]),
+            Ok(Preview::Onboarding(Some(_)))
+        ));
+    }
 
     #[test]
     fn glass_opens_calibration() {

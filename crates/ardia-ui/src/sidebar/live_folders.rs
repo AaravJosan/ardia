@@ -1,3 +1,4 @@
+use crate::primitives::controls::TabControl;
 pub mod glyphs;
 pub mod rows;
 
@@ -455,13 +456,13 @@ fn live_item_row(x: &Ctx, item: &Item, in_stack: bool) -> AnyElement {
         let reset = c.emit.click(Msg::Store(Action::ReturnToPinnedUrl {
             tab: tab.unwrap_or_else(|| TabId::new("")),
         }));
-        div()
-            .id(SharedString::from(format!("live-reset:{}", item.id)))
-            .a11y_button("Back to Pinned URL")
+        let reset_button = TabControl::icon(
+            SharedString::from(format!("live-reset:{}", item.id)),
+            "Back to Pinned URL",
+            16.,
+        );
+        reset_button
             .group("live-reset")
-            .relative()
-            .flex_none()
-            .size(px(16.))
             .on_click(move |e, w, cx| {
                 cx.stop_propagation();
                 reset(e, w, cx);
@@ -520,32 +521,20 @@ fn live_item_row(x: &Ctx, item: &Item, in_stack: bool) -> AnyElement {
     let key = GroupId::new(hover_key.clone());
     let key_for_hover = key.clone();
     let reserve = stacked.is_some() || slot_rest.is_some();
-    let row = div()
-        .id(row_id("live-row", &hover_key))
-        .debug_selector(|| "live-item-row".into())
-        .relative()
-        .flex_none()
-        .h(px(sidebar::row_height()))
-        .pl(px(sidebar::ROW_CONTENT_LEFT + indent))
-        .pr(px(sidebar::ROW_TRAILING))
-        .rounded(px(row_look::chrome_radius()))
-        .flex()
-        .items_center()
-        .gap(px(sidebar::DIA_ROW_TITLE_GAP))
-        .when_some(fill.rest, |this, f| this.bg(f))
-        .when_some(fill.border, |this, hairline| {
-            this.child(crate::sidebar::tab_row::row_hairline(hairline))
-        })
-        .when(fill.glow, |this| {
-            this.child(crate::primitives::outer_glow::outer_glow(
-                px(row_look::chrome_radius()),
-                row_look::selected_glow(c),
-            ))
-        })
-        .when(completion.is_none(), |this| {
-            this.when_some(fill.hover, |this, f| this.hover(move |s| s.bg(f)))
-                .when_some(fill.pressed, |this, f| this.active(move |s| s.bg(f)))
-        })
+    let item_row = crate::sidebar::tab_row::paint_row(
+        crate::sidebar::tab_row::row_frame(row_id("live-row", &hover_key), indent)
+            .debug_selector(|| "live-item-row".into())
+            .gap(px(sidebar::DIA_ROW_TITLE_GAP)),
+        fill,
+        if fill.glow {
+            row_look::selected_glow(c)
+        } else {
+            Vec::new()
+        },
+        completion.is_none(),
+        None,
+    );
+    let row = item_row
         .on_click(open)
         .on_mouse_down(MouseButton::Right, menu)
         .when(unread, |this| {
@@ -665,14 +654,9 @@ fn section_title(c: &Chrome, title: &str) -> AnyElement {
 
 fn list_row(c: &Chrome, id: String, height: f32, clickable: bool) -> gpui::Stateful<gpui::Div> {
     let p = *c.p;
-    div()
-        .id(SharedString::from(id))
+    TabControl::frame(SharedString::from(id), height, row_look::chrome_radius())
         .flex_none()
-        .h(px(height))
         .pl(px(sidebar::ROW_CONTENT_LEFT))
-        .rounded(px(8.))
-        .flex()
-        .items_center()
         .when(clickable, |this| this.hover(move |s| s.bg(p.row_hover)))
 }
 
@@ -960,23 +944,25 @@ fn header(x: &Ctx) -> AnyElement {
                 })
                 .when_some(error, |this, (kind, source)| {
                     this.child(
-                        div()
-                            .id(SharedString::from(format!("live-warning:{}", folder.id)))
-                            .a11y_button(rows::error_text(kind, source))
-                            .aria_description("Resolves the warning")
-                            .on_click(send(
-                                x.sink,
-                                LiveCommand::FixError {
-                                    folder: folder.id.clone(),
-                                },
-                            ))
-                            .child(glyph(
-                                sf("exclamationmark.triangle.fill", Icon::WarningFill),
-                                10.,
-                                18.,
-                                x.colors.pending,
-                                SymbolWeight::Regular,
-                            )),
+                        TabControl::icon(
+                            SharedString::from(format!("live-warning:{}", folder.id)),
+                            rows::error_text(kind, source),
+                            18.,
+                        )
+                        .aria_description("Resolves the warning")
+                        .on_click(send(
+                            x.sink,
+                            LiveCommand::FixError {
+                                folder: folder.id.clone(),
+                            },
+                        ))
+                        .child(glyph(
+                            sf("exclamationmark.triangle.fill", Icon::WarningFill),
+                            10.,
+                            18.,
+                            x.colors.pending,
+                            SymbolWeight::Regular,
+                        )),
                     )
                 })
                 .into_any_element()
@@ -1017,17 +1003,18 @@ fn header(x: &Ctx) -> AnyElement {
             );
         }
     };
-    div()
-        .id(row_id("live-header", &folder.id))
+    let header = TabControl::action(
+        row_id("live-header", &folder.id),
+        folder.name.clone(),
+        sidebar::row_height(),
+        GROUP_INNER_RADIUS,
+    );
+    header
         .debug_selector(|| "live-folder-header".into())
         .relative()
         .flex_none()
-        .h(px(sidebar::row_height()))
         .pl(px(sidebar::ROW_CONTENT_LEFT))
         .pr(px(sidebar::ROW_TRAILING))
-        .rounded(px(GROUP_INNER_RADIUS))
-        .flex()
-        .items_center()
         .on_hover({
             let redraw = crate::window::panes::redraw_part();
             crate::sidebar::scroll_hold::held_hover(

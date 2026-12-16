@@ -1,3 +1,4 @@
+use crate::primitives::controls::TabControl;
 mod drag_snapshot;
 mod insets;
 mod slots;
@@ -383,22 +384,14 @@ fn selected_shape_on(
             .h(px(ITEM_HEIGHT))
             .rounded(px(tab_radius()))
             .border(px(CHIP_HAIRLINE))
-            .border_color(if p.dark {
-                gpui::white().opacity(0.15)
-            } else {
-                gpui::black().opacity(0.08)
-            })
+            .border_color(p.tab_selected_border)
             .bg(p.card)
             .into_any_element();
     }
     let fills = selected_fills(p, band, container, false);
     let grid = selected_grid(width, device);
     let container_wash = container.and_then(|mark| selected_container_wash(mark, &grid));
-    let rim = if p.dark {
-        gpui::white().opacity(0x3B as f32 / 255.0)
-    } else {
-        gpui::white().opacity(0xFA as f32 / 255.0)
-    };
+    let rim = p.tab_selected_border;
     let flare = |x: f32, right: bool, color: Hsla| {
         let outer = grid.flare * 2.0;
         div()
@@ -506,23 +499,14 @@ pub(crate) fn chip_row(
     hoverable: bool,
     inset: Option<f32>,
 ) -> gpui::Stateful<gpui::Div> {
-    let p = *p;
-    div()
-        .id(id)
+    TabControl::frame(id, ITEM_HEIGHT, tab_radius())
         .absolute()
         .left_0()
         .right_0()
         .top(px(ITEM_TOP))
-        .h(px(ITEM_HEIGHT))
-        .flex()
-        .items_center()
         .pl(px(inset.unwrap_or(CHIP_PAD_LEFT)))
         .pr(px(inset.unwrap_or(CHIP_PAD_RIGHT)))
-        .rounded(px(tab_radius()))
-        .when(hoverable, move |this| {
-            this.hover(move |s| s.bg(p.tab_hover))
-                .active(move |s| s.bg(p.tab_pressed))
-        })
+        .when(hoverable, |row| TabControl::interactive(row, p))
 }
 
 pub const CLOSE_AFTER_SELECT: std::time::Duration = std::time::Duration::from_millis(500);
@@ -1466,7 +1450,7 @@ fn native_tab_chip(c: &Chrome, tab: &Tab, width: f32, tuck: Option<TabId>) -> An
                 crate::sidebar::tab_row::SpeakerBadge {
                     id: "strip-mute",
                     size: (16., 16.),
-                    radius: 4.,
+                    radius: tab_close_radius(),
                     backing: None,
                 },
                 glyph,
@@ -1789,8 +1773,13 @@ fn folder_member(c: &Chrome, id: &GroupId, tabs: &[TabId], tab_width: f32) -> An
     let menu_group = id.clone();
     let actions_emit = c.emit.clone();
     let actions_group = id.clone();
-    let face = div()
-        .id(SharedString::from(format!("strip-folder:{id}")))
+    let button = TabControl::action(
+        SharedString::from(format!("strip-folder:{id}")),
+        label.clone(),
+        FOLDER_HEIGHT,
+        tab_radius(),
+    );
+    let face = button
         .debug_selector({
             let id = id.clone();
             move || format!("strip-folder:{id}")
@@ -1798,12 +1787,8 @@ fn folder_member(c: &Chrome, id: &GroupId, tabs: &[TabId], tab_width: f32) -> An
         .absolute()
         .left_0()
         .top(px(MID - FOLDER_HEIGHT / 2.0))
-        .h(px(FOLDER_HEIGHT))
         .pl(px(FOLDER_PAD_LEFT))
         .pr(px(FOLDER_PAD_RIGHT))
-        .flex()
-        .items_center()
-        .rounded(px(8.))
         .border(px(CHIP_HAIRLINE))
         .border_color(if bare {
             gpui::transparent_black()
@@ -2076,11 +2061,7 @@ fn strip_group(c: &Chrome, g: GroupView, ctx: &StripCtx, measures: &Measures) ->
         },
         |t| t.opacity(GROUP_TRAY_HOVER_ALPHA),
     );
-    let divider = if p.dark {
-        gpui::white().opacity(0.16)
-    } else {
-        gpui::black().opacity(0.12)
-    };
+    let divider = p.group_border;
     let fill_group = SharedString::from(format!("strip-group-chip:{id}"));
     let name = group_name(c.state, id);
     let natural = measured(&name, 12.0);
@@ -2928,22 +2909,20 @@ fn dock_folder_cell(
     let menu_emit = c.emit.clone();
     let click_folder = folder.id.clone();
     let menu_folder = folder.id.clone();
-    let face = div()
-        .id(SharedString::from(format!(
-            "strip-dock-folder-face:{}",
-            folder.id
-        )))
+    let button = TabControl::action(
+        SharedString::from(format!("strip-dock-folder-face:{}", folder.id)),
+        label.clone(),
+        ITEM_HEIGHT - 1.0 - PINNED_FACE_INSET * 2.0,
+        pinned_face_radius(),
+    );
+    let face = button
         .debug_selector(|| "strip-dock-folder".into())
         .group(group.clone())
         .absolute()
         .left(px(PINNED_FACE_INSET))
         .top(px(PINNED_FACE_INSET))
         .w(px(PINNED_CELL - PINNED_FACE_INSET * 2.0))
-        .h(px(ITEM_HEIGHT - 1.0 - PINNED_FACE_INSET * 2.0))
-        .rounded(px(pinned_face_radius()))
         .continuous_corners()
-        .flex()
-        .items_center()
         .justify_center()
         .when(glass, |this| {
             this.child(crate::primitives::glass_states::stateful_glass_in(
@@ -3024,6 +3003,13 @@ fn new_tab_buttons(c: &Chrome, count: Option<AnyElement>) -> AnyElement {
         }
     };
     let overflow_emit = c.emit.clone();
+    let new_tab_button = TabControl::new_tab(
+        "strip-new-tab",
+        ITEM_HEIGHT,
+        tab_radius(),
+        &p,
+        row_look::quiet(c),
+    );
     let show_tab_menu_button = c.state.settings.show_tab_menu_button;
     div()
         .id("strip-new-tab-row")
@@ -3031,15 +3017,14 @@ fn new_tab_buttons(c: &Chrome, count: Option<AnyElement>) -> AnyElement {
         .mt(px(ITEM_TOP))
         .flex()
         .child(
-            div()
-                .id("strip-new-tab")
+            new_tab_button
                 .debug_selector(|| "strip-new-tab".into())
                 .on_mouse_down(MouseButton::Right, menu(c.emit.clone()))
                 .child(
                     IconButton::new("strip-new-tab-button", Icon::Plus, c.p)
                         .square(ITEM_HEIGHT, tab_radius())
                         .glyph(NEW_TAB_ICON)
-                        .color(p.text_secondary)
+                        .color(row_look::tokens_of(c).new_tab_icon)
                         .fills(p.tab_hover, p.tab_pressed)
                         .tooltip(tip, c.p)
                         .on_click(move |event, w, cx| {

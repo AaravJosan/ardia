@@ -5,6 +5,8 @@ mod menu;
 mod navigation;
 mod popup_width;
 mod surfaces;
+mod tabs;
+pub(crate) use tabs::TabControl;
 
 use std::rc::Rc;
 

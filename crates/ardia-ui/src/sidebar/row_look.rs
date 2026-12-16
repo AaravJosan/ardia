@@ -144,7 +144,7 @@ pub fn tokens_of(c: &Chrome) -> SidebarTokens {
 
 pub fn tokens_for(look: &Look) -> SidebarTokens {
     let mut tokens = sidebar_tokens(look.p.dark, look.theme.high_contrast_text);
-    if look.theme.adaptive_ink && look.theme.custom.is_some() {
+    if !look.theme.high_contrast_text || (look.theme.adaptive_ink && look.theme.custom.is_some()) {
         tokens.new_tab_label = look.p.text_secondary;
         tokens.new_tab_icon = look.p.icon;
     }
