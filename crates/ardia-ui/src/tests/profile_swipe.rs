@@ -401,6 +401,17 @@ fn strip_let_go(browser: &Browser, cx: &mut TestAppContext) {
         !crate::sidebar::pager::with_pager(&window, |pager| pager.engaged()),
         "the strip lets go of a swipe whose lift went to another view"
     );
+    browser.redraw(cx);
+    assert!(crate::sidebar::pager::settling(&window));
+    for _ in 0..60 {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(16));
+        cx.simulate_display_frame(browser.handle.into());
+        cx.run_until_parked();
+    }
+    assert!(
+        !crate::sidebar::pager::settling(&window),
+        "the window keeps drawing until the strip's pager settles"
+    );
     browser.settle_rows(cx);
     assert!(!crate::sidebar::pager::active(&window));
     let shown = profile_of(browser);
