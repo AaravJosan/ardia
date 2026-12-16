@@ -140,6 +140,7 @@ struct AttachedView {
     container: Retained<NSView>,
     /// Where the view was last placed, or `None` while it is hidden.
     placement: Option<Placement>,
+    background: Option<Rgba>,
     /// Whether the last placement was applied while the view was outside its
     /// container, which leaves the view itself to be placed once it returns.
     placed_while_away: bool,
@@ -723,6 +724,7 @@ pub(super) unsafe fn attach(
         view,
         container,
         placement: None,
+        background: None,
         placed_while_away: false,
         warming: false,
         corner_radii: [0.; 4],
@@ -884,7 +886,7 @@ fn has_overlapping_restack(
 #[derive(Default)]
 pub(super) struct Layout {
     material_order: std::cell::OnceCell<Vec<(MaterialUnit, [f64; 4])>>,
-    placements: Vec<(NativeViewId, Option<Placement>)>,
+    placements: Vec<(NativeViewId, Option<Placement>, Option<Rgba>)>,
     shown: Vec<(DrawOrder, NativeViewId)>,
     shown_rects: Vec<(DrawOrder, NativeViewId, [f64; 4])>,
     backdrop_holes: Vec<[f64; 4]>,
@@ -1025,7 +1027,7 @@ impl super::deferred_presents::Supersedes for Layout {
         let mut placements = older
             .placements
             .into_iter()
-            .filter(|(id, _)| !self.placements.iter().any(|(newer, _)| newer == id))
+            .filter(|(id, _, _)| !self.placements.iter().any(|(newer, _, _)| newer == id))
             .collect::<Vec<_>>();
         placements.append(&mut self.placements);
         Layout {
@@ -1176,6 +1178,10 @@ pub(super) fn plan_layout(
                 Placement::new(&underlay.native_view(native_view), scale_factor, gpui_frame)
                     .map(|placement| (native_view, placement))
             });
+        let background = placement.as_ref().and_then(|(view, _)| {
+            let color = Rgba::from(view.background);
+            (color.a > 0.).then_some(color)
+        });
         if let Some((view, placement)) = placement {
             shown_rects.push((view.order, attached.id, placement.container));
             if placement.alpha >= 1.
@@ -1186,6 +1192,7 @@ pub(super) fn plan_layout(
                 let scale = (placement.container[2] / placement.bounds[0])
                     .max(placement.container[3] / placement.bounds[1]);
                 if state.backdrop.is_some()
+                    && background.is_some_and(|color| color.a >= 1.)
                     && let Some(hole) = backdrop_hole(
                         placement.container,
                         attached.corner_radii.map(|radius| radius * scale),
@@ -1200,8 +1207,11 @@ pub(super) fn plan_layout(
             }
         }
         let placement = placement.map(|(_, placement)| placement);
-        if places_every_view || attached.needs_placement(placement) {
-            placements.push((attached.id, placement));
+        if places_every_view
+            || attached.needs_placement(placement)
+            || attached.background != background
+        {
+            placements.push((attached.id, placement, background));
         }
     }
 
@@ -1307,7 +1317,7 @@ fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layo
             lock.native_views.drew_since_pointer_check = true;
         }
         let mut placements = Vec::new();
-        for (id, placement) in layout.placements {
+        for (id, placement, background) in layout.placements {
             if let Some(attached) = lock
                 .native_views
                 .views
@@ -1316,6 +1326,7 @@ fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layo
             {
                 let had_transform = attached.placement.is_none_or(|old| old.layer.is_some());
                 attached.placement = placement;
+                attached.background = background;
                 attached.placed_while_away = !attached.is_in_container();
                 let was_warming = attached.warming;
                 attached.warming = still_warming(was_warming, placement.as_ref());
@@ -1326,11 +1337,14 @@ fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layo
                 if let Some(corners) = corners {
                     attached.corners = corners;
                 }
+                let square = attached.corners == CornerShape::Square;
                 placements.push((
                     attached.view.clone(),
                     attached.container.clone(),
                     placement,
+                    background,
                     corners,
+                    square,
                     woke,
                     had_transform,
                 ));
@@ -1355,7 +1369,8 @@ fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layo
         )
     };
     let placed_any = !placements.is_empty();
-    for (view, container, placement, corners, woke, had_transform) in placements {
+    for (view, container, placement, background, corners, square, woke, had_transform) in placements
+    {
         if woke {
             set_accessibility_hidden(&container, false);
         }
@@ -1374,6 +1389,7 @@ fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layo
                 if let Some(corners) = corners {
                     with_disabled_actions(|| corners.apply(&container));
                 }
+                apply_container_background(&container, background, square);
                 container.setHidden(false);
             }
             None => {
@@ -1670,6 +1686,27 @@ fn is_in_container(view: &NSView, container: &NSView) -> bool {
 /// back at the size GPUI has since laid out.
 fn place_view(view: &NSView, container: &NSView, placement: &Placement) -> bool {
     place_in_window(view, container, placement, None, true)
+}
+
+fn apply_container_background(container: &NSView, background: Option<Rgba>, square: bool) {
+    container.setWantsLayer(true);
+    let layer: Option<Retained<AnyObject>> = unsafe { msg_send![container, layer] };
+    let Some(layer) = layer else {
+        return;
+    };
+    let opaque = square && background.is_some_and(|color| color.a >= 1.);
+    let color = background.map(|Rgba { r, g, b, a }| {
+        NSColor::colorWithSRGBRed_green_blue_alpha(
+            f64::from(r),
+            f64::from(g),
+            f64::from(b),
+            f64::from(a).clamp(0., 1.),
+        )
+    });
+    with_disabled_actions(|| unsafe {
+        set_layer_color(&layer, color.as_deref());
+        let _: () = msg_send![&*layer, setOpaque: Bool::new(opaque)];
+    });
 }
 
 fn place_in_window(
@@ -4585,6 +4622,7 @@ mod tests {
                 view: page.clone(),
                 container: container.clone(),
                 placement: None,
+                background: None,
                 placed_while_away: false,
                 warming: false,
                 corner_radii: [0.; 4],
@@ -4876,6 +4914,7 @@ mod tests {
                     view: page.clone(),
                     container: container.clone(),
                     placement: Some(placed_at(0.)),
+                    background: None,
                     placed_while_away: false,
                     warming: true,
                     corner_radii: [0.; 4],
@@ -4920,6 +4959,7 @@ mod tests {
                     view: page.clone(),
                     container: container.clone(),
                     placement: None,
+                    background: None,
                     placed_while_away: false,
                     warming: false,
                     corner_radii: [0.; 4],
@@ -5034,6 +5074,7 @@ mod tests {
                     view: page.clone(),
                     container: container.clone(),
                     placement: Some(shown),
+                    background: None,
                     placed_while_away: false,
                     warming: false,
                     corner_radii: [0.; 4],

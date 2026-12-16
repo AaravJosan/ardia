@@ -1372,7 +1372,7 @@ impl LittleArdiaWindowView {
         }
         self.history_menu
             .close_history_of(active.as_ref().map(|tab| &tab.id));
-        let background = self.look.p.card;
+        let background = self.look.page_background();
         let page_had_focus = self.natives.page_holds_focus(window, cx);
         let (page, devtools, dt_layout) = match &active {
             Some(tab) => {

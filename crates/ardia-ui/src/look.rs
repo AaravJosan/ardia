@@ -440,6 +440,10 @@ fn shown_profile(state: &BrowserState, window: &str) -> Option<Arc<Profile>> {
 }
 
 impl Look {
+    pub fn page_background(&self) -> Hsla {
+        hsla(self.treatment.page_background())
+    }
+
     #[cfg(any(debug_assertions, feature = "preview"))]
     pub(crate) fn gallery(theme: Theme, glass_tint: Option<f64>) -> Self {
         use ardia_state::settings::InterfaceStyle;
