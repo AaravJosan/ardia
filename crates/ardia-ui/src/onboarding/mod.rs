@@ -138,6 +138,8 @@ pub struct OnboardingWindowView {
     focus: FocusHandle,
     backdrop: BackdropDriver,
     _focus_lost: gpui::Subscription,
+    _appearance: gpui::Subscription,
+    app_appearance: Option<ardia_state::settings::Appearance>,
     _store: StoreLink,
     _plugins: crate::host_data::HostLink,
 }
@@ -247,9 +249,14 @@ impl OnboardingWindowView {
                     window.focus(&target, cx);
                 }
             }),
+            _appearance: cx.observe_window_appearance(window, |this, window, cx| {
+                this.sync(Topics::SETTINGS, window, cx)
+            }),
+            app_appearance: None,
             _store: store,
             _plugins: plugins_link,
         };
+        view.sync_app_appearance(cx);
         view.refresh_tiles();
         if view.flow.step != Step::Intro {
             let flow_cx = view.context();
@@ -267,6 +274,14 @@ impl OnboardingWindowView {
         view.backdrop.apply(window, now);
         window.focus(&view.focus, cx);
         view
+    }
+
+    fn sync_app_appearance(&mut self, cx: &mut App) {
+        let setting = self.state.settings.appearance;
+        if self.app_appearance != Some(setting) {
+            self.app_appearance = Some(setting);
+            cx.set_window_appearance(crate::look::app_appearance(setting));
+        }
     }
 
     pub fn step(&self) -> Step {
@@ -313,6 +328,7 @@ impl OnboardingWindowView {
         }
         self.refresh_state();
         crate::scale::sync(&self.state, cx);
+        self.sync_app_appearance(cx);
         if self.look.refresh(&self.state, "", window.appearance()) {
             self.backdrop.aim(
                 self.look.backdrop(crate::window::looks_active(window)),
