@@ -34,9 +34,9 @@ use crate::primitives::glass_states::{
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::theme_bridge::hsla;
 use crate::sidebar::pinned_grid::click;
-use crate::sidebar::row_look;
 use crate::sidebar::strip_layout::*;
 use crate::sidebar::tab_row::{drag_payload, plain_press, row_id, tab_press_target};
+use crate::sidebar::{SwipeHandler, row_look, stray_gestures, swipe_handler};
 use crate::window::chrome::{Chrome, TabDrag, TabDragGhost, tab_title};
 use crate::window::layout::Rect;
 
@@ -4000,6 +4000,7 @@ fn strip_items(c: &Chrome, frame: &StripFrame) -> AnyElement {
     };
     let p = *c.p;
     let ring = (left - 4.0, frame.right - 4.0);
+    let swipe: SwipeHandler = std::rc::Rc::new(swipe_handler(c, page_width + flare * 2.0));
     div()
         .id(if frame.floating {
             "tab-strip-floating"
@@ -4010,7 +4011,7 @@ fn strip_items(c: &Chrome, frame: &StripFrame) -> AnyElement {
         .size_full()
         .relative()
         .on_scroll({
-            let swipe = crate::sidebar::swipe_handler(c, page_width + flare * 2.0);
+            let swipe = swipe.clone();
             let strip = scroll.clone();
             let snap_window = c.window.id.clone();
             move |event, window, cx| {
@@ -4120,6 +4121,7 @@ fn strip_items(c: &Chrome, frame: &StripFrame) -> AnyElement {
                 cx,
             )
         })
+        .child(stray_gestures(c.window.id.as_str().to_owned(), swipe))
         .child(measure_probe(probes))
         .child(bounds_probe(
             c.window.id.clone(),

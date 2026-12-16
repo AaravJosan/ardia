@@ -39,9 +39,8 @@ fn two_profiles(cx: &mut TestAppContext) -> TwoProfiles {
     }
 }
 
-fn hold_mid_swipe(browser: &Browser, cx: &mut TestAppContext) {
-    let sidebar = browser.drawn(cx, "sidebar");
-    let at = sidebar.center();
+fn hold_swipe_over(browser: &Browser, cx: &mut TestAppContext, surface: &'static str) {
+    let at = browser.drawn(cx, surface).center();
     let mut visual = browser.visual(cx);
     visual.simulate_mouse_move(at, None, Modifiers::none());
     visual.simulate_event(swipe_event(at, 0.0, gpui::ScrollPhase::Began));
@@ -50,9 +49,15 @@ fn hold_mid_swipe(browser: &Browser, cx: &mut TestAppContext) {
     }
     visual.run_until_parked();
     browser.redraw(cx);
-    let window = browser.window.as_str().to_owned();
-    let position = crate::sidebar::pager::with_pager(&window, |pager| {
-        assert!(pager.tracking(), "the swipe is held mid-gesture");
+    assert!(
+        crate::sidebar::pager::with_pager(browser.window.as_str(), |pager| pager.tracking()),
+        "the swipe is held mid-gesture"
+    );
+}
+
+fn hold_mid_swipe(browser: &Browser, cx: &mut TestAppContext) {
+    hold_swipe_over(browser, cx, "sidebar");
+    let position = crate::sidebar::pager::with_pager(browser.window.as_str(), |pager| {
         pager.position(crate::sidebar::motion_clock::now())
     });
     assert!(position > 0.2 && position < 0.8, "{position}");
@@ -365,6 +370,30 @@ fn swipe_over_strip(browser: &Browser, cx: &mut TestAppContext, dx: f32) {
     visual.simulate_event(swipe_event(at, 0.0, gpui::ScrollPhase::Ended));
     visual.run_until_parked();
     browser.redraw(cx);
+}
+
+#[gpui::test]
+fn a_lift_or_press_over_the_page_ends_a_tab_strip_swipe(cx: &mut TestAppContext) {
+    use crate::sidebar::pager;
+
+    crate::sidebar::motion_clock::step_by_hand();
+    let _clock = SteppedClock;
+    let (browser, _) = top_strip_profiles(cx, 0);
+    let window = browser.window.as_str();
+    for press in [false, true] {
+        hold_swipe_over(&browser, cx, "tab-strip");
+        let page = browser.drawn(cx, "page").center();
+        if press {
+            browser.click_at(cx, page);
+        } else {
+            let mut visual = browser.visual(cx);
+            visual.simulate_mouse_move(page, None, Modifiers::none());
+            visual.simulate_event(swipe_event(page, 0.0, gpui::ScrollPhase::Ended));
+        }
+        assert!(!pager::with_pager(window, |pager| pager.engaged()));
+        browser.settle_rows(cx);
+        assert!(!pager::paging(window));
+    }
 }
 
 #[gpui::test]
