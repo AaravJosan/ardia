@@ -344,8 +344,8 @@ fn control_glass_in(look: &Look, radius: f32, state: GlassState, group: Option<u
         })
 }
 
-pub const DARK_GLASS_LIFT: f32 = 0.063;
-pub const DARK_GLASS_LIFT_TINT: [f32; 3] = [208.0 / 255.0, 224.0 / 255.0, 1.0];
+pub const DARK_GLASS_LIFT: f32 = 0.072;
+pub const DARK_GLASS_LIFT_TINT: [f32; 3] = [1.0, 1.0, 1.0];
 pub const SURFACE_GLASS_RIM: f32 = 1.0;
 pub const SURFACE_GLASS_RIM_DARK: [f32; 2] = [0.25, 0.25];
 pub const SURFACE_GLASS_RIM_LIGHT: [f32; 2] = [1.0, 0.4];
@@ -413,8 +413,8 @@ pub fn surface_glass(fill: RgbaColor, dark: bool, radius: f32) -> Div {
         .children(surface_rim(dark, radius, rim))
 }
 
-pub const SURFACE_EDGE_GLOW: f32 = 0.07;
-pub const SURFACE_EDGE_GLOW_BLUR: f32 = 1.5;
+pub const SURFACE_EDGE_GLOW: f32 = 0.12;
+pub const SURFACE_EDGE_GLOW_BLUR: f32 = 4.0;
 pub const SURFACE_EDGE_GLOW_OFFSET: f32 = 1.0;
 
 pub fn surface_edge_glow() -> Vec<gpui::BoxShadow> {
@@ -601,18 +601,18 @@ mod tests {
 
     #[test]
     fn painted_glass_over_a_dark_card_matches_the_native_measurement() {
-        let theme = Theme::preset(ThemeFamily::Preset(ProfileColor::Green), true);
-        let fill = painted_control_glass_fill(&theme, GlassState::Rest, 0.17);
+        let theme = Theme::preset(ThemeFamily::Preset(ProfileColor::Blue), true);
+        let fill = painted_control_glass_fill(&theme, GlassState::Rest, 0.0);
         let under = 45.0 / 255.0;
         let over = |c: f32, lift: f32| {
             let glassed = under * (1.0 - fill.a) + c * fill.a;
             (glassed + (lift - glassed) * DARK_GLASS_LIFT) * 255.0
         };
         let [lift_r, lift_g, lift_b] = DARK_GLASS_LIFT_TINT;
-        assert!((over(fill.r, lift_r) - 61.0).abs() < 3.0);
+        assert!((over(fill.r, lift_r) - 62.0).abs() < 3.0);
         assert!((over(fill.g, lift_g) - 62.0).abs() < 3.0);
-        assert!((over(fill.b, lift_b) - 65.0).abs() < 3.0);
-        assert!(over(fill.b, lift_b) - over(fill.r, lift_r) > 2.0);
+        assert!((over(fill.b, lift_b) - 62.0).abs() < 3.0);
+        assert!((over(fill.b, lift_b) - over(fill.r, lift_r)).abs() < 1.5);
         let light = Theme::preset(ThemeFamily::Preset(ProfileColor::Green), false);
         let fill = painted_control_glass_fill(&light, GlassState::Rest, 0.17);
         let paper = 254.0 / 255.0;
