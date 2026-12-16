@@ -778,6 +778,20 @@ fn a_pinned_group_tab_keeps_its_pinned_url_when_its_window_s_layout_is_restored(
 }
 
 #[test]
+fn a_page_kept_over_its_pinned_mirror_keeps_its_pinned_url_in_a_pinned_group() {
+    use Op::*;
+    restores_each_window_unchanged(&[
+        OpenWindow(0, false),
+        Pin(43, 2),
+        OpenWindow(1, false),
+        Move(105, 150, 1),
+        Navigate(105),
+        Group(vec![109, 150]),
+    ])
+    .unwrap();
+}
+
+#[test]
 fn moving_a_block_that_names_a_tab_twice_lists_it_once() {
     use Op::*;
     replay(&[

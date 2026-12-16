@@ -911,7 +911,13 @@ impl Tx<'_> {
                         .pinned_url
                         .clone()
                         .filter(|u| !u.is_empty())
-                        .or_else(|| tile.then(|| src.url.clone()))
+                        .or_else(|| {
+                            if tile {
+                                Some(src.url.clone())
+                            } else {
+                                super::pin_homes::pin_home_of(&t, true)
+                            }
+                        })
                         .filter(|u| !u.is_empty());
                     if let Some(home) = pinned_url.as_deref()
                         && t.pinned_url != pinned_url
