@@ -1275,7 +1275,10 @@ pub(super) fn apply_layout(window_state: &Rc<Mutex<MacWindowState>>, layout: Lay
     with_disabled_actions(|| apply_frame_layout(window_state, layout));
 }
 
-fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layout) {
+pub(super) fn with_backdrop(
+    window_state: &Rc<Mutex<MacWindowState>>,
+    apply: impl FnOnce(&mut super::backdrop::Backdrop, &NSView, bool),
+) {
     let backdrop = {
         let mut state = window_state.lock();
         state.backdrop.take().map(|backdrop| {
@@ -1288,14 +1291,20 @@ fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layo
     };
     if let Some((mut backdrop, host, looks_key)) = backdrop {
         if let Some(host) = host {
-            backdrop.set_holes(&host, std::mem::take(&mut layout.backdrop_holes), looks_key);
-            backdrop.relayout(host.bounds().size, layout.scale_factor, looks_key);
+            apply(&mut backdrop, &host, looks_key);
         }
         let stale = window_state.lock().backdrop.replace(backdrop);
         if let Some(stale) = stale {
             stale.remove();
         }
     }
+}
+
+fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layout) {
+    with_backdrop(window_state, |backdrop, host, looks_key| {
+        backdrop.set_holes(host, std::mem::take(&mut layout.backdrop_holes), looks_key);
+        backdrop.relayout(host.bounds().size, layout.scale_factor, looks_key);
+    });
     if layout.idle {
         return;
     }

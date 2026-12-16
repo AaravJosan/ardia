@@ -44,10 +44,10 @@ use objc2_app_kit::{
     NSButton, NSColor, NSDragOperation, NSDraggingImageComponent, NSDraggingImageComponentIconKey,
     NSDraggingItem, NSEventModifierFlags, NSEventType, NSPasteboardWriting,
     NSRequestUserAttentionType, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView,
-    NSViewLayerContentsRedrawPolicy, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSWindow, NSWindowAnimationBehavior, NSWindowButton,
-    NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
-    NSWindowTitleVisibility, NSWorkspace,
+    NSViewLayerContentsPlacement, NSViewLayerContentsRedrawPolicy, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSWindow, NSWindowAnimationBehavior,
+    NSWindowButton, NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowOrderingMode,
+    NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
 };
 use objc2_core_graphics::CGColor;
 use objc2_foundation::{
@@ -1937,6 +1937,7 @@ impl MacWindow {
             // on we explicitly make the view layer-backed up front so that AppKit doesn't do it
             // itself and break the association with its context.
             let _: () = msg_send![native_view, setWantsLayer: Bool::YES];
+            let _: () = msg_send![native_view, setLayerContentsPlacement: NSViewLayerContentsPlacement::TopLeft];
             let _: () = msg_send![
             native_view,
             setLayerContentsRedrawPolicy: NSViewLayerContentsRedrawPolicy::DuringViewResize
@@ -5474,6 +5475,9 @@ extern "C" fn set_frame_size(this: &AnyObject, _: Sel, size: NSSize) {
     crate::fast::composition::drawable_size_changed(&mut lock, drawable_size);
 
     drop(lock);
+    native_views::with_backdrop(&window_state, |backdrop, host, _| {
+        backdrop.resize_blurs(host.bounds().size);
+    });
     notify_resize(&window_state, layout_guard.is_nested());
 }
 
