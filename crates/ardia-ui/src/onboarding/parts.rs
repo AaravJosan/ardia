@@ -49,6 +49,8 @@ pub struct Ink {
     pub ring_border: Hsla,
     pub ring_on: Hsla,
     pub stage: Hsla,
+    pub glass_rest: Hsla,
+    pub glass_active: Hsla,
     pub card: Hsla,
     pub tile_shadow: Hsla,
     pub pane_shadow: Hsla,
@@ -70,6 +72,13 @@ impl Ink {
         let dark = look.dark;
         let p = &look.p;
         let wash = |alpha| crate::primitives::controls::flow_buttons::backdrop_wash(dark, alpha);
+        let tile_glass = |state| {
+            hsla(crate::primitives::glass::control_glass_tint(
+                &look.theme,
+                state,
+                crate::primitives::glass::GlassLook::of_look(look).tint,
+            ))
+        };
         Ink {
             dark,
             glass: look.glass,
@@ -96,6 +105,8 @@ impl Ink {
             ring_border: hsla(roles.ring_radio_border),
             ring_on: hsla(roles.ring_radio_on),
             stage: hsla(roles.card),
+            glass_rest: tile_glass(crate::primitives::glass::GlassState::Rest),
+            glass_active: tile_glass(crate::primitives::glass::GlassState::Active),
             card: if dark {
                 hsla(ardia_theme::tokens::ONBOARDING_CARD_DARK)
             } else {
@@ -608,11 +619,39 @@ pub fn card_face(
     let ink = *ink;
     let lit = state == CardState::Selected;
     let interactive = matches!(state, CardState::Rest | CardState::Selected);
-    let el = if ink.glass {
-        el.glass_surface(crate::primitives::glass::GlassRole::Control.style(ink.stage))
-            .when(lit, |el| el.bg(ink.tile))
-    } else {
-        el.bg(if lit { ink.tile_lit } else { ink.tile })
-    };
-    el.when(interactive, |el| el.hover(move |s| s.bg(ink.tile_lit)))
+    if ink.glass {
+        let raised = lit || state == CardState::Editor;
+        let group = SharedString::new_static("onboarding-card");
+        let overlay = panel_overlay()
+            .when(lit, |this| this.bg(ink.actions.outlined_hover))
+            .when(interactive, |el| {
+                el.group_hover(group.clone(), move |s| s.bg(ink.actions.outlined_hover))
+            });
+        return el
+            .relative()
+            .group(group)
+            .child(card_glass(if raised {
+                ink.glass_active
+            } else {
+                ink.glass_rest
+            }))
+            .child(overlay);
+    }
+    el.bg(if lit { ink.tile_lit } else { ink.tile })
+        .when(interactive, |el| el.hover(move |s| s.bg(ink.tile_lit)))
+}
+
+fn card_glass(tint: Hsla) -> AnyElement {
+    let corner = concentric(radius::panel(), PANEL_BORDER);
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(px(corner))
+        .child(crate::primitives::glass::clear_glass_plate(
+            None,
+            corner,
+            crate::primitives::glass::CONTROL_GLASS_STRENGTH,
+            gpui::Rgba::from(tint),
+        ))
+        .into_any_element()
 }
