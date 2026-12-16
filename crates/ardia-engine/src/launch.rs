@@ -17,6 +17,7 @@ ImprovedStartupBestEffortDelay:StartupDelayStopOnLoadingTimedOut/true,CPUMeasure
 pub const UNFOCUSED_FULL_SCREEN_REFUSAL: &str = "SuppressFullscreenFromUnfocusedView";
 pub const NATIVE_SHARE_PICKER: &str = "UseSCContentSharingPicker";
 pub const MIDDLE_CLICK_AUTOSCROLL: &str = "HeliumMiddleClickAutoscroll";
+pub const SYSTEM_VOICE_PROCESSING: &str = "EnforceSystemEchoCancellation";
 pub const ENERGY_SAVER_KEEPS_FULL_FRAME_RATE: &str = "--energy-saver-fps-limit=9001";
 pub const PROFILE_DISK_CACHE_BYTES: u32 = 512 * 1024 * 1024;
 const AUTO_ACCEPT_PREFIXES: &[&str] = &[
@@ -118,6 +119,9 @@ impl LaunchOptions {
         }
         if self.middle_click_autoscroll {
             args.push(format!("--enable-features={MIDDLE_CLICK_AUTOSCROLL}"));
+        }
+        if cfg!(target_os = "macos") {
+            args.push(format!("--enable-features={SYSTEM_VOICE_PROCESSING}"));
         }
         if self.mock_keychain {
             args.push("--use-mock-keychain".into());
