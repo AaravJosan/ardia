@@ -372,7 +372,7 @@ impl<E: BrowserEngine + ?Sized> Passwords<'_, E> {
         password: Zeroizing<String>,
     ) -> Reply<SecretValue> {
         let mut args =
-            json!({ "origin": origin, "username": username, "password": password.as_str() });
+            json!({ "origin": origin, "username": username, "newPassword": password.as_str() });
         if let Some(new_username) = new_username {
             args["newUsername"] = json!(new_username);
         }
@@ -664,6 +664,25 @@ impl<E: BrowserEngine + ?Sized> EngineServices<'_, E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn password_update_sends_new_password_and_username() {
+        let engine = crate::MockBrowserEngine::started();
+        engine.set_service_handler("ac_passwords_update", |_, args| {
+            assert_eq!(args["newPassword"], "edited");
+            assert_eq!(args["newUsername"], "renamed");
+            assert!(args.get("password").is_none());
+            Ok(json!({ "ok": true }))
+        });
+        let passwords = engine.services("/mock/Default").passwords();
+        futures::executor::block_on(passwords.update(
+            "https://example.com",
+            "original",
+            Some("renamed"),
+            Zeroizing::new("edited".into()),
+        ))
+        .unwrap();
+    }
 
     #[test]
     fn secret_services_are_real_and_their_errors_stay_generic() {

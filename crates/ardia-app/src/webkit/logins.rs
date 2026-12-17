@@ -647,7 +647,7 @@ impl AppCoordinator {
                         return;
                     }
                     let args = Zeroizing::new(
-                        json!({ "origin": origin, "username": name, "password": secret.as_str() })
+                        json!({ "origin": origin, "username": name, "newPassword": secret.as_str() })
                             .to_string(),
                     );
                     c.webkit_secret_call(&tab_again, "ac_passwords_update", args, |c, reply| {
