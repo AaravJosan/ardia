@@ -23,6 +23,7 @@ struct ArdiaPipGlassState {
   bool forward = true;
   bool timeline = true;
   bool show_details = false;
+  bool expand_track = false;
   bool live = false;
   Playback playback = Playback::kPaused;
   double position = 0;

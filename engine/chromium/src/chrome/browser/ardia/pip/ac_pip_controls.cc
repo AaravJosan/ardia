@@ -265,6 +265,7 @@ void ArdiaProgressBar::OnMouseReleased(const ui::MouseEvent& event) {
   if (!std::exchange(dragging_, false)) {
     return;
   }
+  Changed();
   if (drag_fraction_) {
     seek_.Run(*drag_fraction_);
   }

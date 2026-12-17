@@ -339,6 +339,10 @@ void ArdiaVideoOverlayWindow::PushGlassState() {
   }
   state.scrub_fraction = ac_progress_bar_->drag_fraction();
   const gfx::Point pointer = PointerInWindow(bounds);
+  state.expand_track =
+      state.shown && state.centre_controls && state.timeline &&
+      (ac_progress_bar_->dragging() ||
+       ac_glass_layout_.scrub.Contains(pointer.x(), pointer.y()));
   state.show_details = state.shown && state.centre_controls &&
                        (state.scrub_fraction ||
                         ac_glass_layout_.DetailsAt(pointer.x(), pointer.y()) ||

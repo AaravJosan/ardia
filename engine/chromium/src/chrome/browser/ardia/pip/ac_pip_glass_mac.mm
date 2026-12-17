@@ -302,7 +302,8 @@ NSImage* Symbol(NSArray<NSString*>* names,
                        state.height != _state.height ||
                        state.duration != _state.duration ||
                        state.live != _state.live;
-  const BOOL details_changed = state.show_details != _state.show_details;
+  const BOOL timeline_changed = state.show_details != _state.show_details ||
+                                state.expand_track != _state.expand_track;
   _state = state;
   _hasState = YES;
   _positionAt = CACurrentMediaTime();
@@ -311,7 +312,7 @@ NSImage* Symbol(NSArray<NSString*>* names,
     _layout = ardia_pip_glass::LayoutFor(state.width, state.height, state.live,
                                          state.duration);
   }
-  if (resized || details_changed) {
+  if (resized || timeline_changed) {
     [self place];
   }
   [self showGlyphs];
@@ -338,7 +339,7 @@ NSImage* Symbol(NSArray<NSString*>* names,
                       box.height);
   };
   NSRect track = local(layout.track);
-  if (_state.show_details && layout.shows_timeline) {
+  if (_state.expand_track && layout.shows_timeline) {
     track.size.height *= 2;
   }
   [_timeline placeTrack:track

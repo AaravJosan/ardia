@@ -110,6 +110,7 @@ class ArdiaProgressBar : public views::View {
   void SetMediaPosition(const media_session::MediaPosition& position);
   void SetChangedCallback(base::RepeatingClosure changed);
   void SetTrack(float left, float right);
+  bool dragging() const { return dragging_; }
   std::optional<double> drag_fraction() const { return drag_fraction_; }
 
   void Place(const gfx::Size& window_size);
