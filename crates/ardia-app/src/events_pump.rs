@@ -3023,15 +3023,23 @@ impl AppCoordinator {
     }
 
     pub(crate) fn favicon_for_tab(&self, state_tab: TabId, url: Option<String>) {
-        let listed = self.store.snapshot().tab(state_tab.as_str()).cloned();
-        if let Some(tab) = &listed
-            && !tab.url.is_empty()
-            && self.forget_unanswered_page_icons(&tab.profile_id, std::slice::from_ref(&tab.url))
+        let snapshot = self.store.snapshot();
+        let listed = snapshot.tab(state_tab.as_str());
+        if let Some(tab) = listed
+            && !tab.profile_id.is_incognito()
         {
-            self.touch(tab.window_id.clone());
-            self.wake();
+            let pages: Vec<String> = std::iter::once(&tab.url)
+                .chain(tab.pinned_url.as_ref())
+                .filter(|page| !page.is_empty())
+                .cloned()
+                .collect();
+            if self.forget_unanswered_page_icons(&tab.profile_id, &pages) {
+                self.touch(tab.window_id.clone());
+                self.wake();
+            }
         }
         let page = listed.map(|tab| tab.url.clone()).unwrap_or_default();
+        drop(snapshot);
         self.bridge
             .lock()
             .tab_icons
