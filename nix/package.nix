@@ -142,7 +142,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
-    "$out/bin/ardia" --version
+    "$out/lib/ardia/ardia" --version
+    "$out/bin/ardia" --json --version
     "$out/bin/ardia-cli" --version
     desktop-file-validate "$out"/share/applications/*.desktop
     test "$(cat "$out/lib/ardia/VERSION")" = "${finalAttrs.version}"
