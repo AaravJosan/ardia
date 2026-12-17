@@ -97,7 +97,7 @@ impl ChromeLayout {
                 w: 0.0,
                 ..layout.card
             },
-            held: HeldPageSpans::new(Rect::default(), 0.0),
+            held: HeldPageSpans::new(Rect::default(), 0.0, 0.0),
             lights: None,
             controls: None,
             caption_corner: None,
