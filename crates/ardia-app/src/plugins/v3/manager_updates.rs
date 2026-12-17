@@ -89,7 +89,12 @@ impl Manager {
         self.env.changed();
         let updated = match official::read_receipts(&self.config.data_dir).remove(name) {
             Some(seen) => self
-                .download_and_install(name, transport, Arc::clone(&cancel), Some(&seen))
+                .download_and_install(
+                    name,
+                    transport,
+                    Arc::clone(&cancel),
+                    official::InstallSource::Update(&seen),
+                )
                 .map(Some),
             None => Err(CHANGED_WHILE_UPDATING.to_owned()),
         };

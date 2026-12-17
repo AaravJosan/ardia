@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::kit::{bad, failed, later, refused};
 use super::table::{Done, SocketMethod, method};
 use crate::coordinator::AppCoordinator;
-use crate::plugins::v3::{deliver_official_in_background, official, safe_mode};
+use crate::plugins::v3::{install_official_from_control, official, safe_mode};
 
 const INSTALL_WAIT: Duration =
     crate::plugins::official::DEADLINE.saturating_add(Duration::from_secs(30));
@@ -21,7 +21,7 @@ pub const METHODS: &[SocketMethod] = &[method! {
     }),
 }];
 
-fn install_official(c: &AppCoordinator, _connection: u64, params: Value, done: Done) {
+fn install_official(c: &AppCoordinator, connection: u64, params: Value, done: Done) {
     let Some(manager) = c.plugins_v3() else {
         return done(Err(refused("The plugin manager isn't available.")));
     };
@@ -39,7 +39,15 @@ fn install_official(c: &AppCoordinator, _connection: u64, params: Value, done: D
     if manager.installing_official(name) {
         return done(Err(refused("This plugin is already being installed.")));
     }
-    let delivery = deliver_official_in_background(&manager, name, false);
+    let ticket = crate::request_ticket::current();
+    let weak = c.weak();
+    let delivery = install_official_from_control(&manager, name, move || {
+        crate::request_ticket::check_write(ticket.as_ref()).is_ok()
+            && weak.upgrade().is_some_and(|app| {
+                app.control_admits(connection, "plugins.installOfficial")
+                    .is_ok()
+            })
+    });
     later(c, done, async move {
         delivery
             .await

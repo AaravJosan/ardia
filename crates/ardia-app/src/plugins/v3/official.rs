@@ -232,7 +232,24 @@ fn swap_back(target: &Path, parked: Option<PathBuf>) {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum InstallSource<'a> {
+    Manual,
+    Update(&'a Receipt),
+    Control(&'a dyn Fn() -> bool),
+}
+
+impl InstallSource<'_> {
+    pub(super) fn permitted(self) -> bool {
+        match self {
+            Self::Control(check) => check(),
+            _ => true,
+        }
+    }
+}
+
 pub struct Package<'a> {
+    pub(super) source: InstallSource<'a>,
     pub data_dir: &'a Path,
     pub root: &'a Path,
     pub entry: &'a PinEntry,
@@ -242,7 +259,7 @@ pub struct Package<'a> {
 
 impl Package<'_> {
     fn go_on(&self) -> Result<(), String> {
-        if self.cancel.load(Ordering::Acquire) {
+        if self.cancel.load(Ordering::Acquire) || !self.source.permitted() {
             return Err(CANCELLED.to_owned());
         }
         Ok(())

@@ -1095,6 +1095,30 @@ fn a_start_refused_by_safe_mode_leaves_no_lasting_start_failure() {
     app.retire_plugins_v3();
 }
 
+fn socket_install(
+    app: &Arc<crate::coordinator::AppCoordinator>,
+    connection: u64,
+    params: serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::json;
+    let request = json!({"id": 1, "method": "plugins.installOfficial", "params": params});
+    let weak = app.weak();
+    let call = std::thread::spawn(move || {
+        crate::ipc::wire::answer_line_from(connection, request.to_string().as_bytes(), &weak)
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !call.is_finished() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "waiting for installer"
+        );
+        app.pump();
+        app.poll_parked();
+        std::thread::yield_now();
+    }
+    call.join().unwrap()
+}
+
 #[test]
 fn socket_installs_only_a_pinned_plugin_without_enabling_it() {
     use serde_json::json;
@@ -1103,24 +1127,7 @@ fn socket_installs_only_a_pinned_plugin_without_enabling_it() {
     let mut bench = bench();
     let app = migration_app(&mut bench);
     app.set_control_by_app(false);
-    let ask = |params| {
-        let request = json!({"id": 1, "method": "plugins.installOfficial", "params": params});
-        let weak = app.weak();
-        let call = std::thread::spawn(move || {
-            crate::ipc::wire::answer_line(request.to_string().as_bytes(), &weak)
-        });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !call.is_finished() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "waiting for installer"
-            );
-            app.pump();
-            app.poll_parked();
-            std::thread::yield_now();
-        }
-        call.join().unwrap()
-    };
+    let ask = |params| socket_install(&app, 0, params);
     let good = archive("1.0.0", "");
     let params = json!({"name": "cli"});
     let mut unsupported = entry(&good, None);
@@ -1162,4 +1169,95 @@ fn socket_installs_only_a_pinned_plugin_without_enabling_it() {
     assert_eq!(ask(params.clone())["error"]["code"], "refused");
     app.retire_plugins_v3();
     assert_eq!(ask(params)["error"]["code"], "refused");
+}
+
+#[test]
+fn socket_retired_during_download_cannot_publish_the_plugin() {
+    struct Retire(std::sync::Weak<crate::coordinator::AppCoordinator>, Vec<u8>);
+
+    impl Download for Retire {
+        fn download(
+            &self,
+            _: &str,
+            to: &Path,
+            _: &Arc<AtomicBool>,
+            _: &mut dyn FnMut(u64, u64),
+            _: &Limits,
+        ) -> Result<(), FetchFailure> {
+            std::fs::write(to, &self.1).unwrap();
+            self.0.upgrade().unwrap().control_closed(42);
+            Ok(())
+        }
+    }
+
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let mut bench = bench();
+    let app = migration_app(&mut bench);
+    app.set_control_by_app(true);
+    app.set_control_policy(crate::control_peer::Policy {
+        same_user_is_enough: true,
+        ..Default::default()
+    });
+    let (stream, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    app.admit_control_peer(42, &stream, &AtomicBool::new(false))
+        .unwrap();
+    let good = archive("1.0.0", "");
+    bench.manager.set_official_catalog(vec![entry(&good, None)]);
+    bench
+        .manager
+        .set_official_transport(Some(Arc::new(Retire(app.weak(), good))));
+    let result = socket_install(&app, 42, serde_json::json!({"name":"cli"}));
+    assert!(!app.control_connection_live(42));
+    assert!(result.get("error").is_some());
+    assert!(!bench.manager.official_root().join("cli").exists());
+    assert!(!bench.manager.owns_official("cli"));
+    app.retire_plugins_v3();
+}
+
+#[test]
+fn socket_install_leaves_legacy_access_for_settings_to_migrate() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let (bench, app) = migration_bench(true);
+    let params = serde_json::json!({"name":"cli"});
+    assert_eq!(socket_install(&app, 0, params.clone())["result"], params);
+    assert!(bench.manager.is_verified_official("cli"));
+    assert!(!bench.manager.is_running("cli"));
+    assert!(!app.program_control_on());
+    app.retire_plugins_v3();
+}
+
+#[test]
+fn losing_permission_after_extraction_discards_the_staged_copy() {
+    let bench = bench();
+    let good = archive("1.0.0", "");
+    bench.manager.set_official_catalog(vec![entry(&good, None)]);
+    bench
+        .manager
+        .set_official_transport(Some(Arc::new(Served(good))));
+    let root = bench.manager.official_root();
+    let allowed = move || {
+        !std::fs::read_dir(&root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".cli.staging-")
+                    && entry.path().join("plugin.json").exists()
+            })
+    };
+    let delivery = super::super::install_official_from_control(&bench.manager, "cli", allowed);
+    assert_eq!(
+        futures::executor::block_on(delivery).unwrap(),
+        Err(CANCELLED.to_owned())
+    );
+    assert!(
+        std::fs::read_dir(bench.manager.official_root())
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    assert!(read_receipts(&bench.data).is_empty());
 }

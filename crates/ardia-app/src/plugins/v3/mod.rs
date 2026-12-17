@@ -232,6 +232,42 @@ pub fn deliver_official_in_background(
     name: &str,
     turn_on: bool,
 ) -> futures::channel::oneshot::Receiver<Result<bool, String>> {
+    install_in_background(manager, name, move |worker, plugin, transport, cancel| {
+        worker
+            .deliver_official_with_cancel(plugin, transport, cancel)
+            .map(|_| turn_on && worker.turn_on_installed_official(plugin, None))
+    })
+}
+
+pub(crate) fn install_official_from_control(
+    manager: &Arc<Manager>,
+    name: &str,
+    permitted: impl Fn() -> bool + Send + 'static,
+) -> futures::channel::oneshot::Receiver<Result<(), String>> {
+    install_in_background(manager, name, move |worker, plugin, transport, cancel| {
+        worker
+            .update_official_with_cancel(
+                plugin,
+                transport,
+                cancel,
+                official::InstallSource::Control(&permitted),
+            )
+            .map(|_| ())
+    })
+}
+
+fn install_in_background<T: Send + 'static>(
+    manager: &Arc<Manager>,
+    name: &str,
+    install: impl FnOnce(
+        &Arc<Manager>,
+        &str,
+        &dyn crate::plugins::official::Download,
+        Arc<AtomicBool>,
+    ) -> Result<T, String>
+    + Send
+    + 'static,
+) -> futures::channel::oneshot::Receiver<Result<T, String>> {
     let (answer, reply) = futures::channel::oneshot::channel();
     let cancel = manager.begin_official_install(name);
     let cancel_for_thread = Arc::clone(&cancel);
@@ -242,13 +278,12 @@ pub fn deliver_official_in_background(
         "ardia-plugins-v3-official",
         crate::counted::token(),
         move || {
-            let delivered = worker
-                .deliver_official_with_cancel(
-                    &plugin,
-                    transport.as_ref(),
-                    Arc::clone(&cancel_for_thread),
-                )
-                .map(|_| turn_on && worker.turn_on_installed_official(&plugin, None));
+            let delivered = install(
+                &worker,
+                &plugin,
+                transport.as_ref(),
+                Arc::clone(&cancel_for_thread),
+            );
             worker.end_official_install(&plugin, &cancel_for_thread);
             worker.notify_changed();
             let _ = answer.send(delivered);
