@@ -551,9 +551,9 @@ void TestPageReaderParallelAndHitTester() {
   const int child = built->FrameWithToken("F2");
   CHECK(child > 0 && built->Find(child, 10) >= 0 && built->Find(child, 11) >= 0);
   built->frames[child].session = built->frames[0].session;
-  enum class HitCase { kConfirmed, kBlocked, kException, kNoWorld, kNoObject, kChild, kStale };
+  enum class HitCase { kConfirmed, kBlocked, kException, kNoWorld, kNoObject, kStaleResolve, kChild, kStale };
   for (auto test : {HitCase::kConfirmed, HitCase::kBlocked, HitCase::kException, HitCase::kNoWorld,
-                    HitCase::kNoObject, HitCase::kChild, HitCase::kStale}) {
+                    HitCase::kNoObject, HitCase::kStaleResolve, HitCase::kChild, HitCase::kStale}) {
     cdp_state.sent.clear();
     const auto take = [&](const char* method) {
       CHECK(cdp_state.sent.size() == 1 && cdp_state.sent[0].method == method);
@@ -564,6 +564,10 @@ void TestPageReaderParallelAndHitTester() {
     int hit = -99;
     const bool in_child = test == HitCase::kChild;
     tester.HitAt(gfx::PointF(50, 60), in_child ? built->Find(child, 11) : 2, [&](int item) { hit = item; });
+    if (cdp_state.sent.size() == 1 && cdp_state.sent[0].method == "Page.getLayoutMetrics") {
+      std::move(take("Page.getLayoutMetrics").done).Run(base::DictValue().Set(
+          "cssVisualViewport", base::DictValue().Set("pageX", 30.0).Set("pageY", 80.0)));
+    }
     auto location = take("DOM.getNodeForLocation");
     std::move(location.done).Run(base::DictValue().Set("backendNodeId", 10).Set("frameId", in_child ? "F2" : "F1"));
     if (in_child) {
@@ -587,7 +591,14 @@ void TestPageReaderParallelAndHitTester() {
       CHECK(hit == 1 && cdp_state.sent.empty());
       continue;
     }
+    if (test == HitCase::kStaleResolve) tester.ForgetScroll();
     std::move(resolve.done).Run(base::DictValue().Set("object", base::DictValue().Set("objectId", "button")));
+    if (test == HitCase::kStaleResolve) {
+      auto release = take("Runtime.releaseObject");
+      CHECK(*release.params.FindString("objectId") == "button");
+      CHECK(hit == ardia::kHitUnavailable && cdp_state.sent.empty());
+      continue;
+    }
     auto call = take("Runtime.callFunctionOn");
     CHECK(*call.params.FindString("objectId") == "button");
     const auto* args = call.params.FindList("arguments");

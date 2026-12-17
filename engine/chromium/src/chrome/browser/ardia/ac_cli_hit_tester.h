@@ -55,6 +55,7 @@ class FrameHitTester {
   void WorldCreated(PendingHit hit, CdpResult result);
   void TargetResolved(PendingHit hit, CdpResult result);
   void TargetChecked(PendingHit hit, CdpResult result);
+  void ReleaseTarget(const PendingHit& hit);
 
   raw_ptr<CdpSession> probe_ = nullptr;
   raw_ptr<const PageModel> model_ = nullptr;

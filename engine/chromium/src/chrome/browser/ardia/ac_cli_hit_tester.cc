@@ -161,7 +161,6 @@ void FrameHitTester::Located(PendingHit hit, CdpResult result) {
     return std::move(hit.done).Run(item);
   }
   hit.ancestor = item;
-  hit.frame = in_frame;
   const AxFrame& frame = model_->frames[in_frame];
   probe_->Send("Page.createIsolatedWorld",
                cli_hit_probe_internal::WorldParams(frame.token),
@@ -182,6 +181,7 @@ void FrameHitTester::WorldCreated(PendingHit hit, CdpResult result) {
   }
   const AxItem& target = model_->items[hit.target];
   const AxFrame& frame = model_->frames[hit.frame];
+  hit.session = frame.session;
   probe_->Send("DOM.resolveNode",
                cli_hit_probe_internal::ResolveBackendParams(target.dom, world),
                base::BindOnce(&FrameHitTester::TargetResolved,
@@ -190,17 +190,19 @@ void FrameHitTester::WorldCreated(PendingHit hit, CdpResult result) {
 }
 
 void FrameHitTester::TargetResolved(PendingHit hit, CdpResult result) {
-  if (hit.generation != generation_) {
-    return std::move(hit.done).Run(kHitUnavailable);
-  }
   const std::string* object =
       result.has_value() ? cli_hit_probe_internal::ObjectId(*result) : nullptr;
-  if (!object || object->empty()) {
+  if (object) {
+    hit.object = *object;
+  }
+  if (hit.generation != generation_) {
+    ReleaseTarget(hit);
+    return std::move(hit.done).Run(kHitUnavailable);
+  }
+  if (hit.object.empty()) {
     return std::move(hit.done).Run(hit.ancestor);
   }
   const AxFrame& frame = model_->frames[hit.frame];
-  hit.object = *object;
-  hit.session = frame.session;
   base::ListValue args;
   args.Append(base::DictValue().Set("value", hit.x));
   args.Append(base::DictValue().Set("value", hit.y));
@@ -216,12 +218,16 @@ void FrameHitTester::TargetResolved(PendingHit hit, CdpResult result) {
                frame.session);
 }
 
-void FrameHitTester::TargetChecked(PendingHit hit, CdpResult result) {
-  if (probe_) {
+void FrameHitTester::ReleaseTarget(const PendingHit& hit) {
+  if (probe_ && !hit.object.empty()) {
     probe_->Send("Runtime.releaseObject",
                  base::DictValue().Set("objectId", hit.object),
                  base::DoNothingAs<void(CdpResult)>(), hit.session);
   }
+}
+
+void FrameHitTester::TargetChecked(PendingHit hit, CdpResult result) {
+  ReleaseTarget(hit);
   if (hit.generation != generation_) {
     return std::move(hit.done).Run(kHitUnavailable);
   }
