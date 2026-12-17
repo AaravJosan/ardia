@@ -8,6 +8,7 @@ ckexr
 dancorreia-swe
 deevee47
 fedyalight
+h4rz
 harshitruwali
 itsomsarraf
 kaanarici
@@ -23,6 +24,7 @@ narasaka
 neel2107
 neved4
 nogi2027
+parrtth
 prshv1
 pruthvirajcodes
 sai0x20charan

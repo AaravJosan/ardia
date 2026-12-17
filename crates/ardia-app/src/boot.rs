@@ -414,7 +414,7 @@ pub fn hosted_coordinator(
             note_session_counts(&store);
             crate::telemetry::started(&coordinator);
             platform::start_gpu_access(&coordinator, &config);
-            crate::auto_clean_up::start(&coordinator);
+            coordinator.after_first_windows(crate::auto_clean_up::start);
             owner_writes.run(&coordinator);
             coordinator.start_plugins(&config.data_dir, config.scratch);
             coordinator.start_user_scripts(&config.data_dir);
@@ -477,7 +477,7 @@ fn run_standalone(
     crate::telemetry::started(&coordinator);
     crate::auto_clean_up::start(&coordinator);
     ardia_telemetry::counts::add("launch_command_line_links", config.open_urls.len() as u64);
-    coordinator.queue_urls(config.open_urls.clone());
+    coordinator.take_launch(&config.switches, config.open_urls.clone());
     coordinator.start_plugins(&config.data_dir, config.scratch);
     coordinator.start_user_scripts(&config.data_dir);
     ipc::start_ipc(&config, &coordinator);
