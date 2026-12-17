@@ -1826,7 +1826,7 @@
         "crates/ardia-ui/src/host_data.rs#pub fn crx_paths",
         "crates/ardia-app/src/extensions.rs#pub(crate) fn install_dropped_crx",
         "crates/ardia-ui/src/tests/media.rs#a_drop_installs_nothing_unless_every_file_is_a_crx_on_disk",
-        "crates/ardia-app/src/extensions.rs#pub fn stage_dropped_crx"
+        "crates/ardia-app/src/extensions/staging/unix.rs#pub fn stage_dropped_crx"
       ],
       "count": 1
     },
@@ -2622,6 +2622,21 @@
       "count": 7
     },
     {
+      "id": "rust-socket-area:dev",
+      "source": "socket",
+      "guard": "parse_request caps and parses each line, control_admits refuses a program control isn't on for or that isn't approved, and control_ops::table checks params against each dev.tokens method's schema (dev.tokens.set takes only a tokens object, reset and get take nothing) before it runs. Every dev.tokens method is refused unless the build has debug assertions and Ardia started with ARDIA_HOT_RELOAD=1 (dev_hot_tokens::allowed), so a release build never changes or reads a token over the socket. dev.tokens.set passes the patch to ardia_theme::dev_tokens::apply_json, which accepts only known token names inside each token's numeric range and colour roles through theme_file's own role check, refuses anything else without changing a token, and holds only numbers and colours, never a URL, a path or free text; the reply carries counts, a generation and a timing",
+      "checks": [
+        "crates/ardia-app/src/control_protocol.rs#pub fn parse_request",
+        "crates/ardia-app/src/ipc.rs#pub(crate) fn control_admits",
+        "crates/ardia-app/src/control_ops/table.rs#pub fn checked",
+        "crates/ardia-app/src/control_ops/dev.rs#pub fn refusal",
+        "crates/ardia-app/src/dev_hot_tokens.rs#pub fn allowed",
+        "crates/ardia-app/src/dev_hot_tokens_tests.rs#fn dev_tokens_methods_are_refused_without_the_hot_reload_switch",
+        "crates/ardia-app/tests/dev_hot_tokens.rs#fn dev_tokens_set_applies_and_reloads_windows_within_the_ceiling"
+      ],
+      "count": 3
+    },
+    {
       "id": "rust-socket-area:features",
       "source": "socket",
       "guard": "parse_request caps and parses each line, control_admits refuses a program control isn't on for or that isn't approved, and control_ops::table checks params against features.status's empty schema, refusing any field, before it runs. features.status changes nothing: it peeks at the updater only if it already started (updater::peek_state and peek_backend_start, never updater::with, so no updater is made, settled or switched), loads but never starts the updater backend and never fills the Windows install cache (backend_available), reads the cached ad blocker view, and builds the Sync sentences from Settings' own functions. Its reply carries counts, flags, the app's version and channel, fixed Settings copy and a fixed blocker error code, never the engine's error text, a URL, a page title or a sync folder's contents",
@@ -2966,7 +2981,7 @@
         "crates/ardia-app/src/ipc_pipe_io.rs#pub(crate) fn peer_left",
         "crates/ardia-app/src/ipc_wire.rs#pub(crate) fn read_line",
         "crates/ardia-app/src/ipc_pipe.rs#pub fn client_is_ardia",
-        "crates/ardia-app/src/control_doorbell.rs#pub(crate) fn admit_same_user_peer"
+        "crates/ardia-app/src/control_doorbell/transport/windows.rs#pub(crate) fn admit_same_user_peer"
       ],
       "findings": [
         "D3"
@@ -3133,8 +3148,8 @@
       "source": "other-app",
       "guard": "Windows copies only a bounded regular .crx from an absolute path into a newly created folder beneath the held app staging root. The engine receives the staged copy. Cleanup keeps the folder identity and removes only its marked staging files.",
       "checks": [
-        "crates/ardia-app/src/extensions.rs#pub fn stage_dropped_crx",
-        "crates/ardia-app/src/extensions.rs#fn reclaim_one"
+        "crates/ardia-app/src/extensions/staging/windows.rs#pub fn stage_dropped_crx",
+        "crates/ardia-app/src/extensions/staging/windows.rs#fn reclaim_one"
       ],
       "detected": false
     },

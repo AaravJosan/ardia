@@ -46,6 +46,8 @@ mod handoff_card;
 mod hide_tabs_keys;
 mod history_page;
 mod host_data;
+#[cfg(debug_assertions)]
+mod hot_reload;
 mod hover_card_aim;
 mod hover_card_fade;
 mod hover_flicker;
@@ -128,7 +130,6 @@ mod settings_sync_platform_copy;
 pub(crate) mod sharing;
 mod sheet_keys;
 mod shortcut_keywords;
-#[cfg(target_os = "macos")]
 mod shortcut_rebinds;
 mod sidebar_edges;
 mod sidebar_field_corners;

@@ -78,7 +78,11 @@ LIBTEST_CHUNK_TESTS = 4
 LIBTEST_RACE_CHUNK_TESTS = 1
 LIBTEST_SINGLETON_WEIGHTS = (
     ("race_lab::control_writes::class6_a_reply_only_writes_while_its_request_is_still_the_latest", 900),
+    ("tests::titlebar_double_click_targets::double_clicking_any_top_bar_control_high_or_centred_never_zooms", 600),
     ("adopt::tests::backup_manifest_scan_and_partial_limits_are_enforced", 500),
+    ("tests::config_matrix::the_fast_matrix_matches_its_baseline_for_folds_in_the_sidebar", 350),
+    ("tests::top_apps_boundary::a_row_swept_across_", 250),
+    ("tests::nested_fold::nested_folds_of_400_tabs_", 150),
     ("race_lab::control_writes::", 120),
     ("race_lab::", 40),
     ("adopt::tests::", 20),
@@ -98,7 +102,8 @@ LIBTEST_OUTCOME = re.compile(r"^test (\S+)(?: - [a-z ]+)? \.\.\. (ok|FAILED|igno
 UTF8_OUTPUT = {"encoding": "utf-8", "errors": "replace"}
 LIBTEST_LIST_SUMMARY = re.compile(r"^(\d+) tests?, \d+ benchmarks?$", re.MULTILINE)
 MACOS_ATTACHED_HARNESSES = frozenset({("gpui_platform", "attached_macos")})
-MACOS_CLIPPY_CRATES = frozenset({"ardia-webkit", "ardia-engine", "ardia-app"})
+MACOS_CLIPPY_CRATES = frozenset({"ardia-webkit", "ardia-engine", "ardia-app", "ardia-hotpatch"})
+MACOS_ONLY_TEST_CRATES = frozenset({"gpui_macos", "gpui_apple", "ardia-webkit", "ardia-hotpatch"})
 LINUX_TESTS_MANIFEST = "manifest.json"
 LINUX_TESTS_ARCHIVE = "linux-tests.tar.zst"
 WINDOWS_TESTS_MANIFEST = "manifest.json"
@@ -1735,7 +1740,7 @@ def run_macos(
             if details["ignored"]:
                 continue
             name = f"{package}/{target}/{test}"
-            if all_tests or package in {"gpui_macos", "gpui_apple", "ardia-webkit"} or is_selected(selectors.get(package, {}), target, test):
+            if all_tests or package in MACOS_ONLY_TEST_CRATES or is_selected(selectors.get(package, {}), target, test):
                 selected.add(name)
                 by_binary.setdefault(binary_id, []).append(test)
 
