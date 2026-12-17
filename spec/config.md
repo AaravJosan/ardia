@@ -82,7 +82,7 @@ Ardia never creates the folder. `ardia config init` does, or the user does.
   every profile, and turning it back on re-tints it at once. Other icons, Tinted and Clear icon styles, and dev
   builds never tint.
 - `keepLoadedTabsInCollapsedGroups` (`false`) keeps loaded tabs visible in collapsed sidebar groups, including
-  nested groups. Sleeping tabs leave the collapsed view and stay in the group. With tabs across the top it does nothing.
+  nested groups. Sleeping tabs leave the collapsed view and stay in the group. In a window with tabs across the top, a collapsed group keeps only its active tab listed.
 - `slidingTabHighlight` (`true`) slides the selected tab's highlight to the tab you switch to, in the sidebar and in
   tabs across the top. Off, it appears there at once. Reduce Motion always turns it off.
 - `mouseGestures` (`false`) turns on Edge-style mouse gestures on the Mac: hold the right button over a page and draw
