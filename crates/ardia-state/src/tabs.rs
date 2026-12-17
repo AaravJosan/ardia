@@ -1,4 +1,4 @@
-use crate::empty_tabs::EmptyTab;
+use crate::empty_tabs::{EmptyTab, throwaway};
 use crate::ids::{ContainerId, ProfileId, TabId, WindowId};
 use crate::json::{self, Fields};
 use crate::macros::string_enum;
@@ -68,6 +68,8 @@ pub enum SitePrompt {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TabLive {
+    pub new_tab_home: Option<crate::new_tab_home::NewTabHome>,
+    pub window_generation: u64,
     pub engine_tab_id: Option<String>,
     pub loading: bool,
     pub progress: f32,
@@ -99,11 +101,7 @@ pub struct Tab {
     pub profile_generation: u64,
     #[serde(deserialize_with = "url_from_disk")]
     pub url: String,
-    #[serde(
-        default,
-        rename = "keptEmpty",
-        skip_serializing_if = "EmptyTab::is_throwaway"
-    )]
+    #[serde(default, rename = "keptEmpty", skip_serializing_if = "throwaway")]
     pub empty: EmptyTab,
     #[serde(default, deserialize_with = "json::lenient")]
     pub title: String,
@@ -382,10 +380,19 @@ impl Tab {
         }
     }
 
+    pub(crate) fn move_to_window(&mut self, window: &WindowId) {
+        if self.window_id != *window {
+            self.window_id = window.clone();
+            self.live.new_tab_home = None;
+            self.live.window_generation += 1;
+        }
+    }
+
     pub(crate) fn move_to_profile(&mut self, profile: ProfileId) {
         if self.profile_id != profile {
             self.profile_id = profile;
             self.container_id = None;
+            self.live.new_tab_home = None;
             self.profile_generation += 1;
         }
     }
@@ -554,11 +561,7 @@ impl Tab {
 pub struct TabSnapshot {
     #[serde(deserialize_with = "url_from_disk")]
     pub url: String,
-    #[serde(
-        default,
-        rename = "keptEmpty",
-        skip_serializing_if = "EmptyTab::is_throwaway"
-    )]
+    #[serde(default, rename = "keptEmpty", skip_serializing_if = "throwaway")]
     pub empty: EmptyTab,
     #[serde(default, deserialize_with = "json::lenient")]
     pub title: String,

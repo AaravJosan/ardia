@@ -82,7 +82,7 @@ mod prompts;
 mod visual_effect;
 
 pub use a11y::A11ySubtreeBuilder;
-pub use liquid_glass::PaintLiquidGlass;
+pub use liquid_glass::{PaintGlassSurface, PaintLiquidGlass};
 pub use native_view::NativeViewInputStep;
 use native_view::NativeViewState;
 pub use native_view::{ForeignWindowShade, NativeView, NativeViewDevicePlacement, NativeViewId};
@@ -2601,6 +2601,7 @@ pub struct Window {
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
     long_press_capture: Option<EntityId>,
+    drag_outlived_activation: Option<EntityId>,
     pub(crate) refreshing: bool,
     pub(crate) view_cache_disabled: usize,
     force_render_epoch: u64,
@@ -3373,22 +3374,6 @@ impl Window {
                 let force_render =
                     mem::take(&mut deferred_force_render) || request_frame_options.force_render;
 
-                let power_state = handle
-                    .update(&mut cx, |_, window, cx| {
-                        (
-                            cx.cached_thermal_state(),
-                            cx.power_mode(),
-                            window.platform_window.films_while_hidden(),
-                        )
-                    })
-                    .with_context(|| {
-                        format!(
-                            "reading power state for frame request for window {:?}",
-                            handle.window_id()
-                        )
-                    })
-                    .log_err();
-
                 // Keep presenting briefly after high-rate input to prevent display
                 // underclocking, but subject to the same power limits as redraws.
                 let (high_rate_input, interactive_motion) = {
@@ -3404,6 +3389,12 @@ impl Window {
                     || high_rate_input;
                 let has_frame_demand =
                     has_demand_besides_animation || scene_animation_interval.get().is_some();
+
+                let power_state = crate::fast::misc::idle_frame_power::power_state(
+                    has_frame_demand,
+                    handle,
+                    &mut cx,
+                );
 
                 let should_throttle = !request_frame_options.require_presentation;
                 let (thermal_state, power_mode, films_while_hidden) = power_state.unwrap_or((
@@ -3674,6 +3665,7 @@ impl Window {
                         window.active.set(active);
                         window.modifiers = window.platform_window.modifiers();
                         window.capslock = window.platform_window.capslock();
+                        window.hand_drag_to_platform_on_activation_change(active, cx);
                         window
                             .activation_observers
                             .clone()
@@ -3965,6 +3957,7 @@ impl Window {
             touch_prediction_enabled: true,
             long_press_timer: None,
             long_press_capture: None,
+            drag_outlived_activation: None,
             refreshing: false,
             view_cache_disabled: 0,
             force_render_epoch: 0,
@@ -4295,6 +4288,18 @@ impl Window {
             self.refreshing = true;
             self.invalidator.set_dirty(true);
         }
+    }
+
+    #[allow(missing_docs)]
+    pub fn hot_reload(&mut self) {
+        self.fast_layers.layers.clear();
+        self.fast_layers.direct.clear();
+        self.retained_state.dirty_subtrees.clear();
+        self.retained_state.subtrees_dirty_next_frame.clear();
+        self.retained_state.prebuilt.clear();
+        self.clean_frame = None;
+        self.refreshing = true;
+        self.invalidator.set_dirty(true);
     }
 
     /// Close this window.
@@ -5001,6 +5006,14 @@ impl Window {
         self.platform_window.is_fullscreen()
     }
 
+    pub fn set_keep_on_top(&self, on: bool) -> bool {
+        self.platform_window.set_keep_on_top(on)
+    }
+
+    pub fn is_kept_on_top(&self) -> bool {
+        self.platform_window.is_kept_on_top()
+    }
+
     /// Returns whether the window is currently in simple (borderless) fullscreen,
     /// where it covers the entire screen including the menu bar and notch area.
     /// Always `false` on platforms other than macOS.
@@ -5554,6 +5567,11 @@ impl Window {
     pub fn mouse_position(&self) -> Point<Pixels> {
         crate::fast::dependencies::read_pointer(self);
         self.mouse_position
+    }
+
+    #[allow(missing_docs)]
+    pub fn pointer_after_release(&self) -> Option<oneshot::Receiver<Option<crate::PointerTarget>>> {
+        self.platform_window.pointer_after_release()
     }
 
     pub(crate) fn pointer_exited(&self) -> bool {
@@ -8060,6 +8078,35 @@ impl Window {
         result
     }
 
+    #[allow(missing_docs)]
+    pub fn with_scroll_blur<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        top: Pixels,
+        bottom: Pixels,
+        radius: Pixels,
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.invalidator.debug_assert_paint();
+        if (top <= Pixels::ZERO && bottom <= Pixels::ZERO)
+            || radius <= Pixels::ZERO
+            || !self.platform_window.composites_opacity_groups()
+            || self.next_frame.scene.is_capturing()
+        {
+            return paint(self);
+        }
+        let scale = self.scale_factor();
+        self.next_frame.scene.push_scroll_blur(crate::ScrollBlur {
+            bounds: bounds.scale(scale),
+            top: top.scale(scale),
+            bottom: bottom.scale(scale),
+            radius: radius.scale(scale),
+        });
+        let result = paint(self);
+        self.next_frame.scene.pop_group();
+        result
+    }
+
     pub(crate) fn with_element_opacity<R>(
         &mut self,
         opacity: Option<f32>,
@@ -9082,29 +9129,44 @@ impl Window {
             return Ok(());
         }
 
+        let visible_bounds_snapped = self.snap_bounds(visible_bounds);
+        let content_mask = self.snapped_content_mask();
+        let (effective_bounds, effective_mask) = match self.next_frame.scene.paint_transform() {
+            Some(transform) => (
+                if transform.rotates() {
+                    transform.upright_bounds(visible_bounds_snapped)
+                } else {
+                    transform.bounds(visible_bounds_snapped)
+                },
+                transform.content_mask(content_mask).bounds,
+            ),
+            None => (visible_bounds_snapped, content_mask.bounds),
+        };
+        if effective_bounds.intersect(&effective_mask).is_empty() {
+            return Ok(());
+        }
+
         let accepts_half_floats = self.sprite_atlas.accepts_half_float_images();
         let params = image_atlas_params(&data, frame_index, accepts_half_floats);
         let atlas_key: crate::AtlasKey = params.into();
-        let tile = data
-            .clone()
-            .with_gpu_upload(|image| {
-                self.sprite_atlas
-                    .get_or_insert_with(atlas_key.clone(), &mut || {
-                        let bytes = if accepts_half_floats {
-                            image.as_bytes(frame_index).map(Cow::Borrowed)
-                        } else {
-                            image.bgra8_bytes(frame_index)
-                        };
-                        Ok(Some((
-                            image.size(frame_index),
-                            bytes.expect("It's the caller's job to pass a valid frame index"),
-                        )))
-                    })
-            })?
-            .expect("Callback above only returns Some");
+        let tile = data.clone().with_gpu_upload(|image| {
+            self.sprite_atlas
+                .get_or_insert_with(atlas_key.clone(), &mut || {
+                    let bytes = if accepts_half_floats {
+                        image.as_bytes(frame_index).map(Cow::Borrowed)
+                    } else {
+                        image.bgra8_bytes(frame_index)
+                    };
+                    Ok(Some((
+                        image.size(frame_index),
+                        bytes.expect("It's the caller's job to pass a valid frame index"),
+                    )))
+                })
+        })?;
+        let Some(tile) = tile else {
+            return Ok(());
+        };
         self.record_uploaded_image(&data, atlas_key, tile.texture_id, tile.tile_id);
-
-        let visible_bounds_snapped = self.snap_bounds(visible_bounds);
 
         let sub_tile = if visible_bounds == image_bounds {
             tile
@@ -9146,7 +9208,6 @@ impl Window {
             }
         };
 
-        let content_mask = self.snapped_content_mask();
         let corner_radii = corner_radii
             .clamp_radii_for_quad_size(visible_bounds.size)
             .scale(self.scale_factor());
@@ -10052,6 +10113,7 @@ impl Window {
                             cursor_style: None,
                             external_payload_source: None,
                             external_payload_over_native_views: false,
+                            source_window: None,
                         });
                     }
                     PlatformInput::MouseMove(MouseMoveEvent {
@@ -10206,6 +10268,31 @@ impl Window {
         self.offer_drag_to_platform_at(position, cx);
     }
 
+    fn hand_drag_to_platform_on_activation_change(&mut self, active: bool, cx: &mut App) {
+        let source_window = self.handle.window_id();
+        if active {
+            let owns_active_drag = cx
+                .active_drag
+                .as_ref()
+                .is_some_and(|drag| drag.source_window == Some(source_window));
+            if !owns_active_drag {
+                self.drag_outlived_activation = None;
+            } else if !self.platform_window.primary_mouse_button_held() {
+                self.drag_outlived_activation = None;
+                cx.stop_active_drag(self);
+            }
+            return;
+        }
+        self.drag_outlived_activation = None;
+        let Some(drag) = cx.active_drag.as_ref().filter(|drag| {
+            drag.external_payload_source.is_some() && drag.source_window == Some(source_window)
+        }) else {
+            return;
+        };
+        self.drag_outlived_activation = Some(drag.view.entity_id());
+        self.offer_active_drag_to_platform(cx);
+    }
+
     fn offer_drag_to_platform_at(&mut self, position: Point<Pixels>, cx: &mut App) {
         let Some(drag) = cx
             .active_drag
@@ -10215,10 +10302,18 @@ impl Window {
             return;
         };
         let leaves_over_native_views = drag.external_payload_over_native_views;
+        let outlived_activation = self.drag_outlived_activation == Some(drag.view.entity_id());
+        let leaves_anywhere = outlived_activation && !self.active.get();
         if !self.platform_window.can_start_external_drag() {
             return;
         }
-        if Bounds::new(Point::default(), self.viewport_size).contains(&position)
+        if outlived_activation && !self.platform_window.primary_mouse_button_held() {
+            self.drag_outlived_activation = None;
+            cx.stop_active_drag(self);
+            return;
+        }
+        if !leaves_anywhere
+            && Bounds::new(Point::default(), self.viewport_size).contains(&position)
             && !(leaves_over_native_views && self.hit_test_native_view(position).is_some())
         {
             return;
@@ -10233,12 +10328,20 @@ impl Window {
         let Some(payload) = payload_source(self, cx) else {
             if leaves_over_native_views && let Some(drag) = cx.active_drag.as_mut() {
                 drag.external_payload_source = Some(payload_source);
+            } else if leaves_anywhere {
+                self.drag_outlived_activation = None;
+                cx.stop_active_drag(self);
             }
             return;
         };
-        if self.platform_window.start_external_drag(&payload)
-            && cx.hand_active_drag_to_platform(self.handle.window_id())
-        {
+        if !self.platform_window.start_external_drag(&payload) {
+            if leaves_anywhere {
+                self.drag_outlived_activation = None;
+                cx.stop_active_drag(self);
+            }
+            return;
+        }
+        if cx.hand_active_drag_to_platform(self.handle.window_id()) {
             self.refresh();
         }
     }

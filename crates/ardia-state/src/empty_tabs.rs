@@ -30,6 +30,10 @@ impl EmptyTab {
     }
 }
 
+pub fn throwaway(empty: &EmptyTab) -> bool {
+    empty.is_throwaway()
+}
+
 impl Serialize for EmptyTab {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_bool(self.is_kept())
@@ -61,6 +65,13 @@ impl Tab {
     pub fn set_url(&mut self, url: String) {
         self.url = url;
         self.keep_empty(self.empty);
+    }
+
+    pub fn fill_address(&mut self, url: &str) {
+        if self.url.is_empty() {
+            self.url = url.to_owned();
+        }
+        self.empty = EmptyTab::Throwaway;
     }
 
     pub fn set_url_keeping(&mut self, url: String, empty: EmptyTab) {

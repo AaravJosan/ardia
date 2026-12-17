@@ -80,6 +80,11 @@ Ardia never creates the folder. `ardia config init` does, or the user does.
 - `dragWindowFromAnySite` (`false`) lets a drag on a blank part of the top 54 pt of any http or https page move the
   window on the Mac, whatever the page frame is. Off, that works only on borderless pages and plain layout elements.
   Links, buttons, text, images and anything the page drags or listens to for the mouse keep the press.
+- `appIconTintWithTheme` (`true`; this Mac only, not synced) is Settings › Appearance › Look › Tint the Default icon
+  with the profile color, shown on the Mac under App Icon. On, the Winter (default) Dock icon takes the active
+  profile's theme color and follows profile switches. Off, it stays the neutral icon that ships with Ardia across
+  every profile, and turning it back on re-tints it at once. Other icons, Tinted and Clear icon styles, and dev
+  builds never tint.
 - `slidingTabHighlight` (`false`) slides the selected tab's highlight to the tab you switch to, in the sidebar and in
   tabs across the top. Off, it appears there at once. Reduce Motion always turns it off.
 - `mouseGestures` (`false`) turns on Edge-style mouse gestures on the Mac: hold the right button over a page and draw
@@ -88,6 +93,13 @@ Ardia never creates the folder. `ardia config init` does, or the user does.
 - `middleClickAutoscroll` (`false`) turns on Chromium's middle-click autoscroll on the Mac, as Chrome has on Windows
   and Linux: press the middle button on a page, then move the pointer to scroll. The engine reads it only at launch,
   so a change takes effect after Ardia quits and reopens.
+- On macOS, `openLinksInApps` (`true`, synced) is Settings › Tabs › Links › Open links in installed apps.
+  Ardia opens links in an installed app when the origin and profile match, just like Open in App. This applies
+  to links from other apps when Ardia is the default browser and plain mouse clicks on `_blank` links that
+  open a foreground tab or a new window. An Air Traffic rule or hook that opens a link as a new window
+  takes precedence, and Shift-clicks keep opening a window or Peek.
+  Typed or pasted addresses, keyboard and scripted opens, named targets, ⌘-clicks, middle clicks, private
+  windows, WebKit tabs and links inside the app's own window keep opening as before. Set it to `false` to turn it off.
 - `launchActions` is a list of up to 20 Ardia command ids (`"newTab"`, or `"selectTab:2"` for a variant) that the app
   runs itself, once per launch, after the session is restored and the first window is up, in the focused window: no
   CLI control and no LaunchAgent needed. `"launchActions": ["newTab"]` keeps your tabs and lands on a new tab.

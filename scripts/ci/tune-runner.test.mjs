@@ -76,7 +76,7 @@ test("tune-runner.sh enables nodiscard, sysctl writeback and cache tuning, paral
   assert.match(text, /if \[ "\$eatmydata" != true \]/);
 });
 
-test("tune-runner.sh exports CPU and RAM saturation env vars on macOS and clamps NODE_OPTIONS", () => {
+test("tune-runner.sh exports CPU saturation env vars on macOS and never writes blocked NODE_OPTIONS", () => {
   const makeMocks = (cpus, memBytes) => ({
     uname: 'echo "Darwin"',
     git: 'echo "git $*" >> "$CALLS_LOG"',
@@ -94,21 +94,13 @@ test("tune-runner.sh exports CPU and RAM saturation env vars on macOS and clamps
     MAKEFLAGS: "-j16",
     CMAKE_BUILD_PARALLEL_LEVEL: "16",
     RAYON_NUM_THREADS: "16",
-    NODE_OPTIONS: "--max-old-space-size=12288",
   });
+  assert.equal("NODE_OPTIONS" in big.exported, false);
 
   const medium = runWithMocks(makeMocks(4, 16 * 1024 * 1024 * 1024));
   assert.equal(medium.result.status, 0, medium.result.stderr);
-  assert.equal(medium.exported.NODE_OPTIONS, "--max-old-space-size=8192");
   assert.equal(medium.exported.MAKEFLAGS, "-j4");
-
-  const floor = runWithMocks(makeMocks(4, 4 * 1024 * 1024 * 1024));
-  assert.equal(floor.result.status, 0, floor.result.stderr);
-  assert.equal(floor.exported.NODE_OPTIONS, "--max-old-space-size=4096");
-
-  const small = runWithMocks(makeMocks(2, 2 * 1024 * 1024 * 1024));
-  assert.equal(small.result.status, 0, small.result.stderr);
-  assert.equal("NODE_OPTIONS" in small.exported, false);
+  assert.equal("NODE_OPTIONS" in medium.exported, false);
 });
 
 test("tune-runner.sh never overrides env vars explicitly set by the caller", () => {
@@ -199,16 +191,13 @@ test("durability test, live smoke, release, and ASan jobs never enable eatmydata
   }
 
   const linux = load("linux.yml");
-  assert.ok(linux.jobs["gpui-verify"], "linux.yml defines gpui-verify");
-  for (const val of eatmydataValues(linux.jobs["gpui-verify"])) {
-    assert.equal(val, "false", "linux.yml gpui-verify must not preload eatmydata");
+  for (const id of ["gpui-verify", "gpui-verify-arm64"]) {
+    assert.ok(linux.jobs[id], `linux.yml defines ${id}`);
+    assert.deepEqual(eatmydataValues(linux.jobs[id]), ["false"], `linux.yml ${id} must not preload eatmydata`);
   }
-  assert.ok(linux.jobs["gpui-x64"], "linux.yml defines gpui-x64");
-  for (const val of eatmydataValues(linux.jobs["gpui-x64"])) {
-    assert.notEqual(val, "true", "linux.yml gpui-x64 must gate eatmydata off in release mode");
-    if (val !== "false") {
-      assert.match(val, /RELEASE_MODE\s*!=\s*'true'/, "linux.yml gpui-x64 eatmydata must disable itself in release mode");
-    }
+  for (const id of ["gpui-x64", "gpui-arm64"]) {
+    assert.ok(linux.jobs[id], `linux.yml defines ${id}`);
+    assert.deepEqual(eatmydataValues(linux.jobs[id]), ["${{ env.RELEASE_MODE != 'true' && 'true' || 'false' }}"], `linux.yml ${id} must disable eatmydata in release mode`);
   }
 
   const fixtures = load("linux-engine-fixtures.yml");

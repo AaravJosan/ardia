@@ -28,19 +28,22 @@ pub fn drag_bounds(home: usize, position: f32, pages: usize) -> (usize, usize) {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SwipeOutcome {
     pub target: Option<usize>,
-    pub detent: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pages {
     home: usize,
-    lo: usize,
-    hi: usize,
-    detent: usize,
 }
 
 fn profile_wheel() -> WheelBurst {
-    if cfg!(target_os = "linux") {
+    profile_wheel_on(ardia_state::platform::Platform::current())
+}
+
+fn profile_wheel_on(platform: ardia_state::platform::Platform) -> WheelBurst {
+    if ardia_state::platform::PlatformProfile::for_os(platform)
+        .input
+        .wheel_burst_quiet_hold
+    {
         WheelBurst::held_until_quiet(WHEEL_QUIET)
     } else {
         WheelBurst::default()
@@ -75,9 +78,8 @@ impl Pager {
         let Some(index) = index else {
             self.index = 0;
             self.profile = Some(profile.clone());
-            self.swipe.drop_gesture();
             self.pages = None;
-            self.swipe.place(0.0);
+            self.swipe.reset(0.0);
             return 0.0;
         };
         self.index = index;
@@ -86,9 +88,8 @@ impl Pager {
             self.own_switch = None;
             self.profile = Some(profile.clone());
             if !ours {
-                self.swipe.drop_gesture();
                 self.pages = None;
-                self.swipe.place(index as f32);
+                self.swipe.reset(index as f32);
             }
         }
         if self.swipe.idle() && (self.swipe.last_position() - index as f32).abs() > REST {
@@ -123,6 +124,15 @@ impl Pager {
 
     pub fn momentum_ended(&mut self) {
         self.swipe.momentum_ended();
+    }
+
+    pub fn release(&mut self, now: Instant) -> bool {
+        if !self.engaged() {
+            return false;
+        }
+        self.pages = None;
+        self.swipe.abandon(self.index as f32, now);
+        true
     }
 
     pub fn follow(&mut self, profile: &ProfileId, index: usize, now: Instant, animate: bool) {
@@ -187,12 +197,7 @@ impl Pager {
                 let home = self.index.min(pages - 1);
                 let (lo, hi) = drag_bounds(home, position, pages);
                 self.swipe.begin(lo as f32, hi as f32, now, event_time);
-                self.pages = Some(Pages {
-                    home,
-                    lo,
-                    hi,
-                    detent: (position.round().max(lo as f32) as usize).min(hi),
-                });
+                self.pages = Some(Pages { home });
                 self.track(dx, dy, width, now, event_time)
             }
             Phase::Moved => self.track(dx, dy, width, now, event_time),
@@ -209,7 +214,6 @@ impl Pager {
                 self.swipe.land(target as f32, release, width, now);
                 SwipeOutcome {
                     target: Some(target),
-                    detent: false,
                 }
             }
         }
@@ -231,18 +235,7 @@ impl Pager {
                 self.swipe.abandon(self.index as f32, now);
                 none
             }
-            Track::Moved(position) => {
-                let Some(pages) = self.pages.as_mut() else {
-                    return none;
-                };
-                let nearest = (position.round().max(pages.lo as f32) as usize).min(pages.hi);
-                let detent = nearest != pages.detent;
-                pages.detent = nearest;
-                SwipeOutcome {
-                    target: None,
-                    detent,
-                }
-            }
+            Track::Moved(_) => none,
         }
     }
 
@@ -294,6 +287,10 @@ pub fn tint_between(order: &[ProfileId], position: f32) -> Option<(ProfileId, Pr
 
 pub fn paging(window: &str) -> bool {
     PAGERS.with(|pagers| pagers.borrow().get(window).is_some_and(Pager::moving))
+}
+
+pub fn settling(window: &str) -> bool {
+    PAGERS.with(|pagers| pagers.borrow().get(window).is_some_and(Pager::animating))
 }
 
 pub fn active(window: &str) -> bool {
@@ -484,15 +481,14 @@ mod tests {
         let mut pager = Pager::default();
         pager.sync(&ProfileId::new("a"), Some(0), now);
         pager.swipe(Phase::Started, 0.0, 0.0, 200.0, 4, now);
-        let mut detents = 0;
         for _ in 0..20 {
-            if pager.swipe(Phase::Moved, -100.0, 0.0, 200.0, 4, now).detent {
-                detents += 1;
-            }
+            assert_eq!(
+                pager.swipe(Phase::Moved, -100.0, 0.0, 200.0, 4, now),
+                SwipeOutcome::default()
+            );
         }
         let position = pager.position(now);
         assert!(position > 1.0 && position < 2.0);
-        assert_eq!(detents, 1);
     }
 
     #[test]
@@ -510,6 +506,74 @@ mod tests {
         assert_eq!(pager.position(later + Duration::from_millis(100)), held);
         pager.swipe(Phase::Ended, 0.0, 0.0, 200.0, 3, later);
         assert_eq!(pager.position(later + Duration::from_millis(600)), 1.0);
+    }
+
+    #[test]
+    fn a_switch_while_a_finger_rests_slides_to_its_page_and_stops_paging() {
+        let (a, b) = (ProfileId::new("a"), ProfileId::new("b"));
+        let now = crate::sidebar::motion_clock::now();
+        let mut pager = Pager::default();
+        pager.sync(&a, Some(0), now);
+        pager.page_to(&b, 1, now, true);
+        pager.sync(&b, Some(1), now);
+        let rested = now + Duration::from_millis(40);
+        pager.swipe(Phase::Prepare, 0.0, 0.0, 200.0, 3, rested);
+        pager.follow(&a, 0, rested, true);
+        let later = rested + Duration::from_secs(1);
+        assert_eq!(pager.sync(&a, Some(0), later), 0.0);
+        assert!(!pager.moving());
+        assert!(!pager.engaged());
+    }
+
+    #[test]
+    fn a_profile_switched_elsewhere_lets_go_of_a_resting_finger() {
+        let (a, b, c) = (
+            ProfileId::new("a"),
+            ProfileId::new("b"),
+            ProfileId::new("c"),
+        );
+        let now = crate::sidebar::motion_clock::now();
+        let mut pager = Pager::default();
+        pager.sync(&a, Some(0), now);
+        pager.page_to(&b, 1, now, true);
+        pager.sync(&b, Some(1), now);
+        let rested = now + Duration::from_millis(40);
+        pager.swipe(Phase::Prepare, 0.0, 0.0, 200.0, 3, rested);
+        assert_eq!(pager.sync(&c, Some(2), rested), 2.0);
+        assert!(!pager.moving());
+        assert!(!pager.engaged());
+        pager.swipe(Phase::Prepare, 0.0, 0.0, 200.0, 3, rested);
+        assert_eq!(pager.sync(&c, None, rested), 0.0);
+        assert!(!pager.engaged());
+    }
+
+    #[test]
+    fn a_release_settles_a_swipe_whose_lift_never_arrived_back_on_its_page() {
+        let a = ProfileId::new("a");
+        let now = crate::sidebar::motion_clock::now();
+        let mut pager = Pager::default();
+        pager.sync(&a, Some(1), now);
+        assert!(!pager.release(now));
+        pager.swipe(Phase::Started, 0.0, 0.0, 200.0, 3, now);
+        pager.swipe(Phase::Moved, 60.0, 0.0, 200.0, 3, now);
+        let stuck = pager.sync(&a, Some(1), now + Duration::from_secs(5));
+        assert!((stuck - 1.0).abs() > 0.05, "{stuck}");
+        let pressed = now + Duration::from_secs(5);
+        assert!(pager.release(pressed));
+        assert!(!pager.engaged());
+        assert!(pager.animating());
+        assert_eq!(
+            pager.sync(&a, Some(1), pressed + Duration::from_secs(1)),
+            1.0
+        );
+        assert!(!pager.moving());
+        assert_eq!(
+            pager
+                .swipe(Phase::Moved, 60.0, 0.0, 200.0, 3, pressed)
+                .target,
+            None
+        );
+        assert_eq!(pager.position(pressed + Duration::from_secs(2)), 1.0);
     }
 
     #[test]
@@ -771,12 +835,17 @@ mod tests {
 
     #[test]
     fn only_linux_holds_the_wheel_until_quiet() {
-        let expected = if cfg!(target_os = "linux") {
+        use ardia_state::platform::Platform;
+        assert_eq!(
+            profile_wheel_on(Platform::Linux),
             WheelBurst::held_until_quiet(WHEEL_QUIET)
-        } else {
-            WheelBurst::default()
-        };
-        assert_eq!(Pager::default().wheel, expected);
+        );
+        assert_eq!(profile_wheel_on(Platform::Mac), WheelBurst::default());
+        assert_eq!(profile_wheel_on(Platform::Windows), WheelBurst::default());
+        assert_eq!(
+            Pager::default().wheel,
+            profile_wheel_on(Platform::current())
+        );
     }
 
     #[test]

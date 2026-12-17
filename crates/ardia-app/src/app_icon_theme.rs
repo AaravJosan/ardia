@@ -10,7 +10,23 @@ use crate::app_icon_choice::{
 };
 use crate::coordinator::AppCoordinator;
 
+#[cfg(not(test))]
 static ACTIVE_THEME: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(test)]
+thread_local! {
+    static ACTIVE_THEME: AtomicU64 = const { AtomicU64::new(0) };
+}
+
+#[cfg(not(test))]
+fn with_active_theme<R>(use_slot: impl FnOnce(&AtomicU64) -> R) -> R {
+    use_slot(&ACTIVE_THEME)
+}
+
+#[cfg(test)]
+fn with_active_theme<R>(use_slot: impl FnOnce(&AtomicU64) -> R) -> R {
+    ACTIVE_THEME.with(use_slot)
+}
 
 const THEME_PRESENT_BIT: u64 = 1 << 32;
 
@@ -82,8 +98,12 @@ pub(crate) fn downscale_png(bytes: &[u8], pixels: u32) -> Option<Vec<u8>> {
     Some(out)
 }
 
+pub(crate) fn active_theme_bits() -> u64 {
+    with_active_theme(|slot| slot.load(Ordering::Acquire))
+}
+
 fn active_theme_key() -> Option<WinterIconThemeKey> {
-    unpack_theme(ACTIVE_THEME.load(Ordering::Acquire))
+    unpack_theme(active_theme_bits())
 }
 
 pub(crate) fn theme_override_for(
@@ -125,18 +145,22 @@ pub(crate) fn theme_override_png(size: u32) -> Option<Vec<u8>> {
     ardia_ui::winter_icon::rasterize_themed_mac_icon_png(key.accent(), key.dark, size)
 }
 
-pub(crate) fn sync_theme(seed: Option<(RgbaColor, bool)>) {
+pub(crate) fn sync_theme(seed: Option<(RgbaColor, bool)>) -> bool {
     let next = pack_theme(seed.map(|(color, dark)| WinterIconThemeKey::from_rgba(color, dark)));
-    if ACTIVE_THEME.swap(next, Ordering::AcqRel) == next {
-        return;
+    if with_active_theme(|slot| slot.swap(next, Ordering::AcqRel)) == next {
+        return false;
     }
     clear_default_preview();
     show_default();
+    true
 }
 
 impl AppCoordinator {
     fn app_icon_theme_seed(&self) -> Option<(RgbaColor, bool)> {
         let state = self.store.snapshot();
+        if !state.settings.app_icon_tint_with_theme {
+            return None;
+        }
         let system_dark = self.system_dark();
         let profile_id = self
             .command_window(&state)
@@ -153,7 +177,9 @@ impl AppCoordinator {
     }
 
     pub(crate) fn sync_app_icon_theme(&self) {
-        sync_theme(self.app_icon_theme_seed());
+        if sync_theme(self.app_icon_theme_seed()) {
+            self.signal.emit(ardia_ui::host_data::HostTopics::SYNC);
+        }
     }
 
     pub(crate) fn restore_app_icon(&self) {
@@ -183,25 +209,260 @@ impl AppCoordinator {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use super::*;
     use crate::app_icon_choice::preview;
 
+    const NATIVE_BUNDLE_ICON_1024: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/resources/AppIcon.appiconset/icon_512x512_2x.png"
+    ));
+
+    const SILHOUETTE_ALPHA: u8 = 128;
+
+    const TANGENT_ROWS: u32 = 4;
+
+    const CORNER_CURVE_TOLERANCE_PX: f64 = 2.5;
+
+    struct Silhouette {
+        left: u32,
+        top: u32,
+        right: u32,
+        bottom: u32,
+        diagonal_inset: [u32; 4],
+        corner_rows: Vec<f64>,
+    }
+
+    fn decode_png(bytes: &[u8]) -> image::RgbaImage {
+        image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+            .expect("png decodes")
+            .to_rgba8()
+    }
+
+    fn silhouette(image: &image::RgbaImage) -> Silhouette {
+        let solid = |x: u32, y: u32| image.get_pixel(x, y)[3] >= SILHOUETTE_ALPHA;
+        let (width, height) = image.dimensions();
+        let rows: Vec<u32> = (0..height)
+            .filter(|&y| (0..width).any(|x| solid(x, y)))
+            .collect();
+        let cols: Vec<u32> = (0..width)
+            .filter(|&x| (0..height).any(|y| solid(x, y)))
+            .collect();
+        let (left, right) = (cols[0], *cols.last().unwrap());
+        let (top, bottom) = (rows[0], *rows.last().unwrap());
+        let diagonal = |dx: i64, dy: i64| -> u32 {
+            let start_x = if dx > 0 { left } else { right } as i64;
+            let start_y = if dy > 0 { top } else { bottom } as i64;
+            (0..)
+                .find(|&step: &i64| {
+                    solid((start_x + dx * step) as u32, (start_y + dy * step) as u32)
+                })
+                .unwrap() as u32
+        };
+        let side = right - left + 1;
+        let corner_rows = (top + TANGENT_ROWS..top + side * 2 / 5)
+            .map(|y| {
+                let alpha = |x: u32| f64::from(image.get_pixel(x, y)[3]);
+                let edge = (left..left + side / 2)
+                    .find(|&x| solid(x, y))
+                    .unwrap_or(left + side / 2);
+                let (before, after) = (alpha(edge.saturating_sub(1)), alpha(edge));
+                let crossing = (f64::from(SILHOUETTE_ALPHA) - before) / (after - before).max(1.0);
+                f64::from(edge) - 1.0 - f64::from(left) + crossing
+            })
+            .collect();
+        Silhouette {
+            left,
+            top,
+            right: width - 1 - right,
+            bottom: height - 1 - bottom,
+            diagonal_inset: [
+                diagonal(1, 1),
+                diagonal(-1, 1),
+                diagonal(-1, -1),
+                diagonal(1, -1),
+            ],
+            corner_rows,
+        }
+    }
+
     #[test]
-    fn theme_override_activates_only_for_regular_default_icon_and_updates_preview() {
-        static TEST_LOCK: Mutex<()> = Mutex::new(());
-        let _guard = TEST_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        struct ResetTheme;
-        impl Drop for ResetTheme {
-            fn drop(&mut self) {
-                sync_theme(None);
+    fn themed_dock_icon_matches_native_bundle_icon_silhouette() {
+        let native = silhouette(&decode_png(NATIVE_BUNDLE_ICON_1024));
+        assert_eq!(
+            (native.left, native.top, native.right, native.bottom),
+            (100, 100, 100, 100)
+        );
+        for (color, dark) in [
+            (ardia_theme::ProfileColor::Green.spec().swatch, false),
+            (ardia_theme::ProfileColor::Plum.spec().swatch, true),
+            (ardia_theme::ProfileColor::Blue.spec().swatch, false),
+        ] {
+            let png = ardia_ui::winter_icon::rasterize_themed_mac_icon_png(color, dark, 1024)
+                .expect("themed dock icon renders");
+            let themed = silhouette(&decode_png(&png));
+            assert_eq!(
+                (themed.left, themed.top, themed.right, themed.bottom),
+                (native.left, native.top, native.right, native.bottom),
+                "themed icon inset must match the native bundle icon grid"
+            );
+            for (corner, (themed_inset, native_inset)) in themed
+                .diagonal_inset
+                .iter()
+                .zip(native.diagonal_inset.iter())
+                .enumerate()
+            {
+                assert!(
+                    themed_inset.abs_diff(*native_inset) <= 1,
+                    "corner {corner} 45° inset {themed_inset}px differs from native {native_inset}px"
+                );
+            }
+            let worst = themed
+                .corner_rows
+                .iter()
+                .zip(native.corner_rows.iter())
+                .map(|(themed_edge, native_edge)| (themed_edge - native_edge).abs())
+                .fold(0.0_f64, f64::max);
+            assert!(
+                worst <= CORNER_CURVE_TOLERANCE_PX,
+                "themed corner curve strays {worst:.2}px from the native bundle icon"
+            );
+        }
+    }
+
+    fn started_coordinator() -> std::sync::Arc<AppCoordinator> {
+        let store = std::sync::Arc::new(crate::test_fixtures::fresh_store(
+            ardia_state::ids::IdGen::with_launch("icontint"),
+        ));
+        let engine: std::sync::Arc<dyn ardia_engine::BrowserEngine> =
+            std::sync::Arc::new(ardia_engine::MockBrowserEngine::started());
+        let app = AppCoordinator::new(store, engine, crate::CoordinatorConfig::default());
+        app.set_waker(|| {});
+        app.start();
+        app
+    }
+
+    fn settle(app: &AppCoordinator) {
+        for _ in 0..12 {
+            if app.pump().rounds == 0 {
+                break;
             }
         }
-        let _reset = ResetTheme;
+    }
 
+    fn act(app: &AppCoordinator, action: ardia_state::Action) {
+        app.dispatch_action(action).expect("action applies");
+        settle(app);
+    }
+
+    fn set_tint(app: &AppCoordinator, on: bool) {
+        act(
+            app,
+            ardia_state::Action::UpdateSettings {
+                patch: ardia_state::settings::SettingsPatch::new().set("appIconTintWithTheme", on),
+                from_sync: false,
+            },
+        );
+    }
+
+    fn shown_hue() -> Option<(u8, u8, u8)> {
+        active_theme_key().map(|key| (key.r, key.g, key.b))
+    }
+
+    fn hue_of(color: ardia_theme::ProfileColor) -> Option<(u8, u8, u8)> {
+        let key = WinterIconThemeKey::from_rgba(color.spec().swatch, false);
+        Some((key.r, key.g, key.b))
+    }
+
+    #[test]
+    fn the_tint_setting_defaults_on_stays_on_this_mac_and_survives_a_reload() {
+        use ardia_state::settings::Settings;
+
+        assert!(Settings::default().app_icon_tint_with_theme);
+        assert!(
+            !Settings::info("appIconTintWithTheme")
+                .expect("a setting")
+                .synced
+        );
+        let mut settings = Settings::default();
+        settings
+            .set("appIconTintWithTheme", &serde_json::json!(false))
+            .expect("a boolean is accepted");
+        assert!(
+            settings
+                .set("appIconTintWithTheme", &serde_json::json!("off"))
+                .is_err()
+        );
+        let saved = serde_json::to_value(&settings).expect("settings serialize");
+        assert_eq!(saved["appIconTintWithTheme"], serde_json::json!(false));
+        assert!(!Settings::from_value(Some(&saved)).app_icon_tint_with_theme);
+    }
+
+    #[test]
+    fn turning_the_tint_off_keeps_the_winter_icon_neutral_across_profile_switches() {
+        use ardia_theme::ProfileColor;
+
+        sync_theme(None);
+        let app = started_coordinator();
+        act(
+            &app,
+            ardia_state::Action::OpenWindow {
+                kind: ardia_state::windows::WindowKind::Main,
+                profile: None,
+                url: None,
+                frame: None,
+            },
+        );
+        let window = app
+            .command_window(&app.store().snapshot())
+            .expect("the window Ardia acts on");
+        for (id, color) in [("work", ProfileColor::Green), ("play", ProfileColor::Plum)] {
+            act(
+                &app,
+                ardia_state::Action::CreateProfileAs {
+                    id: ardia_state::ProfileId::new(id),
+                    name: id.into(),
+                    color: Some(color),
+                    icon: None,
+                },
+            );
+        }
+        let switch_to = |id: &str| {
+            act(
+                &app,
+                ardia_state::Action::SwitchProfile {
+                    window: window.clone(),
+                    profile: ardia_state::ProfileId::new(id),
+                },
+            );
+        };
+
+        switch_to("work");
+        assert_eq!(shown_hue(), hue_of(ProfileColor::Green));
+
+        set_tint(&app, false);
+        assert_eq!(
+            shown_hue(),
+            None,
+            "turning it off shows the neutral icon at once"
+        );
+
+        switch_to("play");
+        assert_eq!(shown_hue(), None, "a profile switch leaves it neutral");
+        switch_to("work");
+        assert_eq!(shown_hue(), None);
+
+        set_tint(&app, true);
+        assert_eq!(
+            shown_hue(),
+            hue_of(ProfileColor::Green),
+            "turning it back on tints it with the active profile at once"
+        );
+        switch_to("play");
+        assert_eq!(shown_hue(), hue_of(ProfileColor::Plum));
+    }
+
+    #[test]
+    fn theme_override_activates_only_for_regular_default_icon_and_updates_preview() {
         let green = ardia_theme::ProfileColor::Green.spec().swatch;
         let plum = ardia_theme::ProfileColor::Plum.spec().swatch;
         let key = WinterIconThemeKey::from_rgba(green, false);
