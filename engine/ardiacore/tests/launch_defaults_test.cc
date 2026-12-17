@@ -27,7 +27,7 @@ std::string Enabled(const std::string& enabled, const std::string& disabled = {}
 }
 
 int main() {
-  const Flags defaults{"--memory-reducer-gc-count=1",
+  const Flags defaults{"--memory-reducer-gc-count=2",
                        "--no-memory-reducer-for-small-heaps",
                        "--optimize-for-size"};
   assert(ExtensionFlags({}) == defaults);
@@ -36,7 +36,7 @@ int main() {
                          "--memory_reducer_limit_based", "--no-memory-reducer",
                          "--no_memory_reducer", "--nomemory-reducer"}) == defaults);
   const Flags overrides{"--trace-gc", "--no_memory_reducer_limit_based",
-                        "--memory_reducer_gc_count=2",
+                        "--memory_reducer_gc_count=1",
                         "--memory-reducer-for-small-heaps", "--no_optimize_for_size"};
   assert(ExtensionFlags(overrides) == overrides);
   assert(ExtensionFlags({"--memory-reducer-limit-based", "--nooptimize-for-size"}) ==

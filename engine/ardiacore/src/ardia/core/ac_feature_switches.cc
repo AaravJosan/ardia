@@ -108,7 +108,7 @@ void SetExtensionMemoryDefaults(std::vector<std::string>& flags) {
     return false;
   });
   if (!names_gc_count) {
-    flags.emplace_back("--memory-reducer-gc-count=1");
+    flags.emplace_back("--memory-reducer-gc-count=2");
   }
   if (!names_small_heaps) {
     flags.emplace_back("--no-memory-reducer-for-small-heaps");
