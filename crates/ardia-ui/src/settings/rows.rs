@@ -1,7 +1,7 @@
 use crate::host::ProfileFlagKind as Flag;
 use crate::host::UtilityWindowKind;
 use crate::primitives::icons::Icon;
-use ardia_state::settings::{OnLaunch, Settings, TopAppsLayout};
+use ardia_state::settings::{NewTabOpens, OnLaunch, Settings, TabSwitcherOrder, TopAppsLayout};
 
 #[cfg(test)]
 use std::collections::HashSet;
@@ -355,23 +355,22 @@ impl Row {
     }
 
     pub fn shown_in(&self, settings: &Settings, system: &System) -> bool {
-        self.available_in(system) && self.turned_on_by(settings, system)
+        self.available_in(system) && self.visible_in(settings, system, false)
     }
 
     pub fn searchable_in(&self, settings: &Settings, system: &System) -> bool {
-        self.available_in(system) && (self.turned_on_by(settings, system) || !self.needs.is_empty())
+        self.available_in(system) && self.visible_in(settings, system, true)
     }
 
-    fn turned_on_by(&self, settings: &Settings, system: &System) -> bool {
+    fn visible_in(&self, settings: &Settings, system: &System, search: bool) -> bool {
         use ardia_state::model::TabLayout;
-        use ardia_state::settings::{
-            AddressBar, CommandBarPlacement, EngineMode, InterfaceStyle, NewTabOpens,
-            TabSwitcherOrder,
-        };
-        let top = system
-            .top_tabs
-            .unwrap_or(settings.tab_layout == TabLayout::Top);
+        use ardia_state::settings::{AddressBar, CommandBarPlacement, EngineMode, InterfaceStyle};
+        let default_top = settings.tab_layout == TabLayout::Top;
+        let top = system.top_tabs.unwrap_or(default_top);
+        let tiles = settings.top_apps_layout == TopAppsLayout::Tiles;
         match self.when {
+            When::Outlines | When::Minimalism if !top && !tiles => false,
+            _ if search && !self.needs.is_empty() => true,
             When::Always
             | When::Unavailable
             | When::MacOnly
@@ -389,7 +388,7 @@ impl Row {
             | When::GlobalShortcut
             | When::Haptics => true,
             When::Sidebar => !top,
-            When::TopAppTiles => !top && settings.top_apps_layout == TopAppsLayout::Tiles,
+            When::TopAppTiles => !top && tiles,
             When::TopTabs => top,
             When::Glass => settings.interface_style == InterfaceStyle::Glass,
             When::Outlines => settings.element_outlines,
@@ -911,7 +910,8 @@ pub const ROWS: &[Row] = &[
         .keys("pinned pinned url home reset reopen closed close cmd w last page last visited remember restore original url top apps arc dia"),
     row("tabs.closedTopAppTiles", Tabs, "Tabs and Top Apps", "Draw tiles for closed Top Apps", Toggle("closedTopAppTiles"))
         .says("Off, Top Apps that aren't open show a faded icon.")
-        .keys("pinned tiles favorites top apps tile tiles background closed open unloaded faded contrast"),
+        .keys("pinned tiles favorites top apps tile tiles background closed open unloaded faded contrast")
+        .when(When::TopAppTiles, ""),
     row("tabs.topAppsLayout", Tabs, "Tabs and Top Apps", "Top Apps layout", Segmented("topAppsLayout", TOP_APPS_LAYOUT))
         .keys("tiles rows list grid titles favorites")
         .when(When::Sidebar, ""),

@@ -71,13 +71,17 @@ pub(super) fn folder_ghost(
     folder: &TileFolder,
     members: &[Arc<Tab>],
 ) -> Vec<TabId> {
-    ghost.title = SharedString::from(folder_label(folder));
-    ghost.art = Some(crate::sidebar::drag::GhostArt::Mosaic(
-        mosaic_rows(members)
-            .into_iter()
-            .map(|row| row.iter().map(|t| c.tile_favicon(t)).collect())
-            .collect(),
-    ));
+    if !ghost.top_app_rows || shown_folder_tab(c, members).is_none() {
+        ghost.title = SharedString::from(folder_label(folder));
+    }
+    if !ghost.top_app_rows {
+        ghost.art = Some(crate::sidebar::drag::GhostArt::Mosaic(
+            mosaic_rows(members)
+                .into_iter()
+                .map(|row| row.iter().map(|t| c.tile_favicon(t)).collect())
+                .collect(),
+        ));
+    }
     members.iter().map(|tab| tab.id.clone()).collect()
 }
 
@@ -183,18 +187,33 @@ pub fn folder_mosaic(c: &Chrome, members: &[Arc<Tab>], width: f32) -> AnyElement
     })
 }
 
-pub fn folder_badge(color: gpui::Hsla) -> AnyElement {
+fn badge(color: gpui::Hsla) -> gpui::Div {
     div()
         .debug_selector(|| "folder-badge".into())
         .absolute()
-        .right(px(BADGE_INSET.0))
-        .bottom(px(BADGE_INSET.1))
-        .w(px(BADGE_BOX.0))
-        .h(px(BADGE_BOX.1))
         .flex()
         .items_center()
         .justify_center()
         .child(icon(Icon::Folder, BADGE_GLYPH, color))
+}
+
+pub(super) fn row_folder_badge(c: &Chrome) -> AnyElement {
+    let side = BADGE_BOX.1;
+    badge(c.p.text_secondary)
+        .right(px(-side / 3.0))
+        .top(px(-side / 3.0))
+        .size(px(side))
+        .rounded_full()
+        .bg(row_look::engine_mark_plate(c.p.dark))
+        .into_any_element()
+}
+
+pub fn folder_badge(color: gpui::Hsla) -> AnyElement {
+    badge(color)
+        .right(px(BADGE_INSET.0))
+        .bottom(px(BADGE_INSET.1))
+        .w(px(BADGE_BOX.0))
+        .h(px(BADGE_BOX.1))
         .into_any_element()
 }
 

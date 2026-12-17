@@ -4152,6 +4152,7 @@ pub struct Ghost {
     pub ink: Hsla,
     pub row_width: f32,
     pub tile_width: f32,
+    pub(super) top_app_rows: bool,
     pub kind: DragKind,
     pub title_size: f32,
     pub card: crate::content::drag_card::DragCard,
@@ -4281,9 +4282,7 @@ impl Ghost {
             card: crate::content::drag_card::CardMotion::default(),
         }
     }
-}
 
-impl Ghost {
     pub fn new(c: &Chrome, tab: &Tab, kind: DragKind, row_width: f32, tile_width: f32) -> Self {
         Ghost {
             window: c.window.id.as_str().to_owned(),
@@ -4295,6 +4294,7 @@ impl Ghost {
             ink: c.p.text_selected,
             row_width,
             tile_width,
+            top_app_rows: GridShape::of(&c.state.settings) == GridShape::Rows,
             kind,
             title_size: row_look::title_size(c),
             card: crate::content::drag_card::DragCard::new(c, &tab.id),
@@ -4378,7 +4378,7 @@ impl Render for GhostView {
             };
             (
                 s.grip.lift.is_lifted(),
-                s.aim.over_tiles,
+                s.aim.over_tiles && !ghost.top_app_rows,
                 s.aim.spot.clone(),
                 s.grip.pointer,
                 s.grip.grab,
@@ -4409,7 +4409,7 @@ impl Render for GhostView {
             tile_target,
             (sidebar_px, over_profiles, into),
         ) = state;
-        let tile_kind = ghost.kind == DragKind::Tile;
+        let tile_kind = ghost.kind == DragKind::Tile && !ghost.top_app_rows;
         let tile_face = ghost_tile_face(over_tiles, into, tile_kind, spot.as_ref());
         let pane = match (&spot, pointer) {
             (Some(DropSpot::Split(target, half)), Some(pointer)) => frames
@@ -5225,6 +5225,22 @@ pub(super) mod tests {
             (held_edge, Some(0), true, true, (Some(0), TilePart::Centre)),
         ] {
             assert_eq!(tile_part(grid, 1, dragged, fit, at, ok, held), want);
+        }
+        let rows = GridFit {
+            rows: true,
+            columns: 1,
+            width: 178.,
+            ..fit
+        };
+        for (y, part) in [
+            (2., TilePart::Before),
+            (rows.height - 2., TilePart::After),
+            (rows.height / 2., TilePart::Centre),
+        ] {
+            assert_eq!(
+                tile_part(grid, 0, Some(1), rows, pt(8., y), true, false),
+                (Some(0), part)
+            );
         }
         let slot_grid = row_at(0., 88.);
         let slot_fit = GridFit {
