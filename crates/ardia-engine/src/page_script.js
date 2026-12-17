@@ -196,12 +196,24 @@
         request.reject(new DOMException("Permission denied", "NotAllowedError"));
         return;
       }
-      const video = request.constraints.video;
-      const frameRate = (video && video.frameRate && (video.frameRate.max || video.frameRate.ideal || video.frameRate)) || 30;
+      const video = guard(() => request.constraints.video)();
+      const videoLimit = guard((key) => {
+        const constraint = video?.[key];
+        const value = constraint && typeof constraint === "object" ? constraint.max ?? constraint.exact ?? constraint.ideal : constraint;
+        return isFinite(value) && value > 0 ? value : undefined;
+      });
       apply(getUserMedia, request.self, [
         {
           audio: audio === true ? { mandatory: { chromeMediaSource: "desktop" } } : false,
-          video: { mandatory: { chromeMediaSource: "desktop", chromeMediaSourceId: sourceId, maxWidth: 3840, maxHeight: 2160, maxFrameRate: +frameRate || 30 } },
+          video: {
+            mandatory: {
+              chromeMediaSource: "desktop",
+              chromeMediaSourceId: sourceId,
+              maxWidth: videoLimit("width") ?? 3840,
+              maxHeight: videoLimit("height") ?? 2160,
+              maxFrameRate: videoLimit("frameRate") ?? 30,
+            },
+          },
         },
       ]).then((stream) => request.resolve(bindController(request.controller, stream)), request.reject);
     };

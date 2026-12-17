@@ -2628,7 +2628,8 @@ const displayMediaPage = ({ active, everActive }) => {
     getDisplayMedia() {
       return Promise.reject(new Error("the native picker must not open"));
     }
-    getUserMedia() {
+    getUserMedia(constraints) {
+      this.constraints = constraints;
       return Promise.resolve({ native: true });
     }
   }
@@ -2637,6 +2638,20 @@ const displayMediaPage = ({ active, everActive }) => {
   const asks = () => env.messages.filter((m) => m.kind === "displayMedia").map((m) => m.data);
   return { env, mediaDevices, asks };
 };
+
+test("screen sharing passes the page's size and frame rate limits to desktop capture", async () => {
+  const { env, mediaDevices, asks } = displayMediaPage({ active: true, everActive: true });
+  const share = mediaDevices.getDisplayMedia({
+    video: { frameRate: { max: 15 }, width: { max: 1920 }, height: { max: 1080 } },
+  });
+  const { id } = asks()[0];
+  env.receive("displayMedia", JSON.stringify({ id, sourceId: "screen:1:0", audio: false }));
+  await share;
+  const { maxWidth, maxHeight, maxFrameRate } = mediaDevices.constraints.video.mandatory;
+  assert.equal(maxWidth, 1920);
+  assert.equal(maxHeight, 1080);
+  assert.equal(maxFrameRate, 15);
+});
 
 test("a page clicked before still reaches Ardia's picker after its click's activation lapsed", async () => {
   const { env, mediaDevices, asks } = displayMediaPage({ active: false, everActive: true });
