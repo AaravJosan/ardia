@@ -64,6 +64,8 @@ use crate::window::retiring_page::{RETIRING_SUFFIX, retiring_slot, retiring_swap
 mod hot_reload;
 mod menu_focus;
 mod overlay_catcher;
+#[cfg(test)]
+mod quiet_bar_tests;
 mod store_draw;
 mod switch_redraw;
 
@@ -2295,8 +2297,7 @@ impl BrowserWindowView {
             }
             _ => NewTabTarget::List,
         });
-        let keep_sidebar =
-            new_tab && !self.sidebar_field && !self.panel.is_open() && self.ui.menu.is_none();
+        let keep_sidebar = !self.sidebar_field && !self.panel.is_open() && self.ui.menu.is_none();
         self.ui.menu = None;
         if !self.panel.is_open() {
             let label = match (&target, &placement) {
@@ -2324,6 +2325,7 @@ impl BrowserWindowView {
         self.peek_focus = self.shown_peek_focus();
         let (revision, next) = self.host.store().current();
         let quiet = keep_sidebar
+            && self.bar_leaves_sidebar_alone()
             && revision == self.applied_revision + 1
             && next
                 .window(self.window_id.as_str())
@@ -2333,6 +2335,18 @@ impl BrowserWindowView {
         }
         let draw = StoreDraw::quiet(quiet);
         self.apply_store(next, revision, Topics::CHROME, draw, window, cx);
+    }
+
+    fn bar_leaves_sidebar_alone(&self) -> bool {
+        use crate::omnibox::frame::Variant;
+        match self.panel.variant {
+            Variant::Floating => true,
+            Variant::Panel => {
+                self.state.effective_layout(self.window_id.as_str())
+                    == ardia_state::model::EffectiveLayout::Sidebar
+            }
+            Variant::Hero | Variant::Dropdown => false,
+        }
     }
 
     fn prepare_panel(
