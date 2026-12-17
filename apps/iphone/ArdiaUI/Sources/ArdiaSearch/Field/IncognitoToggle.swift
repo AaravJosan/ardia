@@ -23,7 +23,7 @@ struct IncognitoToggle: View {
       }
       Button(action: flip) {
         IncognitoEyes(isOpen: !isOn, size: IncognitoEyes.Size.searchToggle)
-          .foregroundStyle(isOn ? HierarchicalShapeStyle.primary : .secondary)
+          .foregroundStyle(isOn ? SemanticColor.text.color : SemanticColor.supporting.color)
           .frame(width: HitTarget.minimum, height: HitTarget.minimum)
           .contentShape(.rect)
       }

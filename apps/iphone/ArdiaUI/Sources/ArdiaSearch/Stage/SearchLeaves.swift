@@ -14,17 +14,19 @@ struct SearchCompanion: View {
   let menusLive: Bool
   let width: CGFloat
   let fontScale: CGFloat
-  var opensDownward = false
   let rowActions: SearchRowActions
   let pinActions: SearchPinActions
   let close: () -> Void
+  @State private var position = ScrollPosition(idType: String.self)
 
   var body: some View {
     ZStack(alignment: .bottom) {
       if query.showsIncognitoCaption {
         Text("You’re browsing Incognito")
-          .font(.system(size: 16, weight: .medium))
-          .foregroundStyle(IncognitoColors.caption.color)
+          .font(.callout.weight(.medium))
+          .multilineTextAlignment(.center)
+          .foregroundStyle(SemanticColor.supporting.color)
+          .padding(.horizontal, Spacing.page)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .transition(.opacity)
       }
@@ -45,9 +47,16 @@ struct SearchCompanion: View {
           rows
         }
       }
-      .defaultScrollAnchor(opensDownward ? .top : .bottom, for: .alignment)
-      .defaultScrollAnchor(opensDownward ? .top : .bottom, for: .initialOffset)
-      .defaultScrollAnchor(opensDownward ? .top : .bottom, for: .sizeChanges)
+      .defaultScrollAnchor(.top)
+      .scrollPosition($position)
+      .onChange(of: query.highlighted) { _, index in
+        if let index, query.rows.indices.contains(index) {
+          position.scrollTo(id: query.rows[index].id)
+        } else {
+          position.scrollTo(edge: .top)
+        }
+      }
+      .onChange(of: query.text) { position.scrollTo(edge: .top) }
       .scrollBounceBehavior(.basedOnSize)
       .scrollDismissesKeyboard(.never)
       .scrollIndicators(.hidden)
@@ -63,10 +72,8 @@ struct SearchCompanion: View {
     let highlighted = query.highlighted
     let incognito = query.incognito
     let wraps = fontScale > LargeTextThreshold.wrapsSearchRows
-    let enumerated = Array(query.rows.enumerated())
-    let ordered = opensDownward ? enumerated : enumerated.reversed()
     return VStack(spacing: 0) {
-      ForEach(Array(ordered), id: \.element.id) { index, row in
+      ForEach(Array(query.rows.enumerated()), id: \.element.id) { index, row in
         SearchRowView(
           row: row,
           typedPrefix: row.typedPrefixLength(for: typed),
@@ -79,6 +86,7 @@ struct SearchCompanion: View {
         .accessibilitySortPriority(1)
       }
     }
+    .scrollTargetLayout()
     .padding(.horizontal, SearchGeometry.rowsSide)
   }
 }
@@ -148,7 +156,7 @@ struct SearchFieldContent: View {
         }
       }
       .labelStyle(.iconOnly)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(SemanticColor.supporting.color)
       .buttonStyle(.ardiaGlyphOnGlass)
       IncognitoToggle(isOn: query.incognito, showsWord: fontScale <= LargeTextThreshold.hidesVoiceButton, toggle: controls.toggleIncognito)
     }

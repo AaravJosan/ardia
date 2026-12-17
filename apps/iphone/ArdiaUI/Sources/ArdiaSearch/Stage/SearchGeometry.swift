@@ -5,7 +5,8 @@ nonisolated enum SearchGeometry {
   static let fieldBaseHeight: CGFloat = 47.5
   static let fieldMinimumHeight: CGFloat = 45
   static let fieldSideInset: CGFloat = Spacing.page
-  static let fieldKeyboardGap: CGFloat = Spacing.tight
+  static let sheetMaxHeight: CGFloat = 344
+  static let commandGap: CGFloat = Spacing.tight
   static let fieldLeading: CGFloat = 20.5
   static let fieldTrailing: CGFloat = Spacing.tight
   static let accessorySpacing: CGFloat = Spacing.tight
@@ -23,10 +24,11 @@ nonisolated enum SearchGeometry {
     max(fieldBaseHeight * min(max(fontScale, 1), DynamicTypeCap.chrome), fieldMinimumHeight)
   }
 
-  static func fieldFrame(container: CGSize, height: CGFloat, bottomInset: CGFloat) -> CGRect {
-    CGRect(
+  static func fieldFrame(container: CGSize, height: CGFloat, safeTop: CGFloat) -> CGRect {
+    let top = max(container.height - sheetMaxHeight, safeTop + Spacing.page)
+    return CGRect(
       x: fieldSideInset,
-      y: container.height - bottomInset - fieldKeyboardGap - height,
+      y: top + fieldSideInset,
       width: max(container.width - 2 * fieldSideInset, 0),
       height: height
     )

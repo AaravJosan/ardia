@@ -72,17 +72,17 @@ struct SearchStage: View {
         GlassEffectContainer(spacing: GlassTokens.barMergeSpacing) {
           let bar = commandBarPlacement(container: proxy)
           let field = bar.map { CGRect(x: $0.left, y: $0.top, width: $0.width, height: fieldHeight) }
-            ?? SearchGeometry.fieldFrame(container: proxy.size, height: fieldHeight, bottomInset: 0)
+            ?? SearchGeometry.fieldFrame(container: proxy.size, height: fieldHeight, safeTop: screenSpace.safeInsets.top)
+          let lead = SearchGeometry.leadFrame(anchor: anchorFrame, field: field)
           ZStack(alignment: .topLeading) {
             if let bar {
               commandPanel(bar, field: field, height: proxy.size.height)
             } else {
-              companion(width: proxy.size.width, height: proxy.size.height, opensDownward: false)
-                .padding(.top, proxy.safeAreaInsets.top)
-                .frame(width: proxy.size.width, height: max(field.minY - SearchGeometry.fieldKeyboardGap, 0))
+              phonePanel(container: proxy.size, field: field)
+                .offset(y: reduceMotion ? 0 : (lead.minY - field.minY) * (1 - morph))
             }
             fieldBar(height: proxy.size.height)
-              .modifier(MorphFrame(from: SearchGeometry.leadFrame(anchor: anchorFrame, field: field), to: field, progress: morph))
+              .modifier(MorphFrame(from: lead, to: field, progress: morph))
           }
           .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
           .offset(y: departing && !reduceMotion ? -SearchGeometry.departLift : SearchDismiss.offset(for: drag))
@@ -126,14 +126,13 @@ struct SearchStage: View {
     return DuoMetrics.commandBarPlacement(width: proxy.size.width, insets: insets, keyboardTop: proxy.size.height, stageTop: proxy.frame(in: .global).minY)
   }
 
-  private func companion(width: CGFloat, height: CGFloat, opensDownward: Bool) -> some View {
+  private func companion(width: CGFloat, height: CGFloat) -> some View {
     SearchCompanion(
       query: query,
       allowsPins: phase != .anchored,
       menusLive: phase == .open && companionShown,
       width: width,
       fontScale: fontScale,
-      opensDownward: opensDownward,
       rowActions: rowActions,
       pinActions: SearchPinActions(open: openPin, copyLink: copy, share: share),
       close: { close(fromDrag: false) }
@@ -141,13 +140,29 @@ struct SearchStage: View {
     .opacity(companionShown ? companionOpacity(height: height) : 0)
   }
 
+  private func phonePanel(container: CGSize, field: CGRect) -> some View {
+    let header = SearchGeometry.fieldSideInset + field.height
+    let below = max(container.height - field.maxY, 0)
+    return companion(width: container.width, height: container.height)
+      .frame(width: container.width, height: below)
+      .padding(.top, header)
+      .background {
+        UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous)
+          .fill(ColorRoles.classicBarSurface.resolved(for: fieldScheme).color)
+          .padding(.bottom, -BackdropTiming.overhang)
+          .ignoresSafeArea(.container, edges: .horizontal)
+          .opacity(companionShown ? 1 : 0)
+      }
+      .frame(width: container.width, height: container.height, alignment: .bottom)
+  }
+
   private func commandPanel(_ bar: DuoMetrics.CommandBarPlacement, field: CGRect, height: CGFloat) -> some View {
     let rise = DuoMetrics.commandBarRise(companionShown ? 1 : 0, reduceMotion: reduceMotion)
     let panel = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-    let below = max(bar.maxHeight - field.height - SearchGeometry.fieldKeyboardGap, 0)
-    return companion(width: bar.width, height: height, opensDownward: true)
+    let below = max(bar.maxHeight - field.height - SearchGeometry.commandGap, 0)
+    return companion(width: bar.width, height: height)
       .frame(width: bar.width, height: below)
-      .padding(.top, field.height + SearchGeometry.fieldKeyboardGap)
+      .padding(.top, field.height + SearchGeometry.commandGap)
       .background {
         panel.fill(Material.searchBackdrop(clarity: searchClarity))
       }
@@ -164,7 +179,7 @@ struct SearchStage: View {
         shown: backdropShown,
         incognito: incognito,
         reduceMotion: reduceMotion,
-        dimmed: usesSearchTint && fieldScheme == .dark
+        dimmed: usesSearchTint
       )
       .opacity(backdropOpacity)
       Color.clear
@@ -261,7 +276,7 @@ struct SearchStage: View {
         change: { text, edit in query.update(text, isDeletion: edit == .deleted, isPaste: edit == .pasted) },
         submit: { apply(query.commitTyped()) },
         escape: { close(fromDrag: false) },
-        arrow: { up in query.moveHighlight(up: up, rowsBelowField: commandBar) },
+        arrow: { up in query.moveHighlight(up: up, rowsBelowField: true) },
         accept: { query.acceptCompletion() },
         dismissCompletion: { query.dismissCompletion() },
         acceptScope: {
