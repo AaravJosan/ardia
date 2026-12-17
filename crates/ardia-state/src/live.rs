@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use indexmap::IndexSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -502,6 +503,7 @@ pub struct LiveState {
     pub unread: BTreeMap<String, Vec<String>>,
     pub hidden: BTreeMap<String, Vec<LiveItem>>,
     pub repo_hidden: BTreeMap<String, Vec<LiveItem>>,
+    pub fetched_repos: BTreeMap<String, IndexSet<String>>,
     pub completed: BTreeMap<String, Vec<CompletedItem>>,
     pub expanded_stacks: BTreeMap<String, bool>,
     pub accounts: BTreeMap<LiveSourceId, LiveAccount>,
@@ -831,6 +833,7 @@ impl LiveState {
         for map in [&mut self.known, &mut self.unread, &mut self.completing] {
             without(map, id);
         }
+        without(&mut self.fetched_repos, id);
         without(&mut self.completed, id);
         without(&mut self.status, id);
         let prefix = show_all_key(id, "");
@@ -1204,6 +1207,23 @@ impl LiveState {
             .extend(repo);
     }
 
+    pub fn note_fetched_repos(
+        &mut self,
+        folder: &str,
+        fetched: &[LiveItem],
+        fetched_sources: &HashSet<LiveSourceId>,
+    ) {
+        if !self.folders.contains_key(folder) {
+            return;
+        }
+        let repos = self.fetched_repos.entry(folder.to_owned()).or_default();
+        repos.retain(|repo| {
+            repo.split_once(':')
+                .is_some_and(|(source, _)| !fetched_sources.iter().any(|s| s.key() == source))
+        });
+        repos.extend(fetched.iter().filter_map(repo_key));
+    }
+
     pub fn folder_repos(&self, folder: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let mut push = |repo: String| {
@@ -1217,6 +1237,9 @@ impl LiveState {
                     push(repo);
                 }
             }
+        }
+        for repo in self.fetched_repos.get(folder).into_iter().flatten() {
+            push(repo.clone());
         }
         if let Some(f) = self.folders.get(folder) {
             for repo in f.hidden_repos.iter().chain(f.shown_repos.iter()) {

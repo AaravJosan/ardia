@@ -177,6 +177,27 @@ fn hiding_unhiding_and_repo_filters() {
 }
 
 #[test]
+fn custom_queries_keep_repositories_known() {
+    let mut s = LiveState::default();
+    let f = s.create_folder("lf".into(), "p", LiveFolderKind::PullRequests, None, 0);
+    let a = pr("a", "acme/one", "x", "main", 1);
+    let b = pr("b", "acme/two", "y", "main", 2);
+    s.items.insert(f.clone(), vec![a, b.clone()]);
+    s.set_query(&f, "-repo:acme/two");
+    assert_eq!(s.folder_repos(&f), ["github:acme/one", "github:acme/two"]);
+    s.set_show_new_repos(&f, false);
+    s.set_query(&f, "");
+    s.hide_new_repos(&f, &[b]);
+    assert!(s.folders[&f].hidden_repos.is_empty());
+
+    s.set_show_new_repos(&f, true);
+    s.set_query(&f, "-repo:acme/three");
+    let c = pr("c", "acme/three", "z", "main", 3);
+    s.note_fetched_repos(&f, &[c], &HashSet::from([LiveSourceId::Github]));
+    assert_eq!(s.folder_repos(&f), ["github:acme/one", "github:acme/three"]);
+}
+
+#[test]
 fn rows_page_sections_and_stacks() {
     let mut s = LiveState::default();
     let f = s.create_folder("lf".into(), "p", LiveFolderKind::PullRequests, None, 0);

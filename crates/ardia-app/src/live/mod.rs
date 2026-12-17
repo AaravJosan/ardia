@@ -1218,6 +1218,13 @@ impl LiveHub {
                 return;
             }
             let s = Arc::make_mut(&mut guard);
+            let succeeded: HashSet<LiveSourceId> = folder
+                .sources
+                .iter()
+                .copied()
+                .filter(|id| !failed.iter().any(|(s, _)| s == id))
+                .collect();
+            s.note_fetched_repos(folder_id, &fetched, &succeeded);
             s.hide_new_repos(folder_id, &fetched);
             let shown = s.folders.get(folder_id).map(LiveFolder::shown);
             if let Some(shown) = shown.as_ref() {
@@ -1266,12 +1273,6 @@ impl LiveHub {
                 Vec::new()
             } else {
                 order_items(&mut next);
-                let succeeded: HashSet<LiveSourceId> = folder
-                    .sources
-                    .iter()
-                    .copied()
-                    .filter(|id| !failed.iter().any(|(s, _)| s == id))
-                    .collect();
                 let leaving = s.apply_fetch(
                     folder_id,
                     next,

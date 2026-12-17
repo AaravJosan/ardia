@@ -118,11 +118,17 @@ impl LiveState {
         let shown = f.shown();
         let items = self.items.get(folder).into_iter().flatten();
         let completed = self.completed.get(folder).into_iter().flatten();
-        let ids: HashSet<String> = items
+        let repos = self.fetched_repos.entry(folder.to_owned()).or_default();
+        let mut ids = HashSet::new();
+        for it in items
             .chain(completed.map(|c| &c.item))
             .filter(|it| !shown(it))
-            .map(|it| it.id.clone())
-            .collect();
+        {
+            ids.insert(it.id.clone());
+            if let Some(repo) = repo_key(it) {
+                repos.insert(repo);
+            }
+        }
         self.unlist(folder, &ids);
     }
 
