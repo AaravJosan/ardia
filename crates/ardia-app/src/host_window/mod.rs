@@ -17,6 +17,8 @@ pub(crate) mod linux;
 pub(crate) mod macos;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows;
+#[cfg(any(target_os = "windows", test))]
+mod windows_frame;
 
 #[cfg(test)]
 mod conformance;

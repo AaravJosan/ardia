@@ -12,10 +12,11 @@ use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowRect, IsIconic, IsWindow, IsWindowVisible, IsZoomed, SW_MAXIMIZE,
-    SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+    GetClientRect, GetForegroundWindow, GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
+    IsZoomed, SW_MAXIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow,
 };
 
+use super::windows_frame::{WindowBorderOffset, client_pixels};
 use super::{
     CornerSample, KeyWindowOcclusion, MAX_FRAME_COORDINATE, gpui_window_handle, state_geometry,
 };
@@ -68,37 +69,26 @@ fn snapped_or_maximized(hwnd: HWND) -> bool {
     }
 }
 
-struct Desktop {
-    scale: f64,
+fn window_scale(hwnd: HWND) -> Option<f64> {
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    (dpi != 0).then_some(f64::from(dpi) / 96.0)
 }
 
-impl Desktop {
-    fn for_window(hwnd: HWND) -> Option<Self> {
-        let dpi = unsafe { GetDpiForWindow(hwnd) };
-        (dpi != 0).then_some(Self {
-            scale: f64::from(dpi) / 96.0,
-        })
+fn window_metrics(hwnd: HWND) -> Option<([i32; 4], WindowBorderOffset)> {
+    let mut window = RECT::default();
+    let mut client = RECT::default();
+    if unsafe {
+        GetWindowRect(hwnd, &raw mut window) == 0 || GetClientRect(hwnd, &raw mut client) == 0
+    } {
+        return None;
     }
-
-    fn logical(&self, rect: RECT) -> LogicalRect {
-        LogicalRect::new(
-            f64::from(rect.left) / self.scale,
-            f64::from(rect.top) / self.scale,
-            f64::from(rect.right - rect.left) / self.scale,
-            f64::from(rect.bottom - rect.top) / self.scale,
-        )
-    }
-
-    fn pixels(&self, frame: LogicalRect) -> RECT {
-        let left = (frame.x * self.scale).round() as i32;
-        let top = (frame.y * self.scale).round() as i32;
-        RECT {
-            left,
-            top,
-            right: left + (frame.width * self.scale).round() as i32,
-            bottom: top + (frame.height * self.scale).round() as i32,
-        }
-    }
+    let width = window.right - window.left;
+    let height = window.bottom - window.top;
+    let border = WindowBorderOffset {
+        width: width - (client.right - client.left),
+        height: height - (client.bottom - client.top),
+    };
+    Some(([window.left, window.top, width, height], border))
 }
 
 pub fn native_handle(coordinator: &AppCoordinator, window: &WindowId) -> Option<HostWindowHandle> {
@@ -118,16 +108,8 @@ pub fn geometry(coordinator: &AppCoordinator, window: &WindowId) -> Option<Windo
         if unsafe { IsWindow(hwnd) == 0 } {
             return None;
         }
-        let mut rect = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        if unsafe { GetWindowRect(hwnd, &raw mut rect) == 0 } {
-            return None;
-        }
-        let frame = Desktop::for_window(hwnd)?.logical(rect);
+        let (outer, border) = window_metrics(hwnd)?;
+        let frame = border.logical(outer, window_scale(hwnd)?);
         let zoomed = !full_screen && unsafe { IsZoomed(hwnd) != 0 };
         let miniaturized = unsafe { IsIconic(hwnd) != 0 };
         let visible = unsafe { IsWindowVisible(hwnd) != 0 };
@@ -170,12 +152,17 @@ pub fn set_frame(
         .registered_app_window(window)
         .ok_or(FrameOpError::Unsupported)?;
     let hwnd: HWND = handle.as_ptr();
-    let rect = Desktop::for_window(hwnd)
-        .ok_or(FrameOpError::NotOnScreen)?
-        .pixels(frame);
-    if rect.left >= rect.right || rect.top >= rect.bottom {
+    let scale = window_scale(hwnd).ok_or(FrameOpError::NotOnScreen)?;
+    let [left, top, width, height] = client_pixels(frame, scale);
+    if width <= 0 || height <= 0 {
         return Err(FrameOpError::InvalidFrame);
     }
+    let rect = RECT {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    };
     if unsafe { MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) }.is_null() {
         return Err(FrameOpError::Offscreen);
     }
@@ -184,14 +171,16 @@ pub fn set_frame(
             ShowWindow(hwnd, SW_RESTORE);
         }
     }
+    let (_, border) = window_metrics(hwnd).ok_or(FrameOpError::NotOnScreen)?;
+    let [x, y, width, height] = border.window_pixels([left, top, width, height]);
     let moved = unsafe {
         SetWindowPos(
             hwnd,
             std::ptr::null_mut(),
-            rect.left,
-            rect.top,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
+            x,
+            y,
+            width,
+            height,
             SWP_NOZORDER | SWP_NOACTIVATE,
         ) != 0
     };
@@ -310,20 +299,3 @@ pub fn handoff_closed(_window: &WindowId) {}
 pub fn handoff_disarm(_window: &WindowId) {}
 
 pub fn handoff_app_link_opened_from(_tab: Option<ardia_state::TabId>) {}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn frames_round_trip_at_the_window_display_scale() {
-        let desktop = Desktop { scale: 1.5 };
-        let frame = LogicalRect::new(-600.0, 200.0, 500.0, 400.0);
-        let rect = desktop.pixels(frame);
-        assert_eq!(
-            [rect.left, rect.top, rect.right, rect.bottom],
-            [-900, 300, -150, 900]
-        );
-        assert_eq!(desktop.logical(rect), frame);
-    }
-}

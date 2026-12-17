@@ -10,6 +10,7 @@ use ardia_state::windows::WindowKind;
 use ardia_state::{Action, WindowId};
 
 use super::fake::{DesktopProfile, FakeHostWindowBridge, FakeWindowEntry};
+use super::windows_frame::{WindowBorderOffset, client_pixels};
 use super::{HostWindowBridge, NativeHostWindowBridge, install_test_bridge, linux_corner_sample};
 use crate::coordinator::{AppCoordinator, CoordinatorConfig};
 
@@ -20,6 +21,21 @@ fn coordinator(tag: &str) -> Arc<AppCoordinator> {
     app.start();
     app.pump();
     app
+}
+
+#[test]
+fn windows_frames_round_trip_with_non_client_borders_and_display_scaling() {
+    let frame = LogicalRect::new(-600.0, 200.0, 500.0, 400.0);
+    for (scale, width, height, expected) in [
+        (1.5, 0, 0, [-900, 300, 750, 600]),
+        (1.0, 16, 8, [-608, 196, 516, 408]),
+        (1.5, 23, 13, [-911, 294, 773, 613]),
+    ] {
+        let border = WindowBorderOffset { width, height };
+        let outer = border.window_pixels(client_pixels(frame, scale));
+        assert_eq!(outer, expected);
+        assert_eq!(border.logical(outer, scale), frame);
+    }
 }
 
 #[test]
