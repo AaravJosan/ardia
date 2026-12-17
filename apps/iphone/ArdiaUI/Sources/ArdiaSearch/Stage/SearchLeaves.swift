@@ -36,10 +36,18 @@ struct SearchCompanion: View {
           }
           scrollingSuggestions
         }
+        .padding(.top, Spacing.tight)
       } else {
         ViewThatFits(in: .vertical) {
-          suggestions.fixedSize(horizontal: false, vertical: true)
-          scrollingSuggestions
+          suggestions
+            .padding(.top, SearchGeometry.phoneResultsTop)
+            .fixedSize(horizontal: false, vertical: true)
+          GeometryReader { viewport in
+            let edge = min(SearchGeometry.phoneResultsTop, max(viewport.size.height - RowMetrics.minHeight, 0))
+            scrollingSuggestions
+              .contentMargins(.top, edge, for: .scrollContent)
+              .modifier(SearchResultsEdge(height: edge))
+          }
         }
       }
     }
@@ -51,7 +59,6 @@ struct SearchCompanion: View {
       }
     }
     .onChange(of: query.text) { position.scrollTo(edge: fieldEdge) }
-    .padding(.top, SearchGeometry.companionTop)
     .animation(Motion.fade, value: query.showsPins)
   }
 
@@ -122,6 +129,45 @@ struct SearchCompanion: View {
     }
     .scrollTargetLayout()
     .padding(.horizontal, rowsBelowField ? Spacing.page : SearchGeometry.fieldGap)
+  }
+}
+
+private struct SearchResultsEdge: ViewModifier {
+  let height: CGFloat
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.colorSchemeContrast) private var contrast
+
+  func body(content: Content) -> some View {
+    if reduceTransparency || contrast == .increased || height == 0 {
+      content
+    } else {
+      content
+        .mask {
+          VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+              .frame(height: height)
+            Color.black
+          }
+        }
+        .overlay(alignment: .top) {
+          Rectangle()
+            .fill(.ultraThinMaterial)
+            .frame(height: height)
+            .mask {
+              LinearGradient(
+                stops: [
+                  .init(color: .clear, location: 0),
+                  .init(color: .black, location: 0.25),
+                  .init(color: .clear, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+              )
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
   }
 }
 
