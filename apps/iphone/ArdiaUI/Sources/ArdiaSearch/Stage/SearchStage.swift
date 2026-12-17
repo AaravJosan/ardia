@@ -67,29 +67,27 @@ struct SearchStage: View {
 
   var body: some View {
     GeometryReader { proxy in
+      let bar = commandBarPlacement(container: proxy)
+      let field = bar.map { CGRect(x: $0.left, y: $0.top, width: $0.width, height: fieldHeight) }
+        ?? SearchGeometry.fieldFrame(container: proxy.size, height: fieldHeight, safeTop: screenSpace.safeInsets.top)
+      let lead = SearchGeometry.leadFrame(anchor: anchorFrame, field: field)
       ZStack(alignment: .bottom) {
         backdrop
-        GlassEffectContainer(spacing: GlassTokens.barMergeSpacing) {
-          let bar = commandBarPlacement(container: proxy)
-          let field = bar.map { CGRect(x: $0.left, y: $0.top, width: $0.width, height: fieldHeight) }
-            ?? SearchGeometry.fieldFrame(container: proxy.size, height: fieldHeight, safeTop: screenSpace.safeInsets.top)
-          let lead = SearchGeometry.leadFrame(anchor: anchorFrame, field: field)
-          ZStack(alignment: .topLeading) {
-            if let bar {
-              commandPanel(bar, field: field, height: proxy.size.height)
-            } else if hasPhonePanel {
-              phonePanel(container: proxy.size, field: field)
-                .offset(y: reduceMotion ? 0 : (lead.minY - field.minY) * (1 - morph))
-            }
-            fieldBar(height: proxy.size.height)
-              .modifier(MorphFrame(from: lead, to: field, progress: morph))
+        ZStack(alignment: .topLeading) {
+          if let bar {
+            commandPanel(bar, field: field, height: proxy.size.height)
+          } else if hasPhonePanel {
+            phonePanel(container: proxy.size, field: field)
+              .offset(y: reduceMotion ? 0 : (lead.minY - field.minY) * (1 - morph))
           }
-          .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-          .offset(y: departing && !reduceMotion ? -SearchGeometry.departLift : SearchDismiss.offset(for: drag))
-          .opacity(departing ? 0 : 1)
-          .allowsHitTesting(!departing && phase != .closing)
-          .incognitoGlassScheme(incognito)
+          fieldBar(height: proxy.size.height)
+            .modifier(MorphFrame(from: lead, to: field, progress: morph))
         }
+        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        .offset(y: departing && !reduceMotion ? -SearchGeometry.departLift : SearchDismiss.offset(for: drag))
+        .opacity(departing ? 0 : 1)
+        .allowsHitTesting(!departing && phase != .closing)
+        .incognitoGlassScheme(incognito)
       }
     }
     .ignoresSafeArea(.container, edges: .top)
@@ -156,14 +154,10 @@ struct SearchStage: View {
     return companion(width: container.width)
       .frame(width: container.width)
       .clipped()
-      .padding(.bottom, container.height - bottom)
-      .background {
-        Color.clear
-          .glassEffect(panelGlass, in: panel)
-          .padding(.bottom, -BackdropTiming.overhang)
-          .ignoresSafeArea(.container, edges: .horizontal)
-          .allowsHitTesting(false)
-      }
+      .padding(.bottom, container.height - bottom + BackdropTiming.overhang)
+      .glassEffect(panelGlass, in: panel)
+      .padding(.bottom, -BackdropTiming.overhang)
+      .ignoresSafeArea(.container, edges: .horizontal)
       .opacity(companionShown ? companionOpacity(height: container.height) : 0)
       .frame(height: max(container.height - top, 0), alignment: .bottom)
       .frame(width: container.width, height: container.height, alignment: .bottom)
