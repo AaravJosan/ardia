@@ -242,10 +242,7 @@ async fn hot_paths_emit_typed_deltas_and_never_block_on_index_builds() {
     again.close().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn suggest_warm_returns_none_when_cold_matches_suggest_when_warm_and_none_after_close() {
-    let dir = tempfile::tempdir().unwrap();
-    let core = Core::open(config(dir.path(), None)).await.unwrap();
+async fn seed_warm_path(core: &Core) {
     core.tabs()
         .apply(
             ardia_mobile_store::TabAction::Open {
@@ -268,6 +265,13 @@ async fn suggest_warm_returns_none_when_cold_matches_suggest_when_warm_and_none_
         })
         .await
         .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn suggest_warm_returns_none_when_cold_matches_suggest_when_warm_and_none_after_close() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::open(config(dir.path(), None)).await.unwrap();
+    seed_warm_path(&core).await;
     let omnibox = core.omnibox();
     let guard = omnibox.inner.omnibox.lock_build();
     core.trim_memory();
@@ -288,4 +292,28 @@ async fn suggest_warm_returns_none_when_cold_matches_suggest_when_warm_and_none_
 
     core.close().await.unwrap();
     assert_eq!(omnibox.suggest_warm("warm".into(), options(2000)), None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn trim_memory_makes_the_index_cold_while_a_reader_holds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::open(config(dir.path(), None)).await.unwrap();
+    seed_warm_path(&core).await;
+    let omnibox = core.omnibox();
+    omnibox
+        .suggest("warm".into(), options(2000), None)
+        .await
+        .unwrap();
+    {
+        let state = &omnibox.inner.omnibox;
+        let _build = state.lock_build();
+        let reader = state.read_index();
+        assert!(reader.is_some());
+        core.trim_memory();
+        assert_eq!(omnibox.suggest_warm("warm".into(), options(2000)), None);
+        drop(reader);
+        assert_eq!(omnibox.suggest_warm("warm".into(), options(2000)), None);
+        assert!(state.read_index().is_none());
+    }
+    core.close().await.unwrap();
 }

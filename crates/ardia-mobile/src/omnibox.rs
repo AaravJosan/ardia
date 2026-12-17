@@ -13,7 +13,9 @@ use ardia_omnibox::suggest::{
 };
 use ardia_omnibox::url::{InputKind as InnerKind, classify, resolve_input};
 use ardia_omnibox::{Millis, TabId};
-use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
+#[cfg(test)]
+use parking_lot::RwLockReadGuard;
+use parking_lot::{Mutex, RwLock, RwLockWriteGuard};
 
 use crate::cancel::CancelToken;
 use crate::core::Inner;
@@ -189,6 +191,7 @@ pub(crate) struct OmniboxState {
     index: RwLock<Option<IncrementalIndex>>,
     build_lock: Mutex<()>,
     pending: Mutex<Pending>,
+    released: AtomicBool,
     scheduled: AtomicBool,
     closed: AtomicBool,
     core: OnceLock<Weak<Inner>>,
@@ -210,6 +213,7 @@ impl OmniboxState {
             index: RwLock::new(None),
             build_lock: Mutex::new(()),
             pending: Mutex::new(Pending::Rebuild),
+            released: AtomicBool::new(false),
             scheduled: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             core: OnceLock::new(),
@@ -250,8 +254,18 @@ impl OmniboxState {
     }
 
     pub(crate) fn release(&self) {
-        *self.pending.lock() = Pending::Rebuild;
-        if let Some(mut slot) = self.index.try_write() {
+        let mut pending = self.pending.lock();
+        *pending = Pending::Rebuild;
+        self.released.store(true, Ordering::Release);
+        drop(pending);
+        self.drop_released();
+    }
+
+    fn drop_released(&self) {
+        if self.released.load(Ordering::Acquire)
+            && let Some(mut slot) = self.index.try_write()
+            && self.released.swap(false, Ordering::AcqRel)
+        {
             *slot = None;
         }
     }
@@ -261,6 +275,11 @@ impl OmniboxState {
         let build = self.build_lock.lock();
         drop(self.index.write());
         build
+    }
+
+    #[cfg(test)]
+    pub(crate) fn read_index(&self) -> RwLockReadGuard<'_, Option<IncrementalIndex>> {
+        self.index.read()
     }
 
     #[cfg(test)]
@@ -348,6 +367,7 @@ type IndexSlot<'a> = RwLockWriteGuard<'a, Option<IncrementalIndex>>;
 
 fn installed(inner: &Inner, index: IncrementalIndex) -> IndexSlot<'_> {
     let mut slot = inner.omnibox.index.write();
+    inner.omnibox.released.store(false, Ordering::Release);
     *slot = Some(index);
     slot
 }
@@ -370,9 +390,9 @@ fn patched<'a>(inner: &'a Inner, urls: &[String]) -> CoreResult<IndexSlot<'a>> {
     Ok(installed(inner, build_index(inner)?))
 }
 
-fn refreshed(inner: &Inner) -> CoreResult<RwLockReadGuard<'_, Option<IncrementalIndex>>> {
+fn refreshed(inner: &Inner) -> CoreResult<(IndexSlot<'_>, parking_lot::MutexGuard<'_, ()>)> {
     let state = &inner.omnibox;
-    let _build = state.build_lock.lock();
+    let build = state.build_lock.lock();
     state.scheduled.store(false, Ordering::Release);
     if state.closed.load(Ordering::Acquire) {
         return Err(CoreError::Closed);
@@ -394,11 +414,15 @@ fn refreshed(inner: &Inner) -> CoreResult<RwLockReadGuard<'_, Option<Incremental
     if state.closed.load(Ordering::Acquire) {
         return Err(CoreError::Closed);
     }
-    Ok(RwLockWriteGuard::downgrade(slot))
+    Ok((slot, build))
 }
 
 pub(crate) fn refresh_index(inner: &Inner) -> CoreResult<()> {
-    refreshed(inner).map(drop)
+    let (slot, build) = refreshed(inner)?;
+    drop(slot);
+    drop(build);
+    inner.omnibox.drop_released();
+    Ok(())
 }
 
 fn with_index<R>(inner: &Inner, read: impl FnOnce(&IncrementalIndex) -> R) -> CoreResult<R> {
@@ -406,14 +430,17 @@ fn with_index<R>(inner: &Inner, read: impl FnOnce(&IncrementalIndex) -> R) -> Co
     if state.closed.load(Ordering::Acquire) {
         return Err(CoreError::Closed);
     }
-    {
-        let slot = state.index.read();
-        if let Some(index) = slot.as_ref() {
-            return Ok(read(index));
-        }
+    let mut slot = state.index.read();
+    if slot.is_none() || state.released.load(Ordering::Acquire) {
+        drop(slot);
+        state.drop_released();
+        let (index, _build) = refreshed(inner)?;
+        slot = RwLockWriteGuard::downgrade(index);
     }
-    let slot = refreshed(inner)?;
-    slot.as_ref().map(read).ok_or(CoreError::Closed)
+    let result = slot.as_ref().map(read).ok_or(CoreError::Closed);
+    drop(slot);
+    state.drop_released();
+    result
 }
 
 #[uniffi::export]
@@ -540,12 +567,16 @@ impl Omnibox {
             return None;
         }
         let slot = state.index.try_read()?;
-        let Some(index) = slot.as_ref() else {
-            drop(slot);
+        let result = slot
+            .as_ref()
+            .filter(|_| !state.released.load(Ordering::Acquire))
+            .map(|index| suggest_with_index(&self.inner, &query, &options, index));
+        drop(slot);
+        state.drop_released();
+        if result.is_none() {
             state.schedule();
-            return None;
-        };
-        Some(suggest_with_index(&self.inner, &query, &options, index))
+        }
+        result
     }
 
     pub async fn suggest(
