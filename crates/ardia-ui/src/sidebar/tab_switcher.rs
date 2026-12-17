@@ -871,6 +871,10 @@ thread_local! {
     static SESSION_START: Millis = ardia_state::store::now_ms();
 }
 
+pub fn start_session() {
+    SESSION_START.with(|_| {});
+}
+
 #[cfg(test)]
 pub(crate) fn peek(window: &str) -> Option<Switcher> {
     SWITCHERS.with(|s| s.borrow().get(window).cloned())
