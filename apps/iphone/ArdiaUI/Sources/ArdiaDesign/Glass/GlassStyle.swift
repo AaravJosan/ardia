@@ -62,6 +62,8 @@ public enum GlassTokens {
   public static let barMergeSpacing: CGFloat = 12
   public static let deckHeaderSpacing: CGFloat = 8
   public static let incognitoClearTint = RGBA(red: 28, green: 29, blue: 34, alpha: 0.719)
+  public static let searchFieldTint = SchemeColor(light: RGBA(.black, alpha: 0.06), dark: RGBA(.black, alpha: 0.32))
+  public static let searchBackdropShade = Color.black.opacity(0.16)
 
   public static func glass(
     clarity: GlassClarity = .standard,

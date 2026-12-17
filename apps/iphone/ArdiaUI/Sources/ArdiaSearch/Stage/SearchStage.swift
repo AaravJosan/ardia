@@ -25,7 +25,6 @@ struct SearchStage: View {
   @State private var contentShown = false
   @State private var companionShown = false
   @State private var glyphShown = true
-  @State private var tintShown = true
   @State private var backdropShown = false
   @State private var wantsFocus = true
   @State private var drag: CGFloat = 0
@@ -36,6 +35,8 @@ struct SearchStage: View {
   @State private var pendingDelete: String?
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.colorScheme) private var scheme
 
@@ -58,8 +59,10 @@ struct SearchStage: View {
   private var fieldHeight: CGFloat { SearchGeometry.fieldHeight(fontScale: fontScale) }
   private var morphID: String { (session.anchor ?? .startPlus).rawValue }
   private var incognito: Bool { query.incognito }
+  private var fieldScheme: ColorScheme { incognito ? .dark : scheme }
+  private var usesSearchTint: Bool { !commandBar && !reduceTransparency && contrast == .standard }
   private var accent: Color {
-    RGBA(SpaceInk.accent(for: model.spaceLook, dark: scheme == .dark || incognito).ink).color
+    RGBA(SpaceInk.accent(for: model.spaceLook, dark: fieldScheme == .dark).ink).color
   }
 
   var body: some View {
@@ -157,8 +160,13 @@ struct SearchStage: View {
 
   private var backdrop: some View {
     ZStack {
-      SearchBackdrop(shown: backdropShown, incognito: incognito, reduceMotion: reduceMotion)
-        .opacity(backdropOpacity)
+      SearchBackdrop(
+        shown: backdropShown,
+        incognito: incognito,
+        reduceMotion: reduceMotion,
+        dimmed: usesSearchTint && fieldScheme == .dark
+      )
+      .opacity(backdropOpacity)
       Color.clear
         .contentShape(.rect)
         .onTapGesture { close(fromDrag: false) }
@@ -185,13 +193,13 @@ struct SearchStage: View {
     session.anchor.flatMap { model.searchAnchors[$0]?.frame }
   }
 
-  private var anchorTint: RGBA? {
-    session.anchor.flatMap { model.searchAnchors[$0]?.tint }
-  }
-
   private var fieldGlass: Glass {
-    guard let anchorTint, !incognito else { return .regular }
-    return .regular.tint(anchorTint.color.opacity(tintShown ? 1 : 0))
+    if morph == 0 {
+      guard !incognito, let anchor = session.anchor, let tint = model.searchAnchors[anchor]?.tint else { return .regular }
+      return .regular.tint(tint.color)
+    }
+    guard usesSearchTint else { return .regular }
+    return .regular.tint(GlassTokens.searchFieldTint.resolved(for: fieldScheme).color)
   }
 
   private var anchorGlyph: SearchAnchorGlyph? {
@@ -336,7 +344,6 @@ struct SearchStage: View {
       phase = .open
       morph = 1
       glyphShown = false
-      tintShown = false
       withAnimation(Motion.fade) {
         contentShown = true
         companionShown = true
@@ -346,7 +353,6 @@ struct SearchStage: View {
     withAnimation(Motion.snap.animation) {
       phase = .open
       morph = 1
-      tintShown = false
     }
     withAnimation(SearchMorph.fadeOut) { glyphShown = false }
     withAnimation(SearchMorph.fadeIn) { contentShown = true }
@@ -383,7 +389,6 @@ struct SearchStage: View {
     withAnimation(fold) {
       phase = .closing
       morph = 0
-      tintShown = true
       drag = 0
     } completion: {
       handBack(epoch)

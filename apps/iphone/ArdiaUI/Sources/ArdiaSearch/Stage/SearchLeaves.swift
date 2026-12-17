@@ -98,8 +98,6 @@ struct SearchFieldContent: View {
   let accent: Color
   let controls: SearchFieldControls
 
-  @Environment(\.colorScheme) private var scheme
-
   var body: some View {
     HStack(spacing: SearchGeometry.accessorySpacing) {
       if let scope = query.scope {
@@ -125,10 +123,6 @@ struct SearchFieldContent: View {
     .animation(Motion.fade, value: query.scope)
   }
 
-  private var accessoryInk: Color {
-    SearchInk.color(SearchInk.tertiary, scheme: scheme, incognito: query.incognito)
-  }
-
   private var showsVoice: Bool {
     !query.incognito && fontScale <= LargeTextThreshold.hidesVoiceButton && VoiceAvailability.isAvailable
   }
@@ -142,13 +136,11 @@ struct SearchFieldContent: View {
         if !query.text.isEmpty {
           Button("Clear Text", systemImage: "xmark.circle.fill", action: controls.clear)
             .font(.system(size: SearchGeometry.accessoryGlyph))
-            .foregroundStyle(accessoryInk)
             .frame(width: HitTarget.minimum, height: HitTarget.minimum)
             .padding(.trailing, SearchGeometry.clearGap)
         } else if showsVoice {
           Button("Voice Search", systemImage: "mic", action: controls.voice)
             .font(.system(size: SearchGeometry.accessoryGlyph))
-            .foregroundStyle(accessoryInk)
             .presentationSource(.voice)
             .padding(.leading, SearchGeometry.voiceLead)
             .frame(width: HitTarget.minimum, height: HitTarget.minimum)
@@ -156,6 +148,7 @@ struct SearchFieldContent: View {
         }
       }
       .labelStyle(.iconOnly)
+      .foregroundStyle(.secondary)
       .buttonStyle(.ardiaGlyphOnGlass)
       IncognitoToggle(isOn: query.incognito, showsWord: fontScale <= LargeTextThreshold.hidesVoiceButton, toggle: controls.toggleIncognito)
     }

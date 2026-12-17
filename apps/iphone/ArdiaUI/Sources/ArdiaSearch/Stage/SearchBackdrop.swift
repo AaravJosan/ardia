@@ -68,9 +68,15 @@ struct SearchBackdrop: View {
   let shown: Bool
   let incognito: Bool
   let reduceMotion: Bool
+  let dimmed: Bool
 
   var body: some View {
     blur
+      .overlay {
+        GlassTokens.searchBackdropShade
+          .opacity(shown && dimmed ? 1 : 0)
+          .animation(BackdropTiming.curve(reduceMotion: reduceMotion).animation, value: shown)
+      }
       .padding(.bottom, -BackdropTiming.overhang)
       .incognitoGlassScheme(incognito)
       .allowsHitTesting(false)

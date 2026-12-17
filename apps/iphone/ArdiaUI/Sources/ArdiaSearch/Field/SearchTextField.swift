@@ -80,7 +80,7 @@ struct SearchTextField: UIViewRepresentable {
       field.font = font
       field.attributedPlaceholder = NSAttributedString(
         string: placeholder,
-        attributes: [.foregroundColor: UIColor.tertiaryLabel, .font: font]
+        attributes: [.foregroundColor: UIColor.secondaryLabel, .font: font]
       )
     }
     field.keyboardAppearance = incognito ? .dark : .default
