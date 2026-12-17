@@ -1,6 +1,6 @@
 use crate::primitives::theme_bridge::hsla;
 use ardia_theme::tokens::SPECULAR;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -868,11 +868,19 @@ crate::window::forget::window_state! {
 thread_local! {
     static KEY_TARGETS: RefCell<HashMap<gpui::WindowId, (Arc<str>, Emit)>> = RefCell::new(HashMap::new());
     static THEME_PANEL_CACHE: RefCell<Option<CachedThemePanel>> = const { RefCell::new(None) };
-    static SESSION_START: Millis = ardia_state::store::now_ms();
+    static SESSION_START: Cell<Option<Millis>> = const { Cell::new(None) };
 }
 
-pub fn start_session() {
-    SESSION_START.with(|_| {});
+pub fn start_session(at: Millis) {
+    SESSION_START.with(|start| start.set(Some(at)));
+}
+
+fn session_start() -> Millis {
+    SESSION_START.with(|start| {
+        let at = start.get().unwrap_or_else(ardia_state::store::now_ms);
+        start.set(Some(at));
+        at
+    })
 }
 
 #[cfg(test)]
@@ -957,7 +965,7 @@ pub fn step(state: &BrowserState, window: &str, backward: bool, now: Instant) ->
     }
     let wall = ardia_state::store::now_ms();
     let ids = if order == TabSwitcherOrder::Recent {
-        session_tab_ids(state, window, SESSION_START.with(|s| *s), wall)
+        session_tab_ids(state, window, session_start(), wall)
     } else {
         in_order_tab_ids(state, window)
     };

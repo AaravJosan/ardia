@@ -1745,7 +1745,9 @@ pub fn install(
     #[cfg(target_os = "linux")]
     ardia_ui::alert::install_prompt_builder(cx);
     ardia_ui::bind_global_keybindings(cx);
-    ardia_ui::sidebar::tab_switcher::start_session();
+    ardia_ui::sidebar::tab_switcher::start_session(
+        crate::premain::process_start_ms().unwrap_or_else(ardia_state::store::now_ms),
+    );
     crate::text_services::install(cx, coordinator.clone());
     #[cfg(target_os = "macos")]
     crate::scripting::mac::install(cx, coordinator.clone());
