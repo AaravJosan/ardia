@@ -177,6 +177,7 @@ const LONG_PAGE = `<!doctype html><html lang="es"><head><style>body{margin:0;fon
 <div style="display:flex;gap:4px"><span>Escrito por</span> <a href="#">autora</a> <span>hace dos días</span></div>
 <h2><span style="display:block">Datos para enriquecer</span> <span style="display:block">tu negocio</span></h2>
 <p><span style="float:left">E</span>ra una vez un pueblo pequeño.</p>
+<p>Usa el puerto <code>8080</code> antes de <a href="#">empezar</a> ahora.</p>
 <div id="clock" hidden>Faltan diez segundos</div></main></body></html>`;
 
 const at = (passages, needle) => passages.findIndex((pieces) => pieces.join("").includes(needle));
@@ -262,6 +263,8 @@ pageTest("inline links, flex rows, block spans and drop caps stay in their sente
   assert.deepEqual(passages[at(passages, "pueblo pequeño")], ["E", "ra una vez un pueblo pequeño."], "a drop cap stays in its sentence");
   const paragraph = batch.passages[at(passages, "número 7 ")][1];
   assert.deepEqual(paragraph.map(([, text, bare]) => [text, bare]), [["Párrafo número 7 con ", true], ["un enlace", false], [" dentro.", true]]);
+  const code = batch.passages[at(passages, "Usa el puerto")][1];
+  assert.deepEqual(code.map(([, text, bare]) => [text, bare]), [["Usa el puerto ", false], [" antes de ", false], ["empezar", false], [" ahora.", true]], "text beside inline code can't give its words to a neighbour");
   assert.equal(await page.eval(`document.getElementById("p7").innerHTML`), 'EN:Párrafo número 7 con <a href="#">EN:un enlace</a> EN: dentro.');
 });
 

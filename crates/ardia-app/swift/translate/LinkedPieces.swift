@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 enum LinkedPieces {
   static func text(_ pieces: [String]) -> AttributedString {
@@ -36,9 +37,22 @@ enum LinkedPieces {
       if tagged[i] {
         guard !parts[i].allSatisfy(\.isWhitespace) else { return nil }
       } else {
-        guard bare[i], pieces[i].split(whereSeparator: \.isWhitespace).count <= 3 else { return nil }
+        guard bare[i], isShort(pieces[i]) else { return nil }
       }
     }
     return parts
+  }
+
+  private static let shortWords = 3
+
+  private static func isShort(_ text: String) -> Bool {
+    let tokenizer = NLTokenizer(unit: .word)
+    tokenizer.string = text
+    var words = 0
+    tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { _, _ in
+      words += 1
+      return words <= shortWords
+    }
+    return words <= shortWords
   }
 }

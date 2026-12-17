@@ -173,22 +173,27 @@ if (!window[KEY]) {
       const out = [];
       const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
       let separated = false;
+      let held = false;
       for (let n = w.nextNode(); n; n = w.nextNode()) {
         if (n.nodeType === 1) {
-          if (n.tagName === "BR") separated = true;
+          if (n.tagName === "BR") separated = held = true;
         } else if (eligible(n) && !this.records.has(n) && blockOf(n.parentElement) === block) {
           if (range) {
             range.selectNodeContents(n);
             if (!range.getClientRects().length) {
               this.deferred.add(block);
+              held = true;
               continue;
             }
           }
           const previous = out[out.length - 1];
           const gap = !!previous && separated && !ENDS_IN_SPACE.test(previous.node.nodeValue) && !STARTS_WITH_SPACE.test(n.nodeValue);
-          out.push({ node: n, gap });
-          separated = false;
-        } else if (n.nodeValue.length) separated = true;
+          out.push({ node: n, gap, held });
+          separated = held = false;
+        } else if (n.nodeValue.length) {
+          separated = true;
+          held ||= !!n.nodeValue.trim();
+        }
       }
       return out;
     },
@@ -260,7 +265,7 @@ if (!window[KEY]) {
           let attempt = 0;
           const start = i;
           while (i < nodes.length && i - start < MAX_PIECES && (!labels || links[i] === links[start])) {
-            const { node, gap } = nodes[i++];
+            const { node, gap, held } = nodes[i++];
             attempt = Math.max(attempt, this.retries.get(node) || 0);
             const id = ++this.seq;
             const spaced = gap && previous !== null;
@@ -269,7 +274,8 @@ if (!window[KEY]) {
             this.byId.set(id, node);
             this.records.set(node, previous);
             const text = preservesSpace(node.parentElement) ? node.nodeValue : node.nodeValue.replace(SPACE_RUN, " ");
-            pieces.push([id, spaced ? " " + text : text, node.parentElement === block]);
+            const bare = node.parentElement === block && !held && !nodes[i]?.held;
+            pieces.push([id, spaced ? " " + text : text, bare]);
             chars += node.nodeValue.length;
           }
           pieces[0][1] = pieces[0][1].trimStart();
