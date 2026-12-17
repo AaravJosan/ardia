@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
 use super::{
-    LiveFolder, LiveItem, LiveState, PullRequestInfo, PullRequestSection, order_items, repo_key,
+    LiveFolder, LiveItem, LiveState, MAX_KNOWN, PullRequestInfo, PullRequestSection, order_items,
+    repo_key,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,13 +141,29 @@ impl LiveState {
             .chain(completed.map(|c| &c.item))
             .map(|it| it.id.clone())
             .collect();
+        let back: Vec<LiveItem> = fetched
+            .iter()
+            .filter(|it| shown(it) && present.insert(it.id.clone()))
+            .cloned()
+            .collect();
+        if back.is_empty() {
+            return;
+        }
+        let known = self.known.entry(folder.to_owned()).or_default();
+        let fresh: Vec<String> = back
+            .iter()
+            .filter(|it| !known.contains(&it.id))
+            .map(|it| it.id.clone())
+            .collect();
+        known.extend(fresh.iter().cloned());
+        let skip = known.len().saturating_sub(MAX_KNOWN);
+        known.drain(..skip);
+        self.unread
+            .entry(folder.to_owned())
+            .or_default()
+            .extend(fresh);
         let items = self.items.entry(folder.to_owned()).or_default();
-        items.extend(
-            fetched
-                .iter()
-                .filter(|it| shown(it) && present.insert(it.id.clone()))
-                .cloned(),
-        );
+        items.extend(back);
         order_items(items);
     }
 

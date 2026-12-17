@@ -127,8 +127,16 @@ fn a_query_leaves_pull_requests_out_of_refreshes_until_it_matches_them() {
         )
     });
     let listed = || hub.snapshot().items.get(&folder).map_or(0, Vec::len);
+    let unread = || {
+        hub.snapshot()
+            .unread
+            .get(&folder)
+            .cloned()
+            .unwrap_or_default()
+    };
+    hub.update(false, |s| s.set_query(&folder, "-org:a"));
     hub.refresh_folder(&folder, true);
-    assert_eq!(listed(), 1);
+    assert_eq!(listed(), 0);
     let (tx, rx) = channel();
     *hub.jobs.lock() = Some(tx);
     let ask = |query: &str| {
@@ -143,6 +151,9 @@ fn a_query_leaves_pull_requests_out_of_refreshes_until_it_matches_them() {
         );
         assert_eq!(transport.calls.lock().len(), calls);
     };
+    ask("");
+    assert_eq!(listed(), 1);
+    assert_eq!(unread(), vec!["github:PR_1".to_owned()]);
     ask("-org:a");
     assert_eq!(listed(), 0);
     let revision = hub.revision();
@@ -151,7 +162,9 @@ fn a_query_leaves_pull_requests_out_of_refreshes_until_it_matches_them() {
     assert_eq!(hub.revision(), revision);
     ask("org:a draft:false");
     assert_eq!(listed(), 1);
-    assert!(hub.snapshot().unread.get(&folder).is_none_or(Vec::is_empty));
+    hub.refresh_folder(&folder, true);
+    assert_eq!(listed(), 1);
+    assert!(unread().is_empty());
     ask("-org:a");
     hub.refresh_folder(&folder, true);
     let live = hub.snapshot();
@@ -160,7 +173,7 @@ fn a_query_leaves_pull_requests_out_of_refreshes_until_it_matches_them() {
     assert!(live.completed.get(&folder).is_none_or(Vec::is_empty));
     ask("");
     assert_eq!(listed(), 1);
-    assert!(hub.snapshot().unread.get(&folder).is_none_or(Vec::is_empty));
+    assert!(unread().is_empty());
 }
 
 #[test]
