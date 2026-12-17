@@ -8,60 +8,54 @@ struct SiteSettingsRootPage: View {
   @Environment(\.settingsActions) private var actions
   @Environment(\.pageMenuSource) private var pageMenu
   @State private var revoking: SitePermissionRow?
-  @State private var heldBlockers: Bool?
-
-  private var siteFacts: PageMenuFacts? {
-    guard var facts = pageMenu?.facts, facts.isWebPage else { return nil }
-    if let heldBlockers { facts.blockersOn = heldBlockers }
-    return facts
-  }
 
   var body: some View {
     Form {
-      if let facts = siteFacts {
-        thisSiteSection(facts)
+      if let pageMenu, let facts = pageMenu.facts, let target = facts.currentSite {
+        CurrentSiteSection(source: pageMenu, target: target, facts: facts)
+          .id(target)
       }
       Section(String(localized: "Content Blocking")) {
-        Toggle(String(localized: "Block Ads"), isOn: services.binding(.blockingAds))
-        Toggle(String(localized: "Block Trackers"), isOn: services.binding(.blockingTrackers))
-        Toggle(String(localized: "Block Cookie Banners"), isOn: services.binding(.blockingCookieBanners))
-        NavigationLink(value: SettingsPage.filterLists) {
-          LabeledContent(SettingsPage.filterLists.title, value: services.filterLists.filter(\.isOn).count.formatted())
+        Toggle(isOn: services.binding(.blockingAds)) {
+          TileLabel(title: String(localized: "Block Ads"), systemImage: "hand.raised.fill", tint: SettingsTint.red)
         }
-        NavigationLink(value: SettingsPage.trustedSites) {
-          LabeledContent(SettingsPage.trustedSites.title, value: SettingsCopy.trustedValue(services.trustedHosts))
+        Toggle(isOn: services.binding(.blockingTrackers)) {
+          TileLabel(title: String(localized: "Block Trackers"), systemImage: "eye.slash.fill", tint: SettingsTint.purple)
         }
+        Toggle(isOn: services.binding(.blockingCookieBanners)) {
+          TileLabel(title: String(localized: "Block Cookie Banners"), systemImage: "rectangle.slash.fill", tint: SettingsTint.orange)
+        }
+        SettingsPageLink(page: .filterLists, value: services.filterLists.filter(\.isOn).count.formatted())
+        SettingsPageLink(page: .trustedSites, value: SettingsCopy.trustedValue(services.trustedHosts))
       }
       Section(String(localized: "Browsing")) {
-        Picker(String(localized: "Night Shade"), selection: services.choiceBinding(.nightShade, as: NightShadeMode.self)) {
+        Picker(selection: services.choiceBinding(.nightShade, as: NightShadeMode.self)) {
           ForEach(NightShadeMode.allCases) { Text($0.title).tag($0) }
+        } label: {
+          TileLabel(title: String(localized: "Night Shade"), systemImage: "moon.fill", tint: SettingsTint.indigo)
         }
         .pickerStyle(.menu)
-        .tint(.secondary)
-        Picker(String(localized: "Swipe to Navigate"), selection: services.choiceBinding(.swipeNavigation, as: SwipeNavigation.self)) {
+        .tint(SemanticColor.supporting.color)
+        Picker(selection: services.choiceBinding(.swipeNavigation, as: SwipeNavigation.self)) {
           ForEach(SwipeNavigation.allCases) { Text($0.title).tag($0) }
+        } label: {
+          TileLabel(title: String(localized: "Swipe to Navigate"), systemImage: "hand.draw.fill", tint: SettingsTint.blue)
         }
         .pickerStyle(.menu)
-        .tint(.secondary)
-        Toggle(String(localized: "Collapse Bottom Bar"), isOn: services.binding(.collapseBottomBar))
+        .tint(SemanticColor.supporting.color)
+        Toggle(isOn: services.binding(.collapseBottomBar)) {
+          TileLabel(title: String(localized: "Collapse Bottom Bar"), systemImage: "chevron.down.square.fill", tint: SettingsTint.blue)
+        }
       }
       if !services.sitePermissions.isEmpty {
         Section(String(localized: "Permissions")) {
           ForEach(services.sitePermissions) { row in
             Button { revoking = row } label: {
-              HStack(spacing: Spacing.small) {
-                Image(systemName: "globe")
-                  .frame(width: 22, height: 22)
-                  .foregroundStyle(.secondary)
-                  .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                  Text(row.host).foregroundStyle(.primary)
-                  Text(SettingsCopy.permissionSummary(row.kinds)).font(.footnote).foregroundStyle(.secondary)
-                }
-              }
+              TileLabel(title: row.host, systemImage: "globe", tint: SettingsTint.teal, detail: SettingsCopy.permissionSummary(row.kinds))
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .tint(.primary)
-            .foregroundStyle(.primary)
+            .buttonStyle(.ardiaRow)
+            .foregroundStyle(SemanticColor.text.scheme.style)
             .swipeActions {
               Button(String(localized: "Revoke"), role: .destructive) { actions.run(.revoke(host: row.host, kind: nil)) }
             }
@@ -70,8 +64,6 @@ struct SiteSettingsRootPage: View {
       }
     }
     .settingsChrome(SettingsPage.siteSettings.title)
-    .onChange(of: pageMenu?.facts?.blockersOn) { _, _ in heldBlockers = nil }
-    .onChange(of: services.trustedHosts) { _, _ in heldBlockers = nil }
     .confirmationDialog(revoking?.host ?? "", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), titleVisibility: .visible, presenting: revoking) { row in
       ForEach(row.kinds, id: \.self) { kind in
         Button(String(localized: "Revoke \(SettingsCopy.permissionSummary([kind]))"), role: .destructive) { actions.run(.revoke(host: row.host, kind: kind)) }
@@ -83,9 +75,59 @@ struct SiteSettingsRootPage: View {
       Text("Allowed: \(SettingsCopy.permissionSummary(row.kinds))")
     }
   }
+}
 
-  @ViewBuilder
-  private func thisSiteSection(_ facts: PageMenuFacts) -> some View {
+public struct CurrentSiteSettings: View {
+  let source: any PageMenuSource
+  let site: PageMenuSite
+  @Environment(\.dismiss) private var dismiss
+
+  public init(source: any PageMenuSource, site: PageMenuSite) {
+    self.source = source
+    self.site = site
+  }
+
+  public var body: some View {
+    NavigationStack {
+      Form {
+        if let facts = source.facts, facts.currentSite == site {
+          CurrentSiteSection(source: source, target: site, facts: facts)
+          if !site.isPrivate, !facts.site.permissions.isEmpty {
+            Section(String(localized: "Permissions")) {
+              ForEach(facts.site.permissions, id: \.self) { kind in
+                SettingsActionRow(title: String(localized: "Revoke \(SettingsCopy.permissionSummary([kind.rawValue]))"), role: .destructive) {
+                  source.perform(.revoke(kind), for: site)
+                }
+              }
+            }
+          }
+        } else {
+          ContentUnavailableView(String(localized: "Page Changed"), systemImage: "globe")
+        }
+      }
+      .settingsChrome(SettingsPage.siteSettings.title)
+      .toolbar {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button(role: .close) { dismiss() }
+        }
+      }
+    }
+    .presentationDetents([.medium, .large])
+  }
+}
+
+private struct CurrentSiteSection: View {
+  let source: any PageMenuSource
+  let target: PageMenuSite
+  let facts: PageMenuFacts
+  @Environment(\.settingsServices) private var services
+  @State private var heldBlockers: Bool?
+
+  private func perform(_ action: PageMenuAction) {
+    source.perform(action, for: target)
+  }
+
+  var body: some View {
     let site = facts.site
     let steps = site.zoomSteps.sorted()
     let zoomOutTarget = steps.last { $0 < site.zoomPercent } ?? steps.first ?? site.zoomPercent
@@ -93,84 +135,76 @@ struct SiteSettingsRootPage: View {
     let canZoomOut = zoomOutTarget < site.zoomPercent
     let canZoomIn = zoomInTarget > site.zoomPercent
     Section(site.host) {
-      Toggle(isOn: Binding(get: { facts.blockersOn }, set: { on in
-        heldBlockers = on
-        pageMenu?.perform(.setBlockers(on))
-      })) {
-        HStack(spacing: Spacing.small) {
-          SettingsIconTile(systemImage: facts.blockersOn ? "hand.raised.fill" : "hand.raised.slash.fill", tint: SettingsTint.red)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(String(localized: "Content Blockers"))
-              .foregroundStyle(.primary)
-            if facts.blockersOn, facts.blockedCount > 0 {
-              Text("\(facts.blockedCount.formatted()) blocked")
-                .font(.footnote)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-            }
-          }
+      if !target.isPrivate, site.offersBlockers {
+        let blockersOn = heldBlockers ?? facts.blockersOn
+        Toggle(isOn: Binding(get: { blockersOn }, set: { on in
+          perform(.setBlockers(on))
+          heldBlockers = source.facts?.blockersOn
+        })) {
+          TileLabel(
+            title: String(localized: "Content Blockers"),
+            systemImage: blockersOn ? "hand.raised.fill" : "hand.raised.slash.fill", tint: SettingsTint.red,
+            detail: blockersOn && facts.blockedCount > 0 ? String(localized: "\(facts.blockedCount.formatted()) blocked") : nil
+          )
         }
+        .tint(ColorRoles.settingsSwitchTint)
+        .onChange(of: facts.blockersOn) { _, _ in heldBlockers = nil }
+        .onChange(of: services?.trustedHosts) { _, _ in heldBlockers = nil }
       }
-      .tint(ColorRoles.settingsSwitchTint)
 
-      Toggle(isOn: Binding(get: { site.nightShade }, set: { pageMenu?.perform(.setNightShade($0)) })) {
-        HStack(spacing: Spacing.small) {
-          SettingsIconTile(systemImage: "moon.fill", tint: SettingsTint.indigo)
-          Text(String(localized: "Night Shade"))
-            .foregroundStyle(.primary)
+      if site.offersNightShade {
+        Toggle(isOn: Binding(get: { site.nightShade }, set: { perform(.setNightShade($0)) })) {
+          TileLabel(title: String(localized: "Night Shade"), systemImage: "moon.fill", tint: SettingsTint.indigo)
         }
+        .tint(ColorRoles.settingsSwitchTint)
       }
-      .tint(ColorRoles.settingsSwitchTint)
 
-      HStack(spacing: Spacing.small) {
-        SettingsIconTile(systemImage: "textformat.size", tint: SettingsTint.blue)
-        Text(String(localized: "Page Zoom"))
-          .foregroundStyle(.primary)
-        Spacer(minLength: Spacing.tight)
+      LabeledContent {
         HStack(spacing: 0) {
-          Button { pageMenu?.perform(.setZoom(percent: zoomOutTarget)) } label: {
+          Button { perform(.setZoom(percent: zoomOutTarget)) } label: {
             Image(systemName: "minus")
-              .font(.subheadline.weight(.semibold))
-              .foregroundStyle(canZoomOut ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
-              .frame(width: 34, height: 32)
+              .textRole(.supporting)
+              .fontWeight(.semibold)
+              .foregroundStyle((canZoomOut ? SemanticColor.text : .icon).scheme.style)
+              .frame(width: HitTarget.minimum, height: HitTarget.minimum)
               .contentShape(.rect)
           }
           .buttonStyle(.ardiaGlyphOnGlass)
           .disabled(!canZoomOut)
           .accessibilityLabel(Text("Zoom Out"))
 
-          Button { pageMenu?.perform(.setZoom(percent: 100)) } label: {
+          Button { perform(.setZoom(percent: 100)) } label: {
             Text(site.zoomPercent.formatted(.percent.scale(1)))
-              .font(.subheadline.weight(.medium))
+              .textRole(.supporting)
+              .fontWeight(.medium)
               .monospacedDigit()
-              .foregroundStyle(.primary)
-              .frame(minWidth: 48, minHeight: 32)
+              .foregroundStyle(SemanticColor.text.scheme.style)
+              .frame(minWidth: HitTarget.control, minHeight: HitTarget.minimum)
               .contentShape(.rect)
           }
           .buttonStyle(.ardiaGlyphOnGlass)
           .accessibilityLabel(Text("Reset Zoom"))
           .accessibilityValue(Text(site.zoomPercent.formatted(.percent.scale(1))))
 
-          Button { pageMenu?.perform(.setZoom(percent: zoomInTarget)) } label: {
+          Button { perform(.setZoom(percent: zoomInTarget)) } label: {
             Image(systemName: "plus")
-              .font(.subheadline.weight(.semibold))
-              .foregroundStyle(canZoomIn ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
-              .frame(width: 34, height: 32)
+              .textRole(.supporting)
+              .fontWeight(.semibold)
+              .foregroundStyle((canZoomIn ? SemanticColor.text : .icon).scheme.style)
+              .frame(width: HitTarget.minimum, height: HitTarget.minimum)
               .contentShape(.rect)
           }
           .buttonStyle(.ardiaGlyphOnGlass)
           .disabled(!canZoomIn)
           .accessibilityLabel(Text("Zoom In"))
         }
-        .background(Color(.tertiarySystemFill), in: Capsule())
+        .background(SemanticColor.rest.color, in: .capsule)
+      } label: {
+        TileLabel(title: String(localized: "Page Zoom"), systemImage: "textformat.size", tint: SettingsTint.blue)
       }
 
-      Toggle(isOn: Binding(get: { site.desktopSite }, set: { pageMenu?.perform(.setDesktopSite($0)) })) {
-        HStack(spacing: Spacing.small) {
-          SettingsIconTile(systemImage: "desktopcomputer", tint: SettingsTint.neutral)
-          Text(String(localized: "Desktop Site"))
-            .foregroundStyle(.primary)
-        }
+      Toggle(isOn: Binding(get: { site.desktopSite }, set: { perform(.setDesktopSite($0)) })) {
+        TileLabel(title: String(localized: "Desktop Site"), systemImage: "desktopcomputer", tint: SettingsTint.neutral)
       }
       .tint(ColorRoles.settingsSwitchTint)
     }
@@ -193,27 +227,26 @@ struct FilterListsPage: View {
     Form {
       SettingsHeroView(title: SettingsPage.filterLists.title, subtitle: StatusLine(SettingsCopy.filterSummary(services.filterLists)), systemImage: "shield.lefthalf.filled", tint: SettingsTint.teal) { EmptyView() }
       Section {
-        BusyButton(title: String(localized: "Update Now"), busyTitle: String(localized: "Updating Lists…"), isBusy: services.isBusy.contains(.updatingLists)) { actions.run(.updateLists) }
+        SettingsActionRow(title: String(localized: "Update Now"), systemImage: "arrow.clockwise", busyTitle: String(localized: "Updating Lists…"), isBusy: services.isBusy.contains(.updatingLists)) { actions.run(.updateLists) }
       } footer: {
-        Text("Lists you add update when you tap Update Now.")
+        Text("Tap Update Now to refresh custom lists.")
+          .textRole(.tiny)
       }
       ForEach(groups, id: \.self) { group in
         Section(group) {
           ForEach(services.filterLists.filter { $0.group == group }) { list in
             NavigationLink(value: SettingsPage.filterList(list.id)) {
               Toggle(isOn: Binding(get: { list.isOn }, set: { actions.run(.setList(id: list.id, on: $0)) })) {
-                DescriptionLabel(title: list.title, detail: facts(list))
+                TileLabel(title: list.title, systemImage: "shield.lefthalf.filled", tint: SettingsTint.teal, detail: facts(list))
               }
             }
           }
         }
       }
       Section {
-        Button(String(localized: "Add a List…")) { adding = true }
-        NavigationLink(value: SettingsPage.myFilters) {
-          LabeledContent(String(localized: "My Filters"), value: SettingsCopy.myFiltersValue(services.myFilters))
-        }
-        Button(String(localized: "Restore Defaults…"), role: .destructive) { restoring = true }
+        SettingsActionRow(title: String(localized: "Add a List…"), systemImage: "plus") { adding = true }
+        SettingsPageLink(page: .myFilters, value: SettingsCopy.myFiltersValue(services.myFilters))
+        SettingsActionRow(title: String(localized: "Restore Defaults…"), systemImage: "arrow.counterclockwise", role: .destructive) { restoring = true }
       }
     }
     .settingsChrome(SettingsPage.filterLists.title, hero: true)
@@ -263,6 +296,7 @@ struct AddListSheet: View {
             .onChange(of: address) { failure = nil }
         } footer: {
           footer
+            .textRole(.tiny)
         }
       }
       .navigationTitle(String(localized: "Add a List"))
@@ -291,7 +325,7 @@ struct AddListSheet: View {
   @ViewBuilder
   private var footer: some View {
     if let failure {
-      Text(failure).foregroundStyle(.red)
+      Text(failure).foregroundStyle(SemanticColor.destructive.scheme.style)
     } else if let problem {
       Text(problem)
     } else {
@@ -328,14 +362,16 @@ struct FilterListPage: View {
       if let list = services.filterLists.first(where: { $0.id == id }) {
         Form {
           Section {
-            Toggle(String(localized: "Use This List"), isOn: Binding(get: { list.isOn }, set: { actions.run(.setList(id: list.id, on: $0)) }))
+            Toggle(isOn: Binding(get: { list.isOn }, set: { actions.run(.setList(id: list.id, on: $0)) })) {
+              TileLabel(title: String(localized: "Use This List"), systemImage: "shield.lefthalf.filled", tint: SettingsTint.teal)
+            }
           } footer: {
-            if list.isDefault { Text("On by default in uBlock Origin.") }
+            if list.isDefault { Text("On by default in uBlock Origin.").textRole(.tiny) }
           }
           if case .failed(let reason) = list.status {
             Section {
-              Label(reason, systemImage: "exclamationmark.triangle.fill")
-              Button(String(localized: "Try Again")) { actions.run(.updateLists) }
+              TileLabel(title: reason, systemImage: "exclamationmark.triangle.fill", tint: SettingsTint.orange)
+              SettingsActionRow(title: String(localized: "Try Again"), systemImage: "arrow.clockwise") { actions.run(.updateLists) }
             }
           }
           Section {
@@ -343,14 +379,14 @@ struct FilterListPage: View {
             LabeledContent(String(localized: "Rules"), value: list.rules.formatted())
             if list.skipped > 0 { LabeledContent(String(localized: "Skipped"), value: list.skipped.formatted()) }
           } footer: {
-            if list.skipped > 0 { Text("Some rules need features Safari can’t run.") }
+            if list.skipped > 0 { Text("Some rules need features Safari can’t run.").textRole(.tiny) }
           }
           Section(String(localized: "Source")) {
-            Text(list.source).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(list.source).textRole(.tiny).foregroundStyle(SemanticColor.supporting.scheme.style).textSelection(.enabled)
           }
           if list.isCustom {
             Section {
-              Button(String(localized: "Remove List…"), role: .destructive) { removing = true }
+              SettingsActionRow(title: String(localized: "Remove List…"), systemImage: "trash.fill", role: .destructive) { removing = true }
             }
           }
         }
@@ -372,8 +408,7 @@ struct TrustedSitesPage: View {
   var body: some View {
     Group {
       if services.trustedHosts.isEmpty {
-        ContentUnavailableView(String(localized: "No Trusted Sites"), systemImage: "checkmark.shield", description: Text("Turn off content blockers for a site from its page menu."))
-          .background(Color(.systemGroupedBackground))
+        ContentUnavailableView(String(localized: "No Trusted Sites"), systemImage: "checkmark.shield", description: Text("Turn off content blockers in a site’s page menu.").font(TextRole.tiny.font))
       } else {
         Form {
           Section {
@@ -409,14 +444,16 @@ struct MyFiltersPage: View {
               Text(verbatim: "||ads.example.com^\nexample.com##.newsletter-popup")
                 .font(.system(.body, design: .monospaced))
                 .foregroundStyle(.tertiary)
-                .padding(.top, 8)
+                .padding(.top, Spacing.tight)
                 .padding(.leading, 5)
                 .allowsHitTesting(false)
             }
           }
       }
       Section {
-        Link(String(localized: "Filter Syntax"), destination: URL(string: "https://github.com/gorhill/uBlock/wiki/Static-filter-syntax")!)
+        Link(destination: URL(string: "https://github.com/gorhill/uBlock/wiki/Static-filter-syntax")!) {
+          TileLabel(title: String(localized: "Filter Syntax"), systemImage: "doc.text.fill", tint: SettingsTint.blue)
+        }
       }
     }
     .settingsChrome(SettingsPage.myFilters.title)
@@ -437,6 +474,7 @@ struct MyFiltersPage: View {
 }
 
 struct ClearDataPage: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let services: any SettingsServices
   @Binding var path: [SettingsPage]
   @Environment(\.settingsActions) private var actions
@@ -449,29 +487,43 @@ struct ClearDataPage: View {
     let effective = choice.effective(for: range)
     Form {
       Section {
-        Picker(String(localized: "Time Range"), selection: $range) {
+        Picker(selection: $range) {
           ForEach(ClearRange.allCases) { Text($0.title).tag($0) }
+        } label: {
+          TileLabel(title: String(localized: "Time Range"), systemImage: "calendar", tint: SettingsTint.red)
         }
         .pickerStyle(.menu)
-        .tint(.secondary)
+        .tint(SemanticColor.supporting.color)
       }
       Section {
-        Toggle(String(localized: "History"), isOn: $choice.history)
-        Toggle(String(localized: "Cache"), isOn: $choice.cache)
-        Toggle(String(localized: "Cookies and Site Data"), isOn: $choice.cookies)
-        if range == .allTime { Toggle(String(localized: "Archived Tabs"), isOn: $choice.archive) }
+        Toggle(isOn: $choice.history) {
+          TileLabel(title: String(localized: "History"), systemImage: "clock.fill", tint: SettingsTint.orange)
+        }
+        Toggle(isOn: $choice.cache) {
+          TileLabel(title: String(localized: "Cache"), systemImage: "internaldrive.fill", tint: SettingsTint.neutral)
+        }
+        Toggle(isOn: $choice.cookies) {
+          TileLabel(title: String(localized: "Cookies and Site Data"), systemImage: "globe", tint: SettingsTint.teal)
+        }
+        if range == .allTime {
+          Toggle(isOn: $choice.archive) {
+            TileLabel(title: String(localized: "Archived Tabs"), systemImage: "archivebox.fill", tint: SettingsTint.orange)
+          }
+        }
       } header: {
         Text("Clear")
       } footer: {
         Text(ClearDataCopy.footer(choice, range: range, syncs: services.sync.isEnabled))
+          .textRole(.tiny)
           .contentTransition(.opacity)
           .animation(Motion.fade, value: choice)
       }
       Section {
-        BusyButton(title: String(localized: "Clear Data…"), busyTitle: nil, isBusy: services.isBusy.contains(.clearing), role: .destructive) { confirming = true }
+        SettingsActionRow(title: String(localized: "Clear Data…"), systemImage: "trash.fill", isBusy: services.isBusy.contains(.clearing), role: .destructive) { confirming = true }
           .disabled(effective.isEmpty)
       }
     }
+    .animation(reduceMotion ? nil : Motion.layout.animation, value: range)
     .settingsChrome(SettingsPage.clearData.title)
     .confirmationDialog(ClearDataCopy.title(choice, range: range), isPresented: $confirming, titleVisibility: .visible) {
       Button(String(localized: "Clear Data"), role: .destructive) {

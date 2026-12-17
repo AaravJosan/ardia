@@ -43,7 +43,7 @@ struct PagePlaceholder: View {
       if let themed {
         Color(rgb: themed)
       } else {
-        Color(uiColor: .systemBackground)
+        ColorRoles.canvasSurface.color
       }
     }
   }
@@ -57,15 +57,15 @@ struct PagePlaceholder: View {
         .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
       if !page.title.isEmpty, page.title != page.barHost {
         Text(page.title)
-          .font(.body.weight(.semibold))
+          .textRole(.label)
           .lineLimit(3)
           .multilineTextAlignment(.center)
-          .foregroundStyle(ink ?? .primary)
+          .foregroundStyle(ink ?? SemanticColor.text.color)
       }
       Text(page.barHost)
-        .font(.subheadline)
+        .textRole(.supporting)
         .lineLimit(1)
-        .foregroundStyle(hostInk ?? .secondary)
+        .foregroundStyle(hostInk ?? SemanticColor.supporting.color)
     }
     .padding(.horizontal, Spacing.section)
   }

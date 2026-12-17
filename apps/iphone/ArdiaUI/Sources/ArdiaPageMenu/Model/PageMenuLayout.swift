@@ -10,7 +10,7 @@ nonisolated public enum PageMenuLayout {
   public static let groupCorner: CGFloat = Radius.card
   public static let tileCorner: CGFloat = Radius.card
   public static let capsuleTopCorner: CGFloat = Radius.concentric(outer: Radius.sheet, inset: Spacing.small)
-  static let captionPointSize: CGFloat = 12
+  static let captionPointSize = TextRole.tiny.referenceSize
   static let characterWidth: CGFloat = 0.55
 
   public static func tileColumns(available: CGFloat, captions: [String], fontScale: CGFloat) -> Int {
@@ -44,6 +44,7 @@ nonisolated public enum PageMenuLayout {
   public static func groups(for facts: PageMenuFacts) -> [[PageMenuRow]] {
     guard facts.isWebPage else { return [] }
     var rows: [PageMenuRow] = []
+    if facts.canPopOutVideo { rows.append(.popOutVideo) }
     if facts.offersPasswords { rows.append(.fillPassword) }
     if facts.hasApp { rows.append(.openInApp) }
     if facts.offersDefaultBrowser { rows.append(.openInDefaultBrowser) }
@@ -61,8 +62,8 @@ nonisolated public enum PageMenuLayout {
     if !facts.isPrivate, !facts.isLoading, facts.canAddToHomeScreen { rows.append(.addToHomeScreen) }
     if facts.canHideItems { rows.append(.hideDistractingItems) }
     if facts.hiddenItemCount > 0 { rows.append(.showHiddenItems(count: facts.hiddenItemCount)) }
-    rows.append(.siteSettings)
-    return [rows]
+    if facts.currentSite != nil { rows.append(.siteSettings) }
+    return rows.isEmpty ? [] : [rows]
   }
 
   public static func showsPin(_ facts: PageMenuFacts) -> Bool {
@@ -82,15 +83,15 @@ nonisolated public enum PageMenuLayout {
     switch action {
     case .stop, .copyLink, .togglePin, .setNightShade, .setZoom, .revoke, .toggleReadingList: false
     case .back, .forward, .reload, .editAddress, .reader, .find, .share, .summarize, .send, .setBlockers, .fillPassword,
-      .translate, .print, .addToHomeScreen, .openInApp, .openInDefaultBrowser, .setDesktopSite, .allSiteSettings,
-      .hideDistractingItems, .showHiddenItems:
+      .translate, .print, .addToHomeScreen, .openInApp, .openInDefaultBrowser, .setDesktopSite,
+      .popOutVideo, .hideDistractingItems, .showHiddenItems:
       true
     }
   }
 
   public static func runsAfterDismissal(_ action: PageMenuAction) -> Bool {
     switch action {
-    case .reader, .find, .share, .print, .summarize, .fillPassword, .editAddress, .allSiteSettings, .addToHomeScreen,
+    case .reader, .find, .share, .print, .summarize, .fillPassword, .editAddress, .addToHomeScreen,
       .hideDistractingItems:
       true
     default: false

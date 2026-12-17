@@ -13,6 +13,7 @@ enum MorphPhase: Equatable {
 
 struct SearchStage: View {
   @Environment(\.searchGlassClarity) private var searchClarity
+  @Environment(\.glassClarity) private var clarity
   let model: AppModel
   let session: SearchSession
   let rider: KeyboardRider
@@ -25,6 +26,7 @@ struct SearchStage: View {
   @State private var contentShown = false
   @State private var companionShown = false
   @State private var glyphShown = true
+  @State private var tintShown = true
   @State private var backdropShown = false
   @State private var wantsFocus = true
   @State private var drag: CGFloat = 0
@@ -35,8 +37,6 @@ struct SearchStage: View {
   @State private var pendingDelete: String?
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-  @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.colorScheme) private var scheme
 
@@ -50,6 +50,7 @@ struct SearchStage: View {
     } : nil
     _query = State(initialValue: SearchQuery(
       core: model.core,
+      makeSettingsSearch: model.makeSettingsSearch,
       context: SearchContext(currentPage: page, browseForMeAvailable: true),
       incognito: session.incognito || model.isIncognito
     ))
@@ -57,12 +58,9 @@ struct SearchStage: View {
 
   private var fontScale: CGFloat { Typography.fontScale(for: dynamicTypeSize) }
   private var fieldHeight: CGFloat { SearchGeometry.fieldHeight(fontScale: fontScale) }
-  private var morphID: String { (session.anchor ?? .startPlus).rawValue }
   private var incognito: Bool { query.incognito }
-  private var fieldScheme: ColorScheme { incognito ? .dark : scheme }
-  private var usesSearchTint: Bool { !commandBar && !reduceTransparency && contrast == .standard }
   private var accent: Color {
-    RGBA(SpaceInk.accent(for: model.spaceLook, dark: fieldScheme == .dark).ink).color
+    RGBA(SpaceInk.accent(for: model.spaceLook, dark: scheme == .dark || incognito).ink).color
   }
 
   var body: some View {
@@ -74,21 +72,24 @@ struct SearchStage: View {
       let lead = SearchGeometry.leadFrame(anchor: anchorFrame, field: field)
       ZStack(alignment: .bottom) {
         backdrop
-        ZStack(alignment: .topLeading) {
-          if let bar {
-            commandPanel(bar, field: field, height: proxy.size.height)
-          } else if hasPhonePanel {
-            phonePanel(container: proxy.size, field: field, safeTop: safeTop)
-              .offset(y: reduceMotion ? 0 : (lead.minY - field.minY) * (1 - morph))
+        GlassEffectContainer(spacing: GlassTokens.barMergeSpacing) {
+          ZStack(alignment: .topLeading) {
+            if let bar {
+              commandPanel(bar, field: field, height: proxy.size.height)
+            } else {
+              companion(height: proxy.size.height, opensDownward: false)
+                .padding(.top, safeTop)
+                .frame(width: proxy.size.width, height: max(field.minY - SearchGeometry.fieldKeyboardGap, 0))
+            }
+            fieldBar(height: proxy.size.height)
+              .modifier(MorphFrame(from: lead, to: field, progress: morph))
           }
-          fieldBar(height: proxy.size.height)
-            .modifier(MorphFrame(from: lead, to: field, progress: morph))
+          .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+          .offset(y: departing && !reduceMotion ? -SearchGeometry.departLift : SearchDismiss.offset(for: drag))
+          .opacity(departing ? 0 : 1)
+          .allowsHitTesting(!departing && phase != .closing)
+          .incognitoGlassScheme(incognito)
         }
-        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-        .offset(y: departing && !reduceMotion ? -SearchGeometry.departLift : SearchDismiss.offset(for: drag))
-        .opacity(departing ? 0 : 1)
-        .allowsHitTesting(!departing && phase != .closing)
-        .incognitoGlassScheme(incognito)
       }
     }
     .ignoresSafeArea(.container, edges: commandBar ? DuoMetrics.commandBarIgnoredEdges(in: screenSpace) : .top)
@@ -129,54 +130,27 @@ struct SearchStage: View {
     )
   }
 
-  private var hasPhonePanel: Bool {
-    !commandBar && (!query.rows.isEmpty || query.showsIncognitoCaption || (query.showsPins && phase != .anchored))
-  }
-
-  private var panelGlass: Glass {
-    guard usesSearchTint, fieldScheme == .dark else { return .regular }
-    return .regular.tint(GlassTokens.searchPanelTint)
-  }
-
-  private func companion(width: CGFloat) -> some View {
+  private func companion(height: CGFloat, opensDownward: Bool) -> some View {
     SearchCompanion(
       query: query,
       allowsPins: phase != .anchored,
       menusLive: phase == .open && companionShown,
-      width: width,
       fontScale: fontScale,
-      rowsBelowField: commandBar,
+      opensDownward: opensDownward,
       rowActions: rowActions,
       pinActions: SearchPinActions(open: openPin, copyLink: copy, share: share),
       close: { close(fromDrag: false) }
     )
-  }
-
-  private func phonePanel(container: CGSize, field: CGRect, safeTop: CGFloat) -> some View {
-    let top = safeTop + Spacing.page
-    let width = max(container.width - 2 * SearchGeometry.panelInset, 0)
-    let bottom = max(field.minY - SearchGeometry.fieldGap, 0)
-    let radius = field.height / 2 + SearchGeometry.fieldGap
-    let panel = UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: .continuous)
-    return companion(width: width)
-      .frame(width: width)
-      .padding(.bottom, container.height - bottom + BackdropTiming.overhang)
-      .clipShape(panel)
-      .glassEffect(panelGlass, in: panel)
-      .padding(.bottom, -BackdropTiming.overhang)
-      .opacity(companionShown ? companionOpacity(height: container.height) : 0)
-      .frame(height: max(container.height - top, 0), alignment: .bottom)
-      .frame(width: container.width, height: container.height, alignment: .bottom)
+    .opacity(companionShown ? companionOpacity(height: height) : 0)
   }
 
   private func commandPanel(_ bar: DuoMetrics.CommandBarPlacement, field: CGRect, height: CGFloat) -> some View {
     let rise = DuoMetrics.commandBarRise(companionShown ? 1 : 0, reduceMotion: reduceMotion)
     let panel = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-    let below = max(bar.maxHeight - field.height - SearchGeometry.fieldGap, 0)
-    return companion(width: bar.width)
-      .opacity(companionShown ? companionOpacity(height: height) : 0)
+    let below = max(bar.maxHeight - field.height - SearchGeometry.fieldKeyboardGap, 0)
+    return companion(height: height, opensDownward: true)
       .frame(width: bar.width, height: below)
-      .padding(.top, field.height + SearchGeometry.fieldGap)
+      .padding(.top, field.height + SearchGeometry.fieldKeyboardGap)
       .background {
         panel.fill(Material.searchBackdrop(clarity: searchClarity))
       }
@@ -189,21 +163,14 @@ struct SearchStage: View {
 
   private var backdrop: some View {
     ZStack {
-      SearchBackdrop(
-        shown: backdropShown,
-        incognito: incognito,
-        reduceMotion: reduceMotion,
-        dimmed: usesSearchTint
-      )
-      .opacity(backdropOpacity)
-      Color.clear
-        .contentShape(.rect)
-        .onTapGesture { close(fromDrag: false) }
-        .accessibilityElement()
-        .accessibilityLabel("Close Search")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { close(fromDrag: false) }
-        .accessibilitySortPriority(-1)
+      SearchBackdrop(shown: backdropShown, incognito: incognito, reduceMotion: reduceMotion)
+        .opacity(backdropOpacity)
+      Button { close(fromDrag: false) } label: {
+        Color.clear.contentShape(.rect)
+      }
+      .buttonStyle(.ardiaGlyphOnGlass)
+      .accessibilityLabel("Close Search")
+      .accessibilitySortPriority(-1)
     }
     .ignoresSafeArea()
   }
@@ -222,13 +189,15 @@ struct SearchStage: View {
     session.anchor.flatMap { model.searchAnchors[$0]?.frame }
   }
 
+  private var anchorTint: RGBA? {
+    session.anchor.flatMap { model.searchAnchors[$0]?.tint }
+  }
+
   private var fieldGlass: Glass {
-    if morph == 0 {
-      guard !incognito, let anchor = session.anchor, let tint = model.searchAnchors[anchor]?.tint else { return .regular }
-      return .regular.tint(tint.color)
+    guard let anchorTint, !incognito else {
+      return GlassTokens.glass(clarity: clarity, interactive: false, tint: nil, incognito: incognito)
     }
-    guard usesSearchTint else { return .regular }
-    return .regular.tint(GlassTokens.searchFieldTint.resolved(for: fieldScheme).color)
+    return clarity.glass.tint(anchorTint.color.opacity(tintShown ? 1 : 0))
   }
 
   private var anchorGlyph: SearchAnchorGlyph? {
@@ -239,9 +208,11 @@ struct SearchStage: View {
   private var leadGlyph: some View {
     switch anchorGlyph {
     case .symbol(let name):
-      Image(systemName: name).font(.system(size: 18, weight: .medium)).foregroundStyle(.primary)
+      Image(systemName: name)
+        .fixedFont(.init(size: 18, weight: .medium, cap: DynamicTypeCap.chrome))
+        .foregroundStyle(SemanticColor.text.scheme.style)
     case .host(let host):
-      Text(host).fixedFont(.barHost).foregroundStyle(.primary).lineLimit(1)
+      Text(host).fixedFont(.barHost).foregroundStyle(SemanticColor.text.scheme.style).lineLimit(1)
         .padding(.horizontal, SearchGeometry.hostLeading)
     case .some(.none), nil:
       EmptyView()
@@ -254,10 +225,8 @@ struct SearchStage: View {
   }
 
   private func fieldBar(height: CGFloat) -> some View {
-    let insidePanel = hasPhonePanel && companionShown
-    return SearchFieldContent(
+    SearchFieldContent(
       query: query,
-      commandBar: commandBar,
       wantsFocus: wantsFocus,
       selectAllToken: selectAllToken,
       fontScale: fontScale,
@@ -276,12 +245,7 @@ struct SearchStage: View {
     }
     .clipShape(.capsule)
     .contentShape(.capsule)
-    .glassEffect(insidePanel ? .identity : fieldGlass, in: .capsule)
-    .background {
-      if insidePanel {
-        Capsule().fill(.fill.secondary)
-      }
-    }
+    .clarityGlass(fieldGlass, clarity: clarity, in: .capsule)
     .background {
       Capsule()
         .fill(Material.searchBackdrop(clarity: searchClarity))
@@ -328,7 +292,7 @@ struct SearchStage: View {
     SearchRowActions(
       open: { row in apply(query.commit(row)) },
       fill: { row in apply(query.commit(row)) },
-      copyLink: copy,
+      copyLink: copyLink,
       copyValue: { value in
         copy(value)
       },
@@ -380,6 +344,7 @@ struct SearchStage: View {
       phase = .open
       morph = 1
       glyphShown = false
+      tintShown = false
       withAnimation(Motion.fade) {
         contentShown = true
         companionShown = true
@@ -389,6 +354,7 @@ struct SearchStage: View {
     withAnimation(Motion.snap.animation) {
       phase = .open
       morph = 1
+      tintShown = false
     }
     withAnimation(SearchMorph.fadeOut) { glyphShown = false }
     withAnimation(SearchMorph.fadeIn) { contentShown = true }
@@ -425,6 +391,7 @@ struct SearchStage: View {
     withAnimation(fold) {
       phase = .closing
       morph = 0
+      tintShown = true
       drag = 0
     } completion: {
       handBack(epoch)
@@ -458,6 +425,11 @@ struct SearchStage: View {
     case .copy(let value):
       copy(value)
       model.toasts.show(Toast(key: "copied", title: String(localized: "Copied \(value)"), systemImage: "equal.circle", outcome: .success))
+    case .settings(let page):
+      depart {
+        model.send(.closeSearch)
+        model.send(.present(.settings(page: page)))
+      }
     case .browseForMe(let text):
       let isPrivate = incognito
       depart {
@@ -493,6 +465,14 @@ struct SearchStage: View {
       guard let validated = try? model.core.validateExternalUrl(link.url, source: .sync), validated.kind == .web else { return apply(.refused) }
     }
     depart { _ = model.openPinned(link) }
+  }
+
+  private func copyLink(_ value: String) {
+    #if canImport(UIKit)
+    guard incognito else { return copy(value) }
+    guard value.utf8.count <= SearchInput.longestPaste, let url = URL(string: value) else { return }
+    LinkPasteboard.copy(url, isPrivate: true)
+    #endif
   }
 
   private func copy(_ value: String) {

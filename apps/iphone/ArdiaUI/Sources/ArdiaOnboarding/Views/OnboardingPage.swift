@@ -22,13 +22,13 @@ struct OnboardingPage<Illustration: View, Actions: View>: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       VStack(spacing: OnboardingLayout.wordsGap) {
         title
-          .font(.title.bold())
+          .textRole(.display).bold()
           .multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
           .onboardingHeading(isLive: isLive)
         if let subtitle {
           Text(subtitle)
-            .font(.body)
+            .textRole(.body)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(OnboardingInk.subtitle.style)

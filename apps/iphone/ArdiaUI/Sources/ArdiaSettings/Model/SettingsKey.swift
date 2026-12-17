@@ -28,6 +28,7 @@ nonisolated public enum SettingsKey: String, CaseIterable, Sendable {
   case schemeChoice = "settings.schemeChoice"
   case glassClarity = "settings.glassClarity"
   case keepsPlaying = "media.keepsPlaying"
+  case autoPictureInPicture = "media.autoPictureInPicture"
   case miniPlayer = "media.miniPlayer"
   case miniPlayerEverySpace = "media.miniPlayerEverySpace"
   case mediaSkipSeconds = "media.skipSeconds"
@@ -58,7 +59,7 @@ nonisolated public enum SettingsKey: String, CaseIterable, Sendable {
     case .interfaceStyle: .text(InterfaceStyle.glass.rawValue)
     case .schemeChoice: .text(SchemeChoice.matchMac.rawValue)
     case .glassClarity: .number(0.5)
-    case .keepsPlaying: .bool(true)
+    case .keepsPlaying, .autoPictureInPicture: .bool(true)
     case .miniPlayer: .bool(true)
     case .miniPlayerEverySpace: .bool(false)
     case .mediaSkipSeconds: .number(15)

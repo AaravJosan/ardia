@@ -12,7 +12,7 @@ struct AllSetStep: View {
       OnboardingCard {
         ForEach(tips, id: \.self) { tip in
           Text(tip)
-            .font(.body)
+            .textRole(.body)
             .frame(maxWidth: .infinity, minHeight: OnboardingLayout.rowHeight, alignment: .leading)
             .padding(.horizontal, OnboardingLayout.rowInset)
           if tip != tips.last {

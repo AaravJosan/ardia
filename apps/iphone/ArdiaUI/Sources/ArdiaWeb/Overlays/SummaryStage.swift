@@ -74,30 +74,34 @@ public struct SummaryStage: View {
 
   private func outlineView(_ outline: PageSummaryOutline, note: String?, isComplete: Bool) -> some View {
     VStack(alignment: .leading, spacing: Spacing.large) {
-      Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).lineLimit(2)
+      Text(title)
+        .textRole(.caption).fontWeight(.semibold)
+        .foregroundStyle(SemanticColor.supporting.scheme.style)
+        .lineLimit(2)
       if let lead = outline.lead {
         Text(lead)
-          .font(.body)
-          .foregroundStyle(.primary.opacity(0.82))
+          .textRole(.body)
+          .foregroundStyle(SemanticColor.text.scheme.style)
           .transition(.opacity)
       }
       ForEach(outline.rows) { row in
         HStack(alignment: .top, spacing: Spacing.small) {
           Image(systemName: Self.symbol(row.symbol))
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(.white)
+            .textRole(.badge).bold()
+            .dynamicTypeSize(.large)
+            .foregroundStyle(SemanticPalette.onAccent.style)
             .frame(width: 24, height: 24)
-            .background(Color.accentColor, in: .circle)
+            .background(SemanticColor.accent.color, in: .circle)
             .accessibilityHidden(true)
-          VStack(alignment: .leading, spacing: 7) {
+          VStack(alignment: .leading, spacing: Spacing.tight) {
             if let label = row.label {
               Text(label)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.primary.opacity(0.88))
+                .textRole(.label)
+                .foregroundStyle(SemanticColor.text.scheme.style)
             }
             Text(row.info)
-              .font(.body)
-              .foregroundStyle(.primary.opacity(0.72))
+              .textRole(.body)
+              .foregroundStyle(SemanticColor.supporting.scheme.style)
           }
         }
         .padding(.leading, Spacing.hairline)
@@ -107,12 +111,12 @@ public struct SummaryStage: View {
       if let note {
         if isComplete {
           Text(note)
-            .font(.footnote).foregroundStyle(.secondary)
+            .textRole(.caption).foregroundStyle(SemanticColor.supporting.scheme.style)
             .transition(.opacity)
         } else {
           Label(note, systemImage: "exclamationmark.circle")
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(.primary.opacity(0.78))
+            .textRole(.caption).fontWeight(.medium)
+            .foregroundStyle(SemanticColor.supporting.scheme.style)
             .transition(.opacity)
         }
       }
@@ -131,8 +135,10 @@ public struct SummaryStage: View {
 
   private var loading: some View {
     VStack(spacing: 10) {
-      Text(title).font(.footnote.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
-      Text(String(localized: "Summarizing…")).font(.headline.weight(.medium)).foregroundStyle(.secondary)
+      Text(title).textRole(.caption).fontWeight(.semibold).lineLimit(2).multilineTextAlignment(.center)
+      Text(String(localized: "Summarizing…"))
+        .textRole(.body).fontWeight(.medium)
+        .foregroundStyle(SemanticColor.supporting.scheme.style)
     }
     .frame(maxWidth: .infinity)
     .padding(.top, 220)
@@ -147,28 +153,32 @@ public struct SummaryStage: View {
     GlassEffectContainer(spacing: Spacing.tight) {
       HStack(spacing: Spacing.tight) {
         Button { if let text = shareableText { share(text) } } label: {
-          Image(systemName: "square.and.arrow.up").font(.title3).frame(minWidth: 48, minHeight: 48)
+          Image(systemName: "square.and.arrow.up")
+            .textRole(.title).fontWeight(.regular)
+            .frame(minWidth: HitTarget.control, minHeight: HitTarget.control)
         }
         .buttonStyle(.ardiaGlyphOnGlass)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .clarityGlass(.regular.interactive(), in: .circle)
         .opacity(shareableText == nil ? 0.3 : 1)
         .disabled(shareableText == nil)
         .accessibilityLabel(String(localized: "Share Summary"))
         Button(action: close) {
           HStack(spacing: 6) {
-            Image(systemName: "sparkle").font(.caption2.weight(.bold))
-            Text(String(localized: "Back to \(host)")).font(.subheadline.weight(.medium)).lineLimit(1)
+            Image(systemName: "sparkle").textRole(.badge).bold()
+            Text(String(localized: "Back to \(host)")).textRole(.supporting).fontWeight(.medium).lineLimit(1)
           }
           .padding(.horizontal, Spacing.page)
-          .frame(maxWidth: .infinity, minHeight: 48)
+          .frame(maxWidth: .infinity, minHeight: HitTarget.control)
         }
         .buttonStyle(.ardiaGlyphOnGlass)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .clarityGlass(.regular.interactive(), in: .capsule)
         Button(action: close) {
-          Image(systemName: "xmark").font(.body.weight(.medium)).frame(minWidth: 48, minHeight: 48)
+          Image(systemName: "xmark")
+            .textRole(.body).fontWeight(.medium)
+            .frame(minWidth: HitTarget.control, minHeight: HitTarget.control)
         }
         .buttonStyle(.ardiaGlyphOnGlass)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .clarityGlass(.regular.interactive(), in: .circle)
         .accessibilityLabel(String(localized: "Close Summary"))
       }
     }

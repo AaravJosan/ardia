@@ -47,14 +47,14 @@ struct StartShelfHeader: View {
     HStack(alignment: .firstTextBaseline) {
       Label(section.title, systemImage: section.systemImage)
         .textRole(.label)
-        .foregroundStyle(.primary)
+        .foregroundStyle(SemanticColor.text.scheme.style)
         .accessibilityAddTraits(.isHeader)
       Spacer(minLength: Spacing.small)
       Button(action: seeAll) {
         Text("See All")
           .textRole(.supporting)
           .fontWeight(.medium)
-          .foregroundStyle(.primary)
+          .foregroundStyle(SemanticColor.text.scheme.style)
           .frame(minHeight: HitTarget.minimum)
       }
       .buttonStyle(.ardiaGlyphOnGlass)
@@ -92,8 +92,8 @@ struct StartArticleCard: View {
   let item: StartShelfItem
 
   @Environment(\.glassClarity) private var clarity
-  @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = StartShelfLayout.articleWidth
-  @ScaledMetric(relativeTo: .subheadline) private var favicon: CGFloat = StartShelfLayout.faviconSize
+  @ScaledMetric(relativeTo: TextRole.supporting.style) private var width: CGFloat = StartShelfLayout.articleWidth
+  @ScaledMetric(relativeTo: TextRole.supporting.style) private var favicon: CGFloat = StartShelfLayout.faviconSize
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
@@ -102,12 +102,12 @@ struct StartArticleCard: View {
       Text(item.displayTitle)
         .textRole(.supporting)
         .fontWeight(.semibold)
-        .foregroundStyle(.primary)
+        .foregroundStyle(SemanticColor.text.scheme.style)
         .lineLimit(2, reservesSpace: true)
         .multilineTextAlignment(.leading)
       Text(item.host)
         .textRole(.tiny)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(SemanticColor.supporting.scheme.style)
         .lineLimit(1)
     }
     .padding(Spacing.small)
@@ -121,9 +121,9 @@ struct StartBookmarkTile: View {
   let item: StartShelfItem
 
   @Environment(\.glassClarity) private var clarity
-  @ScaledMetric(relativeTo: .caption) private var side: CGFloat = StartShelfLayout.tileSide
-  @ScaledMetric(relativeTo: .caption) private var width: CGFloat = StartShelfLayout.tileWidth
-  @ScaledMetric(relativeTo: .caption) private var favicon: CGFloat = StartShelfLayout.faviconSize
+  @ScaledMetric(relativeTo: TextRole.tiny.style) private var side: CGFloat = StartShelfLayout.tileSide
+  @ScaledMetric(relativeTo: TextRole.tiny.style) private var width: CGFloat = StartShelfLayout.tileWidth
+  @ScaledMetric(relativeTo: TextRole.tiny.style) private var favicon: CGFloat = StartShelfLayout.faviconSize
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
@@ -134,7 +134,7 @@ struct StartBookmarkTile: View {
         .clarityGlass(clarity.glass, clarity: clarity, in: shape)
       Text(item.displayTitle)
         .textRole(.tiny)
-        .foregroundStyle(.primary)
+        .foregroundStyle(SemanticColor.text.scheme.style)
         .lineLimit(1)
     }
     .frame(width: width)
@@ -146,7 +146,7 @@ struct StartHistoryPanel: View {
   let open: (StartShelfItem) -> Void
 
   @Environment(\.glassClarity) private var clarity
-  @ScaledMetric(relativeTo: .body) private var favicon: CGFloat = StartShelfLayout.faviconSize
+  @ScaledMetric(relativeTo: TextRole.body.style) private var favicon: CGFloat = StartShelfLayout.faviconSize
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
@@ -169,13 +169,13 @@ struct StartHistoryPanel: View {
       Favicon(image: nil, pageURL: item.url, size: favicon)
       Text(item.displayTitle)
         .textRole(.body)
-        .foregroundStyle(.primary)
+        .foregroundStyle(SemanticColor.text.scheme.style)
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
       if let date = item.date {
         Text(date, format: .relative(presentation: .named))
           .textRole(.caption)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(SemanticColor.supporting.scheme.style)
           .lineLimit(1)
       }
     }

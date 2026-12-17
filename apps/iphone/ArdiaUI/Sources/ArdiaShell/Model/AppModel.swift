@@ -47,6 +47,7 @@ public final class AppModel {
   @ObservationIgnored public var selectedTabLoader: ((ValidatedUrl) -> Bool)?
   @ObservationIgnored public var pageCommands: (any PageCommands)?
   @ObservationIgnored public var isSyncEnabled: () -> Bool = { false }
+  @ObservationIgnored public var makeSettingsSearch: () -> (any SettingsSearching)? = { nil }
   @ObservationIgnored public var canSearchByVoice: () -> Bool = { true }
   @ObservationIgnored public var restoreArchivedTab: (String) -> Bool = { _ in false }
   @ObservationIgnored public var airTraffic: AirTrafficStore?

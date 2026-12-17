@@ -9,7 +9,7 @@ struct MenuGroup: View {
   let run: (PageMenuAction) -> Void
   let confirmTranslate: () -> Void
   let openSite: () -> Void
-  @ScaledMetric(relativeTo: .body) private var iconColumn: CGFloat = MenuRow.iconColumn
+  @ScaledMetric(relativeTo: TextRole.body.style) private var iconColumn: CGFloat = MenuRow.iconColumn
 
   var body: some View {
     VStack(spacing: 0) {
@@ -36,7 +36,7 @@ struct MenuRow: View {
   let run: (PageMenuAction) -> Void
   let confirmTranslate: () -> Void
   let openSite: () -> Void
-  @ScaledMetric(relativeTo: .body) private var iconColumn: CGFloat = MenuRow.iconColumn
+  @ScaledMetric(relativeTo: TextRole.body.style) private var iconColumn: CGFloat = MenuRow.iconColumn
 
   var body: some View {
     switch row {
@@ -45,9 +45,9 @@ struct MenuRow: View {
         HStack(spacing: Spacing.tight) {
           if isOn, blocked > 0 {
             Text(blocked.formatted())
-              .font(.subheadline)
+              .textRole(.supporting)
               .monospacedDigit()
-              .foregroundStyle(.secondary)
+              .foregroundStyle(SemanticColor.supporting.scheme.style)
           }
           Toggle(row.title, isOn: Binding(get: { isOn }, set: { run(.setBlockers($0)) }))
             .labelsHidden()
@@ -67,8 +67,8 @@ struct MenuRow: View {
       } label: {
         label(trailing: {
           Image(systemName: "chevron.up.chevron.down")
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.tertiary)
+            .textRole(.caption).fontWeight(.semibold)
+            .foregroundStyle(ColorRoles.tertiaryInk.style)
         })
       }
       .buttonStyle(.ardiaRow)
@@ -77,8 +77,8 @@ struct MenuRow: View {
         label(trailing: {
           if row == .siteSettings {
             Image(systemName: "chevron.right")
-              .font(.footnote.weight(.semibold))
-              .foregroundStyle(.tertiary)
+              .textRole(.caption).fontWeight(.semibold)
+              .foregroundStyle(ColorRoles.tertiaryInk.style)
               .accessibilityHidden(true)
           }
         })
@@ -89,6 +89,7 @@ struct MenuRow: View {
 
   private func tap() {
     switch row {
+    case .popOutVideo: run(.popOutVideo)
     case .summarize: run(.summarize)
     case .sendTo(let device): run(.send(deviceID: device.id))
     case .fillPassword: run(.fillPassword)
@@ -108,13 +109,13 @@ struct MenuRow: View {
   private func label(@ViewBuilder trailing: () -> some View) -> some View {
     HStack(spacing: Self.iconGap) {
       Image(systemName: row.systemImage)
-        .font(.title3)
-        .foregroundStyle(.primary)
+        .textRole(.title).fontWeight(.regular)
+        .foregroundStyle(SemanticColor.text.scheme.style)
         .frame(width: iconColumn)
         .accessibilityHidden(true)
       Text(row.title)
-        .font(.body)
-        .foregroundStyle(.primary)
+        .textRole(.body)
+        .foregroundStyle(SemanticColor.text.scheme.style)
         .padding(.vertical, Spacing.tight)
       Spacer(minLength: Spacing.tight)
       trailing()

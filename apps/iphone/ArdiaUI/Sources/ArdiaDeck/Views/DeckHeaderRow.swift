@@ -34,8 +34,8 @@ struct DeckSpaceSwitcher: View {
     let spaces = deck.snapshot.spaces
     if !deck.snapshot.syncOn || spaces.isEmpty {
       Text(deck.side.isIncognito ? DeckCopy.incognito : DeckCopy.tabs)
-        .font(.body.weight(.semibold))
-        .foregroundStyle(.primary)
+        .textRole(.label)
+        .foregroundStyle(SemanticColor.text.scheme.style)
         .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, Spacing.hairline)
     } else if spaces.count == 1 || deck.side.isIncognito {
@@ -44,7 +44,7 @@ struct DeckSpaceSwitcher: View {
       } icon: {
         if !deck.side.isIncognito { DeckSpaceGlyph(space: spaces[0]) }
       }
-      .font(.body)
+      .textRole(.body)
       .labelStyle(.titleOnly)
       .padding(.leading, 14)
       .padding(.trailing, Spacing.page)
@@ -61,11 +61,11 @@ struct DeckSpaceSwitcher: View {
       } label: {
         HStack(spacing: 6) {
           Text(deck.snapshot.currentSpace?.name ?? "")
-            .font(.body)
-            .foregroundStyle(.primary)
+            .textRole(.body)
+            .foregroundStyle(SemanticColor.text.scheme.style)
           Image(systemName: "chevron.down")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .font(.system(size: TextRole.tiny.referenceSize, weight: .semibold))
+            .foregroundStyle(SemanticColor.supporting.scheme.style)
         }
         .padding(.leading, 14)
         .padding(.trailing, Spacing.page)
@@ -115,14 +115,15 @@ struct DeckMoreMenu: View {
     } label: {
       DeckGlassCircle(size: HitTarget.minimum, incognito: incognito, tint: nil) {
         Image(systemName: "ellipsis")
-          .font(.system(size: 16, weight: .medium))
-          .foregroundStyle(.primary)
+          .fixedFont(.init(size: 16, weight: .medium))
+          .dynamicTypeSize(.large)
+          .foregroundStyle(SemanticColor.text.scheme.style)
       }
     }
     .buttonStyle(.ardiaGlyphOnGlass)
     .menuIndicator(.hidden)
     .menuOrder(.fixed)
-    .tint(.primary)
+    .tint(SemanticColor.text.color)
     .roundMenuPreview()
     .accessibilityLabel("More")
   }
@@ -138,7 +139,7 @@ struct DeckIncognitoSwitch: View {
     let on = deck.side.isIncognito
     Button(action: action) {
       IncognitoEyes(isOpen: !on, size: 20)
-        .foregroundStyle(.primary)
+        .foregroundStyle(SemanticColor.text.scheme.style)
         .frame(width: size, height: size)
         .contentShape(.circle)
     }

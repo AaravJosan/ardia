@@ -11,7 +11,7 @@ struct OnboardingPrimaryButton: View {
     let shape = RoundedRectangle(cornerRadius: OnboardingLayout.primaryRadius, style: .continuous)
     Button(action: action) {
       Text(title)
-        .font(.body.weight(.semibold))
+        .textRole(.label)
         .multilineTextAlignment(.center)
         .foregroundStyle(RGBA(accent.onFill).color)
         .padding(.horizontal, Spacing.medium)

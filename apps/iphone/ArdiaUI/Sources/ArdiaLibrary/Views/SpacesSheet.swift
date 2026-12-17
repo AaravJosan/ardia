@@ -55,19 +55,19 @@ struct SpacesSheet: View {
       Color.clear
         .frame(width: HitTarget.minimum, height: HitTarget.minimum)
         .accessibilityHidden(true)
-      VStack(spacing: 2) {
+      VStack(spacing: Spacing.scale[2]) {
         SpacesTitle(pages: pages, current: currentSpace, selection: pageSelection)
         if case .on(let attention?) = state?.sync {
           Label(attention.message, systemImage: attention.systemImage)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .textRole(.tiny)
+            .foregroundStyle(SemanticColor.supporting.scheme.style)
             .lineLimit(1)
         }
       }
       .frame(maxWidth: .infinity)
       Button("Close", systemImage: "xmark") { dismiss() }
         .labelStyle(.iconOnly)
-        .font(.system(size: 17, weight: .medium))
+        .font(.system(size: TextRole.body.referenceSize, weight: .medium))
         .frame(width: HitTarget.minimum, height: HitTarget.minimum)
         .buttonStyle(.ardiaGlyphOnGlass)
         .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .circle)
@@ -139,19 +139,20 @@ struct SpacesTitle: View {
       } label: {
         HStack(spacing: Spacing.hairline) {
           Text(current.name)
-            .font(.headline)
+            .textRole(.label)
             .lineLimit(1)
           Image(systemName: "chevron.down")
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .textRole(.caption)
+            .fontWeight(.semibold)
+            .foregroundStyle(SemanticColor.icon.scheme.style)
             .accessibilityHidden(true)
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(SemanticColor.text.scheme.style)
         .frame(minHeight: HitTarget.minimum)
         .contentShape(.rect)
       }
       .menuIndicator(.hidden)
-      .tint(.primary)
+      .tint(SemanticColor.text.color)
       .accessibilityLabel(Text("Space"))
       .accessibilityValue(Text(current.name))
       .accessibilityHint(Text("Switch to another Space"))
@@ -159,7 +160,7 @@ struct SpacesTitle: View {
       Group {
         if let current { Text(current.name) } else { Text("Spaces") }
       }
-      .font(.headline)
+      .textRole(.label)
       .lineLimit(1)
       .frame(minHeight: HitTarget.minimum)
       .accessibilityAddTraits(.isHeader)
@@ -220,7 +221,8 @@ struct SpacePageView: View {
                 Button("Show All \(device.links.count)") {
                   withAnimation(Motion.layout.animation) { _ = expanded.insert(device.id) }
                 }
-                .font(.subheadline.weight(.medium))
+                .textRole(.supporting)
+                .fontWeight(.medium)
                 .padding(.vertical, Spacing.tight)
                 .padding(.horizontal, Spacing.page)
               }
@@ -265,16 +267,17 @@ struct SpacePageView: View {
       } label: {
         HStack(spacing: Spacing.small) {
           Image(systemName: item.isOpen ? "folder.fill" : "folder")
-            .foregroundStyle(.secondary)
+            .foregroundStyle(SemanticColor.icon.scheme.style)
             .frame(width: min(icon, 40))
           Text(item.node.displayTitle)
-            .font(.body)
-            .foregroundStyle(.primary)
+            .textRole(.body)
+            .foregroundStyle(SemanticColor.text.scheme.style)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
           Image(systemName: "chevron.right")
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .textRole(.caption)
+            .fontWeight(.semibold)
+            .foregroundStyle(SemanticColor.icon.scheme.style)
             .rotationEffect(.degrees(item.isOpen ? 90 : 0))
             .accessibilityHidden(true)
         }
@@ -312,9 +315,10 @@ struct SpacesSection<Item: Identifiable, Row: View, Footer: View>: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Spacing.hairline) {
       Label(title, systemImage: symbol)
-        .font(.footnote.weight(.medium))
+        .textRole(.caption)
+        .fontWeight(.medium)
         .imageScale(.small)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(SemanticColor.supporting.scheme.style)
         .lineLimit(1)
         .padding(.leading, Spacing.hairline)
         .accessibilityAddTraits(.isHeader)

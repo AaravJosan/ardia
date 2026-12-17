@@ -31,6 +31,8 @@ struct StartBar: View {
     GlassEffectContainer(spacing: GlassTokens.barMergeSpacing) {
       HStack(spacing: gap) {
         Button(leading.title, systemImage: leading.symbol, action: actions.leading)
+          .fixedFont(.init(size: 16, weight: .medium))
+          .dynamicTypeSize(.large)
           .frame(width: BarInsets.control, height: BarInsets.control)
           .contentShape(.circle)
           .presentationSource(.spaces)
@@ -38,6 +40,8 @@ struct StartBar: View {
           .materializedGlass(!searching, clarity.glass.interactive(), in: .circle, clarity: clarity)
         plus
         Button("Settings", systemImage: "gearshape", action: actions.settings)
+          .fixedFont(.init(size: 16, weight: .medium))
+          .dynamicTypeSize(.large)
           .frame(width: BarInsets.control, height: BarInsets.control)
           .contentShape(.circle)
           .presentationSource(.settings)
@@ -45,7 +49,6 @@ struct StartBar: View {
           .materializedGlass(!searching, clarity.glass.interactive(), in: .circle, clarity: clarity)
       }
       .labelStyle(.iconOnly)
-      .font(.system(size: 16, weight: .medium))
       .buttonStyle(.ardiaGlyphOnGlass)
       .foregroundStyle(.primary.opacity(searching ? 0 : 1))
       .animation(glyphFade, value: searching)
@@ -58,7 +61,8 @@ struct StartBar: View {
   private var plus: some View {
     Button(action: actions.plus) {
       Image(systemName: "plus")
-        .font(.system(size: 18, weight: .medium))
+        .fixedFont(.init(size: 18, weight: .medium))
+        .dynamicTypeSize(.large)
         .handedOff(hidesPlusGlass)
         .frame(width: plusWidth, height: BarInsets.control)
         .contentShape(.capsule)

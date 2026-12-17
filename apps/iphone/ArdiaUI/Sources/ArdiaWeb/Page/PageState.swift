@@ -26,6 +26,9 @@ public final class PageState {
   public internal(set) var isOnScreen = false
   public internal(set) var isFindPresented = false
   public internal(set) var media: MediaReport?
+  var videoDeparture = VideoDeparture.inline
+  public internal(set) var videoCropUnavailable = false
+  public var isFloatingVideo: Bool { videoDeparture.isAway }
   public internal(set) var isMiniPlayerDismissed = false
   public internal(set) var isLive = false
   public internal(set) var isLoaded = false

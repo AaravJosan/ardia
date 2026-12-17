@@ -45,7 +45,7 @@ public struct BrowsingRoot: View {
           .frame(width: screen.width, height: screen.height)
           .ignoresSafeArea()
       } else {
-        Color(uiColor: .systemBackground).ignoresSafeArea()
+        ColorRoles.canvasSurface.color.ignoresSafeArea()
       }
     }
     .ignoresSafeArea(.keyboard)
@@ -175,7 +175,7 @@ public struct BrowsingRoot: View {
     }
     .task {
       await Task.yield()
-      if session.liveTabID != model.selectedTab?.id, let selected = model.selectedTab { session.show(selected) }
+      if let selected = model.selectedTab, session.liveTabID != selected.id || session.liveTab?.state.isLive != true { session.show(selected) }
     }
     .modifier(MiniPlayerDockReport(page: page, presentation: presentation, dark: barScheme(shown.state) == .dark))
     .onChange(of: presentation, initial: true) { _, presentation in
@@ -212,7 +212,7 @@ public struct BrowsingRoot: View {
         if isCurrent, let failure = tab.state.failure {
           PageFailureView(failure: failure, isRetrying: tab.state.isRetrying, retry: { tab.reload() }, visitAnyway: { tab.visitDespiteCertificate() })
             .padding(.bottom, bottomInset)
-            .background(Color(uiColor: .systemBackground))
+            .background(ColorRoles.canvasSurface.color)
         }
       }
     }
@@ -233,7 +233,7 @@ public struct BrowsingRoot: View {
   }
 
   private var miniPlayerTab: WebTab? {
-    MiniPlayerSource.tab(session: session, model: model, preferences: mediaPreferences)
+    MiniPlayerSource(model: model, preferences: mediaPreferences).audio(in: session)
   }
 
   private func miniPlayerState(presentation: BarPresentation) -> MiniPlayerState {

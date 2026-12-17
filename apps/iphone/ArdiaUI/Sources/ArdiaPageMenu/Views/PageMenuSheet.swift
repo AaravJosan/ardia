@@ -6,6 +6,7 @@ import UIKit
 
 struct PageMenuSheet: View {
   let source: any PageMenuSource
+  let openSite: (PageMenuSite) -> Void
   @Environment(AppModel.self) private var model
   @State private var height: CGFloat? = PageMenuHeight.last
   @State private var detent: PresentationDetent
@@ -14,13 +15,15 @@ struct PageMenuSheet: View {
   @State private var feedbackTask: Task<Void, Never>?
   @State private var confirmingTranslate = false
 
-  init(source: any PageMenuSource) {
+  init(source: any PageMenuSource, openSite: @escaping (PageMenuSite) -> Void) {
+    self.openSite = openSite
     self.source = source
     _detent = State(initialValue: PageMenuHeight.last.map(PresentationDetent.height) ?? .medium)
   }
 
   var body: some View {
     content
+      .background { Color(.systemGroupedBackground).ignoresSafeArea() }
       .presentationDetents(detents, selection: $detent)
       .presentationDragIndicator(.hidden)
       .onChange(of: height) { _, new in
@@ -57,11 +60,9 @@ struct PageMenuSheet: View {
           }
       }
       .scrollBounceBehavior(.basedOnSize)
-      .background(Color(.systemGroupedBackground))
       .ignoresSafeArea(edges: .bottom)
     } else {
       ContentUnavailableView(String(localized: "No Page"), systemImage: "safari")
-        .background(Color(.systemGroupedBackground))
     }
   }
 
@@ -71,7 +72,9 @@ struct PageMenuSheet: View {
       NavCapsule(facts: facts, feedback: feedback, run: run)
       PageMenuTiles(isEnabled: facts.isWebPage, isPrivate: facts.isPrivate, run: tile)
       ForEach(Array(groups.enumerated()), id: \.offset) { index, rows in
-        MenuGroup(rows: rows, isLast: index == groups.count - 1, run: run, confirmTranslate: { translate(facts) }, openSite: { run(.allSiteSettings) })
+        MenuGroup(rows: rows, isLast: index == groups.count - 1, run: run, confirmTranslate: { translate(facts) }) {
+          if let site = facts.currentSite { openSite(site) }
+        }
       }
     }
   }

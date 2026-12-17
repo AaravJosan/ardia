@@ -1,10 +1,24 @@
 import ArdiaShell
+import ArdiaWeb
 import Testing
 @testable import ArdiaBrowsing
 
 @Suite struct MiniPlayerRulesTests {
   static func shows(media: String? = "a", isPrivate: Bool = false, selected: String? = "b", viewingPrivate: Bool = false, covered: Bool = false) -> Bool {
     MiniPlayerRules.shows(mediaTabID: media, mediaIsPrivate: isPrivate, selectedID: selected, viewingPrivate: viewingPrivate, covered: covered)
+  }
+
+  @Test func `opening the deck leaves the playing page even when selection is unchanged`() {
+    #expect(MiniPlayerRules.pageID(surface: .browsing, selectedID: "video") == "video")
+    #expect(MiniPlayerRules.pageID(surface: .deck, selectedID: "video") == nil)
+    #expect(MiniPlayerRules.pageID(surface: .start, selectedID: "video") == nil)
+  }
+
+  @Test func `both bottom player layouts are for audio only`() throws {
+    let video = try #require(MediaReport.parse(["state": "playing", "video": true]))
+    let audio = try #require(MediaReport.parse(["state": "playing", "video": false]))
+    #expect(!MiniPlayerRules.usesAudioControls(video))
+    #expect(MiniPlayerRules.usesAudioControls(audio))
   }
 
   @Test func `the mini player shows for media playing in another tab`() {

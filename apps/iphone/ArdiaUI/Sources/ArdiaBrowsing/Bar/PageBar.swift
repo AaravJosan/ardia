@@ -44,12 +44,9 @@ struct PageBar: View {
 
   @Environment(\.searchMorphNamespace) private var morph
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.glassClarity) private var clarity
   @State private var labelWidth: CGFloat = 100
   @State private var labelSlot: CGFloat = 200
-
-  private var hostSize: CGFloat { FixedFont.barHost.scaledSize(fontScale: Typography.fontScale(for: dynamicTypeSize)) }
 
   private var fold: CGFloat { presentation == .folded ? 1 : 0 }
   private var hidden: Bool { presentation == .hidden }
@@ -163,7 +160,7 @@ struct PageBar: View {
         }
         .contentShape(.rect)
       }
-      .buttonStyle(.plain)
+      .buttonStyle(.ardiaGlyphOnGlass)
       .accessibilityLabel(String(localized: "Address"))
       .accessibilityValue(page.spokenAddress)
       .accessibilityHint(String(localized: "Opens search with this page’s address. Touch and hold for link options."))
@@ -224,7 +221,7 @@ struct PageBar: View {
         Button(action: actions.expand) {
           Color.clear.contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.ardiaGlyphOnGlass)
         .accessibilityLabel(String(localized: "Show Toolbar"))
         .accessibilityValue(page.spokenAddress)
         .accessibilityHint(String(localized: "Touch and hold for link options."))
@@ -323,7 +320,7 @@ struct PageBar: View {
   }
 
   private var sharedLabel: some View {
-    addressLabel(siteIcon: fold) { HostText(host: page.barHost, font: .system(size: hostSize)) }
+    addressLabel(siteIcon: fold) { HostText(host: page.barHost).fixedFont(.barHost) }
       .frame(width: fold == 1 ? labelWidth : labelSlot, alignment: fold == 1 ? .leading : .center)
       .scaleEffect(fold == 1 ? BarLabel.pillScale : 1, anchor: .leading)
       .padding(.leading, fold == 1 ? BarLabel.pillLeading : geometry.control)
@@ -332,7 +329,7 @@ struct PageBar: View {
   }
 
   private var measuredLabel: some View {
-    addressLabel(siteIcon: 1) { Text(page.barHost).font(.system(size: hostSize)).lineLimit(1) }
+    addressLabel(siteIcon: 1) { Text(page.barHost).fixedFont(.barHost).lineLimit(1) }
       .fixedSize()
       .hidden()
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
@@ -404,7 +401,7 @@ private struct PullSearchGhost: View {
 
 private enum BarLabel {
   static let pillLeading: CGFloat = Spacing.small
-  static let pillScale: CGFloat = 13.5 / 15
+  static let pillScale = FixedFont.pillHost.size / FixedFont.barHost.size
   static let spacing: CGFloat = 6
 }
 
@@ -438,15 +435,14 @@ extension Color {
 
 struct HostText: View {
   let host: String
-  let font: Font
 
   var body: some View {
     let candidates = PageHost.fittingCandidates(host)
     ViewThatFits(in: .horizontal) {
       ForEach(candidates, id: \.self) { candidate in
-        Text(candidate).font(font).lineLimit(1).fixedSize()
+        Text(candidate).lineLimit(1).fixedSize()
       }
-      Text(candidates.last ?? host).font(font).lineLimit(1).truncationMode(.head)
+      Text(candidates.last ?? host).lineLimit(1).truncationMode(.head)
     }
     .accessibilityLabel(host)
   }

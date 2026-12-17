@@ -4,6 +4,7 @@ import ArdiaShell
 import SwiftUI
 
 struct AppearancePage: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let services: any SettingsServices
   @Environment(AppModel.self) private var model
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -30,13 +31,15 @@ struct AppearancePage: View {
           }
         }
         if services.themes != nil {
-          NavigationLink(String(localized: "Edit Theme"), value: SettingsPage.theme)
+          SettingsPageLink(page: .theme, title: String(localized: "Edit Theme"))
           if let editedPreset {
-            Button(String(localized: "Reset to \(editedPreset.name)")) { services.resetPresetTheme(editedPreset) }
+            SettingsActionRow(title: String(localized: "Reset to \(editedPreset.name)"), systemImage: "arrow.counterclockwise") { services.resetPresetTheme(editedPreset) }
           }
         }
         if services.sync.isEnabled {
-          Toggle(String(localized: "Match My Mac"), isOn: Binding(get: { services.value(.color) == .unset }, set: { services.matchMyMac($0, shown: look) }))
+          Toggle(isOn: Binding(get: { services.value(.color) == .unset }, set: { services.matchMyMac($0, shown: look) })) {
+            TileLabel(title: String(localized: "Match My Mac"), systemImage: "macbook", tint: SettingsTint.blue)
+          }
         }
       }
       Section {
@@ -44,7 +47,7 @@ struct AppearancePage: View {
       } header: {
         Text("Interface Style")
       } footer: {
-        if reduceTransparency { Text("Reduce Transparency makes the bar opaque.") }
+        if reduceTransparency { Text("Reduce Transparency makes the bar opaque.").textRole(.tiny) }
       }
       if style == .glass {
         Section {
@@ -55,20 +58,28 @@ struct AppearancePage: View {
         }
       }
       Section {
-        Toggle(String(localized: "Match Bar to Page"), isOn: services.binding(.barMatchesPage))
-        Picker(String(localized: "Bar Tint"), selection: services.choiceBinding(.barTint, as: BarTint.self)) {
+        Toggle(isOn: services.binding(.barMatchesPage)) {
+          TileLabel(title: String(localized: "Match Bar to Page"), systemImage: "paintbrush.fill", tint: SettingsTint.indigo)
+        }
+        Picker(selection: services.choiceBinding(.barTint, as: BarTint.self)) {
           ForEach(BarTint.allCases) { Text($0.title).tag($0) }
+        } label: {
+          TileLabel(title: String(localized: "Bar Tint"), systemImage: "drop.fill", tint: SettingsTint.teal)
         }
         .pickerStyle(.menu)
-        .tint(.secondary)
-        Toggle(String(localized: "Tint New Tab Menu"), isOn: services.binding(.tintNewTabMenu))
+        .tint(SemanticColor.supporting.color)
+        Toggle(isOn: services.binding(.tintNewTabMenu)) {
+          TileLabel(title: String(localized: "Tint New Tab Menu"), systemImage: "plus.circle.fill", tint: SettingsTint.purple)
+        }
       }
       Section {
         Picker(String(localized: "Light or Dark"), selection: Binding(
           get: { SchemeChoice.shown(services.choice(.schemeChoice, as: SchemeChoice.self), syncs: services.offers.sync) },
           set: { services.setChoice(.schemeChoice, $0) }
         )) {
-          ForEach(SchemeChoice.offered(syncs: services.offers.sync)) { Text($0.title).tag($0) }
+          ForEach(SchemeChoice.offered(syncs: services.offers.sync)) { choice in
+            schemeLabel(choice).tag(choice)
+          }
         }
         .pickerStyle(.inline)
         .labelsHidden()
@@ -80,17 +91,26 @@ struct AppearancePage: View {
       }
       if services.offers.appIcons {
         Section {
-          NavigationLink(value: SettingsPage.appIcon) {
-            LabeledContent(String(localized: "App Icon"), value: services.appIcon.summary)
-          }
+          SettingsPageLink(page: .appIcon, appIcon: services.appIcon)
         }
       }
     }
+    .animation(reduceMotion ? nil : Motion.layout.animation, value: style)
     .settingsChrome(SettingsPage.appearance.title)
+  }
+
+  private func schemeLabel(_ choice: SchemeChoice) -> TileLabel {
+    switch choice {
+    case .matchMac: TileLabel(title: choice.title, systemImage: "macbook", tint: SettingsTint.blue)
+    case .system: TileLabel(title: choice.title, systemImage: "circle.lefthalf.filled", tint: SettingsTint.neutral)
+    case .light: TileLabel(title: choice.title, systemImage: "sun.max.fill", tint: SettingsTint.orange)
+    case .dark: TileLabel(title: choice.title, systemImage: "moon.fill", tint: SettingsTint.indigo)
+    }
   }
 }
 
 struct StartPageSections: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let store: StartPreferencesStore
   let spaceLook: SpaceLook
 
@@ -100,30 +120,38 @@ struct StartPageSections: View {
     } header: {
       Text("Start Page")
     } footer: {
-      Text("Space follows the colors of the Space you’re in.")
+      Text("Choose Space to match its colors.")
+        .textRole(.tiny)
     }
     Section {
       ForEach(StartSection.allCases) { section in
         Toggle(isOn: shown(section)) {
-          Label(section.title, systemImage: section.systemImage)
+          let tint = switch section {
+          case .readingList: SettingsTint.teal
+          case .bookmarks: SettingsTint.blue
+          case .history: SettingsTint.orange
+          }
+          TileLabel(title: section.title, systemImage: section.systemImage, tint: tint)
         }
       }
     } header: {
       Text("Start Page Sections")
     } footer: {
       Text("Sections stay hidden in Incognito and while you search.")
+        .textRole(.tiny)
     }
   }
 
   private func shown(_ section: StartSection) -> Binding<Bool> {
     Binding(
       get: { store.preferences.shows(section) },
-      set: { shown in withAnimation(Motion.snap.animation) { store.set(section, shown: shown) } }
+      set: { shown in withAnimation(Motion.snap.animation(reduceMotion: reduceMotion)) { store.set(section, shown: shown) } }
     )
   }
 }
 
 struct StartBackdropGrid: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let store: StartPreferencesStore
   let spaceLook: SpaceLook
   @Environment(\.colorScheme) private var scheme
@@ -143,7 +171,7 @@ struct StartBackdropGrid: View {
     let selected = store.preferences.backdrop == backdrop
     let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
     return Button {
-      withAnimation(Motion.snap.animation) { store.setBackdrop(backdrop) }
+      withAnimation(Motion.snap.animation(reduceMotion: reduceMotion)) { store.setBackdrop(backdrop) }
     } label: {
       VStack(spacing: Spacing.hairline) {
         SpaceGradient(look: backdrop.look(space: spaceLook), incognito: false, dark: scheme == .dark)
@@ -163,7 +191,7 @@ struct StartBackdropGrid: View {
           }
         Text(backdrop.title)
           .textRole(.tiny)
-          .foregroundStyle(selected ? .primary : .secondary)
+          .foregroundStyle((selected ? SemanticColor.text : .supporting).scheme.style)
           .lineLimit(1)
       }
     }
@@ -185,7 +213,7 @@ struct ClaritySlider: View {
         Text("Clarity")
         Spacer(minLength: Spacing.small)
         Text(shown.title())
-          .foregroundStyle(.secondary)
+          .foregroundStyle(SemanticColor.supporting.scheme.style)
           .monospacedDigit()
       }
       .accessibilityHidden(true)
@@ -207,8 +235,8 @@ struct ClaritySlider: View {
         Spacer(minLength: Spacing.small)
         Text("Clear")
       }
-      .font(.footnote)
-      .foregroundStyle(.secondary)
+      .textRole(.caption)
+      .foregroundStyle(SemanticColor.supporting.scheme.style)
       .accessibilityHidden(true)
     }
     .padding(.vertical, Spacing.tight)
@@ -274,6 +302,7 @@ struct SwatchGrid: View {
 }
 
 struct Swatch: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let fill: AnyShapeStyle
   let ring: Color
   let isSelected: Bool
@@ -286,9 +315,9 @@ struct Swatch: View {
       .overlay {
         if isSelected { Circle().strokeBorder(ring, lineWidth: 2) }
       }
-      .frame(minHeight: 44)
+      .frame(minHeight: HitTarget.minimum)
       .contentShape(.rect)
-      .animation(Motion.snap.animation, value: isSelected)
+      .animation(Motion.snap.animation(reduceMotion: reduceMotion), value: isSelected)
   }
 }
 
@@ -308,17 +337,19 @@ struct StylePictures: View {
               .overlay {
                 RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(.separator, lineWidth: 0.5)
               }
-              .padding(3)
+              .padding(Spacing.hairline)
               .overlay {
                 if selected == style {
-                  RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(RGBA(SpaceInk.accent(for: look, dark: false).ink).color, lineWidth: 2.5)
+                  RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(RGBA(SpaceInk.accent(for: look, dark: false).ink).color, lineWidth: 2.5)
                 }
               }
-            Text(style.title).font(.subheadline)
+            Text(style.title).textRole(.supporting)
             ZStack {
               if selected == style {
-                Circle().fill(.tint)
-                Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                Circle().fill(SemanticColor.accent.scheme.style)
+                Image(systemName: "checkmark")
+                  .font(.system(size: TextRole.caption.referenceSize, weight: .bold))
+                  .foregroundStyle(SemanticPalette.onAccent.style)
               } else {
                 Circle().strokeBorder(.tertiary, lineWidth: 1.5)
               }
@@ -377,11 +408,11 @@ struct AppearancePreview: View {
     let ink = pageDark ? Color.white : Color.black
     VStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 10) {
-        Capsule().fill(ink.opacity(0.85)).frame(width: 170, height: 13)
+        Capsule().fill(ink.opacity(0.85)).frame(maxWidth: 170).frame(height: 13)
         Rectangle().fill(ink.opacity(0.14)).frame(height: 1)
-        Capsule().fill(ink.opacity(0.16)).frame(width: 270, height: 8)
-        Capsule().fill(RGBA(look.swatch).color.opacity(0.45)).frame(width: 290, height: 8)
-        Capsule().fill(ink.opacity(0.16)).frame(width: 215, height: 8)
+        Capsule().fill(ink.opacity(0.16)).frame(maxWidth: 270).frame(height: 8)
+        Capsule().fill(RGBA(look.swatch).color.opacity(0.45)).frame(maxWidth: 290).frame(height: 8)
+        Capsule().fill(ink.opacity(0.16)).frame(maxWidth: 215).frame(height: 8)
       }
       .padding(Spacing.page)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -418,10 +449,10 @@ struct MiniBar: View {
     HStack(spacing: Spacing.tight) {
       circle("chevron.left")
       HStack(spacing: 6) {
-        Image(systemName: "lock.fill").font(.system(size: 10))
-        Text(verbatim: "ardia.dev").font(.system(size: 17))
+        Image(systemName: "lock.fill").font(.system(size: TextRole.badge.referenceSize))
+        Text(verbatim: "ardia.dev").textRole(.body).lineLimit(1).minimumScaleFactor(0.75)
         Spacer(minLength: 0)
-        Image(systemName: "ellipsis").font(.system(size: 13))
+        Image(systemName: "ellipsis").font(.system(size: TextRole.caption.referenceSize))
       }
       .padding(.horizontal, Spacing.small)
       .frame(height: 46)
@@ -434,7 +465,7 @@ struct MiniBar: View {
 
   private func circle(_ systemImage: String) -> some View {
     Image(systemName: systemImage)
-      .font(.system(size: 14, weight: .medium))
+      .font(.system(size: TextRole.supporting.referenceSize, weight: .medium))
       .frame(width: 46, height: 46)
       .background { surface(Circle()) }
   }
@@ -443,11 +474,9 @@ struct MiniBar: View {
   private func surface(_ shape: some Shape) -> some View {
     switch style {
     case .glass:
+      let effective = clarity.chrome(reduceTransparency: reduceTransparency)
       Color.clear
-        .glassEffect(clarity.glass.tint(tint.opacity(0.35)), in: shape)
-        .overlay {
-          if !reduceTransparency { shape.fill(clarity.veilColor(dark: dark)) }
-        }
+        .clarityGlass(effective.glass.tint(tint.opacity(0.35)), clarity: effective, in: shape)
     case .classic:
       shape.fill(ColorRoles.classicBarSurface.resolved(for: dark ? .dark : .light).color)
     }
@@ -455,16 +484,17 @@ struct MiniBar: View {
 }
 
 struct AppIconPage: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let services: any SettingsServices
   @Environment(\.settingsActions) private var actions
-  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @ScaledMetric(relativeTo: .body) private var iconSide: CGFloat = 60
   @State private var style: AppIcon.Style?
   @State private var chosen: AppIcon?
 
   var body: some View {
     let current = chosen ?? services.appIcon
     let shownStyle = style ?? current.style
-    let columns = dynamicTypeSize.isAccessibilitySize ? 2 : 4
+    let minimum = min(iconSide, 96) + Spacing.tight
     Form {
       Section {
         Picker(String(localized: "Style"), selection: Binding(get: { shownStyle }, set: { style = $0 })) {
@@ -476,7 +506,7 @@ struct AppIconPage: View {
         .listRowInsets(EdgeInsets())
       }
       Section {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.small, alignment: .top), count: columns), spacing: Spacing.medium) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: Spacing.tight, alignment: .top)], spacing: Spacing.medium) {
           ForEach(AppIcon.choices(in: shownStyle)) { icon in
             AppIconChoiceButton(icon: icon, isSelected: icon == current) { choose(icon) }
           }
@@ -485,6 +515,7 @@ struct AppIconPage: View {
       }
     }
     .sensoryFeedback(.selection, trigger: current)
+    .animation(reduceMotion ? nil : Motion.layout.animation, value: shownStyle)
     .settingsChrome(SettingsPage.appIcon.title)
   }
 
@@ -499,6 +530,7 @@ struct AppIconPage: View {
 }
 
 struct AppIconChoiceButton: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let icon: AppIcon
   let isSelected: Bool
   let action: () -> Void
@@ -507,17 +539,11 @@ struct AppIconChoiceButton: View {
   private static let ringGap: CGFloat = Spacing.hairline
 
   private func artwork(tile: CGFloat) -> some View {
-    let inner = RoundedRectangle(cornerRadius: tile * 0.225, style: .continuous)
     let outer = RoundedRectangle(cornerRadius: tile * 0.225 + Self.ringGap, style: .continuous)
-    return Image(icon.previewName)
-      .resizable()
-      .interpolation(.high)
-      .frame(width: tile, height: tile)
-      .clipShape(inner)
-      .overlay { inner.strokeBorder(.separator, lineWidth: 0.5) }
+    return AppIconImage(icon: icon, side: tile)
       .padding(Self.ringGap)
       .overlay { outer.strokeBorder(.tint, lineWidth: 2.5).opacity(isSelected ? 1 : 0) }
-      .animation(Motion.snap.animation, value: isSelected)
+      .animation(Motion.snap.animation(reduceMotion: reduceMotion), value: isSelected)
   }
 
   var body: some View {
@@ -526,8 +552,8 @@ struct AppIconChoiceButton: View {
       VStack(spacing: Spacing.tight) {
         artwork(tile: tile)
         Text(icon.artwork.title)
-          .font(.footnote)
-          .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+          .textRole(.caption)
+          .foregroundStyle((isSelected ? SemanticColor.text : .supporting).scheme.style)
           .multilineTextAlignment(.center)
       }
       .frame(maxWidth: .infinity)

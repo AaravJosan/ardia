@@ -1,4 +1,5 @@
 import ArdiaDesign
+import ArdiaShell
 import Foundation
 import Testing
 @testable import ArdiaSettings
@@ -70,7 +71,16 @@ import Testing
     #expect(results("site searches") == [.siteSearches])
     #expect(results("clear history") == [.clearData])
     #expect(results("glass clarity") == [.appearance])
-    #expect(results("recovery phrase") == [.sync])
+    #expect(results("recovery phrase") == [.syncWords])
+    #expect(results("sync QR code") == [.syncConnect])
+    #expect(results("about licenses") == [.licenses])
+    #expect(results("filter lists easylist") == [.filterList("easylist")])
+    let index = SettingsSearchIndex(services: services)
+    #expect(index.suggestions(for: "settings search engine").first?.page == "searchEngine")
+    #expect(index.suggestions(for: "easylist").first?.page.flatMap(SettingsPage.init(name:)) == .filterList("easylist"))
+    #expect(SettingsPage.syncWords.parents == [.sync, .syncConnect])
+    services.sync = SyncSummary(isEnabled: true)
+    #expect(results("recovery phrase").isEmpty)
     #expect(results("theme").isEmpty)
     services.themes = FakeThemes()
     #expect(results("theme") == [.theme])

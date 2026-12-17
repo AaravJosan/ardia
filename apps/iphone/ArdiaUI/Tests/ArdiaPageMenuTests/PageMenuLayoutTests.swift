@@ -24,8 +24,35 @@ import Testing
     #expect(PageMenuLayout.tileColumns(available: width, captions: PageMenuTile.allCases.map(\.title), fontScale: scale) == expected)
   }
 
-  @Test func plainPageShowsSiteSettings() {
+  @Test func popOutVideoRequiresAnEligiblePageAndRunsOnTap() {
+    #expect(PageMenuLayout.groups(for: facts { $0.canPopOutVideo = true }) == [[.popOutVideo, .siteSettings]])
+    #expect(PageMenuLayout.groups(for: facts { $0.canPopOutVideo = true; $0.isWebPage = false }).isEmpty)
+    #expect(PageMenuLayout.closesMenu(.popOutVideo))
+    #expect(!PageMenuLayout.runsAfterDismissal(.popOutVideo))
+  }
+
+  @Test func siteSettingsRequireAWebHost() {
     #expect(PageMenuLayout.groups(for: facts()) == [[.siteSettings]])
+    #expect(PageMenuLayout.groups(for: facts { $0.site.host = "" }).isEmpty)
+  }
+
+  @Test func siteSettingsStayWithTheOriginalTabHostAndPrivacyMode() throws {
+    let source = DemoPageMenuSource(facts: facts { $0.tabID = "first" })
+    let site = try #require(source.facts?.currentSite)
+    source.perform(.setBlockers(false), for: site)
+    source.facts?.site.host = "other.example.com"
+    source.perform(.revoke(.camera), for: site)
+    source.facts?.site.host = site.host
+    source.facts?.tabID = "second"
+    source.perform(.setDesktopSite(true), for: site)
+    source.facts?.tabID = site.tabID
+    source.facts?.isPrivate = true
+    source.perform(.setZoom(percent: 125), for: site)
+    let privateSite = try #require(source.facts?.currentSite)
+    source.perform(.revoke(.camera), for: privateSite)
+    source.perform(.setBlockers(true), for: privateSite)
+    source.perform(.setNightShade(true), for: privateSite)
+    #expect(source.performed == [.setBlockers(false), .setNightShade(true)])
   }
 
   @Test func oneDeviceSendsDirectlyAndSeveralOfferAMenu() {

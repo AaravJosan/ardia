@@ -8,11 +8,9 @@ public struct SettingsRoot: View {
   @Environment(AppModel.self) private var model
   @Environment(\.settingsServices) private var injected
   @State private var demo = DemoSettingsServices.forLaunch()
-  @State private var path: [SettingsPage]
 
   public init(route: SheetRoute) {
     self.route = route
-    _path = State(initialValue: SettingsDemo.argument("ArdiaSettingsPush").flatMap(SettingsPage.init(name:)).map { [$0] } ?? [])
   }
 
   private var services: any SettingsServices { injected ?? demo }
@@ -34,26 +32,40 @@ public struct SettingsRoot: View {
       }
       .presentationDetents([.medium])
     default:
-      NavigationStack(path: $path) {
-        Group {
-          if let rootPage, rootPage.isOffered(services.offers) {
-            SettingsPageView(page: rootPage, services: services, path: $path)
-          } else {
-            SettingsHome(services: services)
-          }
-        }
-        .toolbar { doneButton }
-        .navigationDestination(for: SettingsPage.self) { page in
-          SettingsPageView(page: page, services: services, path: $path)
-        }
-      }
-      .environment(\.settingsActions, SettingsActions(services: services, model: model))
+      SettingsStack(services: services, page: rootPage)
+        .environment(\.settingsActions, SettingsActions(services: services, model: model))
     }
   }
 
   private var closeButton: some ToolbarContent {
     ToolbarItem(placement: .topBarTrailing) {
       Button(role: .close) { model.send(.dismissSheet) }
+    }
+  }
+}
+
+private struct SettingsStack: View {
+  let services: any SettingsServices
+  @Environment(AppModel.self) private var model
+  @State private var path: [SettingsPage]
+
+  init(services: any SettingsServices, page: SettingsPage?) {
+    self.services = services
+    let destination = SettingsDemo.argument("ArdiaSettingsPush").flatMap(SettingsPage.init(name:)) ?? page
+    if let destination, destination.isOffered(services.offers) {
+      _path = State(initialValue: destination.parents + [destination])
+    } else {
+      _path = State(initialValue: [])
+    }
+  }
+
+  var body: some View {
+    NavigationStack(path: $path) {
+      SettingsHome(services: services)
+        .toolbar { doneButton }
+        .navigationDestination(for: SettingsPage.self) { destination in
+          SettingsPageView(page: destination, services: services, path: $path)
+        }
     }
   }
 
@@ -119,7 +131,7 @@ struct SettingsPageView: View {
     case .trustedSites: TrustedSitesPage(services: services)
     case .myFilters: MyFiltersPage(services: services)
     case .clearData: ClearDataPage(services: services, path: $path)
-    case .sync: SyncPage(services: services)
+    case .sync: SyncPage(services: services, path: $path)
     case .syncConnect: SyncConnectPage(services: services, path: $path)
     case .syncWords: PhrasePage(services: services, path: $path)
     case .defaultBrowser: DefaultBrowserPage(services: services)
@@ -136,35 +148,48 @@ struct SettingsPageView: View {
 struct SettingsHome: View {
   let services: any SettingsServices
   @Environment(\.glassClarity) private var clarity
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var query = ""
   @FocusState private var searchFocused: Bool
+  var metrics = SettingsTileMetrics()
 
   var body: some View {
     let rows = SettingsRootRow.rows(matching: query, in: services)
-    Form {
-      ForEach(rows) { row in
-        NavigationLink(value: row.page) {
-          let label = TileLabel(title: row.title, systemImage: row.systemImage, tint: SettingsTiles.color(row.tint))
-            .textRole(.body)
-            .foregroundStyle(SemanticColor.text.scheme.style)
-          if row.page == .sync {
-            LabeledContent {
-              syncStatus
-                .textRole(.supporting)
-                .contentTransition(.opacity)
-            } label: {
-              label
+    let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    ScrollView {
+      LazyVStack(spacing: 0) {
+        ForEach(rows) { row in
+          let startsGroup = !searching && (row.page == .tabs || row.page == .siteSettings)
+          NavigationLink(value: row.page) {
+            HStack(spacing: Spacing.tight) {
+              rowLabel(row, searching: searching)
+                .frame(maxWidth: .infinity, alignment: .leading)
+              Image(systemName: "chevron.forward")
+                .textRole(.caption)
+                .fontWeight(.semibold)
+                .foregroundStyle(SemanticColor.icon.scheme.style)
+                .accessibilityHidden(true)
             }
-          } else {
-            label
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, Spacing.small)
+            .padding(.vertical, Spacing.tight)
+            .frame(minHeight: HitTarget.control)
           }
+          .buttonStyle(.ardiaRow)
+          .containerShape(.rect(cornerRadius: Radius.row, style: .continuous))
+          .overlay(alignment: .top) {
+            if row.id != rows.first?.id && !startsGroup {
+              Divider()
+                .padding(.leading, metrics.titleInset)
+                .padding(.horizontal, Spacing.small)
+            }
+          }
+          .padding(.top, startsGroup ? Spacing.small : 0)
         }
-        .listRowInsets(EdgeInsets(top: Spacing.tight, leading: Spacing.page, bottom: Spacing.tight, trailing: Spacing.page))
-        .listRowSeparator(.hidden)
       }
+      .padding(.horizontal, Spacing.small)
     }
-    .listRowSpacing(0)
-    .environment(\.defaultMinListRowHeight, HitTarget.control)
+    .animation(reduceMotion ? nil : Motion.layout.animation, value: rows.map(\.id))
     .scrollDismissesKeyboard(.interactively)
     .overlay {
       if rows.isEmpty { ContentUnavailableView.search(text: query) }
@@ -174,6 +199,26 @@ struct SettingsHome: View {
       searchField
         .padding(.horizontal, Spacing.page)
         .padding(.vertical, Spacing.hairline)
+    }
+  }
+
+  @ViewBuilder private func rowLabel(_ row: SettingsRootRow, searching: Bool) -> some View {
+    let label = TileLabel(
+      title: row.title, systemImage: row.systemImage, tint: SettingsTiles.color(row.tint),
+      detail: searching && !row.page.parents.isEmpty ? row.path : nil,
+      appIcon: row.page == .appIcon ? services.appIcon : nil
+    )
+    .foregroundStyle(SemanticColor.text.scheme.style)
+    if row.page == .sync {
+      LabeledContent {
+        syncStatus
+          .textRole(.supporting)
+          .contentTransition(.opacity)
+      } label: {
+        label
+      }
+    } else {
+      label
     }
   }
 
@@ -199,6 +244,7 @@ struct SettingsHome: View {
             .contentShape(.rect)
         }
         .buttonStyle(.ardiaGlyphOnGlass)
+        .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
         .accessibilityLabel("Clear Search")
       }
     }
@@ -206,6 +252,7 @@ struct SettingsHome: View {
     .foregroundStyle(SemanticColor.supporting.scheme.style)
     .padding(.leading, Spacing.page)
     .padding(.trailing, query.isEmpty ? Spacing.page : Spacing.hairline)
+    .animation(reduceMotion ? Motion.fade : Motion.snap.animation, value: query.isEmpty)
     .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
   }
 

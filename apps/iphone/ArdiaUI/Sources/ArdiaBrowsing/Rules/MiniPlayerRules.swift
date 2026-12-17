@@ -1,6 +1,15 @@
 import ArdiaShell
+import ArdiaWeb
 
 nonisolated enum MiniPlayerRules {
+  static func pageID(surface: Surface, selectedID: String?) -> String? {
+    surface == .browsing ? selectedID : nil
+  }
+
+  static func usesAudioControls(_ media: MediaReport) -> Bool {
+    !media.isVideo && !media.inPictureInPicture
+  }
+
   static func shows(mediaTabID: String?, mediaIsPrivate: Bool, selectedID: String?, viewingPrivate: Bool, covered: Bool) -> Bool {
     guard let mediaTabID, !covered, mediaIsPrivate == viewingPrivate else { return false }
     return mediaTabID != selectedID

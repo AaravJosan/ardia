@@ -61,6 +61,9 @@ struct ArdiaApp: App {
       demo.setBool(.deckGrid, deck.deck.layout == .grid)
       settings = demo
     }
+    model.makeSettingsSearch = { [weak settings] in
+      settings.map { SettingsSearchIndex(services: $0) }
+    }
     model.canSearchByVoice = { VoiceAvailability.isAvailable }
     model.airTraffic = AirTrafficStore(matcher: LiveAirTrafficMatcher())
     model.moveTabToSpace = { tabID, spaceID in
@@ -118,6 +121,7 @@ struct ArdiaApp: App {
     guard let settings = live?.settings else { return MediaPreferences() }
     return MediaPreferences(
       keepsPlaying: settings.bool(.keepsPlaying),
+      autoPictureInPicture: settings.bool(.autoPictureInPicture),
       miniPlayer: settings.bool(.miniPlayer),
       skipSeconds: settings.number(.mediaSkipSeconds)
     )
@@ -194,7 +198,10 @@ extension ShellFeatures {
     search: { AnyView(SearchRoot()) },
     sheet: { route in
       switch route {
-      case .pageMenu, .share: AnyView(PageMenuRoot(route: route))
+      case .pageMenu, .share:
+        AnyView(PageMenuRoot(route: route) { source, site in
+          CurrentSiteSettings(source: source, site: site)
+        })
       case .settings, .passwordsPicker: AnyView(SettingsRoot(route: route))
       case .library, .archive, .spaces: AnyView(LibraryRoot(route: route))
       }
