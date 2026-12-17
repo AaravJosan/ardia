@@ -503,7 +503,6 @@ pub struct LiveState {
     pub unread: BTreeMap<String, Vec<String>>,
     pub hidden: BTreeMap<String, Vec<LiveItem>>,
     pub repo_hidden: BTreeMap<String, Vec<LiveItem>>,
-    pub fetched_repos: BTreeMap<String, IndexSet<String>>,
     pub completed: BTreeMap<String, Vec<CompletedItem>>,
     pub expanded_stacks: BTreeMap<String, bool>,
     pub accounts: BTreeMap<LiveSourceId, LiveAccount>,
@@ -522,6 +521,8 @@ pub struct LiveState {
     pub status: BTreeMap<String, FolderStatus>,
     #[serde(skip)]
     pub show_all: BTreeMap<String, bool>,
+    #[serde(skip)]
+    pub fetched_repos: BTreeMap<String, IndexSet<String>>,
 }
 
 pub fn show_all_key(folder: &str, section: &str) -> String {
