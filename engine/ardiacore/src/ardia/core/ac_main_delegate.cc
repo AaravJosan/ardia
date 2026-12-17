@@ -327,25 +327,42 @@ ACMainDelegate::~ACMainDelegate() = default;
 
 namespace {
 
-void KeepMemoryReducer(base::CommandLine* command_line) {
+std::string JsFlagName(std::string_view flag) {
+  std::string name(flag.substr(0, flag.find('=')));
+  base::TrimString(name, "-", &name);
+  base::ReplaceChars(name, "_", "-", &name);
+  return name;
+}
+
+void UseIdleMemoryReducerInExtensions(base::CommandLine* command_line) {
   const std::string flags = command_line->GetSwitchValueASCII(blink::switches::kJavaScriptFlags);
   std::vector<std::string> kept;
-  bool dropped = false;
+  bool names_gc_count = false;
+  bool names_small_heaps = false;
+  bool names_size = false;
   for (const std::string& flag :
        base::SplitString(flags, " ,", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
-    if (flag == "--no-memory-reducer" || flag == "--no_memory_reducer") {
-      dropped = true;
-    } else {
-      kept.push_back(flag);
+    const std::string name = JsFlagName(flag);
+    if (name == "no-memory-reducer" || name == "memory-reducer-limit-based") {
+      continue;
     }
+    names_gc_count |= name == "memory-reducer-gc-count";
+    names_small_heaps |= name == "memory-reducer-for-small-heaps" ||
+                         name == "no-memory-reducer-for-small-heaps";
+    names_size |= name == "optimize-for-size" || name == "no-optimize-for-size";
+    kept.push_back(flag);
   }
-  if (!dropped) {
-    return;
+  if (!names_gc_count) {
+    kept.push_back("--memory-reducer-gc-count=1");
+  }
+  if (!names_small_heaps) {
+    kept.push_back("--no-memory-reducer-for-small-heaps");
+  }
+  if (!names_size) {
+    kept.push_back("--optimize-for-size");
   }
   command_line->RemoveSwitch(blink::switches::kJavaScriptFlags);
-  if (!kept.empty()) {
-    command_line->AppendSwitchASCII(blink::switches::kJavaScriptFlags, base::JoinString(kept, " "));
-  }
+  command_line->AppendSwitchASCII(blink::switches::kJavaScriptFlags, base::JoinString(kept, " "));
 }
 
 constexpr int kDiskSpaceCheckSeconds = 60;
@@ -411,7 +428,7 @@ std::optional<int> ACMainDelegate::BasicStartupComplete() {
     TrimStartupAndSwitchWork(command_line);
   }
   if (command_line->HasSwitch(extensions::switches::kExtensionProcess)) {
-    KeepMemoryReducer(command_line);
+    UseIdleMemoryReducerInExtensions(command_line);
   }
   return ChromeMainDelegate::BasicStartupComplete();
 }

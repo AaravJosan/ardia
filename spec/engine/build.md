@@ -301,6 +301,12 @@ waiting for a Views frame no longer holds a commit up to 500 ms; live resize kee
 autofill, commerce, optimization guide and safety hub services on first use while every extension service is still
 created with the profile.
 
+Renderers get V8's limit-based memory reducer from the app's `--js-flags=--memory-reducer-limit-based`, which cut 20-tab
+idle renderer CPU from 1.04% to 0.56%. In an `--extension-process` child, `BasicStartupComplete` swaps it for the idle
+reducer, `--memory-reducer-gc-count=1 --no-memory-reducer-for-small-heaps`, adds `--optimize-for-size` (each kept when
+the flags already name it) and drops `--no-memory-reducer`: with the limit-based reducer uBlock Origin's extension
+process grew from 88 MB to 144 MB in every profile.
+
 `settings_storage_quota_enforcer.cc`: with `g_ardia_lazy_storage_usage` (set by `ACMainDelegate`), a write that ignores
 the quota (an extension with `unlimitedStorage`, or sync) and any `remove` or `clear` go straight to the store while
 usage hasn't been counted yet, instead of first reading and re-serializing every stored value to count it. The count is
