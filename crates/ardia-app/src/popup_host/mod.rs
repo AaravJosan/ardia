@@ -197,26 +197,37 @@ pub fn dismiss_overlay(
     generation: u64,
     cx: &mut gpui::App,
 ) {
-    let handle = {
-        let bridge = app.bridge.lock();
-        if bridge.overlay_holds.current(window) != Some(generation)
-            || bridge.popups.contains_key(window)
-        {
+    let app = app.weak();
+    let window = window.clone();
+    let carried = crate::counted::carried();
+    cx.defer(move |cx| {
+        let _counting = carried.enter();
+        let Some(app) = app.upgrade() else {
             return;
+        };
+        let handle = {
+            let bridge = app.bridge.lock();
+            if bridge.overlay_holds.current(&window) != Some(generation)
+                || bridge.popups.contains_key(&window)
+            {
+                return;
+            }
+            bridge.gpui.get(&window).copied()
+        };
+        if let Some(handle) = handle
+            && app
+                .store()
+                .snapshot()
+                .window(window.as_str())
+                .is_some_and(|w| !w.chrome.command_bar.open && w.chrome.popover.is_none())
+        {
+            let _ = handle.update(cx, |_, window, cx| {
+                if let Some(focus) = window.focused(cx) {
+                    focus.dispatch_action(&ardia_ui::keybindings::Dismiss, window, cx);
+                }
+            });
         }
-        bridge.gpui.get(window).copied()
-    };
-    if let Some(handle) = handle
-        && app
-            .store()
-            .snapshot()
-            .window(window.as_str())
-            .is_some_and(|w| !w.chrome.command_bar.open && w.chrome.popover.is_none())
-    {
-        let _ = handle.update(cx, |_, window, cx| {
-            window.dispatch_action(Box::new(ardia_ui::keybindings::Dismiss), cx)
-        });
-    }
+    });
 }
 
 pub fn set_page_inert(app: &AppCoordinator, window: WindowId, inert: bool) {
@@ -288,14 +299,16 @@ impl AppCoordinator {
             Dismissal::CommandBar => return Some(false),
             Dismissal::Extension => self.defer_popup_close(window, extension?),
             Dismissal::Popover => {
-                let expected = chrome.popover.clone();
+                let expected = chrome.popover_generation;
                 let window = window.clone();
                 self.post(move |app| {
                     if app
                         .store()
                         .snapshot()
                         .window(window.as_str())
-                        .is_some_and(|w| w.chrome.popover == expected)
+                        .is_some_and(|w| {
+                            w.chrome.popover.is_some() && w.chrome.popover_generation == expected
+                        })
                     {
                         app.dispatch_quietly(ardia_state::Action::SetPopover {
                             window,

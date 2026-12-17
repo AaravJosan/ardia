@@ -157,6 +157,16 @@ fn stale_escapes_leave_replacement_popovers_and_extension_tabs_open() {
     };
     set(Popover::Downloads);
     assert!(app.handle_unclaimed_escape_in_window(window.clone()));
+    app.store()
+        .dispatch(Action::SetPopover {
+            window: window.clone(),
+            popover: None,
+        })
+        .unwrap();
+    set(Popover::Downloads);
+    app.pump();
+    assert_eq!(shown(), Some(Popover::Downloads));
+    assert!(app.handle_unclaimed_escape_in_window(window.clone()));
     set(Popover::Extensions);
     app.pump();
     assert_eq!(shown(), Some(Popover::Extensions));
@@ -248,7 +258,15 @@ fn page_escape_only_dismisses_the_overlay_that_held_its_window(cx: &mut gpui::Te
             cx.update(|cx| super::dismiss_overlay(&app, &window, stale, cx));
             cx.run_until_parked();
             assert_eq!(dismissed.get(), 0);
-            cx.update(|cx| super::dismiss_overlay(&app, &window, current, cx));
+            cx.update(|cx| {
+                super::dismiss_overlay(&app, &window, current, cx);
+                app.set_page_inert(window.clone(), false);
+                app.set_page_inert(window.clone(), true);
+            });
+            cx.run_until_parked();
+            assert_eq!(dismissed.get(), 0);
+            let replacement = app.bridge.lock().overlay_holds.current(&window).unwrap();
+            cx.update(|cx| super::dismiss_overlay(&app, &window, replacement, cx));
             cx.run_until_parked();
             assert_eq!(dismissed.get(), 1);
         }
