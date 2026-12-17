@@ -16,9 +16,9 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Once, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use std::{ptr, slice};
 
 const FILM_FPS: f64 = 60.0;
@@ -381,10 +381,25 @@ pub(crate) struct Paced {
 }
 
 impl Pacer {
+    fn slot(since_start: f64) -> u64 {
+        (since_start * FILM_FPS).round() as u64
+    }
+
+    fn hold(&mut self, at: Instant) -> u64 {
+        let Some(start) = self.start else {
+            return 0;
+        };
+        let since_start = at.saturating_duration_since(start).as_secs_f64();
+        let slot = Self::slot(since_start).saturating_sub(1);
+        let repeats = slot.saturating_sub(self.written);
+        self.written += repeats;
+        repeats
+    }
+
     pub(crate) fn place(&mut self, at: Instant, has_previous: bool) -> Paced {
         let start = *self.start.get_or_insert(at);
         let since_start = at.saturating_duration_since(start).as_secs_f64();
-        let slot = (since_start * FILM_FPS).round() as u64;
+        let slot = Self::slot(since_start);
         let repeats_of_previous = if has_previous {
             slot.saturating_sub(self.written)
         } else {
@@ -526,9 +541,33 @@ fn write_segment(
     };
     let length = nv12_length(size);
     let mut encoder = spawn_ffmpeg(size, film);
+    let mut write = |frame: &TappedFrame, count: u64| {
+        let Some((_, stdin)) = encoder.as_mut() else {
+            return;
+        };
+        let bytes = frame.buffer.bytes(length);
+        for _ in 0..count {
+            if stdin.write_all(bytes).is_err() {
+                log::error!("frame tap: ffmpeg stopped taking frames for {film:?}");
+                encoder = None;
+                break;
+            }
+        }
+    };
+    let interval = Duration::from_secs_f64(1.0 / FILM_FPS);
     let mut pacer = Pacer::default();
     let mut previous: Option<TappedFrame> = None;
-    while let Ok(frame) = frames.recv() {
+    loop {
+        let frame = match frames.recv_timeout(interval) {
+            Ok(frame) => frame,
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some(previous) = &previous {
+                    write(previous, pacer.hold(Instant::now()));
+                }
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         let paced = pacer.place(frame.at, previous.is_some());
         let _ = writeln!(
             log,
@@ -538,21 +577,11 @@ fn write_segment(
             dropped.load(Ordering::Relaxed)
         );
         let _ = log.flush();
-        if let Some((_, stdin)) = encoder.as_mut() {
-            let mut failed = false;
-            if let Some(previous) = previous.as_ref() {
-                let bytes = previous.buffer.bytes(length);
-                for _ in 0..paced.repeats_of_previous {
-                    failed |= stdin.write_all(bytes).is_err();
-                }
-            }
-            if paced.writes_frame {
-                failed |= stdin.write_all(frame.buffer.bytes(length)).is_err();
-            }
-            if failed {
-                log::error!("frame tap: ffmpeg stopped taking frames for {film:?}");
-                encoder = None;
-            }
+        if let Some(previous) = &previous {
+            write(previous, paced.repeats_of_previous);
+        }
+        if paced.writes_frame {
+            write(&frame, 1);
         }
         if let Some(previous) = previous.replace(frame) {
             let _ = recycle.try_send(previous.buffer);
@@ -571,7 +600,6 @@ mod tests {
         MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLOrigin, MTLRegion, MTLStorageMode,
         MTLTextureDescriptor, MTLTextureUsage,
     };
-    use std::time::Duration;
 
     fn place_all(offsets_ms: &[u64]) -> Vec<Paced> {
         let start = Instant::now();
@@ -593,6 +621,19 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(0, 0, true), (1, 0, true), (3, 1, true)]
         );
+    }
+
+    #[test]
+    fn a_frame_that_shares_a_slot_reaches_the_film_once_the_window_goes_idle() {
+        let start = Instant::now();
+        let mut pacer = Pacer::default();
+        assert_eq!(pacer.hold(start), 0);
+        assert!(pacer.place(start, false).writes_frame);
+        let second = pacer.place(start + Duration::from_millis(4), true);
+        assert!(!second.writes_frame);
+        let idle = start + Duration::from_millis(50);
+        assert_eq!(pacer.hold(idle), 1);
+        assert_eq!(pacer.hold(idle), 0);
     }
 
     #[test]
