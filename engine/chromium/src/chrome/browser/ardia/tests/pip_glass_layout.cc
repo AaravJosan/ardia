@@ -92,7 +92,7 @@ void GlassLooksLikeSafari() {
 }
 
 void PlayedFillMatchesSafari() {
-  for (float height : {4.f, 5.f}) {
+  for (float height : {4.f, 8.f}) {
     Expect(PlayedWidth(300, height, 0) == 0, "nothing played draws no fill", 300, height);
     Expect(Near(PlayedWidth(300, height, 0.01), height), "an early playhead is a round dot as wide as the track is tall", 300, height);
     Expect(Near(PlayedWidth(300, height, 0.5), 150), "halfway fills half the track", 300, height);

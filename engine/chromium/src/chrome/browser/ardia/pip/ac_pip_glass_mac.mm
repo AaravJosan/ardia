@@ -339,7 +339,7 @@ NSImage* Symbol(NSArray<NSString*>* names,
   };
   NSRect track = local(layout.track);
   if (_state.show_details && layout.shows_timeline) {
-    track = NSInsetRect(track, 0, -0.5);
+    track.size.height *= 2;
   }
   [_timeline placeTrack:track
                 elapsed:local(layout.elapsed)
