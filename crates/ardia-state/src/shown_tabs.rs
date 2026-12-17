@@ -134,8 +134,8 @@ fn newly_shown(next: &BrowserState, prev: &BrowserState) -> Vec<TabId> {
 
 pub fn settle_shown_tabs(next: &BrowserState, prev: &BrowserState) -> Option<Groups> {
     let windows_changed = !Arc::ptr_eq(&next.windows, &prev.windows);
-    let keep_loaded = next.settings.keep_loaded_tabs_in_collapsed_groups;
-    let was_enabled = prev.settings.keep_loaded_tabs_in_collapsed_groups;
+    let keep_loaded = next.settings.keeps_loaded_tabs_in_collapsed_groups();
+    let was_enabled = prev.settings.keeps_loaded_tabs_in_collapsed_groups();
     if keep_loaded || was_enabled {
         if keep_loaded == was_enabled
             && !windows_changed
