@@ -557,13 +557,21 @@ fn write_segment(
     let interval = Duration::from_secs_f64(1.0 / FILM_FPS);
     let mut pacer = Pacer::default();
     let mut previous: Option<TappedFrame> = None;
+    let mut unwritten = false;
     loop {
-        let frame = match frames.recv_timeout(interval) {
+        let received = if unwritten {
+            frames.recv_timeout(interval)
+        } else {
+            frames.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+        let frame = match received {
             Ok(frame) => frame,
             Err(RecvTimeoutError::Timeout) => {
+                let repeats = pacer.hold(Instant::now());
                 if let Some(previous) = &previous {
-                    write(previous, pacer.hold(Instant::now()));
+                    write(previous, repeats);
                 }
+                unwritten = repeats == 0;
                 continue;
             }
             Err(RecvTimeoutError::Disconnected) => break,
@@ -583,9 +591,13 @@ fn write_segment(
         if paced.writes_frame {
             write(&frame, 1);
         }
+        unwritten = !paced.writes_frame;
         if let Some(previous) = previous.replace(frame) {
             let _ = recycle.try_send(previous.buffer);
         }
+    }
+    if let Some(previous) = previous.as_ref().filter(|_| unwritten) {
+        write(previous, 1);
     }
     if let Some((mut child, stdin)) = encoder {
         drop(stdin);
@@ -628,12 +640,15 @@ mod tests {
         let start = Instant::now();
         let mut pacer = Pacer::default();
         assert_eq!(pacer.hold(start), 0);
-        assert!(pacer.place(start, false).writes_frame);
-        let second = pacer.place(start + Duration::from_millis(4), true);
-        assert!(!second.writes_frame);
-        let idle = start + Duration::from_millis(50);
-        assert_eq!(pacer.hold(idle), 1);
-        assert_eq!(pacer.hold(idle), 0);
+        pacer.place(start, false);
+        pacer.place(start + Duration::from_millis(4), true);
+        assert_eq!(pacer.hold(start + Duration::from_millis(20)), 0);
+        assert_eq!(pacer.hold(start + Duration::from_millis(50)), 1);
+        let next = pacer.place(start + Duration::from_millis(51), true);
+        assert_eq!(
+            (next.slot, next.repeats_of_previous, next.writes_frame),
+            (3, 1, true)
+        );
     }
 
     #[test]
