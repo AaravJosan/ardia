@@ -312,7 +312,7 @@ pub mod mac {
         Substitutions {
             quotes: default_flag("NSAutomaticQuoteSubstitutionEnabled", false),
             dashes: default_flag("NSAutomaticDashSubstitutionEnabled", false),
-            replacement: false,
+            replacement: default_flag("NSAutomaticTextReplacementEnabled", true),
             smart_insert: default_flag("NSSmartInsertDeleteEnabled", true),
             links: false,
             data: false,
