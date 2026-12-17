@@ -78,6 +78,7 @@ pub mod hidden_frames;
 pub mod hidden_pages;
 pub mod hidden_windows;
 pub mod history_sync;
+pub mod host_window;
 pub mod hosted_desktop;
 #[cfg(target_os = "macos")]
 pub mod hosted_input;
@@ -170,6 +171,7 @@ pub mod pip_telemetry;
 pub mod plugins;
 pub mod pointer_hold;
 pub mod policy;
+pub mod popup_host;
 #[cfg(unix)]
 pub(crate) use ardia_fs::posix;
 pub mod power_up;

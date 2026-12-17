@@ -2,9 +2,10 @@ import ArdiaDesign
 import SwiftUI
 
 nonisolated enum RowMetrics {
-  static let minHeight = HitTarget.minimum + Spacing.tight
+  static let minHeight = HitTarget.control
   static let tile = Spacing.section
-  static let leadingInset: CGFloat = 33.5 - tile / 2
+  static let leadingInset = Spacing.small
+  static let trailingInset: CGFloat = 10
 }
 
 nonisolated enum SymbolSlot {
@@ -88,8 +89,8 @@ struct SearchRowView: View, Equatable {
       trailing.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
     .padding(.leading, RowMetrics.leadingInset)
-    .padding(.trailing, Spacing.small)
-    .padding(.vertical, Spacing.tight)
+    .padding(.trailing, RowMetrics.trailingInset)
+    .padding(.vertical, Spacing.hairline)
     .frame(minHeight: RowMetrics.minHeight)
     .contentShape(.rect)
     .accessibilityElement(children: .combine)
