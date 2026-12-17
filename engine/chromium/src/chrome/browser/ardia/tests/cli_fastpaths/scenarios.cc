@@ -597,6 +597,8 @@ void TestPageReaderParallelAndHitTester() {
     result.Set("result", base::DictValue().Set("value", test != HitCase::kBlocked));
     if (test == HitCase::kException) result.Set("exceptionDetails", base::DictValue());
     std::move(call.done).Run(std::move(result));
+    auto release = take("Runtime.releaseObject");
+    CHECK(*release.params.FindString("objectId") == "button");
     CHECK(hit == (test == HitCase::kConfirmed ? 2 : 1) && cdp_state.sent.empty());
   }
 

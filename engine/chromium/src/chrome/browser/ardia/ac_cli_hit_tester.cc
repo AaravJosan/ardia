@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "chrome/browser/ardia/ac_cli_hit_probe_internal.h"
 
 namespace ardia {
@@ -198,6 +199,8 @@ void FrameHitTester::TargetResolved(PendingHit hit, CdpResult result) {
     return std::move(hit.done).Run(hit.ancestor);
   }
   const AxFrame& frame = model_->frames[hit.frame];
+  hit.object = *object;
+  hit.session = frame.session;
   base::ListValue args;
   args.Append(base::DictValue().Set("value", hit.x));
   args.Append(base::DictValue().Set("value", hit.y));
@@ -214,6 +217,11 @@ void FrameHitTester::TargetResolved(PendingHit hit, CdpResult result) {
 }
 
 void FrameHitTester::TargetChecked(PendingHit hit, CdpResult result) {
+  if (probe_) {
+    probe_->Send("Runtime.releaseObject",
+                 base::DictValue().Set("objectId", hit.object),
+                 base::DoNothingAs<void(CdpResult)>(), hit.session);
+  }
   if (hit.generation != generation_) {
     return std::move(hit.done).Run(kHitUnavailable);
   }
