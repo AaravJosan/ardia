@@ -202,16 +202,6 @@ pub fn application_name(safari: &str) -> String {
     format!("Version/{safari} Safari/605.1.15")
 }
 
-pub fn hex_color(red: f64, green: f64, blue: f64) -> String {
-    let channel = |c: f64| (c * 255.0).round().clamp(0.0, 255.0) as u8;
-    format!(
-        "#{:02X}{:02X}{:02X}",
-        channel(red),
-        channel(green),
-        channel(blue)
-    )
-}
-
 pub fn host_of(url: &str) -> String {
     url::Url::parse(url)
         .ok()
@@ -265,33 +255,22 @@ pub fn popup_blocked(disposition: Disposition, user_initiated: bool) -> bool {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct PageTheme {
-    pub color: String,
-    pub sampled: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub enum PageNote {
     Icons(Vec<String>),
-    Theme(Option<PageTheme>),
+    Theme(Option<String>),
 }
 
-fn page_theme(data: &serde_json::Value) -> Option<PageTheme> {
+fn page_theme(data: &serde_json::Value) -> Option<String> {
     let color = data.get("color")?.as_str()?;
-    let sampled = match data.get("source")?.as_str()? {
-        "meta" => false,
-        "header" | "background" => true,
-        _ => return None,
-    };
+    if !matches!(data.get("source")?.as_str()?, "header" | "background") {
+        return None;
+    }
     let digits = color.strip_prefix('#')?;
     let hex = digits.len() == 6
         && digits
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b));
-    hex.then(|| PageTheme {
-        color: color.to_owned(),
-        sampled,
-    })
+    hex.then(|| color.to_owned())
 }
 
 pub fn page_message(value: &serde_json::Value) -> Option<PageNote> {
@@ -425,7 +404,7 @@ mod mac {
     use super::super::{WebKitEvent, WebKitNavigation, WebKitSink, next_zoom};
     use super::*;
 
-    const WATCHED: [&str; 9] = [
+    const WATCHED: [&str; 8] = [
         "hasOnlySecureContent",
         "serverTrust",
         "URL",
@@ -433,7 +412,6 @@ mod mac {
         "canGoBack",
         "canGoForward",
         "loading",
-        "themeColor",
         "estimatedProgress",
     ];
     const PLAYING_AUDIO: &str = "_isPlayingAudio";
@@ -853,9 +831,7 @@ mod mac {
                     self.ivars().queued.set(false);
                     if let Some(web) = self.web() {
                         let mut nav = snapshot(&web);
-                        if let Some(color) = self.ivars().reported_theme.borrow().clone() {
-                            nav.theme_color = Some(color);
-                        }
+                        nav.theme_color = self.ivars().reported_theme.borrow().clone();
                         adjust_snapshot(self, &mut nav);
                         self.emit(WebKitEvent::Navigation(nav));
                     }
@@ -988,16 +964,12 @@ mod mac {
             }
         }
 
-        fn note_theme(&self, theme: Option<PageTheme>) {
+        fn note_theme(&self, theme: Option<String>) {
             let theme = theme.filter(|_| !self.ivars().error_document.get());
-            if theme.as_ref().is_some_and(|theme| theme.sampled)
-                && !self.ivars().sampled_tint_counted.replace(true)
-            {
+            if theme.is_some() && !self.ivars().sampled_tint_counted.replace(true) {
                 crate::telemetry::note_webkit_count("sampledTint");
             }
-            self.ivars()
-                .reported_theme
-                .replace(theme.map(|theme| theme.color));
+            self.ivars().reported_theme.replace(theme);
             self.queue_navigation();
         }
 
@@ -2117,21 +2089,6 @@ mod mac {
         }
     }
 
-    fn theme_hex(web: &WKWebView) -> Option<String> {
-        unsafe {
-            let color: Option<Retained<AnyObject>> = msg_send![web, themeColor];
-            let color = color?;
-            let space: Retained<AnyObject> = msg_send![objc2::class!(NSColorSpace), sRGBColorSpace];
-            let rgb: Option<Retained<AnyObject>> =
-                msg_send![&*color, colorUsingColorSpace: &*space];
-            let rgb = rgb?;
-            let r: f64 = msg_send![&*rgb, redComponent];
-            let g: f64 = msg_send![&*rgb, greenComponent];
-            let b: f64 = msg_send![&*rgb, blueComponent];
-            Some(hex_color(r, g, b))
-        }
-    }
-
     fn committed_url(web: &WKWebView) -> String {
         unsafe {
             web.backForwardList()
@@ -2151,7 +2108,7 @@ mod mac {
                 can_go_back: web.canGoBack(),
                 can_go_forward: web.canGoForward(),
                 loading: web.isLoading(),
-                theme_color: theme_hex(web),
+                theme_color: None,
             }
         }
     }
@@ -4060,7 +4017,6 @@ mod tests {
         assert_eq!(safari_version(Some("26.1.2")), "26.1");
         assert_eq!(safari_version(None), "18.6");
         assert_eq!(application_name("26.1"), "Version/26.1 Safari/605.1.15");
-        assert_eq!(hex_color(1.0, 0.5, 0.0), "#FF8000");
         assert_eq!(host_of("https://WWW.Example.com:8/a"), "www.example.com");
         assert!(is_web_scheme("HTTPS"));
         assert!(!is_web_scheme("mailto"));
@@ -4092,26 +4048,14 @@ mod tests {
         assert_eq!(note(r#"{"kind":"other"}"#), None);
         assert_eq!(
             note(r##"{"kind":"theme","data":{"color":"#1A2B3C","source":"header"}}"##),
-            Some(PageNote::Theme(Some(PageTheme {
-                color: "#1A2B3C".to_owned(),
-                sampled: true
-            })))
-        );
-        assert_eq!(
-            note(r##"{"kind":"theme","data":{"color":"#FFFFFF","source":"meta"}}"##),
-            Some(PageNote::Theme(Some(PageTheme {
-                color: "#FFFFFF".to_owned(),
-                sampled: false
-            })))
+            Some(PageNote::Theme(Some("#1A2B3C".to_owned())))
         );
         assert_eq!(
             note(r##"{"kind":"theme","data":{"color":"#1E5A3C","source":"background"}}"##),
-            Some(PageNote::Theme(Some(PageTheme {
-                color: "#1E5A3C".to_owned(),
-                sampled: true
-            })))
+            Some(PageNote::Theme(Some("#1E5A3C".to_owned())))
         );
         for bad in [
+            r##"{"kind":"theme","data":{"color":"#FFFFFF","source":"meta"}}"##,
             r##"{"kind":"theme","data":{"color":"red","source":"header"}}"##,
             r##"{"kind":"theme","data":{"color":"#1a2b3c","source":"header"}}"##,
             r##"{"kind":"theme","data":{"color":"#1A2B3C","source":"page"}}"##,

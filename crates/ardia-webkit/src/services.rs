@@ -4,7 +4,7 @@ use serde_json::Value;
 #[cfg(target_os = "macos")]
 use super::WebKitEvent;
 
-const SHARED_PAGE_SCRIPT_BLOCKS: [(&str, &str, &str); 5] = [
+const SHARED_PAGE_SCRIPT_BLOCKS: [(&str, &str, &str); 6] = [
     (
         "ARDIA_APP_BADGE",
         "if (isTop && window.isSecureContext && window.Navigator) {",
@@ -14,6 +14,11 @@ const SHARED_PAGE_SCRIPT_BLOCKS: [(&str, &str, &str); 5] = [
         "ARDIA_CSS_COLOR_PARSE",
         "const parse = (css) => {",
         "const hex = (c) =>",
+    ),
+    (
+        "ARDIA_TOP_BAND_THEME",
+        "const hex = (c) =>",
+        "if (window.visualViewport) {",
     ),
     (
         "ARDIA_SCROLL_DIRECTION",
@@ -649,5 +654,32 @@ mod tests {
         }
         assert!(LOGINS_SCRIPT.contains("__ardiaLogins"));
         assert!(AUTOFILL_SCRIPT.contains(AUTOFILL_HANDLER));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("world.js");
+        let script = [
+            "(function (post) {\n",
+            "const postMessage = ({ kind, data }) => post(kind, JSON.stringify(data));\n",
+            "window.webkit = { messageHandlers: { ardia: { postMessage } } };\n",
+            WORLD_SCRIPT.as_str(),
+            "\nreturn () => {}; })",
+        ]
+        .concat();
+        std::fs::write(&path, script).unwrap();
+        let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../ardia-engine/tests/page_script.test.mjs");
+        let output = std::process::Command::new("node")
+            .args(["--test", "--test-reporter=tap", "--test-name-pattern"])
+            .arg("ignores the page's theme-color, as Dia 1.60 does")
+            .arg(harness)
+            .env("PAGE_SCRIPT_PATH", path)
+            .output()
+            .expect("node runs the page script harness");
+        let report = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && report.contains("# pass 1") && report.contains("# fail 0"),
+            "{report}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }

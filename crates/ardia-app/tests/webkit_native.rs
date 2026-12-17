@@ -58,7 +58,7 @@ mod macos {
 
     const UPLOAD: &str = r#"<!doctype html><title>upload</title><input id="one" type="file" accept="image/*,.txt"><input id="many" type="file" multiple>
 <script>for (const field of document.querySelectorAll("input")) field.addEventListener("change", () => { document.body.dataset[field.id] = [...field.files].map((f) => f.name).join(","); });</script>"#;
-    const THEME: &str = r##"<!doctype html><html><head><title>Theme removal</title><meta name="theme-color" content="#2E86DE"></head><body style="margin:0;background:#1E5A3C;min-height:1000px">Theme removal</body></html>"##;
+    const THEME: &str = r##"<!doctype html><html><head><title>Theme fixture</title><meta name="theme-color" content="#2E86DE"></head><body style="margin:0;background:#1E5A3C;min-height:1000px">Theme fixture</body></html>"##;
     const LONG_PROMPT: &str = r#"<!doctype html><title>long-prompt</title><script>addEventListener("load", () => setTimeout(() => { const value = "https://example.com/" + "reading-list/".repeat(12) + "end"; const kept = prompt("Edit Pinned Page", value) === value; const cancelled = prompt("Edit Pinned Page", value) === null; document.title = kept && cancelled ? "prompt-kept-then-cancelled" : "prompt-mismatch"; }, 0));</script>"#;
     const PICKER: &str = include_str!("../assets/content_blocker/element_picker.js");
 
@@ -990,9 +990,9 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         HELD_OPEN.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 
-    fn theme_removals_resample_the_page(run: &mut Run, base: &str) {
+    fn theme_follows_the_page_not_theme_color(run: &mut Run, base: &str) {
         let seen: Seen = Arc::new(Mutex::new(Vec::new()));
-        let tab = TabId::new("native-theme-removals");
+        let tab = TabId::new("native-theme-sampling");
         let opened = page::open(spec(&tab, format!("{base}/theme"), &seen)).is_some();
         let window = host_in_window(&tab);
         if let Some(view) = page::view(&tab) {
@@ -1010,37 +1010,22 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         let loaded_with_theme = || {
             any(
                 &seen,
-                |event| matches!(event, WebKitEvent::Navigation(nav) if !nav.loading && nav.theme_color.as_deref() == Some("#2E86DE")),
+                |event| matches!(event, WebKitEvent::Navigation(nav) if !nav.loading && nav.theme_color.as_deref() == Some("#1E5A3C")),
             )
         };
         run.check(
-            "the theme fixture starts with its blue meta tint",
-            opened && window.is_some() && wait(20, loaded_with_theme),
+            "the theme fixture uses its body colour despite the blue theme-color",
+            opened && window.is_some() && wait(20, loaded_with_theme) && !has_theme("#2E86DE"),
         );
         for (name, script, expected) in [
             (
-                "removing the theme meta resamples the body tint",
-                "document.querySelector('meta[name=\"theme-color\"]').remove(); post('result', '1')",
-                "#1E5A3C",
-            ),
-            (
-                "adding the theme meta restores the meta tint",
-                "const meta = document.createElement('meta'); meta.name = 'theme-color'; meta.content = '#2E86DE'; document.head.append(meta); post('result', '1')",
-                "#2E86DE",
-            ),
-            (
-                "removing the head resamples the body tint",
-                "document.head.remove(); post('result', '1')",
-                "#1E5A3C",
-            ),
-            (
-                "adding a head resumes watching its theme meta",
-                "const head = document.createElement('head'); head.innerHTML = '<meta name=\"theme-color\" content=\"#D35400\">'; document.documentElement.prepend(head); post('result', '1')",
+                "restyling the body resamples the tint",
+                "document.body.style.background = '#D35400'; post('result', '1')",
                 "#D35400",
             ),
             (
-                "removing meta from the new head resamples the body tint",
-                "document.querySelector('meta[name=\"theme-color\"]').remove(); post('result', '1')",
+                "restyling it back resamples the body tint",
+                "document.body.style.background = '#1E5A3C'; post('result', '1')",
                 "#1E5A3C",
             ),
         ] {
@@ -2511,7 +2496,7 @@ true"#,
             );
         }
 
-        theme_removals_resample_the_page(&mut run, &base);
+        theme_follows_the_page_not_theme_color(&mut run, &base);
         a_peek_page_waits_for_its_first_paint_on_ardias_backdrop(&mut run, &base, &server);
         webkit_switch_frame_follows_native_visibility(&mut run, &base);
         worker_opener_follows_native_visibility(&mut run, &base);
