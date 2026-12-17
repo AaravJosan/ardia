@@ -159,13 +159,17 @@ pub struct CardFrame {
     pub h: f32,
 }
 
-pub fn card_frame(pill: CardFrame, grab: [f32; 2], progress: f32) -> CardFrame {
-    let card = CardFrame {
+pub fn centered_card(grab: [f32; 2]) -> CardFrame {
+    CardFrame {
         x: grab[0] - CARD_WIDTH / 2.0,
         y: grab[1] - CARD_HEIGHT / 2.0,
         w: CARD_WIDTH,
         h: CARD_HEIGHT,
-    };
+    }
+}
+
+pub fn card_frame(pill: CardFrame, grab: [f32; 2], progress: f32) -> CardFrame {
+    let card = centered_card(grab);
     let mix = |a: f32, b: f32| a + (b - a) * progress;
     CardFrame {
         x: mix(pill.x, card.x),

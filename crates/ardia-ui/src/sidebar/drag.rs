@@ -2091,6 +2091,32 @@ pub fn note_cross_move(
     }
 }
 
+fn outside_pointer(window: &str) -> Option<(f32, f32)> {
+    let local = with_drag(window, |s| {
+        let pointer = s.grip.pointer?;
+        drags_split(s).then(|| crate::scale::logical_point(pointer))
+    });
+    crate::sidebar::strip_drag::outside(window, local)
+}
+
+pub fn outside_card(window: &str, cx: &App) -> Option<AnyElement> {
+    use crate::content::drag_card::{centered_card, drag_card};
+
+    cx.active_drag_value::<TabDrag>()?;
+    let (x, y) = outside_pointer(window)?;
+    let card = with_drag(window, |s| {
+        let ghost = s.grip.ghost.as_ref()?;
+        s.grip.lift.is_lifted().then(|| ghost.card.clone())
+    })?;
+    let layer = div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .size_0()
+        .child(drag_card(&card, centered_card([0.0, 0.0])));
+    Some(deferred(layer).beyond_window().into_any_element())
+}
+
 pub fn land_cross(
     window: &ardia_state::WindowId,
     store: &ardia_state::BrowserStore,
@@ -4371,6 +4397,11 @@ impl Ghost {
     }
 
     pub fn view(self) -> GhostView {
+        with_drag(&self.window, |s| {
+            if let Some(ghost) = &mut s.grip.ghost {
+                Rc::make_mut(ghost).card = self.card.clone();
+            }
+        });
         GhostView {
             ghost: self,
             look: None,
@@ -4561,6 +4592,9 @@ impl Render for GhostView {
         let ghost = &self.ghost;
         let m = Metrics::now();
         retarget_after_relift(&ghost.window, window, cx);
+        if outside_pointer(&ghost.window).is_some() {
+            return div();
+        }
         let state = with_window(&ghost.window, |window| {
             let DragState::Active(s) = &window.phase else {
                 return Default::default();

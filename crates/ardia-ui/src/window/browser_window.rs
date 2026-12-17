@@ -6693,6 +6693,10 @@ impl BrowserWindowView {
             ))
             .child(self.people.clone())
             .child(self.report_sheet.clone())
+            .children(crate::sidebar::drag::outside_card(
+                self.window_id.as_str(),
+                cx,
+            ))
             .when_some(
                 crate::onboarding::tour::overlay(&chrome, &self.emit, window, cx),
                 |this, tour| this.child(deferred(tour).with_priority(3)),
