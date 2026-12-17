@@ -6082,7 +6082,10 @@ impl BrowserWindowView {
                         &layout,
                         self.active_pane(page, tab),
                         card,
-                        self.overlay_stage.height(&key),
+                        crate::window::overlay_stage::measured_height(
+                            self.window_id.as_str(),
+                            &key,
+                        ),
                     ),
                     key,
                 });
@@ -6100,6 +6103,7 @@ impl BrowserWindowView {
             claims
         };
         if self.overlay_stage.arrange(
+            self.window_id.as_str(),
             &stage_claims,
             crate::sidebar::motion_clock::now(),
             self.reduce_motion(cx),
