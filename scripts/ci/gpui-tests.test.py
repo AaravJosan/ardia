@@ -266,7 +266,7 @@ class DiscoveryTest(unittest.TestCase):
 
     def test_discovers_macos_modules_and_direct_tests(self):
         ui_selectors = gpui.discover_selectors("ardia-ui")
-        self.assertTrue(gpui.is_selected(
+        self.assertFalse(gpui.is_selected(
             ui_selectors, "ardia_ui", "tests::shortcut_rebinds::cmd_d_duplicates_once_bookmark_lets_it_go",
         ))
         self.assertTrue(gpui.is_selected(
@@ -291,6 +291,10 @@ class DiscoveryTest(unittest.TestCase):
             engine_selectors, "integration", "pip_zoom::pip_magnification_keeps_one_session_and_respects_the_video_bounds",
         ))
         app_selectors = gpui.discover_selectors("ardia-app")
+        self.assertTrue(gpui.is_selected(
+            app_selectors, "ardia_app",
+            "control_peer::macos::a_failed_lookup_with_a_null_pointer_is_an_unknown_peer_and_releases_nothing",
+        ))
         self.assertTrue(gpui.is_selected(
             app_selectors, "integration", "macos_integration::private_pasteboard::concealed_type",
         ))
