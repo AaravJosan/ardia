@@ -113,9 +113,7 @@ impl Manager {
             ardia_telemetry::counts::count("plugin_v3_official_cancelled");
         }
         if control {
-            if installed.is_err() {
-                return installed;
-            }
+            installed.as_ref()?;
             self.stop_locked(name, false);
         }
         self.discover_locked();
