@@ -211,7 +211,7 @@ fn row_button(
         .on_click(c.emit.click(msg))
 }
 
-fn row(c: &Chrome, download: &Download) -> AnyElement {
+fn row(c: &Chrome, download: &Arc<Download>) -> AnyElement {
     let p = c.p;
     let id = download.id.to_string();
     let exists = file_exists(download);
@@ -260,7 +260,7 @@ fn row(c: &Chrome, download: &Download) -> AnyElement {
         .on_mouse_down(gpui::MouseButton::Right, {
             let emit = c.emit.clone();
             let id = id.clone();
-            let pressed = download.clone();
+            let pressed = Arc::clone(download);
             move |event, window, cx| {
                 cx.stop_propagation();
                 let (emit, id, at) = (emit.clone(), id.clone(), event.position);
