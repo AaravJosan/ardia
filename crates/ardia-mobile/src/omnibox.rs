@@ -15,7 +15,7 @@ use ardia_omnibox::url::{InputKind as InnerKind, classify, resolve_input};
 use ardia_omnibox::{Millis, TabId};
 #[cfg(test)]
 use parking_lot::RwLockReadGuard;
-use parking_lot::{Mutex, RwLock, RwLockWriteGuard};
+use parking_lot::{Mutex, MutexGuard, RwLock, RwLockWriteGuard};
 
 use crate::cancel::CancelToken;
 use crate::core::Inner;
@@ -390,7 +390,7 @@ fn patched<'a>(inner: &'a Inner, urls: &[String]) -> CoreResult<IndexSlot<'a>> {
     Ok(installed(inner, build_index(inner)?))
 }
 
-fn refreshed(inner: &Inner) -> CoreResult<(IndexSlot<'_>, parking_lot::MutexGuard<'_, ()>)> {
+fn refreshed(inner: &Inner) -> CoreResult<(IndexSlot<'_>, MutexGuard<'_, ()>)> {
     let state = &inner.omnibox;
     let build = state.build_lock.lock();
     state.scheduled.store(false, Ordering::Release);
