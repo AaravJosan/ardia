@@ -77,21 +77,6 @@ def macos_gate(attributes):
     return any(macos_cfg(condition) for condition in re.findall(r"#\[cfg\((.*?)\)\]", attributes, re.DOTALL))
 
 
-def attributes_before(text, offset):
-    start = text.rfind("\n", 0, offset) + 1
-    lines = [text[start:offset]]
-    unclosed = 0
-    while start > 0:
-        previous = text.rfind("\n", 0, start - 1) + 1
-        line = text[previous:start - 1].strip()
-        if not unclosed and not (line.startswith("#[") or line.endswith("]")):
-            break
-        unclosed += line.count("]") - line.count("[")
-        lines.insert(0, line)
-        start = previous
-    return "\n".join(lines)
-
-
 def crate_roots(crate, files):
     manifest = (crate / "Cargo.toml").read_text()
     named = {crate / path for path in re.findall(r'^path\s*=\s*"([^"]+\.rs)"', manifest, re.MULTILINE)}
@@ -130,7 +115,7 @@ def rust_files_built_off_macos(planner, root):
         text = path.read_text(errors="replace")
         macos = macos or bool(MACOS_FILE.search(text))
         macos_only[path] = macos
-        modules = [(found, attributes_before(text, found.start())) for found in MODULE.finditer(text)]
+        modules = [(found, planner.attributes_before(text, found.start())) for found in MODULE.finditer(text)]
         inline = [
             (found.end() - 1, gpui.brace_end(text, found.end() - 1), found.group(1), macos_gate(attributes))
             for found, attributes in modules if found.group(2) == "{"
@@ -142,13 +127,17 @@ def rust_files_built_off_macos(planner, root):
             enclosing = sorted((module for module in inline if module[0] < found.start() < module[1]), key=lambda module: module[0])
             scope = folder.joinpath(*(module[2] for module in enclosing))
             gated = macos or macos_gate(attributes) or any(module[3] for module in enclosing)
-            named = re.search(r'#\[path\s*=\s*"([^"]+)"\]', attributes)
             base = scope if enclosing else path.parent
-            candidates = [Path(os.path.normpath(base / named.group(1)))] if named else [scope / f"{name}.rs", scope / name / "mod.rs"]
-            for child in candidates:
-                walk(child, gated, child.parent if named or child.name == "mod.rs" else child.with_suffix(""))
+            for rel, platforms in planner.module_paths(attributes):
+                mac_only = gated or platforms == {"macos"}
+                if rel:
+                    child = Path(os.path.normpath(base / rel))
+                    walk(child, mac_only, child.parent)
+                else:
+                    walk(scope / f"{name}.rs", mac_only, scope / name)
+                    walk(scope / name / "mod.rs", mac_only, scope / name)
         for found in INCLUDED_SOURCE.finditer(text):
-            walk(path.parent / found.group(1), macos or macos_gate(attributes_before(text, found.start())), folder)
+            walk(path.parent / found.group(1), macos or macos_gate(planner.attributes_before(text, found.start())), folder)
 
     for crate in crates:
         found = names.get(crate)
@@ -254,6 +243,22 @@ class CoverageTest(unittest.TestCase):
 
 
 class DiscoveryTest(unittest.TestCase):
+    def test_cfg_attr_paths_share_the_declared_test_prefix(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "lib.rs").write_text(
+                '#[cfg_attr(unix, path = "posix.rs")]\n'
+                '#[cfg_attr(not(unix), allow(dead_code), path = "other.rs")]\n'
+                'pub(crate) mod desktop;\n'
+            )
+            for backend in ("posix.rs", "other.rs"):
+                (root / backend).write_text("#[test]\nfn works() {}\n")
+            prefixes = gpui.resolve_mod_prefixes(root, list(root.glob("*.rs")))
+            for backend in ("posix.rs", "other.rs"):
+                self.assertEqual(prefixes[(root / backend).resolve()], "desktop")
+            for platform in ("macos", "windows"):
+                self.assertIn("desktop::", gpui.scan_source_tree(root, platform)[0])
+
     def test_focused_windows_includes_tests_that_read_windows_release_inputs(self):
         selectors = gpui.discover_selectors("ardia-app", platform="windows")
         self.assertTrue(gpui.is_selected(
@@ -2081,6 +2086,67 @@ class ScopeTest(unittest.TestCase):
             self.assertEqual(scope["run_macos"], "macos" in platforms)
             self.assertEqual(scope["run_linux_os"], "linux" in platforms)
 
+    def test_cfg_attr_paths_limit_body_only_edits_to_the_selected_backends(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(self.planner, "ROOT", Path(directory)):
+            root = Path(directory)
+            def git(*args):
+                subprocess.run(["git", "-c", "user.email=test@example.org", "-c", "user.name=test", "-c", "commit.gpgsign=false", *args], cwd=root, check=True)
+            git("init", "-q")
+            src = "crates/ardia-app/src"
+            (root / src).mkdir(parents=True)
+            (root / src / "lib.rs").write_text(
+                '#[cfg_attr(target_os = "macos", path = "macos.rs")]\n'
+                '#[cfg_attr(not(target_os = "macos"), path = "fallback.rs")]\n'
+                'mod desktop;\n'
+                '#[cfg_attr(\n'
+                '    all(unix, any(target_os = "macos", target_os = "linux")),\n'
+                '    allow(dead_code, unused_imports), path = "unix.rs",\n'
+                ')]\n'
+                '#[cfg_attr(not(unix), path = "non_unix.rs")]\n'
+                'pub mod native;\n'
+                '#[cfg(unix)]\n'
+                '#[cfg_attr(target_os = "linux", path = "penguin.rs")]\n'
+                'mod service;\n'
+                '#[cfg_attr(windows, path = "win.rs")] mod shell;\n'
+                '#[cfg_attr(not(windows), path = "other.rs")] mod console;\n'
+                '#[cfg(unix)]\n'
+                '#[cfg_attr(all(target_os = "macos", feature = "fast"), path = "fast.rs")]\n'
+                'mod renderer;\n'
+            )
+            expected = {
+                f"{src}/macos.rs": {"macos"},
+                f"{src}/fallback.rs": {"linux", "windows"},
+                f"{src}/unix.rs": {"macos", "linux"},
+                f"{src}/non_unix.rs": {"windows"},
+                f"{src}/penguin.rs": {"linux"},
+                f"{src}/service/mod.rs": {"macos"},
+                f"{src}/win.rs": {"windows"},
+                f"{src}/shell.rs": {"macos", "linux"},
+                f"{src}/other.rs": {"macos", "linux"},
+                f"{src}/console.rs": {"windows"},
+                f"{src}/fast.rs": {"macos"},
+                f"{src}/renderer.rs": {"macos", "linux"},
+            }
+            (root / src / "desktop.rs").touch()
+            for value in (1, 2):
+                for path in expected:
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    (root / path).write_text(f"pub fn value() -> u32 {{ {value} }}\n")
+                git("add", "-A")
+                git("commit", "-qm", str(value))
+            tree = set(expected) | {f"{src}/lib.rs", f"{src}/desktop.rs"}
+            reached = self.planner.module_allowed_os("HEAD", "crates/ardia-app", tree, self.planner.brace_end)
+            changes = self.planner.code_changes("HEAD^", expected)
+        with self.subTest("module paths"):
+            self.assertEqual(reached, {f"{src}/lib.rs": self.planner.ALL_OS, **expected})
+        self.assertEqual(changes, expected)
+        for path, platforms in expected.items():
+            scope = self.planner.plan(self.packages, [path], changes={path: changes[path]})
+            self.assertEqual(scope["run_macos"], "macos" in platforms, path)
+            self.assertEqual(scope["run_linux_os"], "linux" in platforms, path)
+            self.assertEqual(scope["run_windows_lint"], "windows" in platforms, path)
+            self.assertEqual(scope["windows_tests"], "focused" if "windows" in platforms else "none", path)
+
     def test_body_only_edit_in_cfg_gated_child_module_schedules_parent_platform(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(self.planner, "ROOT", Path(directory)):
             root = Path(directory)
@@ -2282,6 +2348,8 @@ class ScopeTest(unittest.TestCase):
                     "#[cfg(all(test, target_os = \"macos\"))]",
                     "#[path = \"probe_macos.rs\"]",
                     "mod probe;",
+                    '#[cfg_attr(target_os = "macos", path = "conditional_macos.rs")]',
+                    "mod conditional;",
                     "#[cfg(not (target_os = \"macos\"))]",
                     "mod leaked_macos;",
                     "#[cfg(all(target_os = \"macos\", not(feature = \"x\")))]",
@@ -2320,6 +2388,8 @@ class ScopeTest(unittest.TestCase):
                 "crates/a/src/gated_macos.rs": "mod inner_macos;\n",
                 "crates/a/src/gated_macos/inner_macos.rs": "",
                 "crates/a/src/probe_macos.rs": "",
+                "crates/a/src/conditional_macos.rs": "",
+                "crates/a/src/conditional.rs": "",
                 "crates/a/src/leaked_macos.rs": "",
                 "crates/a/src/featured_macos.rs": "",
                 "crates/a/src/doubled_macos.rs": "",
