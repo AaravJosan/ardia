@@ -910,8 +910,7 @@ pub const ROWS: &[Row] = &[
         .keys("pinned pinned url home reset reopen closed close cmd w last page last visited remember restore original url top apps arc dia"),
     row("tabs.closedTopAppTiles", Tabs, "Tabs and Top Apps", "Draw tiles for closed Top Apps", Toggle("closedTopAppTiles"))
         .says("Off, Top Apps that aren't open show a faded icon.")
-        .keys("pinned tiles favorites top apps tile tiles background closed open unloaded faded contrast")
-        .when(When::TopAppTiles, ""),
+        .keys("pinned tiles favorites top apps tile tiles background closed open unloaded faded contrast"),
     row("tabs.topAppsLayout", Tabs, "Tabs and Top Apps", "Top Apps layout", Segmented("topAppsLayout", TOP_APPS_LAYOUT))
         .keys("tiles rows list grid titles favorites")
         .when(When::Sidebar, ""),
