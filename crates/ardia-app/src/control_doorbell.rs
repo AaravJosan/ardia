@@ -26,7 +26,7 @@ pub const TITLE: &str = "A program wants to control Ardia";
 pub const WHAT_IT_CAN_DO: &str = "It could open, read and change your tabs and pages, with your logins, as the ardia command can.";
 pub const ONLY_ONCE: &str =
     "Ardia can't recognize this program next time, so it can only be allowed once.";
-pub const OLDER_ARDIA: &str = "This is an older ardia command. Install Command Line in Settings › Plugins to update it, and Ardia won't need to ask each time.";
+pub const OLDER_ARDIA: &str = "This program is in an older ardia command's folder. If you use the ardia command, install Command Line in Settings › Plugins to update it, and Ardia won't need to ask each time.";
 pub const REMEMBER_CHOICES: &[(&str, Outcome)] = &[
     ("Allow Once", Outcome::Once),
     ("Allow for 30 Minutes", Outcome::HalfHour),

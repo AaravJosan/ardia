@@ -47,11 +47,10 @@ Issue #717. Config files and themes are `spec/config.md`; page scripting over CD
   executable's file name or the last part of its signing identifier names one, so `/usr/bin/ssh` (`com.apple.ssh`), a
   renamed copy of `/bin/zsh` that still carries `com.apple.zsh`, a team-signed `node` or a Homebrew `socat` get Allow
   Once and Don't Allow only, and an Always Allow saved for one before is no longer used (`ControlPeer::acts_for_others`).
-  For a program inside an old standalone `ardia` install (`~/Library/Application Support/Ardia/CLI/<version>/`, such
-  as its bundled Python), the doorbell explains that installing Command Line in Settings › Plugins updates it and
-  Ardia lets the signed Command Line in without asking (#10547).
-  Approvals live in `<data dir>/ArdiaControlApprovals.json` (0600 with no access list, read only if it's a private regular
-  file of the user's with no access list letting anyone else in, from a folder that passes the same check, and written
+  For a program inside an old standalone `ardia` install's folder (`~/Library/Application Support/Ardia/CLI/<version>/`,
+  such as its bundled Python), the doorbell adds that installing Command Line in Settings › Plugins updates it, and
+  Ardia lets the signed Command Line in without asking (#10547). Approvals live in
+  `<data dir>/ArdiaControlApprovals.json` (0600 with no access list, read only if it's a private regular file of the user's with no access list letting anyone else in, from a folder that passes the same check, and written
   by an `O_EXCL` temp file stripped of any inherited access list and flushed to disk (`F_FULLFSYNC`, `fsync` where
   that isn't supported), then a rename and a flush of the folder, so a grant reported saved survives a power loss), are listed under Programs you let in on the Command Line plugin's page in Settings › Plugins
   (shown only while there is one), and removing one there closes its open connections; a 30-minute one also closes them when it
