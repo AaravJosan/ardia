@@ -946,7 +946,8 @@ mod tests {
         set_override(&mut overrides, "moveTabToWindow:new", None);
         assert!(!overrides.contains_key("moveTabToWindow"));
         let cleared = ShortcutMap::resolve(&sources, &overrides);
-        assert_eq!(cleared.command_for(&glyph("⌃⌘N")), None);
+        assert!(cleared.bindings("moveTabToWindow:new").is_empty());
+        assert!(cleared.bindings("moveTabToWindow").is_empty());
     }
 
     #[test]
