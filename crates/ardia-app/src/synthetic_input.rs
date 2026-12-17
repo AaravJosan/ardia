@@ -115,6 +115,7 @@ pub struct NativeScroll {
     pub y: f32,
     pub dx: f32,
     pub dy: f32,
+    pub modifiers: Modifiers,
     pub phase: gpui::ScrollPhase,
     pub momentum: gpui::ScrollPhase,
 }
@@ -216,6 +217,7 @@ impl Step {
             Step::NativeScroll(scroll) => PlatformInput::Scroll(ScrollEvent {
                 position: point(px(scroll.x), px(scroll.y)),
                 delta: ScrollDelta::Pixels(point(px(scroll.dx), px(scroll.dy))),
+                modifiers: scroll.modifiers,
                 gesture_phase: scroll.phase,
                 momentum_phase: scroll.momentum,
                 ..ScrollEvent::default()
@@ -428,6 +430,7 @@ fn parse_action(action: &Value, steps: &mut Vec<Step>) -> Result<(), String> {
                 y: number(action, "y")?,
                 dx: optional_number(action, "dx")?,
                 dy: optional_number(action, "dy")?,
+                modifiers: mods,
                 phase: scroll_phase(action, "phase")?,
                 momentum: scroll_phase(action, "momentum")?,
             }))
@@ -764,6 +767,7 @@ pub fn post_native_scrolls(window_number: isize, scrolls: &[NativeScroll]) -> us
         ) -> *mut c_void;
         fn CGEventSetIntegerValueField(event: *mut c_void, field: u32, value: i64);
         fn CGEventSetDoubleValueField(event: *mut c_void, field: u32, value: f64);
+        fn CGEventSetFlags(event: *mut c_void, flags: u64);
         fn CGEventSetTimestamp(event: *mut c_void, timestamp: u64);
     }
     unsafe extern "C" {
@@ -828,6 +832,7 @@ pub fn post_native_scrolls(window_number: isize, scrolls: &[NativeScroll]) -> us
         }
         unsafe {
             CGEventSetTimestamp(event, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+            CGEventSetFlags(event, modifier_flags(scroll.modifiers).bits() as u64);
             CGEventSetIntegerValueField(event, IS_CONTINUOUS, 1);
             CGEventSetDoubleValueField(event, FIXED_DELTA_Y, f64::from(scroll.dy));
             CGEventSetDoubleValueField(event, FIXED_DELTA_X, f64::from(scroll.dx));
@@ -1131,7 +1136,7 @@ mod tests {
     #[test]
     fn a_native_scroll_keeps_its_gesture_and_momentum_phases() {
         let steps = parse(&json!({ "actions": [
-            { "type": "scroll", "native": true, "x": 3, "y": 4, "dx": 12, "phase": "began" },
+            { "type": "scroll", "native": true, "x": 3, "y": 4, "dx": 12, "phase": "began", "mods": "cmd" },
             { "type": "scroll", "native": true, "x": 3, "y": 4, "dx": 5, "momentum": "changed" },
             { "type": "scroll", "x": 3, "y": 4, "dx": 5, "phase": "mayBegin" }
         ]}))
@@ -1143,6 +1148,7 @@ mod tests {
                 y: 4.0,
                 dx: 12.0,
                 dy: 0.0,
+                modifiers: Modifiers::command(),
                 phase: gpui::ScrollPhase::Began,
                 momentum: gpui::ScrollPhase::None,
             })

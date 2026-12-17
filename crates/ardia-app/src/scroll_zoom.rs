@@ -37,6 +37,7 @@ struct Credit {
 pub struct WheelZoom {
     accumulated: f64,
     gesture_trackpad: bool,
+    gesture_command: bool,
     credits: Vec<Credit>,
     last_replies: HashMap<TabId, Instant>,
     armed: Vec<Armed>,
@@ -81,11 +82,17 @@ pub enum Phase {
 impl WheelZoom {
     pub fn zooms(&mut self, command: bool, trackpad: bool, phase: Phase, momentum: bool) -> bool {
         match phase {
-            Phase::Began => self.gesture_trackpad = trackpad,
-            Phase::None if !momentum => self.gesture_trackpad = false,
+            Phase::Began => {
+                self.gesture_trackpad = trackpad;
+                self.gesture_command = command;
+            }
+            Phase::None if !momentum => {
+                self.gesture_trackpad = false;
+                self.gesture_command = command;
+            }
             _ => self.gesture_trackpad = self.gesture_trackpad || trackpad,
         }
-        command && !self.gesture_trackpad
+        command && self.gesture_command && !self.gesture_trackpad
     }
 
     pub fn steps(&mut self, delta: f64, began: bool) -> i32 {
@@ -804,6 +811,12 @@ mod tests {
         assert!(!wheel.zooms(true, false, Phase::Other, false));
         assert!(!wheel.zooms(true, false, Phase::None, true));
         assert!(wheel.zooms(true, false, Phase::None, false));
+        assert!(!wheel.zooms(false, false, Phase::Began, false));
+        assert!(!wheel.zooms(true, false, Phase::Other, false));
+        assert!(!wheel.zooms(true, false, Phase::None, true));
+        assert!(wheel.zooms(true, false, Phase::Began, false));
+        assert!(wheel.zooms(true, false, Phase::Other, false));
+        assert!(!wheel.zooms(false, false, Phase::Other, false));
     }
 
     fn ms(base: Instant, millis: u64) -> Instant {
