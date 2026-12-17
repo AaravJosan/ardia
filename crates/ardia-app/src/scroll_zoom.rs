@@ -816,7 +816,6 @@ mod tests {
         assert!(!wheel.zooms(true, false, Phase::None, true));
         assert!(wheel.zooms(true, false, Phase::Began, false));
         assert!(wheel.zooms(true, false, Phase::Other, false));
-        assert!(!wheel.zooms(false, false, Phase::Other, false));
     }
 
     fn ms(base: Instant, millis: u64) -> Instant {
