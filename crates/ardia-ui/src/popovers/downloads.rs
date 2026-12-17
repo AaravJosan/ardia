@@ -999,10 +999,14 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
     )
 }
 
-pub(super) fn show_all_msg(c: &Chrome) -> Msg {
+pub(super) fn show_all_plan(c: &Chrome) -> crate::pages::OpenPlan {
+    crate::pages::plan_open(c.state, &c.window.id, crate::pages::PageKind::Downloads)
+}
+
+pub(super) fn show_all_msg(c: &Chrome, plan: crate::pages::OpenPlan) -> Msg {
     let window = c.window.id.clone();
     let url = crate::pages::PageKind::Downloads.page().url();
-    match crate::pages::plan_open(c.state, &window, crate::pages::PageKind::Downloads) {
+    match plan {
         crate::pages::OpenPlan::Activate(tab) => Msg::Store(Action::ActivateTab { tab }),
         crate::pages::OpenPlan::NavigateIn(tab) => Msg::Navigate { tab, input: url },
         crate::pages::OpenPlan::NewTab => Msg::Store(Action::NewTab {
@@ -1017,7 +1021,7 @@ pub(super) fn show_all_msg(c: &Chrome) -> Msg {
 
 fn view_all(c: &Chrome) -> AnyElement {
     let emit = c.emit.clone();
-    let open = show_all_msg(c);
+    let open = show_all_msg(c, show_all_plan(c));
     let p = *c.p;
     div()
         .px(px(panel::ROW_INSET))

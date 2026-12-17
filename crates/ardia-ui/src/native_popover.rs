@@ -46,21 +46,21 @@ impl PopoverEvent {
     }
 }
 
-type Answers = HashMap<String, Vec<Msg>>;
+pub(crate) type Answers = HashMap<String, Vec<Msg>>;
 
 pub struct Wanted {
     pub popover: Popover,
     pub json: String,
-    pub presses: Answers,
-    pub menus: Answers,
+    pub presses: Rc<Answers>,
+    pub menus: Rc<Answers>,
 }
 
 pub struct Shown {
     popover: Popover,
     generation: u64,
     json: String,
-    presses: Rc<RefCell<Answers>>,
-    menus: Rc<RefCell<Answers>>,
+    presses: Rc<RefCell<Rc<Answers>>>,
+    menus: Rc<RefCell<Rc<Answers>>>,
 }
 
 const REOPEN_GUARD: Duration = Duration::from_millis(400);
@@ -272,8 +272,8 @@ pub fn site_wanted(c: &Chrome, spec: &PanelSpec, anchor: Rect) -> Wanted {
     Wanted {
         popover: Popover::SiteControls,
         json: envelope("site", c, anchor, Edge::Below, &body),
-        presses,
-        menus,
+        presses: Rc::new(presses),
+        menus: Rc::new(menus),
     }
 }
 
