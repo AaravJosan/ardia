@@ -19,6 +19,7 @@ use calloop::{
 };
 use collections::HashMap;
 use filedescriptor::Pipe;
+use futures::channel::oneshot;
 use gpui_util::ResultExt as _;
 use http_client::Url;
 use smallvec::SmallVec;
@@ -413,6 +414,7 @@ pub(crate) struct WaylandClientState {
     enter_token: Option<()>,
     button_pressed: Option<MouseButton>,
     mouse_focused_window: Option<WaylandWindowStatePtr>,
+    release_target: Option<(WlCallback, oneshot::Sender<Option<gpui::PointerTarget>>)>,
     keyboard_focused_window: Option<WaylandWindowStatePtr>,
     pending_keyboard_leave: Option<WaylandWindowStatePtr>,
     last_active_window: Option<WaylandWindowStatePtr>,
@@ -1079,6 +1081,16 @@ impl WaylandClientStatePtr {
             .borrow()
             .serial_tracker
             .activation_context()
+    }
+
+    pub fn pointer_after_release(&self) -> Option<oneshot::Receiver<Option<gpui::PointerTarget>>> {
+        let client = self.get_client();
+        let mut state = client.borrow_mut();
+        let connection = Connection::from_backend(state.globals.compositor.backend().upgrade()?);
+        let done = connection.display().sync(&state.globals.qh, PointerRelease);
+        let (send, receive) = oneshot::channel();
+        state.release_target = Some((done, send));
+        Some(receive)
     }
 
     pub fn can_start_external_drag(&self) -> bool {
@@ -1869,6 +1881,7 @@ impl WaylandConnection {
             horizontal_modifier: -1.0,
             button_pressed: None,
             mouse_focused_window: None,
+            release_target: None,
             keyboard_focused_window: None,
             pending_keyboard_leave: None,
             last_active_window: None,
@@ -2518,6 +2531,25 @@ delegate_noop!(WaylandClientStatePtr: ignore org_kde_kwin_blur::OrgKdeKwinBlur);
 delegate_noop!(WaylandClientStatePtr: ignore wp_viewporter::WpViewporter);
 delegate_noop!(WaylandClientStatePtr: ignore wp_viewport::WpViewport);
 delegate_noop!(WaylandClientStatePtr: ignore wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1);
+
+struct PointerRelease;
+
+impl Dispatch<WlCallback, PointerRelease> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        callback: &WlCallback,
+        _: wl_callback::Event,
+        _: &PointerRelease,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        if let Some((_, send)) = state.release_target.take_if(|(done, _)| done == callback) {
+            let _ = send.send(None);
+        }
+    }
+}
 
 impl Dispatch<WlCallback, ObjectId> for WaylandClientStatePtr {
     fn event(
@@ -3331,9 +3363,22 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     .pointer_native_view
                     .is_some()
                     .then(|| point(px(surface_x as f32), px(surface_y as f32)));
-                if let Some(window) =
-                    crate::fast::composition::wayland::get_pointer_window(&mut state, &surface.id())
-                {
+                let window = crate::fast::composition::wayland::get_pointer_window(
+                    &mut state,
+                    &surface.id(),
+                );
+                if let Some((_, send)) = state.release_target.take() {
+                    let target = window.as_ref().map(|w| (w.handle(), position)).or_else(|| {
+                        let (views, id) = state.pointer_native_view.as_ref()?;
+                        let parent = state.windows.get(&views.parent_surface())?;
+                        Some((
+                            parent.handle(),
+                            views.window_position(*id, state.pointer_native_location?)?,
+                        ))
+                    });
+                    let _ = send.send(target);
+                }
+                if let Some(window) = window {
                     state.mouse_focused_window = Some(window.clone());
 
                     state.enter_token = None;

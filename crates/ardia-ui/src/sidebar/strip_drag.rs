@@ -832,6 +832,43 @@ pub fn into_group_preview(window: &WindowId, group: &GroupId, now: Instant) -> O
     })
 }
 
+pub(super) fn moved_on_surface(window: &WindowId, tab: &TabId) {
+    with(|c| {
+        c.tab = Some(tab.clone());
+        c.from = Some(window.clone());
+        c.point = None;
+    });
+}
+
+pub(super) fn take_surface_drag(window: &WindowId) -> Option<TabId> {
+    with(|c| {
+        if c.from.as_ref() != Some(window) || c.point.is_some() {
+            return None;
+        }
+        c.from = None;
+        c.inserts.clear();
+        c.tab.take()
+    })
+}
+
+pub(super) fn strip_target(
+    window: &WindowId,
+    (x, y): (f32, f32),
+    state: &ardia_state::BrowserState,
+) -> Option<TabId> {
+    let snapshot = with(|c| c.snapshots.remove(window))?();
+    if y > snapshot.strip_bottom + INCOMING_REACH {
+        return None;
+    }
+    snapshot
+        .slots
+        .iter()
+        .filter(|slot| slot.left + slot.width / 2.0 >= x - snapshot.origin_x)
+        .filter_map(|slot| slot.tabs.first())
+        .find(|id| !state.in_pinned_container(id.as_str()))
+        .cloned()
+}
+
 pub fn moved(window: &WindowId, tab: &TabId, point: (f32, f32)) -> bool {
     with(|c| {
         let was_over = c.point.and_then(|p| over(c, p, &c.window_order)).cloned();
