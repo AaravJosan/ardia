@@ -2,15 +2,14 @@ use std::sync::Arc;
 
 use ardia_platform::{
     CallerApp, FrameOpError, HostCapabilities, HostWindowHandle, LogicalRect, OsKind,
-    WindowGeometry, WindowRole,
+    WindowGeometry, WindowRole, WindowStateFlag, WindowStateFlags,
 };
 use ardia_state::WindowId;
 use ardia_ui::host::UtilityWindowKind;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{
-    CornerSample, KeyWindowOcclusion, MAX_FRAME_COORDINATE, gpui_window_handle,
-    linux_corner_sample, state_geometry,
+    CornerSample, KeyWindowOcclusion, MAX_FRAME_COORDINATE, gpui_window_handle, linux_corner_sample,
 };
 use crate::coordinator::AppCoordinator;
 
@@ -37,13 +36,86 @@ pub fn native_handle(coordinator: &AppCoordinator, window: &WindowId) -> Option<
     coordinator.registered_app_window(window)
 }
 
-pub fn geometry(coordinator: &AppCoordinator, window: &WindowId) -> Option<WindowGeometry> {
-    let on_screen = coordinator.gpui_window(window).is_some()
-        || coordinator.registered_app_window(window).is_some();
-    if !on_screen {
-        return None;
+pub fn observe(
+    coordinator: &Arc<AppCoordinator>,
+    id: &WindowId,
+    handle: gpui::AnyWindowHandle,
+    cx: &mut gpui::App,
+) {
+    if let Some(view) = handle.downcast::<ardia_ui::BrowserWindowView>() {
+        watch(coordinator, id, view, cx);
+    } else if let Some(view) = handle.downcast::<ardia_ui::little_ardia::LittleArdiaWindowView>() {
+        watch(coordinator, id, view, cx);
+    } else if let Some(view) = handle.downcast::<crate::shell::PlaceholderView>() {
+        watch(coordinator, id, view, cx);
     }
-    state_geometry(coordinator, window)
+}
+
+fn watch<V: gpui::Render + 'static>(
+    coordinator: &Arc<AppCoordinator>,
+    id: &WindowId,
+    handle: gpui::WindowHandle<V>,
+    cx: &mut gpui::App,
+) {
+    let weak = Arc::downgrade(coordinator);
+    let id = id.clone();
+    let record = move |window: &gpui::Window| {
+        let Some(app) = weak.upgrade() else { return };
+        let bounds = window.bounds();
+        let frame = LogicalRect::new(
+            bounds.origin.x.into(),
+            bounds.origin.y.into(),
+            bounds.size.width.into(),
+            bounds.size.height.into(),
+        );
+        let flags = WindowStateFlags::EMPTY
+            .with(WindowStateFlag::Visible, window.is_visible())
+            .with(WindowStateFlag::ShownOnScreen, window.is_visible())
+            .with(WindowStateFlag::FullScreen, window.is_fullscreen())
+            .with(
+                WindowStateFlag::Zoomed,
+                window.is_maximized() && !window.is_fullscreen(),
+            );
+        let mut bridge = app.bridge.lock();
+        if bridge.gpui.get(&id) == Some(&window.window_handle()) {
+            bridge.gpui_geometry.insert(
+                id.clone(),
+                WindowGeometry {
+                    frame,
+                    flags,
+                    display: None,
+                },
+            );
+        }
+    };
+    let _ = handle.update(cx, |_, window, cx| {
+        record(window);
+        let resized = record.clone();
+        cx.observe_window_bounds(window, move |_, window, _| resized(window))
+            .detach();
+        cx.observe_window_visibility(window, move |_, _, window, _| record(window))
+            .detach();
+    });
+}
+
+pub fn geometry(coordinator: &AppCoordinator, window: &WindowId) -> Option<WindowGeometry> {
+    let state = coordinator.store().snapshot();
+    let row = state.window(window.as_str())?;
+    let mut geometry = coordinator.bridge.lock().gpui_geometry.get(window)?.clone();
+    let fullscreen = geometry.is_full_screen() || row.full_screen.is_some();
+    geometry.flags = geometry
+        .flags
+        .with(WindowStateFlag::FullScreen, fullscreen)
+        .with(WindowStateFlag::Zoomed, !fullscreen && geometry.is_zoomed())
+        .with(
+            WindowStateFlag::PageFullScreen,
+            state.fullscreen_tab(window.as_str()).is_some(),
+        )
+        .with(
+            WindowStateFlag::Key,
+            coordinator.platform_focus_window().as_ref() == Some(window),
+        );
+    Some(geometry)
 }
 
 pub fn is_visible(coordinator: &AppCoordinator, window: &WindowId) -> bool {

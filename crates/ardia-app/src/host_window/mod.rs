@@ -225,6 +225,10 @@ impl WindowChromeBridge for NativeWindowChromeBridge {
 }
 
 impl AppCoordinator {
+    pub fn gpui_window(&self, window: &WindowId) -> Option<gpui::AnyWindowHandle> {
+        self.bridge.lock().gpui.get(window).copied()
+    }
+
     pub(crate) fn register_app_window(&self, window: &WindowId, handle: Option<HostWindowHandle>) {
         let mut bridge = self.bridge.lock();
         match handle {
@@ -240,6 +244,8 @@ impl AppCoordinator {
     pub(crate) fn unregister_gpui_bridge(&self, window: &WindowId) -> bool {
         let mut bridge = self.bridge.lock();
         bridge.app_windows.remove(window);
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        bridge.gpui_geometry.remove(window);
         bridge.gpui.remove(window).is_some()
     }
 
@@ -278,7 +284,7 @@ pub(crate) fn linux_corner_sample(
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
 pub(crate) fn state_geometry(
     coordinator: &AppCoordinator,
     window: &WindowId,

@@ -8,11 +8,12 @@ use ardia_state::WindowId;
 use ardia_ui::host::UtilityWindowKind;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
-    IsZoomed, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SW_MAXIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+    GetForegroundWindow, GetWindowRect, IsIconic, IsWindow, IsWindowVisible, IsZoomed, SW_MAXIMIZE,
+    SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow,
 };
 
 use super::{
@@ -67,14 +68,36 @@ fn snapped_or_maximized(hwnd: HWND) -> bool {
     }
 }
 
-fn virtual_screen() -> LogicalRect {
-    unsafe {
+struct Desktop {
+    scale: f64,
+}
+
+impl Desktop {
+    fn for_window(hwnd: HWND) -> Option<Self> {
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
+        (dpi != 0).then_some(Self {
+            scale: f64::from(dpi) / 96.0,
+        })
+    }
+
+    fn logical(&self, rect: RECT) -> LogicalRect {
         LogicalRect::new(
-            f64::from(GetSystemMetrics(SM_XVIRTUALSCREEN)),
-            f64::from(GetSystemMetrics(SM_YVIRTUALSCREEN)),
-            f64::from(GetSystemMetrics(SM_CXVIRTUALSCREEN)),
-            f64::from(GetSystemMetrics(SM_CYVIRTUALSCREEN)),
+            f64::from(rect.left) / self.scale,
+            f64::from(rect.top) / self.scale,
+            f64::from(rect.right - rect.left) / self.scale,
+            f64::from(rect.bottom - rect.top) / self.scale,
         )
+    }
+
+    fn pixels(&self, frame: LogicalRect) -> RECT {
+        let left = (frame.x * self.scale).round() as i32;
+        let top = (frame.y * self.scale).round() as i32;
+        RECT {
+            left,
+            top,
+            right: left + (frame.width * self.scale).round() as i32,
+            bottom: top + (frame.height * self.scale).round() as i32,
+        }
     }
 }
 
@@ -104,12 +127,7 @@ pub fn geometry(coordinator: &AppCoordinator, window: &WindowId) -> Option<Windo
         if unsafe { GetWindowRect(hwnd, &raw mut rect) == 0 } {
             return None;
         }
-        let frame = LogicalRect::new(
-            f64::from(rect.left),
-            f64::from(rect.top),
-            f64::from(rect.right - rect.left),
-            f64::from(rect.bottom - rect.top),
-        );
+        let frame = Desktop::for_window(hwnd)?.logical(rect);
         let zoomed = !full_screen && unsafe { IsZoomed(hwnd) != 0 };
         let miniaturized = unsafe { IsIconic(hwnd) != 0 };
         let visible = unsafe { IsWindowVisible(hwnd) != 0 };
@@ -148,16 +166,18 @@ pub fn set_frame(
     if !frame.is_usable(MAX_FRAME_COORDINATE) {
         return Err(FrameOpError::InvalidFrame);
     }
-    let bounds = virtual_screen();
-    if bounds.width > 0.0 && bounds.height > 0.0 && bounds.overlap_area(frame) <= 0.0 {
-        return Err(FrameOpError::Offscreen);
-    }
     let handle = coordinator
         .registered_app_window(window)
         .ok_or(FrameOpError::Unsupported)?;
     let hwnd: HWND = handle.as_ptr();
-    if unsafe { IsWindow(hwnd) == 0 } {
-        return Err(FrameOpError::NotOnScreen);
+    let rect = Desktop::for_window(hwnd)
+        .ok_or(FrameOpError::NotOnScreen)?
+        .pixels(frame);
+    if rect.left >= rect.right || rect.top >= rect.bottom {
+        return Err(FrameOpError::InvalidFrame);
+    }
+    if unsafe { MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) }.is_null() {
+        return Err(FrameOpError::Offscreen);
     }
     if unsafe { IsZoomed(hwnd) != 0 || IsIconic(hwnd) != 0 } {
         unsafe {
@@ -168,10 +188,10 @@ pub fn set_frame(
         SetWindowPos(
             hwnd,
             std::ptr::null_mut(),
-            frame.x.round() as i32,
-            frame.y.round() as i32,
-            frame.width.round() as i32,
-            frame.height.round() as i32,
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
             SWP_NOZORDER | SWP_NOACTIVATE,
         ) != 0
     };
@@ -290,3 +310,20 @@ pub fn handoff_closed(_window: &WindowId) {}
 pub fn handoff_disarm(_window: &WindowId) {}
 
 pub fn handoff_app_link_opened_from(_tab: Option<ardia_state::TabId>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_round_trip_at_the_window_display_scale() {
+        let desktop = Desktop { scale: 1.5 };
+        let frame = LogicalRect::new(-600.0, 200.0, 500.0, 400.0);
+        let rect = desktop.pixels(frame);
+        assert_eq!(
+            [rect.left, rect.top, rect.right, rect.bottom],
+            [-900, 300, -150, 900]
+        );
+        assert_eq!(desktop.logical(rect), frame);
+    }
+}

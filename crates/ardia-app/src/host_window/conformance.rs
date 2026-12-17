@@ -323,3 +323,29 @@ fn app_window_handles_stay_isolated_per_coordinator_and_clear_on_close() {
     first.unregister_app_window(&w);
     assert_eq!(first.registered_app_window(&w), None);
 }
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn linux_geometry_follows_gpui_bounds_and_visibility(cx: &mut gpui::TestAppContext) {
+    use ardia_ui::UiHost;
+
+    let app = coordinator("hw-linux");
+    let id = app.focused_window().expect("initial window");
+    let handle = cx.update(|cx| {
+        let handle =
+            crate::shell::open_placeholder(cx, &app, Some(id.clone()), "Ardia", None).unwrap();
+        app.register_gpui_window(id.clone(), handle);
+        super::linux::observe(&app, &id, handle, cx);
+        handle
+    });
+    assert!(super::is_visible(&app, &id));
+    cx.simulate_window_resize(handle, gpui::size(gpui::px(910.), gpui::px(641.)));
+    let frame = super::geometry(&app, &id).unwrap().frame;
+    assert_eq!((frame.width, frame.height), (910., 641.));
+    cx.simulate_window_visibility_change(handle, gpui::WindowVisibility::Hidden);
+    assert!(!super::is_visible(&app, &id));
+    cx.simulate_window_visibility_change(handle, gpui::WindowVisibility::Visible);
+    assert!(super::is_visible(&app, &id));
+    app.unregister_gpui_bridge(&id);
+    assert!(super::geometry(&app, &id).is_none());
+}
