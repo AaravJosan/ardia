@@ -421,6 +421,7 @@ settings! {
     show_top_app_badges: "showTopAppBadges" => bool = false, any, true;
     show_tab_hover_menu: "showTabHoverMenu" => bool = true, any, true;
     show_full_url_in_tab_hover_menu: "showFullUrlInTabHoverMenu" => bool = false, any, true;
+    keep_loaded_tabs_in_collapsed_groups: "keepLoadedTabsInCollapsedGroups" => bool = false, any, true;
     closed_top_app_tiles: "closedTopAppTiles" => bool = true, any, true;
     top_app_folders: "topAppFolders" => bool = true, any, true;
     tab_hold: "tabHold" => TabHold = TabHold::Group, any, true;
