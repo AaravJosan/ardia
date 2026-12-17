@@ -134,6 +134,7 @@ struct SearchFieldControls {
 
 struct SearchFieldContent: View {
   let query: SearchQuery
+  let commandBar: Bool
   let wantsFocus: Bool
   let selectAllToken: Int
   let fontScale: CGFloat
@@ -176,10 +177,13 @@ struct SearchFieldContent: View {
       }
       Group {
         if !query.text.isEmpty {
-          Button("Clear Text", systemImage: "xmark.circle.fill", action: controls.clear)
-            .font(.system(size: SearchGeometry.accessoryGlyph))
-            .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-            .padding(.trailing, SearchGeometry.clearGap)
+          Button(action: controls.clear) {
+            Label("Clear Text", systemImage: "xmark.circle.fill")
+              .font(.system(size: SearchGeometry.accessoryGlyph))
+              .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+              .contentShape(.rect)
+          }
+          .padding(.trailing, commandBar ? SearchGeometry.accessorySpacing : 0)
         } else if showsVoice {
           Button("Voice Search", systemImage: "mic", action: controls.voice)
             .font(.system(size: SearchGeometry.accessoryGlyph))
