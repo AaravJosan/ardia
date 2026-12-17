@@ -993,6 +993,10 @@ pub const ROWS: &[Row] = &[
         .says("Its shortcut works while another app is in front.")
         .keys("global shortcut global hotkey hotkey shortcut any app other apps system wide option command n new little ardia window in front")
         .when(When::GlobalShortcut, ""),
+    row("tabs.littleArdiaStaysOnTop", Tabs, "Links", "Keep Little Ardia on top of other apps", Toggle("littleArdiaStaysOnTop"))
+        .says("Off, it goes behind the app you click, like any other window.")
+        .keys("always on top float floating in front stays on top keep window on top behind little arc little ardia normal window focus")
+        .when(MAC_ONLY, ""),
     row("tabs.peekLinksToOtherSites", Tabs, "Links", "Links to other sites open in", Control::Custom(C::PeekOtherSites))
         .explains("From Top Apps and pinned tabs.")
         .keys("peek preview external links other sites pinned pinned tabs top apps favorites glance arc zen gmail target blank"),

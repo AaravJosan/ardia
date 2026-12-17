@@ -80,6 +80,9 @@ Ardia never creates the folder. `ardia config init` does, or the user does.
 - `dragWindowFromAnySite` (`false`) lets a drag on a blank part of the top 54 pt of any http or https page move the
   window on the Mac, whatever the page frame is. Off, that works only on borderless pages and plain layout elements.
   Links, buttons, text, images and anything the page drags or listens to for the mouse keep the press.
+- `littleArdiaStaysOnTop` (`true`, this Mac only) controls Settings › Tabs › Links › Keep Little Ardia on top of
+  other apps. Set it to `false` to open new Little Ardia windows at the normal level. Existing windows keep their
+  level. Use Window › Keep Window on Top to change an individual window.
 - `appIconTintWithTheme` (`true`; this Mac only, not synced) is Settings › Appearance › Look › Tint the Default icon
   with the profile color, shown on the Mac under App Icon. On, the Winter (default) Dock icon takes the active
   profile's theme color and follows profile switches. Off, it stays the neutral icon that ships with Ardia across
