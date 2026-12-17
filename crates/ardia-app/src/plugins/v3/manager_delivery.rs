@@ -29,6 +29,14 @@ impl Manager {
         }
     }
 
+    pub(crate) fn try_begin_official_install(&self, name: &str) -> Option<Arc<AtomicBool>> {
+        use std::collections::btree_map::Entry;
+        match self.official_installs.lock().entry(name.to_owned()) {
+            Entry::Occupied(_) => None,
+            Entry::Vacant(slot) => Some(Arc::clone(slot.insert(Arc::default()))),
+        }
+    }
+
     pub(in super::super) fn begin_official_install(&self, name: &str) -> Arc<AtomicBool> {
         let cancel = Arc::new(AtomicBool::new(false));
         let earlier = self
@@ -84,6 +92,9 @@ impl Manager {
                 return Err(official::TAMPERED_OFFICIAL.into());
             }
             return Ok(None);
+        }
+        if migrate::legacy_installed(&self.config.data_dir, name) {
+            return Err(official::ALREADY_INSTALLED.into());
         }
         let downloaded = official::download(&package, transport)?;
         let _serial = self.lifecycle.lock();

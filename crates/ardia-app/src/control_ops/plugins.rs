@@ -36,11 +36,11 @@ fn install_official(c: &AppCoordinator, connection: u64, params: Value, done: Do
     if manager.commands_paused() {
         return done(Err(refused(safe_mode::SAFE_MODE_ON)));
     }
-    if manager.installing_official(name) {
+    let Some(cancel) = manager.try_begin_official_install(name) else {
         return done(Err(refused("This plugin is already being installed.")));
-    }
+    };
     let request = crate::request_ticket::ControlRequest::capture(c, connection);
-    let delivery = install_in_background(&manager, name, OfficialInstall::Control(request));
+    let delivery = install_in_background(&manager, name, OfficialInstall::Control(request), cancel);
     later(c, done, async move {
         delivery
             .await

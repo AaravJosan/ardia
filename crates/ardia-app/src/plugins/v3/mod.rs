@@ -232,7 +232,8 @@ pub fn deliver_official_in_background(
     name: &str,
     turn_on: bool,
 ) -> futures::channel::oneshot::Receiver<Result<bool, String>> {
-    install_in_background(manager, name, OfficialInstall::Settings { turn_on })
+    let cancel = manager.begin_official_install(name);
+    install_in_background(manager, name, OfficialInstall::Settings { turn_on }, cancel)
 }
 
 pub(crate) enum OfficialInstall {
@@ -244,9 +245,9 @@ pub(crate) fn install_in_background(
     manager: &Arc<Manager>,
     name: &str,
     install: OfficialInstall,
+    cancel: Arc<AtomicBool>,
 ) -> futures::channel::oneshot::Receiver<Result<bool, String>> {
     let (answer, reply) = futures::channel::oneshot::channel();
-    let cancel = manager.begin_official_install(name);
     let cancel_for_thread = Arc::clone(&cancel);
     let worker = Arc::clone(manager);
     let transport = manager.official_download();
