@@ -52,24 +52,26 @@ pub fn recheck_files() {
     crate::primitives::file_drag::forget_verdicts();
 }
 
-pub(super) fn recheck_when_finished_changed(list: &DownloadList) {
-    let finished: Vec<(DownloadId, String)> = list
+pub(super) fn recheck_when_finished_changed(list: &DownloadList) -> bool {
+    let finished = list
         .items()
         .iter()
         .filter(|download| download.state == DownloadState::Finished)
-        .map(|download| (download.id.clone(), download.path.clone()))
-        .collect();
-    let changed = FINISHED.with(|cell| {
-        let mut known = cell.borrow_mut();
-        let changed = *known != finished;
-        if changed {
-            *known = finished;
+        .map(|download| (&download.id, &download.path));
+    let changed = FINISHED.with_borrow_mut(|known| {
+        let previous = known.iter().map(|(id, path)| (id, path));
+        if previous.eq(finished.clone()) {
+            return false;
         }
-        changed
+        *known = finished
+            .map(|(id, path)| (id.clone(), path.clone()))
+            .collect();
+        true
     });
     if changed {
         recheck_files();
     }
+    changed
 }
 
 pub fn recheck_file(path: &str) {

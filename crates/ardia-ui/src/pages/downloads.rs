@@ -175,6 +175,8 @@ pub fn shown_downloads(state: &BrowserState, window: &WindowId) -> ShownDownload
         {
             return memo.shown.clone();
         }
+        let recheck = previous.is_none_or(|memo| !Arc::ptr_eq(&memo.list, &state.downloads))
+            && recheck_when_finished_changed(&state.downloads);
         let items: Rc<[Arc<Download>]> = if scope.is_some() {
             let by_id: HashMap<_, _> = previous
                 .map_or(&[][..], |memo| &memo.shown.items[..])
@@ -186,30 +188,45 @@ pub fn shown_downloads(state: &BrowserState, window: &WindowId) -> ShownDownload
                 .items()
                 .iter()
                 .filter(|download| download_visible_in(state, download, window))
-                .map(|download| match by_id.get(&download.id) {
-                    Some(&row) if **row == *download => Arc::clone(row),
-                    _ => Arc::new(download.clone()),
+                .map(|download| {
+                    let old = by_id.get(&download.id).copied();
+                    let reused = old.filter(|row| row.as_ref() == download);
+                    if recheck || reused.is_none() {
+                        known_file(download);
+                    }
+                    reused
+                        .cloned()
+                        .unwrap_or_else(|| Arc::new(download.clone()))
                 })
                 .collect()
         } else {
             Rc::from([])
         };
-        let keys = items
-            .iter()
-            .map(|download| SharedString::from(download.id.to_string()))
-            .collect();
+        let stable = previous.map(|memo| &memo.shown).filter(|shown| {
+            items.len() == shown.items.len()
+                && items.iter().zip(shown.items.iter()).all(|(a, b)| {
+                    Arc::ptr_eq(a, b)
+                        || (a.id == b.id
+                            && a.filename == b.filename
+                            && a.url == b.url
+                            && a.is_active() == b.is_active())
+                })
+        });
+        let (keys, revision) = if let Some(shown) = stable {
+            (Rc::clone(&shown.keys), shown.revision)
+        } else {
+            let keys = items
+                .iter()
+                .map(|download| SharedString::from(download.id.to_string()))
+                .collect();
+            (keys, virtual_list::next_revision())
+        };
         let shown = ShownDownloads {
             held: items.iter().any(|download| awaits_keep(download)),
             items,
             keys,
-            revision: virtual_list::next_revision(),
+            revision,
         };
-        if previous.is_none_or(|memo| !Arc::ptr_eq(&memo.list, &state.downloads)) {
-            recheck_when_finished_changed(&state.downloads);
-        }
-        for download in shown.items.iter() {
-            known_file(download);
-        }
         memos.retain(|id, _| state.window(id.as_str()).is_some());
         memos.insert(
             window.clone(),
@@ -1162,6 +1179,8 @@ mod tests {
         Arc::make_mut(&mut state.downloads).upsert(active);
         let after = shown_downloads(&state, &window);
 
+        assert_eq!(before.revision, after.revision);
+        assert!(Rc::ptr_eq(&before.keys, &after.keys));
         assert!(Arc::ptr_eq(&before.items[1], &after.items[1]));
         assert!(!Arc::ptr_eq(&before.items[0], &after.items[0]));
         assert_eq!(after.items[0].received, before.items[0].received + 1.0);
