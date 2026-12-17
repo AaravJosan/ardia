@@ -118,6 +118,7 @@ impl LaunchOptions {
             disk_cache_size_switch(),
         ];
         if cfg!(target_os = "macos") {
+            args.push("--enable-features=AlignWakeUps,TimerSlackMac".into());
             args.push(format!("--disable-features={PWA_NAVIGATION_CAPTURING}"));
         }
         if self.native_share_picker {
