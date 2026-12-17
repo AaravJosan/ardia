@@ -37,8 +37,8 @@ void ControlMeasurements() {
              Near(layout.replay.centre_x(), 112) && Near(layout.forward.centre_x(), 208),
          "skips are 30pt circles 48pt either side", 320, 180);
   Expect(Near(layout.track.x, 16) && Near(layout.track.right(), 304) &&
-             Near(layout.track.centre_y(), 164) && Near(layout.track.height, 3),
-         "the 3pt line spans the bottom with 16pt insets", 320, 180);
+             Near(layout.track.centre_y(), 164) && Near(layout.track.height, 4),
+         "the 4pt line spans the bottom with 16pt insets", 320, 180);
   Expect(Near(layout.scrub.height, 20) && Near(layout.scrub.centre_y(), layout.track.centre_y()) &&
              Near(layout.scrub.x, layout.track.x) && Near(layout.scrub.right(), layout.track.right()),
          "the scrub target surrounds the entire line", 320, 180);
