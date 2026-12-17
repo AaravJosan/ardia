@@ -384,7 +384,10 @@ def attributes_before(text, offset):
     while start > 0:
         previous = text.rfind("\n", 0, start - 1) + 1
         line = text[previous:start - 1].strip()
-        if not unclosed and (line.endswith(";") or not (line.startswith("#[") or line.endswith("]"))):
+        if not unclosed and (
+            not (line.startswith("#[") or line.endswith("]"))
+            or re.search(r"[;}]\s*(?://.*|/\*.*\*/)?$", line)
+        ):
             break
         unclosed += line.count("]") - line.count("[")
         lines.insert(0, line)

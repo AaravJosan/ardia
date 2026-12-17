@@ -489,12 +489,8 @@ def inline_mod_spans(text):
     return spans
 
 
-def enclosing_mod_prefix(base_mod, spans, pos):
-    parts = [base_mod] if base_mod else []
-    for start, end, name in spans:
-        if start < pos < end:
-            parts.append(name)
-    return "::".join(parts)
+def enclosing_mod_parts(spans, pos):
+    return [name for start, end, name in spans if start < pos < end]
 
 
 def module_prefix_for(root, filepath):
@@ -507,35 +503,50 @@ def module_prefix_for(root, filepath):
 
 def resolve_mod_prefixes(root, files, platform=None):
     planner = planner_cfg_helpers()
-    prefixes = {filepath.resolve(): module_prefix_for(root, filepath) for filepath in files}
-    edges = []
-    for filepath in files:
-        text = filepath.read_text(encoding="utf-8")
-        if "#[path" not in text and "#[cfg_attr" not in text:
+    root = root.resolve()
+    parents = {filepath.resolve(): set() for filepath in files}
+    for owner in parents:
+        text = owner.read_text(encoding="utf-8")
+        declarations = [match for match in planner.MODULE.finditer(text) if match[2] == ";"]
+        if not declarations:
             continue
-        owner = filepath.resolve()
-        for match in PATH_MOD_DECL.finditer(text):
-            attrs, name = match.groups()
+        folder = owner.parent if owner.stem in {"mod", "lib", "main"} else owner.with_suffix("")
+        spans = inline_mod_spans(text)
+        for match in declarations:
+            name = match[1]
+            attrs = planner.attributes_before(text, match.start())
+            enclosing = enclosing_mod_parts(spans, match.start())
+            scope = folder.joinpath(*enclosing)
             for rel, platforms in planner.module_paths(attrs):
-                if not rel or (platform and platform not in platforms):
+                if not platforms or (platform and platform not in platforms):
                     continue
-                candidate = (filepath.parent / rel).resolve()
-                if not candidate.exists():
-                    alt = (filepath.parent / filepath.stem / rel).resolve()
-                    if alt.exists():
-                        candidate = alt
-                if candidate in prefixes:
-                    edges.append((owner, candidate, name))
-    for _ in range(len(edges) + 1):
-        changed = False
-        for owner, target, name in edges:
-            parent = prefixes[owner]
-            mapped = f"{parent}::{name}" if parent else name
-            if prefixes[target] != mapped:
-                prefixes[target] = mapped
-                changed = True
-        if not changed:
-            break
+                if rel:
+                    candidate = ((scope if enclosing else owner.parent) / rel).resolve()
+                    if candidate not in parents:
+                        candidate = (scope / rel).resolve()
+                else:
+                    candidate = scope / f"{name}.rs"
+                    if candidate not in parents:
+                        candidate = scope / name / "mod.rs"
+                if candidate in parents:
+                    parents[candidate].add((owner, "::".join([*enclosing, name])))
+
+    prefixes = {}
+
+    def resolve(path, visiting):
+        if path in visiting:
+            return set()
+        if path not in prefixes:
+            mapped = {
+                f"{parent}::{name}" if parent else name
+                for owner, name in parents[path]
+                for parent in resolve(owner, visiting | {path})
+            }
+            prefixes[path] = mapped or {module_prefix_for(root, path)}
+        return prefixes[path]
+
+    for path in parents:
+        resolve(path, set())
     return prefixes
 
 
@@ -580,47 +591,48 @@ def scan_source_tree(root, platform):
     if not root.exists():
         return prefixes, direct_tests
     files = [root] if root.is_file() else sorted(root.rglob("*.rs"))
-    mod_prefixes = {root.resolve(): ""} if root.is_file() else resolve_mod_prefixes(root, files, platform)
+    mod_prefixes = {root.resolve(): {""}} if root.is_file() else resolve_mod_prefixes(root, files, platform)
     for filepath in files:
         text = filepath.read_text(encoding="utf-8")
         if "cfg" not in text and not (platform == "windows" and "include_str!" in text):
             continue
-        base_mod = mod_prefixes[filepath.resolve()]
+        bases = mod_prefixes[filepath.resolve()]
         spans = inline_mod_spans(text)
+
+        def owners(pos, *suffix):
+            parts = enclosing_mod_parts(spans, pos)
+            for base in bases:
+                yield "::".join(filter(None, (base, *parts, *suffix)))
+
         if "cfg_attr" in text and "path" in text:
             for match in PATH_MOD_DECL.finditer(text):
                 attrs, name = match.groups()
                 if "cfg_attr" not in attrs:
                     continue
                 if any(targets != planner.ALL_OS and platform in targets for _, targets in planner.module_paths(attrs)):
-                    owner = enclosing_mod_prefix(base_mod, spans, match.start())
-                    prefixes.add(f"{owner}::{name}::" if owner else f"{name}::")
+                    prefixes.update(f"{owner}::" for owner in owners(match.start(), name))
         for match in cfg_attr.finditer(text):
             if platform not in planner.cfg_platforms(match.group(2)):
                 continue
             if match.group(1) == "!":
-                prefixes.add(f"{base_mod}::" if base_mod else "")
+                prefixes.update(f"{base}::" if base else "" for base in bases)
                 break
             followed = mod_after.match(text, match.end())
             if followed:
-                name = followed.group(1)
-                owner = enclosing_mod_prefix(base_mod, spans, match.start())
-                sub = f"{owner}::{name}::" if owner else f"{name}::"
-                prefixes.add(sub)
+                prefixes.update(f"{owner}::" for owner in owners(match.start(), followed.group(1)))
         if "macro_rules!" in text and f'cfg!(target_os = "{platform}")' in text:
-            prefixes.add(f"{base_mod}::" if base_mod else "")
+            prefixes.update(f"{base}::" if base else "" for base in bases)
         for match in TEST_FN.finditer(text):
             attrs, fn_name = match.group(1), match.group(2)
             if not TEST_ATTR.search(attrs):
                 continue
-            owner = enclosing_mod_prefix(base_mod, spans, match.start())
             if text_has_platform_cfg(attrs, platform):
-                direct_tests.add((owner, fn_name))
+                direct_tests.update((owner, fn_name) for owner in owners(match.start()))
                 continue
             open_pos = text.find("{", match.end())
             body = brace_body(text, open_pos) if open_pos != -1 else ""
             if text_has_platform_cfg(body, platform) or (platform == "windows" and re.search(r'include_str!\("[^"]*scripts/(windows/|release/windows-)', body)):
-                direct_tests.add((owner, fn_name))
+                direct_tests.update((owner, fn_name) for owner in owners(match.start()))
     return prefixes, direct_tests
 
 
