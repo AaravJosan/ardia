@@ -145,7 +145,7 @@ internal fun SettingsFrame(
     title: String,
     back: (() -> Unit)?,
     close: (() -> Unit)?,
-    bottomBar: @Composable () -> Unit = {},
+    bottomBar: (@Composable () -> Unit)? = null,
     scrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -170,14 +170,16 @@ internal fun SettingsFrame(
                 scrollBehavior = scrollBehavior,
             )
         },
-        bottomBar = bottomBar,
+        bottomBar = { bottomBar?.invoke() },
     ) { innerPadding ->
+        val body = Modifier.fillMaxSize()
+        val scrollable = if (bottomBar == null) {
+            body.verticalScroll(scrollState).padding(innerPadding)
+        } else {
+            body.padding(innerPadding).verticalScroll(scrollState)
+        }
         Column(
-            Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(scrollState)
-                .padding(bottom = Spacing.section),
+            scrollable.padding(bottom = Spacing.section),
             content = content,
         )
     }

@@ -36,11 +36,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.ardia.android.BuildConfig
 import com.ardia.android.browse.Browser
 import com.ardia.android.sync.AndroidSync
@@ -60,12 +63,12 @@ private class RootEntry(
     val keywords: String = "",
 )
 
-private fun homeRows(sync: AndroidSync?) = listOfNotNull(
+private fun homeRows(sync: AndroidSync?, canAskDefault: Boolean) = listOfNotNull(
     sync?.let {
         val drive = if (it.offersGoogleDrive) " Google Drive" else ""
         RootEntry(SettingsPane.Sync, SettingsBadgeTints.sky, ArdiaSymbols.macbookAndIphone, "connect pair devices folder recovery phrase QR code$drive")
     },
-    RootEntry(SettingsPane.General, SettingsBadgeTints.blue, ArdiaSymbols.gear, "default browser open app links privacy clear data on exit share anonymous usage stats set up again"),
+    RootEntry(SettingsPane.General, SettingsBadgeTints.blue, ArdiaSymbols.gear, "open app links privacy clear data on exit share anonymous usage stats set up again" + if (canAskDefault) " default browser" else ""),
     RootEntry(SettingsPane.Passwords, SettingsBadgeTints.green, ArdiaSymbols.lockFill, "autofill save logins biometrics fingerprint screen lock"),
     RootEntry(SettingsPane.Tabs, SettingsBadgeTints.amber, ArdiaSymbols.squareOnSquare, "tab view grid stack archive inactive archived export open"),
     RootEntry(SettingsPane.Appearance, SettingsBadgeTints.peach, null, "color light dark mode interface style classic material you wallpaper dynamic colors bar tint"),
@@ -80,12 +83,15 @@ private val wordBreak = Regex("\\s+")
 
 @Composable
 private fun settingsRows(browser: Browser, sync: AndroidSync?, query: String): List<RootEntry> {
-    val rows = remember(sync) { homeRows(sync) }
+    val context = LocalContext.current
+    var canAskDefault by remember(context) { mutableStateOf(offeredBrowserRole(context) != null) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canAskDefault = offeredBrowserRole(context) != null }
+    val rows = remember(sync, canAskDefault) { homeRows(sync, canAskDefault) }
+    val appIcon = offeredAppIcon()
     if (query.isBlank()) return rows
     val engines = remember(browser) { browser.store.omnibox.engines().filterNot { it.custom }.joinToString(" ") { it.name } }
     val blocking by browser.blocking.overview.collectAsState()
     val material = LocalMaterialDesign.current
-    val appIcon = offeredAppIcon()
     val talk by browser.reading.talk.collectAsState()
     val voice = if (talk != null) " Talk to Me voice download speed" else ""
     val updates = if (AppUpdates.offered) " updates" else ""
