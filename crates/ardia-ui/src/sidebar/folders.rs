@@ -25,6 +25,11 @@ use crate::sidebar::tab_row::row_id;
 use crate::sidebar::{member_icon, row_look};
 use crate::window::chrome::Chrome;
 
+mod mosaic;
+
+pub(crate) use mosaic::mosaic;
+use mosaic::sized_mosaic;
+
 pub const PANEL_GAP: f32 = ardia_theme::tokens::space::S;
 pub const PANEL_PAD: f32 = ardia_theme::tokens::space::S;
 pub const MOSAIC_CELL: f32 = 14.0;
@@ -176,46 +181,6 @@ pub fn folder_mosaic(c: &Chrome, members: &[Arc<Tab>], width: f32) -> AnyElement
                 cell,
             ))
     })
-}
-
-pub(crate) fn mosaic<T, G: IntoElement>(
-    members: &[T],
-    width: f32,
-    glyph: impl Fn(&T) -> G,
-) -> AnyElement {
-    let height = sidebar::pinned_tile_height();
-    sized_mosaic(members, width, height, MOSAIC_CELL, glyph)
-}
-
-fn sized_mosaic<T, G: IntoElement>(
-    members: &[T],
-    width: f32,
-    height: f32,
-    cell: f32,
-    glyph: impl Fn(&T) -> G,
-) -> AnyElement {
-    div()
-        .w(px(width))
-        .h(px(height))
-        .flex()
-        .flex_col()
-        .justify_around()
-        .children(mosaic_rows(members).into_iter().map(|row| {
-            div()
-                .flex()
-                .items_center()
-                .justify_around()
-                .children(row.iter().map(|member| {
-                    div()
-                        .flex_none()
-                        .size(px(cell))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(glyph(member))
-                }))
-        }))
-        .into_any_element()
 }
 
 pub fn folder_badge(color: gpui::Hsla) -> AnyElement {
