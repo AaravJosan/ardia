@@ -62,8 +62,9 @@ namespace ardiacore {
 
 namespace {
 
-std::string& PageScript() {
-  static base::NoDestructor<std::string> script;
+blink::WebScriptSource& PageScript() {
+  static base::NoDestructor<blink::WebScriptSource> script(
+      blink::WebString(), blink::WebURL(GURL("ardia://page-script")));
   return *script;
 }
 
@@ -146,27 +147,27 @@ class ACPageObserver : public content::RenderFrameObserver,
   }
 
   void RunAtDocumentStart() {
-    if (installed_for_web_ || !IsWebDocument()) {
+    if (installed_for_web_ || installing_ || PageScript().code.IsEmpty() ||
+        !IsWebDocument()) {
       return;
     }
     blink::WebLocalFrame* frame = render_frame()->GetWebFrame();
-    v8::Isolate* isolate = frame->GetAgentGroupScheduler()->Isolate();
-    v8::HandleScope handle_scope(isolate);
+    v8::HandleScope handle_scope(frame->GetAgentGroupScheduler()->Isolate());
     base::WeakPtr<ACPageObserver> alive = weak_factory_.GetWeakPtr();
     v8::Local<v8::Context> context = frame->MainWorldScriptContext();
-    if (!alive || installed_for_web_ || context.IsEmpty()) {
-      return;
+    if (alive && !context.IsEmpty()) {
+      InstallPageScript(context);
     }
-    InstallPageScript(context);
   }
 
   bool IsWebDocument() {
-    const GURL url = render_frame()->GetWebFrame()->GetDocument().Url();
-    return url.SchemeIsHTTPOrHTTPS() || url.SchemeIsFile();
+    const blink::WebURL url = render_frame()->GetWebFrame()->GetDocument().Url();
+    return url.ProtocolIs("http") || url.ProtocolIs("https") ||
+           url.ProtocolIs("file");
   }
 
   void InstallPageScript(v8::Local<v8::Context> context) {
-    if (PageScript().empty() || installing_ || installed_for_web_) {
+    if (installing_ || installed_for_web_ || PageScript().code.IsEmpty()) {
       return;
     }
     installing_ = true;
@@ -185,8 +186,7 @@ class ACPageObserver : public content::RenderFrameObserver,
     receive_.Reset();
     installed_for_web_ = IsWebDocument();
     base::WeakPtr<ACPageObserver> alive = weak_factory_.GetWeakPtr();
-    v8::Local<v8::Value> install = frame->ExecuteScriptAndReturnValue(
-        Source(PageScript(), "ardia://page-script"));
+    v8::Local<v8::Value> install = frame->ExecuteScriptAndReturnValue(PageScript());
     if (!alive || install.IsEmpty() || !install->IsFunction()) {
       return;
     }
@@ -563,7 +563,7 @@ class ACRenderThreadObserver : public content::RenderThreadObserver,
   }
 
   void SetPageScript(const std::string& script) override {
-    PageScript() = script;
+    PageScript().code = blink::WebString::FromUtf8(script);
   }
 
  private:
