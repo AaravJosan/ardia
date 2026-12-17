@@ -7,7 +7,7 @@ import Observation
 
 @Observable
 public final class LiveDeckSource: DeckSource {
-  private typealias Cache = (key: SnapshotKey, order: [MobileTab], snapshot: DeckSnapshot)
+  private typealias Cache = (key: SnapshotKey, order: [MobileTab], spaces: TabSpaces, snapshot: DeckSnapshot)
 
   @ObservationIgnored private let runtime: CoreRuntime
   @ObservationIgnored private weak var model: AppModel?
@@ -85,10 +85,11 @@ public final class LiveDeckSource: DeckSource {
       let revision = cached.key.revision
       if revision == key.revision { return cached.snapshot }
       if let changes = runtime.tabsChanges(after: revision, through: key.revision),
-        let patched = Self.patch(order: cached.order, snapshot: cached.snapshot, revision: revision, changes: changes, host: cachedHost)
+        let patched = Self.patch(
+          order: cached.order, spaces: cached.spaces, snapshot: cached.snapshot, revision: revision, changes: changes, host: cachedHost)
       {
         if hosts.count > 2 * patched.order.count + 32 { rebuildHosts(patched.order) }
-        self.cached = (key, patched.order, patched.snapshot)
+        self.cached = (key, patched.order, cached.spaces, patched.snapshot)
         return patched.snapshot
       }
     }
@@ -97,8 +98,14 @@ public final class LiveDeckSource: DeckSource {
     return fresh.snapshot
   }
 
+  nonisolated private static func belongs(_ spaceId: String?, to spaces: TabSpaces) -> Bool {
+    guard let current = spaces.current, spaces.known.contains(current) else { return true }
+    if let spaceId, spaces.known.contains(spaceId) { return spaceId == current }
+    return spaces.defaultId == current
+  }
+
   nonisolated static func patch(
-    order: [MobileTab], snapshot: DeckSnapshot, revision: UInt64, changes: [TabsChange], host: (String) -> String
+    order: [MobileTab], spaces: TabSpaces, snapshot: DeckSnapshot, revision: UInt64, changes: [TabsChange], host: (String) -> String
   ) -> (order: [MobileTab], snapshot: DeckSnapshot)? {
     var order = order
     var snapshot = snapshot
@@ -109,7 +116,11 @@ public final class LiveDeckSource: DeckSource {
         change.selectedId == snapshot.selectedId
       else { return nil }
       for tab in change.upserted {
-        guard tab.archivedAtMs == nil, let index = order.firstIndex(where: { $0.id == tab.id }) else { return nil }
+        guard tab.archivedAtMs == nil else { return nil }
+        guard let index = order.firstIndex(where: { $0.id == tab.id }) else {
+          if !tab.isPrivate, !belongs(tab.spaceId, to: spaces) { continue }
+          return nil
+        }
         let old = order[index]
         guard old.position == tab.position, old.lastActiveMs == tab.lastActiveMs, old.spaceId == tab.spaceId, old.isPrivate == tab.isPrivate
         else { return nil }
@@ -162,7 +173,7 @@ public final class LiveDeckSource: DeckSource {
       canUnpin: false,
       groups: client.core.tabGroups().list().map(Self.group)
     )
-    return (key.atRevision(deck.revision), order, snapshot)
+    return (key.atRevision(deck.revision), order, deck.spaces, snapshot)
   }
 
   nonisolated static func group(_ group: TabGroup) -> TabGroupEntry {

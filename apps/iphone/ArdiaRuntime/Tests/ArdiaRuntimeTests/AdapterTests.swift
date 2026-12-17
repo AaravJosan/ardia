@@ -175,10 +175,10 @@ struct AdapterTests {
 
 @Suite("Adapter rules with fakes")
 struct AdapterRuleTests {
-  private func deckTab(_ id: String, page: String, position: Double = 1, lastActiveMs: Int64 = 1) -> MobileTab {
+  private func deckTab(_ id: String, page: String, position: Double = 1, lastActiveMs: Int64 = 1, spaceId: String = "unknown") -> MobileTab {
     MobileTab(
       id: id, url: "https://\(page).example/", title: page, createdMs: 1, lastActiveMs: lastActiveMs, archivedAtMs: nil,
-      position: position, spaceId: "unknown", faviconUrl: nil, themeColor: nil, snapshotFile: nil, origin: .typed,
+      position: position, spaceId: spaceId, faviconUrl: nil, themeColor: nil, snapshotFile: nil, origin: .typed,
       receivedKey: nil, receivedFromDevice: nil, pinnedKey: nil, isPrivate: false)
   }
 
@@ -192,6 +192,7 @@ struct AdapterRuleTests {
 
   @Test("Consecutive navigations preserve deck order and the resolved space")
   func patchDeck() throws {
+    let spaces = TabSpaces(current: nil, defaultId: "default", known: ["default"])
     let order = [deckTab("b", page: "second", position: 2), deckTab("a", page: "first")]
     var snapshot = DeckSnapshot(tabs: order.map { LiveDeckSource.tab($0, host: "original") }, selectedId: "a")
     snapshot.tabs[1].spaceId = "default"
@@ -199,7 +200,7 @@ struct AdapterRuleTests {
     let last = deckTab("a", page: "last")
     let change = deckChange(next)
     func host(_ url: String) -> String { URL(string: url)?.host() ?? "" }
-    let patched = try #require(LiveDeckSource.patch(order: order, snapshot: snapshot, revision: 1, changes: [change], host: host))
+    let patched = try #require(LiveDeckSource.patch(order: order, spaces: spaces, snapshot: snapshot, revision: 1, changes: [change], host: host))
     #expect(patched.order == [order[0], next])
     #expect(patched.snapshot.tabs[0] == snapshot.tabs[0])
     #expect(patched.snapshot.tabs[1].title == "next")
@@ -209,13 +210,30 @@ struct AdapterRuleTests {
     #expect(patched.snapshot.canReopen)
 
     let changes = [change, deckChange(last, revision: 3)]
-    let chained = try #require(LiveDeckSource.patch(order: order, snapshot: snapshot, revision: 1, changes: changes, host: host))
+    let chained = try #require(LiveDeckSource.patch(order: order, spaces: spaces, snapshot: snapshot, revision: 1, changes: changes, host: host))
     #expect(chained.order == [order[0], last])
     #expect(chained.snapshot.tabs.map(\.title) == ["second", "last"])
   }
 
+  @Test("The deck skips updates in another space but rejects missing tabs in the default space")
+  func patchSplitDeck() throws {
+    let spaces = TabSpaces(current: "home", defaultId: "home", known: ["home", "work"])
+    let order = [deckTab("a", page: "first", spaceId: "home")]
+    let snapshot = DeckSnapshot(tabs: order.map { LiveDeckSource.tab($0, host: "original") }, selectedId: "a")
+    let work = deckChange(deckTab("b", page: "next", spaceId: "work"))
+    let patched = try #require(LiveDeckSource.patch(order: order, spaces: spaces, snapshot: snapshot, revision: 1, changes: [work], host: { $0 }))
+    #expect(patched.order == order)
+    #expect(patched.snapshot.tabs == snapshot.tabs)
+    #expect(patched.snapshot.canReopen)
+
+    let unknown = deckChange(deckTab("b", page: "next"))
+    let result = LiveDeckSource.patch(order: order, spaces: spaces, snapshot: snapshot, revision: 1, changes: [unknown], host: { $0 })
+    #expect(result == nil)
+  }
+
   @Test("The deck rejects gaps and changes that could alter its membership, selection or order")
   func rejectDeckChanges() {
+    let spaces = TabSpaces(current: nil, defaultId: nil, known: [])
     let order = [deckTab("b", page: "second", position: 2), deckTab("a", page: "first")]
     let snapshot = DeckSnapshot(tabs: order.map { LiveDeckSource.tab($0, host: "original") }, selectedId: "a")
     let next = deckTab("a", page: "next")
@@ -225,7 +243,7 @@ struct AdapterRuleTests {
       deckChange(next, opened: unknown), deckChange(deckTab("a", page: "next", lastActiveMs: 2)),
       deckChange(deckTab("a", page: "next", position: 3)), deckChange(unknown),
     ] {
-      let result = LiveDeckSource.patch(order: order, snapshot: snapshot, revision: 1, changes: [change], host: { $0 })
+      let result = LiveDeckSource.patch(order: order, spaces: spaces, snapshot: snapshot, revision: 1, changes: [change], host: { $0 })
       #expect(result == nil)
     }
   }
