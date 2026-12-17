@@ -343,7 +343,8 @@ final class TalkToMe {
       input: { (override: overrideDirectory(), voice: voice) },
       make: { input in
         if let directory = input.override { return try await TalkSpeaker.load(models: directory, voice: input.voice) }
-        let directory = await Task.detached(priority: .userInitiated) { VoiceDownload.verifiedInstallation() }.value
+        let check = Task.detached(priority: .userInitiated) { VoiceDownload.verifiedInstallation() }
+        let directory = await withTaskCancellationHandler { await check.value } onCancel: { check.cancel() }
         guard !Task.isCancelled, self.isReady else { throw CancellationError() }
         guard let directory else {
           VoiceDownload.remove()

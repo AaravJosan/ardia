@@ -7131,10 +7131,9 @@ This was `docs/ios.md`'s, for main's SwiftUI app; since the clean-up the workflo
     --title <tag> --notes "<model and release it was built from>"
   ```
 
-  Use a new tag (never replace a published asset, since older apps pin its hash), then update `url`, `bytes` and
-  `sha256` in `packages/phone/ios/VoiceDownload.swift` with the new URL and the values `build-voice` printed.
-  Set `manifestSha256` to the SHA-256 of `stage/TalkToMe/bundle.json` under the output directory. Phones that had
-  the old voice download the new one the next time Talk to Me is on.
+  Use a new tag (never replace a published asset, since older apps pin its hash), then update `url`, `bytes`,
+  `sha256` and `manifestSha256` in `packages/phone/ios/VoiceDownload.swift` with the new URL and the values
+  `build-voice` printed. Phones that had the old voice download the new one the next time Talk to Me is on.
 - **The workflow** (`.github/workflows/ios-release.yml`). What each mode touches in App Store Connect:
   - `mode=status` only reads: the app record, App IDs, devices, certificates, profiles, builds, App Store versions
     and review submissions, build uploads and tester groups.
