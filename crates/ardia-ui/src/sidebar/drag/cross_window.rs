@@ -28,28 +28,33 @@ pub fn note_cross_move(
 
 pub fn land_cross(
     window: &WindowId,
-    store: &ardia_state::BrowserStore,
+    store: &Arc<ardia_state::BrowserStore>,
     emit: &Emit,
     win: &mut Window,
     cx: &mut App,
 ) {
-    let moving = with_drag(window.as_str(), |s| s.moving.clone());
     if let Some(tab) = take_surface_drag(window) {
         let position = win.mouse_position();
         if Bounds::new(Point::default(), win.viewport_size()).contains(&position) {
             return;
         }
+        let tabs = carried_tabs(window.as_str(), &tab);
         end(window.as_str());
         let at = crate::scale::logical_point(position);
         let Some(target) = win.pointer_after_release() else {
             return;
         };
+        let source = window.clone();
+        let store = Arc::clone(store);
         let emit = emit.clone();
         win.spawn(cx, async move |cx| {
             let Ok(target) = target.await else { return };
             let _ = cx.update(|win, cx| {
                 let release = surface_release(tab, at, target, cx);
-                emit.send(cross_message(release, &moving), win, cx);
+                let Some(message) = surface_drop(&source, &store.snapshot(), tabs, release) else {
+                    return;
+                };
+                emit.send(message, win, cx);
                 cx.refresh_windows();
             });
         })
@@ -59,8 +64,13 @@ pub fn land_cross(
     let Some(release) = strip_drag::release(window, &store.snapshot().focus_order) else {
         return;
     };
+    let tab = match &release {
+        Release::Across(landing) => &landing.tab,
+        Release::Outside { tab, .. } => tab,
+    };
+    let tabs = carried_tabs(window.as_str(), tab);
     end(window.as_str());
-    emit.send(cross_message(release, &moving), win, cx);
+    emit.send(cross_message(release, tabs), win, cx);
     cx.refresh_windows();
 }
 
@@ -109,10 +119,24 @@ fn surface_index(
     })
 }
 
-fn cross_message(release: Release, moving: &[TabId]) -> Msg {
+fn surface_drop(
+    source: &WindowId,
+    state: &ardia_state::BrowserState,
+    tabs: Vec<TabId>,
+    release: Release,
+) -> Option<Msg> {
+    tabs.iter()
+        .all(|id| {
+            state
+                .tab(id.as_str())
+                .is_some_and(|tab| &tab.window_id == source)
+        })
+        .then(|| cross_message(release, tabs))
+}
+
+fn cross_message(release: Release, tabs: Vec<TabId>) -> Msg {
     match release {
         Release::Across(landing) => {
-            let tabs = carried(moving, &landing.tab);
             let last = tabs.last().cloned().unwrap_or_else(|| landing.tab.clone());
             let index = landing.index.unwrap_or(usize::MAX);
             let mut actions: Vec<Action> = tabs
@@ -127,18 +151,7 @@ fn cross_message(release: Release, moving: &[TabId]) -> Msg {
             actions.push(Action::ActivateTab { tab: last });
             Msg::Stores(actions)
         }
-        Release::Outside { tab, at } => Msg::TearOff {
-            tabs: carried(moving, &tab),
-            at,
-        },
-    }
-}
-
-fn carried(moving: &[TabId], tab: &TabId) -> Vec<TabId> {
-    if moving.len() > 1 && moving.contains(tab) {
-        moving.to_vec()
-    } else {
-        vec![tab.clone()]
+        Release::Outside { at, .. } => Msg::TearOff { tabs, at },
     }
 }
 
@@ -182,6 +195,35 @@ fn strip_target(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn wayland_drop_cancels_when_a_carried_tab_changes_windows(cx: &mut gpui::TestAppContext) {
+        use crate::tests::support::Browser;
+        use ardia_state::windows::WindowKind;
+
+        let source = Browser::open(cx);
+        let first = source.active();
+        let tab = source.new_tab(cx, "https://moved.test/");
+        let other = source.host.open_window(WindowKind::Main, None).unwrap();
+        let drop = |tabs| {
+            let release = Release::Outside {
+                tab: tab.clone(),
+                at: (1800., 100.),
+            };
+            surface_drop(&source.window, &source.state(), tabs, release)
+        };
+        assert!(drop(vec![tab.clone()]).is_some());
+        source.act(
+            cx,
+            Action::MoveTab {
+                tab: tab.clone(),
+                window: other,
+                index: 0,
+            },
+        );
+        assert!(drop(vec![tab.clone()]).is_none());
+        assert!(drop(vec![first, tab.clone()]).is_none());
+    }
 
     #[gpui::test]
     fn wayland_drop_uses_the_entered_window_and_its_local_gap(cx: &mut gpui::TestAppContext) {
