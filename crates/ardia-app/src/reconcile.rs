@@ -301,13 +301,8 @@ pub(crate) fn primary_browser_window(state: &BrowserState) -> Option<WindowId> {
     state
         .focus_order
         .iter()
+        .chain(state.window_order.iter())
         .find(|id| state.window(id.as_str()).is_some_and(|w| w.kind.has_tabs()))
-        .or_else(|| {
-            state
-                .window_order
-                .iter()
-                .find(|id| state.window(id.as_str()).is_some_and(|w| w.kind.has_tabs()))
-        })
         .cloned()
 }
 
@@ -381,11 +376,7 @@ impl AppCoordinator {
                 .load(std::sync::atomic::Ordering::Acquire);
         let shows_before_tabs = show_windows_first && holding_for_primary;
         let primary = primary_browser_window(&state);
-        let only_window = if holding_for_primary {
-            primary.as_ref()
-        } else {
-            None
-        };
+        let only_window = primary.as_ref().filter(|_| holding_for_primary);
         self.open_new_windows(&state, &engine, only_window);
         #[cfg(windows)]
         self.hold_wanted_pages();

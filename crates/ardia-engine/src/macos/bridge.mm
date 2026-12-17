@@ -1659,16 +1659,28 @@ static void MountPendingContainer(Class<ABPendingNativeViewContainers> container
   });
 }
 
+static bool CanStageFromOpener(ArdiaCoreWindow *window, ArdiaCoreTab *tab, ArdiaCoreTab *opener, NSView *outgoing) {
+  if (window.internal || window.automation || window.actedFullScreen || (window.window.styleMask & NSWindowStyleMaskFullScreen)) return false;
+  if (opener.view.superview != outgoing || opener.temporary || tab.temporary || tab.popupFeatures) return false;
+  ArdiaCoreProfile *profile = tab.profile;
+  if (!profile || profile.offTheRecord || profile.destroyed || profile != opener.profile || profile != window.activeProfile) return false;
+  if (!tab.committedInitial || tab.initialDocumentAccessed) return false;
+  NSString *url = tab.url;
+  return [url hasPrefix:@"https://"] || [url hasPrefix:@"http://"];
+}
+
 static void RevealInsertedTab(ArdiaCoreWindow *window, ArdiaCoreTab *tab, ArdiaCoreTab *opener, NSString *disposition) {
-  if (!Hosted() || opener || ![disposition isEqualToString:@"foreground_tab"]) return;
+  if (!Hosted() || ![disposition isEqualToString:@"foreground_tab"]) return;
   NSView *page = tab.view, *host = window.hostView;
   if (!page || page.superview || page.window || !host.window.visible) return;
   NSView *outgoing = SoleShownPageContainer(host);
   if (!outgoing) return;
   if (Class<ABPendingNativeViewContainers> containers = PendingContainers()) {
+    if (opener && !CanStageFromOpener(window, tab, opener, outgoing)) return;
     MountPendingContainer(containers, tab, page, host, outgoing.frame);
     return;
   }
+  if (opener) return;
   ABEarlyReveal *reveal = [[ABEarlyReveal alloc] initWithFrame:outgoing.frame];
   reveal.wantsLayer = YES;
   reveal.alphaValue = 0;
