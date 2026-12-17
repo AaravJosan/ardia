@@ -277,7 +277,17 @@ void ArdiaProgressBar::OnMouseCaptureLost() {
 }
 
 ui::Cursor ArdiaProgressBar::GetCursor(const ui::MouseEvent& event) {
+#if BUILDFLAG(IS_MAC)
+  const bool starting_drag = event.type() == ui::EventType::kMousePressed &&
+                             event.IsOnlyLeftMouseButton();
+  if (starting_drag ||
+      (dragging_ && event.type() != ui::EventType::kMouseReleased)) {
+    return ui::mojom::CursorType::kGrabbing;
+  }
+  return ui::mojom::CursorType::kGrab;
+#else
   return ui::mojom::CursorType::kHand;
+#endif
 }
 
 double ArdiaProgressBar::FractionAt(int x) const {

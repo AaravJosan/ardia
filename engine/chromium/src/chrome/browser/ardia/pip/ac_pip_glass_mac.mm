@@ -261,7 +261,7 @@ NSImage* Symbol(NSArray<NSString*>* names,
 }
 
 - (void)showGlyphs {
-  const CGFloat scale = _layout.centre_scale;
+  const CGFloat centre_size = std::round(18 * _layout.centre_scale);
   [_close setGlyph:Symbol(@[ @"xmark" ], 11, NSFontWeightSemibold)];
   [_backToTab setGlyph:Symbol(@[ @"pip.exit", @"arrow.up.left.square" ], 12,
                               NSFontWeightMedium)];
@@ -271,14 +271,13 @@ NSImage* Symbol(NSArray<NSString*>* names,
       : _state.playback == ArdiaPipGlassState::Playback::kEnded
           ? @[ @"arrow.counterclockwise" ]
           : @[ @"play.fill" ];
-  [_playPause setGlyph:Symbol(centre, std::round(18 * scale),
-                              NSFontWeightRegular)];
+  [_playPause setGlyph:Symbol(centre, centre_size, NSFontWeightRegular)];
   [_replay setGlyph:Symbol(@[ @"10.arrow.trianglehead.counterclockwise",
                               @"gobackward.10" ],
-                           std::round(15 * scale), NSFontWeightMedium)];
+                           centre_size, NSFontWeightSemibold)];
   [_forward setGlyph:Symbol(@[ @"10.arrow.trianglehead.clockwise",
                                @"goforward.10" ],
-                            std::round(15 * scale), NSFontWeightMedium)];
+                            centre_size, NSFontWeightSemibold)];
   const BOOL centre_shown = _state.centre_controls;
   _playPause.hidden = !centre_shown || !_state.play_pause;
   const BOOL skip_shown = centre_shown && _state.show_details && _layout.shows_skip;
