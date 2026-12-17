@@ -1,5 +1,7 @@
 mod backpressure;
 
+use std::time::Duration;
+
 use super::super::{
     MAX_WS_SEND_MESSAGE_BYTES, MAX_WS_SEND_QUEUE_BYTES, MAX_WS_WRITE_BUFFER_BYTES,
     WS_MESSAGE_OVERHEAD, WS_MESSAGE_TOO_BIG, send_on,

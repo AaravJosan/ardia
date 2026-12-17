@@ -10,7 +10,7 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ardia_shell::Responder;
 use base64::Engine as _;
@@ -161,11 +161,11 @@ fn send_outgoing<S: Read + Write>(
 fn wait_outgoing_slice(
     outgoing: &Receiver<Outgoing>,
     outbox: &mut Outbox,
-    timeout: Duration,
+    timeout: std::time::Duration,
     want_write: bool,
 ) {
     let slice = if want_write {
-        timeout.min(Duration::from_millis(10))
+        timeout.min(std::time::Duration::from_millis(10))
     } else {
         timeout
     };
