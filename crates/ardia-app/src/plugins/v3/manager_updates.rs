@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use super::super::official::{self, InstallSource::Update};
+use super::super::official;
 use super::Manager;
 use crate::plugins::official::{
     CANCELLED, Download, FetchFailure, HttpDownload, Limits, copy_local, instance_source,
@@ -89,7 +89,7 @@ impl Manager {
         self.env.changed();
         let updated = match official::read_receipts(&self.config.data_dir).remove(name) {
             Some(seen) => self
-                .download_and_install(name, transport, Arc::clone(&cancel), Update(&seen))
+                .download_and_install(name, transport, Arc::clone(&cancel), Some(&seen))
                 .map(Some),
             None => Err(CHANGED_WHILE_UPDATING.to_owned()),
         };

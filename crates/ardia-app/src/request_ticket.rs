@@ -60,6 +60,8 @@ impl ControlRequest {
         if self.connection == 0 {
             return commit();
         }
+        let gate = app.control_gate();
+        let _changing = gate.approvals_changing.lock();
         app.while_connected(self.connection, || {
             app.store().while_cli_control_enabled(commit)
         })??

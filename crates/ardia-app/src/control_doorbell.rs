@@ -618,7 +618,7 @@ pub struct ControlGate {
     recheck_armed: AtomicBool,
     served_programs: AtomicBool,
     approvals_seen_ms: AtomicU64,
-    approvals_changing: Mutex<()>,
+    pub(crate) approvals_changing: Mutex<()>,
 }
 
 impl Default for ControlGate {
@@ -2419,7 +2419,9 @@ mod tests {
         let request = crate::request_ticket::ControlRequest::capture(&app, 41);
         let gate = app.control_gate();
         assert_eq!(
-            request.while_admitted(|| gate.state.try_lock().is_none()),
+            request
+                .while_admitted(|| gate.state.try_lock().is_none()
+                    && gate.approvals_changing.try_lock().is_none()),
             Some(true)
         );
         app.control_closed(41);

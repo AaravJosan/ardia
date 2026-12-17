@@ -255,28 +255,24 @@ pub(crate) fn install_in_background(
         "ardia-plugins-v3-official",
         crate::counted::token(),
         move || {
-            let answer = std::cell::Cell::new(Some(answer));
-            let finish = |result| {
-                if let Some(answer) = answer.take() {
-                    worker.end_official_install(&plugin, &cancel_for_thread);
-                    let _ = answer.send(result);
-                }
-            };
             let token = Arc::clone(&cancel_for_thread);
+            let mut discover = false;
             let delivered = match install {
                 OfficialInstall::Settings { turn_on } => worker
                     .deliver_official_with_cancel(&plugin, transport.as_ref(), token)
                     .map(|_| turn_on && worker.turn_on_installed_official(&plugin, None)),
                 OfficialInstall::Control(request) => worker
-                    .update_official_with_cancel(
-                        &plugin,
-                        transport.as_ref(),
-                        token,
-                        official::InstallSource::Control(&request, &|| finish(Ok(false))),
-                    )
-                    .map(|_| false),
+                    .install_from_control(&plugin, transport.as_ref(), token, &request)
+                    .map(|installed| {
+                        discover = installed.is_some();
+                        false
+                    }),
             };
-            finish(delivered);
+            worker.end_official_install(&plugin, &cancel_for_thread);
+            let _ = answer.send(delivered);
+            if discover {
+                worker.discover();
+            }
             worker.notify_changed();
         },
     );

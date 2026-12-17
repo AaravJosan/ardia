@@ -2368,7 +2368,7 @@
     {
       "id": "rust-socket-area:plugins",
       "source": "socket",
-      "guard": "An approved control connection can request an install by name only. Ardia's catalog supplies the URL and SHA-256. The installer verifies the archive, rechecks the request ticket and connection before publication, and writes its receipt without migrating or granting access. Plugin browser calls cannot request installs.",
+      "guard": "An approved control connection can request an install by name only. Ardia's catalog supplies the URL and SHA-256. The installer verifies the archive and checks the request ticket while holding the approval and connection locks. It only creates a new folder and receipt, without migrating or granting access. Plugin browser calls cannot request installs.",
       "checks": [
         "crates/ardia-app/src/ipc.rs#pub(crate) fn control_admits",
         "crates/ardia-app/src/control_ops/plugins.rs#fn install_official",

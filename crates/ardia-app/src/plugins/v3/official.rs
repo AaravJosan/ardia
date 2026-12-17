@@ -19,6 +19,8 @@ pub const RECEIPTS_FILE: &str = "official.json";
 pub const MAX_RECEIPTS_BYTES: u64 = 64 * 1024;
 pub const NOT_IN_CATALOG: &str = "Ardia's catalog has no official plugin by that name";
 pub const NOT_FOR_PLATFORM: &str = "Ardia's catalog has no download of it for this computer";
+pub const ALREADY_INSTALLED: &str =
+    "an official copy is already installed. Use Settings › Plugins to update or repair it";
 pub const FOLDER_TAKEN: &str = "a plugin folder by that name is already there and isn't Ardia's official copy, so it was left alone";
 pub const TAMPERED_OFFICIAL: &str = "its official copy changed after Ardia installed it, so it won't run; reinstall it from Settings › Plugins";
 pub const NOT_OURS: &str = "isn't an official plugin Ardia installed";
@@ -232,28 +234,8 @@ fn swap_back(target: &Path, parked: Option<PathBuf>) {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum InstallSource<'a> {
-    Manual,
-    Update(&'a Receipt),
-    Control(&'a crate::request_ticket::ControlRequest, &'a dyn Fn()),
-}
-
-impl InstallSource<'_> {
-    fn authorized<T>(self, run: impl FnOnce() -> T) -> Option<T> {
-        match self {
-            Self::Control(request, _) => request.while_admitted(run),
-            _ => Some(run()),
-        }
-    }
-
-    pub(super) fn permitted(self) -> bool {
-        self.authorized(|| ()).is_some()
-    }
-}
-
 pub struct Package<'a> {
-    pub(super) source: InstallSource<'a>,
+    pub(super) control: Option<&'a crate::request_ticket::ControlRequest>,
     pub data_dir: &'a Path,
     pub root: &'a Path,
     pub entry: &'a PinEntry,
@@ -263,7 +245,11 @@ pub struct Package<'a> {
 
 impl Package<'_> {
     fn go_on(&self) -> Result<(), String> {
-        if self.cancel.load(Ordering::Acquire) || !self.source.permitted() {
+        if self.cancel.load(Ordering::Acquire)
+            || self
+                .control
+                .is_some_and(|request| request.while_admitted(|| ()).is_none())
+        {
             return Err(CANCELLED.to_owned());
         }
         Ok(())
@@ -300,6 +286,9 @@ fn install_with_scratch(
         .map(|receipt| receipt.version.clone());
     let target = package.root.join(&entry.name);
     let present = std::fs::symlink_metadata(&target).is_ok();
+    if package.control.is_some() && previous.is_some() {
+        return Err(ALREADY_INSTALLED.into());
+    }
     if present && previous.is_none() {
         return Err(FOLDER_TAKEN.into());
     }
@@ -323,28 +312,21 @@ fn install_with_scratch(
         })
         .and_then(|found| {
             let parsed = checked_manifest(&found.manifest, &entry.name)?;
-            if matches!(package.source, InstallSource::Control(..))
-                && let Some(receipt) = receipts.get(&entry.name)
-                && !intact_receipt(receipt, &entry.name, &target)
-            {
-                return Err(TAMPERED_OFFICIAL.to_owned());
-            }
+            package.go_on()?;
             Ok((parsed, found.pinned))
         });
     let placed = staged.and_then(|(parsed, pinned)| {
-        let parked = package
-            .source
-            .authorized(|| {
-                if package.cancel.load(Ordering::Acquire) {
-                    return Err(CANCELLED.to_owned());
-                }
-                if present {
-                    swap_in(&stage, &target)
-                } else {
-                    place_first(&stage, &target).map(|()| None)
-                }
-            })
-            .ok_or(CANCELLED)??;
+        let parked = if let Some(request) = package.control {
+            request
+                .while_admitted(|| place_first(&stage, &target))
+                .ok_or(CANCELLED)??;
+            None
+        } else if present {
+            swap_in(&stage, &target)?
+        } else {
+            place_first(&stage, &target)?;
+            None
+        };
         Ok((parsed, pinned, parked))
     });
     let (parsed, pinned, parked) = placed.inspect_err(|_| discard(&stage))?;
@@ -359,9 +341,6 @@ fn install_with_scratch(
     if let Err(problem) = write_receipts(package.data_dir, receipts) {
         swap_back(&target, parked);
         return Err(problem);
-    }
-    if let InstallSource::Control(_, published) = package.source {
-        published();
     }
     if let Some(parked) = parked {
         discard(&parked);
