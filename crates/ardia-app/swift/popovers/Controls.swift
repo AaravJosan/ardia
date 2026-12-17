@@ -323,12 +323,13 @@ enum PopoverContent {
     host.translatesAutoresizingMaskIntoConstraints = true
     body.translatesAutoresizingMaskIntoConstraints = false
     host.addSubview(body)
+    let safeArea = host.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
-      host.widthAnchor.constraint(equalToConstant: width),
-      body.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: inset),
-      body.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -inset),
-      body.topAnchor.constraint(equalTo: host.topAnchor, constant: inset),
-      body.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -inset),
+      safeArea.widthAnchor.constraint(equalToConstant: width),
+      body.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: inset),
+      body.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -inset),
+      body.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: inset),
+      body.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -inset),
     ])
     controller.view = host
     host.layoutSubtreeIfNeeded()

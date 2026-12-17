@@ -55,6 +55,7 @@ final class PopoverHost: NSObject {
     popover.behavior = .applicationDefined
     popover.animates = true
     popover.appearance = NSAppearance(named: header.dark ? .darkAqua : .aqua)
+    if #available(macOS 14.0, *) { popover.hasFullSizeContent = !glass }
     popover.contentViewController = controller
     popover.delegate = self
     self.popover = popover
@@ -82,6 +83,7 @@ final class PopoverHost: NSObject {
     }
     if let controller = makeController(header, data: data) {
       glass = PopoverContent.usesGlass(header.glass)
+      if #available(macOS 14.0, *) { popover.hasFullSizeContent = !glass }
       popover.contentViewController = controller
       popover.contentSize = controller.preferredContentSize
     }
