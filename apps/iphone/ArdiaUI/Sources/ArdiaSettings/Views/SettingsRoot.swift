@@ -96,6 +96,7 @@ extension EnvironmentValues {
 }
 
 struct SettingsPageView: View {
+  @Environment(AppModel.self) private var model
   let page: SettingsPage
   let services: any SettingsServices
   @Binding var path: [SettingsPage]
@@ -107,6 +108,7 @@ struct SettingsPageView: View {
     case .pictureInPicture: PictureInPicturePage(services: services)
     case .search: SearchPage(services: services)
     case .searchEngine: SearchEnginePage(services: services)
+    case .siteSearches: CustomSiteSearchesPage(core: model.core)
     case .experimental: ExperimentalPage(services: services)
     case .appearance: AppearancePage(services: services)
     case .appIcon: AppIconPage(services: services)
@@ -133,57 +135,88 @@ struct SettingsPageView: View {
 
 struct SettingsHome: View {
   let services: any SettingsServices
+  @Environment(\.glassClarity) private var clarity
+  @State private var query = ""
+  @FocusState private var searchFocused: Bool
 
   var body: some View {
+    let rows = SettingsRootRow.rows(matching: query, in: services)
     Form {
-      if services.offers.sync {
-        Section {
-          NavigationLink(value: SettingsPage.sync) {
-            SyncCard(line: SettingsCopy.syncRow(services.sync))
+      ForEach(rows) { row in
+        NavigationLink(value: row.page) {
+          let label = TileLabel(title: row.title, systemImage: row.systemImage, tint: SettingsTiles.color(row.tint))
+            .textRole(.body)
+            .foregroundStyle(SemanticColor.text.scheme.style)
+          if row.page == .sync {
+            LabeledContent {
+              syncStatus
+                .textRole(.supporting)
+                .contentTransition(.opacity)
+            } label: {
+              label
+            }
+          } else {
+            label
           }
         }
-        .listSectionSpacing(Spacing.page)
+        .listRowInsets(EdgeInsets(top: Spacing.tight, leading: Spacing.page, bottom: Spacing.tight, trailing: Spacing.page))
+        .listRowSeparator(.hidden)
       }
-      ForEach(SettingsRootRow.groups(services.offers), id: \.self) { group in
-        Section {
-          ForEach(group) { row in link(row) }
-        }
-        .listSectionSpacing(Spacing.page)
-      }
+    }
+    .listRowSpacing(0)
+    .environment(\.defaultMinListRowHeight, HitTarget.control)
+    .scrollDismissesKeyboard(.interactively)
+    .overlay {
+      if rows.isEmpty { ContentUnavailableView.search(text: query) }
     }
     .settingsChrome(String(localized: "Settings"))
-  }
-
-  private func link(_ row: SettingsRootRow) -> some View {
-    NavigationLink(value: row.page) {
-      TileLabel(title: row.page.title, systemImage: row.systemImage, tint: SettingsTiles.color(row.tint))
-        .textRole(.body)
-        .foregroundStyle(SemanticColor.text.scheme.style)
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      searchField
+        .padding(.horizontal, Spacing.page)
         .padding(.vertical, Spacing.hairline)
     }
-    .listRowSeparatorTint(SemanticColor.border.color)
   }
-}
 
-struct SyncCard: View {
-  let line: StatusLine
-
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.tight)) : AnyLayout(HStackLayout(spacing: Spacing.page))
-    layout {
-      SettingsIconTile(systemImage: "macbook.and.iphone", tint: SettingsTint.blue, baseSide: HitTarget.control, tonal: true)
-      VStack(alignment: .leading, spacing: Spacing.hairline) {
-        Text("Sync With Mac").textRole(.title).foregroundStyle(SemanticColor.text.scheme.style)
-        Text(line.text)
-          .textRole(.supporting)
-          .foregroundStyle(line.isWarning ? AnyShapeStyle(ColorRoles.warningInk.style) : AnyShapeStyle(SemanticColor.supporting.scheme.style))
-          .contentTransition(.opacity)
+  private var searchField: some View {
+    HStack(spacing: Spacing.tight) {
+      Image(systemName: "magnifyingglass")
+        .accessibilityHidden(true)
+      TextField("Search Settings", text: $query)
+        .foregroundStyle(SemanticColor.text.scheme.style)
+        .tint(SemanticColor.accent.color)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .submitLabel(.search)
+        .focused($searchFocused)
+        .onSubmit { searchFocused = false }
+        .frame(minHeight: HitTarget.minimum)
+      if !query.isEmpty {
+        Button {
+          query = ""
+        } label: {
+          Image(systemName: "xmark.circle.fill")
+            .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.ardiaGlyphOnGlass)
+        .accessibilityLabel("Clear Search")
       }
     }
-    .padding(.vertical, Spacing.tight)
-    .accessibilityElement(children: .combine)
+    .textRole(.body)
+    .foregroundStyle(SemanticColor.supporting.scheme.style)
+    .padding(.leading, Spacing.page)
+    .padding(.trailing, query.isEmpty ? Spacing.page : Spacing.hairline)
+    .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
+  }
+
+  @ViewBuilder private var syncStatus: some View {
+    let sync = services.sync
+    if SettingsCopy.syncRow(sync).isWarning {
+      Text("Needs Attention").foregroundStyle(ColorRoles.warningInk.style)
+    } else {
+      Text(sync.isEnabled ? String(localized: "On") : String(localized: "Off"))
+        .foregroundStyle(SemanticColor.supporting.scheme.style)
+    }
   }
 }
 #endif
