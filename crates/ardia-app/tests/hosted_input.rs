@@ -796,7 +796,7 @@ mod macos {
         }
     }
 
-    const ACTIVATION_DEADLINE: f64 = 3.0;
+    const MAIN_QUEUE_DEADLINE: f64 = 3.0;
     const MAIN_QUEUE_STEP: f64 = 0.05;
 
     fn run_main_queue_until(deadline: f64, done: impl Fn() -> bool) -> bool {
@@ -1039,7 +1039,7 @@ mod macos {
             ptr::eq(first_responder(), gpui_view),
             "GPUI takes the keyboard back",
         )?;
-        run_main_queue(0.2);
+        run_main_queue_until(MAIN_QUEUE_DEADLINE, || control_states().len() >= 2);
         ensure(
             control_states() == [true, false],
             format!(
@@ -1419,7 +1419,7 @@ mod macos {
         style_browser_window(&native(&host)).map_err(|e| e.to_string())?;
         let (window, _) = open_hosted(&platform, 91, &host, None)?;
         window.activate();
-        let visible = run_main_queue_until(ACTIVATION_DEADLINE, || {
+        let visible = run_main_queue_until(MAIN_QUEUE_DEADLINE, || {
             let shown: Bool = unsafe { msg_send![&*host, isVisible] };
             shown.as_bool()
         });
