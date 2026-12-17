@@ -1094,3 +1094,72 @@ fn a_start_refused_by_safe_mode_leaves_no_lasting_start_failure() {
     );
     app.retire_plugins_v3();
 }
+
+#[test]
+fn socket_installs_only_a_pinned_plugin_without_enabling_it() {
+    use serde_json::json;
+
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let mut bench = bench();
+    let app = migration_app(&mut bench);
+    app.set_control_by_app(false);
+    let ask = |params| {
+        let request = json!({"id": 1, "method": "plugins.installOfficial", "params": params});
+        let weak = app.weak();
+        let call = std::thread::spawn(move || {
+            crate::ipc::wire::answer_line(request.to_string().as_bytes(), &weak)
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !call.is_finished() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "waiting for installer"
+            );
+            app.pump();
+            app.poll_parked();
+            std::thread::yield_now();
+        }
+        call.join().unwrap()
+    };
+    let good = archive("1.0.0", "");
+    let params = json!({"name": "cli"});
+    let mut unsupported = entry(&good, None);
+    unsupported.url = None;
+    bench.manager.set_official_catalog(vec![unsupported]);
+    assert_eq!(ask(params.clone())["error"]["code"], "refused");
+    bench.manager.set_official_catalog(vec![entry(&good, None)]);
+    bench
+        .manager
+        .set_official_transport(Some(Arc::new(Served(archive("2.0.0", "")))));
+    for invalid in [
+        json!({}),
+        json!({"name": "../cli"}),
+        json!({"name": "unknown"}),
+        json!({"name": "cli", "url": "https://example.org"}),
+        json!({"name": "cli", "enable": true}),
+    ] {
+        assert_eq!(ask(invalid)["error"]["code"], "bad_request");
+    }
+    let in_flight = bench.manager.begin_official_install("cli");
+    assert_eq!(ask(params.clone())["error"]["code"], "refused");
+    bench.manager.end_official_install("cli", &in_flight);
+    assert_eq!(ask(params.clone())["error"]["code"], "failed");
+    assert!(!bench.manager.owns_official("cli"));
+    bench
+        .manager
+        .set_official_transport(Some(Arc::new(Served(good))));
+    for _ in 0..2 {
+        assert_eq!(ask(params.clone()), json!({"id": 1, "result": params}));
+        assert!(bench.manager.is_verified_official("cli"));
+        assert!(!bench.manager.is_running("cli"));
+        assert!(!app.program_control_on());
+        let grants = super::super::grants::GrantBook::load(&bench.data);
+        assert!(!grants.get("cli").is_some_and(|grant| grant.is_enabled()));
+    }
+    bench
+        .manager
+        .enter_safe_mode(super::super::safe_mode::SafeModeReason::Inspector);
+    assert_eq!(ask(params.clone())["error"]["code"], "refused");
+    app.retire_plugins_v3();
+    assert_eq!(ask(params)["error"]["code"], "refused");
+}
