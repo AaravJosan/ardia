@@ -31,8 +31,10 @@ import Testing
       snapshots: TabSnapshotStore(directory: nil), downloads: DownloadCenter(directory: nil), sessions: SessionStateStore(directory: nil))
     let audio = session.tab(for: song)
     let video = session.tab(for: clip)
-    audio.state.media = try #require(MediaReport.parse(["state": "paused"]))
-    video.state.media = try #require(MediaReport.parse(["state": "playing", "video": true]))
+    let pausedAudio: MediaReport = try #require(MediaReport.parse(["state": "paused"]))
+    let playingVideo: MediaReport = try #require(MediaReport.parse(["state": "playing", "video": true]))
+    audio.state.media = pausedAudio
+    video.state.media = playingVideo
     let source = MiniPlayerSource(model: model, preferences: MediaPreferences(autoPictureInPicture: false))
     #expect(source.audio(in: session)?.id == audio.id)
     audio.state.isMiniPlayerDismissed = true
