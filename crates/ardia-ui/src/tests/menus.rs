@@ -876,3 +876,39 @@ fn the_command_bar_over_a_kept_empty_tab_hides_the_new_tab_pages_search_card(
     assert!(browser.view(cx, |view| view.panel().is_hero()));
     assert!(browser.bounds(cx, "ntp-bar").is_some());
 }
+
+#[gpui::test]
+fn show_profiles_menu_opens_under_the_profile_button(cx: &mut TestAppContext) {
+    for (side, layout) in [("left", "sidebar"), ("right", "sidebar"), ("left", "top")] {
+        let browser = Browser::open_with(cx, |host| {
+            crate::UiHost::dispatch(
+                host,
+                Action::CreateProfile {
+                    name: "Markets".into(),
+                    color: None,
+                    icon: None,
+                },
+            );
+        });
+        browser.patch(
+            cx,
+            ardia_state::settings::SettingsPatch::new()
+                .set("sidebarSide", side)
+                .set("tabLayout", layout),
+        );
+        browser.redraw(cx);
+        let button = browser.drawn(cx, "profile-indicator");
+        browser.run(cx, "openProfileMenu");
+        browser.redraw(cx);
+        let menu = browser.drawn(cx, "context-menu");
+        let case = format!("{side} sidebar, {layout} tabs");
+        assert!(
+            menu.top() >= button.bottom() && menu.top() <= button.bottom() + px(8.),
+            "{case}: the menu {menu:?} hangs just below the profile button {button:?}"
+        );
+        assert!(
+            menu.left() < button.right() && menu.right() > button.left(),
+            "{case}: the menu {menu:?} sits under the profile button {button:?}"
+        );
+    }
+}
