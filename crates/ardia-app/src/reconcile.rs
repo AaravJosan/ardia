@@ -686,7 +686,7 @@ impl AppCoordinator {
                 bridge.unattached.remove(window);
                 bridge.windows.insert(window.clone(), engine_window);
                 drop(bridge);
-                crate::host_window::register_app_window(
+                self.register_app_window(
                     window,
                     ardia_platform::HostWindowHandle::from_ptr(native.as_ptr()),
                 );
@@ -711,13 +711,11 @@ impl AppCoordinator {
         let Some(engine) = self.engine().filter(|engine| engine.app_owns_windows()) else {
             return;
         };
-        let windows: Vec<EngineWindowId> = self
-            .bridge
-            .lock()
-            .windows
-            .iter()
-            .map(|(_, window)| *window)
-            .collect();
+        let windows: Vec<EngineWindowId> = {
+            let mut bridge = self.bridge.lock();
+            bridge.app_windows.clear();
+            bridge.windows.iter().map(|(_, window)| *window).collect()
+        };
         for window in windows {
             engine.detach_app_window(window);
         }
@@ -1246,8 +1244,8 @@ impl AppCoordinator {
                 bridge.placeholders.remove(&window);
                 bridge.gpui_requested.remove(&window);
                 bridge.unattached.remove(&window);
+                bridge.app_windows.remove(&window);
             }
-            crate::host_window::unregister_app_window(&window);
             self.forget_closed_window(&window);
             self.rehome_waiting_links(&window, state, engine);
             if let Err(problem) = engine.close_window(engine_window)
@@ -3041,6 +3039,7 @@ impl AppCoordinator {
         self.close_popup(window);
         self.shut_side_panel(window);
         let mut bridge = self.bridge.lock();
+        bridge.app_windows.remove(window);
         bridge.toolbar_snapshots.remove(window);
         bridge.snapshots_pending.remove(window);
         bridge.pin_dialogs.remove(window);

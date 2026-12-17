@@ -304,3 +304,22 @@ fn native_bridge_conforms_for_absent_windows_and_current_capabilities() {
         "close_little_ardia_for_app_link works cross-platform"
     );
 }
+
+#[test]
+fn app_window_handles_stay_isolated_per_coordinator_and_clear_on_close() {
+    let first = coordinator("hw-bridge-a");
+    let second = coordinator("hw-bridge-b");
+    let w = WindowId::new("shared-id");
+    let handle = HostWindowHandle::new(0x1234).expect("valid handle");
+
+    first.register_app_window(&w, Some(handle));
+    assert_eq!(first.registered_app_window(&w), Some(handle));
+    assert_eq!(second.registered_app_window(&w), None);
+
+    first.forget_closed_window(&w);
+    assert_eq!(first.registered_app_window(&w), None);
+
+    first.register_app_window(&w, Some(handle));
+    first.unregister_app_window(&w);
+    assert_eq!(first.registered_app_window(&w), None);
+}

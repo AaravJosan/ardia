@@ -10,7 +10,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{
     CornerSample, KeyWindowOcclusion, MAX_FRAME_COORDINATE, gpui_window_handle,
-    linux_corner_sample, registered_app_window, state_geometry,
+    linux_corner_sample, state_geometry,
 };
 use crate::coordinator::AppCoordinator;
 
@@ -34,12 +34,12 @@ fn window_handle_key(window: &gpui::Window) -> HostWindowHandle {
 
 pub fn native_handle(coordinator: &AppCoordinator, window: &WindowId) -> Option<HostWindowHandle> {
     coordinator.store().snapshot().window(window.as_str())?;
-    registered_app_window(window)
+    coordinator.registered_app_window(window)
 }
 
 pub fn geometry(coordinator: &AppCoordinator, window: &WindowId) -> Option<WindowGeometry> {
-    let on_screen =
-        coordinator.gpui_window(window).is_some() || registered_app_window(window).is_some();
+    let on_screen = coordinator.gpui_window(window).is_some()
+        || coordinator.registered_app_window(window).is_some();
     if !on_screen {
         return None;
     }

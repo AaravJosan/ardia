@@ -10,14 +10,13 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_MAXIMIZE,
-    SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+    GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
+    IsZoomed, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    SW_MAXIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow,
 };
 
 use super::{
-    CornerSample, KeyWindowOcclusion, MAX_FRAME_COORDINATE, gpui_window_handle,
-    registered_app_window, state_geometry,
+    CornerSample, KeyWindowOcclusion, MAX_FRAME_COORDINATE, gpui_window_handle, state_geometry,
 };
 use crate::coordinator::AppCoordinator;
 
@@ -81,7 +80,9 @@ fn virtual_screen() -> LogicalRect {
 
 pub fn native_handle(coordinator: &AppCoordinator, window: &WindowId) -> Option<HostWindowHandle> {
     coordinator.store().snapshot().window(window.as_str())?;
-    registered_app_window(window)
+    let handle = coordinator.registered_app_window(window)?;
+    let hwnd: HWND = handle.as_ptr();
+    (unsafe { IsWindow(hwnd) != 0 }).then_some(handle)
 }
 
 pub fn geometry(coordinator: &AppCoordinator, window: &WindowId) -> Option<WindowGeometry> {
@@ -89,27 +90,26 @@ pub fn geometry(coordinator: &AppCoordinator, window: &WindowId) -> Option<Windo
     let row = state.window(window.as_str())?;
     let full_screen = row.full_screen.is_some();
     let page_full_screen = state.fullscreen_tab(window.as_str()).is_some();
-    if let Some(handle) = registered_app_window(window) {
+    if let Some(handle) = coordinator.registered_app_window(window) {
         let hwnd: HWND = handle.as_ptr();
+        if unsafe { IsWindow(hwnd) == 0 } {
+            return None;
+        }
         let mut rect = RECT {
             left: 0,
             top: 0,
             right: 0,
             bottom: 0,
         };
-        let has_rect = unsafe { GetWindowRect(hwnd, &raw mut rect) != 0 };
-        let frame = if has_rect {
-            LogicalRect::new(
-                f64::from(rect.left),
-                f64::from(rect.top),
-                f64::from(rect.right - rect.left),
-                f64::from(rect.bottom - rect.top),
-            )
-        } else {
-            row.frame
-                .map(|frame| LogicalRect::new(frame.x, frame.y, frame.width, frame.height))
-                .unwrap_or_default()
-        };
+        if unsafe { GetWindowRect(hwnd, &raw mut rect) == 0 } {
+            return None;
+        }
+        let frame = LogicalRect::new(
+            f64::from(rect.left),
+            f64::from(rect.top),
+            f64::from(rect.right - rect.left),
+            f64::from(rect.bottom - rect.top),
+        );
         let zoomed = !full_screen && unsafe { IsZoomed(hwnd) != 0 };
         let miniaturized = unsafe { IsIconic(hwnd) != 0 };
         let visible = unsafe { IsWindowVisible(hwnd) != 0 };
@@ -152,8 +152,18 @@ pub fn set_frame(
     if bounds.width > 0.0 && bounds.height > 0.0 && bounds.overlap_area(frame) <= 0.0 {
         return Err(FrameOpError::Offscreen);
     }
-    let handle = registered_app_window(window).ok_or(FrameOpError::Unsupported)?;
+    let handle = coordinator
+        .registered_app_window(window)
+        .ok_or(FrameOpError::Unsupported)?;
     let hwnd: HWND = handle.as_ptr();
+    if unsafe { IsWindow(hwnd) == 0 } {
+        return Err(FrameOpError::NotOnScreen);
+    }
+    if unsafe { IsZoomed(hwnd) != 0 || IsIconic(hwnd) != 0 } {
+        unsafe {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+    }
     let moved = unsafe {
         SetWindowPos(
             hwnd,
@@ -166,7 +176,11 @@ pub fn set_frame(
         ) != 0
     };
     if !moved {
-        return Err(FrameOpError::Offscreen);
+        return Err(if unsafe { IsWindow(hwnd) == 0 } {
+            FrameOpError::NotOnScreen
+        } else {
+            FrameOpError::Offscreen
+        });
     }
     geometry(coordinator, window).ok_or(FrameOpError::NotOnScreen)
 }
@@ -180,8 +194,13 @@ pub fn set_zoomed(
     if before.is_full_screen() {
         return Err(FrameOpError::FullScreen);
     }
-    let handle = registered_app_window(window).ok_or(FrameOpError::Unsupported)?;
+    let handle = coordinator
+        .registered_app_window(window)
+        .ok_or(FrameOpError::Unsupported)?;
     let hwnd: HWND = handle.as_ptr();
+    if unsafe { IsWindow(hwnd) == 0 } {
+        return Err(FrameOpError::NotOnScreen);
+    }
     if before.is_zoomed() != on {
         unsafe {
             ShowWindow(hwnd, if on { SW_MAXIMIZE } else { SW_RESTORE });

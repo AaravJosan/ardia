@@ -1,6 +1,5 @@
 #[cfg(test)]
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use ardia_platform::{
@@ -10,7 +9,6 @@ use ardia_platform::{
 use ardia_state::WindowId;
 use ardia_ui::host::UtilityWindowKind;
 
-use crate::control_scope::PerScope;
 use crate::coordinator::AppCoordinator;
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -226,28 +224,34 @@ impl WindowChromeBridge for NativeWindowChromeBridge {
     }
 }
 
-static APP_WINDOWS: PerScope<HashMap<WindowId, HostWindowHandle>> = PerScope::new();
-
-pub fn register_app_window(window: &WindowId, handle: Option<HostWindowHandle>) {
-    APP_WINDOWS.with(|handles| match handle {
-        Some(handle) if handle.is_valid() => {
-            handles.insert(window.clone(), handle);
+impl AppCoordinator {
+    pub(crate) fn register_app_window(&self, window: &WindowId, handle: Option<HostWindowHandle>) {
+        let mut bridge = self.bridge.lock();
+        match handle {
+            Some(handle) if handle.is_valid() => {
+                bridge.app_windows.insert(window.clone(), handle);
+            }
+            _ => {
+                bridge.app_windows.remove(window);
+            }
         }
-        _ => {
-            handles.remove(window);
-        }
-    });
-}
+    }
 
-pub fn unregister_app_window(window: &WindowId) {
-    APP_WINDOWS.with(|handles| {
-        handles.remove(window);
-    });
-}
+    pub(crate) fn unregister_gpui_bridge(&self, window: &WindowId) -> bool {
+        let mut bridge = self.bridge.lock();
+        bridge.app_windows.remove(window);
+        bridge.gpui.remove(window).is_some()
+    }
 
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn registered_app_window(window: &WindowId) -> Option<HostWindowHandle> {
-    APP_WINDOWS.with(|handles| handles.get(window).copied())
+    #[cfg(test)]
+    pub(crate) fn unregister_app_window(&self, window: &WindowId) {
+        self.bridge.lock().app_windows.remove(window);
+    }
+
+    #[cfg(any(not(target_os = "macos"), test))]
+    pub(crate) fn registered_app_window(&self, window: &WindowId) -> Option<HostWindowHandle> {
+        self.bridge.lock().app_windows.get(window).copied()
+    }
 }
 
 #[cfg(not(target_os = "macos"))]

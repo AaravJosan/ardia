@@ -38,7 +38,11 @@ pub fn ns_window_of(window: &gpui::Window) -> Option<Retained<AnyObject>> {
     unsafe { Retained::retain(ns_window) }
 }
 
-pub fn native_handle(coordinator: &AppCoordinator, window: &WindowId) -> Option<HostWindowHandle> {
+fn with_native_try_lock<T>(
+    coordinator: &AppCoordinator,
+    window: &WindowId,
+    act: impl FnOnce(*mut AnyObject) -> T,
+) -> Option<T> {
     let engine_window = coordinator
         .bridge
         .try_lock()?
@@ -46,7 +50,14 @@ pub fn native_handle(coordinator: &AppCoordinator, window: &WindowId) -> Option<
         .by_left(window)
         .copied()?;
     let native = coordinator.hosted_native_window(engine_window)?;
-    HostWindowHandle::from_ptr(native.handle().as_ptr())
+    let pointer = native.handle().as_ptr().cast::<AnyObject>();
+    let result = (!pointer.is_null()).then(|| act(pointer));
+    drop(native);
+    result
+}
+
+pub fn native_handle(coordinator: &AppCoordinator, window: &WindowId) -> Option<HostWindowHandle> {
+    with_native_try_lock(coordinator, window, |ns| HostWindowHandle::from_ptr(ns))?
 }
 
 fn with_native<T>(
@@ -244,10 +255,12 @@ pub fn set_zoomed(
 }
 
 pub fn is_key_window(coordinator: &AppCoordinator, window: &WindowId) -> Option<bool> {
-    let handle = native_handle(coordinator, window)?;
-    let ns = handle.as_ptr::<AnyObject>();
-    let key: bool = unsafe { msg_send![ns, isKeyWindow] };
-    Some(key)
+    with_native_try_lock(coordinator, window, |ns| {
+        if MainThreadMarker::new().is_none() {
+            return false;
+        }
+        unsafe { msg_send![ns, isKeyWindow] }
+    })
 }
 
 pub fn key_window_occlusion() -> Option<KeyWindowOcclusion> {
