@@ -1798,6 +1798,45 @@ fn check_mac_header(
 }
 
 #[gpui::test]
+fn mac_full_screen_sidebar_buttons_keep_their_place_before_the_profile_name(
+    cx: &mut TestAppContext,
+) {
+    draw_as(Some(Platform::Mac));
+    let browser = two_profiles(cx, "Work");
+    let row = Row {
+        browser: &browser,
+        case: "Mac full screen".into(),
+    };
+    let name = "profile-indicator";
+    let windowed_left = row.at(cx, name).left();
+    let origin = browser.view(cx, |view| view.backdrop().lights()).unwrap();
+    browser
+        .handle
+        .update(cx, |_, window, _| window.toggle_fullscreen())
+        .expect("the window is open");
+    cx.run_until_parked();
+    browser.redraw(cx);
+    assert!(browser.state().windows[&browser.window].is_full_screen());
+    row.absent(cx, &LIGHTS);
+
+    set(&browser, cx, "fullScreenWindowButtons", "sidebar");
+    row.left_to_right(cx, &[LIGHTS[0], LIGHTS[1], LIGHTS[2], name]);
+    assert_eq!(row.at(cx, name).left(), windowed_left);
+    for (i, light) in LIGHTS.into_iter().enumerate() {
+        let offset = gpui::point(gpui::px(i as f32 * LIGHT_PITCH), gpui::px(0.0));
+        assert_eq!(row.at(cx, light).origin, origin + offset);
+    }
+    set(&browser, cx, "sidebarSide", "right");
+    row.absent(cx, &LIGHTS);
+    set(&browser, cx, "sidebarSide", "left");
+    browser.click(cx, "traffic-light-zoom");
+    browser.redraw(cx);
+    assert!(!browser.state().windows[&browser.window].is_full_screen());
+    row.absent(cx, &LIGHTS);
+    draw_as(None);
+}
+
+#[gpui::test]
 fn mac_window_buttons_clear_navigation_at_each_sidebar_width_and_scale(cx: &mut TestAppContext) {
     use super::support::{apply_settings_and_redraw, float_the_sidebar};
 

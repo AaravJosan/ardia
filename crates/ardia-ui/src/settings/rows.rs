@@ -575,6 +575,7 @@ const WINDOW_BUTTONS: Options = &[
     ("trafficLights", "Traffic lights"),
     ("hidden", "From the desktop"),
 ];
+const FULL_SCREEN_WINDOW_BUTTONS: Options = &[("hidden", "Hidden"), ("sidebar", "In the sidebar")];
 const SELECTED_TOP_APP: Options = &[
     ("ring", "Ring"),
     ("fill", "Fill only"),
@@ -1113,6 +1114,10 @@ pub const ROWS: &[Row] = &[
         .says("Ardia's own minimize, maximize and close at the top right, traffic lights at the top left, or the desktop's own title bar and buttons where the desktop draws them.")
         .keys("window controls title bar titlebar close button minimize maximize traffic lights gnome kde native decorations linux hidden none tiling i3 sway hyprland button layout desktop system frame client side server side")
         .when(When::WindowButtons, ""),
+    row("appearance.fullScreenWindowButtons", Appearance, "Window buttons", "Window buttons in full screen", Popup("fullScreenWindowButtons", FULL_SCREEN_WINDOW_BUTTONS))
+        .says("Shows the buttons in the sidebar header when the sidebar is docked or slides out with Auto-hide tabs.")
+        .keys("window controls traffic lights close minimize zoom full screen fullscreen sidebar auto-hide tabs")
+        .when(MAC_ONLY, ""),
     row("automations.calendarAccess", Automations, "Calendar", "Calendar access", Note)
         .keys("connect calendar google calendar outlook icloud")
         .when(When::CalendarSource, ""),
