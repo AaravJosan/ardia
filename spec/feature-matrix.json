@@ -698,6 +698,11 @@
       "android": "implemented",
       "mobileKey": "reader.sizeStep"
     },
+    "reduceMotion": {
+      "desktop": "implemented",
+      "iphone": "desktop-only:desktop-specific-preference",
+      "android": "desktop-only:desktop-specific-preference"
+    },
     "restoreSession": {
       "desktop": "implemented",
       "iphone": "desktop-only:desktop-session-and-resource-policy",
