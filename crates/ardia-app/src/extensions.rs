@@ -2243,6 +2243,10 @@ mod tests {
         panel.hidden = false;
         panel.closed_tabs.insert(tab.clone());
         assert_eq!(open(Some(&panel), "first"), (false, 10));
+        assert_eq!(
+            side_panel_open(Some(&panel), None, "first", &mut counter),
+            (false, 3)
+        );
     }
 
     fn queued_extension_confirmation(enabled: Option<bool>, retry_succeeds: Option<bool>) {
