@@ -2224,7 +2224,7 @@ impl AppCoordinator {
         }
     }
 
-    pub(crate) fn install_crx_dropped_on_page(&self, tab: Option<EngineTabId>, paths: &[String]) {
+    pub(crate) fn install_crx_dropped_on_page(&self, tab: Option<EngineTabId>, paths: Vec<String>) {
         let Some(tab) = tab else {
             return;
         };
@@ -2235,9 +2235,24 @@ impl AppCoordinator {
             ardia_telemetry::counts::count("dropped_crx_refused");
             return;
         }
-        for path in ardia_ui::host_data::crx_paths(paths) {
-            ardia_telemetry::counts::count("dropped_crx_from_pages");
-            self.stage_crx_install(&profile, Some(tab), &path);
+        let me = self.weak();
+        let token = crate::counted::token();
+        let started = crate::counted::thread_under("crx-validation", token.clone(), move || {
+            let paths = ardia_ui::host_data::crx_paths(&paths);
+            if let Some(me) = me.upgrade() {
+                me.post_under(token, move |me| {
+                    for path in paths {
+                        ardia_telemetry::counts::count("dropped_crx_from_pages");
+                        me.stage_crx_install(&profile, Some(tab), &path);
+                    }
+                });
+            }
+        });
+        if let Err(problem) = started {
+            self.notify(
+                ardia_state::windows::ToastKind::Error,
+                format!("Couldn't add the extension: {problem}"),
+            );
         }
     }
 

@@ -61,6 +61,8 @@ pub struct Extras {
     pub removal_notes: HashMap<String, RemovalNote>,
     pub official_busy: Vec<String>,
     pub copied: Option<(String, Instant)>,
+    pairing_steps: Option<String>,
+    pairing_task: Option<gpui::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -98,8 +100,26 @@ impl Extras {
             removal_notes: HashMap::new(),
             official_busy: Vec::new(),
             copied: None,
+            pairing_steps: None,
+            pairing_task: None,
             _subscriptions: vec![subscription],
         }
+    }
+
+    pub fn refresh_pairing(&mut self, cx: &mut Context<SettingsWindowView>) {
+        let probe = cx.background_spawn(async {
+            password_app_needs_pairing()
+                .then(|| pairing_steps_on(crate::platform_copy::PLATFORM, in_applications_folder()))
+        });
+        self.pairing_task = Some(cx.spawn(async move |view, cx| {
+            let steps = probe.await;
+            let _ = view.update(cx, |view, cx| {
+                if view.extras.pairing_steps != steps {
+                    view.extras.pairing_steps = steps;
+                    cx.notify();
+                }
+            });
+        }));
     }
 
     pub fn set_style(&self, style: InputStyle, cx: &mut Context<SettingsWindowView>) {
@@ -1735,7 +1755,10 @@ pub fn password_app_needs_pairing() -> bool {
 pub fn pairing_rows(view: &SettingsWindowView, extension_id: &str) -> Vec<AnyElement> {
     use crate::platform_copy::{PLATFORM, Platform};
     let p = view.look.p;
-    if !ONE_PASSWORD_EXTENSIONS.contains(&extension_id) || !password_app_needs_pairing() {
+    let Some(steps) = &view.extras.pairing_steps else {
+        return Vec::new();
+    };
+    if !ONE_PASSWORD_EXTENSIONS.contains(&extension_id) {
         return Vec::new();
     }
     let button = if PLATFORM == Platform::Linux {
@@ -1762,7 +1785,7 @@ pub fn pairing_rows(view: &SettingsWindowView, extension_id: &str) -> Vec<AnyEle
                 "pairing".into(),
                 row("pairing", &p)
                     .title(PAIRING_TITLE)
-                    .description(pairing_steps_on(PLATFORM, in_applications_folder()))
+                    .description(steps.clone())
                     .child(button),
             )],
         ),

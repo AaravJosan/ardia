@@ -1848,6 +1848,7 @@ impl BrowserWindowView {
                     self.dispatch(Action::ResizeSplit { split, sizes }, window, cx);
                 }
             }
+            Msg::DropFiles(paths) => self.drop_files(paths, cx),
             Msg::DropTab {
                 tab,
                 before,
@@ -3274,6 +3275,33 @@ impl BrowserWindowView {
             window,
             cx,
         );
+    }
+
+    fn drop_files(&self, paths: Vec<String>, cx: &mut Context<Self>) {
+        let Some(browser) = self.state.window(self.window_id.as_str()) else {
+            return;
+        };
+        let profile = browser.profile_id.clone();
+        let probe = cx.background_spawn(async move { crate::host_data::crx_paths(&paths) });
+        cx.spawn(async move |view, cx| {
+            let paths = probe.await;
+            let _ = view.update(cx, |view, _| {
+                let state = view.host.store().snapshot();
+                if state
+                    .window(view.window_id.as_str())
+                    .is_some_and(|w| w.profile_id == profile)
+                {
+                    for path in paths {
+                        view.host
+                            .extension_command(crate::host::ExtensionCommand::InstallCrx {
+                                window: view.window_id.clone(),
+                                path,
+                            });
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     fn drop_tab(

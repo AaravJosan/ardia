@@ -365,6 +365,7 @@ impl SettingsWindowView {
                     this.stop_recording(cx);
                 } else {
                     this.refresh_system();
+                    this.extras.refresh_pairing(cx);
                 }
                 this.sync(Topics::ALL, window, cx)
             }),
@@ -491,6 +492,7 @@ impl SettingsWindowView {
         );
         view.backdrop.apply(window, motion_clock::now());
         view.refresh_system();
+        view.extras.refresh_pairing(cx);
         sync_sheets::start(&mut view, cx);
         window.focus(&view.focus, cx);
         if let Some(destination) = requested {

@@ -199,6 +199,15 @@ pub fn macos_only(source: Source) -> bool {
     matches!(source, Source::Safari)
 }
 
+pub(super) fn installed_apps() -> std::collections::HashSet<&'static str> {
+    GROUPS
+        .iter()
+        .flat_map(|group| group.iter())
+        .map(|candidate| candidate.app)
+        .filter(|path| !path.is_empty() && std::path::Path::new(path).exists())
+        .collect()
+}
+
 pub fn source_tiles(exists: impl Fn(&str) -> bool, detected: &[String]) -> Vec<SourceTile> {
     source_tiles_on(cfg!(target_os = "macos"), exists, detected)
 }

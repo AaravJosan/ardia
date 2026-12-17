@@ -1392,7 +1392,7 @@ impl AppCoordinator {
                 self.notify(ToastKind::Error, message);
             }
             EngineEvent::ExtensionFilesDropped { tab, paths } => {
-                self.install_crx_dropped_on_page(tab, &paths);
+                self.install_crx_dropped_on_page(tab, paths);
             }
             EngineEvent::ConfirmCloseWithDownloads {
                 window,

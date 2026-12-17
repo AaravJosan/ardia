@@ -16,6 +16,7 @@ mod slots;
 pub mod source;
 pub mod tour;
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -105,6 +106,7 @@ pub struct OnboardingWindowView {
     pub(crate) target: Option<WindowId>,
     pub(crate) system: OnboardingSystem,
     pub(crate) tiles: Vec<source::SourceTile>,
+    installed_apps: HashSet<&'static str>,
     pub(crate) source_motion: source::SourceMotion,
     pub(crate) selected_preview: Option<mock::PreviewId>,
     pub(crate) mock: mock::MockWindow,
@@ -206,6 +208,7 @@ impl OnboardingWindowView {
             target,
             system,
             tiles: Vec::new(),
+            installed_apps: HashSet::new(),
             source_motion: source::SourceMotion::default(),
             selected_preview: None,
             mock: mock::MockWindow::new(),
@@ -256,6 +259,18 @@ impl OnboardingWindowView {
         };
         view.sync_app_appearance(cx);
         view.refresh_tiles();
+        let probe = cx.background_spawn(async { source::installed_apps() });
+        cx.spawn(async move |view, cx| {
+            let installed = probe.await;
+            let _ = view.update(cx, |view, cx| {
+                if view.installed_apps != installed {
+                    view.installed_apps = installed;
+                    view.refresh_tiles();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         if view.flow.step != Step::Intro {
             let flow_cx = view.context();
             view.flow.settle(&flow_cx);
@@ -795,7 +810,7 @@ impl OnboardingWindowView {
             .collect();
         let before = std::mem::replace(
             &mut self.tiles,
-            source::source_tiles(|path| std::path::Path::new(path).exists(), &detected),
+            source::source_tiles(|path| self.installed_apps.contains(path), &detected),
         );
         let reconciled = source::reconciled_source(self.flow.source, &before, &self.tiles);
         if reconciled != self.flow.source {
