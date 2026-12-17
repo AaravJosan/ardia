@@ -61,7 +61,7 @@ public struct SettingsRoot: View {
     ToolbarItem(placement: .confirmationAction) {
       Button(String(localized: "Done")) { model.send(.dismissSheet) }
         .fontWeight(.semibold)
-        .tint(ColorRoles.formAccent.color)
+        .tint(SemanticColor.accent.color)
     }
     .sharedBackgroundVisibility(.hidden)
   }
@@ -142,26 +142,26 @@ struct SettingsHome: View {
             SyncCard(line: SettingsCopy.syncRow(services.sync))
           }
         }
-        .listSectionSpacing(SettingsHome.sectionSpacing)
+        .listSectionSpacing(Spacing.page)
       }
       ForEach(SettingsRootRow.groups(services.offers), id: \.self) { group in
         Section {
           ForEach(group) { row in link(row) }
         }
-        .listSectionSpacing(SettingsHome.sectionSpacing)
+        .listSectionSpacing(Spacing.page)
       }
     }
     .settingsChrome(String(localized: "Settings"))
   }
 
-  static let sectionSpacing: CGFloat = Spacing.small
-  static let rowExtraHeight: CGFloat = Spacing.hairline
-
   private func link(_ row: SettingsRootRow) -> some View {
     NavigationLink(value: row.page) {
       TileLabel(title: row.page.title, systemImage: row.systemImage, tint: SettingsTiles.color(row.tint))
-        .padding(.vertical, SettingsHome.rowExtraHeight / 2)
+        .textRole(.body)
+        .foregroundStyle(SemanticColor.text.scheme.style)
+        .padding(.vertical, Spacing.hairline)
     }
+    .listRowSeparatorTint(SemanticColor.border.color)
   }
 }
 
@@ -171,18 +171,18 @@ struct SyncCard: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.tight)) : AnyLayout(HStackLayout(spacing: 14))
+    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.tight)) : AnyLayout(HStackLayout(spacing: Spacing.page))
     layout {
-      SettingsIconTile(systemImage: "macbook.and.iphone", tint: SettingsTint.blue, baseSide: 56)
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Sync With Mac").font(.headline)
+      SettingsIconTile(systemImage: "macbook.and.iphone", tint: SettingsTint.blue, baseSide: HitTarget.control, tonal: true)
+      VStack(alignment: .leading, spacing: Spacing.hairline) {
+        Text("Sync With Mac").textRole(.title).foregroundStyle(SemanticColor.text.scheme.style)
         Text(line.text)
-          .font(.subheadline)
-          .foregroundStyle(line.isWarning ? AnyShapeStyle(ColorRoles.warningInk.style) : AnyShapeStyle(.secondary))
+          .textRole(.supporting)
+          .foregroundStyle(line.isWarning ? AnyShapeStyle(ColorRoles.warningInk.style) : AnyShapeStyle(SemanticColor.supporting.scheme.style))
           .contentTransition(.opacity)
       }
     }
-    .padding(.vertical, 6)
+    .padding(.vertical, Spacing.tight)
     .accessibilityElement(children: .combine)
   }
 }

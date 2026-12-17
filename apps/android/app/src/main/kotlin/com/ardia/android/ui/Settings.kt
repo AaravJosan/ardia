@@ -249,12 +249,12 @@ private val rootGroups = listOf(
 private fun RootPane(sync: AndroidSync?, selectedCategory: SettingsPane?, open: (SettingsPane) -> Unit) {
     val updateDot = rememberUpdateDot()
     if (sync != null) {
-        SettingsGroup {
+        SettingsGroup(style = SettingsGroupStyle.Featured) {
             item { SyncRow(sync, selectedCategory == SettingsPane.Sync) { open(SettingsPane.Sync) } }
         }
     }
     rootGroups.forEach { group ->
-        SettingsGroup {
+        SettingsGroup(style = SettingsGroupStyle.Navigation) {
             group.forEach { entry ->
                 item {
                     SettingsNavRow(
@@ -268,7 +268,7 @@ private fun RootPane(sync: AndroidSync?, selectedCategory: SettingsPane?, open: 
         }
     }
     if (BuildConfig.DEBUG) {
-        SettingsGroup {
+        SettingsGroup(style = SettingsGroupStyle.Navigation) {
             item { SettingsNavRow(SettingsPane.Debug.title, isSelected = selectedCategory == SettingsPane.Debug, leading = { SettingsIconBadge(ArdiaSymbols.gear, SettingsBadgeTints.purple) }) { open(SettingsPane.Debug) } }
         }
     }

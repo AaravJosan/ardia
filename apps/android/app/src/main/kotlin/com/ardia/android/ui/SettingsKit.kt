@@ -56,6 +56,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -74,6 +75,9 @@ import com.ardia.design.BadgePalette
 import com.ardia.design.BadgeTone
 import com.ardia.design.Corners
 import com.ardia.design.Radius
+import com.ardia.design.SemanticColors
+import com.ardia.design.Spacing
+import com.ardia.design.TextRole
 
 internal object SettingsLayout {
     val rowInset = 16.dp
@@ -91,8 +95,10 @@ internal typealias SettingsBadgeTint = BadgeTone
 
 internal typealias SettingsBadgeTints = BadgePalette
 
+internal enum class SettingsGroupStyle { Standard, Navigation, Featured }
+
 @Immutable
-private data class SegmentPosition(val index: Int, val count: Int)
+private data class SegmentPosition(val index: Int, val count: Int, val style: SettingsGroupStyle = SettingsGroupStyle.Standard)
 
 internal enum class SettingsPaneSide { Single, List, Detail }
 
@@ -104,7 +110,7 @@ private val LocalSegmentPosition = compositionLocalOf { SegmentPosition(0, 1) }
 @Composable
 private fun settingsSegmentShapes(position: SegmentPosition): ListItemShapes {
     val defaultShape = ListItemDefaults.shapes()
-    val overrideShape = ShapeDefaults.Large
+    val overrideShape = if (position.style == SettingsGroupStyle.Standard) ShapeDefaults.Large else Corners.card
     val base = defaultShape.shape
     return when {
         position.count <= 1 -> defaultShape.copy(shape = overrideShape)
@@ -201,12 +207,17 @@ private fun SettingsBarBackButton(onClick: () -> Unit) {
 private fun hairline(): Dp = with(LocalDensity.current) { 1f.toDp() }
 
 @Composable
-internal fun SettingsGroup(header: String? = null, footer: String? = null, content: SettingsGroupScope.() -> Unit) {
+internal fun SettingsGroup(
+    header: String? = null,
+    footer: String? = null,
+    style: SettingsGroupStyle = SettingsGroupStyle.Standard,
+    content: SettingsGroupScope.() -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val items = SettingsGroupScope().apply(content).items
     if (items.isEmpty()) return
     val side = LocalSettingsPaneSide.current
-    val margin = 16.dp
+    val margin = Spacing.page
     val start = if (side == SettingsPaneSide.Detail) margin / 2 else margin
     val end = if (side == SettingsPaneSide.List) margin / 2 else margin
     Column(Modifier.fillMaxWidth().padding(top = margin, start = start, end = end)) {
@@ -220,7 +231,7 @@ internal fun SettingsGroup(header: String? = null, footer: String? = null, conte
         }
         Column(Modifier.fillMaxWidth()) {
             items.forEachIndexed { index, (isCustom, row) ->
-                val pos = SegmentPosition(index, items.size)
+                val pos = SegmentPosition(index, items.size, style)
                 CompositionLocalProvider(LocalSegmentPosition provides pos) {
                     if (isCustom) {
                         Box(
@@ -251,17 +262,22 @@ internal fun SettingsGroup(header: String? = null, footer: String? = null, conte
 
 @Composable
 internal fun SettingsIconBadge(tint: SettingsBadgeTint, content: @Composable (Color) -> Unit) {
-    Box(
-        Modifier.size(SettingsLayout.badge).clip(CircleShape).background(tint.container),
-        contentAlignment = Alignment.Center,
-    ) {
-        content(tint.content)
+    val style = LocalSegmentPosition.current.style
+    val standard = style == SettingsGroupStyle.Standard
+    val colors = SemanticColors.current
+    val side = if (style == SettingsGroupStyle.Featured) SettingsLayout.heroTile else SettingsLayout.badge
+    val shape = if (standard) CircleShape else Corners.tile
+    val fill = if (standard) tint.container else lerp(colors.panel, tint.container, 0.32f)
+    val ink = if (standard) tint.content else lerp(tint.container, colors.text, 0.65f)
+    Box(Modifier.size(side).clip(shape).background(fill), contentAlignment = Alignment.Center) {
+        content(ink)
     }
 }
 
 @Composable
 internal fun SettingsIconBadge(vector: ImageVector, tint: SettingsBadgeTint) {
-    SettingsIconBadge(tint) { ink -> Symbol(vector, size = SettingsLayout.badgeIcon, tint = ink) }
+    val size = if (LocalSegmentPosition.current.style == SettingsGroupStyle.Featured) Spacing.section else SettingsLayout.badgeIcon
+    SettingsIconBadge(tint) { ink -> Symbol(vector, size = size, tint = ink) }
 }
 
 @Composable
@@ -302,6 +318,13 @@ private fun SettingsSegmentedRow(
     val dim = !enabled
     val alpha = if (dim) 0.38f else 1f
     val position = LocalSegmentPosition.current
+    val colors = SemanticColors.current
+    val titleStyle = when (position.style) {
+        SettingsGroupStyle.Standard -> MaterialType.bodyLarge
+        SettingsGroupStyle.Navigation -> TextRole.Body.style
+        SettingsGroupStyle.Featured -> TextRole.Heading.style
+    }
+    val featured = position.style == SettingsGroupStyle.Featured
     SegmentedListItem(
         modifier = modifier.padding(1.dp),
         onClick = onClick ?: {},
@@ -309,18 +332,25 @@ private fun SettingsSegmentedRow(
         selected = selected,
         shapes = settingsSegmentShapes(position),
         colors = ListItemDefaults.segmentedColors(
-            containerColor = scheme.surfaceBright,
+            containerColor = if (position.style == SettingsGroupStyle.Standard) scheme.surfaceBright else colors.panel,
             disabledContainerColor = scheme.surfaceBright,
             disabledContentColor = if (dim) scheme.onSurface.copy(alpha = 0.38f) else scheme.onSurface,
             disabledSupportingContentColor = if (dim) scheme.onSurfaceVariant.copy(alpha = 0.38f) else scheme.onSurfaceVariant,
         ),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            horizontal = Spacing.page,
+            vertical = if (position.style == SettingsGroupStyle.Navigation) Spacing.small else Spacing.page,
+        ),
         content = {
-            Text(title, style = MaterialType.bodyLarge, color = titleColor?.copy(alpha = alpha) ?: Color.Unspecified)
+            Text(title, style = titleStyle, color = titleColor?.copy(alpha = alpha) ?: Color.Unspecified)
         },
         supportingContent = supporting?.let {
             {
-                Text(it, style = MaterialType.bodyMedium, color = supportingColor?.copy(alpha = alpha) ?: Color.Unspecified)
+                Text(
+                    it,
+                    style = if (featured) TextRole.Supporting.style else MaterialType.bodyMedium,
+                    color = supportingColor?.copy(alpha = alpha) ?: Color.Unspecified,
+                )
             }
         },
         leadingContent = leading?.let {
