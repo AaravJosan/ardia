@@ -13,6 +13,8 @@ pub(crate) const ARCH_INSTRUCTIONS: &str = match CPU {
     UpdateCpu::X64 => "https://ardia.dev/docs/linux#arch-linux",
     UpdateCpu::Arm64 => "https://ardia.dev/docs/linux#manual-arch-installs",
 };
+pub(crate) const NIX_INSTRUCTIONS: &str =
+    "https://github.com/ardia-browser/ardia/blob/main/nix/README.md#updates-and-checks";
 pub const LATER: &str = "Later";
 
 pub(crate) const CPU: UpdateCpu = if cfg!(target_arch = "aarch64") {
@@ -50,6 +52,7 @@ pub enum PackageManager {
     Pacman,
     Rpm,
     Flatpak,
+    Nix,
     Package,
 }
 
@@ -59,6 +62,7 @@ impl PackageManager {
             PackageManager::Pacman => "linux_update_offers_pacman",
             PackageManager::Rpm => "linux_update_offers_rpm",
             PackageManager::Flatpak => "linux_update_offers_flatpak",
+            PackageManager::Nix => "linux_update_offers_nix",
             PackageManager::Package => "linux_update_offers_package",
         }
     }
@@ -89,6 +93,12 @@ impl PackageManager {
             PackageManager::Flatpak => {
                 "This Flatpak was installed from a .flatpak file, which flatpak update can't update: install the new .flatpak from its release page."
             }
+            PackageManager::Nix if nightly => {
+                "The Ardia flake packages stable releases only. Switch to the Stable channel to check for Nix updates."
+            }
+            PackageManager::Nix => {
+                "Once the flake includes this release, update your input with nix flake update ardia and rebuild. If you use nix run, see the update instructions."
+            }
             PackageManager::Package => {
                 "Another package manager installed Ardia, so update it there, or download the new version from its release page."
             }
@@ -107,6 +117,7 @@ pub fn read_marker(text: Option<&[u8]>) -> PackageManager {
         "pacman" => PackageManager::Pacman,
         "rpm" => PackageManager::Rpm,
         "flatpak" => PackageManager::Flatpak,
+        "nix" => PackageManager::Nix,
         _ => PackageManager::Package,
     }
 }
@@ -192,18 +203,22 @@ pub(crate) struct NoticeAction<'a> {
 
 impl UpdateNotice {
     pub(crate) fn action(&self) -> NoticeAction<'_> {
-        if self.manager == Some(PackageManager::Pacman) {
-            NoticeAction {
+        match self.manager {
+            Some(PackageManager::Pacman) => NoticeAction {
                 label: "View Update Instructions",
                 url: ARCH_INSTRUCTIONS,
                 count: "linux_update_arch_instructions_opens",
-            }
-        } else {
-            NoticeAction {
+            },
+            Some(PackageManager::Nix) => NoticeAction {
+                label: "View Update Instructions",
+                url: NIX_INSTRUCTIONS,
+                count: "linux_update_nix_instructions_opens",
+            },
+            _ => NoticeAction {
                 label: OPEN_RELEASE_PAGE,
                 url: &self.release_page,
                 count: "linux_update_release_page_opens",
-            }
+            },
         }
     }
 
@@ -585,10 +600,11 @@ pub(crate) fn present_with(
 mod tests {
     use super::*;
 
-    const MANAGERS: [PackageManager; 4] = [
+    const MANAGERS: [PackageManager; 5] = [
         PackageManager::Pacman,
         PackageManager::Rpm,
         PackageManager::Flatpak,
+        PackageManager::Nix,
         PackageManager::Package,
     ];
 
@@ -694,6 +710,28 @@ mod tests {
     }
 
     #[test]
+    fn nix_offers_link_to_the_flake_and_only_suggest_updating_on_stable() {
+        let manager = read_marker(Some(b"nix\n"));
+        for version in ["0.2.99", "0.2.99-nightly.1"] {
+            let notice = managed(manager, RpmRepositories::NONE, version);
+            assert_eq!(notice.action().label, "View Update Instructions");
+            assert!(
+                notice
+                    .action()
+                    .url
+                    .ends_with("/nix/README.md#updates-and-checks")
+            );
+            if version.contains("nightly") {
+                assert!(notice.message.contains("stable releases only"));
+                assert!(!notice.message.contains("nix flake update"));
+            } else {
+                assert!(notice.message.contains("nix flake update ardia"));
+                assert!(notice.message.contains("rebuild"));
+            }
+        }
+    }
+
+    #[test]
     fn each_manager_gets_its_own_steps() {
         let rpm = managed(PackageManager::Rpm, RpmRepositories::BOTH, "0.2.99");
         assert!(rpm.message.contains("sudo dnf upgrade ardia"));
@@ -736,7 +774,7 @@ mod tests {
             let notice = managed(manager, RpmRepositories::BOTH, "0.2.99");
             assert_eq!(notice.title, "Ardia 0.2.99 is available");
             assert!(notice.message.starts_with("You have Ardia 0.2.51. "));
-            if manager != PackageManager::Pacman {
+            if !matches!(manager, PackageManager::Pacman | PackageManager::Nix) {
                 assert_eq!(notice.action().url, format!("{RELEASES_PAGE}/tag/v0.2.99"));
                 assert_eq!(notice.alert().buttons[0].label.as_ref(), OPEN_RELEASE_PAGE);
             }
@@ -853,6 +891,7 @@ mod tests {
                 "linux_update_offers_pacman",
                 "linux_update_offers_rpm",
                 "linux_update_offers_flatpak",
+                "linux_update_offers_nix",
                 "linux_update_offers_package"
             ]
         );

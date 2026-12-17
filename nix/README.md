@@ -63,8 +63,15 @@ It leaves your default browser unchanged.
 
 ## Updates and checks
 
-Update the consumer lock with `nix flake update ardia` and rebuild. The browser
-in the Nix store is read-only. Revert the lock change and rebuild to roll back.
+The flake tracks stable releases only. Ardia may announce a release before
+the [package](package.nix) pins it. Nix manages the read-only browser and CLI
+together, so you can ignore any suggestion to download a Linux installer.
+
+- For NixOS or Home Manager, run `nix flake update ardia` in your configuration
+  directory, using your input name if it differs. Rebuild your configuration.
+  To roll back, revert the lock change and rebuild.
+- If you use `nix run github:ardia-browser/ardia`, quit Ardia and run
+  `nix run --refresh github:ardia-browser/ardia` to fetch the latest package.
 
 To package a new stable release, change `version` and `src.hash` in
 `nix/package.nix`. Check the Linux x64 tarball against the release checksum.

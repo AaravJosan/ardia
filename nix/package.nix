@@ -3,6 +3,7 @@
   stdenvNoCC,
   stdenv,
   fetchurl,
+  writeShellScript,
   autoPatchelfHook,
   wrapGAppsHook3,
   desktop-file-utils,
@@ -113,7 +114,12 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     tar -xzf cli/ardia-cli-${finalAttrs.version}-linux-x64.tar.gz \
       --strip-components=1 -C "$out/lib/ardia-cli/current"
     ln -s "$out/lib/ardia-cli/current/bin/ardia" "$out/bin/ardia-cli"
-    rm -r cli chrome-sandbox libqt5_shim.so ardia-update ardia-update-verify
+    rm -r cli chrome-sandbox libqt5_shim.so ardia-update-verify
+    ln -sf ${writeShellScript "ardia-update" ''
+      [ "$#" -eq 1 ] && [ "$1" = kind ] || exit 1
+      echo managed
+    ''} ardia-update
+    echo nix > package-manager
     ln -sfn ${lib.getLib vulkan-loader}/lib/libvulkan.so.1 libvulkan.so.1
     substituteInPlace "$out"/share/applications/*.desktop \
       --replace-fail "Exec=ardia " "Exec=$out/bin/ardia "
@@ -140,6 +146,9 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     "$out/bin/ardia-cli" --version
     desktop-file-validate "$out"/share/applications/*.desktop
     test "$(cat "$out/lib/ardia/VERSION")" = "${finalAttrs.version}"
+    test "$(env -i "$out/lib/ardia/ardia-update" kind)" = managed
+    test "$(cat "$out/lib/ardia/package-manager")" = nix
+    if "$out/lib/ardia/ardia-update" install "$TMPDIR"; then exit 1; fi
     test -s "$out/lib/ardia/Resources/Extensions/ublock/manifest.json"
     test -s "$out/share/icons/hicolor/256x256/apps/ardia.png"
     runHook postInstallCheck
