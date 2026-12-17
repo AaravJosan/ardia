@@ -6,7 +6,6 @@
 #include <string_view>
 #include <utility>
 #include <variant>
-#include <vector>
 
 #include "ardia/core/ac_fatal_note.h"
 #include "ardia/core/ac_feature_switches.h"
@@ -327,48 +326,29 @@ ACMainDelegate::~ACMainDelegate() = default;
 
 namespace {
 
-std::string JsFlagName(std::string_view flag) {
-  std::string name(flag.substr(0, flag.find('=')));
-  base::TrimString(name, "-", &name);
-  base::ReplaceChars(name, "_", "-", &name);
-  return name;
+void UseIdleMemoryReducerInExtensions(base::CommandLine* command_line) {
+  auto flags = base::SplitString(
+      command_line->GetSwitchValueASCII(blink::switches::kJavaScriptFlags),
+      " ,\t\n\r\f\v", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
+  SetExtensionMemoryDefaults(flags);
+  command_line->RemoveSwitch(blink::switches::kJavaScriptFlags);
+  command_line->AppendSwitchASCII(blink::switches::kJavaScriptFlags,
+                                  base::JoinString(flags, " "));
 }
 
-void UseIdleMemoryReducerInExtensions(base::CommandLine* command_line) {
-  const std::string flags = command_line->GetSwitchValueASCII(blink::switches::kJavaScriptFlags);
-  std::vector<std::string> kept;
-  bool names_gc_count = false;
-  bool names_small_heaps = false;
-  bool names_size = false;
-  for (const std::string& flag :
-       base::SplitString(flags, " ,", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
-    const std::string name = JsFlagName(flag);
-    if (name == "no-memory-reducer" || name == "memory-reducer-limit-based") {
-      continue;
-    }
-    names_gc_count |= name == "memory-reducer-gc-count";
-    names_small_heaps |= name == "memory-reducer-for-small-heaps" ||
-                         name == "no-memory-reducer-for-small-heaps";
-    names_size |= name == "optimize-for-size" || name == "no-optimize-for-size";
-    kept.push_back(flag);
+void MergeUnlessDecided(base::CommandLine* command_line,
+                        const char* list,
+                        std::string_view feature) {
+  if (!CommandLineDecidesFeature(*command_line, feature)) {
+    MergeFeatures(command_line, list, feature);
   }
-  if (!names_gc_count) {
-    kept.push_back("--memory-reducer-gc-count=1");
-  }
-  if (!names_small_heaps) {
-    kept.push_back("--no-memory-reducer-for-small-heaps");
-  }
-  if (!names_size) {
-    kept.push_back("--optimize-for-size");
-  }
-  command_line->RemoveSwitch(blink::switches::kJavaScriptFlags);
-  command_line->AppendSwitchASCII(blink::switches::kJavaScriptFlags, base::JoinString(kept, " "));
 }
 
 constexpr int kDiskSpaceCheckSeconds = 60;
 
 void QuietIdleTimers(base::CommandLine* command_line) {
-  MergeFeatures(command_line, switches::kEnableFeatures, "PartitionAllocAdaptiveMemoryReclaimInterval");
+  MergeUnlessDecided(command_line, switches::kEnableFeatures,
+                     "PartitionAllocAdaptiveMemoryReclaimInterval");
   g_ardia_skip_cpu_health_sampling = true;
   g_ardia_disk_space_check_seconds = kDiskSpaceCheckSeconds;
   g_ardia_lazy_storage_usage = true;
@@ -378,30 +358,16 @@ void QuietIdleTimers(base::CommandLine* command_line) {
   g_ardia_hybrid_scan_on_demand = true;
 }
 
-void MergeUnlessDecided(base::CommandLine* command_line,
-                        const char* list,
-                        std::string_view feature,
-                        std::string_view entry) {
-  if (!CommandLineDecidesFeature(*command_line, feature)) {
-    MergeFeatures(command_line, list, entry);
-  }
-}
-
 void TrimStartupAndSwitchWork(base::CommandLine* command_line) {
   MergeUnlessDecided(command_line, switches::kDisableFeatures,
-                     "TabHoverCardImages", "TabHoverCardImages");
+                     "SettingsGlowupJourneys");
+  MergeUnlessDecided(command_line, switches::kDisableFeatures,
+                     "TabHoverCardImages");
   MergeUnlessDecided(command_line, switches::kEnableFeatures,
-                     "DeferSpellcheckInitialization",
                      "DeferSpellcheckInitialization");
   MergeUnlessDecided(command_line, switches::kEnableFeatures,
-                     "OnlyUseWindowResizeHelperOnResize",
                      "OnlyUseWindowResizeHelperOnResize");
-  MergeUnlessDecided(
-      command_line, switches::kEnableFeatures, "LazyKeyedServiceInstantiation",
-      "LazyKeyedServiceInstantiation:"
-      "LazyKeyedServiceInstantiationExtensions/false/"
-      "LazyKeyedServiceInstantiationExtensionsApi/false/"
-      "LazyKeyedServiceInstantiationExtensionsSocketsAndUsb/false");
+  ConfigureLazyKeyedServices(command_line);
 }
 
 }
@@ -410,7 +376,7 @@ std::optional<int> ACMainDelegate::BasicStartupComplete() {
   base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
   MergeFeatures(command_line, switches::kDisableFeatures,
                 "Glic,GlicActor,GlicActorUi,ApiGlicPrivate,ContextualCueing,"
-                "GlicZeroStateSuggestions,SettingsGlowupJourneys");
+                "GlicZeroStateSuggestions");
   if (!command_line->HasSwitch(switches::kProcessType)) {
     NoteFatalMessagesInCrashReports();
     g_ardia_background_instance = BackgroundInstance();
@@ -422,12 +388,15 @@ std::optional<int> ACMainDelegate::BasicStartupComplete() {
     command_line->AppendSwitch(switches::kNoDefaultBrowserCheck);
     command_line->AppendSwitch("keep-old-history");
     command_line->RemoveSwitch(switches::kMakeDefaultBrowser);
-    MergeFeatures(command_line, switches::kEnableFeatures, "WebContentsDiscard");
+    MergeUnlessDecided(command_line, switches::kEnableFeatures,
+                       "WebContentsDiscard");
     ReportDanglingUnretainedWithoutCrashing(command_line);
     QuietIdleTimers(command_line);
     TrimStartupAndSwitchWork(command_line);
   }
-  if (command_line->HasSwitch(extensions::switches::kExtensionProcess)) {
+  if (command_line->HasSwitch(extensions::switches::kExtensionProcess) &&
+      command_line->GetSwitchValueASCII(switches::kProcessType) ==
+          switches::kRendererProcess) {
     UseIdleMemoryReducerInExtensions(command_line);
   }
   return ChromeMainDelegate::BasicStartupComplete();
