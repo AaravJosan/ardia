@@ -644,7 +644,7 @@ pub mod socket {
     use crate::coordinator::AppCoordinator;
     use crate::plugins::os_fs::{FileLock, TryLock};
 
-    pub const MAX_CONNECTIONS: usize = 8;
+    pub const MAX_CONNECTIONS: usize = 32;
     pub const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
     const MAX_SOCKET_PATH: usize = 100;
     const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
