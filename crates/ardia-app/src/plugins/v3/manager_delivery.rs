@@ -6,6 +6,7 @@ use ardia_ui::plugins::model::{PluginRemoval, RemovalIdentity};
 
 use super::super::manifest::ManifestV3;
 use super::super::migrate::{self, Migration};
+use super::super::official::InstallSource::{Control, Manual, Update};
 use super::super::official::{self, InstallSource, Installed, NOT_IN_CATALOG, NOT_OURS, Package};
 use super::Manager;
 use super::updates::CHANGED_WHILE_UPDATING;
@@ -71,12 +72,8 @@ impl Manager {
         archive: &Path,
     ) -> Result<Installed, String> {
         let cancel = self.begin_official_install(name);
-        let installed = self.install_archive_cancellable(
-            name,
-            archive,
-            Arc::clone(&cancel),
-            InstallSource::Manual,
-        );
+        let installed =
+            self.install_archive_cancellable(name, archive, Arc::clone(&cancel), Manual);
         self.end_official_install(name, &cancel);
         installed
     }
@@ -95,7 +92,7 @@ impl Manager {
         if cancel.load(Ordering::Acquire) || !source.permitted() {
             return Err(CANCELLED.to_owned());
         }
-        if let InstallSource::Update(seen) = source
+        if let Update(seen) = source
             && (official::read_receipts(&self.config.data_dir).get(name) != Some(seen)
                 || !self.intact_verified(name, seen))
         {
@@ -105,12 +102,21 @@ impl Manager {
         if local != root.join(name) && std::fs::symlink_metadata(&local).is_ok() {
             return Err(official::FOLDER_TAKEN.to_owned());
         }
-        self.stop_locked(name, false);
+        let control = matches!(source, Control(..));
+        if !control {
+            self.stop_locked(name, false);
+        }
         self.invalidate_intact(name);
         let installed =
             official::install_archive(&self.package(entry, &root, cancel, source), archive);
         if installed.as_ref().err().map(String::as_str) == Some(CANCELLED) {
             ardia_telemetry::counts::count("plugin_v3_official_cancelled");
+        }
+        if control {
+            if installed.is_err() {
+                return installed;
+            }
+            self.stop_locked(name, false);
         }
         self.discover_locked();
         let hot = self.hot.lock().clone();
@@ -129,7 +135,7 @@ impl Manager {
         {
             log::warn!(target: "ardia_app::plugins::v3", "{name} didn't start after its update: {problem}");
         }
-        if matches!(source, InstallSource::Update(_))
+        if matches!(source, Update(_))
             && installed.is_ok()
             && name == super::super::CONTROL_PLUGIN
             && let Some(ctx) = self.running(name)
@@ -146,8 +152,7 @@ impl Manager {
         transport: &dyn Download,
     ) -> Result<Installed, String> {
         let cancel = self.begin_official_install(name);
-        let installed =
-            self.download_and_install(name, transport, Arc::clone(&cancel), InstallSource::Manual);
+        let installed = self.download_and_install(name, transport, Arc::clone(&cancel), Manual);
         self.end_official_install(name, &cancel);
         installed
     }
@@ -162,11 +167,8 @@ impl Manager {
         let catalog = self.official_catalog();
         let entry = official::entry(&catalog, name).ok_or(NOT_IN_CATALOG)?;
         let root = self.official_root();
-        let downloaded = official::download(
-            &self.package(entry, &root, Arc::clone(&cancel), source),
-            transport,
-        )
-        .inspect_err(|problem| {
+        let package = self.package(entry, &root, Arc::clone(&cancel), source);
+        let downloaded = official::download(&package, transport).inspect_err(|problem| {
             if problem == CANCELLED {
                 ardia_telemetry::counts::count("plugin_v3_official_cancelled");
             }
@@ -180,12 +182,8 @@ impl Manager {
         transport: &dyn Download,
     ) -> Result<Option<Installed>, String> {
         let cancel = self.begin_official_install(name);
-        let updated = self.update_official_with_cancel(
-            name,
-            transport,
-            Arc::clone(&cancel),
-            InstallSource::Manual,
-        );
+        let updated =
+            self.update_official_with_cancel(name, transport, Arc::clone(&cancel), Manual);
         self.end_official_install(name, &cancel);
         updated
     }
@@ -233,12 +231,8 @@ impl Manager {
         if !self.serves_official(name) {
             return Err(NOT_IN_CATALOG.into());
         }
-        let delivered = self.update_official_with_cancel(
-            name,
-            transport,
-            Arc::clone(&cancel),
-            InstallSource::Manual,
-        )?;
+        let delivered =
+            self.update_official_with_cancel(name, transport, Arc::clone(&cancel), Manual)?;
         if cancel.load(Ordering::Acquire) {
             ardia_telemetry::counts::count("plugin_v3_official_cancelled");
             return Err(CANCELLED.to_owned());

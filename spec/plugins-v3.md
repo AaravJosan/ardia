@@ -60,7 +60,7 @@ switch. Its page's **What it gets** lists everything it declares, grouped by bla
 Window Overrides, Extensions & Page Scripts, WebView Origins, Secrets & Clipboard, plus Private
 Windows and, for Command Line, Ardia control), and is never empty: a plugin that declares nothing
 says it has no special access. Installing an official plugin in Settings turns it on. A fresh install through
-`plugins.installOfficial` stays off until the user enables it in Settings.
+`plugins.installOfficial` stays off until the user enables it in Settings. The socket leaves locally changed copies alone. Repair them in Settings.
 
 Official plugins follow Ardia's pinned catalog (`apps/browser/official-plugins.json`). When Ardia
 launches with a newer pin for an official plugin you installed, it updates it in the background:

@@ -1157,7 +1157,7 @@ fn socket_installs_only_a_pinned_plugin_without_enabling_it() {
         .set_official_transport(Some(Arc::new(Served(good))));
     for _ in 0..2 {
         assert_eq!(ask(params.clone()), json!({"id": 1, "result": params}));
-        assert!(bench.manager.is_verified_official("cli"));
+        assert!(bench.manager.owns_official("cli"));
         assert!(!bench.manager.is_running("cli"));
         assert!(!app.program_control_on());
         let grants = super::super::grants::GrantBook::load(&bench.data);
@@ -1220,44 +1220,40 @@ fn socket_install_leaves_legacy_access_for_settings_to_migrate() {
     let (bench, app) = migration_bench(true);
     let params = serde_json::json!({"name":"cli"});
     assert_eq!(socket_install(&app, 0, params.clone())["result"], params);
-    assert!(bench.manager.is_verified_official("cli"));
+    assert!(bench.manager.owns_official("cli"));
     assert!(!bench.manager.is_running("cli"));
     assert!(!app.program_control_on());
     app.retire_plugins_v3();
 }
 
 #[test]
-fn losing_permission_after_extraction_discards_the_staged_copy() {
-    let bench = bench();
+fn control_reports_the_receipt_before_discovery_and_leaves_local_edits_alone() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let mut bench = bench();
+    let app = migration_app(&mut bench);
     let good = archive("1.0.0", "");
     bench.manager.set_official_catalog(vec![entry(&good, None)]);
-    bench
-        .manager
-        .set_official_transport(Some(Arc::new(Served(good))));
-    let root = bench.manager.official_root();
-    let allowed = move || {
-        !std::fs::read_dir(&root)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(".cli.staging-")
-                    && entry.path().join("plugin.json").exists()
-            })
+    let request = crate::request_ticket::ControlRequest::capture(&app, 0);
+    let called = std::cell::Cell::new(false);
+    let published = || {
+        assert!(bench.manager.owns_official("cli"));
+        assert!(!bench.manager.ids().iter().any(|id| id == "cli"));
+        assert!(!called.replace(true));
     };
-    let delivery = super::super::install_official_from_control(&bench.manager, "cli", allowed);
-    assert_eq!(
-        futures::executor::block_on(delivery).unwrap(),
-        Err(CANCELLED.to_owned())
-    );
-    assert!(
-        std::fs::read_dir(bench.manager.official_root())
-            .unwrap()
-            .next()
-            .is_none()
-    );
-    assert!(read_receipts(&bench.data).is_empty());
+    let install = || {
+        bench.manager.update_official_with_cancel(
+            "cli",
+            &Served(good.clone()),
+            Arc::new(AtomicBool::new(false)),
+            InstallSource::Control(&request, &published),
+        )
+    };
+    install().unwrap();
+    assert!(called.get());
+    assert!(bench.manager.is_verified_official("cli"));
+    let edited = bench.manager.official_root().join("cli/plugin.json");
+    std::fs::write(&edited, "mine").unwrap();
+    assert_eq!(install().unwrap_err(), TAMPERED_OFFICIAL);
+    assert_eq!(std::fs::read_to_string(edited).unwrap(), "mine");
+    app.retire_plugins_v3();
 }

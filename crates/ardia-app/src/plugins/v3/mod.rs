@@ -232,42 +232,19 @@ pub fn deliver_official_in_background(
     name: &str,
     turn_on: bool,
 ) -> futures::channel::oneshot::Receiver<Result<bool, String>> {
-    install_in_background(manager, name, move |worker, plugin, transport, cancel| {
-        worker
-            .deliver_official_with_cancel(plugin, transport, cancel)
-            .map(|_| turn_on && worker.turn_on_installed_official(plugin, None))
-    })
+    install_in_background(manager, name, OfficialInstall::Settings { turn_on })
 }
 
-pub(crate) fn install_official_from_control(
-    manager: &Arc<Manager>,
-    name: &str,
-    permitted: impl Fn() -> bool + Send + 'static,
-) -> futures::channel::oneshot::Receiver<Result<(), String>> {
-    install_in_background(manager, name, move |worker, plugin, transport, cancel| {
-        worker
-            .update_official_with_cancel(
-                plugin,
-                transport,
-                cancel,
-                official::InstallSource::Control(&permitted),
-            )
-            .map(|_| ())
-    })
+pub(crate) enum OfficialInstall {
+    Settings { turn_on: bool },
+    Control(crate::request_ticket::ControlRequest),
 }
 
-fn install_in_background<T: Send + 'static>(
+pub(crate) fn install_in_background(
     manager: &Arc<Manager>,
     name: &str,
-    install: impl FnOnce(
-        &Arc<Manager>,
-        &str,
-        &dyn crate::plugins::official::Download,
-        Arc<AtomicBool>,
-    ) -> Result<T, String>
-    + Send
-    + 'static,
-) -> futures::channel::oneshot::Receiver<Result<T, String>> {
+    install: OfficialInstall,
+) -> futures::channel::oneshot::Receiver<Result<bool, String>> {
     let (answer, reply) = futures::channel::oneshot::channel();
     let cancel = manager.begin_official_install(name);
     let cancel_for_thread = Arc::clone(&cancel);
@@ -278,15 +255,29 @@ fn install_in_background<T: Send + 'static>(
         "ardia-plugins-v3-official",
         crate::counted::token(),
         move || {
-            let delivered = install(
-                &worker,
-                &plugin,
-                transport.as_ref(),
-                Arc::clone(&cancel_for_thread),
-            );
-            worker.end_official_install(&plugin, &cancel_for_thread);
+            let answer = std::cell::Cell::new(Some(answer));
+            let finish = |result| {
+                if let Some(answer) = answer.take() {
+                    worker.end_official_install(&plugin, &cancel_for_thread);
+                    let _ = answer.send(result);
+                }
+            };
+            let token = Arc::clone(&cancel_for_thread);
+            let delivered = match install {
+                OfficialInstall::Settings { turn_on } => worker
+                    .deliver_official_with_cancel(&plugin, transport.as_ref(), token)
+                    .map(|_| turn_on && worker.turn_on_installed_official(&plugin, None)),
+                OfficialInstall::Control(request) => worker
+                    .update_official_with_cancel(
+                        &plugin,
+                        transport.as_ref(),
+                        token,
+                        official::InstallSource::Control(&request, &|| finish(Ok(false))),
+                    )
+                    .map(|_| false),
+            };
+            finish(delivered);
             worker.notify_changed();
-            let _ = answer.send(delivered);
         },
     );
     if spawned.is_err() {

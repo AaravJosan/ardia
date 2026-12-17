@@ -236,15 +236,19 @@ fn swap_back(target: &Path, parked: Option<PathBuf>) {
 pub(super) enum InstallSource<'a> {
     Manual,
     Update(&'a Receipt),
-    Control(&'a dyn Fn() -> bool),
+    Control(&'a crate::request_ticket::ControlRequest, &'a dyn Fn()),
 }
 
 impl InstallSource<'_> {
-    pub(super) fn permitted(self) -> bool {
+    fn authorized<T>(self, run: impl FnOnce() -> T) -> Option<T> {
         match self {
-            Self::Control(check) => check(),
-            _ => true,
+            Self::Control(request, _) => request.while_admitted(run),
+            _ => Some(run()),
         }
+    }
+
+    pub(super) fn permitted(self) -> bool {
+        self.authorized(|| ()).is_some()
     }
 }
 
@@ -319,16 +323,28 @@ fn install_with_scratch(
         })
         .and_then(|found| {
             let parsed = checked_manifest(&found.manifest, &entry.name)?;
-            package.go_on()?;
+            if matches!(package.source, InstallSource::Control(..))
+                && let Some(receipt) = receipts.get(&entry.name)
+                && !intact_receipt(receipt, &entry.name, &target)
+            {
+                return Err(TAMPERED_OFFICIAL.to_owned());
+            }
             Ok((parsed, found.pinned))
         });
     let placed = staged.and_then(|(parsed, pinned)| {
-        let parked = if present {
-            swap_in(&stage, &target)?
-        } else {
-            place_first(&stage, &target)?;
-            None
-        };
+        let parked = package
+            .source
+            .authorized(|| {
+                if package.cancel.load(Ordering::Acquire) {
+                    return Err(CANCELLED.to_owned());
+                }
+                if present {
+                    swap_in(&stage, &target)
+                } else {
+                    place_first(&stage, &target).map(|()| None)
+                }
+            })
+            .ok_or(CANCELLED)??;
         Ok((parsed, pinned, parked))
     });
     let (parsed, pinned, parked) = placed.inspect_err(|_| discard(&stage))?;
@@ -343,6 +359,9 @@ fn install_with_scratch(
     if let Err(problem) = write_receipts(package.data_dir, receipts) {
         swap_back(&target, parked);
         return Err(problem);
+    }
+    if let InstallSource::Control(_, published) = package.source {
+        published();
     }
     if let Some(parked) = parked {
         discard(&parked);
