@@ -3062,12 +3062,20 @@ impl AppCoordinator {
 }
 
 impl AppCoordinator {
+    pub(crate) fn engine_close_ends_window(&self, state: &BrowserState, window: &WindowId) -> bool {
+        self.bridge.lock().engine_made.contains(window)
+            || state
+                .window(window.as_str())
+                .is_some_and(|w| w.kind == WindowKind::LittleArdia)
+    }
+
     pub(crate) fn forget_closed_window(&self, window: &WindowId) {
         self.end_capture_in(window);
         crate::little_handoff::closed(window);
         self.close_popup(window);
         self.shut_side_panel(window);
         let mut bridge = self.bridge.lock();
+        bridge.engine_made.remove(window);
         bridge.toolbar_snapshots.remove(window);
         bridge.snapshots_pending.remove(window);
         bridge.pin_dialogs.remove(window);

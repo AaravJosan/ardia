@@ -1977,6 +1977,7 @@ impl AppCoordinator {
             let mut bridge = self.bridge.lock();
             bridge.windows.insert(state_window.clone(), window);
             bridge.engine_made_unshown.insert(state_window.clone());
+            bridge.engine_made.insert(state_window.clone());
             if kind == WindowKind::LittleArdia {
                 bridge.engine_popups.insert(state_window.clone());
             }
@@ -2892,12 +2893,9 @@ impl AppCoordinator {
                 }
             }
         }
-        let single = state
-            .window(listed.window_id.as_str())
-            .is_some_and(|w| w.kind == WindowKind::LittleArdia);
         self.dispatch_quietly(Action::CloseTabs {
             tabs: vec![state_tab],
-            last_closes_window: single,
+            last_closes_window: self.engine_close_ends_window(&state, &listed.window_id),
         });
     }
 
@@ -2908,6 +2906,7 @@ impl AppCoordinator {
             let state_window = bridge.windows.remove_right(&window);
             if let Some(gone) = state_window.as_ref() {
                 bridge.engine_made_unshown.remove(gone);
+                bridge.engine_made.remove(gone);
                 bridge.engine_popups.remove(gone);
             }
             (state_window, closing)
