@@ -267,6 +267,9 @@ class DiscoveryTest(unittest.TestCase):
     def test_discovers_macos_modules_and_direct_tests(self):
         ui_selectors = gpui.discover_selectors("ardia-ui")
         self.assertTrue(gpui.is_selected(
+            ui_selectors, "ardia_ui", "tests::onboarding_keys::onboarding_keeps_mac_glyphs_on_the_mac",
+        ))
+        self.assertFalse(gpui.is_selected(
             ui_selectors, "ardia_ui", "tests::shortcut_rebinds::cmd_d_duplicates_once_bookmark_lets_it_go",
         ))
         self.assertTrue(gpui.is_selected(
