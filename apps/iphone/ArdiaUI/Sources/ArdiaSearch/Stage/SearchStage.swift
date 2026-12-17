@@ -133,6 +133,7 @@ struct SearchStage: View {
       menusLive: phase == .open && companionShown,
       width: width,
       fontScale: fontScale,
+      rowsBelowField: commandBar,
       rowActions: rowActions,
       pinActions: SearchPinActions(open: openPin, copyLink: copy, share: share),
       close: { close(fromDrag: false) }
@@ -141,11 +142,13 @@ struct SearchStage: View {
   }
 
   private func phonePanel(container: CGSize, field: CGRect) -> some View {
-    let header = SearchGeometry.fieldSideInset + field.height
-    let below = max(container.height - field.maxY, 0)
+    let safeTop = min(screenSpace.safeInsets.top, container.height)
+    let top = max(container.height - SearchGeometry.sheetMaxHeight, safeTop + Spacing.page)
+    let bottom = max(field.minY - SearchGeometry.fieldGap, safeTop)
     return companion(width: container.width, height: container.height)
-      .frame(width: container.width, height: below)
-      .padding(.top, header)
+      .frame(width: container.width, height: max(bottom - top, 0))
+      .clipped()
+      .padding(.bottom, container.height - bottom)
       .background {
         UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous)
           .fill(ColorRoles.classicBarSurface.resolved(for: fieldScheme).color)
@@ -159,10 +162,10 @@ struct SearchStage: View {
   private func commandPanel(_ bar: DuoMetrics.CommandBarPlacement, field: CGRect, height: CGFloat) -> some View {
     let rise = DuoMetrics.commandBarRise(companionShown ? 1 : 0, reduceMotion: reduceMotion)
     let panel = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-    let below = max(bar.maxHeight - field.height - SearchGeometry.commandGap, 0)
+    let below = max(bar.maxHeight - field.height - SearchGeometry.fieldGap, 0)
     return companion(width: bar.width, height: height)
       .frame(width: bar.width, height: below)
-      .padding(.top, field.height + SearchGeometry.commandGap)
+      .padding(.top, field.height + SearchGeometry.fieldGap)
       .background {
         panel.fill(Material.searchBackdrop(clarity: searchClarity))
       }
@@ -276,7 +279,7 @@ struct SearchStage: View {
         change: { text, edit in query.update(text, isDeletion: edit == .deleted, isPaste: edit == .pasted) },
         submit: { apply(query.commitTyped()) },
         escape: { close(fromDrag: false) },
-        arrow: { up in query.moveHighlight(up: up, rowsBelowField: true) },
+        arrow: { up in query.moveHighlight(up: up, rowsBelowField: commandBar) },
         accept: { query.acceptCompletion() },
         dismissCompletion: { query.dismissCompletion() },
         acceptScope: {

@@ -14,10 +14,18 @@ struct SearchCompanion: View {
   let menusLive: Bool
   let width: CGFloat
   let fontScale: CGFloat
+  let rowsBelowField: Bool
   let rowActions: SearchRowActions
   let pinActions: SearchPinActions
   let close: () -> Void
   @State private var position = ScrollPosition(idType: String.self)
+
+  private var highlightedID: String? {
+    guard let index = query.highlighted, query.rows.indices.contains(index) else { return nil }
+    return query.rows[index].id
+  }
+
+  private var fieldEdge: Edge { rowsBelowField ? .top : .bottom }
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -47,16 +55,16 @@ struct SearchCompanion: View {
           rows
         }
       }
-      .defaultScrollAnchor(.top)
+      .defaultScrollAnchor(rowsBelowField ? .top : .bottom)
       .scrollPosition($position)
-      .onChange(of: query.highlighted) { _, index in
-        if let index, query.rows.indices.contains(index) {
-          position.scrollTo(id: query.rows[index].id)
+      .onChange(of: highlightedID) { _, id in
+        if let id {
+          position.scrollTo(id: id)
         } else {
-          position.scrollTo(edge: .top)
+          position.scrollTo(edge: fieldEdge)
         }
       }
-      .onChange(of: query.text) { position.scrollTo(edge: .top) }
+      .onChange(of: query.text) { position.scrollTo(edge: fieldEdge) }
       .scrollBounceBehavior(.basedOnSize)
       .scrollDismissesKeyboard(.never)
       .scrollIndicators(.hidden)
@@ -72,8 +80,10 @@ struct SearchCompanion: View {
     let highlighted = query.highlighted
     let incognito = query.incognito
     let wraps = fontScale > LargeTextThreshold.wrapsSearchRows
+    var ordered = Array(query.rows.enumerated())
+    if !rowsBelowField { ordered.reverse() }
     return VStack(spacing: 0) {
-      ForEach(Array(query.rows.enumerated()), id: \.element.id) { index, row in
+      ForEach(ordered, id: \.element.id) { index, row in
         SearchRowView(
           row: row,
           typedPrefix: row.typedPrefixLength(for: typed),
@@ -83,7 +93,7 @@ struct SearchCompanion: View {
           actions: rowActions
         )
         .equatable()
-        .accessibilitySortPriority(1)
+        .accessibilitySortPriority(1 / Double(index + 1))
       }
     }
     .scrollTargetLayout()
