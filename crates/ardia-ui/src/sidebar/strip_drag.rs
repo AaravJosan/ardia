@@ -843,7 +843,7 @@ pub fn moved(window: &WindowId, tab: &TabId, point: (f32, f32)) -> bool {
         if entered.is_some() && entered != was_over.as_ref().filter(|w| *w != window) {
             crate::primitives::haptics::reorder_tick();
         }
-        was_over != now_over || now_over.as_ref() != Some(window)
+        was_over != now_over || now_over.as_ref().is_some_and(|w| w != window)
     })
 }
 
@@ -868,14 +868,13 @@ fn over<'a>(c: &'a CrossDrag, point: (f32, f32), order: &[WindowId]) -> Option<&
         })
 }
 
-pub fn outside(window: &str, local: Option<(f32, f32)>) -> Option<(f32, f32)> {
+pub fn outside(window: &str) -> Option<(f32, f32)> {
     CROSS.with_borrow(|c| {
+        if c.from.as_ref()?.as_str() != window {
+            return None;
+        }
+        let point = c.point?;
         let rect = c.windows.get(window)?;
-        let point = match local {
-            Some((x, y)) => (rect.x + x, rect.y + y),
-            None if c.from.as_ref()?.as_str() == window => c.point?,
-            None => return None,
-        };
         over(c, point, &c.window_order)
             .is_none()
             .then_some((point.0 - rect.x, point.1 - rect.y))
@@ -1106,16 +1105,26 @@ mod tests {
 
         let (a, b) = pair("tear-a", 0.0, "tear-b", 600.0, 100.0);
         moved(&a, &tab, (100.0, 120.0));
-        moved(&a, &tab, (550.0, 160.0));
+        assert_eq!(outside(a.as_str()), None);
+        let gap = (550.0, 160.0);
+        moved(&a, &tab, gap);
+        let preview = outside(a.as_str());
+        assert_eq!(outside(b.as_str()), None);
         match release(&a, &[]) {
             Some(Release::Outside { tab: torn, at }) => {
+                assert_eq!(preview, Some(at));
                 assert_eq!((torn, at), (tab.clone(), (550.0, 60.0)))
             }
             _ => panic!("expected tear-off"),
         }
+        assert_eq!(outside(a.as_str()), None);
+        moved(&a, &tab, gap);
+        assert!(cancel_cross(&a));
+        assert_eq!(outside(a.as_str()), None);
         moved(&a, &tab, (200.0, 150.0));
         assert!(release(&a, &[]).is_none());
         moved(&a, &tab, (700.0, 150.0));
+        assert_eq!(outside(a.as_str()), None);
         assert!(matches!(release(&a, &[]), Some(Release::Across(_))));
         forget_window(&a);
         forget_window(&b);
