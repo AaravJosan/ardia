@@ -315,12 +315,18 @@ public final class TalkToMe {
 
   private func loadSpeaker() async throws -> any TalkVoice {
     try await speakerLoad.load(
-      input: {
-        guard let directory = modelsDirectory() else { throw CancellationError() }
-        return (directory: directory, voice: voice)
-      },
-      make: { input in
-        try await TalkVoices.load(models: input.directory, voice: input.voice)
+      input: { voice },
+      make: { voice in
+        let check = Task.detached(priority: .userInitiated) { VoiceDownload.verifiedInstallation() }
+        let directory = await withTaskCancellationHandler { await check.value } onCancel: { check.cancel() }
+        guard !Task.isCancelled, self.isReady else { throw CancellationError() }
+        guard let directory else {
+          VoiceDownload.remove()
+          self.download = .absent(bytes: VoiceDownload.bytes)
+          self.refresh()
+          throw VoiceDownload.Problem.noModels
+        }
+        return try await TalkVoices.load(models: directory, voice: voice)
       },
       configure: { self.configure($0) }
     )
@@ -427,10 +433,6 @@ public final class TalkToMe {
   private func servicesReset() {
     stop()
     speakerLoad.cancel()
-  }
-
-  private func modelsDirectory() -> URL? {
-    VoiceDownload.installed()
   }
 
   static func folderSize(_ url: URL) -> Int? {
