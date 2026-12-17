@@ -287,12 +287,17 @@ public final class WebTab: NSObject {
   private func probeScreen() {
     guard screenProbe == nil, !state.isOnScreen, let webView, webView.window != nil, state.hasPainted else { return }
     screenProbe = Task { [weak self, weak webView] in
-      guard !Task.isCancelled else { return }
-      if let id = self?.id, self?.session?.snapshots.image(for: id) != nil {
-        await PageReveal.wait(forFrames: { ready in
-          webView?.callAsyncJavaScript(PageScripts.nextFrames, arguments: [:], in: nil, in: .defaultClient) { _ in ready() }
-        })
+      let frames = Task {
+        _ = try? await webView?.callAsyncJavaScript(PageScripts.nextFrames, arguments: [:], in: nil, contentWorld: .defaultClient)
       }
+      let limit = Task { try? await Task.sleep(for: .milliseconds(600)) }
+      await withTaskGroup(of: Void.self) { group in
+        group.addTask { await frames.value }
+        group.addTask { await limit.value }
+        await group.next()
+        group.cancelAll()
+      }
+      limit.cancel()
       guard let self, !Task.isCancelled else { return }
       self.screenProbe = nil
       self.state.isOnScreen = true

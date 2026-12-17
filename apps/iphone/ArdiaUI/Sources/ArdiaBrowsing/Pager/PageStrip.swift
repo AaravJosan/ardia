@@ -91,7 +91,6 @@ struct PageSlot: View {
         }
       } else if tab?.state.isOnScreen == false, let image = snapshots.snapshot(for: core.id) {
         SnapshotFace(core: core, image: image)
-          .allowsHitTesting(false)
           .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(Motion.fade)))
       }
     }
@@ -111,6 +110,7 @@ private struct SnapshotFace: View {
         Favicon(image: nil, pageURL: core.url, size: FaviconSize.placeholder)
       }
     }
+    .allowsHitTesting(false)
   }
 }
 #endif
