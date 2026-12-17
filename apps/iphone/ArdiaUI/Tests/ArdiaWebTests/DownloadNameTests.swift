@@ -51,6 +51,13 @@ import Testing
     #expect(next.hasSuffix(" 2.txt"))
   }
 
+  @Test func `Wallet passes use the extension only for generic responses`() {
+    #expect(ResponseDownload.isWalletPass(mimeType: "application/vnd.apple.pkpass", suggestedFilename: nil))
+    #expect(ResponseDownload.isWalletPass(mimeType: "APPLICATION/VND.APPLE.PKPASS", suggestedFilename: "card"))
+    #expect(ResponseDownload.isWalletPass(mimeType: "application/octet-stream", suggestedFilename: "card.PKPASS"))
+    #expect(!ResponseDownload.isWalletPass(mimeType: "application/pdf", suggestedFilename: "card.pkpass"))
+  }
+
   @Test func `attachments and unshowable main frame responses download`() {
     #expect(ResponseDownload.wanted(canShow: true, isMainFrame: true, disposition: "attachment; filename=a.pdf"))
     #expect(ResponseDownload.wanted(canShow: true, isMainFrame: true, disposition: " Attachment"))

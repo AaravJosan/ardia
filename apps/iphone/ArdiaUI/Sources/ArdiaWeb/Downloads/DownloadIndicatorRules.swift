@@ -78,6 +78,7 @@ nonisolated public enum DownloadFailureReason: String, Hashable, Sendable, CaseI
   case unsupported
   case cannotWrite
   case outOfSpace
+  case invalidPass
   case cancelled
 
   public var detail: String {
@@ -89,6 +90,7 @@ nonisolated public enum DownloadFailureReason: String, Hashable, Sendable, CaseI
     case .unsupported: String(localized: "Ardia can’t save this kind of link.")
     case .cannotWrite: String(localized: "Ardia couldn’t write it to Downloads.")
     case .outOfSpace: String(localized: "Your phone is out of space.")
+    case .invalidPass: String(localized: "Wallet can’t add this pass.")
     case .cancelled: ""
     }
   }

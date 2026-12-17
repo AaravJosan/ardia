@@ -75,6 +75,14 @@ nonisolated public enum DownloadName {
 }
 
 nonisolated public enum ResponseDownload {
+  public static func isWalletPass(mimeType: String?, suggestedFilename: String?) -> Bool {
+    switch mimeType?.lowercased() {
+    case "application/vnd.apple.pkpass": true
+    case nil, "", "application/octet-stream", "binary/octet-stream": suggestedFilename?.lowercased().hasSuffix(".pkpass") == true
+    default: false
+    }
+  }
+
   public static func wanted(canShow: Bool, isMainFrame: Bool, disposition: String?) -> Bool {
     guard isMainFrame else { return false }
     if let disposition, disposition.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment") { return true }

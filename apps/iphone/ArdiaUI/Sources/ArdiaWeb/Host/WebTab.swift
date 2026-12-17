@@ -655,6 +655,7 @@ extension WebTab: WKNavigationDelegate {
 
   public func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
     guard webView === self.webView else { return .cancel }
+    if WalletPassDownload.handles(navigationResponse) { return .download }
     let disposition = (navigationResponse.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
     guard ResponseDownload.wanted(canShow: navigationResponse.canShowMIMEType, isMainFrame: navigationResponse.isForMainFrame, disposition: disposition) else {
       return .allow
@@ -752,6 +753,10 @@ extension WebTab: WKNavigationDelegate {
   }
 
   public func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+    if WalletPassDownload.handles(navigationResponse) {
+      WalletPassDownload.start(download, reportingTo: session?.downloads)
+      return
+    }
     session?.downloads.track(download, isPrivate: isPrivate, site: isPrivate ? nil : state.barHost)
   }
 
