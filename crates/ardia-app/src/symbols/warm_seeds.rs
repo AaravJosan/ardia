@@ -1,7 +1,59 @@
+use std::time::Duration;
+
 use ardia_ui::icon_picker::symbols::SymbolWeight;
 use ardia_ui::primitives::symbol_glyphs::MaskSeed;
+use parking_lot::{Condvar, Mutex};
 
 use super::WARM_LIMIT;
+
+pub const WARM_BEFORE_FIRST_WINDOWS: usize = 16;
+pub const REST_WAITS_AT_MOST: Duration = Duration::from_secs(2);
+
+pub struct LaunchGate {
+    shown: Mutex<bool>,
+    wake: Condvar,
+}
+
+impl LaunchGate {
+    pub const fn new() -> Self {
+        Self {
+            shown: parking_lot::const_mutex(false),
+            wake: Condvar::new(),
+        }
+    }
+
+    pub fn open(&self) {
+        *self.shown.lock() = true;
+        self.wake.notify_all();
+    }
+
+    pub fn wait(&self, limit: Duration) -> bool {
+        let mut shown = self.shown.lock();
+        self.wake.wait_while_for(&mut shown, |shown| !*shown, limit);
+        *shown
+    }
+}
+
+pub static FIRST_WINDOWS: LaunchGate = LaunchGate::new();
+
+pub fn first_windows_shown() {
+    FIRST_WINDOWS.open();
+}
+
+pub fn warm_in_launch_order(
+    seeds: &[MaskSeed],
+    gate: &LaunchGate,
+    limit: Duration,
+    warm: impl Fn(&[MaskSeed]) -> usize,
+) -> usize {
+    let (first, rest) = seeds.split_at(seeds.len().min(WARM_BEFORE_FIRST_WINDOWS));
+    let warmed = warm(first);
+    if rest.is_empty() {
+        return warmed;
+    }
+    gate.wait(limit);
+    warmed + warm(rest)
+}
 
 fn seed_weight(value: u64) -> Option<SymbolWeight> {
     [
@@ -58,4 +110,60 @@ pub fn warm_seeds_json(seeds: &[MaskSeed]) -> Vec<u8> {
         })
         .collect();
     serde_json::to_vec(&rows).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seeds(count: usize) -> Vec<MaskSeed> {
+        (0..count)
+            .map(|index| MaskSeed {
+                name: format!("symbol.{index}"),
+                point_size: 13.0,
+                weight: SymbolWeight::Regular,
+                scale: 2.0,
+                fit: 1.0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn launch_warms_sixteen_masks_then_waits_for_the_first_windows_before_the_rest() {
+        let gate = LaunchGate::new();
+        let all = seeds(20);
+        let (first_done, first_warmed) = std::sync::mpsc::channel();
+        let batches = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            let warming = scope.spawn(|| {
+                warm_in_launch_order(&all, &gate, Duration::from_secs(3600), |batch| {
+                    let opened = *gate.shown.lock();
+                    batches.lock().push((batch.len(), opened));
+                    let _ = first_done.send(());
+                    batch.len()
+                })
+            });
+            first_warmed.recv().expect("the first batch warms");
+            gate.open();
+            assert_eq!(warming.join().expect("warming finishes"), 20);
+        });
+        assert_eq!(*batches.lock(), vec![(16, false), (4, true)]);
+    }
+
+    #[test]
+    fn a_short_seed_list_never_waits_and_a_closed_gate_only_delays_the_rest() {
+        let gate = LaunchGate::new();
+        let warmed = warm_in_launch_order(&seeds(5), &gate, Duration::from_secs(3600), |batch| {
+            batch.len()
+        });
+        assert_eq!(warmed, 5);
+        let batches = Mutex::new(Vec::new());
+        let warmed = warm_in_launch_order(&seeds(40), &gate, Duration::from_millis(5), |batch| {
+            batches.lock().push(batch.len());
+            batch.len()
+        });
+        assert_eq!(warmed, 40);
+        assert_eq!(*batches.lock(), vec![16, 24]);
+        assert!(!gate.wait(Duration::ZERO));
+    }
 }

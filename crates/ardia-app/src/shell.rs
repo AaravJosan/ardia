@@ -1735,10 +1735,11 @@ pub fn install(
             app.data_icon_ready(uri, theme);
         }
     });
-    prewarm_ui_fonts(cx);
+    prewarm_ui_fonts(cx, &coordinator);
     if let Some(dir) = coordinator.config().data_dir.as_deref() {
         crate::symbols::warm_from_last_launch(dir);
     }
+    coordinator.after_first_windows(|_| crate::symbols::first_windows_shown());
     let executor = cx.foreground_executor().clone();
     coordinator.attach_spawner(move |task| executor.spawn(task).detach());
     crate::dev_hot_tokens::install(cx, coordinator.config().data_dir.as_deref());
@@ -1811,32 +1812,32 @@ fn bind_launch_shortcuts(coordinator: &AppCoordinator, cx: &mut App) {
     });
 }
 
-fn prewarm_ui_fonts(cx: &App) {
+fn ui_font_set(base: &gpui::Font) -> (Vec<gpui::Font>, Vec<gpui::Font>) {
+    use gpui::FontWeight as W;
+    let tabular = gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
+    let with = |weight, features: &gpui::FontFeatures| gpui::Font {
+        weight,
+        features: features.clone(),
+        ..base.clone()
+    };
+    let first = [W::NORMAL, W::MEDIUM, W::SEMIBOLD].map(|weight| with(weight, &base.features));
+    let mut later = vec![with(W::BOLD, &base.features)];
+    later.extend([W::NORMAL, W::MEDIUM, W::SEMIBOLD, W::BOLD].map(|weight| with(weight, &tabular)));
+    (first.to_vec(), later)
+}
+
+fn prewarm_ui_fonts(cx: &App, coordinator: &AppCoordinator) {
+    let (first, later) = ui_font_set(&gpui::font(ardia_ui::look::ui_font()));
     let text = cx.text_system().clone();
-    cx.background_executor()
-        .spawn(async move {
-            let tabular = gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
-            let weights = [
-                gpui::FontWeight::NORMAL,
-                gpui::FontWeight::MEDIUM,
-                gpui::FontWeight::SEMIBOLD,
-                gpui::FontWeight::BOLD,
-            ];
-            let plain = gpui::font(ardia_ui::look::ui_font());
-            let fonts: Vec<gpui::Font> = [tabular, plain.features.clone()]
-                .into_iter()
-                .flat_map(|features| {
-                    let plain = plain.clone();
-                    weights.into_iter().map(move |weight| gpui::Font {
-                        weight,
-                        features: features.clone(),
-                        ..plain.clone()
-                    })
-                })
-                .collect();
-            text.prewarm_fonts(&fonts);
-        })
-        .detach();
+    let executor = cx.background_executor().clone();
+    let warm = move |fonts: Vec<gpui::Font>| {
+        let text = text.clone();
+        executor
+            .spawn(async move { text.prewarm_fonts(&fonts) })
+            .detach();
+    };
+    warm(first);
+    coordinator.after_first_windows(move |_| warm(later));
 }
 
 fn follow_platform_focus(coordinator: &AppCoordinator, cx: &App) {
@@ -2152,6 +2153,41 @@ fn app_window_surface(
 #[cfg(test)]
 mod tests {
     use super::DownloadsQuestion;
+
+    #[test]
+    fn launch_warms_the_first_frame_faces_and_leaves_bold_and_tabular_digits_for_later() {
+        let base = gpui::font("Inter");
+        let (first, later) = super::ui_font_set(&base);
+        let weights = |fonts: &[gpui::Font]| fonts.iter().map(|f| f.weight).collect::<Vec<_>>();
+        assert_eq!(
+            weights(&first),
+            [
+                gpui::FontWeight::NORMAL,
+                gpui::FontWeight::MEDIUM,
+                gpui::FontWeight::SEMIBOLD
+            ]
+        );
+        assert!(first.iter().all(|font| font.features == base.features));
+        assert_eq!(later.len(), 5);
+        assert_eq!(later[0].weight, gpui::FontWeight::BOLD);
+        assert_eq!(later[0].features, base.features);
+        assert!(later[1..].iter().all(|font| font.features != base.features));
+        assert_eq!(
+            weights(&later[1..]),
+            [
+                gpui::FontWeight::NORMAL,
+                gpui::FontWeight::MEDIUM,
+                gpui::FontWeight::SEMIBOLD,
+                gpui::FontWeight::BOLD
+            ]
+        );
+        assert!(
+            first
+                .iter()
+                .chain(&later)
+                .all(|font| font.family == base.family)
+        );
+    }
 
     #[test]
     fn windows_claims_its_app_id_before_any_window_opens() {

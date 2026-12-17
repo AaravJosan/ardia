@@ -10,7 +10,8 @@ use parking_lot::Mutex;
 
 mod warm_seeds;
 
-pub use warm_seeds::{parse_warm_seeds, warm_seeds_json};
+use warm_seeds::{FIRST_WINDOWS, REST_WAITS_AT_MOST, warm_in_launch_order};
+pub use warm_seeds::{first_windows_shown, parse_warm_seeds, warm_seeds_json};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct SymbolKey {
@@ -301,7 +302,7 @@ pub fn warm_from_last_launch(data_dir: &std::path::Path) {
         .spawn(move || {
             let saved = dir.read(WARM_DOC, WARM_MAX_BYTES).ok().flatten();
             let seeds = saved.as_deref().map(parse_warm_seeds).unwrap_or_default();
-            prerender_masks(&seeds);
+            warm_in_launch_order(&seeds, &FIRST_WINDOWS, REST_WAITS_AT_MOST, prerender_masks);
             std::thread::sleep(REMEMBER_AFTER);
             let drawn = warm_seeds_json(&drawn_mask_seeds(WARM_LIMIT));
             if saved.as_deref() != Some(drawn.as_slice())
