@@ -5514,7 +5514,7 @@ impl BrowserWindowView {
         if layout.layout != EffectiveLayout::TopStrip {
             crate::sidebar::strip_modes::forget(&self.window_id);
         }
-        let strip_peek = layout.shows_strip_peek(page_full);
+        let strip_peek = state.settings.show_tabs_at_edge && layout.shows_strip_peek(page_full);
         if !strip_peek {
             crate::sidebar::tab_strip::reset_peek(&self.window_id);
         }

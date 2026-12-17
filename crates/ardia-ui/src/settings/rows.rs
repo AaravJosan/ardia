@@ -210,6 +210,7 @@ pub enum When {
     MacOnly,
     Sidebar,
     TopTabs,
+    AutoHideTabs,
     GlassAvailable,
     Glass,
     Outlines,
@@ -331,6 +332,7 @@ impl Row {
             When::Always
             | When::Sidebar
             | When::TopTabs
+            | When::AutoHideTabs
             | When::Outlines
             | When::SidebarAddress
             | When::StandardLayout
@@ -385,6 +387,7 @@ impl Row {
             | When::Haptics => true,
             When::Sidebar => !top,
             When::TopTabs => top,
+            When::AutoHideTabs => settings.auto_hide_tabs,
             When::Glass => settings.interface_style == InterfaceStyle::Glass,
             When::Outlines => settings.element_outlines,
             When::SidebarAddress => !top && !settings.minimalism_mode,
@@ -880,6 +883,10 @@ pub const ROWS: &[Row] = &[
     row("tabs.autoHideTabs", Tabs, "Layout", "Auto-hide tabs", Toggle("autoHideTabs"))
         .says("Tabs slide away until you point at the edge.")
         .keys("hide tabs hide sidebar show sidebar toggle sidebar sidebar shortcut cmd s hide tab bar tab strip top tabs focus mode full screen zen window edge slide"),
+    row("tabs.showTabsAtEdge", Tabs, "Layout", "Show hidden tabs when you point at the edge", Toggle("showTabsAtEdge"))
+        .says("Off, hidden tabs stay hidden until you use the Auto-Hide Tabs shortcut.")
+        .keys("manual hide tabs edge hover peek reveal accidental sidebar slide out keyboard only")
+        .when(When::AutoHideTabs, "Turn on Auto-hide tabs to use this"),
     row("tabs.sidebarSide", Tabs, "Layout", "Sidebar position", Segmented("sidebarSide", SIDEBAR_SIDES))
         .says("Left, like Dia, or right, like Arc.")
         .keys("right left side position flip mirror sidebar on the right right sidebar arc")

@@ -31,6 +31,7 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("blockNotificationRequests", "must be true or false"),
     ("tabLayout", "must be sidebar or top"),
     ("autoHideTabs", "must be true or false"),
+    ("showTabsAtEdge", "must be true or false"),
     ("sidebarSide", "must be left or right"),
     ("hideToolbarWhileScrolling", "must be true or false"),
     ("newTabPosition", "must be top, bottom or nextToCurrent"),

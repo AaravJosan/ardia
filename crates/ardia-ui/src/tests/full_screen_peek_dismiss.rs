@@ -289,6 +289,22 @@ fn command_s_without_a_slid_out_sidebar_in_full_screen_still_toggles_auto_hide(
 }
 
 #[gpui::test]
+fn manual_hide_ignores_both_edge_reports_but_keeps_the_shortcut(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    browser.new_tab(cx, "https://example.com/");
+    browser.patch(cx, SettingsPatch::new().set("showTabsAtEdge", false));
+    hide_sidebar(&browser, cx);
+    let page = middle(&browser, cx);
+    let edge = point(px(1.), page.y);
+    move_to(&browser, cx, page);
+    move_to(&browser, cx, edge);
+    native_report(&browser, cx, edge, true);
+    assert!(!peeking(&browser));
+    browser.keys(cx, "cmd-s");
+    assert!(!auto_hides(&browser));
+}
+
+#[gpui::test]
 fn command_s_on_a_slid_out_sidebar_outside_full_screen_still_docks_it(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     browser.new_tab(cx, "https://example.com/");

@@ -54,6 +54,9 @@ Ardia never creates the folder. `ardia config init` does, or the user does.
   `websiteEngines`, `protectedVideoInWebKit`, `offerWebKitForProtectedVideo`, `engineSwitchKeepsPage`,
   `engineSwitchAsksAboutUnsavedWork`, `engineSwitchCarriesSiteData`, `webKitFraudWarnings`. `searchEngine` must name an engine that already exists (built in, or
   one the user added in Settings).
+- `showTabsAtEdge` (default `true`, synced) lets the pointer reveal the hidden sidebar or top tabs at the window
+  edge. Set it to `false` to keep them hidden until you use Auto-Hide Tabs. Dragging a tab to the sidebar edge
+  and opening an empty window can still reveal the sidebar.
 - `interfaceScale` (0.8 to 1.5 in steps of 0.05, default 1; this Mac only, not synced) is Settings › Appearance ›
   Interface size: it scales the whole app's UI, not web pages, and applies live.
 - `sidebarTextSize` (`default`, `large`, `larger`, or a whole number of points from 11 to 20; this Mac only, not

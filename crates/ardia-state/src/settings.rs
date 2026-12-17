@@ -384,6 +384,7 @@ settings! {
     tab_layout: "tabLayout" => TabLayout = TabLayout::Sidebar, any, true;
     sidebar_side: "sidebarSide" => SidebarSide = SidebarSide::Left, any, true;
     auto_hide_tabs: "autoHideTabs" => bool = false, any, true;
+    show_tabs_at_edge: "showTabsAtEdge" => bool = true, any, true;
     hide_toolbar_while_scrolling: "hideToolbarWhileScrolling" => bool = false, any, true;
     new_tab_position: "newTabPosition" => NewTabPosition = NewTabPosition::Bottom, any, true;
     new_tab_button_position: "newTabButtonPosition" => Placement = Placement::Bottom, any, true;
@@ -882,7 +883,7 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 154);
+        assert_eq!(SETTINGS.len(), 155);
         assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 19);
     }
 

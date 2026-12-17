@@ -53,6 +53,7 @@
   "profiles.shareTopApps": ["pinned tabs", "favorites", "essentials", "spaces", "shared"],
   "profiles.spacesFollowAppearance": ["space", "profile theme", "arc theme", "follow system", "profile themes follow this appearance"],
   "tabs.layout": ["vertical tabs", "horizontal tabs", "top tabs", "sidebar"],
+  "tabs.showTabsAtEdge": ["manual hide tabs", "edge hover", "peek", "reveal", "accidental", "sidebar", "slide out", "keyboard only"],
   "tabs.sidebarSide": ["right", "left", "side", "position", "flip", "mirror", "sidebar on the right", "right sidebar", "arc"],
   "tabs.autoHideTabs": ["hide tabs", "hide sidebar", "show sidebar", "toggle sidebar", "sidebar shortcut", "cmd s", "change shortcut", "hide tab bar", "tab strip", "top tabs", "focus mode", "full screen", "zen", "window edge", "slide", "one window"],
   "appearance.hideToolbarWhileScrolling": ["hide toolbar", "auto hide toolbar", "toolbar hides", "address bar hides", "collapse", "compact", "scroll", "shrink", "shrinking", "address bar shrinks", "toolbar shrinks", "page shifts", "page jumps"],

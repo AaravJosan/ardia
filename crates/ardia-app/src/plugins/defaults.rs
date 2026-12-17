@@ -15,6 +15,7 @@ pub const CONFIG_SETTING_KEYS: &[&str] = &[
     "blockNotificationRequests",
     "tabLayout",
     "autoHideTabs",
+    "showTabsAtEdge",
     "sidebarSide",
     "hideToolbarWhileScrolling",
     "newTabPosition",

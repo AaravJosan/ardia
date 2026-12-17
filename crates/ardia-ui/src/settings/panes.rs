@@ -560,6 +560,9 @@ pub fn description(view: &SettingsWindowView, row: &Row) -> Option<SharedString>
                     crate::i18n::tf(" {keys} toggles.", &[("keys", &shortcut.format(platform))])
                 })
                 .unwrap_or_default();
+            if !settings.show_tabs_at_edge {
+                return Some(crate::i18n::tf("Tabs slide away to give the page more room.{keys}", &[("keys", &keys)]).into());
+            }
             Some(crate::i18n::tf(
                 "Tabs slide away until you point at the {edge}.{keys}",
                 &[

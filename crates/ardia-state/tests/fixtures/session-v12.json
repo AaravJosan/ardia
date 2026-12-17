@@ -931,6 +931,7 @@
   "showSidebarButton": true,
   "showTabHoverMenu": true,
   "showTabMenuButton": true,
+  "showTabsAtEdge": true,
   "showTopAppBadges": false,
   "showUnreadCounts": false,
   "sidebarMediaControls": true,

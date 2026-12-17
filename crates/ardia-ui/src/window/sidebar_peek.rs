@@ -153,6 +153,12 @@ impl PeekHolders {
 
 impl BrowserWindowView {
     fn sidebar_edge_enabled(&self) -> bool {
+        if !self.state.settings.show_tabs_at_edge
+            && !self.sidebar_edge.peek.gate.is_out()
+            && crate::sidebar::drag::live_drag(self.window_id.as_str()).is_none()
+        {
+            return false;
+        }
         let held = self
             .visible_tabs()
             .iter()
