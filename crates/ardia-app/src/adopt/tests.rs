@@ -1,4 +1,4 @@
-use super::backup::{Made, clear_partials_within, reusable, reusable_within};
+use super::backup::{clear_partials_within, reusable, reusable_within};
 use super::files::Budget;
 use super::manifest::{digest_regular, kept_sources, read_manifest, source_listing};
 use super::*;
@@ -728,7 +728,9 @@ fn unix_permissions_locks_symlinks_and_fifos() {
 
     let not_a_folder = e.join("profile");
     put(&not_a_folder, "a file");
-    let err = Made::default().undo(&RealFs, &not_a_folder).unwrap_err();
+    let err = super::backup::Made::default()
+        .undo(&RealFs, &not_a_folder)
+        .unwrap_err();
     assert!(err.contains(&format!(
         "looking for {}",
         not_a_folder.join(BACKUPS_DIR).display()
