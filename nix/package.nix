@@ -1,4 +1,5 @@
 {
+  release,
   lib,
   stdenvNoCC,
   stdenv,
@@ -43,9 +44,6 @@
   vulkan-loader,
   xdg-utils,
 }:
-let
-  release = builtins.fromJSON (builtins.readFile ./release.json);
-in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "ardia";
   inherit (release) version;
@@ -105,6 +103,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   appendRunpaths = [ "${lib.getLib vulkan-loader}/lib" ];
 
   dontStrip = true;
+  dontAutoPatchelf = true;
   dontWrapGApps = true;
   dontWrapQtApps = true;
 
@@ -130,6 +129,11 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   '';
 
   postFixup = ''
+    (
+      unset runtimeDependencies appendRunpaths
+      autoPatchelf "$out/lib/ardia-cli"
+    )
+    autoPatchelf "$out/lib/ardia"
     makeQtWrapper "$out/lib/ardia/ardia-launch" "$out/bin/ardia" \
       "''${gappsWrapperArgs[@]}" \
       --set-default ARDIA_CLI_HOME "$out/lib/ardia-cli" \

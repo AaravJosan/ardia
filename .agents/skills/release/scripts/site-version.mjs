@@ -7,7 +7,7 @@ const [version] = process.argv.slice(2);
 const channel = channelOf(version);
 if (!channel) {
   console.error(
-    "usage: site-version.mjs <version>: refresh the site downloads for a published release and the README and Nix pin for stable releases",
+    "usage: site-version.mjs <version>: refresh the published downloads and matching Nix pin (also the README for stable releases)",
   );
   process.exit(64);
 }
@@ -24,8 +24,34 @@ const release = JSON.parse(readFileSync(releasePath, "utf8"));
 
 const linuxName = `Ardia-${version}-linux-x64.tar.xz`;
 const linux = assets.find((asset) => asset.name === linuxName);
-if (linux) release.linux = version;
-else console.log(`note: v${version} has no ${linuxName}, so the Linux download stays on ${release.linux}`);
+if (channel === "stable" && compareVersions(version, release.version) < 0) {
+  throw new Error(`v${version} is older than the current stable release v${release.version}`);
+}
+
+const dmgName = `Ardia-${version}.dmg`;
+const dmg = assets.find((asset) => asset.name === dmgName);
+if (channel === "stable" && !dmg) {
+  console.error(`v${version} has no ${dmgName}: publish it first`);
+  process.exit(1);
+}
+
+if (linux) {
+  const pin = `${root}/nix/${channel}.json`;
+  const current = JSON.parse(readFileSync(pin, "utf8"));
+  if (version.localeCompare(current.version, "en", { numeric: true }) < 0) {
+    throw new Error(`v${version} is older than the ${channel} Nix pin v${current.version}`);
+  }
+  const digest = /^sha256:([a-f0-9]{64})$/.exec(linux.digest);
+  if (linux.state !== "uploaded" || !digest) {
+    throw new Error(`Run site-version.mjs again once GitHub has uploaded ${linuxName} and published its SHA-256`);
+  }
+  const hash = `sha256-${Buffer.from(digest[1], "hex").toString("base64")}`;
+  writeFileSync(pin, `${JSON.stringify({ version, hash }, null, 2)}\n`);
+  release.linux = version;
+  console.log(`Nix: pinned ${linuxName} (${hash})`);
+} else {
+  console.log(`note: v${version} has no ${linuxName}, so the Linux download and ${channel} Nix pin stay unchanged`);
+}
 
 if (channel === "nightly") {
   writeFileSync(releasePath, `${JSON.stringify(release)}\n`);
@@ -33,30 +59,9 @@ if (channel === "nightly") {
   process.exit(0);
 }
 
-if (compareVersions(version, release.version) < 0) {
-  throw new Error(`v${version} is older than the current stable release v${release.version}`);
-}
-
-const dmgName = `Ardia-${version}.dmg`;
-const dmg = assets.find((asset) => asset.name === dmgName);
-if (!dmg) {
-  console.error(`v${version} has no ${dmgName}: publish it first`);
-  process.exit(1);
-}
-
 const intelName = `Ardia-${version}-x86_64.dmg`;
 if (assets.some((asset) => asset.name === intelName)) release.intel = version;
 else console.log(`note: v${version} has no ${intelName}, so the Intel Mac download stays on ${release.intel ?? "the Intel nightly"}`);
-
-if (linux) {
-  const digest = /^sha256:([a-f0-9]{64})$/.exec(linux.digest);
-  if (linux.state !== "uploaded" || !digest) {
-    throw new Error(`Run site-version.mjs again once GitHub has uploaded ${linuxName} and published its SHA-256`);
-  }
-  const hash = `sha256-${Buffer.from(digest[1], "hex").toString("base64")}`;
-  writeFileSync(`${root}/nix/release.json`, `${JSON.stringify({ version, hash }, null, 2)}\n`);
-  console.log(`Nix: pinned ${linuxName} (${hash})`);
-}
 
 writeFileSync(releasePath, `${JSON.stringify({ ...release, version, dmgBytes: dmg.size })}\n`);
 

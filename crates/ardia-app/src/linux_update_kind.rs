@@ -94,10 +94,10 @@ impl PackageManager {
                 "This Flatpak was installed from a .flatpak file, which flatpak update can't update: install the new .flatpak from its release page."
             }
             PackageManager::Nix if nightly => {
-                "The Ardia flake packages stable releases only. Switch to the Stable channel to check for Nix updates."
+                "For this nightly, select the .nightly package in your Nix configuration. Once the flake includes it, run nix flake update ardia and rebuild."
             }
             PackageManager::Nix => {
-                "Once the flake includes this release, update your input with nix flake update ardia and rebuild. If you use nix run, see the update instructions."
+                "For this stable release, select the .default package in your Nix configuration. Once the flake includes it, run nix flake update ardia and rebuild."
             }
             PackageManager::Package => {
                 "Another package manager installed Ardia, so update it there, or download the new version from its release page."
@@ -710,9 +710,9 @@ mod tests {
     }
 
     #[test]
-    fn nix_offers_link_to_the_flake_and_only_suggest_updating_on_stable() {
+    fn nix_offers_name_the_package_for_the_offered_release() {
         let manager = read_marker(Some(b"nix\n"));
-        for version in ["0.2.99", "0.2.99-nightly.1"] {
+        for (version, package) in [("0.2.99", ".default"), ("0.2.99-nightly.1", ".nightly")] {
             let notice = managed(manager, RpmRepositories::NONE, version);
             assert_eq!(notice.action().label, "View Update Instructions");
             assert!(
@@ -721,13 +721,9 @@ mod tests {
                     .url
                     .ends_with("/nix/README.md#updates-and-checks")
             );
-            if version.contains("nightly") {
-                assert!(notice.message.contains("stable releases only"));
-                assert!(!notice.message.contains("nix flake update"));
-            } else {
-                assert!(notice.message.contains("nix flake update ardia"));
-                assert!(notice.message.contains("rebuild"));
-            }
+            assert!(notice.message.contains(package));
+            assert!(notice.message.contains("nix flake update ardia"));
+            assert!(notice.message.contains("rebuild"));
         }
     }
 

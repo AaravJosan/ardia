@@ -8,7 +8,14 @@ nix build github:ardia-browser/ardia#ardia
 ./result/bin/ardia-cli --version
 ```
 
-From a checkout, use `nix run .` or `nix build .`. The package uses the official
+To try Nightly, quit Ardia first. Both channels use the same profile by default.
+
+```sh
+nix run github:ardia-browser/ardia#nightly
+nix build github:ardia-browser/ardia#nightly
+```
+
+From a checkout, use `nix run .` or `nix run .#nightly`. Each package uses its official
 Linux tarball, including the GPUI host, Chromium, uBlock Origin and CLI.
 Building it does not compile Chromium or require a checkout of the engine.
 
@@ -42,6 +49,8 @@ For Home Manager:
 })
 ```
 
+For Nightly, replace `.default` with `.nightly` in either example.
+Install one channel at a time because both provide the same commands and desktop files.
 Rebuild your configuration. Ardia registers as a handler for HTML and HTTP(S).
 It leaves your default browser unchanged.
 
@@ -63,23 +72,24 @@ It leaves your default browser unchanged.
 
 ## Updates and checks
 
-The flake tracks stable releases only. Ardia may announce a release before
-the [pin](release.json) advances. Choosing Nightly in Settings lets Ardia
-check for nightly releases, but the flake still installs stable builds.
-Nix manages the read-only browser and CLI together, so you can ignore any
-suggestion to download a Linux installer.
+Nix installs the browser and CLI together. The default and `#ardia` outputs
+use the [stable pin](stable.json). The `#nightly` output uses the
+[nightly pin](nightly.json). Ardia may announce a release before its pin advances.
+The channel in Settings controls update notifications. To change the installed
+channel, change the Nix output and restart Ardia after rebuilding.
 
 - For NixOS or Home Manager, run `nix flake update ardia` in your configuration
   directory, using your input name if it differs. Rebuild your configuration.
   To roll back, revert the lock change and rebuild.
-- If you use `nix run github:ardia-browser/ardia`, quit Ardia and run
-  `nix run --refresh github:ardia-browser/ardia` to fetch the latest package.
+- If you use `nix run`, quit Ardia and run `nix run --refresh github:ardia-browser/ardia`
+  for Stable or `nix run --refresh github:ardia-browser/ardia#nightly` for Nightly.
 
 For maintainers, the post-publish command
 `.agents/skills/release/scripts/site-version.mjs <version>` updates
-`nix/release.json` from the published Linux x64 tarball's SHA-256.
-Nightlies and releases without that tarball leave the pin unchanged.
-Run `nix flake check`, then launch with a fresh profile to check the native UI:
+the matching channel's pin from the published Linux x64 tarball's SHA-256.
+Releases without that tarball leave both pins unchanged. Commit the pin with
+the site update. Run `nix flake check` to build both channels, then launch with
+a fresh profile to check the native UI:
 
 ```sh
 profile=$(mktemp -d)

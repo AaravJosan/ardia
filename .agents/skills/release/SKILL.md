@@ -96,8 +96,9 @@ For each fix:
      entry; check the deploy run finished (no claims or screenshots). The Mac nightly link and the Windows installers
      (`windows-alpha`) never change. The Linux download is versioned: once the release is published, run
      `.claude/skills/release/scripts/site-version.mjs <version>`. It points `release.json`'s `linux` at the nightly when
-     the release carries `Ardia-<version>-linux-x64.tar.xz` and leaves it on the last one that did otherwise. The Nix
-     flake stays on stable. Commit the site change as "Site: Linux download <version>" and push (another deploy).
+     the release carries `Ardia-<version>-linux-x64.tar.xz` and updates `nix/nightly.json` from that asset's SHA-256.
+     Without the tarball both stay unchanged. Commit the nightly pin with the site change as
+     "Site: Linux download <version>" and push (another deploy). The default Nix output stays on stable.
    - Report in two lines: the version, the fix, the smoke result and the quick gate's verdict.
 
 **Batches, cut lines and freezes.**
@@ -593,7 +594,7 @@ older version until this step. After a stable publish, point both at it:
 It reads the published DMG's size from GitHub, writes `apps/site/src/data/release.json` (`VERSION` and `DMG_SIZE`
 in `release.ts` come from it, `linux`, the Linux download, when the release has its tarball, and `intel`, the Intel Mac
 download, when it has `Ardia-<version>-x86_64.dmg`) and rewrites the README's links, labels and sizes.
-For a stable release with a Linux x64 tarball, it also writes `nix/release.json` using GitHub's SHA-256 for that asset.
+For a stable release with a Linux x64 tarball, it also writes `nix/stable.json` using GitHub's SHA-256 for that asset.
 Commit the updated Nix pin with the site metadata and README. If GitHub hasn't published the digest yet, rerun
 the command once it has.
 

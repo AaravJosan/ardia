@@ -16,9 +16,10 @@ function checkout(t) {
   mkdirSync(join(cwd, "apps/site/src/data"), { recursive: true });
   mkdirSync(join(cwd, "nix"));
   const site = join(cwd, "apps/site/src/data/release.json");
-  const pin = join(cwd, "nix/release.json");
+  const pin = (channel) => join(cwd, "nix", `${channel}.json`);
   writeFileSync(site, '{"version":"0.2.9","linux":"0.2.9"}\n');
-  writeFileSync(pin, '{"version":"0.2.9","hash":"previous"}\n');
+  writeFileSync(pin("stable"), '{"version":"0.2.9","hash":"previous"}\n');
+  writeFileSync(pin("nightly"), '{"version":"0.2.10-nightly.9","hash":"previous"}\n');
   writeFileSync(join(cwd, "README.md"), "Download Ardia 0.2.9");
   writeFileSync(join(cwd, "gh"), '#!/bin/sh\nprintf "%s" "$RELEASE"\n', { mode: 0o755 });
   const run = (version, tarball, overrides = {}) => {
@@ -29,7 +30,7 @@ function checkout(t) {
       cwd, encoding: "utf8", env: { PATH: `${cwd}:${process.env.PATH}`, RELEASE },
     });
   };
-  return { run, pin: () => JSON.parse(readFileSync(pin)), site: () => JSON.parse(readFileSync(site)) };
+  return { run, pin: (channel) => JSON.parse(readFileSync(pin(channel))), site: () => JSON.parse(readFileSync(site)) };
 }
 
 test("stable Linux releases pin the tarball digest in Nix format, including on a repeated site refresh", (t) => {
@@ -38,21 +39,37 @@ test("stable Linux releases pin the tarball digest in Nix format, including on a
     const result = run("0.2.10", { digest });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(site().linux, "0.2.10");
-    assert.deepEqual(pin(), { version: "0.2.10", hash: "sha256-+mrvpR/2urPtmVXJZDXZU2diLowMl0ZnX54V+/dlikg=" });
+    assert.deepEqual(pin("stable"), { version: "0.2.10", hash: "sha256-+mrvpR/2urPtmVXJZDXZU2diLowMl0ZnX54V+/dlikg=" });
   }
 });
 
-test("nightlies can move the Linux download while the flake waits for a stable Linux build", (t) => {
+test("nightly bumps only its own pin and compares build numbers numerically", (t) => {
   const { run, pin, site } = checkout(t);
-  assert.equal(run("0.2.10-nightly.1", { digest }).status, 0);
-  assert.equal(site().linux, "0.2.10-nightly.1");
-  assert.equal(run("0.2.10").status, 0);
-  assert.equal(site().version, "0.2.10");
-  assert.equal(site().linux, "0.2.10-nightly.1");
-  assert.equal(pin().version, "0.2.9");
+  const version = "0.2.10-nightly.10";
+  const result = run(version, { digest });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(site().linux, version);
+  assert.equal(site().version, "0.2.9");
+  assert.equal(pin("stable").version, "0.2.9");
+  const nightly = { version, hash: "sha256-+mrvpR/2urPtmVXJZDXZU2diLowMl0ZnX54V+/dlikg=" };
+  assert.deepEqual(pin("nightly"), nightly);
+  assert.equal(run("0.2.10-nightly.9", { digest }).status, 1);
+  assert.equal(site().linux, version);
+  assert.equal(run("0.2.10", { digest }).status, 0);
+  assert.deepEqual(pin("nightly"), nightly);
 });
 
-test("unpublished, incomplete or stale stable releases fail before changing the downloads", (t) => {
+test("releases without a Linux tarball leave both pins alone", (t) => {
+  const { run, pin, site } = checkout(t);
+  assert.equal(run("0.2.10-nightly.10").status, 0);
+  assert.equal(run("0.2.10").status, 0);
+  assert.equal(site().version, "0.2.10");
+  assert.equal(site().linux, "0.2.9");
+  assert.equal(pin("stable").version, "0.2.9");
+  assert.equal(pin("nightly").version, "0.2.10-nightly.9");
+});
+
+test("unpublished, incomplete or stale releases fail before changing the downloads", (t) => {
   const { run, pin, site } = checkout(t);
   for (const args of [
     ["0.2.10", { digest }, { isDraft: true }],
@@ -61,9 +78,13 @@ test("unpublished, incomplete or stale stable releases fail before changing the 
     ["0.2.10", {}],
     ["0.2.10", { digest: "sha256:abcd" }],
     ["0.2.8", { digest }],
+    ["0.2.10-nightly.10", { digest }, { isPrerelease: false }],
+    ["0.2.10-nightly.10", { digest: "sha256:abcd" }],
   ]) {
     assert.equal(run(...args).status, 1, JSON.stringify(args));
-    assert.equal(pin().version, "0.2.9");
+    assert.equal(pin("stable").version, "0.2.9");
+    assert.equal(pin("nightly").version, "0.2.10-nightly.9");
+    assert.equal(site().linux, "0.2.9");
     assert.equal(site().version, "0.2.9");
   }
 });

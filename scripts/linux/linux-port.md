@@ -1292,7 +1292,8 @@ caller: sync keys, sealing and opening files and passwords, and the recovery phr
     quit: the password prompt needs the click.
   - **Package-manager installs.** A newer release lights the Update button; clicking it opens the alert with that
     install's steps and Later. Arch and Nix get View Update Instructions. Other packages get Open Release Page.
-    - The [Nix flake](../../nix/README.md#updates-and-checks) packages stable releases only. Its helper reports
+    - The [Nix flake](../../nix/README.md#updates-and-checks) packages Stable by default and Nightly through
+      `#nightly`. The alert names the output for the offered version. The helper reports
       `managed` for `kind` and refuses installation. Update the flake input and rebuild once the pin advances.
     - Arch opens the [pacman guide](https://ardia.dev/docs/linux#arch-linux). Both repository and manual
       `ardia-bin` installs have the same marker, so the guide covers setup, system updates and manual builds.
