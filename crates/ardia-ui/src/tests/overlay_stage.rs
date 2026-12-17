@@ -1,3 +1,4 @@
+use ardia_state::model::Orientation;
 use ardia_state::settings::SettingsPatch;
 use ardia_state::tabs::FindState;
 use ardia_state::{Action, NewTab, TabId};
@@ -94,6 +95,25 @@ fn the_handoff_pill_stacks_under_find_and_zoom(cx: &mut TestAppContext) {
     assert_apart("find and pill", find, pill);
     assert_apart("zoom and pill", zoom, pill);
     assert!(pill.top() >= zoom.bottom(), "{pill:?} under {zoom:?}");
+}
+
+#[gpui::test]
+fn a_handoff_stays_under_its_find_bar_when_the_other_pane_takes_focus(cx: &mut TestAppContext) {
+    let (browser, left) = web_in(cx, "toolbar");
+    let right = browser.new_tab(cx, "https://news.example/other");
+    browser.split_tabs(
+        cx,
+        vec![left.clone(), right.clone()],
+        Orientation::Horizontal,
+    );
+    open_find(&browser, cx, &right);
+    handoff_pill(&browser, &right);
+    browser.redraw(cx);
+    browser.activate_tab(cx, &left);
+    frames(&browser, cx, 400);
+    let find = browser.drawn(cx, "find-bar-pane");
+    let pill = browser.drawn(cx, "handoff-pill");
+    assert!(pill.top() >= find.bottom(), "{pill:?} under {find:?}");
 }
 
 #[gpui::test]

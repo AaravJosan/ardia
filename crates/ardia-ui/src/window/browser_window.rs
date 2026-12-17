@@ -57,7 +57,9 @@ use crate::window::layout::{ChromeLayout, LayoutInput, Rect, chrome_layout};
 use crate::window::motion::{Curve, DOCK_SLIDE_MS, DockMove, Motion, dock_move};
 use crate::window::native_views::NativeViews;
 use crate::window::page_full_screen::entry_kind;
-use crate::window::page_overlays::{OverlayInput, PaneOverlayMsg, PaneOverlays, shows_empty_card};
+use crate::window::page_overlays::{
+    OverlayInput, PageOverlay, PaneOverlayMsg, PaneOverlays, shows_empty_card,
+};
 use crate::window::panes::{CardSpec, PaneSlot, SidebarSpec, TabStripSpec};
 use crate::window::profile_pager::{PagerOutcome, ProfilePager, neighbour_backdrop};
 use crate::window::retiring_page::{RETIRING_SUFFIX, retiring_slot, retiring_swap, shows_retiring};
@@ -5370,18 +5372,21 @@ impl BrowserWindowView {
         }
     }
 
-    fn other_pane_marks(&self, c: &Chrome, page: Rect, active: &TabId) -> Vec<AnyElement> {
-        self.shown_split_panes()
+    fn other_pane_marks(
+        &self,
+        c: &Chrome,
+        page: Rect,
+        panes: Vec<(TabId, PageOverlay)>,
+    ) -> Vec<AnyElement> {
+        panes
             .into_iter()
-            .filter(|tab| tab != active)
-            .filter_map(|tab| {
-                let overlay = self.host.page_overlay(&tab);
+            .filter_map(|(tab, overlay)| {
                 let marks = crate::window::page_overlays::pane_marks(
                     c,
                     self.active_pane(page, &tab),
                     &tab,
                     &overlay,
-                    None,
+                    Some(&self.overlay_stage),
                 );
                 (!marks.is_empty()).then(|| {
                     div()
@@ -5765,7 +5770,8 @@ impl BrowserWindowView {
             self.chrome_recoverable = recoverable;
         }
         self.sync_window_title(window);
-        crate::content::pane_drag::forget_unless_shown(&self.shown_split_panes(), window, cx);
+        let shown_tabs = self.shown_split_panes();
+        crate::content::pane_drag::forget_unless_shown(&shown_tabs, window, cx);
         self.settle_pending_page_focus(window, cx);
         let popup = self.host.extension_popup(&self.window_id);
         let popup_body = crate::popovers::extensions::popup_body(
@@ -5866,7 +5872,6 @@ impl BrowserWindowView {
         if !toolbar_address_visible {
             crate::window::hover_hold::clear_toolbar_field(self.window_id.as_str());
         } else {
-            let shown_tabs = self.shown_split_panes();
             crate::window::hover_hold::retain_toolbar_fields(self.window_id.as_str(), |tab| {
                 active.as_ref().is_some_and(|a| &a.id == tab) || shown_tabs.contains(tab)
             });
@@ -6050,6 +6055,7 @@ impl BrowserWindowView {
         let alert_front = window.is_window_active()
             || self.keeps_calendar_alert_with_pip()
             || super::preview_hooks::alert_active(cx);
+        let mut other_panes = Vec::new();
         let stage_claims = {
             use crate::window::overlay_stage::{StageClaim, StageKey};
             let mut claims: Vec<StageClaim> = finds
@@ -6073,9 +6079,10 @@ impl BrowserWindowView {
                     rect: crate::site::render::zoom_rect(&chrome, page, sidebar_toggle),
                 });
             }
-            if let Some(tab) = active_id.as_ref().filter(|_| !root_replaced)
-                && let Some(card) = pane_overlay.handoff.as_ref()
-            {
+            let mut claim_handoff = |tab: &TabId, overlay: &PageOverlay| {
+                let Some(card) = overlay.handoff.as_ref() else {
+                    return;
+                };
                 let key = StageKey::Handoff(tab.clone());
                 claims.push(StageClaim {
                     rect: crate::window::page_overlays::handoff_rect(
@@ -6089,6 +6096,14 @@ impl BrowserWindowView {
                     ),
                     key,
                 });
+            };
+            if let Some(active) = active_id.as_ref().filter(|_| !root_replaced) {
+                claim_handoff(active, &pane_overlay);
+                for tab in shown_tabs.into_iter().filter(|tab| tab != active) {
+                    let overlay = self.host.page_overlay(&tab);
+                    claim_handoff(&tab, &overlay);
+                    other_panes.push((tab, overlay));
+                }
             }
             if let Some(rect) = crate::live::views::alert_claim(
                 &chrome,
@@ -6528,7 +6543,11 @@ impl BrowserWindowView {
                         &self.overlay_stage,
                     ))
                     .children(self.swipe.render(&chrome, pane, swipe_closes, now))
-                    .children(self.other_pane_marks(&chrome, page, tab))
+                    .children(self.other_pane_marks(
+                        &chrome,
+                        page,
+                        other_panes,
+                    ))
                 },
             )
             .when_some(
