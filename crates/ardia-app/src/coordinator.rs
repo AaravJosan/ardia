@@ -665,6 +665,7 @@ pub struct AppCoordinator {
     touched: Mutex<HashMap<WindowId, bool>>,
     cli_active_tab_due: AtomicBool,
     spare_renderer_due: Mutex<Option<EngineProfileId>>,
+    pub(crate) launch_spare_after_present: Mutex<Option<WindowId>>,
     dirty: AtomicBool,
     menu_revision: AtomicU64,
     pub(crate) reconcile_runs: AtomicU64,
@@ -794,6 +795,7 @@ impl AppCoordinator {
             touched: Mutex::new(HashMap::new()),
             cli_active_tab_due: AtomicBool::new(false),
             spare_renderer_due: Mutex::new(None),
+            launch_spare_after_present: Mutex::new(None),
             dirty: AtomicBool::new(true),
             menu_revision: AtomicU64::new(1),
             reconcile_runs: AtomicU64::new(0),
@@ -1539,8 +1541,6 @@ impl AppCoordinator {
                 );
             }
         });
-        crate::webkit::content_rules::start(self.config.data_dir.as_deref(), None);
-        self.install_webkit_services();
         crate::held_keys::install();
         crate::mouse_shortcuts::install(self.weak());
         crate::mouse_gestures::install(self.weak());
@@ -1568,6 +1568,7 @@ impl AppCoordinator {
                 .is_none_or(|record| {
                     !record.completed && record.step.as_deref().is_none_or(|step| step == "intro")
                 });
+            crate::app_icon_choice::warm_previews();
             self.effect(ShellEffect::OpenUtility(if fresh {
                 UtilityWindowKind::Intro
             } else {
@@ -3983,6 +3984,7 @@ impl UiHost for AppCoordinator {
     }
 
     fn app_icon_count(&self) -> usize {
+        crate::app_icon_choice::warm_previews();
         crate::app_icon_choice::VARIANTS.len()
     }
 
@@ -4243,6 +4245,10 @@ impl UiHost for AppCoordinator {
 
     fn native_popovers(&self) -> bool {
         crate::native_popover::available() && !self.config.background
+    }
+
+    fn prepare_native_popovers(&self) -> bool {
+        !self.config.background && crate::native_popover::prepare()
     }
 
     fn show_popover(
@@ -5665,7 +5671,7 @@ mod tests {
     }
 
     #[test]
-    fn launch_warms_a_spare_renderer_for_the_restored_page_while_its_window_opens() {
+    fn launch_warms_a_spare_renderer_for_the_restored_page_once_its_window_shows() {
         let (app, mock) = unstarted_app("unit-launch-spare");
         app.show_windows_before_tabs();
         open_window(
@@ -5680,10 +5686,31 @@ mod tests {
             mock.live_tabs().is_empty(),
             "the window shows before its tabs"
         );
-        assert!(mock.take_calls().iter().any(|call| matches!(
-            call,
-            MockCall::Profile(_, ardia_engine::ProfileCommand::WarmSpareRenderer)
-        )));
+        let warms = |calls: &[MockCall]| {
+            calls
+                .iter()
+                .filter(|call| {
+                    matches!(
+                        call,
+                        MockCall::Profile(_, ardia_engine::ProfileCommand::WarmSpareRenderer)
+                    )
+                })
+                .count()
+        };
+        assert_eq!(
+            warms(&mock.take_calls()),
+            0,
+            "nothing but the window runs before it shows"
+        );
+        app.pump();
+        assert_eq!(
+            warms(&mock.take_calls()),
+            1,
+            "the pass after the window shows warms one spare renderer"
+        );
+        assert_eq!(mock.live_tabs().len(), 1);
+        app.pump();
+        assert_eq!(warms(&mock.take_calls()), 0);
     }
 
     #[test]

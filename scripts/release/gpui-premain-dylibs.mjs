@@ -9,7 +9,7 @@ const USAGE = `usage: scripts/release/gpui-premain-dylibs.mjs <Ardia.app | Mach-
 Fails when the app's executable makes dyld load a library from outside the OS before main(): every
 LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LOAD_UPWARD_DYLIB and LC_LAZY_LOAD_DYLIB of every
 architecture (otool -l) must name /usr/lib/ or /System/Library/, or match PREMAIN_ALLOWED, and never match
-PREMAIN_FORBIDDEN, the OS frameworks only a feature loads after main() with dlopen. A library loaded
+PREMAIN_FORBIDDEN, the Swift runtime and the OS frameworks only a feature loads after main() with dlopen. A library loaded
 there is mapped, bound and signature-checked before Ardia's first line runs, on every launch (#8222). An
 allowed entry the executable no longer loads is printed as a
 note, never a failure, so dropping one passes and its entry can go in the same or a later change.
@@ -20,12 +20,6 @@ const SYSTEM_PREFIXES = ["/usr/lib/", "/System/Library/"];
 
 export const PREMAIN_ALLOWED = [
   {
-    id: "swift-runtime",
-    name: /^@rpath\/libswift_[A-Za-z]+\.dylib$/,
-    systemRpathOnly: true,
-    why: "the Swift runtime of the translation shim; dyld tries LC_RPATHs in order and the first, /usr/lib/swift, is the OS's",
-  },
-  {
     id: "chromium-framework-weak",
     name: /^@executable_path\/\.\.\/Frameworks\/Chromium Framework\.framework\/Versions\/[^/]+\/Chromium Framework$/,
     commands: ["LC_LOAD_WEAK_DYLIB"],
@@ -34,6 +28,11 @@ export const PREMAIN_ALLOWED = [
 ];
 
 export const PREMAIN_FORBIDDEN = [
+  {
+    id: "swift-runtime",
+    name: /(?:^|\/)libswift[^/]*\.dylib$/,
+    why: "the Swift shims are Contents/Frameworks/libardia_translate.dylib and libardia_popovers.dylib, opened with dlopen on first use, so the Swift runtime never loads before main()",
+  },
   {
     id: "translation-shim",
     name: /^\/System\/Library\/Frameworks\/(SwiftUI|Translation|_Translation_SwiftUI|NaturalLanguage)\.framework\//,
@@ -75,8 +74,7 @@ export function premainVerdict({ slices }, allowed = PREMAIN_ALLOWED, forbidden 
   const used = new Set();
   const unexpected = [];
   const seen = new Set();
-  for (const { arch, loads, rpaths } of slices) {
-    const systemRpathFirst = rpaths.length > 0 && isSystem(rpaths[0]);
+  for (const { arch, loads } of slices) {
     const judged = new Set();
     for (const load of loads) {
       const key = `${load.command} ${load.name}`;
@@ -89,7 +87,7 @@ export function premainVerdict({ slices }, allowed = PREMAIN_ALLOWED, forbidden 
         continue;
       }
       if (isSystem(load.name)) continue;
-      const entry = allowed.find((a) => a.name.test(load.name) && (!a.commands || a.commands.includes(load.command)) && (!a.systemRpathOnly || systemRpathFirst));
+      const entry = allowed.find((a) => a.name.test(load.name) && (!a.commands || a.commands.includes(load.command)));
       if (entry) used.add(entry.id);
       else unexpected.push({ command: load.command, name: load.name, ...(arch ? { arch } : {}) });
     }

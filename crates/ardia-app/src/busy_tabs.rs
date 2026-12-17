@@ -16,10 +16,11 @@ mod sites;
 pub use sites::{kept_active, site_to_keep_active, toast_name, warning_title};
 
 pub const BUSY_TICK_MS: Millis = 20_000;
+pub const QUIET_TICK_MS: Millis = BUSY_TICK_MS * 3;
 pub const HOT_CORES: f64 = 0.7;
 pub const SUSTAINED_MS: Millis = 120_000;
 const COOL_CORES: f64 = 0.15;
-const LONGEST_GAP_MS: Millis = BUSY_TICK_MS * 5 / 2;
+const LONGEST_GAP_MS: Millis = QUIET_TICK_MS * 5 / 2;
 const OWNERS_FRESH_MS: Millis = 5 * 60_000;
 const QUIET_AFTER_WARNING_MS: Millis = 120 * 60_000;
 const WARNING_HOLD_MS: Millis = 20_000;
@@ -221,8 +222,16 @@ impl BusyBook {
         self.heat.values().all(|heat| heat.cores < COOL_CORES)
     }
 
+    fn cadence_ms(&self) -> Millis {
+        if !self.heat.is_empty() && self.all_cool() {
+            QUIET_TICK_MS
+        } else {
+            BUSY_TICK_MS
+        }
+    }
+
     fn due_at(&self) -> Option<Millis> {
-        let cadence = self.last_tick_at.map(|at| at + BUSY_TICK_MS);
+        let cadence = self.last_tick_at.map(|at| at + self.cadence_ms());
         if !self.all_cool() {
             return cadence;
         }
@@ -1466,9 +1475,35 @@ mod tests {
         book.heat.insert(PID, heat_at(COOL_CORES - 0.01));
         assert_eq!(book.next_tick_at(), NextTick::At(1_000 + BUSY_TICK_MS));
         book.last_tick_at = Some(500);
-        assert_eq!(book.next_tick_at(), NextTick::At(1_000 + BUSY_TICK_MS));
+        assert_eq!(book.next_tick_at(), NextTick::At(500 + QUIET_TICK_MS));
         book.last_tick_at = Some(5_000);
-        assert_eq!(book.next_tick_at(), NextTick::At(5_000 + BUSY_TICK_MS));
+        assert_eq!(book.next_tick_at(), NextTick::At(5_000 + QUIET_TICK_MS));
+    }
+
+    #[test]
+    fn a_cool_session_samples_at_the_quiet_cadence_until_a_renderer_warms() {
+        const _: () = assert!(LONGEST_GAP_MS > 2 * QUIET_TICK_MS);
+        let mut book = BusyBook {
+            last_tick_at: Some(1_000),
+            ..BusyBook::default()
+        };
+        assert_eq!(book.next_tick_at(), NextTick::At(1_000 + BUSY_TICK_MS));
+        book.heat.insert(PID, heat_at(COOL_CORES - 0.01));
+        assert_eq!(book.next_tick_at(), NextTick::At(1_000 + QUIET_TICK_MS));
+        book.heat.insert(PID + 1, heat_at(COOL_CORES));
+        assert_eq!(book.next_tick_at(), NextTick::At(1_000 + BUSY_TICK_MS));
+    }
+
+    #[test]
+    fn quiet_samples_a_minute_apart_still_find_a_busy_renderer() {
+        let mut heat = HashMap::new();
+        let mut cpu = 0.0;
+        let ticks = SUSTAINED_MS / QUIET_TICK_MS;
+        for tick in 0..=ticks {
+            heat = read_heat(&heat, &[reading(9, cpu)], tick * QUIET_TICK_MS, HOT_CORES);
+            cpu += 0.8 * QUIET_TICK_MS as f64;
+        }
+        assert_eq!(sustained_busy(&heat), vec![9]);
     }
 
     #[test]

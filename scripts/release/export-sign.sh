@@ -66,6 +66,8 @@ for pid in "${sign_pids[@]}"; do
 done
 [ "$sign_failed" = 0 ] || die "signing Chrome's framework inner binaries failed"
 sign_as "$identity" "$fw"
-translate="$app/Contents/Frameworks/libardia_translate.dylib"
-[ ! -e "$translate" ] || sign_as "$identity" --options runtime "$translate"
+for shim in libardia_translate.dylib libardia_popovers.dylib; do
+  shim_dylib="$app/Contents/Frameworks/$shim"
+  [ ! -e "$shim_dylib" ] || sign_as "$identity" --options runtime "$shim_dylib"
+done
 sign_as "$identity" --preserve-metadata=entitlements,requirements,flags,runtime "$app"

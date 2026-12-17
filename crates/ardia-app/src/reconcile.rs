@@ -390,11 +390,15 @@ impl AppCoordinator {
         #[cfg(windows)]
         self.hold_wanted_pages();
         if shows_before_tabs && self.bridge.lock().gpui_requested.len() > requested {
-            self.warm_spare_renderer_for_launch(&state, primary.as_ref(), &engine);
+            *self.launch_spare_after_present.lock() = primary.clone();
             self.windows_waiting_to_show
                 .store(true, std::sync::atomic::Ordering::Release);
             self.mark_dirty();
             return;
+        }
+        let presented = self.launch_spare_after_present.lock().take();
+        if let Some(window) = presented {
+            self.warm_spare_renderer_for_launch(&state, Some(&window), &engine);
         }
         self.take_in_strays(&state, &engine);
         self.refresh_profile_bindings(&state);

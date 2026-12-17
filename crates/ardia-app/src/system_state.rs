@@ -106,9 +106,14 @@ pub(crate) fn windows_power_state(
     (on_battery, battery_level, low_power_mode)
 }
 
-pub fn trim_process_memory() {
+pub fn trim_process_memory(engine_trimmed: bool) {
     #[cfg(windows)]
     windows::trim_process_memory();
+    #[cfg(target_os = "macos")]
+    if !engine_trimmed {
+        mac::trim_process_memory();
+    }
+    let _ = engine_trimmed;
 }
 
 pub fn read() -> SystemState {
@@ -305,6 +310,21 @@ mod mac {
         -> CfRef;
         fn CFStringGetCString(text: CfRef, buffer: *mut c_char, size: isize, encoding: u32)
         -> bool;
+    }
+
+    unsafe extern "C" {
+        fn malloc_zone_pressure_relief(zone: *mut c_void, goal: usize) -> usize;
+    }
+
+    pub(super) fn trim_process_memory() {
+        let carried = crate::counted::carried();
+        let _ = std::thread::Builder::new()
+            .name("ardia-memory-trim".into())
+            .spawn(move || {
+                let _counting = carried.enter();
+                let released = unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
+                log::debug!("the malloc zones returned {released} bytes to the system");
+            });
     }
 
     struct Owned(CfRef);

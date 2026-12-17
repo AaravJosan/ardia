@@ -43,6 +43,7 @@ impl AppCoordinator {
                     && !tab.is_incognito()
                     && !tab.page.is_asleep()
                     && !ardia_ui::pages::is_internal(&tab.url)
+                    && !self.bridge.lock().tab_bindings.contains_key(&tab.id)
             })
         else {
             return;

@@ -47,7 +47,7 @@ const fn variant(
     }
 }
 
-pub const VARIANTS: [Variant; 14] = [
+pub static VARIANTS: [Variant; 14] = [
     variant("default", "Default", false, None),
     variant("midnight", "Midnight", false, art!("midnight")),
     variant("daylight", "Daylight", false, art!("daylight")),
@@ -146,7 +146,12 @@ pub fn preview(id: &str) -> Option<Arc<gpui::Image>> {
     Some(image)
 }
 
+static PREVIEWS_WARMING: AtomicBool = AtomicBool::new(false);
+
 pub fn warm_previews() {
+    if PREVIEWS_WARMING.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let carried = crate::counted::carried();
     let _ = std::thread::Builder::new()
         .name("ardia-icon-previews".into())
@@ -291,7 +296,6 @@ pub fn restore() {
     invalidate_current_cache();
     let _ = load_current_index();
     platform::apply(shown(), None);
-    warm_previews();
 }
 
 pub fn restyle() {

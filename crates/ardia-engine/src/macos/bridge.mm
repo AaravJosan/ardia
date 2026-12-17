@@ -1552,14 +1552,73 @@ bool Listening() {
 
 static constexpr int64_t kEarlyRevealUnclaimedAfterMs = 500;
 
+@protocol ABPendingNativeViewContainers
++ (nullable NSView *)gpui_v1_pendingContainerForPage:(NSView *)page host:(NSView *)host frame:(NSRect)frame token:(NSObject *)token;
++ (BOOL)gpui_v1_isPending:(NSView *)container;
++ (BOOL)gpui_v1_cancelIfPending:(NSView *)container token:(NSObject *)token;
+@end
+
+@interface ABPendingReveal : NSObject
+@property(nonatomic, weak) NSView *container;
+@property(nonatomic, strong) NSObject *token;
+@end
+
+@implementation ABPendingReveal
+@end
+
+static Class GpuiViewClass() {
+  static Class found;
+  if (!found) found = NSClassFromString(@"GPUIView");
+  return found;
+}
+
+static Class GpuiContainerClass() {
+  static Class found;
+  if (!found) found = NSClassFromString(@"GPUINativeViewContainer");
+  return found;
+}
+
+static Class<ABPendingNativeViewContainers> PendingContainers() {
+  Class container = GpuiContainerClass();
+  if (!container) return nil;
+  if (![container respondsToSelector:@selector(gpui_v1_pendingContainerForPage:host:frame:token:)] ||
+      ![container respondsToSelector:@selector(gpui_v1_isPending:)] ||
+      ![container respondsToSelector:@selector(gpui_v1_cancelIfPending:token:)])
+    return nil;
+  return (Class<ABPendingNativeViewContainers>)container;
+}
+
+static NSMapTable<ArdiaCoreTab *, ABPendingReveal *> *PendingReveals() {
+  static NSMapTable<ArdiaCoreTab *, ABPendingReveal *> *reveals;
+  if (!reveals) reveals = [NSMapTable weakToStrongObjectsMapTable];
+  return reveals;
+}
+
+static void CancelPendingReveal(ArdiaCoreTab *tab, ABPendingReveal *expected) {
+  if (!tab) return;
+  ABPendingReveal *pending = [PendingReveals() objectForKey:tab];
+  if (!pending || (expected && pending != expected)) return;
+  [PendingReveals() removeObjectForKey:tab];
+  NSView *container = pending.container;
+  Class<ABPendingNativeViewContainers> containers = PendingContainers();
+  if (container && containers) [containers gpui_v1_cancelIfPending:container token:pending.token];
+}
+
+static bool IsPendingContainer(NSView *view) {
+  Class container = GpuiContainerClass();
+  if (!container || ![view isKindOfClass:container]) return false;
+  Class<ABPendingNativeViewContainers> containers = PendingContainers();
+  return containers && [containers gpui_v1_isPending:view];
+}
+
 static bool InEarlyReveal(NSView *view) {
   for (NSView *ancestor = view.superview; ancestor; ancestor = ancestor.superview)
-    if ([ancestor isKindOfClass:ABEarlyReveal.class]) return true;
+    if ([ancestor isKindOfClass:ABEarlyReveal.class] || IsPendingContainer(ancestor)) return true;
   return false;
 }
 
 static bool HostsGpui(NSView *host) {
-  static Class gpuiView = NSClassFromString(@"GPUIView");
+  Class gpuiView = GpuiViewClass();
   if (!gpuiView) return false;
   for (NSView *subview in host.subviews)
     if ([subview isKindOfClass:gpuiView]) return true;
@@ -1567,7 +1626,7 @@ static bool HostsGpui(NSView *host) {
 }
 
 static NSView *SoleShownPageContainer(NSView *host) {
-  static Class container = NSClassFromString(@"GPUINativeViewContainer");
+  Class container = GpuiContainerClass();
   if (!container || !HostsGpui(host)) return nil;
   NSView *shown = nil;
   for (NSView *subview in host.subviews) {
@@ -1578,12 +1637,38 @@ static NSView *SoleShownPageContainer(NSView *host) {
   return shown;
 }
 
+static void MountPendingContainer(Class<ABPendingNativeViewContainers> containers, ArdiaCoreTab *tab, NSView *page, NSView *host, NSRect frame) {
+  CancelPendingReveal(tab, nil);
+  NSObject *token = [NSObject new];
+  NSView *container = [containers gpui_v1_pendingContainerForPage:page host:host frame:frame token:token];
+  if (!container) return;
+  ABPendingReveal *pending = [ABPendingReveal new];
+  pending.container = container;
+  pending.token = token;
+  [PendingReveals() setObject:pending forKey:tab];
+  __weak ArdiaCoreTab *weakTab = tab;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kEarlyRevealUnclaimedAfterMs * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    ArdiaCoreTab *owner = weakTab;
+    if (owner) {
+      CancelPendingReveal(owner, pending);
+      return;
+    }
+    NSView *orphan = pending.container;
+    Class<ABPendingNativeViewContainers> still = PendingContainers();
+    if (orphan && still) [still gpui_v1_cancelIfPending:orphan token:pending.token];
+  });
+}
+
 static void RevealInsertedTab(ArdiaCoreWindow *window, ArdiaCoreTab *tab, ArdiaCoreTab *opener, NSString *disposition) {
   if (!Hosted() || opener || ![disposition isEqualToString:@"foreground_tab"]) return;
   NSView *page = tab.view, *host = window.hostView;
   if (!page || page.superview || page.window || !host.window.visible) return;
   NSView *outgoing = SoleShownPageContainer(host);
   if (!outgoing) return;
+  if (Class<ABPendingNativeViewContainers> containers = PendingContainers()) {
+    MountPendingContainer(containers, tab, page, host, outgoing.frame);
+    return;
+  }
   ABEarlyReveal *reveal = [[ABEarlyReveal alloc] initWithFrame:outgoing.frame];
   reveal.wantsLayer = YES;
   reveal.alphaValue = 0;
@@ -1615,6 +1700,7 @@ static void RevealInsertedTab(ArdiaCoreWindow *window, ArdiaCoreTab *tab, ArdiaC
 }
 
 - (void)window:(ArdiaCoreWindow *)window didRemoveTab:(ArdiaCoreTab *)tab {
+  CancelPendingReveal(tab, nil);
   Emit(@{@"event" : @"tabRemoved", @"window" : @(WindowIdent(window)), @"tab" : @(TabIdent(tab))});
 }
 

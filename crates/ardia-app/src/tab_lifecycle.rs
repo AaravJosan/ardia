@@ -4984,22 +4984,30 @@ pub(crate) mod tests {
             "cool busy tick must not wake the main thread"
         );
 
-        let mut cpu = 0.0;
+        let mut cpu = 10.0;
+        let mut last = t0;
         let mut warning = None;
         let steps = crate::busy_tabs::SUSTAINED_MS / tick;
-        for step in 0..=steps {
-            let at = t0 + (step + 1) * tick;
+        for _ in 0..=steps * 2 {
+            let at = match world.app.bridge.lock().lifecycle.busy.next_tick_at() {
+                crate::busy_tabs::NextTick::At(at) => at,
+                other => panic!("a scheduled tick, not {other:?}"),
+            };
+            cpu += 0.8 * (at - last) as f64;
+            last = at;
             let tick_gen = world.app.begin_busy_tick(&state, at).expect("due tick");
             let hot = vec![crate::busy_tabs::CpuReading {
                 pid: 5150,
                 started: 3.0,
                 cpu_ms: cpu,
             }];
-            cpu += 0.8 * tick as f64;
             warning = world
                 .app
                 .settle_busy_tick(Some(hot), at, tick_gen)
                 .map(|pids| (pids, at, tick_gen));
+            if warning.is_some() {
+                break;
+            }
         }
         let (pids, at, tick_gen) = warning.expect("sustained busy process produces warning");
         assert_eq!(pids, vec![5150]);
@@ -5008,7 +5016,7 @@ pub(crate) mod tests {
             &state,
             system,
             Some((pids, at, tick_gen)),
-            t0 + (steps + 2) * tick,
+            at + tick,
         ));
         world.app.drain_lifecycle_tick();
         assert!(!world.app.bridge.lock().lifecycle.busy.ticking);
