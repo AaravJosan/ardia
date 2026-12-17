@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
-use super::{LiveFolder, LiveItem, LiveState, PullRequestInfo, PullRequestSection, repo_key};
+use super::{
+    LiveFolder, LiveItem, LiveState, PullRequestInfo, PullRequestSection, order_items, repo_key,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Term {
@@ -124,6 +126,28 @@ impl LiveState {
             .map(|it| it.id.clone())
             .collect();
         self.unlist(folder, &ids);
+    }
+
+    pub fn relist(&mut self, folder: &str, fetched: &[LiveItem]) {
+        let Some(shown) = self.folders.get(folder).map(LiveFolder::shown) else {
+            return;
+        };
+        let completed = self.completed.get(folder).into_iter().flatten();
+        let mut present: HashSet<String> = [&self.items, &self.hidden, &self.repo_hidden]
+            .into_iter()
+            .filter_map(|map| map.get(folder))
+            .flatten()
+            .chain(completed.map(|c| &c.item))
+            .map(|it| it.id.clone())
+            .collect();
+        let items = self.items.entry(folder.to_owned()).or_default();
+        items.extend(
+            fetched
+                .iter()
+                .filter(|it| shown(it) && present.insert(it.id.clone()))
+                .cloned(),
+        );
+        order_items(items);
     }
 
     pub(super) fn unlist(&mut self, folder: &str, ids: &HashSet<String>) {
