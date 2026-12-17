@@ -44,8 +44,8 @@ class FrameHitTester {
     int x = 0;
     int y = 0;
     int ancestor = -1;
-    std::string object;
-    std::string session;
+    std::string object = {};
+    std::string session = {};
   };
 
   void HitIn(PendingHit hit);
