@@ -106,7 +106,7 @@ impl Extras {
         }
     }
 
-    pub fn refresh_pairing(&mut self, cx: &mut Context<SettingsWindowView>) {
+    pub(super) fn refresh_pairing(&mut self, cx: &mut Context<SettingsWindowView>) {
         let probe = cx.background_spawn(async {
             password_app_needs_pairing()
                 .then(|| pairing_steps_on(crate::platform_copy::PLATFORM, in_applications_folder()))

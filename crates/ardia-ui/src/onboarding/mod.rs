@@ -265,7 +265,9 @@ impl OnboardingWindowView {
             let _ = view.update(cx, |view, cx| {
                 if view.installed_apps != installed {
                     view.installed_apps = installed;
+                    view.tiles.clear();
                     view.refresh_tiles();
+                    view.source_motion.place_again();
                     cx.notify();
                 }
             });

@@ -545,6 +545,12 @@ impl Default for SourceMotion {
     }
 }
 
+impl SourceMotion {
+    pub(super) fn place_again(&mut self) {
+        self.placed = false;
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SourceLayout {
     pub stage: f32,

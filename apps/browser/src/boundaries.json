@@ -1824,6 +1824,7 @@
       "checks": [
         "crates/ardia-app/src/extensions.rs#pub(crate) fn install_crx_dropped_on_page",
         "crates/ardia-ui/src/host_data.rs#pub fn crx_paths",
+        "crates/ardia-ui/src/window/browser_window.rs#fn drop_files",
         "crates/ardia-app/src/extensions.rs#pub(crate) fn install_dropped_crx",
         "crates/ardia-ui/src/tests/media.rs#a_drop_installs_nothing_unless_every_file_is_a_crx_on_disk",
         "crates/ardia-app/src/extensions.rs#pub fn stage_dropped_crx"
