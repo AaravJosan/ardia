@@ -1146,7 +1146,12 @@ fn socket_installs_only_a_pinned_plugin_without_enabling_it() {
     ] {
         assert_eq!(ask(invalid)["error"]["code"], "bad_request");
     }
-    let in_flight = manager.begin_official_install("cli");
+    let in_flight = manager
+        .try_begin_official_install("cli", super::super::Installer::Control)
+        .unwrap();
+    let mut settings = ardia_ui::UiHost::install_official_plugin(&*app, "cli".into()).unwrap();
+    assert!(matches!(settings.try_recv(), Ok(Some(Err(_)))));
+    ardia_ui::UiHost::cancel_official_install(&*app, "cli".into());
     assert_eq!(ask(params.clone())["error"]["code"], "refused");
     assert!(!in_flight.load(Ordering::Acquire));
     assert!(manager.installing_official("cli"));
@@ -1166,6 +1171,36 @@ fn socket_installs_only_a_pinned_plugin_without_enabling_it() {
     assert_eq!(ask(params.clone())["error"]["code"], "refused");
     app.retire_plugins_v3();
     assert_eq!(ask(params)["error"]["code"], "refused");
+}
+
+#[test]
+fn socket_refuses_retained_enabled_grant_without_a_folder() {
+    use super::super::grants::GrantBook;
+
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let mut bench = bench();
+    let local =
+        manifest::parse(r#"{"manifest":3,"id":"cli","name":"Local","main":"main.js"}"#).unwrap();
+    GrantBook::load(&bench.data)
+        .turn_on_with_access(&local)
+        .unwrap();
+    let app = migration_app(&mut bench);
+    let good = archive("1.0.0", "");
+    bench.manager.set_official_catalog(vec![entry(&good, None)]);
+    bench
+        .manager
+        .set_official_transport(Some(Arc::new(Served(good))));
+    let reply = socket_install(&app, 0, serde_json::json!({"name":"cli"}));
+    assert_eq!(reply["error"]["code"], "failed");
+    assert!(!bench.manager.owns_official("cli"));
+    assert!(!bench.manager.official_root().join("cli").exists());
+    assert!(
+        GrantBook::load(&bench.data)
+            .get("cli")
+            .unwrap()
+            .is_enabled()
+    );
+    app.retire_plugins_v3();
 }
 
 #[test]
@@ -1248,7 +1283,12 @@ fn control_reports_the_receipt_before_discovery_and_leaves_local_edits_alone() {
     assert!(install().unwrap().is_some());
     assert!(manager.owns_official("cli"));
     assert!(!manager.ids().iter().any(|id| id == "cli"));
-    manager.discover();
+    assert!(
+        manager
+            .deliver_official("cli", &Served(Vec::new()))
+            .unwrap()
+            .is_none()
+    );
     assert!(manager.is_verified_official("cli"));
     let edited = manager.official_root().join("cli/plugin.json");
     std::fs::write(&edited, "mine").unwrap();

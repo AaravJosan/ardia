@@ -100,6 +100,7 @@ use futures::task::AtomicWaker;
 use gpui::WindowAppearance;
 
 pub use ardia_ui::settings::extras::CONTROL_PLUGIN;
+pub(crate) use manager::Installer;
 pub use manager::{Manager, ManagerConfig};
 
 use crate::coordinator::AppCoordinator;
@@ -225,15 +226,6 @@ pub fn start_in_background(manager: &Arc<Manager>, safe_mode: Option<safe_mode::
     if spawned.is_err() {
         log::warn!(target: "ardia_app::plugins::v3", "couldn't start programmable plugins");
     }
-}
-
-pub fn deliver_official_in_background(
-    manager: &Arc<Manager>,
-    name: &str,
-    turn_on: bool,
-) -> futures::channel::oneshot::Receiver<Result<bool, String>> {
-    let cancel = manager.begin_official_install(name);
-    install_in_background(manager, name, OfficialInstall::Settings { turn_on }, cancel)
 }
 
 pub(crate) enum OfficialInstall {

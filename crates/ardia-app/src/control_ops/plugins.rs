@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::kit::{bad, failed, later, refused};
 use super::table::{Done, SocketMethod, method};
 use crate::coordinator::AppCoordinator;
-use crate::plugins::v3::{OfficialInstall, install_in_background, official, safe_mode};
+use crate::plugins::v3::{Installer, OfficialInstall, install_in_background, official, safe_mode};
 
 const INSTALL_WAIT: Duration =
     crate::plugins::official::DEADLINE.saturating_add(Duration::from_secs(30));
@@ -36,7 +36,7 @@ fn install_official(c: &AppCoordinator, connection: u64, params: Value, done: Do
     if manager.commands_paused() {
         return done(Err(refused(safe_mode::SAFE_MODE_ON)));
     }
-    let Some(cancel) = manager.try_begin_official_install(name) else {
+    let Some(cancel) = manager.try_begin_official_install(name, Installer::Control) else {
         return done(Err(refused("This plugin is already being installed.")));
     };
     let request = crate::request_ticket::ControlRequest::capture(c, connection);
