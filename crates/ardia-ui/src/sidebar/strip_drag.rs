@@ -254,6 +254,11 @@ pub fn defer_strip(window: &WindowId, snapshot: impl FnOnce() -> StripSnapshot +
     with(|c| c.snapshots.insert(window.clone(), Box::new(snapshot)));
 }
 
+pub(super) fn take_snapshot(window: &WindowId) -> Option<StripSnapshot> {
+    let snapshot = with(|c| c.snapshots.remove(window))?;
+    Some(snapshot())
+}
+
 pub fn note_strip(window: &WindowId, snapshot: StripSnapshot) {
     with(|c| {
         if let Some(local) = c.locals.get_mut(window) {
@@ -300,11 +305,10 @@ pub fn take_landed(window: &WindowId) -> Option<LandedMotion> {
 }
 
 pub fn begin_local(window: &WindowId, tab: &TabId, from_split: Vec<TabId>, pointer: (f32, f32)) {
+    let Some(snapshot) = take_snapshot(window) else {
+        return;
+    };
     with(|c| {
-        let Some(snapshot) = c.snapshots.remove(window) else {
-            return;
-        };
-        let snapshot = snapshot();
         if !snapshot.contains(tab) {
             return;
         }
@@ -830,43 +834,6 @@ pub fn into_group_preview(window: &WindowId, group: &GroupId, now: Instant) -> O
         let moving = p.shown.moving(now);
         (shown > 0.0 || moving).then_some((shown, moving))
     })
-}
-
-pub(super) fn moved_on_surface(window: &WindowId, tab: &TabId) {
-    with(|c| {
-        c.tab = Some(tab.clone());
-        c.from = Some(window.clone());
-        c.point = None;
-    });
-}
-
-pub(super) fn take_surface_drag(window: &WindowId) -> Option<TabId> {
-    with(|c| {
-        if c.from.as_ref() != Some(window) || c.point.is_some() {
-            return None;
-        }
-        c.from = None;
-        c.inserts.clear();
-        c.tab.take()
-    })
-}
-
-pub(super) fn strip_target(
-    window: &WindowId,
-    (x, y): (f32, f32),
-    state: &ardia_state::BrowserState,
-) -> Option<TabId> {
-    let snapshot = with(|c| c.snapshots.remove(window))?();
-    if y > snapshot.strip_bottom + INCOMING_REACH {
-        return None;
-    }
-    snapshot
-        .slots
-        .iter()
-        .filter(|slot| slot.left + slot.width / 2.0 >= x - snapshot.origin_x)
-        .filter_map(|slot| slot.tabs.first())
-        .find(|id| !state.in_pinned_container(id.as_str()))
-        .cloned()
 }
 
 pub fn moved(window: &WindowId, tab: &TabId, point: (f32, f32)) -> bool {
