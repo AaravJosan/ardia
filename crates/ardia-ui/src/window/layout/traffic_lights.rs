@@ -42,9 +42,6 @@ impl ChromeLayout {
             && !view.state.settings.minimalism_window_buttons
             && platform() == Platform::Mac
             && view.state.minimalism_in(view.window_id.as_str());
-        if hide_buttons {
-            self.lights = None;
-        }
         let empty = hide_buttons
             || (self.lights_in_toolbar()
                 && view.state.profile_order.len() < 2
@@ -59,9 +56,12 @@ impl ChromeLayout {
             let lift = self.header - sidebar::INSET;
             self.first_row_top -= lift;
             self.header = sidebar::INSET;
-            if hide_buttons && let Some(resize) = &mut self.resize {
-                resize.y -= lift;
-                resize.h += lift;
+            if hide_buttons {
+                self.lights = None;
+                if let Some(resize) = &mut self.resize {
+                    resize.y -= lift;
+                    resize.h += lift;
+                }
             }
         }
     }

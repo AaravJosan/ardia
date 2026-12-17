@@ -403,7 +403,8 @@ impl Row {
                 !settings.minimalism_mode
                     && settings.command_bar_placement != CommandBarPlacement::Field
             }
-            When::Minimalism | When::MacMinimalism => settings.minimalism_mode,
+            When::Minimalism => settings.minimalism_mode,
+            When::MacMinimalism => settings.minimalism_mode && !top,
             When::Framed => !settings.minimalism_mode && !settings.borderless_mode,
             When::NewTabPage => {
                 settings.new_tab_opens == NewTabOpens::Page && !settings.minimalism_mode
@@ -1081,7 +1082,7 @@ pub const ROWS: &[Row] = &[
     row("appearance.minimalismWindowButtons", Appearance, "Toolbar", "Window buttons in Minimalism", Toggle("minimalismWindowButtons"))
         .says("Turn off to move Top Apps up in the sidebar. You can still close the window with ⇧⌘W, minimize with ⌘M and toggle full screen with ⌃⌘F.")
         .keys("minimalism window controls traffic lights close minimize zoom full screen hide sidebar top apps")
-        .when(When::MacMinimalism, "Turn on Minimalism mode to use this"),
+        .when(When::MacMinimalism, "Turn on Minimalism mode with tabs in the sidebar to use this"),
     row("appearance.addressBar", Appearance, "Toolbar", "Address bar", CardChoice("addressBar", ADDRESS_BAR))
         .says("In the toolbar or in the sidebar.")
         .keys("url bar location bar toolbar address bar address field omnibox url field address bar in sidebar arc dia")

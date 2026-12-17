@@ -2255,6 +2255,7 @@
  "Turn on Memory Saver to use this": "开启内存节省模式才能使用此功能",
  "Turn off to move Top Apps up in the sidebar. You can still close the window with ⇧⌘W, minimize with ⌘M and toggle full screen with ⌃⌘F.": "关闭后，侧边栏中的顶部应用会上移。你仍可按 ⇧⌘W 关闭窗口，按 ⌘M 最小化窗口，按 ⌃⌘F 切换全屏模式。",
  "Turn on Minimalism mode to use this": "开启极简模式才能使用此功能",
+ "Turn on Minimalism mode with tabs in the sidebar to use this": "开启极简模式并将标签页放在侧边栏后才能使用此功能",
  "Turn on Separate folder for each profile in General": "在“通用”中开启“每个个人资料使用单独的文件夹”",
  "Turn on Sync to use this": "开启同步后即可使用此功能",
  "Turn on iCloud Drive in System Settings": "在“系统设置”中开启 iCloud 云盘",

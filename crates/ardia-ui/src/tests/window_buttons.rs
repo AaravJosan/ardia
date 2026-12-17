@@ -1827,6 +1827,19 @@ fn mac_minimalism_moves_top_apps_up_when_window_buttons_are_hidden(cx: &mut Test
     let layout = browser.view(cx, |v| v.chrome_layout()).unwrap();
     assert!(layout.lights.is_none());
     assert_eq!(layout.resize.unwrap().y, sidebar::INSET);
+    browser.patch(
+        cx,
+        SettingsPatch::new().set("minimalismWindowButtons", true),
+    );
+    browser.settle_rows(cx);
+    assert_eq!(browser.drawn(cx, tile).top(), top);
+    assert!(
+        browser
+            .view(cx, |v| v.chrome_layout())
+            .unwrap()
+            .lights
+            .is_some()
+    );
     draw_as(None);
 }
 
