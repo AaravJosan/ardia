@@ -5,7 +5,6 @@ nonisolated enum SearchGeometry {
   static let fieldBaseHeight: CGFloat = 47.5
   static let fieldMinimumHeight: CGFloat = 45
   static let fieldSideInset: CGFloat = Spacing.page
-  static let sheetMaxHeight: CGFloat = 344
   static let fieldGap: CGFloat = Spacing.tight
   static let fieldLeading: CGFloat = 20.5
   static let fieldTrailing: CGFloat = Spacing.tight

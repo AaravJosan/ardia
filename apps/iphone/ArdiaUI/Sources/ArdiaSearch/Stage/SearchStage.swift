@@ -77,7 +77,7 @@ struct SearchStage: View {
           ZStack(alignment: .topLeading) {
             if let bar {
               commandPanel(bar, field: field, height: proxy.size.height)
-            } else {
+            } else if hasPhonePanel {
               phonePanel(container: proxy.size, field: field)
                 .offset(y: reduceMotion ? 0 : (lead.minY - field.minY) * (1 - morph))
             }
@@ -126,7 +126,16 @@ struct SearchStage: View {
     return DuoMetrics.commandBarPlacement(width: proxy.size.width, insets: insets, keyboardTop: proxy.size.height, stageTop: proxy.frame(in: .global).minY)
   }
 
-  private func companion(width: CGFloat, height: CGFloat) -> some View {
+  private var hasPhonePanel: Bool {
+    !commandBar && (!query.rows.isEmpty || query.showsIncognitoCaption || (query.showsPins && phase != .anchored))
+  }
+
+  private var panelGlass: Glass {
+    guard usesSearchTint, fieldScheme == .dark else { return .regular }
+    return .regular.tint(GlassTokens.searchPanelTint)
+  }
+
+  private func companion(width: CGFloat) -> some View {
     SearchCompanion(
       query: query,
       allowsPins: phase != .anchored,
@@ -138,24 +147,25 @@ struct SearchStage: View {
       pinActions: SearchPinActions(open: openPin, copyLink: copy, share: share),
       close: { close(fromDrag: false) }
     )
-    .opacity(companionShown ? companionOpacity(height: height) : 0)
   }
 
   private func phonePanel(container: CGSize, field: CGRect) -> some View {
-    let safeTop = min(screenSpace.safeInsets.top, container.height)
-    let top = max(container.height - SearchGeometry.sheetMaxHeight, safeTop + Spacing.page)
-    let bottom = max(field.minY - SearchGeometry.fieldGap, safeTop)
-    return companion(width: container.width, height: container.height)
-      .frame(width: container.width, height: max(bottom - top, 0))
+    let top = screenSpace.safeInsets.top + Spacing.page
+    let bottom = max(field.minY - SearchGeometry.fieldGap, 0)
+    let panel = UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous)
+    return companion(width: container.width)
+      .frame(width: container.width)
       .clipped()
       .padding(.bottom, container.height - bottom)
       .background {
-        UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous)
-          .fill(ColorRoles.classicBarSurface.resolved(for: fieldScheme).color)
+        Color.clear
+          .glassEffect(panelGlass, in: panel)
           .padding(.bottom, -BackdropTiming.overhang)
           .ignoresSafeArea(.container, edges: .horizontal)
-          .opacity(companionShown ? 1 : 0)
+          .allowsHitTesting(false)
       }
+      .opacity(companionShown ? companionOpacity(height: container.height) : 0)
+      .frame(height: max(container.height - top, 0), alignment: .bottom)
       .frame(width: container.width, height: container.height, alignment: .bottom)
   }
 
@@ -163,7 +173,8 @@ struct SearchStage: View {
     let rise = DuoMetrics.commandBarRise(companionShown ? 1 : 0, reduceMotion: reduceMotion)
     let panel = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
     let below = max(bar.maxHeight - field.height - SearchGeometry.fieldGap, 0)
-    return companion(width: bar.width, height: height)
+    return companion(width: bar.width)
+      .opacity(companionShown ? companionOpacity(height: height) : 0)
       .frame(width: bar.width, height: below)
       .padding(.top, field.height + SearchGeometry.fieldGap)
       .background {
@@ -243,7 +254,8 @@ struct SearchStage: View {
   }
 
   private func fieldBar(height: CGFloat) -> some View {
-    SearchFieldContent(
+    let insidePanel = hasPhonePanel && companionShown
+    return SearchFieldContent(
       query: query,
       wantsFocus: wantsFocus,
       selectAllToken: selectAllToken,
@@ -263,7 +275,12 @@ struct SearchStage: View {
     }
     .clipShape(.capsule)
     .contentShape(.capsule)
-    .glassEffect(fieldGlass, in: .capsule)
+    .glassEffect(insidePanel ? .identity : fieldGlass, in: .capsule)
+    .background {
+      if insidePanel {
+        Capsule().fill(.fill.secondary)
+      }
+    }
     .background {
       Capsule()
         .fill(Material.searchBackdrop(clarity: searchClarity))

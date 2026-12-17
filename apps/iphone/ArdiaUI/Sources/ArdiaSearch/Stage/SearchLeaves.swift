@@ -28,51 +28,75 @@ struct SearchCompanion: View {
   private var fieldEdge: Edge { rowsBelowField ? .top : .bottom }
 
   var body: some View {
-    ZStack(alignment: .bottom) {
-      if query.showsIncognitoCaption {
-        Text("You’re browsing Incognito")
-          .font(.callout.weight(.medium))
-          .multilineTextAlignment(.center)
-          .foregroundStyle(SemanticColor.supporting.color)
-          .padding(.horizontal, Spacing.page)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .transition(.opacity)
-      }
-      ScrollView {
-        VStack(spacing: 0) {
-          if query.showsPins, allowsPins {
-            SearchPinsRow(
-              pins: query.idle.pins,
-              width: width,
-              showsTitles: fontScale < LargeTextThreshold.hidesPinTitles,
-              menusLive: menusLive,
-              open: pinActions.open,
-              copyLink: pinActions.copyLink,
-              share: pinActions.share
-            )
-            .transition(.opacity)
+    Group {
+      if rowsBelowField {
+        ZStack {
+          if query.showsIncognitoCaption {
+            incognitoCaption.frame(maxHeight: .infinity)
           }
-          rows
+          scrollingSuggestions
+        }
+      } else {
+        ViewThatFits(in: .vertical) {
+          suggestions.fixedSize(horizontal: false, vertical: true)
+          scrollingSuggestions
         }
       }
-      .defaultScrollAnchor(rowsBelowField ? .top : .bottom)
-      .scrollPosition($position)
-      .onChange(of: highlightedID) { _, id in
-        if let id {
-          position.scrollTo(id: id)
-        } else {
-          position.scrollTo(edge: fieldEdge)
-        }
-      }
-      .onChange(of: query.text) { position.scrollTo(edge: fieldEdge) }
-      .scrollBounceBehavior(.basedOnSize)
-      .scrollDismissesKeyboard(.never)
-      .scrollIndicators(.hidden)
-      .transaction(value: allowsPins) { $0.animation = nil }
-      .onTapGesture(perform: close)
     }
+    .onChange(of: highlightedID) { _, id in
+      if let id {
+        position.scrollTo(id: id)
+      } else {
+        position.scrollTo(edge: fieldEdge)
+      }
+    }
+    .onChange(of: query.text) { position.scrollTo(edge: fieldEdge) }
     .padding(.top, SearchGeometry.companionTop)
     .animation(Motion.fade, value: query.showsPins)
+  }
+
+  private var incognitoCaption: some View {
+    Text("You’re browsing Incognito")
+      .font(.callout.weight(.medium))
+      .multilineTextAlignment(.center)
+      .foregroundStyle(SemanticColor.supporting.color)
+      .padding(.horizontal, Spacing.page)
+      .frame(maxWidth: .infinity)
+      .transition(.opacity)
+  }
+
+  private var suggestions: some View {
+    VStack(spacing: 0) {
+      if !rowsBelowField, query.showsIncognitoCaption {
+        incognitoCaption.frame(minHeight: RowMetrics.minHeight)
+      }
+      if query.showsPins, allowsPins {
+        SearchPinsRow(
+          pins: query.idle.pins,
+          width: width,
+          showsTitles: fontScale < LargeTextThreshold.hidesPinTitles,
+          menusLive: menusLive,
+          open: pinActions.open,
+          copyLink: pinActions.copyLink,
+          share: pinActions.share
+        )
+        .transition(.opacity)
+      }
+      rows
+    }
+  }
+
+  private var scrollingSuggestions: some View {
+    ScrollView {
+      suggestions
+    }
+    .defaultScrollAnchor(rowsBelowField ? .top : .bottom)
+    .scrollPosition($position)
+    .scrollBounceBehavior(.basedOnSize)
+    .scrollDismissesKeyboard(.never)
+    .scrollIndicators(.hidden)
+    .transaction(value: allowsPins) { $0.animation = nil }
+    .onTapGesture(perform: close)
   }
 
   private var rows: some View {
