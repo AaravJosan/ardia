@@ -654,7 +654,10 @@ mod tests {
         }
         assert!(LOGINS_SCRIPT.contains("__ardiaLogins"));
         assert!(AUTOFILL_SCRIPT.contains(AUTOFILL_HANDLER));
+    }
 
+    #[test]
+    fn world_script_tints_the_toolbar_like_chromium_tabs() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("world.js");
         let script = [
