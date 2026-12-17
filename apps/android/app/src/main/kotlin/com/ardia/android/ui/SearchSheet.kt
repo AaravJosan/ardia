@@ -88,6 +88,8 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 import com.ardia.design.Corners
 import com.ardia.design.Radius
+import com.ardia.design.SemanticColors
+import com.ardia.design.Spacing
 import androidx.compose.ui.graphics.Shape
 
 private val suggestClient by lazy { OkHttpClient.Builder().callTimeout(3, TimeUnit.SECONDS).build() }
@@ -260,8 +262,8 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
                     )
                 }
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).padding(horizontal = Spacing.page),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.micro),
                 ) {
                     itemsIndexed(rows, key = { _, row -> row.rowKey() }) { index, row ->
                         SuggestionRow(
@@ -397,6 +399,7 @@ fun segmentShape(index: Int, count: Int): Shape {
 @Composable
 fun SuggestionRow(row: Suggestion, shape: Shape, onActivate: () -> Unit, onRefine: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val semantic = SemanticColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -404,29 +407,29 @@ fun SuggestionRow(row: Suggestion, shape: Shape, onActivate: () -> Unit, onRefin
             .background(scheme.surfaceContainer)
             .clickable(onClick = onActivate)
             .heightIn(min = 56.dp)
-            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = Spacing.page, end = Spacing.hairline, top = Spacing.tight, bottom = Spacing.tight),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.page),
     ) {
         when (row) {
             is Suggestion.Page -> {
                 Favicon(row.favicon, row.url, 24.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(row.title.ifBlank { shownHost(row.url) }, style = MaterialType.bodyLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (row.tabId != null) "Switch to Tab · ${shownHost(row.url)}" else shownHost(row.url), style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(row.title.ifBlank { shownHost(row.url) }, style = MaterialType.bodyLarge, color = semantic.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (row.tabId != null) "Switch to Tab · ${shownHost(row.url)}" else shownHost(row.url), style = MaterialType.bodyMedium, color = semantic.supporting, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (row.tabId == null) BarIconButton(ArdiaSymbols.arrowUpForward, "Use ${shownHost(row.url)}", { onRefine(row.url) }, flipped = true)
             }
             is Suggestion.Search -> {
-                Symbol(ArdiaSymbols.magnifyingglass, tint = scheme.onSurfaceVariant)
-                Text(row.query, modifier = Modifier.weight(1f), style = MaterialType.bodyLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Symbol(ArdiaSymbols.magnifyingglass, tint = semantic.icon)
+                Text(row.query, modifier = Modifier.weight(1f), style = MaterialType.bodyLarge, color = semantic.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BarIconButton(ArdiaSymbols.arrowUpForward, "Use ${row.query}", { onRefine(row.query) }, flipped = true)
             }
             is Suggestion.Calc -> {
-                Symbol(ArdiaSymbols.equalCircleFill, tint = scheme.primary)
+                Symbol(ArdiaSymbols.equalCircleFill, tint = semantic.accent)
                 Column(Modifier.weight(1f)) {
-                    Text(row.value, style = MaterialType.bodyLarge, color = scheme.onSurface, maxLines = 1)
-                    Text(row.expression, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+                    Text(row.value, style = MaterialType.bodyLarge, color = semantic.text, maxLines = 1)
+                    Text(row.expression, style = MaterialType.bodyMedium, color = semantic.supporting, maxLines = 1)
                 }
             }
         }

@@ -171,18 +171,18 @@ struct SyncCard: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.tight)) : AnyLayout(HStackLayout(spacing: 14))
+    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.tight)) : AnyLayout(HStackLayout(spacing: Spacing.small))
     layout {
       SettingsIconTile(systemImage: "macbook.and.iphone", tint: SettingsTint.blue, baseSide: 56)
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Sync With Mac").font(.headline)
+      VStack(alignment: .leading, spacing: Spacing.hairline) {
+        Text("Sync With Mac").textRole(.label)
         Text(line.text)
-          .font(.subheadline)
+          .textRole(.supporting)
           .foregroundStyle(line.isWarning ? AnyShapeStyle(ColorRoles.warningInk.style) : AnyShapeStyle(.secondary))
           .contentTransition(.opacity)
       }
     }
-    .padding(.vertical, 6)
+    .padding(.vertical, Spacing.hairline)
     .accessibilityElement(children: .combine)
   }
 }

@@ -74,6 +74,8 @@ import com.ardia.design.BadgePalette
 import com.ardia.design.BadgeTone
 import com.ardia.design.Corners
 import com.ardia.design.Radius
+import com.ardia.design.SemanticColors
+import com.ardia.design.Spacing
 
 internal object SettingsLayout {
     val rowInset = 16.dp
@@ -181,7 +183,7 @@ internal fun SettingsFrame(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(innerPadding)
-                .padding(bottom = 32.dp),
+                .padding(bottom = Spacing.section),
             content = content,
         )
     }
@@ -203,19 +205,20 @@ private fun hairline(): Dp = with(LocalDensity.current) { 1f.toDp() }
 @Composable
 internal fun SettingsGroup(header: String? = null, footer: String? = null, content: SettingsGroupScope.() -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val semantic = SemanticColors.current
     val items = SettingsGroupScope().apply(content).items
     if (items.isEmpty()) return
     val side = LocalSettingsPaneSide.current
-    val margin = 16.dp
+    val margin = Spacing.page
     val start = if (side == SettingsPaneSide.Detail) margin / 2 else margin
     val end = if (side == SettingsPaneSide.List) margin / 2 else margin
     Column(Modifier.fillMaxWidth().padding(top = margin, start = start, end = end)) {
         if (header != null) {
             Text(
                 header,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).semantics { heading() },
+                modifier = Modifier.padding(start = Spacing.page, end = Spacing.page, bottom = Spacing.tight).semantics { heading() },
                 style = MaterialType.titleSmall,
-                color = scheme.primary,
+                color = semantic.accent,
             )
         }
         Column(Modifier.fillMaxWidth()) {
@@ -241,9 +244,9 @@ internal fun SettingsGroup(header: String? = null, footer: String? = null, conte
         if (footer != null) {
             Text(
                 footer,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                modifier = Modifier.padding(start = Spacing.page, end = Spacing.page, top = Spacing.tight),
                 style = MaterialType.bodyMedium,
-                color = scheme.onSurfaceVariant,
+                color = semantic.supporting,
             )
         }
     }
@@ -314,7 +317,7 @@ private fun SettingsSegmentedRow(
             disabledContentColor = if (dim) scheme.onSurface.copy(alpha = 0.38f) else scheme.onSurface,
             disabledSupportingContentColor = if (dim) scheme.onSurfaceVariant.copy(alpha = 0.38f) else scheme.onSurfaceVariant,
         ),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(Spacing.page),
         content = {
             Text(title, style = MaterialType.bodyLarge, color = titleColor?.copy(alpha = alpha) ?: Color.Unspecified)
         },
@@ -346,11 +349,11 @@ internal fun SettingsNavRow(
     isSelected: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val semantic = SemanticColors.current
     val supporting = value ?: detail
     val supportingColor = when {
-        valueWarning -> scheme.error
-        valueActs && value != null -> scheme.primary
+        valueWarning -> semantic.destructive
+        valueActs && value != null -> semantic.accent
         else -> null
     }
     SettingsSegmentedRow(
@@ -363,7 +366,7 @@ internal fun SettingsNavRow(
         leading = leading,
         trailing = if (dot || opensOutside) {
             {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.tight)) {
                     if (dot) NoticeDot()
                     if (opensOutside) Symbol(ArdiaSymbols.arrowUpForward, size = 18.dp, tint = LocalContentColor.current)
                 }

@@ -3,10 +3,10 @@ import SwiftUI
 
 nonisolated enum RowMetrics {
   static let minHeight: CGFloat = 51
-  static let spacing: CGFloat = 9
+  static let spacing: CGFloat = Spacing.tight
   static let leadingInset: CGFloat = 23.5
-  static let trailingInset: CGFloat = 10
-  static let verticalInset: CGFloat = 10
+  static let trailingInset: CGFloat = Spacing.tight
+  static let verticalInset: CGFloat = Spacing.tight
   static let corner: CGFloat = Radius.row
   static let leading: CGFloat = Spacing.medium
   static let symbolSize: CGFloat = 19 * SymbolSlot.pointsPerSide
@@ -21,7 +21,6 @@ nonisolated enum SearchInk {
   static let primary = ColorRoles.barInk
   static let secondary = ColorRoles.barSecondaryInk
   static let tertiary = ColorRoles.tertiaryInk
-  static let rowIcon = ColorRoles.rowIconInk
 
   static func color(_ role: SchemeColor, scheme: ColorScheme, incognito: Bool) -> Color {
     role.resolved(for: incognito ? .dark : scheme).color
@@ -77,12 +76,12 @@ struct SearchRowView: View, Equatable {
         .frame(width: RowMetrics.leading, height: RowMetrics.leading)
       HStack(alignment: .firstTextBaseline, spacing: Spacing.tight) {
         titleText
-          .font(.body)
+          .textRole(.body)
           .foregroundStyle(ink(SearchInk.primary))
           .lineLimit(wraps ? 3 : 1)
         if let detail = row.detail {
           Text(detail)
-            .font(.subheadline)
+            .textRole(.supporting)
             .foregroundStyle(ink(SearchInk.secondary))
             .lineLimit(wraps ? 3 : 1)
         }
@@ -104,7 +103,7 @@ struct SearchRowView: View, Equatable {
     if let symbol = row.symbol {
       Image(systemName: symbol)
         .font(.system(size: RowMetrics.symbolSize))
-        .foregroundStyle(ink(SearchInk.rowIcon))
+        .foregroundStyle(ink(SemanticColor.icon.scheme))
         .accessibilityHidden(true)
     } else {
       Favicon(image: nil, pageURL: row.pageURL, size: FaviconSize.row)
