@@ -464,9 +464,10 @@ pub fn send_tab_entry(tab: &Tab, targets: &[crate::sync_api::SendTarget]) -> Opt
     }
     let item = |key: String, title: String, target: &crate::sync_api::SendTarget| {
         MenuItem::new(key, title)
-            .icon(device_icon(crate::sync_api::device_symbol(
+            .icon(device_icon(crate::sync_api::device_symbol_for(
                 target.kind,
                 &target.name,
+                target.os.as_deref(),
             )))
             .msg(Msg::Command(SharedString::from(format!(
                 "{SEND_TAB}{}:{}",
@@ -1342,8 +1343,7 @@ pub(crate) fn color_name(color: GroupColor) -> &'static str {
 }
 
 fn neutral_swatch(dark: bool) -> Hsla {
-    let white = if dark { 1.0 } else { 0.0 };
-    gpui::hsla(0.0, 0.0, white, 0.3)
+    crate::primitives::theme_bridge::neutral_ink(dark).opacity(0.3)
 }
 
 pub fn nearest_group_color(site: ardia_theme::color::RgbaColor) -> Option<GroupColor> {

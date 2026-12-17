@@ -247,7 +247,9 @@ fn clicking_the_pencil_in_site_controls_reveals_the_address_bar_action_row(
         settings
             .read_with(cx, |v, _| v.detail().cloned())
             .expect("open"),
-        None
+        Some(Detail::Preferences(
+            crate::settings::subpages::Preferences::Toolbar
+        ))
     );
     assert_eq!(
         settings.read_with(cx, |v, _| v.flashed()).expect("open"),
@@ -265,6 +267,7 @@ fn extension_menus_open_the_extension_detail_and_profile_extensions_section(
         name: "Reader".into(),
         enabled: true,
         may_modify: true,
+        side_panel: true,
         ..ExtensionItem::default()
     }]);
     browser.redraw(cx);
@@ -274,7 +277,9 @@ fn extension_menus_open_the_extension_detail_and_profile_extensions_section(
         let window = state.window(browser.window.as_str()).expect("window");
         let layout = view.layout.as_ref().expect("layout");
         let sections = std::rc::Rc::new(crate::sidebar::model::Sections::default());
-        let c = Chrome {
+        let mut little = window.clone();
+        Arc::make_mut(&mut little).kind = WindowKind::LittleArdia;
+        let mut c = Chrome {
             drag_source: Default::default(),
             state: &state,
             window,
@@ -290,9 +295,17 @@ fn extension_menus_open_the_extension_detail_and_profile_extensions_section(
             toast_focus: None,
         };
         let ext_entries = extension_entries(&c, "ext-42");
+        let offers_side_panel = |entries: &[MenuEntry]| {
+            entries.iter().any(
+                |entry| matches!(entry, MenuEntry::Item(item) if item.key.as_ref() == "sidePanel"),
+            )
+        };
+        assert!(offers_side_panel(&ext_entries));
         let ext_item = find_menu_item(&ext_entries, "manage");
         let overflow = overflow_entries(&c);
         let overflow_item = find_menu_item(&overflow, "manage");
+        c.window = &little;
+        assert!(!offers_side_panel(&extension_entries(&c, "ext-42")));
         (ext_item.msgs.clone(), overflow_item.msgs.clone())
     });
     for msg in manage_ext_msgs {
@@ -403,7 +416,13 @@ fn autofill_and_settings_commands_open_their_target_subpages(cx: &mut TestAppCon
         ("autofill:creditCard", Pane::Profiles, Some(Detail::Cards)),
         ("keyboardShortcuts", Pane::Shortcuts, None),
         ("managePlugins", Pane::Plugins, None),
-        ("openSettings:engines", Pane::Advanced, None),
+        (
+            "openSettings:engines",
+            Pane::Advanced,
+            Some(Detail::Preferences(
+                crate::settings::subpages::Preferences::WebEngine,
+            )),
+        ),
     ] {
         send(&browser, cx, Msg::command(command));
         cx.run_until_parked();

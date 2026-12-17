@@ -80,6 +80,26 @@ void SmallestWindowCompacts() {
   Expect(layout.shows_labels, "the smallest window keeps time labels", 260, 146);
 }
 
+void GlassLooksLikeSafari() {
+  const GlassLook glass = LookFor(true, false);
+  Expect(glass.style == GlassStyle::kClear, "glass is Clear Liquid Glass like Safari", 0, 0);
+  Expect(!glass.hairline, "clear glass draws no hairline", 0, 0);
+  Expect(Near(glass.scrim, 0.4f) && Near(glass.under_glass_scrim, 0.25f), "the hover scrim is Safari's 40% and lighter under the glass", 0, 0);
+  const GlassLook contrast = LookFor(true, true);
+  Expect(contrast.style == GlassStyle::kRegular && contrast.hairline && Near(contrast.scrim, 0.55f), "Increase Contrast frosts the glass, outlines it and darkens the scrim", 0, 0);
+  const GlassLook vibrancy = LookFor(false, false);
+  Expect(vibrancy.hairline && Near(vibrancy.under_glass_scrim, vibrancy.scrim), "the vibrancy fallback is outlined and evenly dimmed", 0, 0);
+}
+
+void PlayedFillMatchesSafari() {
+  for (float height : {4.f, 5.f}) {
+    Expect(PlayedWidth(300, height, 0) == 0, "nothing played draws no fill", 300, height);
+    Expect(Near(PlayedWidth(300, height, 0.01), height), "an early playhead is a round dot as wide as the track is tall", 300, height);
+    Expect(Near(PlayedWidth(300, height, 0.5), 150), "halfway fills half the track", 300, height);
+    Expect(Near(PlayedWidth(300, height, 3), 300) && PlayedWidth(300, height, NAN) == 0 && PlayedWidth(0, height, 0.5) == 0, "the fill stays inside the track", 300, height);
+  }
+}
+
 void UnknownDurationHidesTimeline() {
   Expect(!LayoutFor(437, 245, false, 0).shows_timeline, "an unknown duration hides the timeline", 437, 245);
 }
@@ -104,6 +124,8 @@ int main() {
   EverySizeFits();
   SmallestWindowCompacts();
   UnknownDurationHidesTimeline();
+  GlassLooksLikeSafari();
+  PlayedFillMatchesSafari();
   TimeFormats();
   return failures == 0 ? 0 : 1;
 }
