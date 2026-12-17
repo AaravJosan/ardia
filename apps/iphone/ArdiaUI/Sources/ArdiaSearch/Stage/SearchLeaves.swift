@@ -121,7 +121,7 @@ struct SearchCompanion: View {
       }
     }
     .scrollTargetLayout()
-    .padding(.horizontal, SearchGeometry.rowsSide)
+    .padding(.horizontal, rowsBelowField ? Spacing.page : SearchGeometry.fieldGap)
   }
 }
 

@@ -149,15 +149,15 @@ struct SearchStage: View {
 
   private func phonePanel(container: CGSize, field: CGRect) -> some View {
     let top = screenSpace.safeInsets.top + Spacing.page
-    let bottom = max(field.minY - SearchGeometry.fieldGap, 0)
-    let panel = UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous)
-    return companion(width: container.width)
-      .frame(width: container.width)
-      .clipped()
-      .padding(.bottom, container.height - bottom + BackdropTiming.overhang)
+    let width = max(container.width - 2 * SearchGeometry.panelInset, 0)
+    let bottomInset = max(container.height - field.maxY - SearchGeometry.fieldGap, 0)
+    let panel = RoundedRectangle(cornerRadius: field.height / 2 + SearchGeometry.fieldGap, style: .continuous)
+    return companion(width: width)
+      .frame(width: width)
+      .padding(.bottom, field.height + 2 * SearchGeometry.fieldGap)
+      .clipShape(panel)
       .glassEffect(panelGlass, in: panel)
-      .padding(.bottom, -BackdropTiming.overhang)
-      .ignoresSafeArea(.container, edges: .horizontal)
+      .padding(.bottom, bottomInset)
       .opacity(companionShown ? companionOpacity(height: container.height) : 0)
       .frame(height: max(container.height - top, 0), alignment: .bottom)
       .frame(width: container.width, height: container.height, alignment: .bottom)
