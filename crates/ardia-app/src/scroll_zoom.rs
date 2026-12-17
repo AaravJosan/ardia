@@ -12,6 +12,7 @@ use crate::coordinator::AppCoordinator;
 pub const ZOOM_STEP_DELTA: f64 = 30.0;
 pub const CREDIT_LIFETIME: Duration = Duration::from_millis(500);
 pub const CREDIT_LIMIT: usize = 64;
+pub const PHASELESS_RUN_GAP: Duration = Duration::from_millis(120);
 pub const ARM_SETTLE: Duration = Duration::from_millis(80);
 pub const REARM_AFTER: Duration = Duration::from_secs(1);
 
@@ -38,6 +39,7 @@ pub struct WheelZoom {
     accumulated: f64,
     gesture_trackpad: bool,
     gesture_command: bool,
+    last_phaseless_precise: Option<Instant>,
     credits: Vec<Credit>,
     last_replies: HashMap<TabId, Instant>,
     armed: Vec<Armed>,
@@ -80,7 +82,16 @@ pub enum Phase {
 }
 
 impl WheelZoom {
-    pub fn zooms(&mut self, command: bool, trackpad: bool, phase: Phase, momentum: bool) -> bool {
+    pub fn zooms(
+        &mut self,
+        command: bool,
+        trackpad: bool,
+        phase: Phase,
+        momentum: bool,
+        precise: bool,
+        now: Instant,
+    ) -> bool {
+        let previous = self.last_phaseless_precise.take();
         match phase {
             Phase::Began => {
                 self.gesture_trackpad = trackpad;
@@ -88,7 +99,12 @@ impl WheelZoom {
             }
             Phase::None if !momentum => {
                 self.gesture_trackpad = false;
-                self.gesture_command = command;
+                self.last_phaseless_precise = precise.then_some(now);
+                if !precise
+                    || previous.is_none_or(|last| now.duration_since(last) > PHASELESS_RUN_GAP)
+                {
+                    self.gesture_command = command;
+                }
             }
             _ => self.gesture_trackpad = self.gesture_trackpad || trackpad,
         }
@@ -373,6 +389,7 @@ pub fn scrolled(
     trackpad: bool,
     phase: Phase,
     momentum: bool,
+    precise: bool,
     delta: f64,
     pointer: Option<TabId>,
 ) -> bool {
@@ -383,7 +400,7 @@ pub fn scrolled(
         return false;
     };
     scrolled_on(
-        &me, &mut wheel, command, trackpad, phase, momentum, delta, pointer,
+        &me, &mut wheel, command, trackpad, phase, momentum, precise, delta, pointer,
     )
 }
 
@@ -395,10 +412,12 @@ fn scrolled_on(
     trackpad: bool,
     phase: Phase,
     momentum: bool,
+    precise: bool,
     delta: f64,
     pointer: Option<TabId>,
 ) -> bool {
-    if !wheel.zooms(command, trackpad, phase, momentum) {
+    let now = Instant::now();
+    if !wheel.zooms(command, trackpad, phase, momentum, precise, now) {
         disarm_tabs(me, wheel);
         return false;
     }
@@ -409,7 +428,6 @@ fn scrolled_on(
         return false;
     };
     let consent = ardia_telemetry::counts::consent_in_scope();
-    let now = Instant::now();
     if runs_page_script(&url) {
         match wheel.route(&tab, now) {
             Route::Page { rearm } => {
@@ -755,13 +773,14 @@ pub fn install(coordinator_ref: Weak<AppCoordinator>) {
                     && shown.timestamp() - touch_state.1.get() < 0.5;
                 let trackpad =
                     raw_phase != NSEventPhase::empty() && (fingers || from_trackpad(shown));
-                let delta = wheel_delta(shown.hasPreciseScrollingDeltas(), shown.scrollingDeltaY());
+                let precise = shown.hasPreciseScrollingDeltas();
+                let delta = wheel_delta(precise, shown.scrollingDeltaY());
                 let pointer = if command && hits_page(shown) {
                     tab_under_event(shown)
                 } else {
                     None
                 };
-                if scrolled(command, trackpad, phase, momentum, delta, pointer) {
+                if scrolled(command, trackpad, phase, momentum, precise, delta, pointer) {
                     crate::scroll_phase::cancel_for_event_window(shown);
                     std::ptr::null_mut()
                 } else {
@@ -805,17 +824,32 @@ mod tests {
     #[test]
     fn a_mouse_wheel_with_command_zooms_but_a_trackpad_gesture_never_does() {
         let mut wheel = WheelZoom::default();
-        assert!(wheel.zooms(true, false, Phase::None, false));
-        assert!(!wheel.zooms(false, false, Phase::None, false));
-        assert!(!wheel.zooms(true, true, Phase::Began, false));
-        assert!(!wheel.zooms(true, false, Phase::Other, false));
-        assert!(!wheel.zooms(true, false, Phase::None, true));
-        assert!(wheel.zooms(true, false, Phase::None, false));
-        assert!(!wheel.zooms(false, false, Phase::Began, false));
-        assert!(!wheel.zooms(true, false, Phase::Other, false));
-        assert!(!wheel.zooms(true, false, Phase::None, true));
-        assert!(wheel.zooms(true, false, Phase::Began, false));
-        assert!(wheel.zooms(true, false, Phase::Other, false));
+        let now = Instant::now();
+        assert!(wheel.zooms(true, false, Phase::None, false, false, now));
+        assert!(!wheel.zooms(false, false, Phase::None, false, false, now));
+        assert!(!wheel.zooms(true, true, Phase::Began, false, true, now));
+        assert!(!wheel.zooms(true, false, Phase::Other, false, true, now));
+        assert!(!wheel.zooms(true, false, Phase::None, true, true, now));
+        assert!(wheel.zooms(true, false, Phase::None, false, false, now));
+        assert!(!wheel.zooms(false, false, Phase::Began, false, true, now));
+        assert!(!wheel.zooms(true, false, Phase::Other, false, true, now));
+        assert!(!wheel.zooms(true, false, Phase::None, true, true, now));
+        assert!(wheel.zooms(true, false, Phase::Began, false, true, now));
+        assert!(wheel.zooms(true, false, Phase::Other, false, true, now));
+    }
+
+    #[test]
+    fn pressing_command_during_a_smooth_scroll_tail_does_not_zoom() {
+        let mut wheel = WheelZoom::default();
+        let base = Instant::now();
+        assert!(!wheel.zooms(false, false, Phase::None, false, true, base));
+        assert!(!wheel.zooms(true, false, Phase::None, false, true, ms(base, 16)));
+        assert!(!wheel.zooms(true, false, Phase::None, false, true, ms(base, 32)));
+        let next = ms(base, 33) + PHASELESS_RUN_GAP;
+        assert!(wheel.zooms(true, false, Phase::None, false, true, next));
+        let plain = ms(next, 1) + PHASELESS_RUN_GAP;
+        assert!(!wheel.zooms(false, false, Phase::None, false, true, plain));
+        assert!(wheel.zooms(true, false, Phase::None, false, false, ms(plain, 16)));
     }
 
     fn ms(base: Instant, millis: u64) -> Instant {
@@ -1071,6 +1105,7 @@ mod tests {
             false,
             Phase::None,
             false,
+            false,
             wheel_delta(false, 1.0),
             Some(right.clone()),
         );
@@ -1101,6 +1136,7 @@ mod tests {
                 false,
                 Phase::None,
                 false,
+                false,
                 wheel_delta(false, 0.0),
                 Some(right.clone()),
             ),
@@ -1117,6 +1153,7 @@ mod tests {
                 true,
                 Phase::Began,
                 false,
+                true,
                 wheel_delta(true, 40.0),
                 Some(right.clone()),
             ),
@@ -1128,16 +1165,17 @@ mod tests {
             "a non-zooming scroll disarms previously armed tabs"
         );
         let mut phased_mouse = WheelZoom::default();
+        let now = Instant::now();
         assert!(
-            phased_mouse.zooms(true, false, Phase::Began, false),
+            phased_mouse.zooms(true, false, Phase::Began, false, true, now),
             "a phased non-trackpad mouse zooms on gesture begin"
         );
         assert!(
-            phased_mouse.zooms(true, false, Phase::Other, false),
+            phased_mouse.zooms(true, false, Phase::Other, false, true, now),
             "a phased non-trackpad mouse zooms during changed events"
         );
         assert!(
-            phased_mouse.zooms(true, false, Phase::None, true),
+            phased_mouse.zooms(true, false, Phase::None, true, true, now),
             "a phased non-trackpad mouse zooms during momentum"
         );
         assert!(
@@ -1147,6 +1185,7 @@ mod tests {
                 true,
                 false,
                 Phase::None,
+                false,
                 false,
                 wheel_delta(false, 1.0),
                 None,
