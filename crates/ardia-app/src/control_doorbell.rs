@@ -26,6 +26,7 @@ pub const TITLE: &str = "A program wants to control Ardia";
 pub const WHAT_IT_CAN_DO: &str = "It could open, read and change your tabs and pages, with your logins, as the ardia command can.";
 pub const ONLY_ONCE: &str =
     "Ardia can't recognize this program next time, so it can only be allowed once.";
+pub const OLDER_ARDIA: &str = "This is an older ardia command. Install Command Line in Settings › Plugins to update it, and Ardia won't need to ask each time.";
 pub const REMEMBER_CHOICES: &[(&str, Outcome)] = &[
     ("Allow Once", Outcome::Once),
     ("Allow for 30 Minutes", Outcome::HalfHour),
@@ -132,6 +133,7 @@ pub struct Question {
     pub path: String,
     pub identifier: String,
     pub remember: bool,
+    pub older_ardia: bool,
     pub deadline: f64,
     pub(crate) asked_under: crate::counted::Carried,
 }
@@ -155,6 +157,15 @@ impl Question {
                 .map(|i| plain(i, 120))
                 .unwrap_or_default(),
             remember: ask.key.is_some(),
+            older_ardia: cfg!(target_os = "macos")
+                && ask
+                    .peer
+                    .path
+                    .as_deref()
+                    .zip(crate::plugins::folders::home_dir())
+                    .is_some_and(|(path, home)| {
+                        crate::plugins::legacy_install::is_legacy_program(path.as_ref(), &home)
+                    }),
             deadline: ask.deadline,
             asked_under: ask.asked_under.clone(),
         }
@@ -191,6 +202,9 @@ impl Question {
         let mut lines = vec![who, WHAT_IT_CAN_DO.to_owned()];
         if !self.remember {
             lines.push(ONLY_ONCE.to_owned());
+        }
+        if self.older_ardia {
+            lines.push(OLDER_ARDIA.to_owned());
         }
         lines.join("\n\n")
     }
@@ -1905,6 +1919,7 @@ mod tests {
                 path: "/usr/bin/ardia".into(),
                 identifier: "ardia".into(),
                 remember,
+                older_ardia: false,
                 deadline: 0.0,
                 asked_under: crate::counted::carried(),
             };

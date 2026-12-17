@@ -86,6 +86,17 @@ pub fn is_legacy_version(name: &str) -> bool {
     core_ok && pre_ok
 }
 
+pub fn is_legacy_program(path: &Path, home: &Path) -> bool {
+    let Ok(relative) = path.strip_prefix(home.join(KNOWN_ROOTS[0])) else {
+        return false;
+    };
+    let mut parts = relative.iter().peekable();
+    let Some(version) = parts.next().and_then(|part| part.to_str()) else {
+        return false;
+    };
+    is_legacy_version(version) && parts.peek().is_some() && parts.all(|part| part != "..")
+}
+
 impl LegacyInstall {
     pub fn folder(&self) -> PathBuf {
         if self.relative.is_empty() {
