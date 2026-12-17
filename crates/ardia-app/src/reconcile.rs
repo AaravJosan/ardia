@@ -686,6 +686,10 @@ impl AppCoordinator {
                 bridge.unattached.remove(window);
                 bridge.windows.insert(window.clone(), engine_window);
                 drop(bridge);
+                crate::host_window::register_app_window(
+                    window,
+                    ardia_platform::HostWindowHandle::from_ptr(native.as_ptr()),
+                );
                 #[cfg(windows)]
                 self.hold_wanted_pages();
                 self.mark_dirty();
@@ -1243,6 +1247,7 @@ impl AppCoordinator {
                 bridge.gpui_requested.remove(&window);
                 bridge.unattached.remove(&window);
             }
+            crate::host_window::unregister_app_window(&window);
             self.forget_closed_window(&window);
             self.rehome_waiting_links(&window, state, engine);
             if let Err(problem) = engine.close_window(engine_window)

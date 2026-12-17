@@ -18,6 +18,7 @@ bench = false
 
 [dependencies]
 ardia-theme.workspace = true
+ardia-platform.workspace = true
 ardia-state.workspace = true
 ardia-crypto = { workspace = true, features = ["rustcrypto", "ed25519"] }
 ardia-update-core = { workspace = true, features = ["rustcrypto"] }
@@ -84,6 +85,7 @@ attached-harness = ["gpui_platform/x11"]
 
 [dev-dependencies]
 ardia-telemetry = { workspace = true, features = ["test-hooks"] }
+ardia-platform = { workspace = true, features = ["test-hooks"] }
 ardia-import-readers = { workspace = true, features = ["test-hooks"] }
 ardia-fs = { workspace = true, features = ["test-hooks"] }
 ardia-sync = { workspace = true, features = ["test-hooks"] }
