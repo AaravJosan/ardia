@@ -29,16 +29,20 @@ struct MiniPlayerSource {
 
   func audio(in session: WebSession) -> WebTab? {
     let isCovered = covered
-    guard preferences.miniPlayer, !isCovered, let tab = session.mediaTab(isPrivate: viewingPrivate, where: admits),
-      let media = tab.state.media, MiniPlayerRules.usesAudioControls(media),
+    guard preferences.miniPlayer, !isCovered else { return nil }
+    let audio = session.mediaTab(isPrivate: viewingPrivate) { tab in
+      guard let media = tab.state.media else { return false }
+      return MiniPlayerRules.usesAudioControls(media) && admits(tab)
+    }
+    guard let tab = audio,
       MiniPlayerRules.shows(mediaTabID: tab.id, mediaIsPrivate: tab.isPrivate, selectedID: selectedID, viewingPrivate: viewingPrivate, covered: isCovered)
     else { return nil }
     return tab
   }
 
   func allowsVideo(_ tab: WebTab) -> Bool {
-    preferences.miniPlayer && preferences.autoPictureInPicture && tab.isPrivate == viewingPrivate
-      && tab.id != pageID && !tab.state.isMiniPlayerDismissed && tab.state.media?.isVideo == true && admits(tab)
+    MiniPlayerRules.allowsAutomaticVideo(tab.state.media, preferences: preferences) && tab.isPrivate == viewingPrivate
+      && tab.id != pageID && !tab.state.isMiniPlayerDismissed && admits(tab)
   }
 }
 

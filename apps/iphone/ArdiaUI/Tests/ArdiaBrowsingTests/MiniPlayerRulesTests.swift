@@ -1,7 +1,8 @@
+import ArdiaDesign
 import ArdiaShell
-import ArdiaWeb
 import Testing
 @testable import ArdiaBrowsing
+@testable import ArdiaWeb
 
 @Suite struct MiniPlayerRulesTests {
   static func shows(media: String? = "a", isPrivate: Bool = false, selected: String? = "b", viewingPrivate: Bool = false, covered: Bool = false) -> Bool {
@@ -19,6 +20,34 @@ import Testing
     let audio = try #require(MediaReport.parse(["state": "playing", "video": false]))
     #expect(!MiniPlayerRules.usesAudioControls(video))
     #expect(MiniPlayerRules.usesAudioControls(audio))
+  }
+
+  #if canImport(UIKit)
+  @Test func `a playing video cannot hide paused audio in another tab`() throws {
+    let song = CoreTab(id: "song", url: "https://song.example", title: "Song", isPrivate: false, lastActiveMs: 1)
+    let clip = CoreTab(id: "clip", url: "https://clip.example", title: "Clip", isPrivate: false, lastActiveMs: 2)
+    let model = AppModel(core: PreviewCoreServices(tabs: [song, clip], selectedId: clip.id))
+    let session = WebSession(
+      snapshots: TabSnapshotStore(directory: nil), downloads: DownloadCenter(directory: nil), sessions: SessionStateStore(directory: nil))
+    let audio = session.tab(for: song)
+    let video = session.tab(for: clip)
+    audio.state.media = try #require(MediaReport.parse(["state": "paused"]))
+    video.state.media = try #require(MediaReport.parse(["state": "playing", "video": true]))
+    let source = MiniPlayerSource(model: model, preferences: MediaPreferences(autoPictureInPicture: false))
+    #expect(source.audio(in: session)?.id == audio.id)
+    audio.state.isMiniPlayerDismissed = true
+    #expect(source.audio(in: session) == nil)
+  }
+  #endif
+
+  @Test func `automatic video needs both preferences while manual pop out remains available`() throws {
+    let video = try #require(MediaReport.parse(["state": "playing", "video": true, "canPip": true]))
+    let audio = try #require(MediaReport.parse(["state": "playing", "video": false]))
+    #expect(MiniPlayerRules.allowsAutomaticVideo(video, preferences: MediaPreferences()))
+    #expect(!MiniPlayerRules.allowsAutomaticVideo(audio, preferences: MediaPreferences()))
+    #expect(!MiniPlayerRules.allowsAutomaticVideo(video, preferences: MediaPreferences(miniPlayer: false)))
+    #expect(!MiniPlayerRules.allowsAutomaticVideo(video, preferences: MediaPreferences(autoPictureInPicture: false)))
+    #expect(video.canPopOut)
   }
 
   @Test func `the mini player shows for media playing in another tab`() {
