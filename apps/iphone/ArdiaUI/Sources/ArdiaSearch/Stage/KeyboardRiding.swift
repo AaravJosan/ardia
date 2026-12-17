@@ -42,6 +42,7 @@ final class KeyboardRidingController: UIViewController {
   private let child: UIViewController
   private var riding: NSLayoutConstraint?
   private var pinned: NSLayoutConstraint?
+  private var height: NSLayoutConstraint?
 
   init(child: UIViewController) {
     self.child = child
@@ -59,16 +60,23 @@ final class KeyboardRidingController: UIViewController {
     if let stage {
       view.addSubview(stage)
       let riding = stage.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+      let height = stage.heightAnchor.constraint(equalTo: view.heightAnchor)
       NSLayoutConstraint.activate([
         stage.leadingAnchor.constraint(equalTo: view.leadingAnchor),
         stage.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-        stage.topAnchor.constraint(equalTo: view.topAnchor),
+        height,
         riding,
       ])
       self.riding = riding
+      self.height = height
       pinned = stage.bottomAnchor.constraint(equalTo: view.bottomAnchor)
     }
     child.didMove(toParent: self)
+  }
+
+  override func viewSafeAreaInsetsDidChange() {
+    super.viewSafeAreaInsetsDidChange()
+    height?.constant = -view.safeAreaInsets.bottom
   }
 
   fileprivate func pin() {

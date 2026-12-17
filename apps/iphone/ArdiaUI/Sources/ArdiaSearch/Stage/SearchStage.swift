@@ -68,8 +68,9 @@ struct SearchStage: View {
   var body: some View {
     GeometryReader { proxy in
       let bar = commandBarPlacement(container: proxy)
+      let safeTop = max(screenSpace.safeInsets.top - proxy.frame(in: .global).minY, 0)
       let field = bar.map { CGRect(x: $0.left, y: $0.top, width: $0.width, height: fieldHeight) }
-        ?? SearchGeometry.fieldFrame(container: proxy.size, height: fieldHeight, safeTop: screenSpace.safeInsets.top)
+        ?? SearchGeometry.fieldFrame(container: proxy.size, height: fieldHeight, safeTop: safeTop)
       let lead = SearchGeometry.leadFrame(anchor: anchorFrame, field: field)
       ZStack(alignment: .bottom) {
         backdrop
@@ -77,7 +78,7 @@ struct SearchStage: View {
           if let bar {
             commandPanel(bar, field: field, height: proxy.size.height)
           } else if hasPhonePanel {
-            phonePanel(container: proxy.size, field: field)
+            phonePanel(container: proxy.size, field: field, safeTop: safeTop)
               .offset(y: reduceMotion ? 0 : (lead.minY - field.minY) * (1 - morph))
           }
           fieldBar(height: proxy.size.height)
@@ -147,8 +148,8 @@ struct SearchStage: View {
     )
   }
 
-  private func phonePanel(container: CGSize, field: CGRect) -> some View {
-    let top = screenSpace.safeInsets.top + Spacing.page
+  private func phonePanel(container: CGSize, field: CGRect, safeTop: CGFloat) -> some View {
+    let top = safeTop + Spacing.page
     let width = max(container.width - 2 * SearchGeometry.panelInset, 0)
     let bottom = max(field.minY - SearchGeometry.fieldGap, 0)
     let radius = field.height / 2 + SearchGeometry.fieldGap
