@@ -134,10 +134,11 @@ fn newly_shown(next: &BrowserState, prev: &BrowserState) -> Vec<TabId> {
 
 pub fn settle_shown_tabs(next: &BrowserState, prev: &BrowserState) -> Option<Groups> {
     let windows_changed = !Arc::ptr_eq(&next.windows, &prev.windows);
-    let keep_loaded = next.settings.keeps_loaded_tabs_in_collapsed_groups();
-    let was_enabled = prev.settings.keeps_loaded_tabs_in_collapsed_groups();
+    let keep_loaded = next.settings.keep_loaded_tabs_in_collapsed_groups;
+    let was_enabled = prev.settings.keep_loaded_tabs_in_collapsed_groups;
     if keep_loaded || was_enabled {
         if keep_loaded == was_enabled
+            && next.settings.tab_layout == prev.settings.tab_layout
             && !windows_changed
             && Arc::ptr_eq(&next.groups, &prev.groups)
             && Arc::ptr_eq(&next.tabs, &prev.tabs)
@@ -150,10 +151,12 @@ pub fn settle_shown_tabs(next: &BrowserState, prev: &BrowserState) -> Option<Gro
                 continue;
             }
             let active = active_of(next, group);
+            let keeps = keep_loaded
+                && next.tab_layout(group.window_id.as_str()) == crate::model::TabLayout::Sidebar;
             let visible = group.tab_ids.iter().filter(|id| {
                 group.collapsed
                     && (Some(*id) == active.as_ref()
-                        || (keep_loaded && next.tabs.get(*id).is_some_and(|t| t.page.has_page())))
+                        || (keeps && next.tabs.get(*id).is_some_and(|t| t.page.has_page())))
             });
             if !visible.clone().eq(group.shown_tab_ids.iter().flatten()) {
                 groups.get_or_insert_with(|| (*next.groups).clone()).insert(

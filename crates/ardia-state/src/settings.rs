@@ -637,10 +637,6 @@ pub struct AppliedPatch {
 }
 
 impl Settings {
-    pub fn keeps_loaded_tabs_in_collapsed_groups(&self) -> bool {
-        self.keep_loaded_tabs_in_collapsed_groups && self.tab_layout == TabLayout::Sidebar
-    }
-
     pub fn shown_selected_top_app(&self) -> SelectedTopApp {
         if self.element_outlines {
             self.selected_top_app
