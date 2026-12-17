@@ -279,8 +279,15 @@ impl AppCoordinator {
         ))
     }
 
-    fn forget_unanswered_page_icons(&self, profile: &ProfileId, pages: &[String]) {
-        forget_unanswered(&mut self.bridge.lock().page_icons, profile, pages);
+    pub(crate) fn forget_unanswered_page_icons(
+        &self,
+        profile: &ProfileId,
+        pages: &[String],
+    ) -> bool {
+        let mut bridge = self.bridge.lock();
+        let before = bridge.page_icons.len();
+        forget_unanswered(&mut bridge.page_icons, profile, pages);
+        bridge.page_icons.len() != before
     }
 
     pub(crate) fn page_icons_profile_opened(&self) {
@@ -506,6 +513,42 @@ mod tests {
         );
         assert!(!asked.contains_key(&page_icon_key(&profile, "https://a.example/")));
         assert!(asked.contains_key(&page_icon_key(&profile, "https://b.example/")));
+    }
+
+    #[test]
+    fn repeated_favicon_update_retries_a_missing_page_icon() {
+        let lab = crate::race_lab::Lab::new(Default::default());
+        let page = "https://news.example/";
+        let tab = lab.open(page);
+        let profile = lab.state().tab(tab.as_str()).unwrap().profile_id.clone();
+        let icon = Some("data:image/svg+xml,<svg><mask/></svg>".to_owned());
+        lab.app.favicon_for_tab(tab.clone(), icon.clone());
+        lab.engine
+            .set_service_handler("ac_favicons_get", |_, _| Ok(json!({ "pages": {} })));
+        assert!(lab.app.page_favicon(&profile, page).is_none());
+        lab.settle();
+        assert!(lab.engine.calls().iter().any(|call| matches!(
+            call, ardia_engine::mock::MockCall::Service { name, args, .. }
+                if name == "ac_favicons_get" && args["pages"] == json!([page])
+        )));
+
+        let png = favicons::tests::png(32, 32, |_, _| [240, 40, 40, 255]);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
+        lab.engine
+            .set_service_handler("ac_favicons_get", move |_, args| {
+                assert_eq!(args["pages"], json!([page]));
+                Ok(json!({ "pages": { (page): { "png": encoded } } }))
+            });
+        lab.app.favicon_for_tab(tab, icon);
+        assert!(lab.app.pump().refresh.contains(&lab.main_window()));
+        lab.settle_until("page icon retry", |lab| {
+            lab.app.page_favicon(&profile, page).is_some()
+        });
+        let image = lab.app.page_favicon(&profile, page).unwrap();
+        assert_eq!(
+            image.as_bytes(0),
+            favicons::prepare(&png).unwrap().image.as_bytes(0)
+        );
     }
 
     #[test]
