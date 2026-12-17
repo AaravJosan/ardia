@@ -55,13 +55,14 @@ final class PopoverHost: NSObject {
     popover.behavior = .applicationDefined
     popover.animates = true
     popover.appearance = NSAppearance(named: header.dark ? .darkAqua : .aqua)
-    if #available(macOS 14.0, *) { popover.hasFullSizeContent = !glass }
+    configureBackground(of: popover, for: controller)
     popover.contentViewController = controller
     popover.delegate = self
     self.popover = popover
     popover.show(
       relativeTo: Self.rect(header.anchor, in: view), of: view,
       preferredEdge: Self.edge(header.edge, in: view))
+    fitContent(controller, in: popover)
     self.anchorWindow = anchorWindow
     popover.contentViewController?.view.window?.makeKey()
     watchForDismissal()
@@ -83,10 +84,42 @@ final class PopoverHost: NSObject {
     }
     if let controller = makeController(header, data: data) {
       glass = PopoverContent.usesGlass(header.glass)
-      if #available(macOS 14.0, *) { popover.hasFullSizeContent = !glass }
+      configureBackground(of: popover, for: controller)
       popover.contentViewController = controller
       popover.contentSize = controller.preferredContentSize
+      fitContent(controller, in: popover)
     }
+  }
+
+  private func configureBackground(of popover: NSPopover, for controller: NSViewController) {
+    guard #available(macOS 26.0, *) else { return }
+    popover.hasFullSizeContent = !glass
+    guard !glass else { return }
+    let content = controller.view
+    let background = FilledView(fill: .windowBackgroundColor, radius: 0)
+    background.translatesAutoresizingMaskIntoConstraints = true
+    background.setFrameSize(controller.preferredContentSize)
+    controller.view = background
+    content.translatesAutoresizingMaskIntoConstraints = false
+    background.addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: background.safeAreaLayoutGuide.leadingAnchor),
+      content.topAnchor.constraint(equalTo: background.safeAreaLayoutGuide.topAnchor),
+      content.heightAnchor.constraint(equalToConstant: controller.preferredContentSize.height),
+    ])
+  }
+
+  private func fitContent(_ controller: NSViewController, in popover: NSPopover) {
+    guard #available(macOS 26.0, *), popover.hasFullSizeContent else { return }
+    let view = controller.view
+    view.layoutSubtreeIfNeeded()
+    let available = view.safeAreaRect.size
+    let preferred = controller.preferredContentSize
+    guard available != view.bounds.size,
+      preferred.width > available.width || preferred.height > available.height else { return }
+    popover.contentSize = NSSize(
+      width: popover.contentSize.width + max(0, preferred.width - available.width),
+      height: popover.contentSize.height + max(0, preferred.height - available.height))
   }
 
   func finish() {
