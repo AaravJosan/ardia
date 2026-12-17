@@ -318,7 +318,6 @@ private fun SettingsSegmentedRow(
     val dim = !enabled
     val alpha = if (dim) 0.38f else 1f
     val position = LocalSegmentPosition.current
-    val colors = SemanticColors.current
     val titleStyle = when (position.style) {
         SettingsGroupStyle.Standard -> MaterialType.bodyLarge
         SettingsGroupStyle.Navigation -> TextRole.Body.style
@@ -332,7 +331,7 @@ private fun SettingsSegmentedRow(
         selected = selected,
         shapes = settingsSegmentShapes(position),
         colors = ListItemDefaults.segmentedColors(
-            containerColor = if (position.style == SettingsGroupStyle.Standard) scheme.surfaceBright else colors.panel,
+            containerColor = scheme.surfaceBright,
             disabledContainerColor = scheme.surfaceBright,
             disabledContentColor = if (dim) scheme.onSurface.copy(alpha = 0.38f) else scheme.onSurface,
             disabledSupportingContentColor = if (dim) scheme.onSurfaceVariant.copy(alpha = 0.38f) else scheme.onSurfaceVariant,

@@ -3,7 +3,8 @@ import SwiftUI
 
 nonisolated enum RowMetrics {
   static let minHeight = HitTarget.minimum + Spacing.tight
-  static let leading = Spacing.section
+  static let tile = Spacing.section
+  static let leadingInset: CGFloat = 33.5 - tile / 2
 }
 
 nonisolated enum SymbolSlot {
@@ -68,6 +69,8 @@ struct SearchRowView: View, Equatable {
     let detail = supportingText
     return HStack(spacing: Spacing.small) {
       leading
+        .frame(width: RowMetrics.tile, height: RowMetrics.tile)
+        .background(ink(.field), in: .rect(cornerRadius: Radius.control, style: .continuous))
       VStack(alignment: .leading, spacing: Spacing.scale[2]) {
         titleText
           .textRole(row.queryText == nil ? .label : .body)
@@ -84,7 +87,8 @@ struct SearchRowView: View, Equatable {
       .frame(maxWidth: .infinity, alignment: .leading)
       trailing.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
-    .padding(.horizontal, Spacing.small)
+    .padding(.leading, RowMetrics.leadingInset)
+    .padding(.trailing, Spacing.small)
     .padding(.vertical, Spacing.tight)
     .frame(minHeight: RowMetrics.minHeight)
     .contentShape(.rect)
@@ -99,11 +103,9 @@ struct SearchRowView: View, Equatable {
         .textRole(.supporting)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(ink(.supporting))
-        .frame(width: RowMetrics.leading, height: RowMetrics.leading)
-        .background(ink(.field), in: .rect(cornerRadius: Radius.control, style: .continuous))
         .accessibilityHidden(true)
     } else {
-      Favicon(image: nil, pageURL: row.pageURL, size: RowMetrics.leading)
+      Favicon(image: nil, pageURL: row.pageURL, size: FaviconSize.row)
     }
   }
 

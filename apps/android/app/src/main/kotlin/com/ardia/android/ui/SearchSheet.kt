@@ -29,10 +29,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -413,15 +415,11 @@ fun SuggestionRow(row: Suggestion, shape: Shape, onActivate: () -> Unit, onRefin
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.small),
     ) {
-        if (row is Suggestion.Page) {
-            Favicon(row.favicon, row.url, Spacing.section)
-        } else {
-            Box(Modifier.size(Spacing.section).clip(Corners.tile).background(colors.rest), contentAlignment = Alignment.Center) {
-                if (row is Suggestion.Calc) {
-                    Symbol(ArdiaSymbols.equalCircleFill, size = Bar.fieldIcon, tint = colors.accent)
-                } else {
-                    Symbol(ArdiaSymbols.magnifyingglass, size = Bar.fieldIcon, tint = colors.icon)
-                }
+        Box(Modifier.size(Spacing.section).clip(Corners.tile).background(colors.rest), contentAlignment = Alignment.Center) {
+            when (row) {
+                is Suggestion.Page -> Favicon(row.favicon, row.url, Spacing.large)
+                is Suggestion.Calc -> Symbol(ArdiaSymbols.equalCircleFill, size = Bar.fieldIcon, tint = colors.accent)
+                is Suggestion.Search -> Symbol(ArdiaSymbols.magnifyingglass, size = Bar.fieldIcon, tint = colors.icon)
             }
         }
         when (row) {
@@ -458,10 +456,12 @@ private fun SuggestionText(title: String, detail: String?, modifier: Modifier) {
 
 @Composable
 private fun RefineSuggestion(label: String, onRefine: () -> Unit) {
-    ArdiaIconButton(
-        icon = MaterialSymbols.resolve(ArdiaSymbols.arrowUpForward),
-        contentDescription = "Use $label",
-        onClick = onRefine,
-        modifier = Modifier.scale(-1f, 1f),
-    )
+    CompositionLocalProvider(LocalContentColor provides SemanticColors.current.icon) {
+        ArdiaIconButton(
+            icon = MaterialSymbols.resolve(ArdiaSymbols.arrowUpForward),
+            contentDescription = "Use $label",
+            onClick = onRefine,
+            modifier = Modifier.scale(-1f, 1f),
+        )
+    }
 }

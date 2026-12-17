@@ -37,7 +37,7 @@ public struct SettingsIconTile: View {
   public var body: some View {
     let side = Self.side(base: baseSide, scale: scale)
     let color = RGBA(tint).color
-    let radius = baseSide > Self.side ? Radius.card : Radius.badge
+    let radius = Self.side(base: baseSide > Self.side ? Radius.card : Radius.badge, scale: scale)
     Image(systemName: systemImage)
       .font(.system(size: side * 0.52, weight: .medium))
       .symbolRenderingMode(.monochrome)
