@@ -64,8 +64,10 @@ It leaves your default browser unchanged.
 ## Updates and checks
 
 The flake tracks stable releases only. Ardia may announce a release before
-the [package](package.nix) pins it. Nix manages the read-only browser and CLI
-together, so you can ignore any suggestion to download a Linux installer.
+the [pin](release.json) advances. Choosing Nightly in Settings lets Ardia
+check for nightly releases, but the flake still installs stable builds.
+Nix manages the read-only browser and CLI together, so you can ignore any
+suggestion to download a Linux installer.
 
 - For NixOS or Home Manager, run `nix flake update ardia` in your configuration
   directory, using your input name if it differs. Rebuild your configuration.
@@ -73,8 +75,10 @@ together, so you can ignore any suggestion to download a Linux installer.
 - If you use `nix run github:ardia-browser/ardia`, quit Ardia and run
   `nix run --refresh github:ardia-browser/ardia` to fetch the latest package.
 
-To package a new stable release, change `version` and `src.hash` in
-`nix/package.nix`. Check the Linux x64 tarball against the release checksum.
+For maintainers, the post-publish command
+`.agents/skills/release/scripts/site-version.mjs <version>` updates
+`nix/release.json` from the published Linux x64 tarball's SHA-256.
+Nightlies and releases without that tarball leave the pin unchanged.
 Run `nix flake check`, then launch with a fresh profile to check the native UI:
 
 ```sh

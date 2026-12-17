@@ -43,13 +43,16 @@
   vulkan-loader,
   xdg-utils,
 }:
+let
+  release = builtins.fromJSON (builtins.readFile ./release.json);
+in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "ardia";
-  version = "0.2.51";
+  inherit (release) version;
 
   src = fetchurl {
     url = "https://github.com/ardia-browser/ardia/releases/download/v${finalAttrs.version}/Ardia-${finalAttrs.version}-linux-x64.tar.xz";
-    hash = "sha256-+mrvpR/2urPtmVXJZDXZU2diLowMl0ZnX54V+/dlikg=";
+    inherit (release) hash;
   };
 
   nativeBuildInputs = [
