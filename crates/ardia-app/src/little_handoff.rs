@@ -164,6 +164,7 @@ pub fn forget_opening(window: &WindowId) {
     });
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn opens_link_over_other_spaces(window: &WindowId, background: bool) -> bool {
     !background && PENDING.with(|p| p.borrow().link_opens.contains_key(window))
 }
@@ -230,10 +231,12 @@ pub fn app_link_opened_from(tab: Option<ardia_state::TabId>) {
 }
 
 impl crate::coordinator::AppCoordinator {
+    #[cfg(target_os = "macos")]
     pub(crate) fn native_of_window(&self, window: &WindowId) -> Option<usize> {
         crate::host_window::native_handle(self, window).map(ardia_platform::HostWindowHandle::raw)
     }
 
+    #[cfg(any(target_os = "macos", test))]
     pub(crate) fn close_little_ardia_for_app_link(&self, window: &WindowId) {
         let little = self
             .store()

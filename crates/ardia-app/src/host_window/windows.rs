@@ -128,9 +128,7 @@ pub fn geometry(coordinator: &AppCoordinator, window: &WindowId) -> Option<Windo
             display: None,
         });
     }
-    if coordinator.gpui_window(window).is_none() {
-        return None;
-    }
+    coordinator.gpui_window(window)?;
     state_geometry(coordinator, window)
 }
 

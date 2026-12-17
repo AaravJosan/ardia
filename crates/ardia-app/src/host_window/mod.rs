@@ -1,7 +1,7 @@
 #[cfg(test)]
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use ardia_platform::{
     CallerApp, FrameOpError, HostCapabilities, HostWindowHandle, LogicalRect, WindowGeometry,
@@ -9,8 +9,8 @@ use ardia_platform::{
 };
 use ardia_state::WindowId;
 use ardia_ui::host::UtilityWindowKind;
-use parking_lot::Mutex;
 
+use crate::control_scope::PerScope;
 use crate::coordinator::AppCoordinator;
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -226,31 +226,28 @@ impl WindowChromeBridge for NativeWindowChromeBridge {
     }
 }
 
-static APP_WINDOWS: OnceLock<Mutex<HashMap<WindowId, HostWindowHandle>>> = OnceLock::new();
-
-fn app_windows() -> &'static Mutex<HashMap<WindowId, HostWindowHandle>> {
-    APP_WINDOWS.get_or_init(|| Mutex::new(HashMap::new()))
-}
+static APP_WINDOWS: PerScope<HashMap<WindowId, HostWindowHandle>> = PerScope::new();
 
 pub fn register_app_window(window: &WindowId, handle: Option<HostWindowHandle>) {
-    let mut handles = app_windows().lock();
-    match handle {
+    APP_WINDOWS.with(|handles| match handle {
         Some(handle) if handle.is_valid() => {
             handles.insert(window.clone(), handle);
         }
         _ => {
             handles.remove(window);
         }
-    }
+    });
 }
 
 pub fn unregister_app_window(window: &WindowId) {
-    app_windows().lock().remove(window);
+    APP_WINDOWS.with(|handles| {
+        handles.remove(window);
+    });
 }
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn registered_app_window(window: &WindowId) -> Option<HostWindowHandle> {
-    app_windows().lock().get(window).copied()
+    APP_WINDOWS.with(|handles| handles.get(window).copied())
 }
 
 #[cfg(not(target_os = "macos"))]
