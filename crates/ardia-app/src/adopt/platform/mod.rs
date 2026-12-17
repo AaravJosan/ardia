@@ -1,9 +1,15 @@
-#[cfg_attr(target_os = "macos", path = "macos.rs")]
-#[cfg_attr(not(target_os = "macos"), path = "fallback.rs")]
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod desktop;
+#[cfg(not(target_os = "macos"))]
+#[path = "fallback.rs"]
 mod desktop;
 
-#[cfg_attr(unix, path = "unix.rs")]
-#[cfg_attr(not(unix), path = "non_unix.rs")]
+#[cfg(unix)]
+#[path = "unix.rs"]
+mod system;
+#[cfg(not(unix))]
+#[path = "non_unix.rs"]
 mod system;
 
 pub(super) use desktop::*;
