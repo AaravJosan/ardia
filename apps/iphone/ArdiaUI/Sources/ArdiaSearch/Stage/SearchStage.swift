@@ -74,9 +74,11 @@ struct SearchStage: View {
             if let bar {
               commandPanel(bar, field: field, height: proxy.size.height)
             } else {
+              let safeTop = max(screenSpace.safeInsets.top - proxy.frame(in: .global).minY, 0)
               companion(width: proxy.size.width, height: proxy.size.height, opensDownward: false)
-                .padding(.top, proxy.safeAreaInsets.top)
-                .frame(width: proxy.size.width, height: max(field.minY - SearchGeometry.fieldKeyboardGap, 0))
+                .frame(width: proxy.size.width, height: max(field.minY - SearchGeometry.fieldKeyboardGap - safeTop, 0))
+                .clipped()
+                .padding(.top, safeTop)
             }
             fieldBar(height: proxy.size.height)
               .modifier(MorphFrame(from: SearchGeometry.leadFrame(anchor: anchorFrame, field: field), to: field, progress: morph))
