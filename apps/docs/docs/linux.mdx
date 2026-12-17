@@ -203,7 +203,7 @@ For Home Manager:
 
 For Nightly, replace `.default` with `.nightly`. Install only one channel, because both provide the same commands and desktop files. Rebuild your configuration and run `ardia`. Ardia doesn't change your default browser.
 
-Ardia needs a Vulkan driver, so set `hardware.graphics.enable = true;` and install your GPU's drivers. Run a Secret Service provider such as GNOME Keyring in your desktop session. The browser uses Chromium's user namespace sandbox and won't start without it.
+Ardia needs a Vulkan driver. On NixOS, set `hardware.graphics.enable = true;` in your system configuration and install your GPU's drivers. On other distributions, install Vulkan drivers with the system package manager. Run a Secret Service provider such as GNOME Keyring in your desktop session. The browser uses Chromium's user namespace sandbox and won't start without it.
 
 ### Update with Nix
 
