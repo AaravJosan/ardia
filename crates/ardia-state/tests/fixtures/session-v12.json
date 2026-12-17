@@ -880,6 +880,7 @@
   "middleClickAutoscroll": false,
   "minimalismMode": false,
   "minimalismPinnedIcons": "letters",
+  "minimalismWindowButtons": true,
   "mouseButtonsSwitchProfiles": true,
   "mouseGestures": false,
   "mouseShortcuts": {},

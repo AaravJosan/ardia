@@ -616,5 +616,15 @@ pub(super) fn setting_choice_counts(
             1,
         ));
     }
+    if !inferring && before.minimalism_window_buttons != after.minimalism_window_buttons {
+        counts.push((
+            if after.minimalism_window_buttons {
+                "minimalism_window_buttons_shown"
+            } else {
+                "minimalism_window_buttons_hidden"
+            },
+            1,
+        ));
+    }
     counts
 }

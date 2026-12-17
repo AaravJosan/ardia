@@ -38,17 +38,31 @@ impl ChromeLayout {
     }
 
     pub(crate) fn collapse_empty_header(&mut self, view: &BrowserWindowView, private: bool) {
-        if self.lights_in_toolbar()
+        let hide_buttons = self.layout == EffectiveLayout::ArcSidebar
+            && !view.state.settings.minimalism_window_buttons
+            && platform() == Platform::Mac
+            && view.state.minimalism_in(view.window_id.as_str());
+        if hide_buttons {
+            self.lights = None;
+        }
+        let empty = hide_buttons
+            || (self.lights_in_toolbar()
+                && view.state.profile_order.len() < 2
+                && view.host.pending_update().is_none()
+                && crate::pages::downloads::shown_downloads(&view.state, &view.window_id)
+                    .items
+                    .is_empty());
+        if empty
             && !private
-            && view.state.profile_order.len() < 2
-            && view.host.pending_update().is_none()
-            && crate::pages::downloads::shown_downloads(&view.state, &view.window_id)
-                .items
-                .is_empty()
             && !crate::chrome_slots::shown_in(SlotId::SidebarHeader, view.window_id.as_str())
         {
-            self.first_row_top -= self.header - sidebar::INSET;
+            let lift = self.header - sidebar::INSET;
+            self.first_row_top -= lift;
             self.header = sidebar::INSET;
+            if hide_buttons && let Some(resize) = &mut self.resize {
+                resize.y -= lift;
+                resize.h += lift;
+            }
         }
     }
 

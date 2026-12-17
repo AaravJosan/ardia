@@ -109,6 +109,7 @@ pub const CONFIG_SETTING_KEYS: &[&str] = &[
     "tabCornerRadius",
     "minimalismMode",
     "minimalismPinnedIcons",
+    "minimalismWindowButtons",
     "pageFrame",
     "pageFrameZeroInFullScreen",
     "pageFrameZeroWhenTabsHidden",

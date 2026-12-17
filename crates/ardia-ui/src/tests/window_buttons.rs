@@ -1798,6 +1798,39 @@ fn check_mac_header(
 }
 
 #[gpui::test]
+fn mac_minimalism_moves_top_apps_up_when_window_buttons_are_hidden(cx: &mut TestAppContext) {
+    use super::support::tab_selector;
+    use ardia_theme::layout::sidebar;
+
+    draw_as(Some(Platform::Mac));
+    let browser = Browser::open(cx);
+    let tab = browser.new_tab(cx, "https://example.com/");
+    browser.set_pin(cx, &tab, Some(ardia_state::model::TabPin::TILE));
+    let tile = tab_selector("tile", &tab);
+    browser.patch(cx, SettingsPatch::new().set("minimalismMode", true));
+    browser.settle_rows(cx);
+    let top = browser.drawn(cx, tile).top();
+    assert_eq!(
+        browser.drawn(cx, "sidebar-header").size.height,
+        gpui::px(sidebar::HEADER)
+    );
+    browser.patch(
+        cx,
+        SettingsPatch::new().set("minimalismWindowButtons", false),
+    );
+    browser.settle_rows(cx);
+    assert_eq!(
+        browser.drawn(cx, "sidebar-header").size.height,
+        gpui::px(sidebar::INSET)
+    );
+    assert!(browser.drawn(cx, tile).top() < top);
+    let layout = browser.view(cx, |v| v.chrome_layout()).unwrap();
+    assert!(layout.lights.is_none());
+    assert_eq!(layout.resize.unwrap().y, sidebar::INSET);
+    draw_as(None);
+}
+
+#[gpui::test]
 fn mac_window_buttons_clear_navigation_at_each_sidebar_width_and_scale(cx: &mut TestAppContext) {
     use super::support::{apply_settings_and_redraw, float_the_sidebar};
 

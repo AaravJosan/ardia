@@ -1370,6 +1370,15 @@
   "synced": true
  },
  {
+  "key": "minimalismWindowButtons",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": true,
+  "writable": true,
+  "synced": true
+ },
+ {
   "key": "pageFrameZeroInFullScreen",
   "schema": {
    "type": "boolean"

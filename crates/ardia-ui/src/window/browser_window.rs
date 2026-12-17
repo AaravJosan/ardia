@@ -4439,6 +4439,7 @@ impl BrowserWindowView {
         window: &Window,
         now: Instant,
         menu_bar_shown: bool,
+        private: bool,
     ) -> ChromeLayout {
         self.settle_float_morph(now);
         let (width, height) = crate::scale::logical_size(window.viewport_size());
@@ -4453,7 +4454,7 @@ impl BrowserWindowView {
             float: self.float_morph.value(now),
             peek: self.float_peek.value(now),
         };
-        let computed = chrome_layout_morphing(
+        let mut computed = chrome_layout_morphing(
             LayoutInput {
                 width,
                 height,
@@ -4482,6 +4483,7 @@ impl BrowserWindowView {
             },
             morph,
         );
+        computed.collapse_empty_header(self, private);
         self.layout = Some(computed);
         computed
     }
@@ -5502,8 +5504,7 @@ impl BrowserWindowView {
         let window_full = self.window_full_screen(window);
         let page_full = self.full_screen_page().is_some();
         let menu_bar_shown = self.menu_bar_shown(window, page_full);
-        let mut layout = self.compute_layout(window, now, menu_bar_shown);
-        layout.collapse_empty_header(self, private);
+        let mut layout = self.compute_layout(window, now, menu_bar_shown, private);
         let (removed, kept_by_menu_bar) =
             self.remove_in_full_screen(window, page_full, menu_bar_shown);
         if kept_by_menu_bar && self.frame_removed_in_full_screen {

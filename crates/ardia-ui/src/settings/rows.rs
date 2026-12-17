@@ -218,6 +218,7 @@ pub enum When {
     ToolbarAddress,
     CentredCommandBar,
     Minimalism,
+    MacMinimalism,
     Framed,
     NewTabPage,
     RecentTabs,
@@ -313,6 +314,9 @@ impl Row {
         match self.when {
             When::Unavailable => false,
             When::MacOnly => cfg!(target_os = "macos"),
+            When::MacMinimalism => {
+                crate::window::caption_buttons::platform() == ardia_state::shortcuts::Platform::Mac
+            }
             When::GlassAvailable | When::Glass => crate::look::liquid_glass_available(),
             When::WebKitOffered | When::AutomaticEngine | When::WebKitInUse => system.webkit,
             When::NotDefaultBrowser => system.default_browser.is_some(),
@@ -399,7 +403,7 @@ impl Row {
                 !settings.minimalism_mode
                     && settings.command_bar_placement != CommandBarPlacement::Field
             }
-            When::Minimalism => settings.minimalism_mode,
+            When::Minimalism | When::MacMinimalism => settings.minimalism_mode,
             When::Framed => !settings.minimalism_mode && !settings.borderless_mode,
             When::NewTabPage => {
                 settings.new_tab_opens == NewTabOpens::Page && !settings.minimalism_mode
@@ -1074,6 +1078,10 @@ pub const ROWS: &[Row] = &[
         .says("Letters or each site’s logo on Top Apps. With Letters, right-click a tile to change its letters.")
         .keys("minimalism minimal letters letter initials logos logo site logos favicons favicon site icons icons top apps tiles")
         .when(When::Minimalism, "Turn on Minimalism mode to use this"),
+    row("appearance.minimalismWindowButtons", Appearance, "Toolbar", "Window buttons in Minimalism", Toggle("minimalismWindowButtons"))
+        .says("Turn off to move Top Apps up in the sidebar. You can still close the window with ⇧⌘W, minimize with ⌘M and toggle full screen with ⌃⌘F.")
+        .keys("minimalism window controls traffic lights close minimize zoom full screen hide sidebar top apps")
+        .when(When::MacMinimalism, "Turn on Minimalism mode to use this"),
     row("appearance.addressBar", Appearance, "Toolbar", "Address bar", CardChoice("addressBar", ADDRESS_BAR))
         .says("In the toolbar or in the sidebar.")
         .keys("url bar location bar toolbar address bar address field omnibox url field address bar in sidebar arc dia")

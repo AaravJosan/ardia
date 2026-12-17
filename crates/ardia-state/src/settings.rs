@@ -488,6 +488,7 @@ settings! {
     tab_corner_radius: "tabCornerRadius" => Option<f64> = None, tab_corners, true;
     minimalism_mode: "minimalismMode" => bool = false, any, true;
     minimalism_pinned_icons: "minimalismPinnedIcons" => MinimalismPinnedIcons = MinimalismPinnedIcons::Letters, any, true;
+    minimalism_window_buttons: "minimalismWindowButtons" => bool = true, any, true;
     page_frame_zero_in_full_screen: "pageFrameZeroInFullScreen" => bool = false, any, true;
     page_frame_zero_when_tabs_hidden: "pageFrameZeroWhenTabsHidden" => bool = false, any, true;
     drag_window_from_any_site: "dragWindowFromAnySite" => bool = false, any, true;
