@@ -1204,7 +1204,7 @@ impl TextInput {
         if !self.options.substitutions.replacement
             || self.options.secure
             || self.inline.marked().is_some()
-            || !self.selection.is_empty()
+            || !(self.selection.is_empty() || self.has_completion())
             || !editing::ends_word(typed)
         {
             return None;
@@ -1213,7 +1213,7 @@ impl TextInput {
         let key = &self.text[word.clone()];
         let table = TextServices::get(cx)?.text_replacements();
         let (_, to) = table.iter().find(|(from, _)| from == key)?;
-        Some((word, format!("{to}{typed}")))
+        Some((word.start..self.selection.end, format!("{to}{typed}")))
     }
 
     pub fn folding_pasted_lines(mut self) -> Self {
