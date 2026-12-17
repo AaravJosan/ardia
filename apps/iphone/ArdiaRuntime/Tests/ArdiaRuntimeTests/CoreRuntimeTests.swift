@@ -332,6 +332,25 @@ struct CoreRuntimeTests {
     #expect(runtime.tabsChanges(after: gap.revision, through: third.revision) == nil)
   }
 
+  @Test("Typed changes that arrive out of order still chain by revision once both are in")
+  func outOfOrderTabsChanges() async throws {
+    let scratch = try Scratch()
+    defer { scratch.remove() }
+    let (runtime, _) = await scratch.openRuntime()
+    let base = runtime.tabsRevision
+    func change(_ revision: UInt64) -> TabsChange {
+      TabsChange(
+        revision: revision, opened: nil, reopenedIds: [], endedPageIds: [], selectedId: nil, upserted: [], removedIds: [],
+        clearArchived: false, archivedCount: 0, canReopen: false)
+    }
+    runtime.receive(.tabsChanged(revision: base + 2, change: change(base + 2)))
+    #expect(runtime.tabsChanges(after: base, through: base + 2) == nil)
+    #expect(runtime.tabsChanges(after: base + 1, through: base + 2) == [change(base + 2)])
+    runtime.receive(.tabsChanged(revision: base + 1, change: change(base + 1)))
+    #expect(runtime.tabsChanges(after: base, through: base + 2) == [change(base + 1), change(base + 2)])
+    await runtime.close()
+  }
+
   @Test("A navigation commit's event patches the cached tabs, and stale or gapped events never serve old tabs")
   func commitEventPatchesCache() async throws {
     let scratch = try Scratch()
