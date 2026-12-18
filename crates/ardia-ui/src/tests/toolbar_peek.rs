@@ -21,6 +21,7 @@ fn the_hovered_compact_toolbar_paints_and_takes_input_above_the_page(cx: &mut Te
 fn assert_toolbar_peek(cx: &mut TestAppContext, compact: bool) {
     let _clock = SteppedClock::start();
     let browser = Browser::open(cx);
+    cx.simulate_window_hover(browser.handle.into(), true);
     let tab = browser.active();
     browser.host.set_native_views(
         tab.clone(),

@@ -1149,15 +1149,6 @@ pub fn corner_captions(
     let m = corner_metrics();
     let left = first[0] - m.button / 2.0;
     let top = first[1] - m.height / 2.0;
-    if platform == Platform::Linux {
-        let group =
-            crate::window::layout::Rect::new(left, top, corner[0] - CORNER_INSET - left, m.height);
-        let (x, y) = crate::scale::logical_point(window.mouse_position());
-        let on_captions = group.contains(x, y);
-        crate::content::auto_hide::with_motion(&c.window.id, |motion| {
-            motion.hold_for_captions(on_captions, crate::sidebar::motion_clock::now())
-        });
-    }
     let menu_look = MenuLook {
         icon: if shown.len() == 1 {
             Icon::LineThree

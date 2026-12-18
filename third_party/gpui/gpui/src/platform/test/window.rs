@@ -507,6 +507,14 @@ impl TestWindow {
         true
     }
 
+    pub fn simulate_hover_status_change(&self, hovered: bool) {
+        let Some(mut callback) = self.0.lock().hover_status_change_callback.take() else {
+            return;
+        };
+        callback(hovered);
+        self.0.lock().hover_status_change_callback = Some(callback);
+    }
+
     /// Delivers a frame request to the window, as the platform's frame source
     /// would.
     pub fn simulate_frame_request(&self, options: RequestFrameOptions) {

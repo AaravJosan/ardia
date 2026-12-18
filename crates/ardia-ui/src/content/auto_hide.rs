@@ -47,7 +47,6 @@ pub struct HideMotion {
     pub hover_since: Option<std::time::Instant>,
     pub leave_at: Option<std::time::Instant>,
     pub peek: bool,
-    pub held_by_captions: bool,
     pub trail: f32,
     pub drawn: Option<f32>,
 }
@@ -84,13 +83,19 @@ impl HideMotion {
         }
         if !collapsed {
             self.peek = false;
-            self.held_by_captions = false;
             self.hover_since = None;
             self.leave_at = None;
         }
     }
 
-    pub fn tick(&mut self, now: std::time::Instant) {
+    pub fn tick(&mut self, now: std::time::Instant, pointer_on_bar: bool) {
+        if self.peek {
+            if pointer_on_bar {
+                self.leave_at = None;
+            } else if self.leave_at.is_none() {
+                self.leave_at = Some(now);
+            }
+        }
         if let Some(at) = self.hover_since
             && self.collapsed
             && now.saturating_duration_since(at) >= PEEK_DELAY
@@ -102,7 +107,6 @@ impl HideMotion {
             self.hover_since = None;
         }
         if let Some(at) = self.leave_at
-            && !self.held_by_captions
             && now.saturating_duration_since(at) >= UNPEEK_DELAY
         {
             self.peek = false;
@@ -111,17 +115,7 @@ impl HideMotion {
     }
 
     pub fn running(&self, now: std::time::Instant) -> bool {
-        self.gliding(now)
-            || self.hover_since.is_some()
-            || (self.leave_at.is_some() && !self.held_by_captions)
-    }
-
-    pub fn hold_for_captions(&mut self, pointer_on_captions: bool, now: std::time::Instant) {
-        let held = pointer_on_captions && self.peek;
-        if self.held_by_captions && !held && self.leave_at.is_some() {
-            self.leave_at = Some(now);
-        }
-        self.held_by_captions = held;
+        self.gliding(now) || self.hover_since.is_some() || self.leave_at.is_some()
     }
 
     pub fn gliding(&self, now: std::time::Instant) -> bool {
@@ -209,6 +203,7 @@ pub fn toolbar_height(
     window: &WindowId,
     layout: &ChromeLayout,
     now: std::time::Instant,
+    pointer: Option<(f32, f32)>,
 ) -> ToolbarHeight {
     if layout.toolbar <= STRIP_HEIGHT {
         return ToolbarHeight {
@@ -218,10 +213,12 @@ pub fn toolbar_height(
         };
     }
     let collapse = wants_collapse(state, host, window);
+    let bar = Rect::new(layout.card.x, layout.card.y, layout.card.w, layout.toolbar);
+    let pointer_on_bar = pointer.is_some_and(|(x, y)| bar.contains(x, y));
     let still = crate::sidebar::motion_clock::still();
     let (height, moving, gliding) = with_motion(window, |m| {
         m.set(collapse, now, still);
-        m.tick(now);
+        m.tick(now, pointer_on_bar);
         let gliding = m.gliding(now);
         let height = layout.toolbar + (STRIP_HEIGHT - layout.toolbar) * m.progress(now);
         m.draw_at(height, gliding);
@@ -405,15 +402,39 @@ mod tests {
         assert!((controls_fade(0.2) - 0.45).abs() < 1e-6);
         assert_eq!(label_fade(0.5), 0.0);
         m.hover_since = Some(now);
-        m.tick(now + PEEK_DELAY / 2);
+        m.tick(now + PEEK_DELAY / 2, true);
         assert!(!m.peek);
-        m.tick(now + PEEK_DELAY);
+        m.tick(now + PEEK_DELAY, true);
         assert!(m.peek);
         m.leave_at = Some(now);
-        m.tick(now + UNPEEK_DELAY);
+        m.tick(now + UNPEEK_DELAY, false);
         assert!(!m.peek);
         m.set(false, now, true);
         assert_eq!(m.progress(now), 0.0);
+    }
+
+    #[test]
+    fn a_peek_stays_while_the_pointer_is_on_the_bar_and_leaves_a_beat_after_it_is_not() {
+        let now = std::time::Instant::now();
+        let mut m = HideMotion::default();
+        m.set(true, now, true);
+        m.hover_since = Some(now);
+        m.tick(now + PEEK_DELAY, true);
+        assert!(m.peek);
+        m.leave_at = Some(now);
+        for beat in 1..=5 {
+            m.tick(now + UNPEEK_DELAY * beat, true);
+            assert!(m.peek && m.leave_at.is_none(), "beat {beat}");
+            assert!(!m.running(now + UNPEEK_DELAY * beat), "beat {beat}");
+        }
+        let off = now + UNPEEK_DELAY * 6;
+        m.tick(off, false);
+        assert!(m.peek && m.leave_at == Some(off));
+        assert!(m.running(off), "leaving the bar keeps frames coming");
+        m.tick(off + UNPEEK_DELAY / 2, false);
+        assert!(m.peek);
+        m.tick(off + UNPEEK_DELAY, false);
+        assert!(!m.peek);
     }
 
     #[test]

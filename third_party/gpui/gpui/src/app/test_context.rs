@@ -491,6 +491,12 @@ impl TestAppContext {
             .simulate_visibility_change(visibility);
     }
 
+    #[allow(missing_docs)]
+    pub fn simulate_window_hover(&self, window_handle: AnyWindowHandle, hovered: bool) {
+        self.test_window(window_handle)
+            .simulate_hover_status_change(hovered);
+    }
+
     /// Simulates the platform changing how the window is decorated.
     pub fn simulate_window_decorations_change(
         &self,

@@ -2062,6 +2062,7 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
         for (tabs, hidden) in [("sidebar", false), ("sidebar", true), ("top", true)] {
             for (compact, scale) in [(false, 1.0), (true, 1.0), (false, 1.25)] {
                 let browser = Browser::open(cx);
+                cx.simulate_window_hover(browser.handle.into(), true);
                 let tab = browser.active();
                 browser.patch(
                     cx,
@@ -2089,7 +2090,7 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
                 }
                 assert!(browser.bounds(cx, "toolbar").is_none(), "{case}");
                 browser.visual(cx).simulate_mouse_move(
-                    gpui::point(full.center().x, full.top() + gpui::px(5.0)),
+                    gpui::point(full.right() - gpui::px(10.0), full.top() + gpui::px(5.0)),
                     None,
                     gpui::Modifiers::none(),
                 );
@@ -2132,6 +2133,43 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
                         browser.bounds(cx, "caption-corner"),
                         Some(corner),
                         "{case}: the window buttons stay under the pointer"
+                    );
+                    let page = page_rect(&browser, cx);
+                    browser.visual(cx).simulate_mouse_move(
+                        page.center(),
+                        None,
+                        gpui::Modifiers::none(),
+                    );
+                    browser.redraw(cx);
+                    assert!(
+                        with_motion(&browser.window, |motion| motion.peek
+                            && motion.running(motion_clock::now())),
+                        "{case}: one frame after the pointer leaves the bar the peek is on its way out"
+                    );
+                    let held = gpui::point(corner.right() - gpui::px(10.0), corner.center().y);
+                    browser
+                        .visual(cx)
+                        .simulate_mouse_move(held, None, gpui::Modifiers::none());
+                    browser.redraw(cx);
+                    assert!(
+                        with_motion(&browser.window, |motion| motion.leave_at.is_none()),
+                        "{case}: back on the buttons the peek holds again"
+                    );
+                    browser.visual(cx).simulate_event(gpui::MouseExitEvent {
+                        position: held,
+                        ..Default::default()
+                    });
+                    cx.simulate_window_hover(browser.handle.into(), false);
+                    browser.redraw(cx);
+                    assert!(
+                        with_motion(&browser.window, |motion| motion.leave_at.is_some()),
+                        "{case}: leaving the window from the buttons starts the peek's way out"
+                    );
+                    motion_clock::advance(UNPEEK_DELAY);
+                    browser.redraw(cx);
+                    assert!(
+                        !with_motion(&browser.window, |motion| motion.peek),
+                        "{case}: and the peek folds away"
                     );
                 }
                 if tabs == "top" {
