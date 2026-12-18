@@ -17,7 +17,7 @@ function checkout(t) {
   mkdirSync(join(cwd, "nix"));
   const site = join(cwd, "apps/site/src/data/release.json");
   const pin = (channel) => join(cwd, "nix", `${channel}.json`);
-  writeFileSync(site, '{"version":"0.2.9","linux":"0.2.9"}\n');
+  writeFileSync(site, '{"version":"0.2.9","linux":"0.2.9","windows":"0.2.9"}\n');
   writeFileSync(pin("stable"), '{"version":"0.2.9","hash":"previous"}\n');
   writeFileSync(pin("nightly"), '{"version":"0.2.10-nightly.9","hash":"previous"}\n');
   writeFileSync(join(cwd, "README.md"), "Download Ardia 0.2.9");
@@ -30,7 +30,7 @@ function checkout(t) {
       cwd, encoding: "utf8", env: { PATH: `${cwd}:${process.env.PATH}`, RELEASE },
     });
   };
-  return { run, pin: (channel) => JSON.parse(readFileSync(pin(channel))), site: () => JSON.parse(readFileSync(site)) };
+  return { cwd, run, pin: (channel) => JSON.parse(readFileSync(pin(channel))), site: () => JSON.parse(readFileSync(site)) };
 }
 
 test("stable Linux releases pin the tarball digest in Nix format, including on a repeated site refresh", (t) => {
@@ -87,4 +87,61 @@ test("unpublished, incomplete or stale releases fail before changing the downloa
     assert.equal(site().linux, "0.2.9");
     assert.equal(site().version, "0.2.9");
   }
+});
+
+function installers(version) {
+  return ["x64", "arm64"].map((arch) => ({ name: `Ardia-${version}-windows-${arch}-setup.exe`, state: "uploaded" }));
+}
+
+test("Windows advances as a pair on nightly and stable without moving Linux or rolling back", (t) => {
+  const { run, site } = checkout(t);
+  const nightly = "0.2.10-nightly.10";
+  const [x64, arm64] = installers(nightly);
+  for (const assets of [[x64], [arm64], [x64, { ...arm64, state: "starter" }], [x64, ...installers("0.2.9")]]) {
+    assert.equal(run(nightly, null, { assets }).status, 0);
+    assert.equal(site().windows, "0.2.9");
+  }
+  assert.equal(run(nightly, null, { assets: [x64, arm64] }).status, 0);
+  assert.equal(site().windows, nightly);
+  assert.equal(site().version, "0.2.9");
+  const stable = "0.2.10";
+  assert.equal(run(stable, null, { assets: [...installers(stable), { name: `Ardia-${stable}.dmg`, size: 42 }] }).status, 0);
+  assert.equal(run(nightly, null, { assets: [x64, arm64] }).status, 0);
+  assert.equal(site().windows, stable);
+  assert.equal(site().linux, "0.2.9");
+});
+
+test("site builds pick each platform's latest published assets, skipping pending notes and drafts", (t) => {
+  const { cwd, run, site, pin } = checkout(t);
+  const notes = join(cwd, "apps/site/src/content/release-notes");
+  mkdirSync(notes, { recursive: true });
+  writeFileSync(join(cwd, "gh"), '#!/bin/sh\nif [ -f "$3" ]; then cat "$3"; else echo "release not found" >&2; exit 1; fi\n', { mode: 0o755 });
+  const windows = "0.2.10-nightly.10";
+  const linux = "0.2.10";
+  for (const [version, assets, isDraft = false] of [
+    ["0.2.11-nightly.2", null],
+    ["0.2.11-nightly.1", installers("0.2.11-nightly.1"), true],
+    [linux, [{ name: `Ardia-${linux}-linux-x64.tar.xz`, state: "uploaded" }, installers(linux)[0]]],
+    [windows, installers(windows)],
+    ["0.2.10-nightly.9", installers("0.2.10-nightly.9")],
+  ]) {
+    writeFileSync(join(notes, `${version}.md`), "");
+    if (assets) writeFileSync(join(cwd, `v${version}`), JSON.stringify({ assets, isDraft, isPrerelease: version.includes("-") }));
+  }
+  const result = run("--published");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(site(), { version: "0.2.9", linux, windows });
+  assert.equal(pin("stable").version, "0.2.9");
+});
+
+test("only published PC builds refresh the site, which resolves downloads before building", () => {
+  const workflow = (name) => readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), "utf8");
+  const job = workflow("release").split("\n  site-downloads:\n")[1].split(/\n  [a-z]/)[0];
+  assert.match(job, /!inputs\.dry_run && needs\.publish\.result == 'success'/);
+  for (const os of ["windows", "linux"]) {
+    assert.ok(job.includes(`needs.${os}.result == 'success'`));
+    assert.ok(job.includes(`needs.preflight.outputs.source_has_${os} == 'true'`));
+  }
+  assert.match(job, /gh workflow run deploy\.yml --ref main -f service=site/);
+  assert.match(workflow("deploy"), /site-version\.mjs --published[\s\S]*infra\/site\/deploy\.sh build/);
 });
