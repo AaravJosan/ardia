@@ -3956,3 +3956,29 @@ test("desktop restart follows the shared target and has no private launchers", (
       : read(path)), /shared restart waiter/);
   }
 });
+
+test("cold launch prepares before either window path and consumes before ordinary tab creation", () => {
+  const reconcile = maskLiterals(production(read(`${app}/reconcile.rs`)));
+  const pass = functionBody(reconcile, "reconcile_in");
+  const prepare = pass.indexOf("self.prepare_launch_tab(");
+  assert.ok(prepare >= 0 && prepare < pass.indexOf("self.open_new_windows("), "prepare before opening the primary window");
+  for (const name of ["reconcile_in", "open_new_windows", "open_gpui_window", "attach_app_window"]) {
+    assert.doesNotMatch(functionBody(reconcile, name), /wait_for_first_page|PAGE_COMMIT_WAIT/);
+  }
+  const materialize = functionBody(reconcile, "materialize");
+  const adopt = materialize.indexOf("self.adopt_launch_tab(");
+  assert.ok(adopt >= 0 && adopt < materialize.indexOf("self.restore_saved_history(") && adopt < materialize.indexOf("engine.open_tab("));
+  const launch = maskLiterals(production(read(`${app}/reconcile/launch.rs`)));
+  assert.match(functionBody(launch, "prepare_launch_tab"), /resolve_profile\([\s\S]*?launch_blocker_ready\([\s\S]*?engine\.prepare_launch_tab\(/);
+  assert.doesNotMatch(launch, /wait_for_first_page|PAGE_COMMIT_WAIT|\.sleep\(|\.block\(|\.await/);
+  for (const name of ["resolve_profile", "profile_ready"]) {
+    assert.match(functionBody(reconcile, name), /content_blocker_profile_loaded\(profile, id\);\s*self\.sync_user_scripts\(\);/);
+  }
+  for (const file of ["engine/ardiacore/src/ardia/core/ardiacore_window.mm", "engine/ardiacore-desktop/src/ardia/desktop/ac_desktop_window_ops.cc"]) {
+    assert.match(read(file), /TakeLaunchTab\([\s\S]*?InsertWebContentsAt\(/);
+  }
+  const native = read("engine/chromium/src/chrome/browser/ardia/ac_prepared_launch.cc");
+  assert.match(native, /controller\.Restore\([\s\S]*?controller\.LoadIfNecessary\(\)/);
+  assert.match(native, /controller\.LoadURLWithParams\(load\)/);
+  assert.match(native, /IsInRequestedPartition\([\s\S]*?return std::move\(pending\.contents\)/);
+});

@@ -9,7 +9,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'src'
 DESKTOP = SOURCE / 'ardia' / 'desktop'
 
+CHROMIUM = ROOT.parent / 'chromium/src/chrome/browser/ardia'
 STUB_HEADERS = {
+    'chrome/browser/ardia/ac_navigation_state.h': (CHROMIUM / 'ac_navigation_state.h').read_text(),
+    'chrome/browser/ardia/ac_prepared_launch.h': (CHROMIUM / 'ac_prepared_launch.h').read_text(),
+    'chrome/browser/lifetime/browser_shutdown.h': '#pragma once\nnamespace browser_shutdown { inline bool HasShutdownStarted() { return false; } }\n',
     'base/auto_reset.h': r'''
 #ifndef BASE_AUTO_RESET_H_
 #define BASE_AUTO_RESET_H_
@@ -478,6 +482,7 @@ class ScopedObservation {
     source_ = nullptr;
   }
   bool IsObserving() const { return source_ != nullptr; }
+  bool IsObservingSource(Source* source) const { return source_ == source; }
  private:
   Observer* observer_;
   Source* source_ = nullptr;
@@ -1395,7 +1400,8 @@ class NavigationController {
     bool has_user_gesture = false;
     bool should_replace_current_entry = false;
   };
-  void LoadURLWithParams(const LoadURLParams&) {}
+  int loads = 0;
+  void LoadURLWithParams(const LoadURLParams&) { ++loads; }
   bool CanGoBack() const { return false; }
   void GoBack() {}
   bool CanGoForward() const { return false; }
@@ -1567,8 +1573,10 @@ class WebContents {
     SiteInstance* site_instance;
     bool initially_hidden = false;
   };
+  inline static WebContents* last_created = nullptr;
   static std::unique_ptr<WebContents> Create(const CreateParams& params) {
     auto wc = std::make_unique<WebContents>(params.profile);
+    last_created = wc.get();
     wc->visibility_ = params.initially_hidden ? Visibility::HIDDEN : Visibility::VISIBLE;
     if (params.site_instance) wc->container_ = params.site_instance->container;
     return wc;
@@ -2406,6 +2414,41 @@ void TestWindowOps() {
     assert(during_shutdown && during_shutdown->is_bool() && !during_shutdown->GetBool());
     assert(ardia::g_executed_browser_commands == std::vector<int>{IDC_PRINT});
     shutting_down = false;
+  }
+
+  {
+    base::DictValue args;
+    args.Set("profile", "Work");
+    args.Set("url", "https://one.test");
+    args.Set("key", "launch");
+    assert(DispatchDesktopWindowOp("prepareLaunchTab", args, 0, hooks)->GetBool());
+    auto* first = content::WebContents::last_created;
+    assert(first && first->GetController().loads == 1);
+    assert(created_browsers.empty() && !core.FindTab("launch"));
+    assert(DispatchDesktopWindowOp("discardLaunchTab", args, 0, hooks)->GetBool());
+    assert(DispatchDesktopWindowOp("adoptLaunchTab", args, 10, hooks)->GetDict().Find("tab")->is_none());
+
+    args.Set("container", "work-box");
+    args.Set("state", MakeState(1, 1, {"https://one.test", "https://two.test"}));
+    assert(DispatchDesktopWindowOp("prepareLaunchTab", args, 0, hooks)->GetBool());
+    auto* ready = content::WebContents::last_created;
+    assert(ready->GetBrowserContext() == &work_profile);
+    assert(ready->container_ == "work-box");
+    assert(ready->GetController().restored_selected == 1);
+    assert(ready->GetController().restored_count == 2);
+    assert(ready->GetController().load_if_necessary_calls == 1);
+    args.Set("profile", "");
+    assert(DispatchDesktopWindowOp("adoptLaunchTab", args, 10, hooks)->GetDict().Find("tab")->is_none());
+    args.Set("profile", "Work");
+    ardia::g_in_requested_partition = false;
+    assert(DispatchDesktopWindowOp("adoptLaunchTab", args, 10, hooks)->GetDict().Find("tab")->is_none());
+    ardia::g_in_requested_partition = true;
+    assert(DispatchDesktopWindowOp("adoptLaunchTab", args, 10, hooks)->GetDict().FindInt("tab").has_value());
+    assert(core.FindTab("launch") == ready);
+    assert(ready->GetController().load_if_necessary_calls == 1);
+    args.Set("key", "duplicate");
+    assert(DispatchDesktopWindowOp("adoptLaunchTab", args, 10, hooks)->GetDict().Find("tab")->is_none());
+    assert(created_browsers.size() == 1);
   }
 
   {
@@ -4152,6 +4195,7 @@ class SharedDesktopOpsTests(unittest.TestCase):
                     str(stubs),
                     '-I',
                     str(SOURCE),
+                    str(CHROMIUM / 'ac_prepared_launch.cc'),
                     str(DESKTOP / 'ac_desktop_window_ops.cc'),
                     str(DESKTOP / 'ac_desktop_engine_ops.cc'),
                     str(DESKTOP / 'ac_desktop_tab_calls.cc'),

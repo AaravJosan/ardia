@@ -2462,6 +2462,26 @@ pub fn adopted_disposition(offer: &TabOffer) -> &'static str {
     }
 }
 
+impl<T: DesktopTransport> crate::LaunchTabs for DesktopEngine<T> {
+    fn prepare_launch_tab(&self, request: &OpenTab, history: Option<&str>) -> EngineResult<bool> {
+        self.require_tab_containers(request.container.as_deref())?;
+        self.launch_tab_op(request.profile, request.prepare_request(history))
+    }
+
+    fn discard_launch_tab(&self, profile: EngineProfileId) -> EngineResult<()> {
+        self.launch_tab_op(profile, json!({"op": "discardLaunchTab"}))
+            .map(|_| ())
+    }
+
+    fn adopt_launch_tab(
+        &self,
+        window: EngineWindowId,
+        request: &OpenTab,
+    ) -> EngineResult<Option<EngineTabId>> {
+        self.open_by_op(window, request.profile, false, request.adopt_request())
+    }
+}
+
 impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
     crate::wire_engine::delegate_wire_engine_methods!();
 
