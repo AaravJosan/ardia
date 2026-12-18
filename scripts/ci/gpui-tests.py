@@ -96,6 +96,8 @@ LIBTEST_SINGLETON_WEIGHTS = (
     ("tests::top_apps_boundary::a_row_swept_across_balanced_", 1050),
     ("tests::titlebar_double_click_targets::double_clicking_any_top_bar_control_high_or_centred_never_zooms", 1000),
     ("tests::top_apps_boundary::a_row_swept_across_", 1000),
+    ("stateright_adapters::model::pinned_peers", 990),
+    ("store::writer_tests::stateright_store::stateright_store", 960),
     (CONTROL_WRITE_ORDERINGS, 900),
     ("groups_placement_io_scale::scale_benchmarks_groups_placement_cycle_pin_unload_and_bookmarks", 870),
     ("tests::config_matrix::the_fast_matrix_matches_its_baseline_for_keys_in_the_sidebar", 740),
@@ -105,6 +107,7 @@ LIBTEST_SINGLETON_WEIGHTS = (
     ("adopt::tests::backup_manifest_scan_and_partial_limits_are_enforced", 500),
     ("store::a_stale_base_is_refused_so_a_dispatch_in_between_is_never_lost", 500),
     ("tests::top_apps_boundary::a_row_held_at_the_edge_of_six_top_apps_", 480),
+    ("stateright_sync", 410),
     ("store::harness::scenarios::the_store_keeps_every_invariant_at_every_crash_point_and_failed_write", 400),
     ("reduce_scale::a_page_update_and_a_tab_switch_cost_at_scale", 340),
     ("tests::ntp_placement::command_t_in_minimalism_after_an_engine_backed_new_tab_", 320),
@@ -113,8 +116,12 @@ LIBTEST_SINGLETON_WEIGHTS = (
     ("shutdown_exit::stalled_sync_", 300),
     ("notifications::platform::freedesktop::tests::an_unanswered_", 300),
     ("store::harness::scenarios::migrating_each_legacy_shape_keeps_the_safety_invariants_at_every_crash_point", 300),
+    ("model_check::bookmarks::bookmarks", 280),
+    ("stateright_adapters::model::bookmark_peers", 260),
     ("tests::config_matrix::the_fast_matrix_matches_its_baseline_for_", 250),
     ("tests::top_apps_scale::top_apps_keep_their_columns_", 240),
+    ("model_check::panes::mirrors", 240),
+    ("stateright_adapters::model::settings_and_tabs_peers", 240),
     ("tests::peek_split_find::peek_commands_close_promote_zoom_mute_and_find_", 230),
     ("tests::window_forget::a_closed_browser_window_leaves_no_per_window_state_", 230),
     ("fast::tests::layers_oracle::frames_drawn_through_scroll_layers_", 220),
@@ -122,9 +129,14 @@ LIBTEST_SINGLETON_WEIGHTS = (
     ("fast::tests::layers_oracle::accessibility_trees_built_through_scroll_layers_", 220),
     ("tests::titlebar_double_click_targets::right_clicking_top_bar_controls_does_not_open_the_window_menu", 200),
     ("action_sequences::any_sequence_of_actions_keeps_the_state_consistent", 200),
+    ("model_check::profiles::layouts", 170),
+    ("model_check::panes::panes", 170),
     ("fast::tests::oracle::incremental_", 150),
     ("tests::nested_fold::nested_folds_of_400_tabs_", 150),
     ("race_lab::control_writes::", 120),
+    ("model_check::profiles::profiles", 100),
+    ("model_check::profiles::lifecycle", 70),
+    ("model_check::group_edits::group_edits", 70),
     ("race_lab::", 40),
     ("adopt::tests::", 20),
     ("shutdown_exit::", 20),
@@ -133,6 +145,7 @@ LIBTEST_SINGLETON_WEIGHTS = (
     ("popovers::toast::tests::a_pointer_that_jumps_to_the_next_toast_", 20),
     ("site::tests::prompt_input_waits_for_the_prompt_to_settle", 20),
     ("extension_package::tests::missing_manifest_and_bad_locales_", 20),
+    ("model_check::group_edits::nesting", 20),
 )
 WINDOWS_HARNESS_WEIGHTS = {
     ("gpui_platform", "attached_windows"): 720,
@@ -241,7 +254,12 @@ def workspace_manifest_names(workspace=None):
 
 def cargo_profile_flags():
     if os.environ.get("CARGO_PROFILE_TEST_OPT_LEVEL") == "0":
-        flags = ["--config", "profile.test.package.gpui.opt-level=1"]
+        flags = [
+            "--config", "profile.test.package.gpui.opt-level=1",
+            "--config", "profile.test.package.ardia-state.opt-level=2",
+            "--config", "profile.test.package.ardia-sync.opt-level=2",
+            "--config", "profile.test.package.ardia-sync-merge.opt-level=2",
+        ]
         extra = os.environ.get("GPUI_TEST_EXTRA_CONFIG", "").strip()
         if extra:
             for item in extra.split():
@@ -2443,6 +2461,18 @@ def macos_batch_workers(selections):
     return 2
 
 
+def prebuilt_macos_runs(runs, directory):
+    prepared = []
+    for index, (flags, identities, expr, selected) in enumerate(runs):
+        binaries = directory / f"binaries-{index}.json"
+        binaries.write_text(capture([
+            "cargo", "nextest", "list", *cargo_profile_flags(), *flags,
+            "--list-type", "binaries-only", "--message-format", "json",
+        ]))
+        prepared.append((["--binaries-metadata", str(binaries)], identities, expr, selected))
+    return prepared
+
+
 def run_macos(
     packages,
     output,
@@ -2513,17 +2543,8 @@ def run_macos(
     macos_linting = None
 
     def run_batch(batch):
-        nonlocal macos_linting
         flags, identities, expr, selected = batch
         with tempfile.TemporaryDirectory(prefix="gpui-macos-") as tmp:
-            if completed and clippy_crates and len(runs) == 1:
-                binaries = Path(tmp) / "binaries.json"
-                binaries.write_text(capture([
-                    "cargo", "nextest", "list", *cargo_profile_flags(), *flags,
-                    "--list-type", "binaries-only", "--message-format", "json",
-                ]))
-                flags = ["--binaries-metadata", str(binaries)]
-                macos_linting = start_clippy(clippy_crates)
             actual = run_nextest(flags, identities, Path(tmp), expr=expr, serial_bundle_script=True)
         if actual != selected:
             raise ValueError(f"macos: missing {sorted(selected - actual)}, unexpected {sorted(actual - selected)}")
@@ -2536,16 +2557,9 @@ def run_macos(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             return set().union(*pool.map(run_batch, runs))
 
-    def run_selected_and_start_clippy():
-        nonlocal macos_linting
-        passed = run_selected()
-        if clippy_crates and macos_linting is None:
-            macos_linting = start_clippy(clippy_crates)
-        return passed
-
     def run_foreground():
         webkit = [[harness_job(executables, pair)] for pair in own_lane]
-        passed = run_lanes(webkit, beside=run_selected_and_start_clippy)
+        passed = run_lanes(webkit, beside=run_selected)
         for pair in serial:
             run_harness_binary(*executables[pair])
         if attached:
@@ -2555,8 +2569,12 @@ def run_macos(
         return passed
 
     try:
-        lanes = headless_lanes(executables, headless)
-        passed = run_lanes(lanes, beside=run_foreground) if lanes else run_foreground()
+        with tempfile.TemporaryDirectory(prefix="gpui-macos-meta-") if clippy_crates else nullcontext() as tmp:
+            if clippy_crates:
+                runs = prebuilt_macos_runs(runs, Path(tmp))
+                macos_linting = start_clippy(clippy_crates)
+            lanes = headless_lanes(executables, headless)
+            passed = run_lanes(lanes, beside=run_foreground) if lanes else run_foreground()
     finally:
         if macos_linting is not None:
             failure = sys.exc_info()[0]
