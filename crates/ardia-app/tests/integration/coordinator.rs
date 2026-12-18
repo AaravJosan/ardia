@@ -4169,6 +4169,17 @@ fn a_loaded_top_app_refreshes_pixels_at_repeated_and_returning_icon_urls() {
     assert!(matches!(report(&data_url(&normal)), IconTheme::Blur { .. }));
     h.engine.set_icon(icon, normal);
     assert!(matches!(report(icon), IconTheme::Blur { .. }));
+    let missing = "https://chat.example/missing.png";
+    assert_eq!(report(missing), IconTheme::Default);
+    assert_eq!(report(missing), IconTheme::Default);
+    assert!(matches!(report(&inline), IconTheme::Template { .. }));
+    h.engine.emit(EngineEvent::FaviconChanged {
+        tab: live,
+        url: None,
+    });
+    h.pump();
+    assert!(h.state().tab(tab.as_str()).unwrap().favicon_cleared());
+    assert_eq!(h.app.icon_theme_for(tab), None);
 }
 
 #[test]

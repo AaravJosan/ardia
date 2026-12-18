@@ -253,6 +253,17 @@ impl AppCoordinator {
         }
     }
 
+    pub(crate) fn apply_settled_icon_theme(&self, tab: &TabId, downloaded: Option<IconTheme>) {
+        let theme = downloaded.unwrap_or_else(|| {
+            self.store
+                .snapshot()
+                .tab(tab.as_str())
+                .and_then(|listed| self.page_icon_theme(&listed.profile_id, &listed.url))
+                .unwrap_or(IconTheme::Default)
+        });
+        self.set_icon_theme(tab, Some(theme));
+    }
+
     fn icon_settled(&self, url: &str, entry: Option<IconEntry>) {
         let (settled, refresh, tabs) = {
             let mut bridge = self.bridge.lock();
@@ -267,24 +278,14 @@ impl AppCoordinator {
                 .collect();
             (settled, refresh, tabs)
         };
+        for tab in &tabs {
+            self.recheck_missing_page_icon(tab, None);
+            self.apply_settled_icon_theme(tab, settled);
+        }
         if let Some(profile) = refresh
             && !tabs.is_empty()
         {
             self.refresh_icon(&profile, url);
-        }
-        for tab in &tabs {
-            self.recheck_missing_page_icon(tab, None);
-        }
-        let state = settled.is_none().then(|| self.store.snapshot());
-        for tab in &tabs {
-            let theme = settled.unwrap_or_else(|| {
-                state
-                    .as_ref()
-                    .and_then(|snapshot| snapshot.tab(tab.as_str()))
-                    .and_then(|listed| self.page_icon_theme(&listed.profile_id, &listed.url))
-                    .unwrap_or(IconTheme::Default)
-            });
-            self.set_icon_theme(tab, Some(theme));
         }
         for window in self.store.snapshot().window_order.iter() {
             self.touch(window.clone());

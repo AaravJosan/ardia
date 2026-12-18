@@ -2981,12 +2981,13 @@ impl AppCoordinator {
         let Some(tab) = self.store.snapshot().tab(state_tab.as_str()).cloned() else {
             return;
         };
-        {
+        let previous_theme = {
             let mut bridge = self.bridge.lock();
             let entry = bridge.tab_icons.entry(state_tab.clone()).or_default();
             entry.page = Some(tab.url.clone());
             entry.url = url.clone();
-        }
+            entry.theme
+        };
         self.dispatch_quietly(Action::UpdatePage {
             tab: state_tab.clone(),
             update: PageUpdate {
@@ -3011,32 +3012,17 @@ impl AppCoordinator {
             self.set_icon_theme(&state_tab, Some(ardia_theme::IconTheme::Default));
             return;
         }
+        let cached = self.cached_icon_theme(&url);
+        if tab.live.icon_theme != cached || previous_theme != cached {
+            self.set_icon_theme(&state_tab, cached);
+        }
         let request = if tab.favicon_reported() {
             self.refresh_icon(&tab.profile_id, &url)
         } else {
             self.request_icon(&tab.profile_id, &url)
         };
-        if let Some(theme) = self.cached_icon_theme(&url) {
-            self.set_icon_theme(&state_tab, Some(theme));
-            return;
-        }
-        let stale = self.bridge.lock().tab_icon_theme(&state_tab).is_some()
-            || self
-                .store
-                .snapshot()
-                .tab(state_tab.as_str())
-                .is_some_and(|listed| listed.live.icon_theme.is_some());
-        if stale {
-            self.set_icon_theme(&state_tab, None);
-        }
-        if request == favicons::IconRequest::FailedRecently {
-            let fallback = self
-                .store
-                .snapshot()
-                .tab(state_tab.as_str())
-                .and_then(|listed| self.page_icon_theme(&listed.profile_id, &listed.url))
-                .unwrap_or(ardia_theme::IconTheme::Default);
-            self.set_icon_theme(&state_tab, Some(fallback));
+        if cached.is_none() && request == favicons::IconRequest::FailedRecently {
+            self.apply_settled_icon_theme(&state_tab, None);
         }
     }
 

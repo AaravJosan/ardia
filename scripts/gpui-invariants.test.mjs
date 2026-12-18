@@ -825,7 +825,17 @@ test("a live favicon report can replace cached pixels even at the same URL", () 
   };
   const report = body(`${app}/events_pump.rs`, "favicon_for_tab");
   assert.doesNotMatch(report, /if\s+already\s*\{\s*return|if\s+\w+\.url\.as_deref\(\)\s*==[^{}]*\{\s*return/, "URL equality does not imply equal pixels");
-  assert.match(report, /refresh_icon\([\s\S]*cached_icon_theme\(/, "schedule a refresh before accepting a cached theme");
+  const pending = report.indexOf("self.cached_icon_theme(");
+  const apply = report.indexOf("self.set_icon_theme(", pending);
+  assert.ok(pending >= 0 && apply > pending, "apply the cached or pending theme");
+  for (const request of ["self.refresh_icon(", "self.request_icon("]) {
+    const start = report.indexOf(request);
+    assert.ok(start > apply, `set the pending theme before ${request} can complete inline`);
+    assert.doesNotMatch(report.slice(pending, start), /\breturn\b/, "a cached theme cannot suppress a live refresh");
+    assert.doesNotMatch(report.slice(start), /self\.set_icon_theme\(/, "preserve the result of an inline completion");
+  }
+  const settled = body(`${app}/icon_loader.rs`, "icon_settled");
+  assert.match(settled, /apply_settled_icon_theme\([\s\S]*self\.refresh_icon\(/, "finish applying the older result before starting a queued refresh");
   const refresh = body(`${app}/icon_loader.rs`, "refresh_icon");
   assert.match(refresh, /\.fetch_remote_icon\(/, "a changed icon must bypass the disk cache");
   assert.doesNotMatch(refresh, /\.load_stored_icon\(/);
