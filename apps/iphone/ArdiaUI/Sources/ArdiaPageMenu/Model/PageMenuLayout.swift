@@ -41,13 +41,8 @@ nonisolated public enum PageMenuLayout {
     return lines <= 2
   }
 
-  public static func groups(for facts: PageMenuFacts, expanded: Bool = false) -> [[PageMenuRow]] {
+  public static func groups(for facts: PageMenuFacts) -> [[PageMenuRow]] {
     guard facts.isWebPage else { return [] }
-    var primary: [PageMenuRow] = []
-    if facts.canPopOutVideo { primary.append(.popOutVideo) }
-    if !facts.isPrivate, case .offered(let isSaved) = facts.readingList { primary.append(.readingList(isSaved: isSaved)) }
-    if facts.currentSite != nil { primary.append(.siteSettings) }
-
     var rows: [PageMenuRow] = []
     if facts.offersPasswords { rows.append(.fillPassword) }
     if facts.hasApp { rows.append(.openInApp) }
@@ -60,14 +55,13 @@ nonisolated public enum PageMenuLayout {
         rows.append(.sendToDevices(devices))
       }
     }
-    if facts.translateOffered { rows.append(.translate(language: facts.translateLanguage)) }
+    if !facts.isPrivate, case .offered(let isSaved) = facts.readingList { rows.append(.readingList(isSaved: isSaved)) }
     if facts.canPrint, !facts.shareOffersPrint { rows.append(.print) }
     if !facts.isPrivate, !facts.isLoading, facts.canAddToHomeScreen { rows.append(.addToHomeScreen) }
     if facts.canHideItems { rows.append(.hideDistractingItems) }
     if facts.hiddenItemCount > 0 { rows.append(.showHiddenItems(count: facts.hiddenItemCount)) }
-    guard !rows.isEmpty else { return primary.isEmpty ? [] : [primary] }
-    primary.append(.more(isExpanded: expanded))
-    return expanded ? [primary, rows] : [primary]
+    if facts.currentSite != nil { rows.append(.siteSettings) }
+    return rows.isEmpty ? [] : [rows]
   }
 
   public static func showsPin(_ facts: PageMenuFacts) -> Bool {

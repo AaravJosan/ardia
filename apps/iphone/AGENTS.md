@@ -191,8 +191,7 @@ UI
   turning Keep Playing off or returning to Ardia cancels the request. The page still receives visibility events.
   A site can pause playback and WebKit can refuse the request.
 - Pop Out Video When Switching Tabs uses `media.autoPictureInPicture` and defaults on under Mini Player. It applies
-  only to automatic pop-out inside Ardia. The URL menu offers Pop Out Video for a supported video playing on the
-  current page even when automatic pop-out is off. The bottom Mini Player controls audio only.
+  only to automatic pop-out inside Ardia. The bottom Mini Player controls audio only.
 - On a tab switch, `MiniPlayerLayer` checks the browsing mode and space, then `WebPictureInPicture` takes the
   tab's WKWebView. The pager shows a snapshot until the page takes the view back and WebKit paints. Keep the
   floating tab loaded even while paused. The floating view crops the video and calls `requestPictureInPicture()`

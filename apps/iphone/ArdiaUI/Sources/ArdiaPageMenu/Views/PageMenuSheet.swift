@@ -9,22 +9,15 @@ struct PageMenuSheet: View {
   let openSite: (PageMenuSite) -> Void
   @Environment(AppModel.self) private var model
   @State private var height: CGFloat?
-  @State private var expanded = false
   @State private var pending: PageMenuAction?
   @State private var feedback: String?
   @State private var feedbackTask: Task<Void, Never>?
-  @State private var confirmingTranslate = false
 
   var body: some View {
     content
       .background { Color(.systemGroupedBackground).ignoresSafeArea() }
       .presentationDetents([height.map(PresentationDetent.height) ?? .medium])
       .presentationDragIndicator(.hidden)
-      .confirmationDialog(String(localized: "Translate with Google?"), isPresented: $confirmingTranslate, titleVisibility: .visible) {
-        Button(String(localized: "Translate")) { run(.translate) }
-      } message: {
-        Text("Google will see this page’s address.")
-      }
       .task { await source.refresh() }
       .onDisappear {
         feedbackTask?.cancel()
@@ -52,15 +45,12 @@ struct PageMenuSheet: View {
   }
 
   private func menu(_ facts: PageMenuFacts) -> some View {
-    let groups = PageMenuLayout.groups(for: facts, expanded: expanded)
+    let groups = PageMenuLayout.groups(for: facts)
     return VStack(spacing: PageMenuLayout.spacing) {
       NavCapsule(facts: facts, feedback: feedback, run: run)
       PageMenuTiles(isEnabled: facts.isWebPage, isPrivate: facts.isPrivate, run: tile)
       ForEach(Array(groups.enumerated()), id: \.offset) { index, rows in
-        MenuGroup(
-          rows: rows, isLast: index == groups.count - 1, run: run,
-          confirmTranslate: { translate(facts) }, toggleMore: { expanded.toggle() }
-        ) {
+        MenuGroup(rows: rows, isLast: index == groups.count - 1, run: run) {
           if let site = facts.currentSite { openSite(site) }
         }
       }
@@ -105,14 +95,6 @@ struct PageMenuSheet: View {
       source.perform(action)
     }
     model.send(.dismissSheet)
-  }
-
-  private func translate(_ facts: PageMenuFacts) {
-    if facts.translateAsks {
-      confirmingTranslate = true
-    } else {
-      run(.translate)
-    }
   }
 
   private func show(_ text: String) {

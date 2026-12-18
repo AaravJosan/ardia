@@ -2,17 +2,14 @@ import ArdiaShell
 import Foundation
 
 nonisolated public enum PageMenuRow: Hashable, Sendable {
-  case popOutVideo
   case summarize
   case sendTo(SendDevice)
   case sendToDevices([SendDevice])
   case contentBlockers(isOn: Bool, blocked: Int)
   case fillPassword
-  case translate(language: String?)
   case print
   case addToHomeScreen
   case siteSettings
-  case more(isExpanded: Bool)
   case openInApp
   case openInDefaultBrowser
   case readingList(isSaved: Bool)
@@ -21,16 +18,13 @@ nonisolated public enum PageMenuRow: Hashable, Sendable {
 
   public var title: String {
     switch self {
-    case .popOutVideo: String(localized: "Pop Out Video")
     case .summarize: String(localized: "Summarize Page")
     case .sendTo(let device): String(localized: "Send to \(device.name)")
     case .sendToDevices: String(localized: "Send to Device")
     case .contentBlockers: String(localized: "Content Blockers")
     case .fillPassword: String(localized: "Fill Password")
-    case .translate(let language): language.map { String(localized: "Translate to \($0)") } ?? String(localized: "Translate")
     case .print: String(localized: "Print")
     case .addToHomeScreen: String(localized: "Add to Home Screen")
-    case .more(let isExpanded): isExpanded ? String(localized: "Show Less") : String(localized: "More")
     case .siteSettings: String(localized: "Site Settings")
     case .openInApp: String(localized: "Open in App")
     case .openInDefaultBrowser: String(localized: "Open in Default Browser")
@@ -42,15 +36,12 @@ nonisolated public enum PageMenuRow: Hashable, Sendable {
 
   public var systemImage: String {
     switch self {
-    case .popOutVideo: "pip.enter"
     case .summarize: "sparkles"
     case .sendTo, .sendToDevices: "paperplane"
     case .contentBlockers(let isOn, _): isOn ? "hand.raised" : "hand.raised.slash"
     case .fillPassword: "lock.fill"
-    case .translate: "translate"
     case .print: "printer"
     case .addToHomeScreen: "apps.iphone.badge.plus"
-    case .more: "ellipsis.circle"
     case .siteSettings: "gearshape"
     case .openInApp: "arrow.up.forward.app"
     case .openInDefaultBrowser: "arrow.up.forward.app.fill"

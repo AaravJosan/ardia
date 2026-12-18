@@ -97,7 +97,9 @@ struct GlobalBrowsingSections: View {
 public struct CurrentSiteSettings: View {
   let source: any PageMenuSource
   let site: PageMenuSite
+  @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
+  @State private var confirmingTranslate = false
 
   public init(source: any PageMenuSource, site: PageMenuSite) {
     self.source = source
@@ -105,15 +107,334 @@ public struct CurrentSiteSettings: View {
   }
 
   public var body: some View {
-    NavigationStack {
-      SiteSettingsDetail.current(source, site)
-        .toolbar {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button(role: .close) { dismiss() }
+    Group {
+      if let facts = source.facts, facts.currentSite == site {
+        ScrollView {
+          VStack(spacing: Spacing.small) {
+            SiteSheetHeader(host: facts.site.host) { dismiss() }
+            SiteSheetControls(
+              facts: facts,
+              perform: { source.perform($0, for: site) },
+              translate: {
+                if facts.translateAsks {
+                  confirmingTranslate = true
+                } else {
+                  runTranslate()
+                }
+              }
+            )
+            if !site.isPrivate {
+              SiteSheetPermissions(permissions: facts.site.permissions) {
+                source.perform($0, for: site)
+              }
+            }
+          }
+          .padding(Spacing.small)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .ignoresSafeArea(edges: .bottom)
+      } else {
+        ContentUnavailableView(String(localized: "Page Changed"), systemImage: "globe")
+      }
+    }
+    .background { Color(.systemGroupedBackground).ignoresSafeArea() }
+    .presentationDetents([.large])
+    .presentationDragIndicator(.hidden)
+    .confirmationDialog(String(localized: "Translate with Google?"), isPresented: $confirmingTranslate, titleVisibility: .visible) {
+      Button(String(localized: "Translate")) { runTranslate() }
+    } message: {
+      Text("Google will see this page’s address.")
+    }
+  }
+
+  private func runTranslate() {
+    source.perform(.translate, for: site)
+    model.send(.dismissSheet)
+  }
+}
+
+private struct SiteSheetHeader: View {
+  let host: String
+  let close: () -> Void
+
+  private var topCorner: CGFloat {
+    Radius.concentric(outer: Radius.sheet, inset: Spacing.small)
+  }
+
+  var body: some View {
+    HStack(spacing: 0) {
+      Image(systemName: "globe")
+        .font(.system(size: TextRole.body.referenceSize))
+        .foregroundStyle(SemanticColor.supporting.scheme.style)
+        .frame(width: HitTarget.minimum, height: 46)
+        .accessibilityHidden(true)
+      VStack(spacing: 0) {
+        Text(host)
+          .textRole(.supporting)
+          .fontWeight(.semibold)
+          .foregroundStyle(SemanticColor.text.scheme.style)
+          .lineLimit(1)
+          .truncationMode(.middle)
+        Text("Site Settings")
+          .textRole(.tiny)
+          .foregroundStyle(SemanticColor.supporting.scheme.style)
+          .lineLimit(1)
+      }
+      .frame(maxWidth: .infinity)
+      .padding(.horizontal, Spacing.hairline)
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(.isHeader)
+      Button(action: close) {
+        Image(systemName: "xmark")
+          .font(.system(size: TextRole.body.referenceSize))
+          .foregroundStyle(SemanticColor.text.scheme.style)
+          .frame(width: HitTarget.minimum, height: 46)
+          .contentShape(.rect)
+      }
+      .buttonStyle(.ardiaGlyphOnGlass)
+      .accessibilityLabel(Text("Close"))
+    }
+    .padding(.horizontal, Spacing.hairline)
+    .frame(minHeight: 46)
+    .background(
+      Color(.secondarySystemGroupedBackground),
+      in: UnevenRoundedRectangle(
+        topLeadingRadius: topCorner,
+        bottomLeadingRadius: Radius.card,
+        bottomTrailingRadius: Radius.card,
+        topTrailingRadius: topCorner,
+        style: .continuous
+      )
+    )
+  }
+}
+
+private struct SiteSheetCard<Content: View>: View {
+  let isLast: Bool
+  @ViewBuilder var content: Content
+
+  var body: some View {
+    VStack(spacing: 0) {
+      content
+    }
+    .background(Color(.secondarySystemGroupedBackground))
+    .clipShape(
+      ConcentricRectangle(
+        uniformTopCorners: .fixed(Radius.card),
+        uniformBottomCorners: isLast ? .concentric(minimum: .fixed(Radius.card)) : .fixed(Radius.card)
+      )
+    )
+  }
+}
+
+private enum SiteSheetMetrics {
+  static let iconColumn: CGFloat = 30
+  static let iconGap: CGFloat = 14
+}
+
+private struct SiteSheetRow<Trailing: View>: View {
+  let title: String
+  let systemImage: String
+  var foreground: SemanticColor = .text
+  var iconForeground: SemanticColor?
+  @ViewBuilder var trailing: Trailing
+  @ScaledMetric(relativeTo: TextRole.body.style) private var iconColumn: CGFloat = SiteSheetMetrics.iconColumn
+
+  var body: some View {
+    HStack(spacing: SiteSheetMetrics.iconGap) {
+      Image(systemName: systemImage)
+        .textRole(.title)
+        .fontWeight(.regular)
+        .foregroundStyle((iconForeground ?? foreground).scheme.style)
+        .frame(width: iconColumn)
+        .accessibilityHidden(true)
+      Text(title)
+        .textRole(.body)
+        .foregroundStyle(foreground.scheme.style)
+        .padding(.vertical, Spacing.tight)
+      Spacer(minLength: Spacing.tight)
+      trailing
+    }
+    .padding(.horizontal, Spacing.page)
+    .frame(minHeight: 52)
+    .contentShape(.rect)
+  }
+}
+
+private struct SiteSheetDivider: View {
+  @ScaledMetric(relativeTo: TextRole.body.style) private var iconColumn: CGFloat = SiteSheetMetrics.iconColumn
+
+  var body: some View {
+    Divider().padding(.leading, Spacing.page + iconColumn + SiteSheetMetrics.iconGap)
+  }
+}
+
+private struct SiteSheetControls: View {
+  let facts: PageMenuFacts
+  let perform: (PageMenuAction) -> Void
+  let translate: () -> Void
+
+  private var translateTitle: String {
+    facts.translateLanguage.map { String(localized: "Translate to \($0)") } ?? String(localized: "Translate")
+  }
+
+  var body: some View {
+    let site = facts.site
+    let steps = site.zoomSteps.sorted()
+    let zoomOutTarget = steps.last { $0 < site.zoomPercent } ?? steps.first ?? site.zoomPercent
+    let zoomInTarget = steps.first { $0 > site.zoomPercent } ?? steps.last ?? site.zoomPercent
+    let canZoomOut = zoomOutTarget < site.zoomPercent
+    let canZoomIn = zoomInTarget > site.zoomPercent
+    let showBlockers = !facts.isPrivate && site.offersBlockers
+    let showNightShade = site.offersNightShade
+
+    SiteSheetCard(isLast: facts.isPrivate) {
+      if showBlockers {
+        SiteSheetRow(
+          title: String(localized: "Content Blockers"),
+          systemImage: facts.blockersOn ? "hand.raised" : "hand.raised.slash"
+        ) {
+          HStack(spacing: Spacing.tight) {
+            if facts.blockersOn, facts.blockedCount > 0 {
+              Text(facts.blockedCount.formatted())
+                .textRole(.supporting)
+                .monospacedDigit()
+                .foregroundStyle(SemanticColor.supporting.scheme.style)
+            }
+            Toggle(String(localized: "Content Blockers"), isOn: Binding(get: { facts.blockersOn }, set: { perform(.setBlockers($0)) }))
+              .labelsHidden()
+              .tint(ColorRoles.settingsSwitchTint)
           }
         }
+        SiteSheetDivider()
+      }
+
+      if showNightShade {
+        SiteSheetRow(title: String(localized: "Night Shade"), systemImage: "moon") {
+          Toggle(String(localized: "Night Shade"), isOn: Binding(get: { site.nightShade }, set: { perform(.setNightShade($0)) }))
+            .labelsHidden()
+            .tint(ColorRoles.settingsSwitchTint)
+        }
+        SiteSheetDivider()
+      }
+
+      SiteSheetRow(title: String(localized: "Page Zoom"), systemImage: "textformat.size") {
+        HStack(spacing: 0) {
+          Button { perform(.setZoom(percent: zoomOutTarget)) } label: {
+            Image(systemName: "minus")
+              .textRole(.supporting)
+              .fontWeight(.semibold)
+              .foregroundStyle((canZoomOut ? SemanticColor.text : .icon).scheme.style)
+              .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+              .contentShape(.rect)
+          }
+          .buttonStyle(.ardiaGlyphOnGlass)
+          .disabled(!canZoomOut)
+          .accessibilityLabel(Text("Zoom Out"))
+
+          Button { perform(.setZoom(percent: 100)) } label: {
+            Text(site.zoomPercent.formatted(.percent.scale(1)))
+              .textRole(.supporting)
+              .fontWeight(.medium)
+              .monospacedDigit()
+              .foregroundStyle(SemanticColor.text.scheme.style)
+              .frame(minWidth: HitTarget.control, minHeight: HitTarget.minimum)
+              .contentShape(.rect)
+          }
+          .buttonStyle(.ardiaGlyphOnGlass)
+          .accessibilityLabel(Text("Reset Zoom"))
+          .accessibilityValue(Text(site.zoomPercent.formatted(.percent.scale(1))))
+
+          Button { perform(.setZoom(percent: zoomInTarget)) } label: {
+            Image(systemName: "plus")
+              .textRole(.supporting)
+              .fontWeight(.semibold)
+              .foregroundStyle((canZoomIn ? SemanticColor.text : .icon).scheme.style)
+              .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+              .contentShape(.rect)
+          }
+          .buttonStyle(.ardiaGlyphOnGlass)
+          .disabled(!canZoomIn)
+          .accessibilityLabel(Text("Zoom In"))
+        }
+        .background(SemanticColor.rest.color, in: .capsule)
+      }
+
+      SiteSheetDivider()
+
+      SiteSheetRow(title: String(localized: "Desktop Site"), systemImage: "desktopcomputer") {
+        Toggle(String(localized: "Desktop Site"), isOn: Binding(get: { site.desktopSite }, set: { perform(.setDesktopSite($0)) }))
+          .labelsHidden()
+          .tint(ColorRoles.settingsSwitchTint)
+      }
+
+      if facts.translateOffered {
+        SiteSheetDivider()
+        Button(action: translate) {
+          SiteSheetRow(title: translateTitle, systemImage: "translate") { EmptyView() }
+        }
+        .buttonStyle(.ardiaRow)
+      }
     }
-    .presentationDetents([.large])
+  }
+}
+
+private struct SiteSheetPermissions: View {
+  let permissions: [SitePermissionKind]
+  let perform: (PageMenuAction) -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Spacing.tight) {
+      Text("Permissions")
+        .textRole(.caption)
+        .foregroundStyle(SemanticColor.supporting.scheme.style)
+        .padding(.horizontal, Spacing.page)
+      SiteSheetCard(isLast: true) {
+        if permissions.isEmpty {
+          SiteSheetRow(
+            title: String(localized: "No Permissions Granted"),
+            systemImage: "lock.shield",
+            foreground: .supporting,
+            iconForeground: .icon
+          ) { EmptyView() }
+        } else {
+          ForEach(Array(permissions.enumerated()), id: \.element) { index, kind in
+            if index > 0 { SiteSheetDivider() }
+            Button(role: .destructive) {
+              perform(.revoke(kind))
+            } label: {
+              SiteSheetRow(
+                title: String(localized: "Revoke \(SettingsCopy.permissionSummary([kind.rawValue]))"),
+                systemImage: permissionImage(kind),
+                foreground: .destructive
+              ) { EmptyView() }
+            }
+            .buttonStyle(.ardiaRow)
+          }
+          if permissions.count > 1 {
+            SiteSheetDivider()
+            Button(role: .destructive) {
+              for kind in permissions { perform(.revoke(kind)) }
+            } label: {
+              SiteSheetRow(
+                title: String(localized: "Revoke All"),
+                systemImage: "xmark.shield",
+                foreground: .destructive
+              ) { EmptyView() }
+            }
+            .buttonStyle(.ardiaRow)
+          }
+        }
+      }
+    }
+  }
+
+  private func permissionImage(_ kind: SitePermissionKind) -> String {
+    switch kind {
+    case .camera: "camera"
+    case .microphone: "mic"
+    case .location: "location"
+    }
   }
 }
 

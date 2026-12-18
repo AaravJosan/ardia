@@ -25,12 +25,11 @@ public struct PageMenuRoot<SiteSettings: View>: View {
       ShareActivityView(items: model.pageCommands?.shareItems(for: url) ?? URL(string: url).map { [$0] } ?? [])
         .presentationDetents([.medium, .large])
     default:
-      if let site {
-        siteSettings(source, site)
-          .presentationDetents([.large])
-      } else {
-        PageMenuSheet(source: source) { site = $0 }
-      }
+      PageMenuSheet(source: source) { site = $0 }
+        .sheet(item: $site) { selected in
+          siteSettings(source, selected)
+            .presentationDetents([.large])
+        }
     }
   }
 }

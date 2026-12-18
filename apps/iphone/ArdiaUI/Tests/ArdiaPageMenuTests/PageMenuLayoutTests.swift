@@ -12,8 +12,8 @@ import Testing
     return facts
   }
 
-  func expandedRows(_ facts: PageMenuFacts) -> [PageMenuRow] {
-    PageMenuLayout.groups(for: facts, expanded: true).flatMap(\.self)
+  func rows(_ facts: PageMenuFacts) -> [PageMenuRow] {
+    PageMenuLayout.groups(for: facts).flatMap(\.self)
   }
 
   @Test(arguments: [
@@ -28,11 +28,15 @@ import Testing
     #expect(PageMenuLayout.tileColumns(available: width, captions: PageMenuTile.allCases.map(\.title), fontScale: scale) == expected)
   }
 
-  @Test func popOutVideoRequiresAnEligiblePageAndRunsOnTap() {
-    #expect(PageMenuLayout.groups(for: facts { $0.canPopOutVideo = true }) == [[.popOutVideo, .siteSettings]])
-    #expect(PageMenuLayout.groups(for: facts { $0.canPopOutVideo = true; $0.isWebPage = false }).isEmpty)
-    #expect(PageMenuLayout.closesMenu(.popOutVideo))
-    #expect(!PageMenuLayout.runsAfterDismissal(.popOutVideo))
+  @Test func popOutVideoAndTranslateStayOutOfThePageMenuList() {
+    let page = facts {
+      $0.canPopOutVideo = true
+      $0.translateOffered = true
+      $0.translateLanguage = "English"
+    }
+    #expect(PageMenuLayout.groups(for: page) == [[.siteSettings]])
+    #expect(PageMenuLayout.closesMenu(.translate))
+    #expect(facts().translateAsks)
   }
 
   @Test func siteSettingsRequireAWebHost() {
@@ -56,25 +60,26 @@ import Testing
     source.perform(.revoke(.camera), for: privateSite)
     source.perform(.setBlockers(true), for: privateSite)
     source.perform(.setNightShade(true), for: privateSite)
-    #expect(source.performed == [.setBlockers(false), .setNightShade(true)])
+    source.perform(.translate, for: privateSite)
+    #expect(source.performed == [.setBlockers(false), .setNightShade(true), .translate])
   }
 
   @Test func oneDeviceSendsDirectlyAndSeveralOfferAMenu() {
-    let one = expandedRows(facts { $0.sync = .paired(devices: [mac], isPinned: false) })
+    let one = rows(facts { $0.sync = .paired(devices: [mac], isPinned: false) })
     #expect(one.contains(.sendTo(mac)))
     let imac = SendDevice(id: "imac", name: "iMac", kind: .mac)
-    let two = expandedRows(facts { $0.sync = .paired(devices: [mac, imac], isPinned: false) })
+    let two = rows(facts { $0.sync = .paired(devices: [mac, imac], isPinned: false) })
     #expect(two.contains(.sendToDevices([mac, imac])))
   }
 
   @Test func privateTabsNeverSendOrAddToHomeScreen() {
-    let rows = expandedRows(facts {
+    let items = rows(facts {
       $0.isPrivate = true
       $0.canAddToHomeScreen = true
       $0.sync = .paired(devices: [mac], isPinned: false)
     })
-    #expect(!rows.contains(.sendTo(mac)))
-    #expect(!rows.contains(.addToHomeScreen))
+    #expect(!items.contains(.sendTo(mac)))
+    #expect(!items.contains(.addToHomeScreen))
   }
 
   @Test func startPageHasNoRows() {
@@ -82,12 +87,12 @@ import Testing
   }
 
   @Test func printOnlyWhenShareLacksIt() {
-    let rows = expandedRows(facts {
+    let items = rows(facts {
       $0.canPrint = true
       $0.shareOffersPrint = false
     })
-    #expect(rows.contains(.print))
-    #expect(!expandedRows(facts { $0.canPrint = true }).contains(.print))
+    #expect(items.contains(.print))
+    #expect(!rows(facts { $0.canPrint = true }).contains(.print))
   }
 
   @Test func titleSplitsHostFromPath() {
@@ -142,44 +147,35 @@ import Testing
     #expect(PageMenuLayout.showsPin(facts { $0.sync = .notPaired }))
   }
 
-  @Test func translateRowFollowsTheFacts() {
-    let offered = expandedRows(facts { $0.translateOffered = true; $0.translateLanguage = "English" })
-    #expect(offered.contains(.translate(language: "English")))
-    #expect(offered.first { $0 == .translate(language: "English") }?.title == "Translate to English")
-    #expect(!expandedRows(facts()).contains(.translate(language: nil)))
-    #expect(PageMenuLayout.closesMenu(.translate))
-    #expect(facts().translateAsks)
-  }
-
   @Test func addToHomeScreenShowsOnlyWhenTheBuildCanAddAndRunsAfterTheMenu() {
-    #expect(!expandedRows(facts()).contains(.addToHomeScreen))
-    let rows = expandedRows(facts { $0.canAddToHomeScreen = true })
-    #expect(rows.contains(.addToHomeScreen))
-    #expect(!expandedRows(facts { $0.canAddToHomeScreen = true; $0.isPrivate = true }).contains(.addToHomeScreen))
+    #expect(!rows(facts()).contains(.addToHomeScreen))
+    let items = rows(facts { $0.canAddToHomeScreen = true })
+    #expect(items.contains(.addToHomeScreen))
+    #expect(!rows(facts { $0.canAddToHomeScreen = true; $0.isPrivate = true }).contains(.addToHomeScreen))
     #expect(PageMenuLayout.runsAfterDismissal(.addToHomeScreen))
   }
 
   @Test func openInAppPrecedesDefaultBrowserWhenThePageHasAnApp() {
-    #expect(!expandedRows(facts()).contains(.openInApp))
-    let groups = PageMenuLayout.groups(for: facts { $0.hasApp = true; $0.offersDefaultBrowser = true }, expanded: true)
-    #expect(groups.last == [.openInApp, .openInDefaultBrowser])
-    #expect(expandedRows(facts { $0.hasApp = true; $0.isPrivate = true }).contains(.openInApp))
-    #expect(!expandedRows(facts { $0.hasApp = true; $0.isWebPage = false }).contains(.openInApp))
+    #expect(!rows(facts()).contains(.openInApp))
+    let groups = PageMenuLayout.groups(for: facts { $0.hasApp = true; $0.offersDefaultBrowser = true })
+    #expect(groups == [[.openInApp, .openInDefaultBrowser, .siteSettings]])
+    #expect(rows(facts { $0.hasApp = true; $0.isPrivate = true }).contains(.openInApp))
+    #expect(!rows(facts { $0.hasApp = true; $0.isWebPage = false }).contains(.openInApp))
     #expect(PageMenuLayout.closesMenu(.openInApp))
   }
 
   @Test func hideDistractingItemsShowsOnlyWhenThePageCanHideItems() {
-    #expect(!expandedRows(facts()).contains(.hideDistractingItems))
-    let rows = expandedRows(facts { $0.canHideItems = true })
-    #expect(rows.contains(.hideDistractingItems))
+    #expect(!rows(facts()).contains(.hideDistractingItems))
+    let items = rows(facts { $0.canHideItems = true })
+    #expect(items.contains(.hideDistractingItems))
     #expect(PageMenuRow.hideDistractingItems.title == "Hide Distracting Items")
-    #expect(expandedRows(facts { $0.canHideItems = true; $0.isPrivate = true }).contains(.hideDistractingItems))
+    #expect(rows(facts { $0.canHideItems = true; $0.isPrivate = true }).contains(.hideDistractingItems))
     #expect(PageMenuLayout.groups(for: facts { $0.canHideItems = true; $0.isWebPage = false }).isEmpty)
   }
 
   @Test func hideDistractingItemsSitsBesideShowHiddenItemsInEveryLayout() {
-    let rows = expandedRows(facts { $0.canHideItems = true; $0.hiddenItemCount = 2 })
-    #expect(rows.suffix(2) == [.hideDistractingItems, .showHiddenItems(count: 2)])
+    let items = rows(facts { $0.canHideItems = true; $0.hiddenItemCount = 2 })
+    #expect(items.dropLast().suffix(2) == [.hideDistractingItems, .showHiddenItems(count: 2)])
   }
 
   @Test func hideDistractingItemsStartsAfterTheMenuCloses() {
@@ -188,9 +184,9 @@ import Testing
   }
 
   @Test func showHiddenItemsAppearsWithItsCountOnlyWhenSomethingIsHidden() {
-    #expect(!expandedRows(facts { $0.canHideItems = true }).contains(.showHiddenItems(count: 0)))
-    let rows = expandedRows(facts { $0.canHideItems = true; $0.hiddenItemCount = 3 })
-    #expect(rows.contains(.showHiddenItems(count: 3)))
+    #expect(!rows(facts { $0.canHideItems = true }).contains(.showHiddenItems(count: 0)))
+    let items = rows(facts { $0.canHideItems = true; $0.hiddenItemCount = 3 })
+    #expect(items.contains(.showHiddenItems(count: 3)))
     #expect(PageMenuRow.showHiddenItems(count: 3).title == "Show Hidden Items (3)")
     #expect(PageMenuLayout.closesMenu(.showHiddenItems))
     #expect(!PageMenuLayout.runsAfterDismissal(.showHiddenItems))
@@ -227,20 +223,18 @@ import Testing
     #expect(source.facts?.hiddenItemCount == 0)
   }
 
-  @Test func moreKeepsFrequentActionsVisibleAndRevealsSecondaryActions() {
+  @Test func allActionsAppearDirectlyWithoutMoreExpander() {
     let page = facts {
-      $0.canPopOutVideo = true
       $0.readingList = .offered(isSaved: false)
-      $0.translateOffered = true
       $0.canHideItems = true
       $0.hiddenItemCount = 1
     }
-    let primary: [PageMenuRow] = [.popOutVideo, .readingList(isSaved: false), .siteSettings]
-    #expect(PageMenuLayout.groups(for: page) == [primary + [.more(isExpanded: false)]])
-    #expect(PageMenuLayout.groups(for: page, expanded: true) == [
-      primary + [.more(isExpanded: true)],
-      [.translate(language: nil), .hideDistractingItems, .showHiddenItems(count: 1)],
-    ])
+    #expect(PageMenuLayout.groups(for: page) == [[
+      .readingList(isSaved: false),
+      .hideDistractingItems,
+      .showHiddenItems(count: 1),
+      .siteSettings,
+    ]])
   }
 
   @Test func nightShadeKeepsTheMenuOpen() {

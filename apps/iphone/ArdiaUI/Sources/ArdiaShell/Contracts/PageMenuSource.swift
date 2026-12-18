@@ -69,10 +69,12 @@ extension AppModel {
   }
 }
 
-nonisolated public struct PageMenuSite: Hashable, Sendable {
+nonisolated public struct PageMenuSite: Hashable, Sendable, Identifiable {
   public let tabID: String?
   public let host: String
   public let isPrivate: Bool
+
+  public var id: String { "\(tabID ?? "")|\(isPrivate)|\(host)" }
 }
 
 nonisolated public struct PageMenuFacts: Hashable, Sendable {
@@ -195,7 +197,7 @@ extension PageMenuSource {
   public func perform(_ action: PageMenuAction, for site: PageMenuSite) {
     guard facts?.currentSite == site else { return }
     switch action {
-    case .setNightShade, .setZoom, .setDesktopSite: perform(action)
+    case .setNightShade, .setZoom, .setDesktopSite, .translate: perform(action)
     case .setBlockers, .revoke:
       if !site.isPrivate { perform(action) }
     default: break
