@@ -654,7 +654,7 @@ fn an_explicit_probe_forgets_closed_tabs_without_a_subscription() {
 
 #[test]
 fn closing_a_tab_forgets_its_document_count_without_a_probe_or_a_watcher() {
-    let mut rig = Rig::new();
+    let rig = Rig::new();
     let closing = rig.open("https://closing.example/");
     let kept = rig.open("https://kept.example/");
     for tab in [&closing, &kept] {
