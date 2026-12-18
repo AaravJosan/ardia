@@ -49,6 +49,36 @@ extension CPU in the run report. Keep uBO in both shipping builds. The `ardia-ti
 on the candidate only. Verify both flags on its renderer command line. Resuming a run checks the bundled
 uBO files as well as the app and framework binaries.
 
+## Results (2026-12-18, #11264)
+
+Apple M6 Mac mini, 12 cores, 24 GB, macOS 27.2.1 (26B131), 1920×1080 at 60 Hz. WebKit `release/3.1`
+`1386415be8`, Chromium 159.0.8154.107 on both sides. Ardia 0.3.0 release builds used the same prebuilt
+framework `4cd9c1ed086c` and differed only in the embedded page script. Helium was 0.23.3.1. All 61 runs
+completed on the first attempt. Compare within each session.
+
+The final session used the harness at `89fb2fec14` and five rotated rounds. Replace the two diagnostic
+Ardia arms above with a second Helium preload using the candidate script. Load ranged from 1.62 to 3.18.
+
+| Build | Median | Mean ± SD | Paired points vs Helium, mean [95% t interval] |
+|---|---:|---:|---:|
+| Main `4f6f90f287` | 81.49 | 81.47 ± 0.11 | −0.27 [−0.38, −0.16] |
+| Candidate `89fb2fec14` | 81.59 | 81.61 ± 0.12 | −0.13 [−0.44, +0.18] |
+| Helium | 81.77 | 81.74 ± 0.17 | — |
+| Helium with main script | 80.89 | 80.92 ± 0.15 | −0.82 [−1.02, −0.61] |
+| Helium with candidate script | 81.12 | 81.10 ± 0.19 | −0.64 [−0.85, −0.43] |
+
+The candidate was +0.14 [−0.13, +0.40] points against main. On Helium the script change was +0.18
+[−0.13, +0.48]. Neither establishes a speedup. The 20% goal required 98.12. The largest median gaps against
+Helium were TodoMVC-jQuery (38.43 vs 37.54 ms) and Editor-TipTap (23.88 vs 24.91 ms). Against main,
+TodoMVC-Lit improved by 0.09 ms and Editor-CodeMirror slowed by 0.07 ms on average. These are exploratory
+comparisons across 20 suites, with no correction for multiple testing.
+
+The earlier six-round session used `4f2a038736` before the click listener change. Main, candidate and Helium
+scored 81.13, 81.27 and 81.24 (medians). The main script on Helium cost 1.22 [0.17, 2.26] points. Main
+with uBO scored +0.72 [−0.04, +1.48] points against the same build without it. Earlier V8 tiering lost
+1.56 [0.98, 2.13] points against that candidate and raised median renderer CPU from 10.81 to 14.63 seconds.
+Both diagnostic settings stayed out of the product.
+
 ## Results (2026-12-12)
 
 mini2: Mac mini (Mac18,5), Apple M6, 12 cores, 24 GB, macOS 27.0 (26A425), 1920x1080 at 60 Hz, on AC. Three sessions
