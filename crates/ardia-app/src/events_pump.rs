@@ -1395,7 +1395,11 @@ impl AppCoordinator {
             EngineEvent::Download(DownloadEvent::Removed { id, .. }) => {
                 self.engine_download_removed(id);
             }
-            EngineEvent::OpenUrls { urls, sender } => {
+            EngineEvent::OpenUrls {
+                urls,
+                sender,
+                mut activation,
+            } => {
                 if let Some(sender) = sender {
                     crate::link_sources::remember(
                         &urls,
@@ -1413,6 +1417,7 @@ impl AppCoordinator {
                         url,
                         crate::links::Batch { index, len, id },
                         front_incognito.clone(),
+                        activation.take_for_link(),
                     );
                 }
             }

@@ -288,7 +288,11 @@ impl LaunchProgress {
 }
 
 impl AppCoordinator {
-    pub(crate) fn open_launch_urls(&self, params: &Value) -> Result<Value, ControlError> {
+    pub(crate) fn open_launch_urls(
+        &self,
+        params: &Value,
+        mut activation: ardia_engine::LinkActivation,
+    ) -> Result<Value, ControlError> {
         if let Some(problem) = crate::control_methods::params_problem(OPEN_URLS, params, &["urls"])
         {
             return Err(problem);
@@ -302,7 +306,7 @@ impl AppCoordinator {
         let id = self.new_link_batch();
         let mut opened = 0;
         for (index, url) in openable.into_iter().enumerate() {
-            if self.open_url_at(url, Batch { index, len, id }) {
+            if self.open_url_activated(url, Batch { index, len, id }, activation.take_for_link()) {
                 opened += 1;
             }
         }

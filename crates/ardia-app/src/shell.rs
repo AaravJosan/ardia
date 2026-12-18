@@ -165,7 +165,7 @@ pub struct Shell {
     presented_browser: bool,
     opened_browser: bool,
     onboarding_waits: Option<UtilityWindowKind>,
-    pending_focus: Option<WindowId>,
+    pending_focus: Option<(WindowId, Option<String>)>,
     interface_scale: f32,
 }
 
@@ -372,9 +372,10 @@ impl Shell {
             }
             opening
         });
-        if self.pending_focus.as_ref() == Some(&window) {
-            self.pending_focus = None;
-            Self::focus_window(handle, cx);
+        if let Some((_, token)) = self.pending_focus.take_if(|(id, _)| id == &window) {
+            if !background {
+                Self::focus_window(handle, token.as_deref(), cx);
+            }
         } else if host.is_some() {
             self.present(&window, handle, opening.as_ref(), cx);
         }

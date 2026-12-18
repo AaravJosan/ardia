@@ -34,6 +34,12 @@ impl LinkPlan {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct LinkOrigin {
+    pub return_to: Option<crate::little_handoff::LinkReturn>,
+    pub activation: ardia_engine::LinkActivation,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Batch {
     pub index: usize,

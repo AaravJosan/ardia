@@ -13,11 +13,11 @@ pub(super) fn title(kind: UtilityWindowKind) -> &'static str {
 }
 
 impl Shell {
-    pub(super) fn focus_window(handle: AnyWindowHandle, cx: &mut App) {
+    pub(super) fn focus_window(handle: AnyWindowHandle, token: Option<&str>, cx: &mut App) {
         let _ = handle.update(cx, |_, window, cx| {
             Self::restore_minimized(window);
             Self::activate_app(cx);
-            window.activate_window();
+            window.activate_window_with_token(token);
         });
     }
 

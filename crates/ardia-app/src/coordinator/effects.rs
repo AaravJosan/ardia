@@ -21,6 +21,10 @@ pub enum ShellEffect {
     FocusWindow {
         window: WindowId,
     },
+    FocusWindowWithToken {
+        window: WindowId,
+        token: String,
+    },
     DockReopened,
     ActivateNotification {
         window: WindowId,
