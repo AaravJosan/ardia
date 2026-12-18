@@ -622,7 +622,7 @@ pub fn profile_switched(browser: &BrowserWindow, profiles: usize, window: &mut g
     if browser.kind == WindowKind::Incognito {
         return;
     }
-    let consent = consent::try_consent_now();
+    let pending = ardia_telemetry::DeferredCapture::try_current();
     let start = Instant::now();
     let source = switcher(|intents| {
         take_switch_source(
@@ -632,26 +632,20 @@ pub fn profile_switched(browser: &BrowserWindow, profiles: usize, window: &mut g
             start,
         )
     });
-    let scope = ardia_telemetry::scope::Carried::here();
+    let Some(pending) = pending else {
+        return;
+    };
     window.on_next_frame(move |window, _| {
         window.on_next_frame(move |_, cx| {
             let elapsed = start.elapsed();
             let at = ardia_telemetry::ids::now_ms();
             cx.background_executor()
                 .spawn(async move {
-                    scope.run(|| {
-                        if let Some(client) = ardia_telemetry::client() {
-                            client.capture(
-                                PROFILE_SWITCHED_EVENT,
-                                &source.properties(profiles, elapsed),
-                                consent.as_ref(),
-                                ardia_telemetry::CaptureOptions {
-                                    at: Some(at),
-                                    ..Default::default()
-                                },
-                            );
-                        }
-                    });
+                    pending.capture(
+                        PROFILE_SWITCHED_EVENT,
+                        &source.properties(profiles, elapsed),
+                        at,
+                    );
                 })
                 .detach();
         });

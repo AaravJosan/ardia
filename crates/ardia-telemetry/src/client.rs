@@ -1,3 +1,5 @@
+pub(crate) mod deferred;
+
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -234,6 +236,7 @@ pub struct Client {
     written: Mutex<u64>,
     watch_steady: Mutex<Option<Instant>>,
     session: Mutex<String>,
+    history: RwLock<deferred::History>,
     upcoming_id: Mutex<Option<String>>,
     tx: SyncSender<Msg>,
     send: SendRule,
@@ -320,6 +323,7 @@ fn build(config: Config) -> (Arc<Client>, Receiver<Msg>) {
         written: Mutex::new(0),
         watch_steady: Mutex::new(None),
         session: Mutex::new(String::new()),
+        history: RwLock::default(),
         upcoming_id: Mutex::new(None),
         tx,
         send,
@@ -1231,13 +1235,6 @@ impl Client {
             return false;
         }
         landed.recv_timeout(deadline).unwrap_or(false)
-    }
-
-    pub fn clear_local(&self) {
-        let (ack, done) = mpsc::sync_channel(1);
-        if self.tx.send(Msg::ClearLocal(ack)).is_ok() {
-            let _ = done.recv_timeout(Duration::from_secs(2));
-        }
     }
 
     pub fn dev_state(&self) -> DevState {
