@@ -253,19 +253,29 @@ test("release.yml takes an optional from_run string", () => {
   assert.equal(workflow.on.workflow_dispatch.inputs.dry_run.default, true);
 });
 
-test("promoting skips every build, sign and smoke job and still runs publish, arch, aur and iphone", () => {
+test("promoting skips every build, sign and smoke job and still runs publish, arch, aur, iphone and site-downloads", () => {
   const results = simulate(promotedInputs, promotedOutputs);
   const ran = Object.keys(results).filter((name) => results[name] === "success").sort();
-  assert.deepEqual(ran, ["arch", "aur", "iphone", "preflight", "publish"]);
+  assert.deepEqual(ran, ["arch", "aur", "iphone", "preflight", "publish", "site-downloads"]);
   for (const name of ["checks", "checks-macos", "build", "sign-package", "gpui-invariants", "gpui-smoke", "gpui-update-smoke", "intel-build", "intel-sign-package", "intel-launch", "linux", "linux-arm64", "linux-arm64-flatpak", "linux-arm64-sign", "linux-sign", "linux-rpm-sign", "windows", "windows-sign"]) {
     assert.equal(results[name], "skipped", name);
   }
   const nightly = simulate({ ...promotedInputs, version: "0.2.52-nightly.4" }, promotedOutputs);
   assert.equal(nightly.aur, "skipped");
   assert.equal(nightly.arch, "success");
+  assert.equal(nightly["site-downloads"], "success");
   const noLinux = simulate({ ...promotedInputs, linux: false }, { ...promotedOutputs, source_has_linux: "false" });
   assert.equal(noLinux.arch, "skipped");
   assert.equal(noLinux.aur, "skipped");
+  assert.equal(noLinux["site-downloads"], "success");
+  const noWindows = simulate({ ...promotedInputs, windows: false }, { ...promotedOutputs, source_has_windows: "false" });
+  assert.equal(noWindows["site-downloads"], "success");
+  const macOnly = simulate(
+    { ...promotedInputs, linux: false, windows: false },
+    { ...promotedOutputs, source_has_linux: "false", source_has_windows: "false" },
+  );
+  assert.equal(macOnly.publish, "success");
+  assert.equal(macOnly["site-downloads"], "skipped");
 });
 
 test("without from_run every build, sign and smoke job runs and publish waits for them", () => {
@@ -275,6 +285,8 @@ test("without from_run every build, sign and smoke job runs and publish waits fo
     assert.equal(results[name], "success", name);
   }
   const dry = simulate({ ...promotedInputs, from_run: "", dry_run: true }, plain);
+  assert.equal(results["site-downloads"], "success");
+  assert.equal(dry["site-downloads"], "skipped");
   const armOnly = simulate({ ...promotedInputs, from_run: "" }, plain, "false");
   assert.equal(armOnly["intel-sign-package"], "skipped");
   assert.equal(armOnly["intel-launch"], "skipped");
