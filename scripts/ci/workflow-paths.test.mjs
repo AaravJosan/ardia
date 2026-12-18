@@ -257,6 +257,28 @@ test("desktop packaging plans even for foreign OS sources so skipped builds can 
   }
 });
 
+test("desktop workflows explicitly filter blobs for every sparse checkout", () => {
+  for (const name of ["gpui.yml", "linux.yml", "windows.yml"]) {
+    const { jobs } = YAML.parse(workflow(name));
+    for (const [id, job] of Object.entries(jobs)) {
+      for (const step of job.steps ?? []) {
+        if (!step.uses?.startsWith("actions/checkout@") || !step.with?.["sparse-checkout"]) continue;
+        assert.equal(step.with.filter, "blob:none", `${name} ${id}`);
+      }
+    }
+  }
+});
+
+test("GPUI builds, test shards and planner tests check out the same sources", () => {
+  const { jobs } = YAML.parse(workflow("gpui.yml"));
+  const sources = (id) => jobs[id].steps.find((step) => step.uses?.startsWith("actions/checkout@")).with["sparse-checkout"];
+  const paths = sources("macos");
+  assert.ok(paths);
+  for (const id of ["planner-tests", "linux", "linux-test", "bundle", "windows-lint", "windows-build", "windows"]) {
+    assert.equal(sources(id), paths, id);
+  }
+});
+
 test("gpui.yml combines the draft policy and independent macOS scopes", () => {
   const text = workflow("gpui.yml");
   assert.match(text, /^  pull_request:\n    types: \[opened, synchronize, reopened, ready_for_review\]$/m);
@@ -297,6 +319,8 @@ test("gpui.yml builds GPUI Linux once on an 8-vCPU Blacksmith runner with mold a
   const linuxTest = text.match(/^  linux-test:\n((?: {4}[^\n]*\n|\n)+)/m)?.[1];
   assert.ok(linuxTest, "gpui.yml has a linux-test shard job");
   assert.match(linuxTest, /^    runs-on: ubuntu-24\.04$/m);
+  assert.match(linuxTest, /^        shard: \$\{\{ fromJSON\(needs\.plan\.outputs\.linux_shards\) \}\}$/m);
+  assert.match(linuxTest, /^          SHARD: \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}$/m);
   assert.match(linuxTest, /^          name: gpui-report-linux-\$\{\{ matrix\.shard \}\}$/m);
   const lint = text.match(/^  lint:\n((?: {4}[^\n]*\n|\n)+)/m)?.[1];
   assert.match(lint, /^    runs-on: blacksmith-4vcpu-ubuntu-2404$/m);
@@ -365,6 +389,15 @@ test("gpui.yml builds the Windows tests once, runs them in shards by the plan's 
   assert.match(text, /^      windows_tests: \$\{\{ steps\.draft\.outputs\.macos == 'true' && steps\.scope\.outputs\.windows_tests \|\| 'none' \}\}$/m);
   for (const output of ["windows_test_crates_csv", "windows_shards"]) {
     assert.match(text, new RegExp(`^      ${output}: \\$\\{\\{ steps\\.scope\\.outputs\\.${output} \\}\\}$`, "m"));
+  }
+});
+
+test("GPUI desktop test builds leave ardia-ui at opt-level zero", () => {
+  const { jobs } = YAML.parse(workflow("gpui.yml"));
+  for (const name of ["linux", "macos", "windows-build"]) {
+    const { env } = jobs[name];
+    assert.equal(env.CARGO_PROFILE_TEST_OPT_LEVEL, "0", name);
+    assert.doesNotMatch(env.GPUI_TEST_EXTRA_CONFIG ?? "", /profile\.test\.package\.ardia-ui\.opt-level/, name);
   }
 });
 
@@ -657,6 +690,27 @@ test("the path globs these tests use read like GitHub's", () => {
   const repo = changeFilters(workflow("checks.yml")).repo;
   for (const path of ["apps/phone/android/app/src/test/java/com/ardia/browser/android/ShareSheetTest.kt", "apps/phone/test/release/a.test.sh", "engine/x/tests/test_a.py", "packages/sync/tests/ATests.swift"]) assert.ok(matched(repo, path), `a change to ${path} runs the repository job`);
   assert.equal(relative(REPO, dirname(fileURLToPath(import.meta.url))), "scripts/ci");
+});
+
+test("the Linux update helper sparse checkout includes its actions, verifier and package inputs", () => {
+  const { steps } = YAML.parse(workflow("rust.yml")).jobs["linux-update-helper"];
+  const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@")).with;
+  assert.equal(checkout.filter, "blob:none");
+  const folders = checkout["sparse-checkout"].trim().split("\n");
+  const actions = steps.filter((step) => step.uses?.startsWith("./")).map((step) => step.uses.slice(2) + "/action.yml");
+  for (const file of [
+    ...actions,
+    "scripts/ci/tune-runner.sh",
+    "scripts/ci/rustup.sh",
+    "scripts/linux/update-helper-test.sh",
+    "scripts/linux/arch/PKGBUILD",
+    "scripts/linux/linux_formats_test.py",
+    "packages/core-rs/Cargo.lock",
+    "packages/core-rs/crates/ardia-update-verify/src/main.rs",
+    "engine/chromium/src/chrome/app/theme/chromium/product_logo_256.png",
+  ]) {
+    assert.ok(folders.some((folder) => file.startsWith(folder + "/")), file);
+  }
 });
 
 test("Rust workflow scopes update helper files deeply and honors the fork vouch gate", () => {
