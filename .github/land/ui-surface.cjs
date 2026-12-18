@@ -6,7 +6,7 @@ const DESKTOP_UI_PREFIXES = ["crates/ardia-ui/src/", "crates/ardia-theme/src/"];
 const EXCLUDED_PATH = /(?:^|\/)(?:tests?|i18n)\/|(?:^|\/)tests\.rs$|_tests?\.rs$/;
 const NAMED_FILES = 3;
 const UI_SURFACE_NEEDS_APPROVAL = "Needs human UI sign-off";
-const UI_APPROVAL_GUIDANCE = "After reviewing before/after visual proof, any human maintainer or collaborator driving this session can add ui-approved or explicitly ask their agent in chat to add it. Agents must never add it on their own.";
+const UI_APPROVAL_GUIDANCE = "After reviewing before/after visual proof, any human contributor or maintainer driving this session can approve the change. They can add ui-approved or explicitly ask their agent in chat to add it. Agents must never add it on their own. If neither has label access, ask a maintainer who does.";
 
 const COUNT_SIGNALS = [
   ["new_element", /\b(?:div|svg)\s*\(\s*\)|\bimg\s*\(/g],

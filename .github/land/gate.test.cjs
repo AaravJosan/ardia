@@ -320,7 +320,7 @@ function fakeGithub({ pulls = {}, search = {}, sweepPages = [], listPages = [[]]
       update: async (params) => calls.push({ kind: "update", params }),
     },
     issues: {
-      getLabel: async () => ({}),
+      getLabel: async ({ name }) => ({ data: gate.LABEL_SPECS.find((spec) => spec.name === name) }),
       createLabel: async (params) => calls.push({ kind: "label", params }),
     },
     pulls: {
@@ -478,6 +478,25 @@ test("the sweep writes nothing itself: it hands each changed head to a run seria
   await gate.sweep(github, REPO, null, { dispatch: async (head) => dispatched.push(head) });
   assert.deepEqual(dispatched, [sha(2), sha(3)]);
   assert.deepEqual(writes(github), []);
+});
+
+test("the sweep only updates a stale ui-approved description and creates the label if missing", async () => {
+  const spec = gate.LABEL_SPECS.find((label) => label.name === gate.UI_APPROVED);
+  assert.match(spec.description, /human contributor or maintainer.*explicit request in chat/);
+  const context = { repo: REPO, eventName: "schedule", payload: {} };
+  for (const description of ["Outdated", spec.description, undefined]) {
+    const github = fakeGithub({ sweepPages: [{ nodes: [] }] });
+    const updates = [];
+    github.rest.issues.getLabel = async ({ name }) => {
+      if (name !== spec.name) return { data: { description: "Custom" } };
+      if (description === undefined) throw Object.assign(new Error("Missing"), { status: 404 });
+      return { data: { description } };
+    };
+    github.rest.issues.updateLabel = async (params) => updates.push(params);
+    await gate.run({ github, context });
+    assert.deepEqual(updates, description === "Outdated" ? [{ ...REPO, name: spec.name, description: spec.description }] : []);
+    assert.deepEqual(github.calls.filter((call) => call.kind === "label"), description === undefined ? [{ kind: "label", params: { ...REPO, ...spec } }] : []);
+  }
 });
 
 test("a scheduled run dispatches land.yml on the default branch with the head, and a dispatched run gates only that head", async () => {
@@ -1520,7 +1539,9 @@ test("a desktop UI PR adding visible chrome fails the gate until it has ui-appro
   const [create] = writes(blocked);
   assert.equal(create.params.conclusion, "failure");
   assert.match(create.params.output.summary, /Needs human UI sign-off \(`ui-approved` label\): adds or moves visible UI chrome or Settings controls in `crates\/ardia-ui\/src\/omnibox\/view\.rs` \(new_element, new_chrome_shape\) — a bug-fix issue or label never waives UI design review/);
-  assert.match(create.params.output.summary, /After reviewing before\/after visual proof, any human maintainer or collaborator driving this session can add ui-approved or explicitly ask their agent in chat to add it/);
+  assert.match(create.params.output.summary, /After reviewing before\/after visual proof, any human contributor or maintainer driving this session can approve the change/);
+  assert.match(create.params.output.summary, /add ui-approved or explicitly ask their agent in chat to add it/);
+  assert.match(create.params.output.summary, /If neither has label access, ask a maintainer who does/);
   assert.equal(blocked.calls.filter((call) => call.kind === "listFiles").length, 1);
 
   const approved = fakeGithub({ pulls: { 5: graphNode({ number: 5, files, bodyHTML: videoBody, labels: ["bug", gate.UI_APPROVED] }) }, prFiles });

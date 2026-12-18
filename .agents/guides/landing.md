@@ -67,8 +67,9 @@ or calls a script other than its reviewed entry point.
 - `greptile-waived`: land without a passing Greptile review of the head. Use it only when Greptile skipped, failed to
   run or is down.
 - `ui-approved` records human sign-off on new or moved desktop UI chrome or Settings controls. After reviewing
-  before/after visual proof, any human maintainer or collaborator driving the session can add `ui-approved` or
-  explicitly ask their agent in chat to add it. Agents must never add it on their own.
+  before/after visual proof, any human contributor or maintainer driving the session can approve the change. They
+  can add `ui-approved` or explicitly ask their agent in chat to add it. Agents must never add it on their own. If
+  neither has label access, ask a maintainer who does.
   Run `node .github/land/ui-surface.cjs --diff origin/main...HEAD` locally to check a branch.
 - Visual proof has no waiver. A PR that changes UI files lands only with before/after media in its description, even
   when the change shows nothing new on screen: then the before/after proves the affected surface looks the same. A

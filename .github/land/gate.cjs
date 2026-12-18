@@ -21,7 +21,7 @@ const LABEL_SPECS = [
   { name: LAND, color: "0e8a16", description: "The author says this PR is done: the Land gate may pass and auto-merge may land it" },
   { name: HOLD, color: "d93f0b", description: "Don't merge yet: the Land gate fails while this label is on" },
   { name: GREPTILE_WAIVED, color: "ededed", description: "Land without a Greptile review of the head" },
-  { name: UI_APPROVED, color: "5319e7", description: "UI approved by a human maintainer or collaborator. Agents need an explicit request in chat." },
+  { name: UI_APPROVED, color: "5319e7", description: "UI approved by a human contributor or maintainer. Agents need an explicit request in chat." },
 ];
 const FAILED_CONCLUSIONS = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"]);
 const FAILED_STATES = new Set(["FAILURE", "ERROR"]);
@@ -1175,11 +1175,17 @@ function eventTargets(eventName, payload) {
 
 async function ensureLabels(github, repo) {
   for (const spec of LABEL_SPECS) {
+    const label = { owner: repo.owner, repo: repo.repo, name: spec.name };
+    let current;
     try {
-      await github.rest.issues.getLabel({ owner: repo.owner, repo: repo.repo, name: spec.name });
+      current = await github.rest.issues.getLabel(label);
     } catch (error) {
       if (error.status !== 404) throw error;
       await github.rest.issues.createLabel({ owner: repo.owner, repo: repo.repo, ...spec });
+      continue;
+    }
+    if (spec.name === UI_APPROVED && current.data.description !== spec.description) {
+      await github.rest.issues.updateLabel({ ...label, description: spec.description });
     }
   }
 }
