@@ -68,11 +68,6 @@ struct SpacesSheet: View {
             .textRole(.tiny)
             .foregroundStyle(SemanticColor.supporting.scheme.style)
             .lineLimit(1)
-        } else if let device = currentSpace?.devices.first(where: { !$0.links.isEmpty }) ?? currentSpace?.devices.first {
-          Label(device.name, systemImage: device.kind.systemImage)
-            .textRole(.tiny)
-            .foregroundStyle(SemanticColor.supporting.scheme.style)
-            .lineLimit(1)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -270,16 +265,10 @@ struct SpacePageView: View {
           }
         }
         let activeDevices = space.devices.filter { !$0.links.isEmpty }
-        ForEach(Array(activeDevices.enumerated()), id: \.element.id) { index, device in
-          VStack(alignment: .leading, spacing: Spacing.hairline) {
-            if activeDevices.count > 1 {
-              deviceDivider(device)
-            } else if index == 0, !space.pinned.isEmpty || !space.folders.isEmpty || !space.pinnedTabs.isEmpty {
-              Rectangle()
-                .fill(SemanticColor.border.color)
-                .frame(height: 1)
-                .padding(.horizontal, Spacing.small)
-                .padding(.vertical, Spacing.hairline)
+        ForEach(activeDevices) { device in
+          VStack(alignment: .leading, spacing: Spacing.small) {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+              deviceDivider(device, title: device.sectionTitle(alone: activeDevices.count == 1, now: context.date))
             }
             VStack(alignment: .leading, spacing: 0) {
               ForEach(device.links) { link in
@@ -370,7 +359,7 @@ struct SpacePageView: View {
     .clarityGlass(clarity.glass, clarity: clarity, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
   }
 
-  private func deviceDivider(_ device: SpaceDevice) -> some View {
+  private func deviceDivider(_ device: SpaceDevice, title: String) -> some View {
     HStack(spacing: Spacing.small) {
       Image(systemName: device.kind.systemImage)
         .textRole(.caption)
@@ -378,7 +367,7 @@ struct SpacePageView: View {
         .foregroundStyle(SemanticColor.supporting.scheme.style)
         .frame(width: FaviconSize.row)
         .accessibilityHidden(true)
-      Text(device.name)
+      Text(title)
         .textRole(.caption)
         .fontWeight(.semibold)
         .foregroundStyle(SemanticColor.supporting.scheme.style)

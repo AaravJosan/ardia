@@ -36,12 +36,22 @@ nonisolated public struct SpaceDevice: Identifiable, Hashable, Sendable {
   public var name: String
   public var kind: DeviceKind
   public var links: [SpaceLink]
+  public var lastSeen: Date?
 
-  public init(id: String, name: String, kind: DeviceKind, links: [SpaceLink]) {
+  public init(id: String, name: String, kind: DeviceKind, links: [SpaceLink], lastSeen: Date? = nil) {
     self.id = id
     self.name = name
     self.kind = kind
     self.links = links
+    self.lastSeen = lastSeen
+  }
+
+  public func sectionTitle(alone: Bool, now: Date) -> String {
+    let place = alone ? String(localized: "On your Mac") : name
+    guard let lastSeen else { return place }
+    let age = now.timeIntervalSince(lastSeen)
+    let when = age < 60 ? String(localized: "just now") : lastSeen.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
+    return "\(place) · \(when)"
   }
 
   public static let collapsedLimit = 8
