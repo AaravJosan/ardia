@@ -41,7 +41,8 @@ public final class LivePageMenuSource: PageMenuSource {
   }
 
   private var exemptHosts: [String] {
-    SettingsBridge.hosts(runtime.client?.settings.get(key: .blockingExemptHosts) ?? .unset)
+    access(keyPath: \.exemptHosts)
+    return SettingsBridge.hosts(runtime.client?.settings.get(key: .blockingExemptHosts) ?? .unset)
   }
 
   private var profile: String {
@@ -78,7 +79,7 @@ public final class LivePageMenuSource: PageMenuSource {
     let pageURL = info?.url ?? URL(string: tab.url)
     if !tab.isPrivate, let pageURL, let chosen = PageTranslation.chosenLanguage(in: pageURL) { translation.remember(chosen) }
     let language = translation.target
-    let hosts = exemptHosts
+    let blockers = SiteBlockers(host: display.host, trustedHosts: exemptHosts)
     var facts = PageMenuFacts(
       url: url,
       title: info?.title ?? tab.title,
@@ -87,7 +88,7 @@ public final class LivePageMenuSource: PageMenuSource {
       canGoBack: info?.canGoBack ?? false,
       canGoForward: info?.canGoForward ?? false,
       isLoading: info?.isLoading ?? false,
-      blockersOn: !SettingsBridge.isExempt(display.host, in: hosts),
+      blockersOn: blockers.enabled,
       summarizeOffered: info?.canSummarize ?? false,
       canPrint: info?.canPrint ?? false,
       canAddToHomeScreen: canAddToHomeScreen,
@@ -106,10 +107,7 @@ public final class LivePageMenuSource: PageMenuSource {
     )
     facts.tabID = tab.id
     facts.canPopOutVideo = isWeb && model.pageCommands?.canPopOutVideo == true
-    if !facts.blockersOn {
-      let key = SiteStore.normalize(display.host)
-      facts.site.offersBlockers = !SettingsBridge.isExempt(key, in: hosts.filter { SiteStore.normalize($0) != key })
-    }
+    facts.site.offersBlockers = !blockers.inherited
     facts.hasApp = model.pageCommands?.pageHasApp ?? false
     facts.canHideItems = isWeb && (info?.canHideItems ?? false)
     facts.hiddenItemCount = isWeb ? info?.hiddenItemCount ?? 0 : 0
@@ -150,13 +148,13 @@ public final class LivePageMenuSource: PageMenuSource {
       }
     case .setBlockers(let on):
       guard let page = model.pageMenuContext, !page.tab.isPrivate, !page.display.host.isEmpty, let client = runtime.client else { return }
-      let host = page.display.host
-      let key = SiteStore.normalize(host)
-      var hosts = exemptHosts.filter { SiteStore.normalize($0) != key }
-      guard !key.isEmpty, !SettingsBridge.isExempt(host, in: hosts) else { return }
-      if !on { hosts.append(host) }
-      guard (try? client.settings.set(key: .blockingExemptHosts, value: SettingsBridge.hostsValue(hosts))) != nil else { return }
-      commands?.reload()
+      guard let hosts = SiteBlockers.setting(on, for: page.display.host, in: exemptHosts) else { return }
+      do {
+        try withMutation(keyPath: \.exemptHosts) {
+          try client.settings.set(key: .blockingExemptHosts, value: SettingsBridge.hostsValue(hosts))
+        }
+        commands?.reload()
+      } catch { return }
     case .fillPassword:
       model.send(.present(.passwordsPicker))
     case .translate:

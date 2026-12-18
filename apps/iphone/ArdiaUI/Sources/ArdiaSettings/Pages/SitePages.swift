@@ -5,74 +5,91 @@ import SwiftUI
 
 struct SiteSettingsRootPage: View {
   let services: any SettingsServices
-  @Environment(\.settingsActions) private var actions
   @Environment(\.pageMenuSource) private var pageMenu
-  @State private var revoking: SitePermissionRow?
+  @State private var query = ""
+  @State private var selection: SiteSettingsTarget?
 
   var body: some View {
+    let targets = services.siteTargets(current: pageMenu?.facts?.currentSite, matching: query)
     Form {
-      if let pageMenu, let facts = pageMenu.facts, let target = facts.currentSite {
-        CurrentSiteSection(source: pageMenu, target: target, facts: facts)
-          .id(target)
-      }
-      Section(String(localized: "Content Blocking")) {
-        Toggle(isOn: services.binding(.blockingAds)) {
-          TileLabel(title: String(localized: "Block Ads"), systemImage: "hand.raised.fill", tint: SettingsTint.red)
-        }
-        Toggle(isOn: services.binding(.blockingTrackers)) {
-          TileLabel(title: String(localized: "Block Trackers"), systemImage: "eye.slash.fill", tint: SettingsTint.purple)
-        }
-        Toggle(isOn: services.binding(.blockingCookieBanners)) {
-          TileLabel(title: String(localized: "Block Cookie Banners"), systemImage: "rectangle.slash.fill", tint: SettingsTint.orange)
-        }
-        SettingsPageLink(page: .filterLists, value: services.filterLists.filter(\.isOn).count.formatted())
-        SettingsPageLink(page: .trustedSites, value: SettingsCopy.trustedValue(services.trustedHosts))
-      }
-      Section(String(localized: "Browsing")) {
-        Picker(selection: services.choiceBinding(.nightShade, as: NightShadeMode.self)) {
-          ForEach(NightShadeMode.allCases) { Text($0.title).tag($0) }
-        } label: {
-          TileLabel(title: String(localized: "Night Shade"), systemImage: "moon.fill", tint: SettingsTint.indigo)
-        }
-        .pickerStyle(.menu)
-        .tint(SemanticColor.supporting.color)
-        Picker(selection: services.choiceBinding(.swipeNavigation, as: SwipeNavigation.self)) {
-          ForEach(SwipeNavigation.allCases) { Text($0.title).tag($0) }
-        } label: {
-          TileLabel(title: String(localized: "Swipe to Navigate"), systemImage: "hand.draw.fill", tint: SettingsTint.blue)
-        }
-        .pickerStyle(.menu)
-        .tint(SemanticColor.supporting.color)
-        Toggle(isOn: services.binding(.collapseBottomBar)) {
-          TileLabel(title: String(localized: "Collapse Bottom Bar"), systemImage: "chevron.down.square.fill", tint: SettingsTint.blue)
-        }
-      }
-      if !services.sitePermissions.isEmpty {
-        Section(String(localized: "Permissions")) {
-          ForEach(services.sitePermissions) { row in
-            Button { revoking = row } label: {
-              TileLabel(title: row.host, systemImage: "globe", tint: SettingsTint.teal, detail: SettingsCopy.permissionSummary(row.kinds))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.ardiaRow)
-            .foregroundStyle(SemanticColor.text.scheme.style)
-            .swipeActions {
-              Button(String(localized: "Revoke"), role: .destructive) { actions.run(.revoke(host: row.host, kind: nil)) }
-            }
+      ForEach(targets) { target in
+        Button { selection = target } label: {
+          HStack {
+            TileLabel(
+              title: target.id, systemImage: "globe", tint: SettingsTint.teal,
+              detail: target.isCurrent ? String(localized: "Current Website") : nil)
+            Spacer()
+            Image(systemName: "chevron.forward")
+              .textRole(.caption)
+              .fontWeight(.semibold)
+              .foregroundStyle(SemanticColor.icon.scheme.style)
+              .accessibilityHidden(true)
           }
+          .foregroundStyle(SemanticColor.text.scheme.style)
+          .contentShape(.rect)
+        }
+        .buttonStyle(.ardiaRow)
+      }
+    }
+    .overlay {
+      if targets.isEmpty {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          ContentUnavailableView("No Websites", systemImage: "globe", description: Text("Websites with saved settings or permissions appear here."))
+        } else {
+          ContentUnavailableView.search(text: query)
         }
       }
     }
     .settingsChrome(SettingsPage.siteSettings.title)
-    .confirmationDialog(revoking?.host ?? "", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), titleVisibility: .visible, presenting: revoking) { row in
-      ForEach(row.kinds, id: \.self) { kind in
-        Button(String(localized: "Revoke \(SettingsCopy.permissionSummary([kind]))"), role: .destructive) { actions.run(.revoke(host: row.host, kind: kind)) }
+    .searchable(text: $query, prompt: Text("Search Websites"))
+    .textInputAutocapitalization(.never)
+    .autocorrectionDisabled()
+    .navigationDestination(item: $selection) { target in
+      switch target {
+      case .current(let site):
+        SiteSettingsDetail.current(pageMenu, site)
+      case .saved(let host):
+        SiteSettingsDetail.saved(services, host)
       }
-      if row.kinds.count > 1 {
-        Button(String(localized: "Revoke All"), role: .destructive) { actions.run(.revoke(host: row.host, kind: nil)) }
+    }
+  }
+}
+
+struct GlobalBrowsingSections: View {
+  let services: any SettingsServices
+
+  var body: some View {
+    Section(String(localized: "Content Blocking")) {
+      Toggle(isOn: services.binding(.blockingAds)) {
+        TileLabel(title: String(localized: "Block Ads"), systemImage: "hand.raised.fill", tint: SettingsTint.red)
       }
-    } message: { row in
-      Text("Allowed: \(SettingsCopy.permissionSummary(row.kinds))")
+      Toggle(isOn: services.binding(.blockingTrackers)) {
+        TileLabel(title: String(localized: "Block Trackers"), systemImage: "eye.slash.fill", tint: SettingsTint.purple)
+      }
+      Toggle(isOn: services.binding(.blockingCookieBanners)) {
+        TileLabel(title: String(localized: "Block Cookie Banners"), systemImage: "rectangle.slash.fill", tint: SettingsTint.orange)
+      }
+      SettingsPageLink(page: .filterLists, value: services.filterLists.filter(\.isOn).count.formatted())
+      SettingsPageLink(page: .trustedSites, value: SettingsCopy.trustedValue(services.trustedHosts))
+    }
+    Section(String(localized: "Browsing")) {
+      Picker(selection: services.choiceBinding(.nightShade, as: NightShadeMode.self)) {
+        ForEach(NightShadeMode.allCases) { Text($0.title).tag($0) }
+      } label: {
+        TileLabel(title: String(localized: "Night Shade"), systemImage: "moon.fill", tint: SettingsTint.indigo)
+      }
+      .pickerStyle(.menu)
+      .tint(SemanticColor.supporting.color)
+      Picker(selection: services.choiceBinding(.swipeNavigation, as: SwipeNavigation.self)) {
+        ForEach(SwipeNavigation.allCases) { Text($0.title).tag($0) }
+      } label: {
+        TileLabel(title: String(localized: "Swipe to Navigate"), systemImage: "hand.draw.fill", tint: SettingsTint.blue)
+      }
+      .pickerStyle(.menu)
+      .tint(SemanticColor.supporting.color)
+      Toggle(isOn: services.binding(.collapseBottomBar)) {
+        TileLabel(title: String(localized: "Collapse Bottom Bar"), systemImage: "chevron.down.square.fill", tint: SettingsTint.blue)
+      }
     }
   }
 }
@@ -89,67 +106,80 @@ public struct CurrentSiteSettings: View {
 
   public var body: some View {
     NavigationStack {
-      Form {
-        if let facts = source.facts, facts.currentSite == site {
-          CurrentSiteSection(source: source, target: site, facts: facts)
-          if !site.isPrivate, !facts.site.permissions.isEmpty {
-            Section(String(localized: "Permissions")) {
-              ForEach(facts.site.permissions, id: \.self) { kind in
-                SettingsActionRow(title: String(localized: "Revoke \(SettingsCopy.permissionSummary([kind.rawValue]))"), role: .destructive) {
-                  source.perform(.revoke(kind), for: site)
-                }
-              }
-            }
+      SiteSettingsDetail.current(source, site)
+        .toolbar {
+          ToolbarItem(placement: .topBarTrailing) {
+            Button(role: .close) { dismiss() }
+          }
+        }
+    }
+    .presentationDetents([.large])
+  }
+}
+
+private enum SiteSettingsDetail: View {
+  case current((any PageMenuSource)?, PageMenuSite)
+  case saved(any SettingsServices, String)
+
+  var body: some View {
+    Form {
+      switch self {
+      case .current(let source, let target):
+        if let source, let facts = source.facts, facts.currentSite == target {
+          SiteControls(site: facts.site, isPrivate: target.isPrivate, blockersOn: facts.blockersOn, blockedCount: facts.blockedCount) {
+            source.perform($0, for: target)
           }
         } else {
           ContentUnavailableView(String(localized: "Page Changed"), systemImage: "globe")
         }
-      }
-      .settingsChrome(SettingsPage.siteSettings.title)
-      .toolbar {
-        ToolbarItem(placement: .topBarTrailing) {
-          Button(role: .close) { dismiss() }
-        }
+      case .saved(let services, let host):
+        SavedSiteControls(services: services, host: host)
       }
     }
-    .presentationDetents([.medium, .large])
+    .settingsChrome(SettingsPage.siteSettings.title)
   }
 }
 
-private struct CurrentSiteSection: View {
-  let source: any PageMenuSource
-  let target: PageMenuSite
-  let facts: PageMenuFacts
-  @Environment(\.settingsServices) private var services
-  @State private var heldBlockers: Bool?
-
-  private func perform(_ action: PageMenuAction) {
-    source.perform(action, for: target)
-  }
+private struct SavedSiteControls: View {
+  let services: any SettingsServices
+  let host: String
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
-    let site = facts.site
+    let blockers = SiteBlockers(host: host, trustedHosts: services.trustedHosts)
+    SiteControls(
+      site: services.savedSite(host, dark: colorScheme == .dark), isPrivate: false,
+      blockersOn: blockers.enabled, inherited: blockers.inherited
+    ) {
+      services.performSavedSiteAction($0, host: host)
+    }
+  }
+}
+
+private struct SiteControls: View {
+  let site: SiteFacts
+  let isPrivate: Bool
+  let blockersOn: Bool
+  var blockedCount = 0
+  var inherited = false
+  let perform: (PageMenuAction) -> Void
+
+  var body: some View {
     let steps = site.zoomSteps.sorted()
     let zoomOutTarget = steps.last { $0 < site.zoomPercent } ?? steps.first ?? site.zoomPercent
     let zoomInTarget = steps.first { $0 > site.zoomPercent } ?? steps.last ?? site.zoomPercent
     let canZoomOut = zoomOutTarget < site.zoomPercent
     let canZoomIn = zoomInTarget > site.zoomPercent
     Section(site.host) {
-      if !target.isPrivate, site.offersBlockers {
-        let blockersOn = heldBlockers ?? facts.blockersOn
-        Toggle(isOn: Binding(get: { blockersOn }, set: { on in
-          perform(.setBlockers(on))
-          heldBlockers = source.facts?.blockersOn
-        })) {
+      if !isPrivate, site.offersBlockers, !inherited {
+        Toggle(isOn: Binding(get: { blockersOn }, set: { perform(.setBlockers($0)) })) {
           TileLabel(
             title: String(localized: "Content Blockers"),
             systemImage: blockersOn ? "hand.raised.fill" : "hand.raised.slash.fill", tint: SettingsTint.red,
-            detail: blockersOn && facts.blockedCount > 0 ? String(localized: "\(facts.blockedCount.formatted()) blocked") : nil
+            detail: blockersOn && blockedCount > 0 ? String(localized: "\(blockedCount.formatted()) blocked") : nil
           )
         }
         .tint(ColorRoles.settingsSwitchTint)
-        .onChange(of: facts.blockersOn) { _, _ in heldBlockers = nil }
-        .onChange(of: services?.trustedHosts) { _, _ in heldBlockers = nil }
       }
 
       if site.offersNightShade {
@@ -207,6 +237,24 @@ private struct CurrentSiteSection: View {
         TileLabel(title: String(localized: "Desktop Site"), systemImage: "desktopcomputer", tint: SettingsTint.neutral)
       }
       .tint(ColorRoles.settingsSwitchTint)
+    }
+    if !isPrivate {
+      Section(String(localized: "Permissions")) {
+        if site.permissions.isEmpty {
+          Text("No permissions granted.")
+            .foregroundStyle(SemanticColor.supporting.scheme.style)
+        }
+        ForEach(site.permissions, id: \.self) { kind in
+          SettingsActionRow(title: String(localized: "Revoke \(SettingsCopy.permissionSummary([kind.rawValue]))"), role: .destructive) {
+            perform(.revoke(kind))
+          }
+        }
+        if site.permissions.count > 1 {
+          SettingsActionRow(title: String(localized: "Revoke All"), role: .destructive) {
+            for kind in site.permissions { perform(.revoke(kind)) }
+          }
+        }
+      }
     }
   }
 }

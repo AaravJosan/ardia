@@ -8,6 +8,7 @@ struct MenuGroup: View {
   let isLast: Bool
   let run: (PageMenuAction) -> Void
   let confirmTranslate: () -> Void
+  let toggleMore: () -> Void
   let openSite: () -> Void
   @ScaledMetric(relativeTo: TextRole.body.style) private var iconColumn: CGFloat = MenuRow.iconColumn
 
@@ -15,7 +16,7 @@ struct MenuGroup: View {
     VStack(spacing: 0) {
       ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
         if index > 0 { Divider().padding(.leading, Spacing.page + iconColumn + MenuRow.iconGap) }
-        MenuRow(row: row, run: run, confirmTranslate: confirmTranslate, openSite: openSite)
+        MenuRow(row: row, run: run, confirmTranslate: confirmTranslate, toggleMore: toggleMore, openSite: openSite)
       }
     }
     .background(Color(.secondarySystemGroupedBackground))
@@ -35,6 +36,7 @@ struct MenuRow: View {
   let row: PageMenuRow
   let run: (PageMenuAction) -> Void
   let confirmTranslate: () -> Void
+  let toggleMore: () -> Void
   let openSite: () -> Void
   @ScaledMetric(relativeTo: TextRole.body.style) private var iconColumn: CGFloat = MenuRow.iconColumn
 
@@ -75,16 +77,22 @@ struct MenuRow: View {
     default:
       Button(action: tap) {
         label(trailing: {
-          if row == .siteSettings {
-            Image(systemName: "chevron.right")
-              .textRole(.caption).fontWeight(.semibold)
-              .foregroundStyle(ColorRoles.tertiaryInk.style)
-              .accessibilityHidden(true)
+          switch row {
+          case .siteSettings: chevron("chevron.right")
+          case .more(let isExpanded): chevron(isExpanded ? "chevron.up" : "chevron.down")
+          default: EmptyView()
           }
         })
       }
       .buttonStyle(.ardiaRow)
     }
+  }
+
+  private func chevron(_ name: String) -> some View {
+    Image(systemName: name)
+      .textRole(.caption).fontWeight(.semibold)
+      .foregroundStyle(ColorRoles.tertiaryInk.style)
+      .accessibilityHidden(true)
   }
 
   private func tap() {
@@ -97,6 +105,7 @@ struct MenuRow: View {
     case .print: run(.print)
     case .addToHomeScreen: run(.addToHomeScreen)
     case .siteSettings: openSite()
+    case .more: toggleMore()
     case .openInApp: run(.openInApp)
     case .openInDefaultBrowser: run(.openInDefaultBrowser)
     case .readingList: run(.toggleReadingList)

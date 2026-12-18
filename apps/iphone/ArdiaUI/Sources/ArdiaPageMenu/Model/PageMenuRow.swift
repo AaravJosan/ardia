@@ -12,6 +12,7 @@ nonisolated public enum PageMenuRow: Hashable, Sendable {
   case print
   case addToHomeScreen
   case siteSettings
+  case more(isExpanded: Bool)
   case openInApp
   case openInDefaultBrowser
   case readingList(isSaved: Bool)
@@ -29,6 +30,7 @@ nonisolated public enum PageMenuRow: Hashable, Sendable {
     case .translate(let language): language.map { String(localized: "Translate to \($0)") } ?? String(localized: "Translate")
     case .print: String(localized: "Print")
     case .addToHomeScreen: String(localized: "Add to Home Screen")
+    case .more(let isExpanded): isExpanded ? String(localized: "Show Less") : String(localized: "More")
     case .siteSettings: String(localized: "Site Settings")
     case .openInApp: String(localized: "Open in App")
     case .openInDefaultBrowser: String(localized: "Open in Default Browser")
@@ -48,6 +50,7 @@ nonisolated public enum PageMenuRow: Hashable, Sendable {
     case .translate: "translate"
     case .print: "printer"
     case .addToHomeScreen: "apps.iphone.badge.plus"
+    case .more: "ellipsis.circle"
     case .siteSettings: "gearshape"
     case .openInApp: "arrow.up.forward.app"
     case .openInDefaultBrowser: "arrow.up.forward.app.fill"

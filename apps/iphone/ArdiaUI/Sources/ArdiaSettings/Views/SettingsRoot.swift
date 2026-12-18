@@ -159,7 +159,6 @@ struct SettingsHome: View {
     ScrollView {
       LazyVStack(spacing: 0) {
         ForEach(rows) { row in
-          let startsGroup = !searching && (row.page == .tabs || row.page == .siteSettings)
           NavigationLink(value: row.page) {
             HStack(spacing: Spacing.tight) {
               rowLabel(row, searching: searching)
@@ -178,13 +177,12 @@ struct SettingsHome: View {
           .buttonStyle(.ardiaRow)
           .containerShape(.rect(cornerRadius: Radius.row, style: .continuous))
           .overlay(alignment: .top) {
-            if row.id != rows.first?.id && !startsGroup {
+            if row.id != rows.first?.id {
               Divider()
                 .padding(.leading, metrics.titleInset)
                 .padding(.horizontal, Spacing.small)
             }
           }
-          .padding(.top, startsGroup ? Spacing.small : 0)
         }
       }
       .padding(.horizontal, Spacing.small)

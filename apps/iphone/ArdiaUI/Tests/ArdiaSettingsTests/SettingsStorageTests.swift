@@ -90,6 +90,18 @@ import Testing
     }
   }
 
+  @Test func globalBrowsingSearchUsesGeneralAndSitePermissionsStaySeparate() {
+    let index = SettingsSearchIndex(services: DemoSettingsServices())
+    #expect(index.matches("block trackers").map(\.page) == [.general])
+    #expect(index.matches("swipe to navigate").map(\.page) == [.general])
+    #expect(index.matches("camera permissions").map(\.page) == [.siteSettings])
+    #expect(SettingsPage.siteSettings.parents.isEmpty)
+    #expect(index.suggestions(for: "general filter lists").first?.page == "filterLists")
+    #expect(index.suggestions(for: "trusted sites").first?.path == "Settings › General")
+    #expect(index.suggestions(for: "easylist").first?.path == "Settings › General › Filter Lists")
+    #expect(SettingsPage.myFilters.parents == [.general, .filterLists])
+  }
+
   @Test func pageNamesRoundTrip() {
     #expect(SettingsPage(name: "siteSettings") == .siteSettings)
     #expect(SettingsPage(name: "syncWords") == .syncWords)

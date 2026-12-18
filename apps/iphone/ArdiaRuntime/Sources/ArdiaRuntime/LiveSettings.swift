@@ -233,7 +233,26 @@ public final class LiveSettings: SettingsServices {
     return ""
   }
 
-  public var trustedHosts: [String] { SettingsBridge.hosts(raw(.blockingExemptHosts)) }
+  public var trustedHosts: [String] {
+    access(keyPath: \.trustedHosts)
+    return SettingsBridge.hosts(raw(.blockingExemptHosts))
+  }
+
+  @discardableResult public func setTrustedHosts(_ hosts: [String]) -> Bool {
+    let ok = withMutation(keyPath: \.trustedHosts) {
+      setRaw(.blockingExemptHosts, SettingsBridge.hostsValue(hosts))
+    }
+    if ok { hooks.refreshBlocking() }
+    return ok
+  }
+
+  public var siteEntries: [String: SiteEntry] { sites.sites }
+
+  public func updateSite(_ host: String, _ change: (inout SiteEntry) -> Void) {
+    let before = sites.entry(for: host, isPrivate: false)
+    sites.update(host, isPrivate: false, change)
+    if sites.entry(for: host, isPrivate: false).nightShade != before.nightShade { hooks.nightShadeChanged() }
+  }
 
   public var sitePermissions: [SitePermissionRow] {
     var byHost: [String: Set<SitePermissionKind>] = [:]
@@ -329,9 +348,7 @@ public final class LiveSettings: SettingsServices {
       hooks.refreshBlocking()
       return ok
     case .untrust(let host):
-      let ok = setRaw(.blockingExemptHosts, SettingsBridge.hostsValue(trustedHosts.filter { $0 != host }))
-      hooks.refreshBlocking()
-      return ok
+      return setTrustedHosts(trustedHosts.filter { $0 != host })
     case .setPasswordsEnabled(let on):
       return vault.setEnabled(on)
     case .setOfferToSave(let on):

@@ -37,6 +37,7 @@ struct GeneralPage: View {
         Text(SettingsCopy.linksFooter)
           .textRole(.tiny)
       }
+      GlobalBrowsingSections(services: services)
       Section {
         SettingsPageLink(page: .clearData)
         Toggle(isOn: services.binding(.clearDataOnExit)) {

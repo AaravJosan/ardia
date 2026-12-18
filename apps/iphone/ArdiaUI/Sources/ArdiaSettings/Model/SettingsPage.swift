@@ -73,12 +73,11 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
 
   var parents: [SettingsPage] {
     switch self {
-    case .defaultBrowser, .notifications, .clearData, .whatsSent, .about: [.general]
+    case .defaultBrowser, .notifications, .filterLists, .trustedSites, .clearData, .whatsSent, .about: [.general]
+    case .myFilters, .filterList: [.general, .filterLists]
     case .licenses: [.general, .about]
     case .appIcon, .theme: [.appearance]
     case .searchEngine, .siteSearches: [.search]
-    case .filterLists, .trustedSites: [.siteSettings]
-    case .myFilters, .filterList: [.siteSettings, .filterLists]
     case .syncConnect: [.sync]
     case .syncWords: [.sync, .syncConnect]
     default: []
@@ -176,13 +175,13 @@ nonisolated public struct SettingsRootRow: Hashable, Sendable, Identifiable {
   public static func rows(_ offers: SettingsOffers) -> [SettingsRootRow] {
     [
       SettingsRootRow(page: .sync, keywords: "devices folder name iCloud Drive stop syncing"),
-      SettingsRootRow(page: .general, keywords: "open app links in privacy clear data on exit share anonymous usage stats set up Ardia again"),
+      SettingsRootRow(page: .general, keywords: "open app links in content blocking blockers adblock ads trackers cookie banners browsing night shade swipe to navigate collapse bottom bar privacy clear data on exit share anonymous usage stats set up Ardia again"),
       SettingsRootRow(page: .passwords, keywords: "autofill fill save logins face ID passcode never saved sites"),
       SettingsRootRow(page: .tabs, keywords: "tab view grid stack archive inactive archived export open"),
       SettingsRootRow(page: .appearance, keywords: "color light dark mode interface style glass clarity classic match bar to page tint new tab menu start page sections wallpaper backdrop"),
       SettingsRootRow(page: .search, keywords: "engine suggestions"),
       SettingsRootRow(page: .pictureInPicture, keywords: "PiP automatic pop out popout video when switching tabs keep playing in the background mini player skip length"),
-      SettingsRootRow(page: .siteSettings, keywords: "content blocking blockers adblock ads trackers cookie banners permissions camera microphone location night shade swipe to navigate collapse bottom bar"),
+      SettingsRootRow(page: .siteSettings, keywords: "websites domains per site permissions camera microphone location zoom desktop mode"),
       SettingsRootRow(page: .airTraffic, keywords: "links rules spaces incognito"),
       SettingsRootRow(page: .experimental, keywords: offers.pinchToSummarize ? "pinch to summarize summary" : ""),
     ].filter { $0.page.isOffered(offers) }

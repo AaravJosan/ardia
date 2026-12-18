@@ -27,6 +27,7 @@ public struct PageMenuRoot<SiteSettings: View>: View {
     default:
       if let site {
         siteSettings(source, site)
+          .presentationDetents([.large])
       } else {
         PageMenuSheet(source: source) { site = $0 }
       }

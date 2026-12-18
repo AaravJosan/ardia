@@ -20,6 +20,7 @@ public final class WebTab: NSObject {
   private var snapshotTask: Task<Void, Never>?
   private var screenProbe: Task<Void, Never>?
   private var findWatch: Task<Void, Never>?
+  var desktopSiteHost: String?
   private var pendingURL: URL?
   private var insets = UIEdgeInsets.zero
   private var pendingState: Data?
@@ -690,7 +691,9 @@ extension WebTab: WKNavigationDelegate {
       if isMainFrame, let session {
         session.blocker.prepare(webView.configuration.userContentController, forHost: request.url?.host(), isPrivate: isPrivate)
       }
-      preferences.preferredContentMode = state.isDesktopSite ? .desktop : .mobile
+      if isMainFrame {
+        preferences.preferredContentMode = desktopSite(for: request.url) ? .desktop : .mobile
+      }
       return (.allow, preferences)
     }
   }
