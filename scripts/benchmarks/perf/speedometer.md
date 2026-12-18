@@ -120,7 +120,7 @@ ArdiaCore's script readiness waits. It deserves its own page-load measurement.
   `disable_fieldtrial_testing_config=true` in both, no field trial seed for any fresh profile.
   `enable_swiftshader=false` only drops the software GL fallback.
 
-## Where a win has to come from: PGO
+## Testing an Ardia-trained PGO profile
 
 Ardia's engine is built with Google's stock profile (`checkout_pgo_profiles` in `01-sync.sh`,
 `chrome_pgo_phase=2`). Helium trains its own (`imputnet/helium` `devutils/pgo/`: an instrumented
@@ -236,6 +236,26 @@ suite slower, no JetStream or MotionMark regression past their own spread, and n
 gates; then the profile is published beside the engine and `gn_defines.sh`'s `pgo_data_path` points release builds at
 it. Until then `Release_GN_arm64` keeps Google's profile.
 
+### Desktop release configuration (Chromium 159.0.8154.107)
+
+Engine CI runs [the platform GN writers](../../engine/ci/tree.sh#L226-L239) before building. The
+[shared arguments](../../../engine/patches/build/gn_defines.sh) and [Windows overlay](../../windows/engine/gn_defines.sh)
+set `is_official_build=true`, `chrome_pgo_phase=2`, `is_debug=false`, `is_component_build=false` and
+`dcheck_always_on=false` for all six desktop targets. Both sync scripts request Google's profiles.
+[Chromium selects](https://github.com/chromium/chromium/blob/2a7b1f031fc4b877e64bbd3fd319b8ebe3d95db2/build/config/compiler/pgo/BUILD.gn#L61-L159)
+`mac-arm` or `mac`, `win-arm64` or `win64`, and `linux` for either Linux CPU. An empty `pgo_data_path`
+selects that stock profile. The official Clang builds inherit
+[ThinLTO](https://github.com/chromium/chromium/blob/2a7b1f031fc4b877e64bbd3fd319b8ebe3d95db2/build/config/compiler/compiler.gni#L70-L94)
+and [its optimization passes](https://github.com/chromium/chromium/blob/2a7b1f031fc4b877e64bbd3fd319b8ebe3d95db2/build/config/compiler/BUILD.gn#L118-L127).
+The [release guard](../../windows/engine/check_inputs_test.py#L474) checks the expanded arguments and
+rejects overrides that disable them. It does not inspect linked binaries.
+
+Helium 0.23.3.1 uses [shared flags](https://github.com/imputnet/helium-chromium/blob/5c9af81ba70cb5e73c0030d39a55edf4b95bedc8/flags.gn)
+with the same Blink and V8 symbol level (0). Its [Mac](https://github.com/imputnet/helium-macos/blob/d6a2a06c2554c94515d7b16badcbbc8d8ef192a5/devutils/shared.sh#L110-L114)
+and [Windows](https://github.com/imputnet/helium-windows/blob/09d8303230ed702d73c9b6f5236c35f7e11be000/scripts/gn.py#L50-L67)
+release scripts select a custom profile when available. Its [Linux script](https://github.com/imputnet/helium-linux/blob/83f1451d2e01c4ac05805efda5a3232b807dcd61/scripts/shared.sh#L133-L145)
+can explicitly turn PGO off when a profile is unavailable. Only macOS was timed here.
+
 ### Other build flags (audit, Chromium 158/159, macOS arm64)
 
 - `chrome_pgo_phase=1` already adds `-mllvm -vp-counters-per-site=6` on mac arm64 (more indirect-call targets per
@@ -248,6 +268,3 @@ it. Until then `Release_GN_arm64` keeps Google's profile.
 - `temporal_pgo_profile` is marked experimental in `pgo.gni`; not adopted.
 - `enable_separate_pgo` follows `enable_separate_renderer_binary`, false on mac. If it is ever turned on, phase 2 also
   needs `<name>_renderer.profdata` beside `pgo_data_path`, trained from the renderer's own raw profiles.
-- Helium's `flags.gn` sets `chrome_pgo_phase=0`, and its macOS build script (`devutils/shared.sh`) appends
-  `chrome_pgo_phase=2` to every non-dev build; the rest of its flags that reach the renderer match `gn_defines.sh` (above). Helium additionally sets
-  `enable_mdns=false`, `enable_service_discovery=false` (no page-performance effect) and `symbol_level=1`.
