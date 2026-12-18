@@ -21,17 +21,6 @@ utils:
 rule:
   kind: call_expression
   matches: names-killall-or-pkill
-  any:
-    - has:
-        field: function
-        regex: '(^|::)Command::new$'
-    - all:
-        - has:
-            field: function
-            regex: '(^|::)new$'
-        - inside:
-            kind: field_expression
-            field: value
-            has:
-              field: field
-              regex: '^(arg|args|env|envs|current_dir|stdin|stdout|stderr|spawn|status|output)$'
+  has:
+    field: function
+    regex: '(^|::)Command::new$'
