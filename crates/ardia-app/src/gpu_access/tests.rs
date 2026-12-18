@@ -395,7 +395,6 @@ fn a_notice_in_sight_or_with_nowhere_better_stays_and_an_answered_one_never_show
 fn gpu_watch_survives_every_shutdown_cancellation_interleaving_without_duplicates() {
     let mut gpu = GpuAccess {
         notice: Notice::Unseen,
-        target: None,
         enabled: true,
         watching: true,
         ..Default::default()
