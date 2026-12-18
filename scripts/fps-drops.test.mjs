@@ -184,6 +184,64 @@ test("retention delivers a late earlier timestamp once even after seeing a newer
   assert.deepEqual(lines.map((s) => s.slice(0, 13)), ["23:59:59.000Z", "23:59:59.002Z", "23:59:59.001Z", "23:59:59.001Z"]);
 });
 
+test("clock rollback delivers earlier appends and replacements without replaying startup rows", (t) => {
+  const { dir, file, reader, lines, advance } = fixture(t);
+  mkdirSync(dir);
+  const history = record(start - 2000) + record(start);
+  const fresh = record(start - 1000, { activity: "gesture" });
+  writeFileSync(file, history);
+  const scan = reader();
+  advance(-1000);
+  appendFileSync(file, record(Number.MIN_SAFE_INTEGER) + record(Number.MAX_SAFE_INTEGER) + fresh);
+  scan();
+  assert.equal(lines.length, 1);
+  writeFileSync(file + ".tmp", history + fresh + record(start - 1500, { activity: "scroll" }));
+  renameSync(file + ".tmp", file);
+  scan();
+  advance(1000);
+  writeFileSync(file + ".tmp", readFileSync(file));
+  renameSync(file + ".tmp", file);
+  scan();
+  assert.deepEqual(lines.map((s) => s.slice(0, 13)), ["23:59:58.000Z", "23:59:57.500Z"]);
+});
+
+test("crossing UTC midnight backwards follows yesterday without replaying either day", (t) => {
+  const { dir, file, reader, lines, advance } = fixture(t);
+  mkdirSync(dir);
+  const next = join(dir, "2026-12-19.jsonl");
+  writeFileSync(join(dir, "2026-12-17.jsonl"), record(start - 86400000));
+  writeFileSync(file, record(start - 1));
+  writeFileSync(next, record(start + 1000));
+  advance(1000);
+  const scan = reader();
+  advance(-1000);
+  appendFileSync(file, record(start));
+  scan();
+  assert.equal(lines.length, 1);
+  advance(1001);
+  appendFileSync(next, record(start + 1001));
+  scan();
+  assert.deepEqual(lines.map((s) => s.slice(0, 13)), ["23:59:59.000Z", "00:00:00.001Z"]);
+});
+
+test("a record completed across a clock correction is delivered once", (t) => {
+  const { dir, file, reader, lines, advance } = fixture(t);
+  mkdirSync(dir);
+  const pending = record(start, { activity: "keyboard" });
+  writeFileSync(file, pending.slice(0, -1));
+  const scan = reader();
+  advance(-2500);
+  appendFileSync(file, "\n");
+  scan();
+  assert.equal(lines.length, 1);
+  advance(2500);
+  writeFileSync(file + ".tmp", pending);
+  renameSync(file + ".tmp", file);
+  scan();
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^23:59:59\.000Z  keyboard/);
+});
+
 test("atomic retention, in-place truncation and a UTC rollover deliver new drops once", (t) => {
   const { dir, file, reader, lines, advance } = fixture(t);
   const scan = reader();

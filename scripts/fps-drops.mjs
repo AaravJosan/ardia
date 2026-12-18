@@ -77,13 +77,13 @@ function diagnostic(line) {
 export function localReader(dir, emit, clock = Date.now) {
   const start = clock();
   const files = new Map();
-  let initial = true;
+  let oldestScannedDay;
   function scan() {
     const now = clock();
     const yesterday = day(now - 86400000);
-    for (const name of files.keys()) if (name < yesterday) files.delete(name);
+    const tomorrow = day(now + 86400000);
+    for (const name of files.keys()) if (name < yesterday || name > tomorrow) files.delete(name);
     for (const name of [yesterday, day(now)]) {
-      if (name < day(start)) continue;
       let fd;
       try {
         fd = openSync(join(dir, `${name}.jsonl`), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -100,13 +100,14 @@ export function localReader(dir, emit, clock = Date.now) {
         const from = Math.max(offset, size - localBytes);
         const bytes = Buffer.allocUnsafe(size - from);
         const end = bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, from)).lastIndexOf(10) + 1;
+        const midnight = Date.parse(name);
         const readAt = clock();
         for (const line of bytes.toString("utf8", 0, end).split("\n")) {
           const record = diagnostic(line);
-          if (!record || record.at < start || record.at > readAt) continue;
+          if (!record || record.at < midnight || record.at >= midnight + 86400000) continue;
           const key = hash("sha256", line);
           if (seen.size < maxIdentities || seen.has(key)) seen.set(key, (seen.get(key) ?? 0) + 1);
-          if (initial && record.at === start) continue;
+          if (oldestScannedDay ? name < oldestScannedDay : record.at <= start || record.at > readAt) continue;
           const retained = replay?.get(key);
           if (retained) {
             replay.set(key, retained - 1);
@@ -121,7 +122,7 @@ export function localReader(dir, emit, clock = Date.now) {
         if (fd !== undefined) closeSync(fd);
       }
     }
-    initial = false;
+    oldestScannedDay = yesterday;
   }
   scan();
   return scan;

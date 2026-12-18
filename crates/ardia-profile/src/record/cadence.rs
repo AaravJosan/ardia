@@ -1,5 +1,8 @@
+mod counters;
+
 use super::{Deciding, began_in_period, current_period, ns_at};
 use crate::FrameSlot;
+pub(crate) use counters::fps_totals;
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
@@ -11,8 +14,6 @@ const IN_FLIGHT: usize = 8;
 const MAX_INTERVAL_NS: u64 = 2_000_000_000;
 static REPORTING: AtomicBool = AtomicBool::new(false);
 static EVENTS: Mutex<VecDeque<DropEvent>> = Mutex::new(VecDeque::new());
-static STATS: Mutex<[WindowFps; FrameSlot::COUNT]> =
-    Mutex::new([WindowFps::EMPTY; FrameSlot::COUNT]);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameActivity {
@@ -161,8 +162,8 @@ impl WindowFps {
     }
 }
 
-pub(crate) fn fps_totals() -> [WindowFps; FrameSlot::COUNT] {
-    *STATS.lock()
+pub(super) fn cadence_bytes() -> usize {
+    counters::bytes() + std::mem::size_of_val(&REPORTING) + std::mem::size_of_val(&EVENTS)
 }
 
 #[derive(Clone, Copy)]
@@ -249,7 +250,7 @@ impl DropEvent {
 
 #[cfg(test)]
 pub(super) fn reset() {
-    *STATS.lock() = [WindowFps::EMPTY; FrameSlot::COUNT];
+    counters::reset();
     report_fps(false);
 }
 
@@ -413,7 +414,9 @@ impl FrameCadence {
             self.interrupted.store(true, Ordering::Release);
             return None;
         };
-        if self.interrupted.swap(false, Ordering::AcqRel) {
+        if self.interrupted.load(Ordering::Acquire)
+            && self.interrupted.swap(false, Ordering::AcqRel)
+        {
             *stream = Stream::default();
         }
         Some(stream)
@@ -562,17 +565,13 @@ impl FrameCadence {
         if !began_in_period(frame.at_ns, frame.period) {
             return;
         }
-        if let Some(mut stats) = STATS.try_lock() {
-            let window = &mut stats[self.slot as usize];
-            for row in [&mut window.total, &mut window.activity[activity as usize]] {
-                row.intervals += 1;
-                row.elapsed_us += gap_us;
-                row.budget_us += frame.budget_ns / 1_000;
-                row.displayed += u64::from(displayed);
-                row.missed += missed;
-                row.dips += u64::from(first);
-            }
-        }
+        counters::for_activity(self.slot, activity).record(
+            gap_us,
+            frame.budget_ns / 1_000,
+            missed,
+            first,
+            displayed,
+        );
         if first {
             self.enqueue(frame, activity, displayed, gap_us, missed);
         }

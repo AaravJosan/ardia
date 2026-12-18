@@ -536,6 +536,7 @@ struct DrawnFrame {
     layout_start: Instant,
     phases: DrawPhases,
     draw_end: Instant,
+    work_after_draw: Duration,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -3547,6 +3548,16 @@ impl Window {
                 }
 
                 let mut reported = false;
+                let report = |window: &mut Window, submitted: bool, cx: &mut App| {
+                    (submitted || window.unpresented_frame.is_some())
+                        && window.report_frame_attempt(
+                            submitted,
+                            request_frame_options.target_presented_at,
+                            now..Instant::now(),
+                            min_frame_interval,
+                            cx,
+                        )
+                };
                 let should_draw = invalidator.is_dirty() || force_render;
                 let awaiting_present = needs_present.get();
                 let present_due = request_frame_options.require_presentation
@@ -3576,14 +3587,7 @@ impl Window {
                                 window.advance_scene_animations(cx);
                                 let submitted = window.present();
                                 arena_clear_needed.clear(cx);
-                                if submitted {
-                                    reported = window.report_presented_frame(
-                                        request_frame_options.target_presented_at,
-                                        now..Instant::now(),
-                                        min_frame_interval,
-                                        cx,
-                                    );
-                                }
+                                reported = report(window, submitted, cx);
                             })
                             .with_context(|| {
                                 format!(
@@ -3597,14 +3601,8 @@ impl Window {
                     handle
                         .update(&mut cx, |_, window, cx| {
                             window.advance_scene_animations(cx);
-                            if window.present() {
-                                reported = window.report_presented_frame(
-                                    request_frame_options.target_presented_at,
-                                    now..Instant::now(),
-                                    min_frame_interval,
-                                    cx,
-                                );
-                            }
+                            let submitted = window.present();
+                            reported = report(window, submitted, cx);
                         })
                         .with_context(|| {
                             format!("presenting frame for window {:?}", handle.window_id())
@@ -4303,13 +4301,22 @@ impl Window {
         cfg!(feature = "profiler") || !self.frame_presented_observers.is_empty()
     }
 
-    fn report_presented_frame(
+    fn report_frame_attempt(
         &mut self,
+        submitted: bool,
         target_presented_at: Option<Instant>,
-        work: Range<Instant>,
+        attempt: Range<Instant>,
         minimum_interval: Option<Duration>,
         cx: &mut App,
     ) -> bool {
+        if let Some(frame) = &mut self.unpresented_frame {
+            frame.work_after_draw += attempt
+                .end
+                .saturating_duration_since(attempt.start.max(frame.draw_end));
+        }
+        if !submitted {
+            return false;
+        }
         let frame = self.unpresented_frame.take();
         if self.frame_presented_observers.is_empty()
             || (frame.is_none() && self.scene_animation_interval.get().is_none())
@@ -4321,21 +4328,20 @@ impl Window {
             layout_start: frame.layout_start,
             phases: frame.phases,
             draw_end: frame.draw_end,
-            submitted_at: work.end,
+            submitted_at: attempt.end,
             target_presented_at,
-        });
-        let started_at = frame.map_or(work.start, |frame| frame.started_at);
-        let idle = frame.map_or(Duration::ZERO, |frame| {
-            work.start.saturating_duration_since(frame.draw_end)
         });
         let activity = WindowFrameActivity {
             timing,
-            started_at,
-            submitted_at: work.end,
-            work: work
-                .end
-                .saturating_duration_since(started_at)
-                .saturating_sub(idle),
+            started_at: frame.map_or(attempt.start, |frame| frame.started_at),
+            submitted_at: attempt.end,
+            work: frame.map_or_else(
+                || attempt.end.saturating_duration_since(attempt.start),
+                |frame| {
+                    frame.draw_end.saturating_duration_since(frame.started_at)
+                        + frame.work_after_draw
+                },
+            ),
             origin: frame.and_then(|frame| frame.origin),
             minimum_interval,
         };
@@ -6454,6 +6460,7 @@ impl Window {
                 layout_start,
                 phases,
                 draw_end: Instant::now(),
+                work_after_draw: Duration::ZERO,
             });
         }
     }
@@ -6525,7 +6532,7 @@ impl Window {
         self.needs_present.set(false);
         let submitted_at = Instant::now();
         self.defer(cx, move |window, cx| {
-            window.report_presented_frame(None, started_at..submitted_at, None, cx);
+            window.report_frame_attempt(true, None, started_at..submitted_at, None, cx);
         });
     }
 
@@ -13591,24 +13598,40 @@ mod tests {
                     layout_start: at(40),
                     phases: Default::default(),
                     draw_end: at(42),
+                    work_after_draw: Duration::ZERO,
                 };
                 let measurements = Rc::new(RefCell::new(Vec::new()));
                 let observed = measurements.clone();
                 let _subscription = window.on_frame_activity(move |event, _, _| {
                     let event = event.expect("submitted");
                     assert_eq!(event.started_at, start);
-                    assert_eq!(event.timing.unwrap().draw_start, draw.draw_start);
-                    observed.borrow_mut().push((event.submitted_at, event.work));
+                    let timing = event.timing.unwrap();
+                    observed.borrow_mut().push((
+                        timing.draw_start,
+                        timing.draw_end,
+                        event.submitted_at,
+                        event.work,
+                    ));
                 });
                 window.unpresented_frame = Some(draw);
-                window.report_presented_frame(None, start..at(42), None, cx);
+                window.report_frame_attempt(true, None, start..at(42), None, cx);
                 window.unpresented_frame = Some(draw);
-                window.report_presented_frame(None, at(142)..at(143), None, cx);
+                window.report_frame_attempt(true, None, at(142)..at(143), None, cx);
+                window.unpresented_frame = Some(super::DrawnFrame {
+                    draw_start: at(1),
+                    layout_start: at(1),
+                    draw_end: at(3),
+                    ..draw
+                });
+                assert!(!window.report_frame_attempt(false, None, start..at(43), None, cx));
+                assert!(!window.report_frame_attempt(false, None, at(143)..at(146), None, cx));
+                window.report_frame_attempt(true, None, at(246)..at(247), None, cx);
                 assert_eq!(
                     measurements.borrow().as_slice(),
                     &[
-                        (at(42), Duration::from_millis(42)),
-                        (at(143), Duration::from_millis(43))
+                        (at(40), at(42), at(42), Duration::from_millis(42)),
+                        (at(40), at(42), at(143), Duration::from_millis(43)),
+                        (at(1), at(3), at(247), Duration::from_millis(47))
                     ]
                 );
             })
@@ -13637,10 +13660,10 @@ mod tests {
                 });
                 window.unpresented_frame.take();
                 window.scene_animation_interval.set(None);
-                window.report_presented_frame(None, started_at..started_at, None, cx);
+                window.report_frame_attempt(true, None, started_at..started_at, None, cx);
                 assert_eq!(observed.get(), 0);
                 window.scene_animation_interval.set(limit);
-                window.report_presented_frame(None, started_at..started_at, limit, cx);
+                window.report_frame_attempt(true, None, started_at..started_at, limit, cx);
                 assert_eq!(observed.get(), 1);
                 window.scene_animation_interval.set(None);
             })
