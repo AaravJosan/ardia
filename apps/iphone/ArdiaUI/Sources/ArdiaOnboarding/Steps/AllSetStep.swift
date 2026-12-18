@@ -21,7 +21,6 @@ struct AllSetStep: View {
         }
       }
     } actions: {
-      SharingChoice()
       OnboardingPrimaryButton(title: "Start Browsing", action: controller.finish)
     }
   }

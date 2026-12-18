@@ -11,16 +11,11 @@ struct OnboardingPage<Illustration: View, Actions: View>: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      VStack(spacing: 0) {
+      VStack(spacing: OnboardingLayout.wordsGap) {
         if let hero {
           HeroTile(systemImage: hero)
-            .padding(.bottom, OnboardingLayout.heroGap)
+            .padding(.bottom, Spacing.tight)
         }
-        illustration
-      }
-      .padding(.horizontal, OnboardingLayout.illustrationInset)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      VStack(spacing: OnboardingLayout.wordsGap) {
         title
           .textRole(.display).bold()
           .multilineTextAlignment(.center)
@@ -37,12 +32,16 @@ struct OnboardingPage<Illustration: View, Actions: View>: View {
         }
       }
       .frame(maxWidth: .infinity)
-      .padding(.top, OnboardingLayout.wordsTop)
+      .padding(.top, Spacing.section)
       .padding(.horizontal, OnboardingLayout.wordsInset)
+      .padding(.bottom, Spacing.medium)
+      illustration
+        .padding(.horizontal, OnboardingLayout.illustrationInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       VStack(spacing: OnboardingLayout.actionsGap) {
         actions
       }
-      .padding(.top, OnboardingLayout.actionsTop)
+      .padding(.top, Spacing.medium)
       .padding(.horizontal, OnboardingLayout.actionsInset)
       .padding(.bottom, OnboardingLayout.actionsBottom)
     }

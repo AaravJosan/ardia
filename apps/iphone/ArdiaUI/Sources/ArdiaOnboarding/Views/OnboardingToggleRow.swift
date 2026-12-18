@@ -8,7 +8,6 @@ struct OnboardingToggleRow: View {
   var body: some View {
     Toggle(title, isOn: isOn)
       .textRole(.body)
-      .tint(ColorRoles.settingsSwitchTint)
       .padding(.horizontal, OnboardingLayout.rowInset)
       .frame(minHeight: OnboardingLayout.rowHeight)
   }

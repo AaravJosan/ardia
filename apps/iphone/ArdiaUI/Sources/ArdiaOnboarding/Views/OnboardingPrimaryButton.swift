@@ -6,9 +6,10 @@ struct OnboardingPrimaryButton: View {
   let action: () -> Void
 
   @Environment(\.onboardingAccent) private var accent
+  @Environment(\.glassClarity) private var clarity
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: OnboardingLayout.primaryRadius, style: .continuous)
+    let shape = Capsule()
     Button(action: action) {
       Text(title)
         .textRole(.label)
@@ -17,7 +18,11 @@ struct OnboardingPrimaryButton: View {
         .padding(.horizontal, Spacing.medium)
         .padding(.vertical, Spacing.small)
         .frame(maxWidth: .infinity, minHeight: OnboardingLayout.primaryHeight)
-        .background(RGBA(accent.fill).color, in: shape)
+        .clarityGlass(
+          GlassTokens.glass(clarity: clarity, interactive: true, tint: RGBA(accent.fill), incognito: false),
+          clarity: clarity,
+          in: shape
+        )
         .contentShape(shape)
     }
     .buttonStyle(.ardiaFilled)
