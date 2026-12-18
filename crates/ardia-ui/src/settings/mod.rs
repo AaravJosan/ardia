@@ -943,7 +943,9 @@ impl SettingsWindowView {
         }
         self.sync_status = self.host.sync_status();
         subpages::close_password_sheet_when_locked(self, window, cx);
-        sync_sheets::refresh(self, cx);
+        if sync_sheets::refresh(self, cx) {
+            sync_sheets::close_menu(self, window, cx);
+        }
         self.refresh_system();
         cx.notify();
     }
