@@ -706,6 +706,11 @@ mod tests {
         let held = Held::keys(&[VK_CONTROL, VK_LCONTROL]);
         assert_eq!(sent(ardia.page, WM_KEYDOWN, T, true), ardia.owner);
         assert_eq!(sent(ardia.page, WM_KEYDOWN, C, true), ardia.page);
+        {
+            let _shift = Held::keys(&[VK_SHIFT]);
+            assert_eq!(sent(ardia.page, WM_KEYDOWN, C, true), ardia.owner);
+            assert_eq!(sent(ardia.page, WM_KEYUP, C, true), ardia.owner);
+        }
         assert_eq!(sent(ardia.page, WM_KEYDOWN, T, false), ardia.page);
         assert_eq!(
             sent(stranger.page, WM_KEYDOWN, T, true),

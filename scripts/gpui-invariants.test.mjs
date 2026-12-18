@@ -479,6 +479,16 @@ test("desktop settings panes, sections and deep-link targets have a native count
   for (const section of baseline.settingsLinks) assert.ok(settingsTargets().has(section.toLowerCase()), `Settings destination ${section}`);
 });
 
+test("Copy URL is reserved before a page can cancel keydown on both Mac dispatch paths", () => {
+  const bindings = production(read(`${ui}/keybindings.rs`));
+  for (const list of ["RESERVED", "MENU_RESERVED"]) {
+    const body = block(bindings, new RegExp(`const ${list}: [^=]+ = &\\[([^\\]]+)`), list);
+    assert.match(body, /\bCOPY_URL_COMMAND\b/, `${list} must include Copy URL`);
+  }
+  const preflight = production(read(`${app}/mac_switcher_keys.rs`));
+  assert.match(preflight, /map\.command_for\(&pressed\)[\s\S]*COPY_URL_COMMAND => Some\(COPY_URL_COMMAND\)/);
+});
+
 test("desktop default shortcuts and native menu actions are registered in GPUI", () => {
   const rustCatalog = read(`${state}/commands.rs`);
   const ids = new Map([...rustCatalog.matchAll(/^    (\w+) = "([^"]+)",/gm)].map(([, variant, id]) => [variant, id]));
