@@ -3896,3 +3896,41 @@ test("the page-first window check rejects a chrome build that runs ahead of the 
   assert.equal(broken("pageFirst", "Duration::from_millis(48)", "Duration::from_millis(120)").length, 1);
   assert.equal(broken("pageFirst", ".clock()", ".later_clock()").length, 1);
 });
+
+function checkDesktopRestart(source) {
+  const body = (path, name) => {
+    const code = functionBody(production(source(path)), name);
+    assert.ok(code, `${path} needs ${name}`);
+    assert.doesNotMatch(code, /\bcfg!?\s*\([^)]*(?:target_os|windows|unix)/, `${name} must use restart availability on every desktop`);
+    return code;
+  };
+  assert.match(body(`${app}/boot.rs`, "hosted_coordinator"), /RelaunchTarget::current\(/);
+  assert.match(body(`${app}/page_overlays.rs`, "page_overlay_of"), /\*can_restart\s*=\s*bridge\.relaunch\.is_some\(\)/);
+  assert.match(body(`${ui}/window/page_overlays.rs`, "crashed_page"), /LaunchFailed\s*\{\s*can_restart:\s*true\s*\}[\s\S]*"Restart Ardia"/);
+  for (const [path, name] of [["boot/shutdown", "shut_down_or_exit"], ["hosted_desktop/mod", "stop"]]) {
+    assert.match(body(`${app}/${path}.rs`, name), /relaunch::if_chosen\(/);
+  }
+  for (const path of rust(app)) {
+    if (path.startsWith(`${app}/relaunch/`)) continue;
+    const code = production(source(path));
+    assert.doesNotMatch(code, /"ardia-relaunch"|ARDIA_REOPEN_(?:AFTER_HANDLE|PROGRAM)/, path);
+    if (!/restart|relaunch|reopen/i.test(code) || !/Command::new|spawn\s*\(/.test(code)) continue;
+    for (const fn of rustFns(maskLiterals(code))) {
+      if (/restart|relaunch|reopen/i.test(fn.name)) {
+        assert.doesNotMatch(fn.body, /Command::new|(?:spawn::|\.)spawn\s*\(/, `${path} must use the shared restart waiter`);
+      }
+    }
+  }
+}
+
+test("desktop restart follows the shared target and has no private launchers", () => {
+  checkDesktopRestart(read);
+  const card = `${ui}/window/page_overlays.rs`;
+  assert.throws(() => checkDesktopRestart((path) => path === card
+    ? read(path).replace("if gone ==", 'if cfg!(target_os = "macos") && gone ==')
+    : read(path)), /every desktop/);
+  const gpu = `${app}/gpu_access.rs`;
+  assert.throws(() => checkDesktopRestart((path) => path === gpu
+    ? read(path) + '\nfn relaunch() { Command::new(program).spawn(); }'
+    : read(path)), /shared restart waiter/);
+});

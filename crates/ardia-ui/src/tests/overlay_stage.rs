@@ -18,6 +18,36 @@ fn web_in(cx: &mut TestAppContext, address_bar: &str) -> (Browser, TabId) {
     (browser, tab)
 }
 
+#[gpui::test]
+fn launch_failed_offers_restart_only_with_a_relaunch_target(cx: &mut TestAppContext) {
+    use crate::mock::HostCall;
+    use crate::window::page_overlays::{PageGone, RESTART_ARDIA};
+
+    let (browser, tab) = web_in(cx, "toolbar");
+    let show = |cx: &mut TestAppContext, gone| {
+        browser.host.set_page_overlay(
+            tab.clone(),
+            PageOverlay {
+                gone: Some(gone),
+                ..Default::default()
+            },
+        );
+        browser.redraw(cx);
+    };
+    show(cx, PageGone::Crashed);
+    assert!(browser.bounds(cx, "sad-tab-reload").is_some());
+    assert!(browser.bounds(cx, "sad-tab-restart").is_none());
+    for can_restart in [false, true] {
+        show(cx, PageGone::LaunchFailed { can_restart });
+        assert!(browser.bounds(cx, "sad-tab-try-again").is_some());
+        assert_eq!(browser.bounds(cx, "sad-tab-restart").is_some(), can_restart);
+    }
+    browser.click(cx, "sad-tab-restart");
+    assert!(browser.host.calls().iter().any(
+        |call| matches!(call, HostCall::AppCommand { command, .. } if command == RESTART_ARDIA)
+    ));
+}
+
 fn open_find(browser: &Browser, cx: &mut TestAppContext, tab: &TabId) {
     browser.act(
         cx,
