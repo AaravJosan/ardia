@@ -1696,6 +1696,10 @@ impl UiHost for MockUiHost {
         &self.store
     }
 
+    fn any_media_pip_open(&self) -> bool {
+        !self.recorded.lock().media_pips.is_empty()
+    }
+
     fn media_pip_open(&self, tab_id: &TabId) -> bool {
         self.recorded.lock().media_pips.contains(tab_id)
     }

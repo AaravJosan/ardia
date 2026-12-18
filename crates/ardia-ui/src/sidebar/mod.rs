@@ -1738,6 +1738,7 @@ fn pages(
         None => vec![None],
     };
     let sliding = slots.len() > 1 || pager::paging(c.window.id.as_str());
+    let snapshot_pages = sliding && !c.host.any_media_pip_open();
     let anchored_profile = anchored_top_apps(c, &slots, page_height);
     let top_apps_anchored = anchored_profile.is_some();
     if !sliding {
@@ -1773,7 +1774,7 @@ fn pages(
             }
         });
         let chrome = other_chrome.as_ref().unwrap_or(c);
-        let can_snapshot = sliding
+        let can_snapshot = snapshot_pages
             && !slots::page_requires_live_render(c.window.id.as_str())
             && !c.ui.a11y_active
             && c.ui.rename.is_none()

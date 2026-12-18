@@ -289,7 +289,16 @@ mod tests {
             "controllable": true
         }))
         .expect("a report");
-        browser.host.set_now_playing(&music, Some(song), now_ms());
+        browser
+            .host
+            .set_now_playing(&music, Some(song.clone()), now_ms());
+        let pip = if shared {
+            let video = browser.new_tab(cx, "https://video.example.com/watch");
+            browser.set_pin(cx, &video, Some(ardia_state::model::TabPin::TILE));
+            video
+        } else {
+            music.clone()
+        };
         browser.activate_tab(cx, &first);
         browser.create_profile(cx, "Work", None);
         browser.settle_rows(cx);
@@ -322,6 +331,7 @@ mod tests {
             (entry.key.player_height != 0).then(|| Rc::clone(&entry.snapshot))
         })
         .expect("cached rows beside live media");
+        browser.host.set_now_playing(&music, Some(song), now_ms());
         visual.simulate_event(swipe_event(at, -5.0, ScrollPhase::Changed));
         browser.redraw(cx);
         let moving = browser.drawn(cx, "sidebar-player");
@@ -334,11 +344,28 @@ mod tests {
             cached(&slot, |entry| Some(Rc::ptr_eq(&entry.snapshot, &rows))),
             Some(true)
         );
+        let badge =
+            std::time::Duration::from_millis(crate::sidebar::tab_badge_motion::BADGE_MS + 1);
+        browser.host.set_media_pip_open(&pip, true);
+        browser.redraw(cx);
+        crate::sidebar::motion_clock::advance(badge);
+        browser.redraw(cx);
+        assert!(
+            cached(&slot, |_| Some(())).is_none(),
+            "PiP stays live after its badge settles"
+        );
+        browser.host.set_media_pip_open(&pip, false);
+        browser.redraw(cx);
+        crate::sidebar::motion_clock::advance(badge);
+        browser.redraw(cx);
+        let resumed = cached(&slot, |entry| Some(Rc::clone(&entry.snapshot)))
+            .expect("rows recached after PiP closes");
+        assert!(!Rc::ptr_eq(&resumed, &rows));
         browser.host.set_now_playing(&music, None, now_ms());
         browser.redraw(cx);
         assert!(browser.bounds(cx, "sidebar-player").is_none());
         assert_ne!(
-            cached(&slot, |entry| Some(Rc::ptr_eq(&entry.snapshot, &rows))),
+            cached(&slot, |entry| Some(Rc::ptr_eq(&entry.snapshot, &resumed))),
             Some(true)
         );
     }
