@@ -522,7 +522,6 @@ impl GlassPlacement {
             return false;
         };
         if self.triangle.is_some()
-            || self.corner_radius <= 0.
             || self.style != pointer.style
             || self.tint != pointer.tint
             || self.alpha != pointer.alpha
@@ -2834,7 +2833,16 @@ mod tests {
     fn an_attached_pointer_and_panel_share_one_mask_above_and_below() {
         let frame = [0., 0., 400., 300.];
         let panel = region(1, 1, 20., None);
-        for above in [false, true] {
+        for (above, radius) in [
+            (false, panel.corner_radius),
+            (true, panel.corner_radius),
+            (false, ScaledPixels(0.)),
+            (true, ScaledPixels(0.)),
+        ] {
+            let panel = LiquidGlassRegion {
+                corner_radius: radius,
+                ..panel
+            };
             let mut pointer = region(2, 2, 50., None);
             pointer.corner_radius = ScaledPixels(0.);
             pointer.bounds.origin.y = ScaledPixels(if above { 20. } else { 100. });
