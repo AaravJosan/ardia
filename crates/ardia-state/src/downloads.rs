@@ -16,6 +16,21 @@ mod platform;
 
 string_enum!(DownloadState { Downloading = "downloading", Finished = "finished", Failed = "failed", Cancelled = "cancelled" } default Downloading);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DownloadFailureReason {
+    AccessDenied,
+    DiskFull,
+    PathTooLong,
+    InvalidPath,
+    FileTooLarge,
+    File,
+    Blocked,
+    Network,
+    Server,
+    Transient,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Download {
@@ -27,6 +42,12 @@ pub struct Download {
     #[serde(default, deserialize_with = "json::lenient")]
     pub path: String,
     pub state: DownloadState,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "json::lenient_option"
+    )]
+    pub failure_reason: Option<DownloadFailureReason>,
     #[serde(default, deserialize_with = "json::lenient")]
     pub paused: bool,
     #[serde(
@@ -468,6 +489,29 @@ mod tests {
         assert!(!Download::row_is_valid(
             &json!({"id": "x", "state": "failed", "profile": 3})
         ));
+    }
+
+    #[test]
+    fn failed_downloads_round_trip_only_known_reasons() {
+        let mut row = json!({"id": "d", "state": "failed"});
+        for (reason, expected) in [
+            (None, None),
+            (Some("diskFull"), Some(DownloadFailureReason::DiskFull)),
+            (Some("unknown /private/path"), None),
+        ] {
+            if let Some(reason) = reason {
+                row["failureReason"] = json!(reason);
+            }
+            assert!(Download::row_is_valid(&row));
+            let download: Download = serde_json::from_value(row.clone()).unwrap();
+            assert_eq!(download.failure_reason, expected);
+            let saved = serde_json::to_value(download.saved()).unwrap();
+            assert_eq!(
+                saved.get("failureReason"),
+                expected.map(|_| json!("diskFull")).as_ref()
+            );
+            assert_eq!(serde_json::from_value::<Download>(saved).unwrap(), download);
+        }
     }
 
     #[test]
