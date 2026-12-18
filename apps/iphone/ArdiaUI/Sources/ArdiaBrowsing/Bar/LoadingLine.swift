@@ -53,11 +53,14 @@ final class LoadingLineView: UIView {
   private let timing = PageLoadingTiming.standard
   private static let advanceCurve = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
   private static let creepCurve = CAMediaTimingFunction(controlPoints: 0.1, 0.6, 0.3, 1)
+  private static let glowHeight: CGFloat = 16
   private static let glowStops: [(NSNumber, CGFloat)] = [
-    (0.0, 0.04),
-    (0.55, 0.10),
-    (0.85, 0.18),
-    (1.0, 0.28),
+    (0.0, 0.0),
+    (0.35, 0.08),
+    (0.62, 0.20),
+    (0.82, 0.40),
+    (0.94, 0.60),
+    (1.0, 0.70),
   ]
 
   var lineColor: UIColor = .tintColor {
@@ -91,9 +94,10 @@ final class LoadingLineView: UIView {
     let width = bounds.width
     let height = bounds.height
     let lineHeight = LoadingLine.thickness
+    let glowH = min(Self.glowHeight, max(height - lineHeight, 0))
     plate.bounds = CGRect(x: 0, y: 0, width: width, height: height)
     plate.position = CGPoint(x: 0, y: height / 2)
-    glow.frame = CGRect(x: 0, y: 0, width: width, height: max(height - lineHeight, 0))
+    glow.frame = CGRect(x: 0, y: max(height - lineHeight - glowH, 0), width: width, height: glowH)
     rim.frame = CGRect(x: 0, y: max(height - lineHeight, 0), width: width, height: lineHeight)
     CATransaction.commit()
   }

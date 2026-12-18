@@ -30,6 +30,8 @@ struct SearchStage: View {
   @State private var backdropShown = false
   @State private var wantsFocus = true
   @State private var drag: CGFloat = 0
+  @State private var dragOrigin: CGFloat = 0
+  @State private var listScroll = SearchListScroll.rest
   @State private var pinned = false
   @State private var fieldBacking = true
   @State private var departing = false
@@ -82,7 +84,7 @@ struct SearchStage: View {
           } else if hasPhonePanel {
             phonePanel(container: proxy.size, field: field, safeTop: safeTop)
               .offset(y: reduceMotion ? 0 : (lead.minY - field.minY) * (1 - morph))
-              .simultaneousGesture(dismissDrag(height: proxy.size.height))
+              .simultaneousGesture(dismissDrag(height: proxy.size.height, overList: true))
           }
           fieldBar(height: proxy.size.height)
             .modifier(MorphFrame(from: lead, to: field, progress: morph))
@@ -150,7 +152,8 @@ struct SearchStage: View {
       opensDownward: opensDownward,
       rowActions: rowActions,
       pinActions: SearchPinActions(open: openPin, copyLink: copy, share: share),
-      close: { close(fromDrag: false) }
+      close: { close(fromDrag: false) },
+      scrolled: { listScroll = $0 }
     )
     .opacity(companionShown ? companionOpacity(height: height) : 0)
   }
@@ -346,19 +349,26 @@ struct SearchStage: View {
     )
   }
 
-  private func dismissDrag(height containerHeight: CGFloat) -> some Gesture {
+  private func dismissDrag(height containerHeight: CGFloat, overList: Bool = false) -> some Gesture {
     DragGesture(minimumDistance: SearchDismiss.activation, coordinateSpace: .global)
       .onChanged { value in
         guard abs(value.translation.width) < SearchDismiss.horizontalFailure || abs(value.translation.height) > abs(value.translation.width) else { return }
+        let pull = value.translation.height
+        if overList, listScroll.scrolls, !pinned {
+          if listScroll.hiddenAbove { dragOrigin = pull }
+          guard !listScroll.hiddenAbove, pull > dragOrigin else { return }
+        }
         if !pinned {
           pinned = true
           rider.pin()
         }
-        drag = value.translation.height
+        drag = pull - dragOrigin
         if drag > SearchDismiss.keyboardRelease, wantsFocus { wantsFocus = false }
       }
       .onEnded { value in
-        let height = value.translation.height
+        let height = value.translation.height - dragOrigin
+        dragOrigin = 0
+        guard pinned || !overList || !listScroll.scrolls else { return }
         if SearchDismiss.shouldDismiss(translation: height, velocity: value.velocity.height, height: containerHeight) {
           close(fromDrag: true, velocity: value.velocity.height)
         } else {

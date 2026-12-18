@@ -138,7 +138,8 @@ public struct DeckRoot: View {
 
   private func newTab(_ incognito: Bool) {
     app.isIncognito = incognito
-    app.send(.openSearch(SearchSession(anchor: .deckPlus, incognito: incognito)))
+    app.selectTab(id: nil)
+    app.send(.openSearch(SearchSession(anchor: .startPlus, incognito: incognito)))
   }
 }
 #endif

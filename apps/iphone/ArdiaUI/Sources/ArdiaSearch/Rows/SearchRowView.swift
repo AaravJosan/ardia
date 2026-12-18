@@ -3,14 +3,14 @@ import SwiftUI
 
 nonisolated enum RowMetrics {
   static let minHeight: CGFloat = HitTarget.minimum
-  static let spacing = Spacing.tight
-  static let leadingInset = Spacing.small
-  static let trailingInset = Spacing.small
+  static let spacing = Spacing.small
   static let verticalInset = Spacing.hairline
   static let corner: CGFloat = Radius.row
   static let leading = Spacing.medium
   static let symbolSize = leading * SymbolSlot.pointsPerSide
   static let trailingGlyph = TextRole.supporting.referenceSize
+  static let trailingSlot: CGFloat = HitTarget.minimum
+  static let sectionGap = Spacing.hairline
 }
 
 nonisolated enum SymbolSlot {
@@ -22,9 +22,85 @@ nonisolated enum SearchInk {
   static let secondary = SemanticColor.supporting.scheme
   static let tertiary = ColorRoles.tertiaryInk
   static let rowIcon = SemanticColor.icon.scheme
+  static let rule = SemanticColor.border.scheme
 
   static func color(_ role: SchemeColor, scheme: ColorScheme, incognito: Bool) -> Color {
     role.resolved(for: incognito ? .dark : scheme).color
+  }
+}
+
+nonisolated struct RowPlacement: Equatable, Sendable {
+  let leadingInset: CGFloat
+  let accessoryInset: CGFloat
+  let fieldBelow: Bool
+
+  var textTrailing: CGFloat { leadingInset }
+
+  static let aboveField = RowPlacement(
+    leadingInset: SearchGeometry.fieldLeading,
+    accessoryInset: SearchGeometry.fieldTrailing,
+    fieldBelow: true
+  )
+  static let belowField = RowPlacement(leadingInset: Spacing.small, accessoryInset: 0, fieldBelow: false)
+}
+
+nonisolated enum SearchRowGroup: Hashable, Sendable {
+  case shortcut
+  case recent
+  case mac
+  case result
+
+  init(_ kind: SearchRow.Kind) {
+    switch kind {
+    case .currentPage, .paste: self = .shortcut
+    case .query(_, _, _, let remembered): self = remembered ? .recent : .result
+    case .macTab: self = .mac
+    case .page, .calculator, .browseForMe, .settings: self = .result
+    }
+  }
+}
+
+nonisolated struct SearchRowSection: Identifiable, Equatable, Sendable {
+  struct Entry: Equatable, Sendable {
+    let index: Int
+    let row: SearchRow
+  }
+
+  let group: SearchRowGroup
+  var entries: [Entry]
+
+  var id: String { "section:" + (entries.first?.row.id ?? "") }
+
+  static func split(_ rows: [SearchRow], nearestFirst: Bool) -> [SearchRowSection] {
+    var sections: [SearchRowSection] = []
+    for (index, row) in rows.enumerated() {
+      let group = SearchRowGroup(row.kind)
+      let entry = Entry(index: index, row: row)
+      if sections.last?.group == group {
+        sections[sections.count - 1].entries.append(entry)
+      } else {
+        sections.append(SearchRowSection(group: group, entries: [entry]))
+      }
+    }
+    guard !nearestFirst else { return sections }
+    return sections.reversed().map { SearchRowSection(group: $0.group, entries: $0.entries.reversed()) }
+  }
+}
+
+struct SearchSectionRule: View {
+  let inset: CGFloat
+  let incognito: Bool
+
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.displayScale) private var displayScale
+
+  var body: some View {
+    Rectangle()
+      .fill(SearchInk.color(SearchInk.rule, scheme: scheme, incognito: incognito))
+      .frame(height: 1 / max(displayScale, 1))
+      .padding(.horizontal, inset)
+      .padding(.vertical, RowMetrics.sectionGap)
+      .accessibilityHidden(true)
   }
 }
 
@@ -44,19 +120,21 @@ struct SearchRowView: View, Equatable {
   let incognito: Bool
   let highlighted: Bool
   let wraps: Bool
+  let placement: RowPlacement
   let actions: SearchRowActions
 
   @Environment(\.colorScheme) private var scheme
 
   nonisolated static func == (lhs: SearchRowView, rhs: SearchRowView) -> Bool {
     lhs.row == rhs.row && lhs.typedPrefix == rhs.typedPrefix && lhs.incognito == rhs.incognito
-      && lhs.highlighted == rhs.highlighted && lhs.wraps == rhs.wraps
+      && lhs.highlighted == rhs.highlighted && lhs.wraps == rhs.wraps && lhs.placement == rhs.placement
   }
 
   var body: some View {
     HStack(spacing: 0) {
       Button { actions.open(row) } label: { content }
         .buttonStyle(ArdiaPressStyle(.row, highlighted: highlighted))
+        .containerShape(.rect(cornerRadius: RowMetrics.corner))
         .contextMenu { menu }
         .accessibilityHint(hint)
       if case .currentPage(let url, _) = row.kind {
@@ -64,9 +142,10 @@ struct SearchRowView: View, Equatable {
           .labelStyle(.iconOnly)
           .font(.system(size: RowMetrics.trailingGlyph))
           .foregroundStyle(ink(SearchInk.rowIcon))
-          .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+          .frame(width: RowMetrics.trailingSlot, height: HitTarget.minimum)
           .contentShape(.rect)
           .buttonStyle(.ardiaGlyphOnGlass)
+          .padding(.trailing, placement.accessoryInset)
       }
     }
   }
@@ -74,6 +153,14 @@ struct SearchRowView: View, Equatable {
   private var isBrowseForMe: Bool {
     if case .browseForMe = row.kind { return true }
     return false
+  }
+
+  private var trailingInset: CGFloat {
+    switch row.kind {
+    case .browseForMe, .macTab: placement.accessoryInset
+    case .currentPage: Spacing.hairline
+    case .query, .page, .calculator, .paste, .settings: placement.textTrailing
+    }
   }
 
   private var content: some View {
@@ -85,6 +172,8 @@ struct SearchRowView: View, Equatable {
       incognito: incognito,
       wraps: wraps,
       isAction: isBrowseForMe,
+      leadingInset: placement.leadingInset,
+      trailingInset: trailingInset,
       trailing: trailing
     )
     .accessibilityLabel(accessibilityLabel)
@@ -98,16 +187,18 @@ struct SearchRowView: View, Equatable {
         .textRole(.supporting)
         .fontWeight(.semibold)
         .foregroundStyle(ink(BadgeTone.accent.ink))
+        .frame(width: RowMetrics.trailingSlot)
         .accessibilityHidden(true)
     case .macTab(_, _, let device):
       Image(systemName: "laptopcomputer")
         .font(.system(size: RowMetrics.trailingGlyph))
+        .symbolRenderingMode(.monochrome)
         .foregroundStyle(ink(SearchInk.rowIcon))
+        .frame(width: RowMetrics.trailingSlot)
         .accessibilityLabel(device)
     case .currentPage:
-      Image(systemName: "arrow.up.forward")
+      Image(systemName: placement.fieldBelow ? "arrow.down.backward" : "arrow.up.backward")
         .font(.system(size: RowMetrics.trailingGlyph))
-        .rotationEffect(.degrees(-90))
         .foregroundStyle(ink(SearchInk.rowIcon))
         .accessibilityHidden(true)
     default:
@@ -177,6 +268,8 @@ struct SearchRowLabel<Trailing: View>: View {
   let incognito: Bool
   let wraps: Bool
   var isAction = false
+  let leadingInset: CGFloat
+  let trailingInset: CGFloat
   let trailing: Trailing
 
   @Environment(\.colorScheme) private var scheme
@@ -200,13 +293,12 @@ struct SearchRowLabel<Trailing: View>: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       trailing
     }
-    .padding(.leading, RowMetrics.leadingInset)
-    .padding(.trailing, RowMetrics.trailingInset)
+    .padding(.leading, leadingInset)
+    .padding(.trailing, trailingInset)
     .padding(.vertical, RowMetrics.verticalInset)
     .frame(minHeight: RowMetrics.minHeight)
     .contentShape(.rect)
     .accessibilityElement(children: .combine)
-    .containerShape(.rect(cornerRadius: RowMetrics.corner))
   }
 
   @ViewBuilder
@@ -222,6 +314,7 @@ struct SearchRowLabel<Trailing: View>: View {
     } else if let symbol {
       Image(systemName: symbol)
         .font(.system(size: RowMetrics.symbolSize))
+        .symbolRenderingMode(.monochrome)
         .foregroundStyle(ink(SearchInk.rowIcon))
         .accessibilityHidden(true)
     } else {

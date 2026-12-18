@@ -8,6 +8,25 @@ struct SearchPinActions {
   var share: (String) -> Void
 }
 
+nonisolated struct SearchListScroll: Equatable, Sendable {
+  var scrolls = false
+  var hiddenAbove = false
+
+  static let rest = SearchListScroll()
+
+  init(scrolls: Bool = false, hiddenAbove: Bool = false) {
+    self.scrolls = scrolls
+    self.hiddenAbove = hiddenAbove
+  }
+
+  init(contentHeight: CGFloat, containerHeight: CGFloat, offset: CGFloat, insetTop: CGFloat, insetBottom: CGFloat) {
+    scrolls = contentHeight + insetTop + insetBottom - containerHeight > Self.slack
+    hiddenAbove = offset + insetTop > Self.slack
+  }
+
+  static let slack: CGFloat = 1
+}
+
 struct SearchCompanion: View {
   let query: SearchQuery
   let allowsPins: Bool
@@ -17,8 +36,12 @@ struct SearchCompanion: View {
   let rowActions: SearchRowActions
   let pinActions: SearchPinActions
   let close: () -> Void
+  var scrolled: (SearchListScroll) -> Void = { _ in }
 
   @State private var position = ScrollPosition(idType: String.self)
+  @State private var contentHeight: CGFloat?
+  @State private var scroll = SearchListScroll.rest
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var highlightedID: String? {
     guard let index = query.highlighted, query.rows.indices.contains(index) else { return nil }
@@ -28,6 +51,20 @@ struct SearchCompanion: View {
   private var wraps: Bool { fontScale > LargeTextThreshold.wrapsSearchRows }
 
   private var fieldEdge: Edge { opensDownward ? .top : .bottom }
+
+  private var placement: RowPlacement { opensDownward ? .belowField : .aboveField }
+
+  private var showsPins: Bool { query.showsPins && allowsPins }
+
+  private var estimatedHeight: CGFloat {
+    let pins = showsPins ? query.idle.pins.count : 0
+    let caption = query.showsIncognitoCaption ? 1 : 0
+    return CGFloat(query.rows.count + pins + caption) * RowMetrics.minHeight
+  }
+
+  private var fittedHeight: CGFloat {
+    ((contentHeight ?? estimatedHeight) + SearchGeometry.phoneResultsTop).rounded(.up)
+  }
 
   var body: some View {
     Group {
@@ -42,10 +79,12 @@ struct SearchCompanion: View {
       } else {
         GeometryReader { viewport in
           let edge = min(SearchGeometry.phoneResultsTop, max(viewport.size.height - RowMetrics.minHeight, 0))
+          let fade = min(SearchGeometry.phoneFadeHeight, viewport.size.height / 2)
           scrollingSuggestions
             .contentMargins(.top, edge, for: .scrollContent)
-            .modifier(SearchResultsEdge(height: edge))
+            .modifier(SearchResultsEdge(height: fade, shown: scroll.hiddenAbove))
         }
+        .frame(maxHeight: fittedHeight)
       }
     }
     .onChange(of: highlightedID) { _, id in
@@ -75,11 +114,12 @@ struct SearchCompanion: View {
       if !opensDownward, query.showsIncognitoCaption {
         incognitoCaption.frame(minHeight: RowMetrics.minHeight)
       }
-      if query.showsPins, allowsPins {
+      if showsPins {
         SearchPinsRow(
           pins: query.idle.pins,
           wraps: wraps,
           menusLive: menusLive,
+          placement: placement,
           actions: pinActions
         )
         .transition(.opacity)
@@ -92,6 +132,7 @@ struct SearchCompanion: View {
   private var scrollingSuggestions: some View {
     ScrollView {
       suggestions
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { settle($0) }
     }
     .defaultScrollAnchor(opensDownward ? .top : .bottom)
     .scrollPosition($position)
@@ -100,26 +141,53 @@ struct SearchCompanion: View {
     .scrollIndicators(.hidden)
     .transaction(value: allowsPins) { $0.animation = nil }
     .onTapGesture(perform: close)
+    .onScrollGeometryChange(for: SearchListScroll.self) { geometry in
+      SearchListScroll(
+        contentHeight: geometry.contentSize.height,
+        containerHeight: geometry.containerSize.height,
+        offset: geometry.contentOffset.y,
+        insetTop: geometry.contentInsets.top,
+        insetBottom: geometry.contentInsets.bottom
+      )
+    } action: { _, now in
+      scroll = now
+      scrolled(now)
+    }
+  }
+
+  private func settle(_ height: CGFloat) {
+    guard !opensDownward, height != contentHeight else { return }
+    guard contentHeight != nil else {
+      contentHeight = height
+      return
+    }
+    withAnimation(Motion.snap.animation(reduceMotion: reduceMotion)) { contentHeight = height }
   }
 
   private var rows: some View {
     let typed = query.text
     let highlighted = query.highlighted
     let incognito = query.incognito
-    var ordered = Array(query.rows.enumerated())
-    if !opensDownward { ordered.reverse() }
+    let sections = SearchRowSection.split(query.rows, nearestFirst: opensDownward)
+    let leadsWithRule = showsPins
     return VStack(spacing: 0) {
-      ForEach(ordered, id: \.element.id) { index, row in
-        SearchRowView(
-          row: row,
-          typedPrefix: row.typedPrefixLength(for: typed),
-          incognito: incognito,
-          highlighted: highlighted == index,
-          wraps: wraps,
-          actions: rowActions
-        )
-        .equatable()
-        .accessibilitySortPriority(1 / Double(index + 1))
+      ForEach(sections) { section in
+        if leadsWithRule || section.id != sections.first?.id {
+          SearchSectionRule(inset: placement.leadingInset, incognito: incognito)
+        }
+        ForEach(section.entries, id: \.row.id) { entry in
+          SearchRowView(
+            row: entry.row,
+            typedPrefix: entry.row.typedPrefixLength(for: typed),
+            incognito: incognito,
+            highlighted: highlighted == entry.index,
+            wraps: wraps,
+            placement: placement,
+            actions: rowActions
+          )
+          .equatable()
+          .accessibilitySortPriority(1 / Double(entry.index + 1))
+        }
       }
     }
     .scrollTargetLayout()
@@ -128,8 +196,17 @@ struct SearchCompanion: View {
 
 private struct SearchResultsEdge: ViewModifier {
   let height: CGFloat
+  let shown: Bool
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.colorSchemeContrast) private var contrast
+
+  private static let ramp: [Gradient.Stop] = [
+    .init(color: .clear, location: 0),
+    .init(color: .black.opacity(0.1), location: 0.25),
+    .init(color: .black.opacity(0.5), location: 0.55),
+    .init(color: .black.opacity(0.9), location: 0.85),
+    .init(color: .black, location: 1),
+  ]
 
   func body(content: Content) -> some View {
     if reduceTransparency || contrast == .increased || height == 0 {
@@ -138,28 +215,14 @@ private struct SearchResultsEdge: ViewModifier {
       content
         .mask {
           VStack(spacing: 0) {
-            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-              .frame(height: height)
+            ZStack {
+              LinearGradient(stops: Self.ramp, startPoint: .top, endPoint: .bottom)
+              Color.black.opacity(shown ? 0 : 1)
+            }
+            .frame(height: height)
             Color.black
           }
-        }
-        .overlay(alignment: .top) {
-          Rectangle()
-            .fill(.ultraThinMaterial)
-            .frame(height: height)
-            .mask {
-              LinearGradient(
-                stops: [
-                  .init(color: .clear, location: 0),
-                  .init(color: .black, location: 0.25),
-                  .init(color: .clear, location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-              )
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+          .animation(Motion.fade, value: shown)
         }
     }
   }

@@ -6,7 +6,10 @@ struct SearchPinsRow: View {
   let pins: [OmniboxPin]
   let wraps: Bool
   let menusLive: Bool
+  let placement: RowPlacement
   let actions: SearchPinActions
+
+  @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     VStack(spacing: 0) {
@@ -25,6 +28,7 @@ struct SearchPinsRow: View {
         label(title: pin.title.isEmpty ? SearchRow.host(of: url) : pin.title, url: url)
       }
       .buttonStyle(.ardiaRow)
+      .containerShape(.rect(cornerRadius: RowMetrics.corner))
       .draggableLink(url)
       .contextMenu {
         Button("Open", systemImage: "arrow.up.forward") { actions.open(link) }
@@ -45,6 +49,7 @@ struct SearchPinsRow: View {
         }
         .menuIndicator(.hidden)
         .buttonStyle(.ardiaRow)
+        .containerShape(.rect(cornerRadius: RowMetrics.corner))
         .accessibilityHint("Shows the tabs in this folder.")
       } else {
         folder
@@ -56,12 +61,25 @@ struct SearchPinsRow: View {
     SearchRowLabel(
       title: Text(title),
       detail: nil,
-      symbol: url == nil ? "folder.fill" : nil,
+      symbol: url == nil ? "folder" : nil,
       pageURL: url,
       incognito: false,
       wraps: wraps,
-      trailing: EmptyView()
+      leadingInset: placement.leadingInset,
+      trailingInset: url == nil ? placement.accessoryInset : placement.textTrailing,
+      trailing: disclosure(shown: url == nil)
     )
     .accessibilityLabel(title)
+  }
+
+  @ViewBuilder
+  private func disclosure(shown: Bool) -> some View {
+    if shown {
+      Image(systemName: "chevron.up.chevron.down")
+        .textRole(.tiny)
+        .foregroundStyle(SearchInk.color(SearchInk.tertiary, scheme: scheme, incognito: false))
+        .frame(width: RowMetrics.trailingSlot)
+        .accessibilityHidden(true)
+    }
   }
 }

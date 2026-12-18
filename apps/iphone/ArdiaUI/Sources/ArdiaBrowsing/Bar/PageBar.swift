@@ -58,7 +58,10 @@ struct PageBar: View {
   var body: some View {
     GlassEffectContainer(spacing: GlassTokens.barMergeSpacing) {
       ZStack {
-        row
+        if presentation == .expanded {
+          row
+            .transition(.opacity)
+        }
         if reduceMotion {
           addressShape
             .id(presentation == .folded)
@@ -86,8 +89,6 @@ struct PageBar: View {
   }
 
   private var row: some View {
-    let slide = reduceMotion ? 0 : geometry.sideSlide * 0.5 * fold
-    let scale = reduceMotion ? 1 : 1 - 0.16 * fold
     let nav = geometry.navButton(forward: showsForward)
     let plus = geometry.plusButton
     return ZStack {
@@ -101,7 +102,7 @@ struct PageBar: View {
         }
         .clipShape(.capsule)
         .materializedGlass(true, glass, in: .capsule, clarity: clarity)
-        .position(x: nav.midX + slide, y: nav.midY)
+        .position(x: nav.midX, y: nav.midY)
       plusButton
         .frame(width: plus.width, height: geometry.control)
         .overlay {
@@ -115,13 +116,9 @@ struct PageBar: View {
         .materializedGlass(true, glass, in: .circle, handedOff: hiddenAnchor == .barPlus, clarity: clarity)
         .searchAnchor(.barPlus, shape: .circle, glyph: .symbol("plus"), tint: anchorTint)
         .modifier(MorphID(id: .barPlus, namespace: morph))
-        .position(x: plus.midX - slide, y: plus.midY)
+        .position(x: plus.midX, y: plus.midY)
     }
     .frame(width: geometry.screen.width, height: geometry.screen.height)
-    .scaleEffect(scale, anchor: UnitPoint(x: 0.5, y: geometry.centerY / max(geometry.screen.height, 1)))
-    .opacity(1 - fold)
-    .allowsHitTesting(fold == 0)
-    .accessibilityHidden(fold > 0)
   }
 
   private var plusButton: some View {
