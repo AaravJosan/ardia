@@ -1008,6 +1008,7 @@ impl AppCoordinator {
             EngineEvent::QuitCancelled => self.quit_cancelled_by_engine(),
             EngineEvent::EventsDropped { count, resync } => {
                 log::warn!("the engine dropped {count} events");
+                self.invalidate_autoplay();
                 if resync {
                     self.resync();
                 }
@@ -1494,6 +1495,7 @@ impl AppCoordinator {
                 }
             }
             EngineEvent::Service(service) => match service.topic_kind() {
+                _ if service.topic == "siteSettings.changed" => self.invalidate_autoplay(),
                 _ if service.is_tab_strip() => self.chromium_strip_changed(service),
                 ardia_engine::ServiceTopic::ExtensionsChanged => {
                     self.password_app_extension_changed(&service);
