@@ -1951,20 +1951,20 @@ fn pages(
 pub(crate) fn swipe_handler(
     c: &Chrome,
     width: f32,
+    index: Option<usize>,
 ) -> impl Fn(&gpui::ScrollEvent, &mut Window, &mut App) + 'static {
     let emit = c.emit.clone();
     let window_id = c.window.id.clone();
     let order = c.state.profile_order.clone();
     let current = c.window.profile_id.clone();
-    let enabled = c.window.kind != WindowKind::Incognito && order.len() > 1;
+    let index = index.filter(|_| order.len() > 1);
     let redraw = crate::window::panes::redraw_here_keeping_parts();
     let state = std::sync::Arc::clone(c.state);
     move |event, window, cx| {
-        if !enabled {
+        let Some(index) = index else {
             return;
-        }
+        };
         let now = crate::sidebar::motion_clock::now();
-        let index = order.iter().position(|id| *id == current).unwrap_or(0);
         let (dx, dy) = match event.delta {
             ScrollDelta::Pixels(delta) => {
                 (crate::scale::points(delta.x), crate::scale::points(delta.y))
