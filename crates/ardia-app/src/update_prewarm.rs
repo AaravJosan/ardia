@@ -703,6 +703,7 @@ struct State {
     started: BTreeSet<StagedCopy>,
     running: Option<StagedCopy>,
     completed: Option<(StagedCopy, Instant)>,
+    retry_refresh: Option<StagedCopy>,
     last_intent: Option<Instant>,
     generation: u64,
     epoch: u64,
@@ -827,6 +828,7 @@ impl Prewarmer {
                 started: BTreeSet::new(),
                 running: None,
                 completed: None,
+                retry_refresh: None,
                 last_intent: None,
                 generation: 0,
                 epoch: 0,
@@ -1102,9 +1104,7 @@ impl Prewarmer {
                 .filter_map(|slot| slot.take_for_reject().map(|job| (slot, job)))
                 .collect()
         };
-        state.generation = state.generation.wrapping_add(1);
-        state.running = Some(copy.clone());
-        state.completed = None;
+        state.begin_attempt(copy);
         let replaced = state.attempt.replace(Arc::clone(&attempt));
         if let Some(replaced) = &replaced {
             replaced.request_stop();
@@ -1186,10 +1186,7 @@ impl Prewarmer {
     fn reject(&'static self) {
         let (attempt, rejected) = {
             let mut state = self.state.lock();
-            state.running = None;
-            state.completed = None;
-            state.generation = state.generation.wrapping_add(1);
-            state.epoch = state.epoch.wrapping_add(1);
+            state.invalidate_attempts();
             state.installing = None;
             let waiting = state.drain_waiting();
             let rejected: Vec<(Arc<PendingSlot>, InstallCallback)> = waiting
@@ -1215,10 +1212,7 @@ impl Prewarmer {
     fn stop(&self) {
         let (attempt, waiting) = {
             let mut state = self.state.lock();
-            state.running = None;
-            state.completed = None;
-            state.generation = state.generation.wrapping_add(1);
-            state.epoch = state.epoch.wrapping_add(1);
+            state.invalidate_attempts();
             let waiting = state.drain_waiting();
             (state.attempt.take(), waiting)
         };
@@ -1296,6 +1290,7 @@ impl Prewarmer {
             if status == 0 && ended {
                 let mut state = self.state.lock();
                 if state.generation == generation {
+                    state.retry_refresh = None;
                     state.completed = Some((copy, Instant::now()));
                 }
             }
@@ -2213,6 +2208,67 @@ mod tests {
         assert!(!guard.blocks(&state, &copy));
         state.epoch += 1;
         assert!(guard.blocks(&state, &copy));
+    }
+
+    #[test]
+    fn failed_intent_refresh_keeps_only_the_same_copy_eligible_after_cooldown() {
+        let prewarmer = Prewarmer::new();
+        let copy = parked_copy();
+        let done = Instant::now();
+        let stale = done + STALE_AFTER;
+        let intent = |at| ClaimGuard::intent(&mut prewarmer.state.lock(), &copy.version, at);
+        prewarmer.state.lock().completed = Some((copy.clone(), done));
+        let mut refresh = intent(stale).unwrap();
+        let install = Arc::new(PendingSlot::new(Box::new(|_| {})));
+        for attempt in 1..=2 {
+            let claimed = prewarmer
+                .claim(&copy, Attempt::unstarted(copy.version.clone()), refresh)
+                .unwrap();
+            let due = stale + STALE_AFTER * attempt;
+            assert!(intent(due).is_none());
+            prewarmer.finish(claimed.generation, true);
+            assert!(prewarmer.state.lock().completed.is_none());
+            assert!(!guard(None, Some(&install)).blocks(&prewarmer.state.lock(), &copy));
+            assert!(intent(due - Duration::from_nanos(1)).is_none());
+            refresh = intent(due).expect("failed refresh can retry after its cooldown");
+            assert!(!refresh.blocks(&prewarmer.state.lock(), &copy));
+        }
+        let mut replacement = copy.clone();
+        replacement.executable_modified += Duration::from_secs(1);
+        assert!(refresh.blocks(&prewarmer.state.lock(), &replacement));
+        let claimed = prewarmer
+            .claim(
+                &replacement,
+                Attempt::unstarted(copy.version.clone()),
+                ClaimGuard::default(),
+            )
+            .unwrap();
+        prewarmer.finish(claimed.generation, true);
+        assert!(refresh.blocks(&prewarmer.state.lock(), &copy));
+        assert!(intent(stale + STALE_AFTER * 3).is_none());
+    }
+
+    #[test]
+    fn failed_refresh_cannot_revive_after_shutdown_or_rejection() {
+        for reject in [false, true] {
+            let prewarmer = fresh_prewarmer();
+            let copy = parked_copy();
+            let done = Instant::now();
+            prewarmer.state.lock().completed = Some((copy.clone(), done));
+            let intent = |at| ClaimGuard::intent(&mut prewarmer.state.lock(), &copy.version, at);
+            let refresh = intent(done + STALE_AFTER).unwrap();
+            let claimed = prewarmer
+                .claim(&copy, Attempt::unstarted(copy.version.clone()), refresh)
+                .unwrap();
+            prewarmer.finish(claimed.generation, true);
+            if reject {
+                prewarmer.reject();
+            } else {
+                prewarmer.stop();
+            }
+            assert!(intent(done + STALE_AFTER * 2).is_none());
+            assert!(refresh.blocks(&prewarmer.state.lock(), &copy));
+        }
     }
 
     #[test]
