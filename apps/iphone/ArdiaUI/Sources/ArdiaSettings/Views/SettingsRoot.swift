@@ -73,7 +73,6 @@ private struct SettingsStack: View {
     ToolbarItem(placement: .confirmationAction) {
       Button(String(localized: "Done")) { model.send(.dismissSheet) }
         .fontWeight(.semibold)
-        .tint(SemanticColor.accent.color)
     }
     .sharedBackgroundVisibility(.hidden)
   }
@@ -116,6 +115,7 @@ struct SettingsPageView: View {
   var body: some View {
     switch page {
     case .general: GeneralPage(services: services)
+    case .privacy: PrivacyPage(services: services)
     case .tabs: TabsPage(services: services)
     case .pictureInPicture: PictureInPicturePage(services: services)
     case .search: SearchPage(services: services)
@@ -123,6 +123,7 @@ struct SettingsPageView: View {
     case .siteSearches: CustomSiteSearchesPage(core: model.core)
     case .experimental: ExperimentalPage(services: services)
     case .appearance: AppearancePage(services: services)
+    case .startPage: StartPageSettingsPage()
     case .appIcon: AppIconPage(services: services)
     case .theme: ThemePage(services: services)
     case .siteSettings: SiteSettingsRootPage(services: services)
@@ -226,7 +227,6 @@ struct SettingsHome: View {
         .accessibilityHidden(true)
       TextField("Search Settings", text: $query)
         .foregroundStyle(SemanticColor.text.scheme.style)
-        .tint(SemanticColor.accent.color)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .submitLabel(.search)

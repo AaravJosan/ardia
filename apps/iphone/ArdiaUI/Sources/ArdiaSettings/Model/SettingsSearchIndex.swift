@@ -10,12 +10,14 @@ public struct SettingsSearchIndex: SettingsSearching {
     let notifications = services.notifications.kinds(offers).map(\.title).joined(separator: " ")
     var nested = [
       SettingsRootRow(page: .defaultBrowser),
+      SettingsRootRow(page: .airTraffic, keywords: "links rules spaces incognito"),
       SettingsRootRow(page: .notifications, keywords: "alerts " + notifications),
       SettingsRootRow(page: .clearData, keywords: "privacy delete history cookies cache archived tabs time range"),
       SettingsRootRow(page: .whatsSent, keywords: "privacy telemetry anonymous usage stats analytics crashes"),
       SettingsRootRow(page: .about, keywords: "version build release notes source code"),
       SettingsRootRow(page: .licenses),
       SettingsRootRow(page: .theme, keywords: "edit colors brightness direction intensity pass-through blur noise texture effects"),
+      SettingsRootRow(page: .startPage, keywords: "sections reading list bookmarks history"),
       SettingsRootRow(page: .appIcon),
       SettingsRootRow(page: .searchEngine, keywords: engines),
       SettingsRootRow(page: .siteSearches, keywords: "add custom shortcuts keywords"),

@@ -137,9 +137,9 @@ struct LicensesPage: View {
 
   var body: some View {
     Form {
-      ForEach(Self.credits, id: \.0) { credit in
-        Section(credit.0) {
-          LabeledContent(String(localized: "License"), value: credit.1)
+      Section {
+        ForEach(Self.credits, id: \.0) { credit in
+          LabeledContent(credit.0, value: credit.1)
         }
       }
     }

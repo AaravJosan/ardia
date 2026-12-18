@@ -23,9 +23,6 @@ struct GeneralPage: View {
         if SettingsPage.defaultBrowser.isOffered(services.offers) {
           SettingsPageLink(page: .defaultBrowser)
         }
-        SettingsPageLink(page: .notifications)
-      }
-      Section {
         Picker(selection: services.choiceBinding(.appLinks, as: AppLinks.self)) {
           ForEach(AppLinks.allCases) { Text($0.title).tag($0) }
         } label: {
@@ -33,34 +30,84 @@ struct GeneralPage: View {
         }
         .pickerStyle(.menu)
         .tint(SemanticColor.supporting.color)
+        SettingsPageLink(page: .airTraffic)
+      } header: {
+        Text("Links")
       } footer: {
         Text(SettingsCopy.linksFooter)
           .textRole(.tiny)
       }
-      GlobalBrowsingSections(services: services)
+      Section(String(localized: "Browsing")) {
+        Picker(selection: services.choiceBinding(.swipeNavigation, as: SwipeNavigation.self)) {
+          ForEach(SwipeNavigation.allCases) { Text($0.title).tag($0) }
+        } label: {
+          TileLabel(title: String(localized: "Swipe to Navigate"), systemImage: "hand.draw.fill", tint: SettingsTint.blue)
+        }
+        .pickerStyle(.menu)
+        .tint(SemanticColor.supporting.color)
+        Toggle(isOn: services.binding(.collapseBottomBar)) {
+          TileLabel(title: String(localized: "Collapse Bottom Bar"), systemImage: "chevron.down.square.fill", tint: SettingsTint.blue)
+        }
+        Picker(selection: services.choiceBinding(.nightShade, as: NightShadeMode.self)) {
+          ForEach(NightShadeMode.allCases) { Text($0.title).tag($0) }
+        } label: {
+          TileLabel(title: String(localized: "Night Shade"), systemImage: "moon.fill", tint: SettingsTint.indigo)
+        }
+        .pickerStyle(.menu)
+        .tint(SemanticColor.supporting.color)
+        SettingsPageLink(page: .notifications)
+        if services.offers.pinchToSummarize {
+          Toggle(isOn: services.binding(.pageSummaries)) {
+            TileLabel(title: String(localized: "Pinch to Summarize"), systemImage: "sparkles", tint: SettingsTint.purple)
+          }
+        }
+      }
+      Section(String(localized: "About")) {
+        SettingsActionRow(title: String(localized: "Set Up Ardia Again"), systemImage: "arrow.counterclockwise") { actions.run(.setUpAgain) }
+        SettingsPageLink(page: .about)
+      }
+    }
+    .settingsChrome(SettingsPage.general.title)
+  }
+}
+
+struct PrivacyPage: View {
+  let services: any SettingsServices
+
+  var body: some View {
+    Form {
+      Section(String(localized: "Content Blocking")) {
+        Toggle(isOn: services.binding(.blockingAds)) {
+          TileLabel(title: String(localized: "Block Ads"), systemImage: "hand.raised.fill", tint: SettingsTint.red)
+        }
+        Toggle(isOn: services.binding(.blockingTrackers)) {
+          TileLabel(title: String(localized: "Block Trackers"), systemImage: "eye.slash.fill", tint: SettingsTint.purple)
+        }
+        Toggle(isOn: services.binding(.blockingCookieBanners)) {
+          TileLabel(title: String(localized: "Block Cookie Banners"), systemImage: "rectangle.slash.fill", tint: SettingsTint.orange)
+        }
+        SettingsPageLink(page: .filterLists, value: services.filterLists.filter(\.isOn).count.formatted())
+        SettingsPageLink(page: .trustedSites, value: SettingsCopy.trustedValue(services.trustedHosts))
+      }
       Section {
         SettingsPageLink(page: .clearData)
         Toggle(isOn: services.binding(.clearDataOnExit)) {
           TileLabel(title: String(localized: "Clear Data on Exit"), systemImage: "rectangle.portrait.and.arrow.right", tint: SettingsTint.red)
         }
       } header: {
-        Text("Privacy")
+        Text("Browsing Data")
       } footer: {
         Text(SettingsCopy.clearOnExitDetail)
           .textRole(.tiny)
       }
-      Section {
+      Section(String(localized: "Usage Stats")) {
         Toggle(isOn: services.binding(.telemetrySharing)) {
           TileLabel(title: String(localized: "Share Anonymous Usage Stats"), systemImage: "chart.bar.fill", tint: SettingsTint.blue)
         }
         SettingsPageLink(page: .whatsSent)
       }
-      Section {
-        SettingsActionRow(title: String(localized: "Set Up Ardia Again"), systemImage: "arrow.counterclockwise") { actions.run(.setUpAgain) }
-        SettingsPageLink(page: .about)
-      }
     }
-    .settingsChrome(SettingsPage.general.title)
+    .settingsChrome(SettingsPage.privacy.title)
   }
 }
 
@@ -71,21 +118,16 @@ struct TabsPage: View {
   var body: some View {
     Form {
       Section {
-        Picker(String(localized: "Tab View"), selection: Binding(
+        Picker(selection: Binding(
           get: { services.bool(.deckGrid) ? TabViewStyle.grid : .stack },
           set: { services.setBool(.deckGrid, $0 == .grid) }
         )) {
-          ForEach(TabViewStyle.allCases) { style in
-            TileLabel(title: style.title, systemImage: style == .grid ? "square.grid.2x2.fill" : "square.stack.fill", tint: SettingsTint.orange)
-              .tag(style)
-          }
+          ForEach(TabViewStyle.allCases) { Text($0.title).tag($0) }
+        } label: {
+          TileLabel(title: String(localized: "Tab View"), systemImage: services.bool(.deckGrid) ? "square.grid.2x2.fill" : "square.stack.fill", tint: SettingsTint.orange)
         }
-        .pickerStyle(.inline)
-        .labelsHidden()
-      } header: {
-        Text("Tab View")
-      }
-      Section {
+        .pickerStyle(.menu)
+        .tint(SemanticColor.supporting.color)
         Picker(selection: services.choiceBinding(.autoArchiveInterval, as: TabArchiveInterval.self)) {
           ForEach(TabArchiveInterval.allCases) { Text($0.title).tag($0) }
         } label: {
@@ -171,8 +213,6 @@ struct SearchPage: View {
         Toggle(isOn: services.binding(.searchSuggestions)) {
           TileLabel(title: String(localized: "Search Engine Suggestions"), systemImage: "text.magnifyingglass", tint: SettingsTint.blue)
         }
-      }
-      Section {
         SettingsPageLink(page: .siteSearches, value: SiteSearchCopy.summary(siteSearchCount))
       } footer: {
         Text(SiteSearchCopy.footer)

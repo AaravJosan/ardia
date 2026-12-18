@@ -51,11 +51,13 @@ import Testing
 @Suite struct SettingsRoutesTests {
   @Test func rootRowsFollowOffersInOneList() {
     let all = SettingsRootRow.rows(SettingsOffers(experimental: true)).map(\.page)
-    #expect(all == [.sync, .general, .passwords, .tabs, .appearance, .search, .pictureInPicture, .siteSettings, .airTraffic, .experimental])
+    #expect(all == [.sync, .general, .appearance, .tabs, .search, .privacy, .passwords, .siteSettings, .pictureInPicture])
     let bare = SettingsRootRow.rows(SettingsOffers(sync: false, pictureInPicture: false)).map(\.page)
-    #expect(bare == [.general, .tabs, .appearance, .search, .siteSettings, .airTraffic])
+    #expect(bare == [.general, .appearance, .tabs, .search, .privacy, .siteSettings])
     #expect(SettingsPage.siteSettings.title == "Site Settings")
     #expect(SettingsPage(name: "notifications") == .notifications)
+    #expect(SettingsPage(name: "privacy") == .privacy)
+    #expect(SettingsPage(name: "startPage") == .startPage)
     #expect(NotificationsState().kinds(SettingsOffers(sync: false)) == [.downloads])
     #expect(NotificationsState().kinds(SettingsOffers()) == [.downloads, .macTabs])
   }
@@ -92,14 +94,16 @@ import Testing
 
   @Test func globalBrowsingSearchUsesGeneralAndSitePermissionsStaySeparate() {
     let index = SettingsSearchIndex(services: DemoSettingsServices())
-    #expect(index.matches("block trackers").map(\.page) == [.general])
+    #expect(index.matches("block trackers").map(\.page) == [.privacy])
     #expect(index.matches("swipe to navigate").map(\.page) == [.general])
     #expect(index.matches("camera permissions").map(\.page) == [.siteSettings])
     #expect(SettingsPage.siteSettings.parents.isEmpty)
-    #expect(index.suggestions(for: "general filter lists").first?.page == "filterLists")
-    #expect(index.suggestions(for: "trusted sites").first?.path == "Settings › General")
-    #expect(index.suggestions(for: "easylist").first?.path == "Settings › General › Filter Lists")
-    #expect(SettingsPage.myFilters.parents == [.general, .filterLists])
+    #expect(SettingsPage.airTraffic.parents == [.general])
+    #expect(SettingsPage.startPage.parents == [.appearance])
+    #expect(index.suggestions(for: "privacy filter lists").first?.page == "filterLists")
+    #expect(index.suggestions(for: "trusted sites").first?.path == "Settings › Privacy")
+    #expect(index.suggestions(for: "easylist").first?.path == "Settings › Privacy › Filter Lists")
+    #expect(SettingsPage.myFilters.parents == [.privacy, .filterLists])
   }
 
   @Test func pageNamesRoundTrip() {

@@ -139,6 +139,9 @@ struct AirTrafficRuleEditor: View {
               .submitLabel(.done)
               .focused($textFocused)
           }
+          Toggle(isOn: $draft.enabled) {
+            TileLabel(title: String(localized: "Enabled"), systemImage: "power", tint: SettingsTint.green)
+          }
         } header: {
           Text("When a Link")
         } footer: {
@@ -163,11 +166,6 @@ struct AirTrafficRuleEditor: View {
           .labelsHidden()
         } header: {
           Text("Open In")
-        }
-        Section {
-          Toggle(isOn: $draft.enabled) {
-            TileLabel(title: String(localized: "Enabled"), systemImage: "power", tint: SettingsTint.green)
-          }
         }
         if !draft.isNew {
           Section {

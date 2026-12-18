@@ -116,7 +116,7 @@ public struct BrowsingRoot: View {
         pillShift: BarGeometry.pillShift(besideShowing: miniPlayerState(presentation: presentation) == .beside),
         tabCount: line.count,
         recentTabs: tabs.recentTabs(excluding: core.id, scope: model.spaceScope),
-        tint: nil,
+        tint: SpaceInk.glassTint(for: model.spaceLook, incognito: page.isPrivate),
         lineColor: SpaceInk.loadingLine(for: model.spaceLook, dark: barScheme(shown.state) == .dark, incognito: page.isPrivate),
         hiddenAnchor: model.shell.search?.anchor,
         downloads: session.downloads,

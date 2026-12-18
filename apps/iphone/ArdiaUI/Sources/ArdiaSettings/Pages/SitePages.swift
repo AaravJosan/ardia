@@ -55,45 +55,6 @@ struct SiteSettingsRootPage: View {
   }
 }
 
-struct GlobalBrowsingSections: View {
-  let services: any SettingsServices
-
-  var body: some View {
-    Section(String(localized: "Content Blocking")) {
-      Toggle(isOn: services.binding(.blockingAds)) {
-        TileLabel(title: String(localized: "Block Ads"), systemImage: "hand.raised.fill", tint: SettingsTint.red)
-      }
-      Toggle(isOn: services.binding(.blockingTrackers)) {
-        TileLabel(title: String(localized: "Block Trackers"), systemImage: "eye.slash.fill", tint: SettingsTint.purple)
-      }
-      Toggle(isOn: services.binding(.blockingCookieBanners)) {
-        TileLabel(title: String(localized: "Block Cookie Banners"), systemImage: "rectangle.slash.fill", tint: SettingsTint.orange)
-      }
-      SettingsPageLink(page: .filterLists, value: services.filterLists.filter(\.isOn).count.formatted())
-      SettingsPageLink(page: .trustedSites, value: SettingsCopy.trustedValue(services.trustedHosts))
-    }
-    Section(String(localized: "Browsing")) {
-      Picker(selection: services.choiceBinding(.nightShade, as: NightShadeMode.self)) {
-        ForEach(NightShadeMode.allCases) { Text($0.title).tag($0) }
-      } label: {
-        TileLabel(title: String(localized: "Night Shade"), systemImage: "moon.fill", tint: SettingsTint.indigo)
-      }
-      .pickerStyle(.menu)
-      .tint(SemanticColor.supporting.color)
-      Picker(selection: services.choiceBinding(.swipeNavigation, as: SwipeNavigation.self)) {
-        ForEach(SwipeNavigation.allCases) { Text($0.title).tag($0) }
-      } label: {
-        TileLabel(title: String(localized: "Swipe to Navigate"), systemImage: "hand.draw.fill", tint: SettingsTint.blue)
-      }
-      .pickerStyle(.menu)
-      .tint(SemanticColor.supporting.color)
-      Toggle(isOn: services.binding(.collapseBottomBar)) {
-        TileLabel(title: String(localized: "Collapse Bottom Bar"), systemImage: "chevron.down.square.fill", tint: SettingsTint.blue)
-      }
-    }
-  }
-}
-
 public struct CurrentSiteSettings: View {
   let source: any PageMenuSource
   let site: PageMenuSite
@@ -587,12 +548,14 @@ struct FilterListsPage: View {
 
   var body: some View {
     Form {
-      SettingsHeroView(title: SettingsPage.filterLists.title, subtitle: StatusLine(SettingsCopy.filterSummary(services.filterLists)), systemImage: "shield.lefthalf.filled", tint: SettingsTint.teal) { EmptyView() }
-      Section {
-        SettingsActionRow(title: String(localized: "Update Now"), systemImage: "arrow.clockwise", busyTitle: String(localized: "Updating Lists…"), isBusy: services.isBusy.contains(.updatingLists)) { actions.run(.updateLists) }
-      } footer: {
-        Text("Tap Update Now to refresh custom lists.")
-          .textRole(.tiny)
+      SettingsHeroView(title: SettingsPage.filterLists.title, subtitle: StatusLine(SettingsCopy.filterSummary(services.filterLists)), systemImage: "shield.lefthalf.filled", tint: SettingsTint.teal) {
+        Button { actions.run(.updateLists) } label: {
+          Label(services.isBusy.contains(.updatingLists) ? String(localized: "Updating Lists…") : String(localized: "Update Now"), systemImage: "arrow.clockwise")
+            .textRole(.label)
+        }
+        .buttonStyle(.ardia(.secondary))
+        .loading(services.isBusy.contains(.updatingLists))
+        .padding(.top, Spacing.tight)
       }
       ForEach(groups, id: \.self) { group in
         Section(group) {
@@ -606,12 +569,16 @@ struct FilterListsPage: View {
         }
       }
       Section {
-        SettingsActionRow(title: String(localized: "Add a List…"), systemImage: "plus") { adding = true }
         SettingsPageLink(page: .myFilters, value: SettingsCopy.myFiltersValue(services.myFilters))
         SettingsActionRow(title: String(localized: "Restore Defaults…"), systemImage: "arrow.counterclockwise", role: .destructive) { restoring = true }
       }
     }
     .settingsChrome(SettingsPage.filterLists.title, hero: true)
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button(String(localized: "Add a List"), systemImage: "plus") { adding = true }
+      }
+    }
     .refreshable { _ = await actions.runAndWait(.updateLists) }
     .confirmationDialog(String(localized: "Restore Default Filter Lists?"), isPresented: $restoring, titleVisibility: .visible) {
       Button(String(localized: "Restore Defaults"), role: .destructive) { actions.run(.restoreDefaultLists) }
@@ -740,11 +707,12 @@ struct FilterListPage: View {
             LabeledContent(String(localized: "Last Updated"), value: list.lastUpdated ?? String(localized: "Never"))
             LabeledContent(String(localized: "Rules"), value: list.rules.formatted())
             if list.skipped > 0 { LabeledContent(String(localized: "Skipped"), value: list.skipped.formatted()) }
+            VStack(alignment: .leading, spacing: Spacing.hairline) {
+              Text("Source")
+              Text(list.source).textRole(.tiny).foregroundStyle(SemanticColor.supporting.scheme.style).textSelection(.enabled)
+            }
           } footer: {
             if list.skipped > 0 { Text("Some rules need features Safari can’t run.").textRole(.tiny) }
-          }
-          Section(String(localized: "Source")) {
-            Text(list.source).textRole(.tiny).foregroundStyle(SemanticColor.supporting.scheme.style).textSelection(.enabled)
           }
           if list.isCustom {
             Section {

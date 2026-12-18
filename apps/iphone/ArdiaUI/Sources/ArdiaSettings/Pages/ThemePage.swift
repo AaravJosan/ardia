@@ -21,8 +21,6 @@ struct ThemePage: View {
         ThemePreview(look: model.spaceLook, drawing: locked ? model.spaceLook.theme(dark: dark) : theme?.drawing, dark: dark)
           .listRowInsets(EdgeInsets())
           .accessibilityIdentifier("themePreview")
-      } header: {
-        Text("Preview")
       } footer: {
         if locked { Text("Following your Mac’s theme.").textRole(.tiny) }
       }
@@ -64,11 +62,20 @@ struct ThemePage: View {
                 DirectionDial(angle: theme.angle) { apply(.angle($0), settle: $1, to: theme, dark: dark) }
               }
             }
+            Picker(selection: Binding(get: { theme.mode }, set: { apply(.mode($0), settle: true, to: theme, dark: dark) })) {
+              ForEach(ThemeMode.allCases) { Text($0.title).tag($0) }
+            } label: {
+              TileLabel(title: String(localized: "Mode"), systemImage: "circle.lefthalf.filled", tint: SettingsTint.indigo)
+            }
+            .pickerStyle(.menu)
           } header: {
             Text("Colors")
           } footer: {
             if let editsDark = theme.editsDark {
               Text(editsDark ? "Separate light and dark looks. Editing keeps the dark one." : "Separate light and dark looks. Editing keeps the light one.")
+                .textRole(.tiny)
+            } else if theme.keptReadable {
+              Text(dark ? "Kept dark so text stays readable." : "Kept light so text stays readable.")
                 .textRole(.tiny)
             }
           }
@@ -82,21 +89,6 @@ struct ThemePage: View {
               TileLabel(title: String(localized: "Texture"), systemImage: "square.grid.3x3.fill", tint: SettingsTint.purple)
             }
             .pickerStyle(.menu)
-          }
-          Section {
-            Picker(selection: Binding(get: { theme.mode }, set: { apply(.mode($0), settle: true, to: theme, dark: dark) })) {
-              ForEach(ThemeMode.allCases) { Text($0.title).tag($0) }
-            } label: {
-              TileLabel(title: String(localized: "Mode"), systemImage: "circle.lefthalf.filled", tint: SettingsTint.indigo)
-            }
-            .pickerStyle(.menu)
-          } header: {
-            Text("Appearance")
-          } footer: {
-            if theme.keptReadable {
-              Text(dark ? "Kept dark so text stays readable." : "Kept light so text stays readable.")
-                .textRole(.tiny)
-            }
           }
         }
         .disabled(locked)

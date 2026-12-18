@@ -28,6 +28,16 @@ struct SyncPage: View {
           }
           .buttonStyle(.ardia(.primary, fullWidth: true))
           .padding(.top, Spacing.tight)
+        } else if sync.isEnabled && sync.attention != .reset {
+          Button {
+            Task { await syncNow() }
+          } label: {
+            Label(services.isBusy.contains(.syncing) ? String(localized: "Syncing…") : String(localized: "Sync Now"), systemImage: "arrow.triangle.2.circlepath")
+              .textRole(.label)
+          }
+          .buttonStyle(.ardia(.secondary))
+          .loading(services.isBusy.contains(.syncing))
+          .padding(.top, Spacing.tight)
         }
       }
       if sync.passwordsLeftOnPhone {
@@ -90,11 +100,6 @@ struct SyncPage: View {
 
   @ViewBuilder
   private var connected: some View {
-    Section {
-      SettingsActionRow(title: String(localized: "Sync Now"), systemImage: "arrow.triangle.2.circlepath", busyTitle: String(localized: "Syncing…"), isBusy: services.isBusy.contains(.syncing)) {
-        Task { await syncNow() }
-      }
-    }
     if !sync.devices.isEmpty {
       Section(String(localized: "Devices")) {
         ForEach(sync.devices) { device in
@@ -119,23 +124,21 @@ struct SyncPage: View {
       .textInputAutocapitalization(.words)
       .submitLabel(.done)
       .onSubmit(saveName)
-    } header: {
-      Text("This iPhone’s Name")
-    } footer: {
-      Text("Shown on your Mac.")
-        .textRole(.tiny)
-    }
-    Section {
-      LabeledContent {
-        Text(sync.folderName ?? String(localized: "Ardia Sync"))
-      } label: {
-        TileLabel(title: String(localized: "Folder"), systemImage: "folder.fill", tint: SettingsTint.blue)
+      Button { actions.run(.chooseFolder) } label: {
+        LabeledContent {
+          Text(sync.folderName ?? String(localized: "Ardia Sync"))
+            .foregroundStyle(SemanticColor.supporting.scheme.style)
+        } label: {
+          TileLabel(title: String(localized: "Folder"), systemImage: "folder.fill", tint: SettingsTint.blue)
+            .foregroundStyle(SemanticColor.text.scheme.style)
+        }
+        .contentShape(.rect)
       }
-      SettingsActionRow(title: String(localized: "Change Folder…"), systemImage: "folder.badge.gearshape") { actions.run(.chooseFolder) }
+      .buttonStyle(.ardiaRow)
     } header: {
-      Text("Sync Folder")
+      Text("This iPhone")
     } footer: {
-      Text("Encrypted so only your devices can read it.")
+      Text("Shown on your Mac. Encrypted so only your devices can read it.")
         .textRole(.tiny)
     }
     Section {

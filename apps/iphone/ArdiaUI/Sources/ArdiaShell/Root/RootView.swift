@@ -24,6 +24,11 @@ public struct RootView: View {
     self.features = features
   }
 
+  private var profileTint: Color {
+    let dark = model.preferredDark ?? (colorScheme == .dark)
+    return RGBA(SpaceInk.accent(for: model.spaceLook, dark: dark).ink).color
+  }
+
   public var body: some View {
     ZStack {
       if !model.shell.isOnboarding {
@@ -63,6 +68,7 @@ public struct RootView: View {
       .accessibilityHidden(true)
     }
     .privacyCover(model)
+    .tint(profileTint)
     .environment(model)
     .environment(\.haptics, model.haptics)
     .environment(\.searchMorphNamespace, searchMorph)
@@ -71,6 +77,7 @@ public struct RootView: View {
       features.sheet(route)
         .modifier(ZoomFromSource(source: model.presentationSource(for: .sheet(route)), namespace: presentationMorph))
         .privacyCover(model)
+        .tint(profileTint)
         .environment(model)
         .environment(\.haptics, model.haptics)
         .preferredColorScheme(model.preferredDark.map { $0 ? .dark : .light })
@@ -80,6 +87,7 @@ public struct RootView: View {
       features.cover(route)
         .modifier(ZoomFromSource(source: model.presentationSource(for: .cover(route)), namespace: presentationMorph))
         .privacyCover(model)
+        .tint(profileTint)
         .environment(model)
         .environment(\.haptics, model.haptics)
         .preferredColorScheme(model.preferredDark.map { $0 ? .dark : .light })

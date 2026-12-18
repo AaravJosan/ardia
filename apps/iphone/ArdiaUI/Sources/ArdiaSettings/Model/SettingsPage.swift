@@ -2,6 +2,7 @@ import Foundation
 
 nonisolated public enum SettingsPage: Hashable, Sendable {
   case general
+  case privacy
   case tabs
   case pictureInPicture
   case search
@@ -9,6 +10,7 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
   case siteSearches
   case experimental
   case appearance
+  case startPage
   case appIcon
   case theme
   case siteSettings
@@ -30,6 +32,7 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
 
   private static let named: [String: SettingsPage] = [
     "general": .general,
+    "privacy": .privacy,
     "tabs": .tabs,
     "pictureInPicture": .pictureInPicture,
     "search": .search,
@@ -37,6 +40,7 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     "siteSearches": .siteSearches,
     "experimental": .experimental,
     "appearance": .appearance,
+    "startPage": .startPage,
     "appIcon": .appIcon,
     "theme": .theme,
     "siteSettings": .siteSettings,
@@ -73,10 +77,11 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
 
   var parents: [SettingsPage] {
     switch self {
-    case .defaultBrowser, .notifications, .filterLists, .trustedSites, .clearData, .whatsSent, .about: [.general]
-    case .myFilters, .filterList: [.general, .filterLists]
+    case .defaultBrowser, .notifications, .airTraffic, .about: [.general]
+    case .filterLists, .trustedSites, .clearData, .whatsSent: [.privacy]
+    case .myFilters, .filterList: [.privacy, .filterLists]
     case .licenses: [.general, .about]
-    case .appIcon, .theme: [.appearance]
+    case .appIcon, .theme, .startPage: [.appearance]
     case .searchEngine, .siteSearches: [.search]
     case .syncConnect: [.sync]
     case .syncWords: [.sync, .syncConnect]
@@ -87,6 +92,7 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
   public var title: String {
     switch self {
     case .general: String(localized: "General")
+    case .privacy: String(localized: "Privacy")
     case .tabs: String(localized: "Tabs")
     case .pictureInPicture: String(localized: "Picture in Picture")
     case .search: String(localized: "Search")
@@ -94,6 +100,7 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     case .siteSearches: SiteSearchCopy.title
     case .experimental: String(localized: "Experimental")
     case .appearance: String(localized: "Appearance")
+    case .startPage: String(localized: "Start Page")
     case .appIcon: String(localized: "App Icon")
     case .theme: String(localized: "Theme")
     case .siteSettings: String(localized: "Site Settings")
@@ -119,9 +126,11 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     switch self {
     case .sync: ("macbook.and.iphone", "blue")
     case .general: ("gearshape.fill", "neutral")
+    case .privacy: ("hand.raised.fill", "blue")
     case .passwords: ("key.fill", "green")
     case .tabs: ("square.on.square.fill", "orange")
     case .appearance: ("circle.lefthalf.filled", "indigo")
+    case .startPage: ("sparkles.rectangle.stack.fill", "indigo")
     case .search: ("magnifyingglass", "blue")
     case .pictureInPicture: ("pip.fill", "green")
     case .siteSettings: ("globe", "teal")
@@ -175,15 +184,14 @@ nonisolated public struct SettingsRootRow: Hashable, Sendable, Identifiable {
   public static func rows(_ offers: SettingsOffers) -> [SettingsRootRow] {
     [
       SettingsRootRow(page: .sync, keywords: "devices folder name iCloud Drive stop syncing"),
-      SettingsRootRow(page: .general, keywords: "open app links in content blocking blockers adblock ads trackers cookie banners browsing night shade swipe to navigate collapse bottom bar privacy clear data on exit share anonymous usage stats set up Ardia again"),
-      SettingsRootRow(page: .passwords, keywords: "autofill fill save logins face ID passcode never saved sites"),
+      SettingsRootRow(page: .general, keywords: "open app links in browsing night shade swipe to navigate collapse bottom bar set up Ardia again" + (offers.pinchToSummarize ? " pinch to summarize summary" : "")),
+      SettingsRootRow(page: .appearance, keywords: "color light dark mode interface style glass clarity classic match bar to page tint new tab menu start page"),
       SettingsRootRow(page: .tabs, keywords: "tab view grid stack archive inactive archived export open"),
-      SettingsRootRow(page: .appearance, keywords: "color light dark mode interface style glass clarity classic match bar to page tint new tab menu start page sections wallpaper backdrop"),
       SettingsRootRow(page: .search, keywords: "engine suggestions"),
-      SettingsRootRow(page: .pictureInPicture, keywords: "PiP automatic pop out popout video when switching tabs keep playing in the background mini player skip length"),
+      SettingsRootRow(page: .privacy, keywords: "content blocking blockers adblock ads trackers cookie banners clear data on exit share anonymous usage stats"),
+      SettingsRootRow(page: .passwords, keywords: "autofill fill save logins face ID passcode never saved sites"),
       SettingsRootRow(page: .siteSettings, keywords: "websites domains per site permissions camera microphone location zoom desktop mode"),
-      SettingsRootRow(page: .airTraffic, keywords: "links rules spaces incognito"),
-      SettingsRootRow(page: .experimental, keywords: offers.pinchToSummarize ? "pinch to summarize summary" : ""),
+      SettingsRootRow(page: .pictureInPicture, keywords: "PiP automatic pop out popout video when switching tabs keep playing in the background mini player skip length"),
     ].filter { $0.page.isOffered(offers) }
   }
 

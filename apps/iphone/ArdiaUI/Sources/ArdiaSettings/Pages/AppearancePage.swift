@@ -20,9 +20,10 @@ struct AppearancePage: View {
     Form {
       Section {
         AppearancePreview(look: look, style: style, clarity: clarity, matchesPage: services.bool(.barMatchesPage))
-          .padding(.vertical, Spacing.hairline)
+          .listRowInsets(EdgeInsets())
+          .listRowBackground(Color.clear)
       }
-      Section(String(localized: "Color")) {
+      Section(String(localized: "Theme")) {
         SwatchGrid(services: services, selected: services.selectedSwatch(shown: look)) { choice in
           if choice == ThemeChoice.custom {
             services.chooseCustomTheme(shown: look)
@@ -30,50 +31,7 @@ struct AppearancePage: View {
             services.set(.color, to: .text(choice))
           }
         }
-        if services.themes != nil {
-          SettingsPageLink(page: .theme, title: String(localized: "Edit Theme"))
-          if let editedPreset {
-            SettingsActionRow(title: String(localized: "Reset to \(editedPreset.name)"), systemImage: "arrow.counterclockwise") { services.resetPresetTheme(editedPreset) }
-          }
-        }
-        if services.sync.isEnabled {
-          Toggle(isOn: Binding(get: { services.value(.color) == .unset }, set: { services.matchMyMac($0, shown: look) })) {
-            TileLabel(title: String(localized: "Match My Mac"), systemImage: "macbook", tint: SettingsTint.blue)
-          }
-        }
-      }
-      Section {
-        StylePictures(selected: style, look: look) { services.setChoice(.interfaceStyle, $0) }
-      } header: {
-        Text("Interface Style")
-      } footer: {
-        if reduceTransparency { Text("Reduce Transparency makes the bar opaque.").textRole(.tiny) }
-      }
-      if style == .glass {
-        Section {
-          ClaritySlider(stored: storedClarity, draft: $clarityDraft) { services.set(.glassClarity, to: .number($0.value)) }
-            .disabled(reduceTransparency)
-        } header: {
-          Text("Glass")
-        }
-      }
-      Section {
-        Toggle(isOn: services.binding(.barMatchesPage)) {
-          TileLabel(title: String(localized: "Match Bar to Page"), systemImage: "paintbrush.fill", tint: SettingsTint.indigo)
-        }
-        Picker(selection: services.choiceBinding(.barTint, as: BarTint.self)) {
-          ForEach(BarTint.allCases) { Text($0.title).tag($0) }
-        } label: {
-          TileLabel(title: String(localized: "Bar Tint"), systemImage: "drop.fill", tint: SettingsTint.teal)
-        }
-        .pickerStyle(.menu)
-        .tint(SemanticColor.supporting.color)
-        Toggle(isOn: services.binding(.tintNewTabMenu)) {
-          TileLabel(title: String(localized: "Tint New Tab Menu"), systemImage: "plus.circle.fill", tint: SettingsTint.purple)
-        }
-      }
-      Section {
-        Picker(String(localized: "Light or Dark"), selection: Binding(
+        Picker(selection: Binding(
           get: { SchemeChoice.shown(services.choice(.schemeChoice, as: SchemeChoice.self), syncs: services.offers.sync) },
           set: { choice in
             var transaction = Transaction()
@@ -90,34 +48,75 @@ struct AppearancePage: View {
           }
         )) {
           ForEach(SchemeChoice.offered(syncs: services.offers.sync)) { choice in
-            schemeLabel(choice).tag(choice)
+            Text(choice.title).tag(choice)
+          }
+        } label: {
+          TileLabel(title: String(localized: "Light or Dark"), systemImage: "circle.lefthalf.filled", tint: SettingsTint.indigo)
+        }
+        .pickerStyle(.menu)
+        .tint(SemanticColor.supporting.color)
+        if services.themes != nil {
+          SettingsPageLink(page: .theme, title: String(localized: "Edit Theme"))
+          if let editedPreset {
+            SettingsActionRow(title: String(localized: "Reset to \(editedPreset.name)"), systemImage: "arrow.counterclockwise") { services.resetPresetTheme(editedPreset) }
           }
         }
-        .pickerStyle(.inline)
-        .labelsHidden()
+        if services.sync.isEnabled {
+          Toggle(isOn: Binding(get: { services.value(.color) == .unset }, set: { services.matchMyMac($0, shown: look) })) {
+            TileLabel(title: String(localized: "Match My Mac"), systemImage: "macbook", tint: SettingsTint.blue)
+          }
+        }
+      }
+      Section {
+        StylePictures(selected: style, look: look) { services.setChoice(.interfaceStyle, $0) }
+        if style == .glass {
+          ClaritySlider(stored: storedClarity, draft: $clarityDraft) { services.set(.glassClarity, to: .number($0.value)) }
+            .disabled(reduceTransparency)
+        }
+        Toggle(isOn: services.binding(.barMatchesPage)) {
+          TileLabel(title: String(localized: "Match Bar to Page"), systemImage: "paintbrush.fill", tint: SettingsTint.indigo)
+        }
+        Picker(selection: services.choiceBinding(.barTint, as: BarTint.self)) {
+          ForEach(BarTint.allCases) { Text($0.title).tag($0) }
+        } label: {
+          TileLabel(title: String(localized: "Bar Tint"), systemImage: "drop.fill", tint: SettingsTint.teal)
+        }
+        .pickerStyle(.menu)
+        .tint(SemanticColor.supporting.color)
+        Toggle(isOn: services.binding(.tintNewTabMenu)) {
+          TileLabel(title: String(localized: "Tint New Tab Menu"), systemImage: "plus.circle.fill", tint: SettingsTint.purple)
+        }
       } header: {
-        Text("Light or Dark")
+        Text("Bar")
+      } footer: {
+        if reduceTransparency { Text("Reduce Transparency makes the bar opaque.").textRole(.tiny) }
       }
-      if let startPreferences {
-        StartPageSections(store: startPreferences)
-      }
-      if services.offers.appIcons {
+      if startPreferences != nil || services.offers.appIcons {
         Section {
-          SettingsPageLink(page: .appIcon, appIcon: services.appIcon)
+          if startPreferences != nil {
+            SettingsPageLink(page: .startPage)
+          }
+          if services.offers.appIcons {
+            SettingsPageLink(page: .appIcon, appIcon: services.appIcon)
+          }
         }
       }
     }
     .animation(reduceMotion ? nil : Motion.layout.animation, value: style)
     .settingsChrome(SettingsPage.appearance.title)
   }
+}
 
-  private func schemeLabel(_ choice: SchemeChoice) -> TileLabel {
-    switch choice {
-    case .matchMac: TileLabel(title: choice.title, systemImage: "macbook", tint: SettingsTint.blue)
-    case .system: TileLabel(title: choice.title, systemImage: "circle.lefthalf.filled", tint: SettingsTint.neutral)
-    case .light: TileLabel(title: choice.title, systemImage: "sun.max.fill", tint: SettingsTint.orange)
-    case .dark: TileLabel(title: choice.title, systemImage: "moon.fill", tint: SettingsTint.indigo)
+struct StartPageSettingsPage: View {
+  @Environment(\.startPreferences) private var startPreferences
+
+  var body: some View {
+    Form {
+      if let startPreferences {
+        StartPageSections(store: startPreferences)
+      }
     }
+    .settingsChrome(SettingsPage.startPage.title)
   }
 }
 
