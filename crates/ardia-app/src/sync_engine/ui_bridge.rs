@@ -368,6 +368,7 @@ fn install(
         bridge.shared_folders = Some(shared.clone());
         std::mem::take(&mut bridge.sync_init.choices)
     };
+    super::folder_watch::SyncFolderWatch::installed(coordinator, &engine);
     for choice in held {
         apply_choice(&engine, choice);
     }
