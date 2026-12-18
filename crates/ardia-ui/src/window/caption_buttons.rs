@@ -1220,7 +1220,10 @@ fn fit_on_bar(corner: [f32; 2], bar: &CornerBar, m: Metrics) -> Option<[f32; 2]>
     (bar.fade > 0.0 && bar.height >= m.height).then(|| {
         [
             corner[0],
-            corner[1].min(bar.top + bar.height - m.height / 2.0),
+            corner[1].clamp(
+                bar.top + m.height / 2.0,
+                bar.top + bar.height - m.height / 2.0,
+            ),
         ]
     })
 }
@@ -2203,6 +2206,15 @@ mod tests {
                 "{height}"
             );
         }
+        let below_a_top_rail = CornerBar {
+            top: 9.0 + 220.0,
+            ..bar(41.0)
+        };
+        let [_, y] = fit_on_bar(corner, &below_a_top_rail, LINUX_METRICS).expect("drawn");
+        assert!(
+            y - LINUX_METRICS.height / 2.0 >= below_a_top_rail.top,
+            "a toolbar pushed down by a top rail takes its buttons with it: {y}"
+        );
         assert_eq!(
             fit_on_bar(
                 corner,
