@@ -135,9 +135,14 @@ fn layer_color_space_name(use_display_p3: bool, deep_color: bool) -> Option<&'st
 
 #[allow(missing_docs)]
 pub fn drawable_bytes_per_pixel(format: MTLPixelFormat) -> Result<usize> {
+    drawable_layout(format).map(|(bytes, _)| bytes)
+}
+
+fn drawable_layout(format: MTLPixelFormat) -> Result<(usize, u32)> {
+    use objc2_core_video::{kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf};
     match format {
-        MTLPixelFormat::BGRA8Unorm => Ok(4),
-        MTLPixelFormat::RGBA16Float => Ok(8),
+        MTLPixelFormat::BGRA8Unorm => Ok((4, kCVPixelFormatType_32BGRA)),
+        MTLPixelFormat::RGBA16Float => Ok((8, kCVPixelFormatType_64RGBAHalf)),
         other => anyhow::bail!("unsupported drawable pixel format {other:?}"),
     }
 }
@@ -744,6 +749,7 @@ pub struct CompositedTarget {
     pub index: usize,
     pub origin: [f32; 2],
     pub drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
+    pub texture: Retained<ProtocolObject<dyn MTLTexture>>,
     pub lease: DrawableLease,
 }
 
@@ -763,81 +769,159 @@ fn display_time(seconds: f64) -> Option<Duration> {
         .filter(|time| !time.is_zero())
 }
 
-struct ChromeSurface {
+type ChromeTexture = Retained<ProtocolObject<dyn MTLTexture>>;
+
+struct ChromeImage {
     layer: Retained<CAMetalLayer>,
+    texture: ChromeTexture,
+}
+
+impl ChromeImage {
+    fn allocate(
+        layer: &CAMetalLayer,
+        source: &ProtocolObject<dyn MTLTexture>,
+        apple_gpu: bool,
+    ) -> Option<ChromeTexture> {
+        use objc2_core_foundation::{CFDictionary, CFNumber};
+        use objc2_io_surface::{
+            IOSurfaceRef, kIOSurfaceBytesPerElement, kIOSurfaceHeight, kIOSurfacePixelFormat,
+            kIOSurfaceWidth,
+        };
+
+        let width = source.width();
+        let height = source.height();
+        let (bytes, format) = drawable_layout(source.pixelFormat()).ok()?;
+        let properties = CFDictionary::from_slices(
+            &unsafe {
+                [
+                    kIOSurfaceWidth,
+                    kIOSurfaceHeight,
+                    kIOSurfaceBytesPerElement,
+                    kIOSurfacePixelFormat,
+                ]
+            },
+            &[
+                &*CFNumber::new_isize(width as isize),
+                &*CFNumber::new_isize(height as isize),
+                &*CFNumber::new_isize(bytes as isize),
+                &*CFNumber::new_i32(format as i32),
+            ],
+        );
+        let surface = unsafe { IOSurfaceRef::new(properties.as_opaque()) }?;
+        let descriptor = MTLTextureDescriptor::new();
+        unsafe {
+            descriptor.setWidth(width);
+            descriptor.setHeight(height);
+        }
+        descriptor.setPixelFormat(source.pixelFormat());
+        descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+        descriptor.setStorageMode(if apple_gpu {
+            MTLStorageMode::Shared
+        } else {
+            MTLStorageMode::Managed
+        });
+        layer
+            .device()?
+            .newTextureWithDescriptor_iosurface_plane(&descriptor, &surface, 0)
+    }
+}
+
+enum TransactionFrame {
+    Queued(Drawable, Vec<Drawable>),
+    Chrome(SmallVec<[ChromeImage; 2]>),
+}
+
+struct ChromeSurface {
+    image: ChromeImage,
     queue: Option<Retained<objc2::runtime::AnyObject>>,
-    drawable: Drawable,
+    spares: SmallVec<[ChromeTexture; 2]>,
 }
 
 impl Drop for ChromeSurface {
     fn drop(&mut self) {
-        unsafe { self.layer.setContents(self.queue.as_deref()) };
+        unsafe { self.image.layer.setContents(self.queue.as_deref()) };
     }
 }
 
 #[derive(Clone, Default)]
-struct ChromeSurfaces(Rc<Cell<SmallVec<[ChromeSurface; 2]>>>);
+struct ChromeSurfaces(Rc<std::cell::RefCell<SmallVec<[ChromeSurface; 2]>>>);
 
 impl ChromeSurfaces {
     fn restore_queues(&self) {
         drop(self.0.take());
     }
 
-    fn image(
-        chrome: bool,
-        drawable: &ProtocolObject<dyn CAMetalDrawable>,
-    ) -> Option<Retained<objc2::runtime::AnyObject>> {
-        if !chrome {
-            return None;
-        }
-        let surface = drawable.texture().iosurface()?;
-        Some(Retained::from(&*surface))
+    fn target(
+        &self,
+        layer: &CAMetalLayer,
+        source: &ProtocolObject<dyn MTLTexture>,
+        apple_gpu: bool,
+    ) -> Option<ChromeTexture> {
+        let spare = self
+            .0
+            .borrow_mut()
+            .iter_mut()
+            .find(|frame| ptr::eq(&*frame.image.layer, layer))
+            .and_then(|frame| {
+                let index = frame.spares.iter().position(|texture| {
+                    texture.width() == source.width()
+                        && texture.height() == source.height()
+                        && texture.pixelFormat() == source.pixelFormat()
+                        && texture
+                            .iosurface()
+                            .is_some_and(|surface| !surface.is_in_use())
+                })?;
+                Some(frame.spares.swap_remove(index))
+            });
+        spare.or_else(|| ChromeImage::allocate(layer, source, apple_gpu))
     }
 
-    fn observable_drawable(
-        chrome: bool,
-        drawable: &ProtocolObject<dyn CAMetalDrawable>,
-    ) -> Option<&ProtocolObject<dyn CAMetalDrawable>> {
-        Self::image(chrome, drawable).is_none().then_some(drawable)
-    }
-
-    fn present_frame(&self, chrome: bool, drawable: Drawable, composited: Vec<Drawable>) {
+    fn present_frame(&self, frame: TransactionFrame) {
+        let images = match frame {
+            TransactionFrame::Queued(drawable, composited) => {
+                self.restore_queues();
+                drawable.present();
+                for drawable in composited {
+                    drawable.present();
+                }
+                return;
+            }
+            TransactionFrame::Chrome(images) => images,
+        };
         let mut previous = self.0.take();
         let mut current = SmallVec::new();
-        for drawable in std::iter::once(drawable).chain(composited) {
-            if let Some(surface) = Self::image(chrome, &drawable) {
-                let layer = drawable.layer();
-                let frame = match previous
-                    .iter()
-                    .position(|frame| ptr::eq(&*frame.layer, &*layer))
-                {
-                    Some(index) => {
-                        let mut frame = previous.swap_remove(index);
-                        frame.drawable = drawable;
-                        frame
+        for image in images {
+            let surface = image.texture.iosurface().expect("IOSurface render target");
+            let frame = match previous
+                .iter()
+                .position(|frame| ptr::eq(&*frame.image.layer, &*image.layer))
+            {
+                Some(index) => {
+                    let mut frame = previous.swap_remove(index);
+                    let old = mem::replace(&mut frame.image, image);
+                    if frame.spares.len() == 2 {
+                        frame.spares.remove(0);
                     }
-                    None => ChromeSurface {
-                        queue: unsafe { layer.contents() },
-                        layer,
-                        drawable,
-                    },
-                };
-                unsafe { frame.layer.setContents(Some(&surface)) };
-                current.push(frame);
-            } else {
-                drawable.present();
-            }
+                    frame.spares.push(old.texture);
+                    frame
+                }
+                None => ChromeSurface {
+                    queue: unsafe { image.layer.contents() },
+                    image,
+                    spares: SmallVec::new(),
+                },
+            };
+            unsafe { frame.image.layer.setContents(Some((*surface).as_ref())) };
+            current.push(frame);
         }
-        self.0.set(current);
+        self.0.replace(current);
     }
 }
 
 #[allow(missing_docs)]
 pub struct DeferredPresent {
-    chrome_transaction: bool,
     chrome_surfaces: ChromeSurfaces,
-    drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
-    composited: Vec<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+    frame: TransactionFrame,
     handoff: Arc<TransactionHandoff>,
     layer: Retained<CAMetalLayer>,
     layer_opaque: bool,
@@ -848,7 +932,10 @@ pub struct DeferredPresent {
 impl DeferredPresent {
     #[allow(missing_docs)]
     pub fn observable_drawable(&self) -> Option<&ProtocolObject<dyn CAMetalDrawable>> {
-        ChromeSurfaces::observable_drawable(self.chrome_transaction, &self.drawable)
+        match &self.frame {
+            TransactionFrame::Queued(drawable, _) => Some(drawable),
+            TransactionFrame::Chrome(_) => None,
+        }
     }
 
     #[allow(missing_docs)]
@@ -864,8 +951,7 @@ impl DeferredPresent {
     #[allow(missing_docs)]
     pub fn present(self) {
         set_layer_opacity(&self.layer, self.layer_opaque);
-        self.chrome_surfaces
-            .present_frame(self.chrome_transaction, self.drawable, self.composited);
+        self.chrome_surfaces.present_frame(self.frame);
     }
 }
 
@@ -1514,6 +1600,9 @@ impl MetalRenderer {
             render_pass.clear_texture();
         }
         self.atlas_cache.clear();
+        for frame in self.chrome_surfaces.0.borrow_mut().iter_mut() {
+            frame.spares.clear();
+        }
         self.core_video_texture_cache = None;
         let untracked = self.has_untracked_work();
         self.release_idle_instance_ring();
@@ -1607,7 +1696,7 @@ impl MetalRenderer {
         &mut self,
         scene: &Scene,
     ) -> Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
-        let composited = mem::take(&mut self.composited_targets);
+        let mut composited = mem::take(&mut self.composited_targets);
         let layer = match &self.layer {
             Some(l) => l.clone(),
             None => {
@@ -1639,7 +1728,20 @@ impl MetalRenderer {
                 drawable
             }
         };
-        let texture = drawable.texture();
+        let chrome = self.uses_chrome_surfaces();
+        let mut texture = drawable.texture();
+        if chrome {
+            texture = self
+                .chrome_surfaces
+                .target(&layer, &texture, self.is_apple_gpu)?;
+            for target in &mut composited {
+                target.texture = self.chrome_surfaces.target(
+                    &target.drawable.layer(),
+                    &target.texture,
+                    self.is_apple_gpu,
+                )?;
+            }
+        }
         let viewport_size: Size<DevicePixels> = size(
             (texture.width() as i32).into(),
             (texture.height() as i32).into(),
@@ -1672,10 +1774,25 @@ impl MetalRenderer {
         }
 
         let rendered = mem::take(&mut self.composited_rendered);
+        let mut images = SmallVec::new();
+        if chrome {
+            images.push(ChromeImage {
+                layer: layer.clone(),
+                texture,
+            });
+        }
         let (composited, group_leases): (Vec<_>, Vec<_>) = composited
             .into_iter()
             .filter(|target| rendered.contains(&target.index))
-            .map(|target| (target.drawable, target.lease))
+            .map(|target| {
+                if chrome {
+                    images.push(ChromeImage {
+                        layer: target.drawable.layer(),
+                        texture: target.texture,
+                    });
+                }
+                (target.drawable, target.lease)
+            })
             .unzip();
         if !group_leases.is_empty() {
             let group_leases = Cell::new(Some(group_leases));
@@ -1691,7 +1808,12 @@ impl MetalRenderer {
         }
         self.observe_display_time(&drawable);
         if transactional {
-            self.present_in_transaction(&command_buffer, drawable, composited, layer, layer_opaque);
+            let frame = if chrome {
+                TransactionFrame::Chrome(images)
+            } else {
+                TransactionFrame::Queued(drawable, composited)
+            };
+            self.present_in_transaction(&command_buffer, frame, layer, layer_opaque, format);
         } else {
             set_layer_opacity(&layer, layer_opaque);
             self.chrome_surfaces.restore_queues();
@@ -1713,7 +1835,11 @@ impl MetalRenderer {
         &self,
         drawable: &'a ProtocolObject<dyn CAMetalDrawable>,
     ) -> Option<&'a ProtocolObject<dyn CAMetalDrawable>> {
-        ChromeSurfaces::observable_drawable(self.chrome_transaction, drawable)
+        (!self.uses_chrome_surfaces()).then_some(drawable)
+    }
+
+    fn uses_chrome_surfaces(&self) -> bool {
+        self.chrome_transaction && self.deferred_present_ready.is_some()
     }
 
     fn observe_display_time(&self, drawable: &ProtocolObject<dyn CAMetalDrawable>) {
@@ -1729,16 +1855,19 @@ impl MetalRenderer {
     fn present_in_transaction(
         &mut self,
         command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
-        drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
-        composited: Vec<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+        frame: TransactionFrame,
         layer: Retained<CAMetalLayer>,
         layer_opaque: bool,
+        format: MTLPixelFormat,
     ) {
         let handoff = Arc::new(TransactionHandoff::default());
         let ready = self.deferred_present_ready.clone();
-        let presents_itself = ready
-            .is_none()
-            .then(|| (drawable.clone(), composited.clone()));
+        let presents_itself = match &frame {
+            TransactionFrame::Queued(drawable, composited) if ready.is_none() => {
+                Some((drawable.clone(), composited.clone()))
+            }
+            _ => None,
+        };
         let scheduled = {
             let handoff = handoff.clone();
             RcBlock::new(
@@ -1772,17 +1901,14 @@ impl MetalRenderer {
                 command_buffer.waitUntilScheduled();
             }
             set_layer_opacity(&layer, layer_opaque);
-            self.chrome_surfaces
-                .present_frame(self.chrome_transaction, drawable, composited);
+            self.chrome_surfaces.present_frame(frame);
         } else {
             self.transaction_presents_handed_off += 1;
             if self.deferred_present_ready.is_some() {
-                let format_generation = self.generation_for(drawable.texture().pixelFormat());
+                let format_generation = self.generation_for(format);
                 self.deferred_present = Some(DeferredPresent {
-                    chrome_transaction: self.chrome_transaction,
                     chrome_surfaces: self.chrome_surfaces.clone(),
-                    drawable,
-                    composited,
+                    frame,
                     handoff,
                     layer,
                     layer_opaque,
@@ -2548,11 +2674,12 @@ impl MetalRenderer {
                     &[],
                 )?
             };
-            if let Some(target) = composited.iter().find(|target| {
-                target.index == index && target.drawable.texture().pixelFormat() == format
-            }) {
+            if let Some(target) = composited
+                .iter()
+                .find(|target| target.index == index && target.texture.pixelFormat() == format)
+            {
                 let bindings = write_instances(&content, writer, &mut self.hsla_cache)?;
-                let texture = target.drawable.texture();
+                let texture = target.texture.clone();
                 let texture_size = size(
                     DevicePixels(texture.width() as i32),
                     DevicePixels(texture.height() as i32),
@@ -5925,6 +6052,35 @@ mod tests {
     }
 
     #[test]
+    fn consecutive_chrome_frames_share_the_last_available_drawable() -> Result<()> {
+        for deep_color in [false, true] {
+            let mut renderer =
+                MetalRenderer::new_with_deep_color(Default::default(), false, false, deep_color)?;
+            renderer.update_drawable_size(size(DevicePixels(37), DevicePixels(17)));
+            renderer.set_deferred_present_ready(Some(Arc::new(|| {})));
+            renderer.set_chrome_transaction(true);
+            let layer = renderer.layer().context("the Metal layer")?.retain();
+            let _held = (1..layer.maximumDrawableCount())
+                .map(|_| layer.nextDrawable().context("reserve a drawable"))
+                .collect::<Result<Vec<_>>>()?;
+            for _ in 0..6 {
+                objc2::rc::autoreleasepool(|_| -> Result<()> {
+                    let previous = unsafe { layer.contents() };
+                    assert!(finished(renderer.draw(&Scene::default()))?);
+                    if let Some(present) = renderer.take_deferred_present() {
+                        assert!(present.observable_drawable().is_none());
+                        present.present();
+                    }
+                    let current = unsafe { layer.contents() }.context("chrome surface")?;
+                    assert!(previous.is_none_or(|old| !ptr::eq(&*old, &*current)));
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn idle_parking_preserves_the_displayed_chrome_until_a_steady_draw() -> Result<()> {
         let mut renderer = MetalRenderer::new(Default::default(), false, false)?;
         let full = size(DevicePixels(32), DevicePixels(16));
@@ -5935,8 +6091,7 @@ mod tests {
         let submitted = renderer.set_display_time_callback(Arc::new(|_, _| {}));
         let drawable = layer.nextDrawable().context("a chrome drawable")?;
         let surface = drawable.texture().iosurface().context("the chrome image")?;
-        let image: &objc2::runtime::AnyObject = (*surface).as_ref();
-        let showing = || unsafe { layer.contents() }.is_some_and(|c| ptr::eq(&*c, image));
+        let pooled: &objc2::runtime::AnyObject = (*surface).as_ref();
         renderer.set_display_link_attached(true);
         renderer.set_frame_drawable(Some(drawable));
         assert!(finished(renderer.draw(&Scene::default()))?);
@@ -5946,6 +6101,9 @@ mod tests {
             present.present();
         }
         renderer.set_display_link_attached(false);
+        let image = unsafe { layer.contents() }.context("displayed chrome")?;
+        assert!(!ptr::eq(&*image, pooled));
+        let showing = || unsafe { layer.contents() }.is_some_and(|c| ptr::eq(&*c, &*image));
         assert!(showing());
         renderer.set_drawable_size(size(DevicePixels(1), DevicePixels(1)), false);
         assert!(renderer.parked);
@@ -5977,6 +6135,7 @@ mod tests {
             Arc::new(move |id, at| times.lock().push((id, at)))
         });
         submitted.set(Some(72));
+        renderer.set_deferred_present_ready(Some(Arc::new(|| {})));
         renderer.set_chrome_transaction(true);
         renderer.observe_display_time(drawable);
         assert_eq!(submitted.get(), None);
