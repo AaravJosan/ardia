@@ -1366,6 +1366,34 @@ pub fn window_controls(
     window_controls_at(c, first, platform, maximized, frame, origin, window, cx)
 }
 
+pub fn window_controls_beside_card(
+    c: &Chrome,
+    platform: Platform,
+    maximized: bool,
+    frame: WindowFrame,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let uncovered = c.layout.chrome_beside_card();
+    let controls = window_controls(
+        c,
+        platform,
+        maximized,
+        frame,
+        [uncovered.x, uncovered.y],
+        window,
+        cx,
+    );
+    (!controls.is_empty()).then(|| {
+        div()
+            .debug_selector(|| "window-controls".into())
+            .place_at(uncovered)
+            .overflow_hidden()
+            .children(controls)
+            .into_any_element()
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn window_controls_at(
     c: &Chrome,
@@ -1426,11 +1454,10 @@ pub fn strip_peek_controls(
         .into_iter()
         .filter(|control| !cornered.contains(control) || *control == Control::Menu)
         .collect();
-    if strip.corner.contains(&Control::Menu)
-        && !cornered.contains(&Control::Menu)
-        && !out.contains(&Control::Menu)
-    {
-        out.push(Control::Menu);
+    for control in strip.corner {
+        if !cornered.contains(&control) && !out.contains(&control) {
+            out.push(control);
+        }
     }
     out
 }
@@ -1453,13 +1480,19 @@ pub fn strip_peek_window_controls(
             platform,
             maximized,
             frame,
-            c.layout.caption_corner.is_some(),
+            corner_holds_captions(c, platform),
         ),
         frame,
         origin,
         window,
         cx,
     )
+}
+
+pub fn corner_holds_captions(c: &Chrome, platform: Platform) -> bool {
+    c.layout.caption_corner.is_some_and(|corner| {
+        platform != Platform::Linux || linux_corner_on_its_bar(c, corner).is_some()
+    })
 }
 
 pub fn strip_body_right(
@@ -2679,7 +2712,16 @@ mod tests {
         let _linux = Pinned::on(Platform::Linux);
         for (style, corner_holds, peek) in [
             (WindowButtons::Native, true, Vec::new()),
-            (WindowButtons::Native, false, vec![Control::Menu]),
+            (
+                WindowButtons::Native,
+                false,
+                vec![
+                    Control::Menu,
+                    Control::Minimize,
+                    Control::Maximize,
+                    Control::Close,
+                ],
+            ),
             (WindowButtons::Hidden, false, vec![Control::Menu]),
             (
                 WindowButtons::TrafficLights,
@@ -2696,7 +2738,7 @@ mod tests {
             assert_eq!(
                 strip_peek_controls(Platform::Linux, false, WindowFrame::OWN, corner_holds),
                 peek,
-                "{style:?} corner {corner_holds}: strip peek keeps menu reachable without doubling"
+                "{style:?} corner {corner_holds}: the strip peek keeps every button the corner doesn't draw, without doubling"
             );
         }
         assert_eq!(
