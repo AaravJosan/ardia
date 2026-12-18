@@ -10,7 +10,7 @@ use crate::folder_watch::FolderWatcher;
 #[derive(Default)]
 struct WatchState {
     watcher: Option<Arc<FolderWatcher>>,
-    watched: Option<String>,
+    requested: Option<String>,
     closed: bool,
 }
 
@@ -50,12 +50,11 @@ impl SyncFolderWatch {
                 return;
             }
             state.watcher = Some(watcher);
-            state.watched = None;
-            let requested = target.is_some();
-            Self::watch_target(&mut state, target);
-            if attempt != 0 || !requested || state.watched.is_some() {
+            state.requested = None;
+            if Self::watch_target(&mut state, target) || attempt != 0 {
                 return;
             }
+            state.requested = None;
             let failed = state.watcher.take();
             drop(state);
             drop(failed);
@@ -78,32 +77,33 @@ impl SyncFolderWatch {
         Self::watch_target(&mut inner.lock(), target);
     }
 
-    fn watch_target(guard: &mut MutexGuard<'_, WatchState>, target: Option<String>) {
+    fn watch_target(guard: &mut MutexGuard<'_, WatchState>, target: Option<String>) -> bool {
         let state = &mut **guard;
         if state.closed {
-            return;
+            return false;
         }
         let Some(watcher) = state.watcher.as_ref() else {
-            return;
+            return false;
         };
-        if state.watched == target && (target.is_none() || watcher.watching()) {
-            return;
+        if state.requested == target && (target.is_none() || watcher.watching()) {
+            return true;
         }
-        if state.watched.is_some() && state.watched != target {
+        if state.requested.is_some() && state.requested != target {
             watcher.stop();
-            state.watched = None;
         }
-        if let Some(path) = target {
-            watcher.watch(vec![path.clone()]);
-            if watcher.watching() {
-                state.watched = Some(path);
-            }
-        }
+        state.requested = target;
+        let Some(path) = &state.requested else {
+            return true;
+        };
+        watcher.watch(vec![path.clone()]);
+        watcher.watching()
     }
 
     #[cfg(test)]
     pub(super) fn watched(&self) -> Option<String> {
-        self.inner.lock().watched.clone()
+        let state = self.inner.lock();
+        let path = state.requested.as_ref()?;
+        state.watcher.as_ref()?.watching().then(|| path.clone())
     }
 
     pub(crate) fn stop_handle(&self) -> StopHandle {
@@ -113,7 +113,7 @@ impl SyncFolderWatch {
     pub(crate) fn stop(handle: StopHandle) {
         let mut state = handle.0.lock();
         state.closed = true;
-        state.watched = None;
+        state.requested = None;
         if let Some(watcher) = state.watcher.take() {
             watcher.stop();
         }
@@ -336,7 +336,15 @@ mod tests {
         SyncFolderWatch::watch_target(&mut watch.inner.lock(), Some(new_folder.clone()));
         assert_eq!(watch.watched().as_deref(), Some(new_folder.as_str()));
         assert!(watcher.watching());
-        watcher.stop();
+
+        watcher.refuse_streams(true);
+        SyncFolderWatch::watch_target(&mut watch.inner.lock(), Some(old_folder));
+        assert!(watch.watched().is_none());
+        watcher.refuse_streams(false);
+        watcher.watch(vec![new_folder]);
+        assert!(watcher.watching());
+        SyncFolderWatch::watch_target(&mut watch.inner.lock(), None);
+        assert!(!watcher.watching());
     }
 
     #[test]

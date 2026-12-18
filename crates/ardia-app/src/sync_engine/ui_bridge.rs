@@ -409,7 +409,6 @@ pub fn shutdown_saving_choices_by(
             bridge.sync_init.folder_watch.stop_handle(),
         )
     };
-    super::folder_watch::SyncFolderWatch::stop(folder_watcher);
     if let Some(engine) = running(coordinator) {
         engine.host().stop_waiting_for_main();
     }
@@ -422,6 +421,7 @@ pub fn shutdown_saving_choices_by(
         restore_choices(coordinator, saved.remaining);
         (saved.ok, saved.unretried_error)
     };
+    super::folder_watch::SyncFolderWatch::stop(folder_watcher);
     let cold_start_settled = if built_in_time {
         Settled::DONE
     } else {
@@ -754,7 +754,19 @@ mod deferred_choice_tests {
         assert!(running(&app).is_none());
         let watch = app.bridge.lock().sync_init.folder_watch.clone();
         assert_eq!(watch.watched().as_deref(), folder.path().to_str());
+        let (saved, receipt) = std::sync::mpsc::channel();
+        let during_save = watch.clone();
+        choose_then(
+            &app,
+            SyncChoice::Type("history".into(), false),
+            Some(ChoiceAck::new(move |landed| {
+                saved.send((landed, during_save.watched())).unwrap();
+            })),
+        );
         shutdown_by(&app, deadline);
+        let (landed, watched) = receipt.try_recv().unwrap();
+        assert!(landed);
+        assert_eq!(watched.as_deref(), folder.path().to_str());
         assert!(watch.watched().is_none());
     }
 
