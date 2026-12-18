@@ -3002,10 +3002,8 @@ test("a scripted click cancels a pending Linux site peek at window capture ahead
 });
 
 test("untouched macOS subframes take passive settings and ignore synthetic input until the first trusted event", () => {
-  const patch = readFileSync(new NativeURL("../../../engine/patches/chromium-lazy-subframe-input-hook.patch", import.meta.url), "utf8");
-  const shared = [...patch.matchAll(/event_type_names::k(\w+)/g)].map((match) => match[1].toLowerCase());
-  assert.deepEqual(shared, ["mousedown", "click", "keydown", "play"]);
-  for (const type of [...shared, "pointerdown", "touchstart", "focusin", "input", "beforeprint", "selectstart"]) {
+  const sharedSubframeEvents = ["mousedown", "click", "keydown", "play"];
+  for (const type of [...sharedSubframeEvents, "pointerdown", "touchstart", "focusin", "input", "beforeprint", "selectstart"]) {
     const env = loadPageScript({ top: false });
     env.receive("config", JSON.stringify({ blockAutoplay: false, embedInputAgeMs: null, displayMediaPicker: true }));
     env.receive("peekConfig", JSON.stringify({ modifier: "alt" }));

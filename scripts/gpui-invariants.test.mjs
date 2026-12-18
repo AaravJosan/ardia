@@ -943,7 +943,10 @@ test("desktop renderers defer untouched web subframes and activate before truste
   const early = script.slice(0, script.indexOf("(function installPageFeatures"));
   const events = quoted(block(early, /const inputs = \[([^\]]+)\]/, "first trusted events") +
     block(early, /const mediaEvents = \[([^\]]+)\]/, "media events"));
-  for (const name of matches(hook, /event_type_names::k(\w+)/g)) assert.ok(events.includes(name.toLowerCase()), name);
+  const shared = matches(hook, /event_type_names::k(\w+)/g).map((name) => name.toLowerCase());
+  const tests = read("crates/ardia-engine/tests/page_script.test.mjs");
+  assert.deepEqual(shared, quoted(block(tests, /const sharedSubframeEvents = \[([^\]]+)\]/, "tested subframe events")));
+  for (const name of shared) assert.ok(events.includes(name), name);
   const run = block(mac, /void RunPageScript\([^]*?\{([^]*?)\n  \}/, "macOS script installation");
   assert.match(run, /installed_for_web_ = IsWebDocument\(\);/);
   assert.match(run, /const bool defer = installed_for_web_ && !frame->IsOutermostMainFrame\(\) &&\s*!ACRenderThreadObserver::SubframeScript\(\).code.IsEmpty\(\);/);
