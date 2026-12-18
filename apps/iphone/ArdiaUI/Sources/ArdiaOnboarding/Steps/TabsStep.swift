@@ -24,7 +24,7 @@ struct TabsStep: View {
 
     OnboardingPage(
       title: Text("Keep tabs \(Text("tidy").foregroundStyle(RGBA(accent.ink).color))."),
-      subtitle: "Choose how your tabs look and when old ones archive.",
+      subtitle: nil,
       isLive: isLive
     ) {
       VStack(spacing: Spacing.medium) {
@@ -107,32 +107,32 @@ private struct DeckPreview: View {
         if isGrid {
           LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.small), GridItem(.flexible(), spacing: Spacing.small)], spacing: Spacing.small) {
             miniTabCard(title: "Ardia", url: "https://ardia.dev", highlighted: true)
-              .frame(minHeight: 88)
+              .frame(minHeight: 148)
             miniTabCard(title: "GitHub", url: "https://github.com", highlighted: false)
-              .frame(minHeight: 88)
+              .frame(minHeight: 148)
             miniTabCard(title: "Linear", url: "https://linear.app", highlighted: false)
-              .frame(minHeight: 88)
+              .frame(minHeight: 148)
             miniTabCard(title: "Notion", url: "https://notion.so", highlighted: false)
-              .frame(minHeight: 88)
+              .frame(minHeight: 148)
           }
           .padding(Spacing.page)
-          .padding(.bottom, 48)
+          .padding(.bottom, 52)
         } else {
           ZStack {
             miniTabCard(title: "Linear", url: "https://linear.app", highlighted: false)
-              .frame(width: 196, height: 150)
-              .offset(x: -54, y: 12)
+              .frame(width: 170, height: 268)
+              .offset(x: -58, y: 14)
               .rotationEffect(.degrees(-6))
               .opacity(0.75)
             miniTabCard(title: "GitHub", url: "https://github.com", highlighted: false)
-              .frame(width: 196, height: 150)
-              .offset(x: 54, y: 12)
+              .frame(width: 170, height: 268)
+              .offset(x: 58, y: 14)
               .rotationEffect(.degrees(6))
               .opacity(0.75)
             miniTabCard(title: "Ardia", url: "https://ardia.dev", highlighted: true)
-              .frame(width: 214, height: 170)
+              .frame(width: 186, height: 294)
           }
-          .padding(.bottom, 44)
+          .padding(.bottom, 50)
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -172,9 +172,12 @@ private struct DeckPreview: View {
           .lineLimit(1)
         Spacer(minLength: 0)
       }
-      Capsule().fill(ink.opacity(0.18)).frame(height: 5)
-      Capsule().fill(ink.opacity(0.11)).frame(maxWidth: 80).frame(height: 5)
-      Spacer(minLength: 0)
+      Capsule().fill(ink.opacity(0.18)).frame(height: 6)
+      Capsule().fill(ink.opacity(0.11)).frame(maxWidth: 96).frame(height: 6)
+      RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+        .fill(highlighted ? accent.opacity(dark ? 0.24 : 0.14) : ink.opacity(0.06))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      Capsule().fill(ink.opacity(0.14)).frame(maxWidth: 110).frame(height: 5)
     }
     .padding(Spacing.small)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

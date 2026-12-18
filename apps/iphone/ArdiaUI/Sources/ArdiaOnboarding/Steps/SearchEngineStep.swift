@@ -32,7 +32,7 @@ struct SearchEngineStep: View {
 
     OnboardingPage(
       title: Text("Search your \(Text("way").foregroundStyle(RGBA(accent.ink).color))."),
-      subtitle: "Choose your default engine. You can switch anytime.",
+      subtitle: nil,
       isLive: isLive
     ) {
       VStack(spacing: Spacing.medium) {

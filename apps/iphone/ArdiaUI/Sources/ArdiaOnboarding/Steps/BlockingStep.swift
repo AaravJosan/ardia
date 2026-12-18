@@ -24,7 +24,7 @@ struct BlockingStep: View {
 
     OnboardingPage(
       title: Text("Never see another \(Text("ad").foregroundStyle(RGBA(accent.ink).color))."),
-      subtitle: "Trackers and cookie banners too.",
+      subtitle: nil,
       isLive: isLive
     ) {
       VStack(spacing: Spacing.medium) {
@@ -71,88 +71,162 @@ private struct BlockingLivePreview: View {
     let barGlass = GlassTokens.glass(clarity: clarity, interactive: false, tint: SpaceInk.glassTint(for: look, incognito: false), incognito: false)
 
     ZStack(alignment: .bottom) {
-      VStack(alignment: .leading, spacing: Spacing.tight) {
+      VStack(alignment: .leading, spacing: Spacing.small) {
         HStack {
-          Capsule().fill(ink.opacity(0.7)).frame(width: 130, height: 10)
+          Text("THE DAILY WEB")
+            .textRole(.tiny)
+            .fontWeight(.bold)
+            .foregroundStyle(ink.opacity(0.6))
           Spacer()
           if adsBlocked && trackersBlocked && cookiesBlocked {
             Label("Clean", systemImage: "checkmark.shield.fill")
               .textRole(.tiny)
               .fontWeight(.semibold)
               .foregroundStyle(accent)
+              .padding(.horizontal, Spacing.tight)
+              .padding(.vertical, 3)
+              .background(accent.opacity(0.16), in: .capsule)
               .transition(.opacity.combined(with: .scale(scale: 0.9)))
           } else if !trackersBlocked {
             Label("3 trackers", systemImage: "eye.fill")
               .textRole(.tiny)
-              .fontWeight(.medium)
+              .fontWeight(.semibold)
               .foregroundStyle(SemanticColor.destructive.scheme.style)
+              .padding(.horizontal, Spacing.tight)
+              .padding(.vertical, 3)
+              .background(SemanticColor.destructive.color.opacity(0.16), in: .capsule)
               .transition(.opacity.combined(with: .scale(scale: 0.9)))
           }
         }
+
+        Text("Designing calmer software for everyday browsing")
+          .textRole(.label)
+          .fontWeight(.bold)
+          .foregroundStyle(ink)
+          .fixedSize(horizontal: false, vertical: true)
+
+        RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+          .fill(
+            LinearGradient(
+              colors: [accent.opacity(dark ? 0.30 : 0.18), ink.opacity(0.06)],
+              startPoint: .topLeading,
+              endPoint: .bottomTrailing
+            )
+          )
+          .frame(maxWidth: .infinity)
+          .frame(height: adsBlocked ? 92 : 56)
+
         if !adsBlocked {
-          HStack(spacing: Spacing.tight) {
-            Text("AD")
-              .textRole(.tiny)
-              .fontWeight(.bold)
-              .padding(.horizontal, Spacing.hairline)
-              .padding(.vertical, 2)
-              .background(ColorRoles.warningInk.style.opacity(0.22), in: .capsule)
-            Text("Sponsored banner")
-              .textRole(.tiny)
-              .foregroundStyle(ink.opacity(0.65))
-            Spacer()
+          VStack(alignment: .leading, spacing: Spacing.hairline) {
+            HStack {
+              Text("AD")
+                .textRole(.tiny)
+                .fontWeight(.bold)
+                .foregroundStyle(ColorRoles.warningInk.style)
+                .padding(.horizontal, Spacing.hairline)
+                .padding(.vertical, 2)
+                .background(ColorRoles.warningInk.style.opacity(0.2), in: .capsule)
+              Text("Sponsored")
+                .textRole(.tiny)
+                .foregroundStyle(ink.opacity(0.55))
+              Spacer()
+              Text("Shop Now")
+                .textRole(.tiny)
+                .fontWeight(.semibold)
+                .foregroundStyle(ink)
+                .padding(.horizontal, Spacing.tight)
+                .padding(.vertical, 3)
+                .background(ink.opacity(0.14), in: .capsule)
+            }
+            Text("Limited time offer: 50% off today only!")
+              .textRole(.supporting)
+              .fontWeight(.medium)
+              .foregroundStyle(ink.opacity(0.85))
+              .lineLimit(1)
           }
-          .padding(.horizontal, Spacing.small)
-          .padding(.vertical, Spacing.tight)
-          .background(ink.opacity(0.08), in: .rect(cornerRadius: Radius.control, style: .continuous))
+          .padding(Spacing.small)
+          .background(ink.opacity(0.08), in: .rect(cornerRadius: Radius.card, style: .continuous))
+          .overlay {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+              .strokeBorder(ColorRoles.warningInk.style.opacity(0.35), lineWidth: 1)
+          }
           .transition(.opacity.combined(with: .scale(scale: 0.95)))
         }
-        Capsule().fill(ink.opacity(0.22)).frame(maxWidth: .infinity).frame(height: 8)
-        Capsule().fill(ink.opacity(0.16)).frame(maxWidth: 230).frame(height: 8)
-        Capsule().fill(ink.opacity(0.12)).frame(maxWidth: 180).frame(height: 8)
-        Spacer(minLength: 0)
-        if !cookiesBlocked {
-          HStack {
-            Text("Accept all cookies?")
-              .textRole(.tiny)
-              .foregroundStyle(ink)
-            Spacer()
-            Text("Accept")
-              .textRole(.tiny)
-              .fontWeight(.semibold)
-              .foregroundStyle(ink.opacity(0.7))
+
+        VStack(alignment: .leading, spacing: Spacing.tight) {
+          Capsule().fill(ink.opacity(0.22)).frame(maxWidth: .infinity).frame(height: 7)
+          Capsule().fill(ink.opacity(0.18)).frame(maxWidth: 250).frame(height: 7)
+          Capsule().fill(ink.opacity(0.15)).frame(maxWidth: 210).frame(height: 7)
+          if adsBlocked && cookiesBlocked {
+            Capsule().fill(ink.opacity(0.14)).frame(maxWidth: 260).frame(height: 7)
+            Capsule().fill(ink.opacity(0.12)).frame(maxWidth: 170).frame(height: 7)
           }
-          .padding(.horizontal, Spacing.small)
-          .padding(.vertical, Spacing.tight)
-          .background(ink.opacity(0.09), in: .rect(cornerRadius: Radius.control, style: .continuous))
-          .transition(.opacity.combined(with: .move(edge: .bottom)))
         }
+        Spacer(minLength: 0)
       }
       .padding(Spacing.page)
       .padding(.bottom, 52)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .background(page)
 
-      HStack(spacing: Spacing.tight) {
-        Image(systemName: adsBlocked && trackersBlocked ? "shield.fill" : "shield")
-          .textRole(.tiny)
-          .foregroundStyle(adsBlocked && trackersBlocked ? accent : ink.opacity(0.6))
-        Text(verbatim: "news.example.com")
-          .textRole(.tiny)
-          .fontWeight(.medium)
-          .foregroundStyle(ink)
-        Spacer()
-        Image(systemName: "ellipsis")
-          .textRole(.tiny)
-          .foregroundStyle(ink.opacity(0.7))
+      VStack(spacing: Spacing.tight) {
+        if !cookiesBlocked {
+          VStack(alignment: .leading, spacing: Spacing.tight) {
+            Text("We value your privacy")
+              .textRole(.supporting)
+              .fontWeight(.semibold)
+              .foregroundStyle(ink)
+            Text("Allow cookies for personalized ads and tracking.")
+              .textRole(.tiny)
+              .foregroundStyle(ink.opacity(0.65))
+              .lineLimit(1)
+            HStack(spacing: Spacing.tight) {
+              Text("Manage")
+                .textRole(.tiny)
+                .fontWeight(.medium)
+                .foregroundStyle(ink.opacity(0.75))
+                .frame(maxWidth: .infinity, minHeight: 28)
+                .background(ink.opacity(0.1), in: .capsule)
+              Text("Accept All")
+                .textRole(.tiny)
+                .fontWeight(.semibold)
+                .foregroundStyle(dark ? Color.black : Color.white)
+                .frame(maxWidth: .infinity, minHeight: 28)
+                .background(ink, in: .capsule)
+            }
+          }
+          .padding(Spacing.small)
+          .background(dark ? ColorRoles.classicBarSurface.dark.color : Color.white, in: .rect(cornerRadius: Radius.card, style: .continuous))
+          .overlay {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+              .strokeBorder(ink.opacity(0.14), lineWidth: 1)
+          }
+          .shadow(color: OnboardingInk.cardShadow.color, radius: 10, y: 4)
+          .padding(.horizontal, Spacing.small)
+          .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
+
+        HStack(spacing: Spacing.tight) {
+          Image(systemName: adsBlocked && trackersBlocked ? "shield.fill" : "shield")
+            .textRole(.tiny)
+            .foregroundStyle(adsBlocked && trackersBlocked ? accent : ink.opacity(0.6))
+          Text(verbatim: "dailyweb.org")
+            .textRole(.tiny)
+            .fontWeight(.medium)
+            .foregroundStyle(ink)
+          Spacer()
+          Image(systemName: "ellipsis")
+            .textRole(.tiny)
+            .foregroundStyle(ink.opacity(0.7))
+        }
+        .padding(.horizontal, Spacing.small)
+        .frame(height: 36)
+        .clarityGlass(barGlass, clarity: clarity, in: .capsule)
+        .padding(.horizontal, Spacing.page)
       }
-      .padding(.horizontal, Spacing.small)
-      .frame(height: 36)
-      .clarityGlass(barGlass, clarity: clarity, in: .capsule)
-      .padding(.horizontal, Spacing.page)
       .padding(.bottom, Spacing.small)
     }
-    .frame(maxWidth: .infinity, minHeight: 190, maxHeight: .infinity)
+    .frame(maxWidth: .infinity, minHeight: 220, maxHeight: .infinity)
     .clipShape(.rect(cornerRadius: Radius.sheet, style: .continuous))
     .overlay {
       RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous)

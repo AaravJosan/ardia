@@ -28,7 +28,7 @@ struct AppearanceStep: View {
 
     OnboardingPage(
       title: Text("Make it \(Text("yours").foregroundStyle(RGBA(accent.ink).color))."),
-      subtitle: "Pick a color, bar style and light or dark mode.",
+      subtitle: nil,
       isLive: isLive
     ) {
       VStack(spacing: Spacing.medium) {
