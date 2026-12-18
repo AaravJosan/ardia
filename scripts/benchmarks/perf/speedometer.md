@@ -25,6 +25,30 @@ node scripts/benchmarks/desktop/speedometer.mjs run --suite <Speedometer checkou
 node scripts/benchmarks/desktop/speedometer.mjs report --out <dir> --md <file>
 ```
 
+### Isolating page scripts and content blocking
+
+Use two names for the same scratch Helium app. The page script evaluates to a function. Invoke it with a
+no-op host callback or the preload will measure only parsing. To test a specific baseline, set `BASE` to its
+commit and `SCRATCH` to a short private directory outside the suite checkout.
+
+```
+git show "$BASE:crates/ardia-engine/src/page_script.js" > "$SCRATCH/preload.js"
+printf '\n(() => {});\n' >> "$SCRATCH/preload.js"
+node scripts/benchmarks/desktop/speedometer.mjs run --suite "$SUITE" --out "$SCRATCH/out" --rounds 6 \
+  --app "ardia-main=$MAIN" --app "ardia-candidate=$CANDIDATE" --app "ardia-tier=$CANDIDATE" \
+  --args 'ardia-tier=--js-flags=--invocation-count-for-maglev=200 --invocation-count-for-turbofan=1500' \
+  --app "ardia-noubo=$NO_UBO" \
+  --app "helium=$HELIUM" --app "helium-script=$HELIUM" --preload "helium-script=$SCRATCH/preload.js"
+```
+
+This prices script execution without native message handling or host replies. Measure the full path by
+comparing the two Ardia builds with the same framework. For `NO_UBO`, make a separate disposable copy of
+`MAIN` without `Contents/Resources/Extensions/ublock`. Verify the extension process is absent and check
+extension CPU in the run report. Keep uBO in both shipping builds. The `ardia-tier` diagnostic halves the
+[desktop V8 invocation thresholds](https://github.com/v8/v8/blob/ac27cdef9f6b34eb0df0842974001cc4fcca4dbc/src/flags/flag-definitions.h#L1124-L1148)
+on the candidate only. Verify both flags on its renderer command line. Resuming a run checks the bundled
+uBO files as well as the app and framework binaries.
+
 ## Results (2026-12-12)
 
 mini2: Mac mini (Mac18,5), Apple M6, 12 cores, 24 GB, macOS 27.0 (26A425), 1920x1080 at 60 Hz, on AC. Three sessions

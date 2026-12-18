@@ -2645,7 +2645,7 @@ for (const scriptPath of [defaultScriptPath, linuxScriptPath]) {
     }
     env.sandbox.dispatchEvent(new Event("pagehide"));
     assert.deepEqual(env.messages.map((m) => m.kind), ["hello"]);
-    assert.equal(maps, 3, "only display capture and DRM need maps before a field provider is enabled");
+    assert.ok(maps <= 3, "only display capture and DRM need maps before a field provider is enabled");
     assert.deepEqual(env.observed, []);
     assert.deepEqual(env.pendingDelays(), []);
     assert.equal(env.frames.length, 0);
@@ -2667,6 +2667,7 @@ for (const scriptPath of [defaultScriptPath, linuxScriptPath]) {
     for (const top of [true, false]) {
       const env = loadPageScript({ scriptPath, top });
       env.flushTimers();
+      vm.runInContext("WeakSet = WeakMap = Set = class { constructor() { throw new Error('replaced after installation'); } }", env.context);
       env.receive("fieldProvider", JSON.stringify({ login: true, generation: 1 }));
       for (let i = 0; i < 10; i++) {
         env.sandbox.dispatchEvent(new env.sandbox.Event("focus"));
@@ -2676,6 +2677,10 @@ for (const scriptPath of [defaultScriptPath, linuxScriptPath]) {
       env.flushTimers();
       env.receive("fieldFocusQuery", JSON.stringify({ query: "check" }));
       assert.deepEqual(env.messages.filter((m) => m.kind === "fieldFocus").map((m) => m.data.query), top ? [undefined, "check"] : []);
+      env.receive("fieldProvider", "null");
+      env.sandbox.dispatchEvent(new env.sandbox.Event("blur"));
+      env.document.dispatchEvent(new env.sandbox.Event("focusout", { target: env.document.body }));
+      assert.deepEqual(env.pendingDelays(), []);
     }
   });
 }

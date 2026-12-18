@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -27,6 +31,32 @@ function body(source, signature) {
 function features(list) {
   return list.split(",").map((entry) => entry.trim()).filter(Boolean);
 }
+
+test("desktop releases keep official PGO and never override ThinLTO off", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "desktop-gn-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { PATH: process.env.PATH, AC_CHROMIUM_BUILD: dir };
+  const values = (args, key) => args.filter((arg) => arg.startsWith(`${key}=`));
+  for (const os of ["mac", "linux", "win"]) {
+    const config = fileURLToPath(new URL(os === "win" ? "../" : "../../../../engine/patches/build/", import.meta.url));
+    for (const cpu of ["x64", "arm64"]) {
+      const target = `${os}-${cpu}`;
+      const r = spawnSync("bash", ["-c", 'source "$1/env.sh" && source "$1/gn_defines.sh" && printf "%s\\n" "${_gn_args[@]}"', "bash", config], {
+        encoding: "utf8",
+        env: { ...env, AC_TARGET_OS: os, AC_TARGET_CPU: cpu, WIN_CPU: cpu },
+      });
+      assert.equal(r.status, 0, `${target}: ${r.stderr}`);
+      const args = r.stdout.trim().split("\n");
+      for (const flag of [`target_os="${os}"`, `target_cpu="${cpu}"`, "is_official_build=true", "is_debug=false", "is_component_build=false", "chrome_pgo_phase=2"]) {
+        assert.deepEqual(values(args, flag.split("=")[0]), [flag], `${target} needs ${flag}`);
+      }
+      for (const option of ["is_clang", "use_lld", "use_thin_lto", "thin_lto_enable_optimizations"]) {
+        const entries = values(args, option);
+        if (entries.length) assert.deepEqual(entries, [`${option}=true`], `${target} overrides ${option}`);
+      }
+    }
+  }
+});
 
 test("macOS, Linux and Windows each enable all four V8 high-priority concurrent thread features", () => {
   const mac = read("../../../../crates/ardia-engine/src/launch.rs");
