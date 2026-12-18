@@ -5870,14 +5870,7 @@ impl BrowserWindowView {
             crate::sidebar::hover_card::interrupt_now(self.window_id.as_str(), window, cx);
             crate::sidebar::strip_hover::interrupt_now(self.window_id.as_str());
         }
-        let beside_peek = layout.peek.filter(|_| !root_replaced).map(|panel| {
-            let (left, right) = if layout.trailing {
-                (0., panel.x.max(0.))
-            } else {
-                (panel.right().max(0.), layout.width)
-            };
-            Rect::new(left, 0., (right - left).max(0.), layout.height)
-        });
+        let beside_peek = layout.area_beside_peek().filter(|_| !root_replaced);
         let panel_priority = if self.panel.is_hero() && popup.is_some() {
             0
         } else {
