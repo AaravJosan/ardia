@@ -489,6 +489,28 @@ test("Copy URL is reserved before a page can cancel keydown on both Mac dispatch
   assert.match(preflight, /map\.command_for\(&pressed\)[\s\S]*COPY_URL_COMMAND => Some\(COPY_URL_COMMAND\)/);
 });
 
+test("Mac preflight yields only the default Copy URL binding to focused docked DevTools", () => {
+  const bindings = production(read(`${ui}/keybindings.rs`));
+  assert.match(bindings, /fn is_devtools_picker[^{]+\{\s*map\.defaults\(COPY_URL_COMMAND\)\.contains\(shortcut\)/);
+  assert.match(bindings, /is_devtools_picker\(map, shortcut\)[^}]+\{name\} && !\{DEVTOOLS_CONTEXT\}/);
+  const preflight = production(read(`${app}/mac_switcher_keys.rs`));
+  assert.match(preflight, /COPY_URL_COMMAND if is_devtools_picker\(&map, &pressed\) && devtools_focused\(\) => None,\s*COPY_URL_COMMAND => Some\(COPY_URL_COMMAND\)/);
+  assert.match(production(read(`${app}/policy.rs`)), /mac_page_command\([\s\S]*?self\.docked_devtools_focused\(engine_window\)/);
+  const mac = production(read(`${app}/coordinator/platform/macos.rs`));
+  assert.match(mac, /fn docked_devtools_focused[\s\S]*?hosted\.get\(&window\)[\s\S]*?firstResponder\(\)[\s\S]*?devtools\.values\(\)[\s\S]*?isDescendantOf/);
+});
+
+test("Windows hosted pages resolve Copy URL with Chromium's docked DevTools focus", () => {
+  const hook = production(read(`${app}/page_keys.rs`));
+  const host = read("scripts/windows/engine/src/ardia/win/host.cc");
+  const message = block(hook, /RegisterWindowMessageW\(windows_sys::w!\("([^"]+)"\)/, "Windows focus query");
+  assert.ok(host.includes(`RegisterWindowMessageW(L"${message}")`));
+  assert.match(host, /message == devtools_focus\) \{\s*return Host::Get\(\)->DockedDevToolsFocused\(window\)/);
+  assert.match(host, /DevToolsWindow::GetInTabWebContents[\s\S]*?Contains\(focused\)/);
+  assert.match(hook, /SendMessageW\(root, \*DEVTOOLS_FOCUS,/);
+  assert.match(hook, /COPY_URL_COMMAND && docked_devtools_focused\(target\)[\s\S]*?DEVTOOLS_CONTEXT[\s\S]*?reserved_command_for\(&keystroke, &contexts, cx\)/);
+});
+
 test("every docked DevTools view keeps the element picker ahead of Copy URL", () => {
   const mounts = new Set();
   for (const path of rust(ui)) {

@@ -34,7 +34,7 @@ pub const SWITCHER_CONTEXT: &str = "TabSwitcher";
 pub const SWITCHER_KEYS: [&str; 6] = ["escape", "enter", "left", "right", "cmd-w", "ctrl-w"];
 pub const LITTLE_CONTEXT: &str = "LittleArdia";
 pub const SETTINGS_CONTEXT: &str = "SettingsWindow";
-pub(crate) const DEVTOOLS_CONTEXT: &str = "DockedDevTools";
+pub const DEVTOOLS_CONTEXT: &str = "DockedDevTools";
 pub const PAGE_FULL_SCREEN_CONTEXT: &str = "PageFullScreen";
 
 const RESERVED_OVER_A_FULL_SCREEN_PAGE: &[&str] = &["std:toggleFullScreen:"];
@@ -43,6 +43,10 @@ pub const COPY_URL_COMMAND: &str = Command::CopyUrl.key();
 pub const SAFE_MODE_COMMAND: &str = "chromeSafeMode";
 pub const PAGE_ESCAPE_COMMAND: &str = "chromePageEscape";
 pub const SAFE_MODE_KEYS: &str = safe_mode_keys_on(Platform::current());
+
+pub fn is_devtools_picker(map: &ShortcutMap, shortcut: &Shortcut) -> bool {
+    map.defaults(COPY_URL_COMMAND).contains(shortcut)
+}
 
 pub const fn safe_mode_keys_on(platform: Platform) -> &'static str {
     if platform.is_mac() {
@@ -612,11 +616,12 @@ fn command_bindings_on(
                 };
                 let reserved_action = || Box::new(RunReservedCommand::new(source.id.clone()));
                 if page_scoped && reserved {
-                    let clear = if source.id == COPY_URL_COMMAND && source.keys.contains(shortcut) {
-                        scoped(&format!("{name} && !{DEVTOOLS_CONTEXT}"), false)
-                    } else {
-                        scoped(name, false)
-                    };
+                    let clear =
+                        if source.id == COPY_URL_COMMAND && is_devtools_picker(map, shortcut) {
+                            scoped(&format!("{name} && !{DEVTOOLS_CONTEXT}"), false)
+                        } else {
+                            scoped(name, false)
+                        };
                     if let Some(clear) = clear {
                         load(reserved_action(), clear, &mut out);
                     }

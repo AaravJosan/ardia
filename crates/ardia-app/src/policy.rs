@@ -298,7 +298,9 @@ impl AppCoordinator {
             return false;
         }
         let Some(command) =
-            crate::mac_switcher_keys::mac_page_command(self, &state, &window, event)
+            crate::mac_switcher_keys::mac_page_command(self, &state, &window, event, || {
+                self.docked_devtools_focused(engine_window)
+            })
         else {
             return false;
         };

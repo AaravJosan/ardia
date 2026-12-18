@@ -5783,6 +5783,19 @@ mod tests {
                 } else {
                     assert!(effects.is_empty(), "{effects:?}");
                 }
+                if backend == EngineBackend::Mac && event.kind == KeyEventKind::Down {
+                    let in_devtools = crate::mac_switcher_keys::mac_page_command(
+                        &h.app,
+                        &h.app.store().snapshot(),
+                        &h.window,
+                        event,
+                        || true,
+                    );
+                    assert_eq!(
+                        in_devtools,
+                        (taken && event.key_code == f8).then_some("copyUrl")
+                    );
+                }
             };
             preflight(&copy, true);
             preflight(
