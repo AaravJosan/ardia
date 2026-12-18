@@ -142,7 +142,7 @@ fn only_a_visible_moving_marquee_keeps_requesting_frames(cx: &mut TestAppContext
     let requested_frame = |cx: &mut TestAppContext, ms| {
         let elapsed = Duration::from_millis(ms);
         crate::sidebar::motion_clock::advance(elapsed);
-        cx.advance_clock(elapsed);
+        cx.executor().advance_clock(elapsed);
         cx.run_until_parked();
         gpui::take_frame_request_sites()
             .iter()
