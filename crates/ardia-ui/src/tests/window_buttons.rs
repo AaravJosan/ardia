@@ -503,15 +503,6 @@ fn linux_hidden_sidebar_never_draws_a_floating_menu_button(cx: &mut TestAppConte
             };
             row.absent(cx, &LIGHTS);
             match (address_bar, style) {
-                ("sidebar", "native") => {
-                    row.absent(cx, &["app-menu"]);
-                    row.left_to_right(cx, &CAPTIONS);
-                    let corner = row.at(cx, "caption-corner");
-                    row.at(cx, "caption-corner-plate");
-                    for selector in CAPTIONS {
-                        assert!(corner.contains(&row.at(cx, selector).center()));
-                    }
-                }
                 ("toolbar", "native") => {
                     row.absent(cx, &["caption-corner-plate"]);
                     row.left_to_right(
@@ -551,6 +542,16 @@ fn linux_hidden_sidebar_never_draws_a_floating_menu_button(cx: &mut TestAppConte
                     "{}: peeking restores app-menu inside the sidebar",
                     row.case
                 );
+                if style == "native" {
+                    for selector in CAPTIONS {
+                        assert!(
+                            sidebar.contains(&row.at(cx, selector).center()),
+                            "{}: peeking restores {selector} inside the sidebar",
+                            row.case
+                        );
+                    }
+                    row.absent(cx, &["caption-corner", "caption-corner-plate"]);
+                }
                 browser.update(cx, |view, _, _| view.peek.snap(0.0));
                 browser.redraw(cx);
             }
@@ -893,52 +894,42 @@ fn linux_left_buttons_press_the_window_they_sit_in(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn linux_left_buttons_join_the_corner_while_the_sidebar_is_hidden(cx: &mut TestAppContext) {
+fn linux_left_buttons_join_the_toolbar_corner_while_the_sidebar_is_hidden(cx: &mut TestAppContext) {
     use gpui::WindowButton as B;
     let _linux = DrawnAsLinux::on();
-    for (address_bar, drawn) in [
-        (
-            "sidebar",
-            &["caption-close", "caption-minimize", "caption-maximize"][..],
-        ),
-        (
-            "toolbar",
-            &[
-                "caption-close",
-                "app-menu",
-                "caption-minimize",
-                "caption-maximize",
-            ][..],
-        ),
-    ] {
-        let browser = Browser::open(cx);
-        browser.new_tab(cx, "https://example.com/");
-        set(&browser, cx, "addressBar", address_bar);
-        set(&browser, cx, "windowButtons", "native");
-        browser.update(cx, |view, window, cx| {
-            view.handle(crate::msg::Msg::command("toggleSidebar"), window, cx);
-            view.snap_dock(0.0);
-        });
-        let _desktop = DesktopLayout::of(&[B::Close], &[B::Minimize, B::Maximize]);
-        browser.redraw(cx);
-        let row = Row {
-            browser: &browser,
-            case: format!("hidden sidebar, address in the {address_bar}, close:minimize,maximize"),
-        };
-        row.left_to_right(cx, drawn);
-        let corner = row.at(cx, "caption-corner");
+    let drawn = [
+        "caption-close",
+        "app-menu",
+        "caption-minimize",
+        "caption-maximize",
+    ];
+    let browser = Browser::open(cx);
+    browser.new_tab(cx, "https://example.com/");
+    set(&browser, cx, "addressBar", "toolbar");
+    set(&browser, cx, "windowButtons", "native");
+    browser.update(cx, |view, window, cx| {
+        view.handle(crate::msg::Msg::command("toggleSidebar"), window, cx);
+        view.snap_dock(0.0);
+    });
+    let _desktop = DesktopLayout::of(&[B::Close], &[B::Minimize, B::Maximize]);
+    browser.redraw(cx);
+    let row = Row {
+        browser: &browser,
+        case: "hidden sidebar, address in the toolbar, close:minimize,maximize".into(),
+    };
+    row.left_to_right(cx, &drawn);
+    let corner = row.at(cx, "caption-corner");
+    assert!(
+        corner.left() > middle(&browser, cx),
+        "{}: {corner:?}",
+        row.case
+    );
+    for selector in drawn {
         assert!(
-            corner.left() > middle(&browser, cx),
-            "{}: {corner:?}",
+            corner.contains(&row.at(cx, selector).center()),
+            "{}: {selector} stays reachable in the corner",
             row.case
         );
-        for selector in drawn {
-            assert!(
-                corner.contains(&row.at(cx, selector).center()),
-                "{}: {selector} stays reachable in the corner",
-                row.case
-            );
-        }
     }
 }
 
@@ -1881,4 +1872,194 @@ fn mac_window_buttons_clear_navigation_at_each_sidebar_width_and_scale(cx: &mut 
     }
     draw_as(None);
     crate::scale::set(1.0);
+}
+
+const ON_THE_PAGE_NEVER: [&str; 10] = [
+    "caption-corner",
+    "caption-corner-plate",
+    "app-menu",
+    "caption-minimize",
+    "caption-maximize",
+    "caption-restore",
+    "caption-close",
+    "traffic-light-close",
+    "traffic-light-minimize",
+    "traffic-light-zoom",
+];
+
+fn page_rect(browser: &Browser, cx: &mut TestAppContext) -> Bounds<Pixels> {
+    let page = browser
+        .view(cx, |view| view.layout.map(|layout| layout.page()))
+        .expect("the window is laid out");
+    Bounds::new(
+        gpui::point(gpui::px(page.x), gpui::px(page.y)),
+        gpui::size(gpui::px(page.w), gpui::px(page.h)),
+    )
+}
+
+fn overlap(a: Bounds<Pixels>, b: Bounds<Pixels>) -> bool {
+    let epsilon = gpui::px(0.5);
+    a.left() < b.right() - epsilon
+        && a.right() > b.left() + epsilon
+        && a.top() < b.bottom() - epsilon
+        && a.bottom() > b.top() + epsilon
+}
+
+fn assert_off_the_page(browser: &Browser, cx: &mut TestAppContext, case: &str) {
+    let page = page_rect(browser, cx);
+    for selector in ON_THE_PAGE_NEVER {
+        if let Some(drawn) = browser.bounds(cx, selector) {
+            assert!(
+                !overlap(drawn, page),
+                "{case}: {selector} {drawn:?} sits on the web page {page:?}"
+            );
+        }
+    }
+}
+
+fn hide_sidebar(browser: &Browser, cx: &mut TestAppContext, hidden: bool) {
+    let auto_hides = browser.view(cx, |view| {
+        view.state.auto_hides_tabs(view.window_id.as_str())
+    });
+    browser.update(cx, |view, window, cx| {
+        if auto_hides != hidden {
+            view.handle(crate::msg::Msg::command("toggleSidebar"), window, cx);
+        }
+        view.snap_dock(if hidden { 0.0 } else { 1.0 });
+    });
+    browser.redraw(cx);
+}
+
+type ButtonSides = (&'static [gpui::WindowButton], &'static [gpui::WindowButton]);
+
+const DESKTOP_LAYOUTS: [(&str, Option<ButtonSides>); 7] = {
+    use gpui::WindowButton as B;
+    [
+        ("GNOME appmenu:close", Some((&[], &[B::Close]))),
+        (
+            "KDE, Cinnamon, Xfce :minimize,maximize,close",
+            Some((&[], &[B::Minimize, B::Maximize, B::Close])),
+        ),
+        (
+            "elementary, Pantheon close,minimize,maximize:",
+            Some((&[B::Close, B::Minimize, B::Maximize], &[])),
+        ),
+        (
+            "split close:minimize,maximize",
+            Some((&[B::Close], &[B::Minimize, B::Maximize])),
+        ),
+        (
+            "reversed :close,maximize,minimize",
+            Some((&[], &[B::Close, B::Maximize, B::Minimize])),
+        ),
+        ("no buttons appmenu:", Some((&[], &[]))),
+        ("unknown layout (tiling WMs, no portal)", None),
+    ]
+};
+
+fn desktop_layout(layout: Option<ButtonSides>) -> Option<DesktopLayout> {
+    layout.map(|(left, right)| DesktopLayout::of(left, right))
+}
+
+#[gpui::test]
+fn linux_window_buttons_never_sit_on_the_page_on_any_desktop(cx: &mut TestAppContext) {
+    let _linux = DrawnAsLinux::on();
+    let browser = Browser::open(cx);
+    browser.new_tab(cx, "https://example.com/");
+    for (desktop, layout) in DESKTOP_LAYOUTS {
+        let _desktop = desktop_layout(layout);
+        for (style, titled) in [
+            ("native", false),
+            ("trafficLights", false),
+            ("hidden", false),
+            ("native", true),
+        ] {
+            set(&browser, cx, "windowButtons", style);
+            titled_by_desktop(browser.handle.into(), cx, titled);
+            for (tabs, address) in [
+                ("sidebar", "sidebar"),
+                ("sidebar", "toolbar"),
+                ("top", "toolbar"),
+            ] {
+                set(&browser, cx, "tabLayout", tabs);
+                set(&browser, cx, "addressBar", address);
+                for side in ["left", "right"] {
+                    set(&browser, cx, "sidebarSide", side);
+                    for compact in ["false", "true"] {
+                        set(&browser, cx, "compactToolbar", compact);
+                        for hidden in [false, true] {
+                            hide_sidebar(&browser, cx, hidden);
+                            let case = format!(
+                                "{desktop}, {style}, desktop title bar {titled}, {tabs} tabs, \
+                                 address in the {address}, sidebar on the {side}, \
+                                 compact {compact}, sidebar hidden {hidden}"
+                            );
+                            assert_off_the_page(&browser, cx, &case);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    titled_by_desktop(browser.handle.into(), cx, false);
+}
+
+#[gpui::test]
+fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut TestAppContext) {
+    use crate::content::auto_hide::{GLIDE, PEEK_DELAY, with_motion};
+    use crate::sidebar::motion_clock;
+    let _linux = DrawnAsLinux::on();
+    let _clock = super::support::SteppedClock::start();
+    for (desktop, layout) in DESKTOP_LAYOUTS {
+        let _desktop = desktop_layout(layout);
+        for (tabs, hidden) in [("sidebar", false), ("sidebar", true), ("top", true)] {
+            for compact in [false, true] {
+                let browser = Browser::open(cx);
+                let tab = browser.active();
+                browser.patch(
+                    cx,
+                    SettingsPatch::new()
+                        .set("windowButtons", "native")
+                        .set("addressBar", "toolbar")
+                        .set("tabLayout", tabs)
+                        .set("compactToolbar", compact)
+                        .set("hideToolbarWhileScrolling", true),
+                );
+                hide_sidebar(&browser, cx, hidden);
+                let case =
+                    format!("{desktop}, {tabs} tabs, sidebar hidden {hidden}, compact {compact}");
+                assert_off_the_page(&browser, cx, &format!("{case}, toolbar shown"));
+                let full = browser.drawn(cx, "toolbar");
+                browser.host.scroll_toolbar_down(&tab);
+                browser.redraw(cx);
+                for step in 1..=8 {
+                    motion_clock::advance(GLIDE / 8);
+                    browser.redraw(cx);
+                    assert_off_the_page(&browser, cx, &format!("{case}, collapsing {step}/8"));
+                }
+                assert!(browser.bounds(cx, "toolbar").is_none(), "{case}");
+                browser.visual(cx).simulate_mouse_move(
+                    gpui::point(full.center().x, full.top() + gpui::px(5.0)),
+                    None,
+                    gpui::Modifiers::none(),
+                );
+                motion_clock::advance(PEEK_DELAY);
+                browser.redraw(cx);
+                assert!(with_motion(&browser.window, |motion| motion.peek), "{case}");
+                let peeking = browser.drawn(cx, "toolbar");
+                let page = page_rect(&browser, cx);
+                for selector in ON_THE_PAGE_NEVER {
+                    if let Some(drawn) = browser.bounds(cx, selector) {
+                        let on_the_toolbar = peeking.contains(&drawn.origin)
+                            && drawn.bottom() <= peeking.bottom() + gpui::px(0.5);
+                        assert!(
+                            on_the_toolbar || !overlap(drawn, page),
+                            "{case}, peeking: {selector} {drawn:?} sits on the page {page:?} \
+                             outside the toolbar {peeking:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
