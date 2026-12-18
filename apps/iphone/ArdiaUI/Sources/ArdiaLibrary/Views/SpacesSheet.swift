@@ -10,6 +10,7 @@ struct SpacesSheet: View {
   @Environment(\.spaceDirectory) private var spaceDirectory
   @Environment(\.glassClarity) private var clarity
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorScheme) private var scheme
   @State private var state: SpacesState?
   @State private var page: String?
 
@@ -17,6 +18,9 @@ struct SpacesSheet: View {
     VStack(spacing: 0) {
       header
       content
+      if pages.count > 1 {
+        spaceFooter
+      }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background {
@@ -69,7 +73,7 @@ struct SpacesSheet: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       Button("Close", systemImage: "xmark") { dismiss() }
         .labelStyle(.iconOnly)
-        .font(.system(size: TextRole.body.referenceSize, weight: .medium))
+        .textRole(.body).fontWeight(.medium)
         .frame(width: HitTarget.minimum, height: HitTarget.minimum)
         .buttonStyle(.ardiaGlyphOnGlass)
         .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .circle)
@@ -77,6 +81,34 @@ struct SpacesSheet: View {
     .padding(.horizontal, Spacing.page)
     .padding(.top, Spacing.medium)
     .padding(.bottom, Spacing.tight)
+  }
+
+  private var spaceFooter: some View {
+    HStack(spacing: Spacing.medium) {
+      ForEach(pages) { space in
+        let selected = space.id == currentSpace?.id
+        let tint = RGBA(SpaceInk.accent(for: space.look, dark: scheme == .dark).glyph).color
+        Button {
+          withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { page = space.id }
+        } label: {
+          Image(systemName: space.symbol ?? "square.stack")
+            .textRole(.supporting)
+            .fontWeight(selected ? .semibold : .regular)
+            .foregroundStyle(selected ? tint : SemanticColor.supporting.color.opacity(0.6))
+            .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.ardiaGlyphOnGlass)
+        .accessibilityLabel(Text(space.name))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.horizontal, Spacing.page)
+    .padding(.bottom, Spacing.tight)
+    .overlay(alignment: .top) {
+      Divider().opacity(0.4)
+    }
   }
 
   private var pageSelection: Binding<String?> {
@@ -194,10 +226,27 @@ struct SpacePageView: View {
   @Environment(AppModel.self) private var app
   @Environment(LibraryStore.self) private var store
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .body) private var icon: CGFloat = FaviconSize.row
+  @State private var openFolderID: String?
   @State private var expanded: Set<String> = []
   @State private var open: Set<String> = []
+  @State private var bookmarksOpen = false
+
+  private var columns: [GridItem] {
+    let count = typeSize.isAccessibilitySize ? 3 : 4
+    return Array(repeating: GridItem(.flexible(), spacing: Spacing.tight), count: count)
+  }
+
+  private var accent: Color {
+    RGBA(SpaceInk.accent(for: space.look, dark: scheme == .dark).ink).color
+  }
+
+  private var selectedFolder: SpaceFolder? {
+    guard let openFolderID else { return nil }
+    return space.folders.first { $0.id == openFolderID }
+  }
 
   var body: some View {
     ScrollView {
@@ -206,58 +255,213 @@ struct SpacePageView: View {
           ContentUnavailableView("Empty Space", systemImage: "square.dashed")
             .frame(minHeight: 200)
         }
-        let pinned = space.pinnedRows(open: open)
-        if !pinned.isEmpty {
-          SpacesSection(title: "Pinned", symbol: "pin", items: pinned, row: treeRow)
+        if !space.pinned.isEmpty || !space.folders.isEmpty {
+          tileGrid
         }
-        ForEach(space.folders) { folder in
-          SpacesSection(title: folder.title, symbol: "folder", items: folder.links) { row($0) }
+        if let folder = selectedFolder {
+          folderDrawer(folder)
+            .transition(.opacity.combined(with: .move(edge: .top)))
         }
-        let bookmarks = space.bookmarkRows(open: open)
-        if !bookmarks.isEmpty {
-          SpacesSection(title: "Bookmarks", symbol: "book", items: bookmarks, row: treeRow)
+        let pinnedTree = SpaceTreeRow.rows(space.pinnedTabs, open: open, parent: "pinned")
+        if !pinnedTree.isEmpty {
+          VStack(alignment: .leading, spacing: 0) {
+            ForEach(pinnedTree) { item in
+              treeRow(item)
+            }
+          }
         }
         ForEach(space.devices) { device in
           if !device.links.isEmpty {
-            SpacesSection(
-              title: device.name,
-              symbol: device.kind.systemImage,
-              items: device.shown(expanded: expanded.contains(device.id)),
-              row: { row($0) }
-            ) {
-              if device.needsShowAll, !expanded.contains(device.id) {
-                Button("Show All \(device.links.count)") {
-                  withAnimation(Motion.layout.animation) { _ = expanded.insert(device.id) }
+            VStack(alignment: .leading, spacing: Spacing.hairline) {
+              deviceDivider(device)
+              VStack(alignment: .leading, spacing: 0) {
+                ForEach(device.shown(expanded: expanded.contains(device.id))) { link in
+                  compactRow(link)
                 }
-                .textRole(.supporting)
-                .fontWeight(.medium)
-                .padding(.vertical, Spacing.tight)
-                .padding(.horizontal, Spacing.page)
+                if device.needsShowAll, !expanded.contains(device.id) {
+                  Button("Show All \(device.links.count)") {
+                    withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { _ = expanded.insert(device.id) }
+                  }
+                  .textRole(.supporting)
+                  .fontWeight(.medium)
+                  .foregroundStyle(accent)
+                  .padding(.vertical, Spacing.tight)
+                  .padding(.horizontal, Spacing.small)
+                }
               }
             }
           }
         }
+        if !space.bookmarks.isEmpty {
+          bookmarksSection
+        }
       }
       .padding(.horizontal, Spacing.page)
-      .padding(.top, Spacing.hairline)
+      .padding(.top, Spacing.tight)
       .padding(.bottom, Spacing.large)
     }
     .scrollIndicators(.hidden)
     .scrollEdgeEffectStyle(.soft, for: .bottom)
+    .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: openFolderID)
+  }
+
+  private var tileGrid: some View {
+    LazyVGrid(columns: columns, spacing: Spacing.tight) {
+      ForEach(space.pinned) { link in
+        Button {
+          store.open(link.url, app: app)
+        } label: {
+          Favicon(image: SiteIconImages.image(for: link.url, dark: scheme == .dark), pageURL: link.url, size: FaviconSize.tile)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(SemanticColor.rest.color, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .overlay {
+              RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                .strokeBorder(SemanticColor.border.color, lineWidth: 1)
+            }
+        }
+        .buttonStyle(.ardiaGlyphOnGlass)
+        .linkMenu(title: link.displayTitle, url: link.url, host: link.host)
+        .accessibilityLabel(Text(link.displayTitle))
+      }
+      ForEach(space.folders) { folder in
+        let active = openFolderID == folder.id
+        Button {
+          withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) {
+            openFolderID = active ? nil : folder.id
+          }
+        } label: {
+          folderMosaic(folder)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(
+              active ? accent.opacity(0.22) : SemanticColor.rest.color,
+              in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+            )
+            .overlay {
+              RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                .strokeBorder(active ? accent.opacity(0.55) : SemanticColor.border.color, lineWidth: 1)
+            }
+        }
+        .buttonStyle(.ardiaGlyphOnGlass)
+        .accessibilityLabel(Text(folder.title))
+        .accessibilityValue(Text(active ? "Expanded" : "Collapsed"))
+      }
+    }
+  }
+
+  private func folderMosaic(_ folder: SpaceFolder) -> some View {
+    let preview = Array(folder.links.prefix(4))
+    return LazyVGrid(columns: [GridItem(.fixed(14), spacing: 3), GridItem(.fixed(14), spacing: 3)], spacing: 3) {
+      ForEach(preview) { link in
+        Favicon(image: SiteIconImages.image(for: link.url, dark: scheme == .dark), pageURL: link.url, size: 14)
+      }
+    }
+    .frame(width: 31, height: 31)
+  }
+
+  private func folderDrawer(_ folder: SpaceFolder) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack {
+        Text(folder.title)
+          .textRole(.caption)
+          .fontWeight(.semibold)
+          .foregroundStyle(SemanticColor.supporting.scheme.style)
+          .lineLimit(1)
+        Spacer()
+        Text("\(folder.links.count)")
+          .textRole(.tiny)
+          .foregroundStyle(SemanticColor.supporting.scheme.style)
+      }
+      .padding(.horizontal, Spacing.small)
+      .padding(.top, Spacing.small)
+      .padding(.bottom, Spacing.hairline)
+      ForEach(folder.links) { link in
+        compactRow(link)
+      }
+    }
+    .padding(.bottom, Spacing.hairline)
+    .background(SemanticColor.rest.color, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    .overlay {
+      RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+        .strokeBorder(SemanticColor.border.color, lineWidth: 1)
+    }
+  }
+
+  private func deviceDivider(_ device: SpaceDevice) -> some View {
+    HStack(spacing: Spacing.tight) {
+      Label("\(device.name) · \(device.links.count)", systemImage: device.kind.systemImage)
+        .textRole(.caption)
+        .fontWeight(.semibold)
+        .imageScale(.small)
+        .foregroundStyle(SemanticColor.supporting.scheme.style)
+        .lineLimit(1)
+        .accessibilityAddTraits(.isHeader)
+      Rectangle()
+        .fill(SemanticColor.border.color)
+        .frame(height: 1)
+    }
+    .padding(.horizontal, Spacing.hairline)
+    .padding(.top, Spacing.hairline)
+  }
+
+  private var bookmarksSection: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Divider().opacity(0.4).padding(.bottom, Spacing.hairline)
+      Button {
+        withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) {
+          bookmarksOpen.toggle()
+        }
+      } label: {
+        HStack(spacing: Spacing.small) {
+          Image(systemName: "book")
+            .foregroundStyle(SemanticColor.icon.scheme.style)
+            .frame(width: min(icon, 40))
+          Text("Bookmarks")
+            .textRole(.supporting)
+            .fontWeight(.medium)
+            .foregroundStyle(SemanticColor.supporting.scheme.style)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          Image(systemName: "chevron.right")
+            .textRole(.caption)
+            .fontWeight(.semibold)
+            .foregroundStyle(SemanticColor.icon.scheme.style)
+            .rotationEffect(.degrees(bookmarksOpen ? 90 : 0))
+            .accessibilityHidden(true)
+        }
+        .padding(.horizontal, Spacing.small)
+        .frame(maxWidth: .infinity, minHeight: HitTarget.minimum, alignment: .leading)
+        .contentShape(.rect)
+      }
+      .buttonStyle(.ardiaRow)
+      if bookmarksOpen {
+        ForEach(space.bookmarkRows(open: open)) { item in
+          treeRow(item)
+        }
+      }
+    }
   }
 
   private func indent(_ depth: Int) -> CGFloat {
-    CGFloat(min(depth, 6)) * Spacing.medium
+    CGFloat(min(depth, 6)) * Spacing.small
   }
 
-  private func row(_ link: SpaceLink, depth: Int = 0) -> some View {
+  private func compactRow(_ link: SpaceLink, depth: Int = 0) -> some View {
     Button {
       store.open(link.url, app: app)
     } label: {
-      LinkRow(title: link.displayTitle, url: link.url, image: SiteIconImages.image(for: link.url, dark: scheme == .dark)) { Text(link.host) }
-        .padding(.leading, indent(depth))
-        .padding(.horizontal, Spacing.page)
-        .frame(maxWidth: .infinity, alignment: .leading)
+      HStack(spacing: Spacing.small) {
+        Favicon(image: SiteIconImages.image(for: link.url, dark: scheme == .dark), pageURL: link.url, size: FaviconSize.row)
+        Text(link.displayTitle)
+          .textRole(.supporting)
+          .foregroundStyle(SemanticColor.text.scheme.style)
+          .lineLimit(1)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .padding(.leading, indent(depth))
+      .padding(.horizontal, Spacing.small)
+      .frame(maxWidth: .infinity, minHeight: HitTarget.minimum, alignment: .leading)
+      .contentShape(.rect)
     }
     .buttonStyle(.ardiaRow)
     .linkMenu(title: link.displayTitle, url: link.url, host: link.host)
@@ -266,7 +470,7 @@ struct SpacePageView: View {
   @ViewBuilder
   private func treeRow(_ item: SpaceTreeRow) -> some View {
     if let link = item.node.link {
-      row(link, depth: item.depth)
+      compactRow(link, depth: item.depth)
     } else {
       Button {
         withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) {
@@ -278,7 +482,7 @@ struct SpacePageView: View {
             .foregroundStyle(SemanticColor.icon.scheme.style)
             .frame(width: min(icon, 40))
           Text(item.node.displayTitle)
-            .textRole(.body)
+            .textRole(.supporting)
             .foregroundStyle(SemanticColor.text.scheme.style)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -290,7 +494,7 @@ struct SpacePageView: View {
             .accessibilityHidden(true)
         }
         .padding(.leading, indent(item.depth))
-        .padding(.horizontal, Spacing.page)
+        .padding(.horizontal, Spacing.small)
         .frame(maxWidth: .infinity, minHeight: HitTarget.minimum, alignment: .leading)
         .contentShape(.rect)
       }
@@ -299,64 +503,6 @@ struct SpacePageView: View {
       .accessibilityValue(Text(item.isOpen ? "Expanded" : "Collapsed"))
       .accessibilityHint(Text(item.isOpen ? "Hides the folder’s items." : "Shows the folder’s items."))
     }
-  }
-}
-
-struct SpacesSection<Item: Identifiable, Row: View, Footer: View>: View {
-  let title: String
-  let symbol: String
-  let items: [Item]
-  let row: (Item) -> Row
-  @ViewBuilder let footer: Footer
-
-  @Environment(\.dynamicTypeSize) private var typeSize
-  @ScaledMetric(relativeTo: .body) private var icon: CGFloat = FaviconSize.row
-
-  init(title: String, symbol: String, items: [Item], row: @escaping (Item) -> Row, @ViewBuilder footer: () -> Footer) {
-    self.title = title
-    self.symbol = symbol
-    self.items = items
-    self.row = row
-    self.footer = footer()
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Spacing.hairline) {
-      Label(title, systemImage: symbol)
-        .textRole(.caption)
-        .fontWeight(.medium)
-        .imageScale(.small)
-        .foregroundStyle(SemanticColor.supporting.scheme.style)
-        .lineLimit(1)
-        .padding(.leading, Spacing.hairline)
-        .accessibilityAddTraits(.isHeader)
-      VStack(alignment: .leading, spacing: 0) {
-        ForEach(items.enumerated(), id: \.element.id) { index, item in
-          if index > 0 { separator }
-          row(item)
-        }
-        footer
-      }
-      .padding(.vertical, Spacing.hairline)
-      .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-    }
-  }
-
-  private var separatorInset: CGFloat {
-    typeSize.isAccessibilitySize ? Spacing.page : Spacing.page + min(icon, 40) + Spacing.small
-  }
-
-  private var separator: some View {
-    Divider()
-      .opacity(0.6)
-      .padding(.leading, separatorInset)
-      .accessibilityHidden(true)
-  }
-}
-
-extension SpacesSection where Footer == EmptyView {
-  init(title: String, symbol: String, items: [Item], row: @escaping (Item) -> Row) {
-    self.init(title: title, symbol: symbol, items: items, row: row) { EmptyView() }
   }
 }
 #endif

@@ -32,6 +32,7 @@ struct SearchCompanion: View {
   let allowsPins: Bool
   let menusLive: Bool
   let fontScale: CGFloat
+  var maxHeight: CGFloat? = nil
   let opensDownward: Bool
   let rowActions: SearchRowActions
   let pinActions: SearchPinActions
@@ -56,14 +57,24 @@ struct SearchCompanion: View {
 
   private var showsPins: Bool { query.showsPins && allowsPins }
 
+  private var displayedRows: [SearchRow] {
+    guard !opensDownward, query.text.isEmpty, let maxHeight else { return query.rows }
+    let usable = max(maxHeight - SearchGeometry.fieldGap * 2, 0)
+    let reserved = (query.showsIncognitoCaption ? RowMetrics.minHeight : 0) + (showsPins ? CGFloat(query.idle.pins.count) * RowMetrics.minHeight : 0)
+    let remaining = max(usable - reserved, 0)
+    let limit = max(Int((remaining / RowMetrics.minHeight).rounded(.down)), 0)
+    guard query.rows.count > limit else { return query.rows }
+    return Array(query.rows.suffix(limit))
+  }
+
   private var estimatedHeight: CGFloat {
     let pins = showsPins ? query.idle.pins.count : 0
     let caption = query.showsIncognitoCaption ? 1 : 0
-    return CGFloat(query.rows.count + pins + caption) * RowMetrics.minHeight
+    return CGFloat(displayedRows.count + pins + caption) * RowMetrics.minHeight
   }
 
   private var fittedHeight: CGFloat {
-    ((contentHeight ?? estimatedHeight) + SearchGeometry.phoneResultsTop).rounded(.up)
+    ((contentHeight ?? estimatedHeight)).rounded(.up)
   }
 
   var body: some View {
@@ -168,21 +179,24 @@ struct SearchCompanion: View {
     let typed = query.text
     let highlighted = query.highlighted
     let incognito = query.incognito
-    let sections = SearchRowSection.split(query.rows, nearestFirst: opensDownward)
+    let visible = displayedRows
+    let offset = query.rows.count - visible.count
+    let sections = SearchRowSection.split(visible, nearestFirst: opensDownward)
     return VStack(spacing: 0) {
       ForEach(sections) { section in
         ForEach(section.entries, id: \.row.id) { entry in
+          let actualIndex = entry.index + offset
           SearchRowView(
             row: entry.row,
             typedPrefix: entry.row.typedPrefixLength(for: typed),
             incognito: incognito,
-            highlighted: highlighted == entry.index,
+            highlighted: highlighted == actualIndex,
             wraps: wraps,
             placement: placement,
             actions: rowActions
           )
           .equatable()
-          .accessibilitySortPriority(1 / Double(entry.index + 1))
+          .accessibilitySortPriority(1 / Double(actualIndex + 1))
         }
       }
     }

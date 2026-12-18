@@ -19,6 +19,7 @@ public enum FaviconSize {
   public static let bar: CGFloat = 16
   public static let pill: CGFloat = 13
   public static let row: CGFloat = 20
+  public static let tile: CGFloat = 28
   public static let pin: CGFloat = 52
   public static let placeholder: CGFloat = 44
   public static let shareHeader: CGFloat = 40

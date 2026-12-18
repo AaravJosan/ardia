@@ -143,12 +143,13 @@ struct SearchStage: View {
     return clarity.glass.tint(GlassTokens.searchPanelCloud.resolved(for: fieldScheme).color)
   }
 
-  private func companion(height: CGFloat, opensDownward: Bool) -> some View {
+  private func companion(height: CGFloat, maxHeight: CGFloat? = nil, opensDownward: Bool) -> some View {
     SearchCompanion(
       query: query,
       allowsPins: phase != .anchored,
       menusLive: phase == .open && companionShown,
       fontScale: fontScale,
+      maxHeight: maxHeight,
       opensDownward: opensDownward,
       rowActions: rowActions,
       pinActions: SearchPinActions(open: openPin, copyLink: copy, share: share),
@@ -159,21 +160,20 @@ struct SearchStage: View {
   }
 
   private func phonePanel(container: CGSize, field: CGRect, safeTop: CGFloat) -> some View {
-    let available = max(container.height - safeTop - SearchGeometry.phoneTopMargin, 0)
+    let bottom = max(field.minY - SearchGeometry.fieldGap, 0)
+    let available = max(bottom - safeTop - SearchGeometry.phoneTopMargin, 0)
     let panelHeight = min(available, SearchGeometry.phoneMaxPanelHeight)
     let width = max(container.width - 2 * SearchGeometry.panelInset, 0)
-    let bottom = max(field.minY - SearchGeometry.fieldGap, 0)
-    let radius = field.height / 2 + SearchGeometry.fieldGap
-    let panel = UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: .continuous)
-    return companion(height: container.height, opensDownward: false)
+    let panel = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+    return companion(height: container.height, maxHeight: panelHeight, opensDownward: false)
       .frame(width: width)
-      .padding(.bottom, container.height - bottom + BackdropTiming.overhang)
+      .padding(.vertical, SearchGeometry.fieldGap)
       .clipShape(panel)
       .materializedGlass(companionShown, panelGlass, in: panel, clarity: clarity)
-      .padding(.bottom, -BackdropTiming.overhang)
       .opacity(companionShown ? companionOpacity(height: container.height) : 0)
       .scaleEffect(phase == .closing && !reduceMotion ? 0.97 : 1, anchor: .bottom)
-      .frame(height: panelHeight, alignment: .bottom)
+      .frame(maxHeight: panelHeight, alignment: .bottom)
+      .padding(.bottom, max(container.height - bottom, 0))
       .frame(width: container.width, height: container.height, alignment: .bottom)
   }
 
@@ -261,8 +261,7 @@ struct SearchStage: View {
   }
 
   private func fieldBar(height: CGFloat) -> some View {
-    let insidePanel = hasPhonePanel && companionShown
-    return SearchFieldContent(
+    SearchFieldContent(
       query: query,
       wantsFocus: wantsFocus,
       selectAllToken: selectAllToken,
@@ -282,18 +281,7 @@ struct SearchStage: View {
     }
     .clipShape(.capsule)
     .contentShape(.capsule)
-    .materializedGlass(!insidePanel, fieldGlass, in: .capsule, clarity: clarity)
-    .background {
-      Capsule()
-        .fill(.fill.secondary)
-        .opacity(insidePanel ? 1 : 0)
-    }
-    .background {
-      Capsule()
-        .fill(Material.searchBackdrop(clarity: searchClarity))
-        .opacity(fieldBacking && !backdropShown ? 1 : 0)
-        .animation(BackdropTiming.curve(reduceMotion: reduceMotion).animation, value: backdropShown)
-    }
+    .materializedGlass(true, fieldGlass, in: .capsule, clarity: clarity)
     .simultaneousGesture(dismissDrag(height: height))
   }
 
