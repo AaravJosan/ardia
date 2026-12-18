@@ -1,6 +1,20 @@
 # Linux CI
 
 The Linux engine builds in the engine workflows. The Linux engine fixture workflow exercises its native host and build fixtures.
+
+## GPUI test runners
+
+Linux shards run prebuilt binaries. They still need the crate sources scanned by the telemetry and UI tests,
+the app tests scanned by the control scope guard, and both font families referenced by `test-fonts.conf`.
+Keep runtime reads in the shard checkout and its `workflow-paths.test.mjs` contract. Rust embeds stay on the builder.
+
+The shards, script tests and verification jobs set `ARDIA_APT_OFFLINE=1` for a single install. Every six days
+a trusted run saves the requested package list and SHA-256 manifest alongside the archives. APT resolves the
+request using only those local sources. A stale or incomplete cache falls back to the Ubuntu mirror.
+Portable shards use `ARDIA_APT_CACHE_EXTRA` to match the full cache while omitting Mesa from the install.
+Keep Mesa whenever `gpui_linux` runs, since its ordinary tests create headless WGPU renderers.
+Packaging jobs with several installs keep the shared package lists instead.
+
 ## Native GPUI packages
 
 The Release workflow calls Linux separately for x64 and arm64. Full CI runs both CPUs. To check one CPU
@@ -179,6 +193,11 @@ package job red after almost every merge.
      screen) waits until grim shows the page back where it was, never only for the page's own viewport report: the
      hosted page reports its new size before the app's next commit moves its subsurface, and sway routes the warp,
      and the button that follows it, by the layout it shows at that moment.
+
+     Headless sway can focus a window with no keyboard on the seat. The smoke keeps an idle `wtype -` connected
+     across the input checks so the seat keeps a keyboard between chords. Before the first Ctrl+T it waits for
+     sway to focus `ardia` and for GPUI to dispatch the initial modifiers to a focused window after binding the
+     keyboard. The GPUI debug event carries no key or modifier values.
   4. On a full run or a release, write the Flathub files for that tarball (`linux_formats.py flathub`, screenshots
      pinned to the run's commit), lint the manifest with Flathub's `flatpak-builder-lint` (its image pinned by digest)
      and validate the metainfo offline with that image's `appstreamcli`; a failure fails a full run and only warns
