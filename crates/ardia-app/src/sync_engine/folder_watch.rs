@@ -14,7 +14,7 @@ struct WatchState {
     closed: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct SyncFolderWatch {
     inner: Arc<Mutex<WatchState>>,
 }
@@ -22,9 +22,8 @@ pub(crate) struct SyncFolderWatch {
 pub(crate) struct StopHandle(Arc<Mutex<WatchState>>);
 
 impl SyncFolderWatch {
-    pub(crate) fn start(&mut self, engine: &Arc<SyncEngine>) {
-        let mut state = self.inner.lock();
-        if state.closed {
+    pub(crate) fn start(&self, engine: &Arc<SyncEngine>) {
+        if self.inner.lock().closed {
             return;
         }
         let weak = Arc::downgrade(engine);
@@ -36,8 +35,15 @@ impl SyncFolderWatch {
                 }
             }),
         ));
-        state.watcher = Some(watcher);
-        state.watched = None;
+        let mut ready = WatchState {
+            watcher: Some(watcher),
+            ..Default::default()
+        };
+        Self::watch_target(&mut ready, engine.watched_folder());
+        let mut state = self.inner.lock();
+        if !state.closed {
+            *state = ready;
+        }
     }
 
     pub(crate) fn sync_coordinator(coordinator: &AppCoordinator, engine: &SyncEngine) {
@@ -52,30 +58,35 @@ impl SyncFolderWatch {
     }
 
     fn sync_inner(inner: &Mutex<WatchState>, engine: &SyncEngine) {
-        Self::watch_target(inner, engine.watched_folder());
+        let target = engine.watched_folder();
+        Self::watch_target(&mut inner.lock(), target);
     }
 
-    fn watch_target(inner: &Mutex<WatchState>, target: Option<String>) {
-        let mut state = inner.lock();
+    fn watch_target(state: &mut WatchState, target: Option<String>) {
         if state.closed {
             return;
         }
-        let Some(watcher) = state.watcher.clone() else {
-            state.watched = target;
+        let Some(watcher) = state.watcher.as_ref() else {
             return;
         };
-        let live = watcher.watching();
-        if state.watched == target && (target.is_none() || live) {
+        if state.watched == target && (target.is_none() || watcher.watching()) {
             return;
         }
-        if state.watched != target {
+        if state.watched.is_some() && state.watched != target {
             watcher.stop();
             state.watched = None;
         }
-        watcher.watch(target.iter().cloned().collect());
-        if target.is_none() || watcher.watching() {
-            state.watched = target;
+        if let Some(path) = target {
+            watcher.watch(vec![path.clone()]);
+            if watcher.watching() {
+                state.watched = Some(path);
+            }
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn watched(&self) -> Option<String> {
+        self.inner.lock().watched.clone()
     }
 
     pub(crate) fn stop_handle(&self) -> StopHandle {
@@ -153,13 +164,9 @@ mod tests {
         engine_b.run_cycle_now(false, false);
         engine_a.run_cycle_now(false, false);
 
-        let mut watch = SyncFolderWatch::default();
+        let watch = SyncFolderWatch::default();
         watch.start(&engine_b);
-        SyncFolderWatch::sync_inner(&watch.inner, &engine_b);
-        assert_eq!(
-            watch.inner.lock().watched.as_deref(),
-            Some(folder_str.as_str())
-        );
+        assert_eq!(watch.watched().as_deref(), Some(folder_str.as_str()));
         engine_b.start_loop();
 
         let target_device = engine_b
@@ -206,7 +213,7 @@ mod tests {
         SyncFolderWatch::stop(watch.stop_handle());
         SyncFolderWatch::sync_inner(&watch.inner, &engine_b);
         watch.start(&engine_b);
-        assert!(watch.inner.lock().watched.is_none() && watch.inner.lock().watcher.is_none());
+        assert!(watch.watched().is_none() && watch.inner.lock().watcher.is_none());
     }
 
     #[cfg(target_os = "macos")]
@@ -223,24 +230,18 @@ mod tests {
         let watch = SyncFolderWatch::default();
         watch.inner.lock().watcher = Some(watcher.clone());
 
-        SyncFolderWatch::watch_target(&watch.inner, Some(old_folder.clone()));
-        assert_eq!(
-            watch.inner.lock().watched.as_deref(),
-            Some(old_folder.as_str())
-        );
+        SyncFolderWatch::watch_target(&mut watch.inner.lock(), Some(old_folder.clone()));
+        assert_eq!(watch.watched().as_deref(), Some(old_folder.as_str()));
         assert!(watcher.watching());
 
         watcher.refuse_streams(true);
-        SyncFolderWatch::watch_target(&watch.inner, Some(new_folder.clone()));
-        assert!(watch.inner.lock().watched.is_none());
+        SyncFolderWatch::watch_target(&mut watch.inner.lock(), Some(new_folder.clone()));
+        assert!(watch.watched().is_none());
         assert!(!watcher.watching());
 
         watcher.refuse_streams(false);
-        SyncFolderWatch::watch_target(&watch.inner, Some(new_folder.clone()));
-        assert_eq!(
-            watch.inner.lock().watched.as_deref(),
-            Some(new_folder.as_str())
-        );
+        SyncFolderWatch::watch_target(&mut watch.inner.lock(), Some(new_folder.clone()));
+        assert_eq!(watch.watched().as_deref(), Some(new_folder.as_str()));
         assert!(watcher.watching());
         watcher.stop();
     }
