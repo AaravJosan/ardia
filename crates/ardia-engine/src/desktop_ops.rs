@@ -169,6 +169,15 @@ impl<T: DesktopTransport> crate::wire_engine::WireTransport for DesktopEngine<T>
         self.later(verb, target, decode)
     }
 
+    fn wire_open_by_op(
+        &self,
+        window: EngineWindowId,
+        profile: EngineProfileId,
+        request: Value,
+    ) -> EngineResult<Option<EngineTabId>> {
+        self.open_by_op(window, profile, false, request)
+    }
+
     fn wire_validate_container(&self, container: &str) -> EngineResult<()> {
         self.require_tab_containers(Some(container))
     }
@@ -529,16 +538,7 @@ impl<T: DesktopTransport> DesktopEngine<T> {
         .map(|_| ())
     }
 
-    pub(super) fn launch_tab_op(
-        &self,
-        profile: EngineProfileId,
-        payload: Value,
-    ) -> EngineResult<bool> {
-        let answer = self.now_on_any_engine("window.op", self.profile_target(profile, payload))?;
-        Ok(answer.as_bool() == Some(true))
-    }
-
-    pub(super) fn open_by_op(
+    fn open_by_op(
         &self,
         window: EngineWindowId,
         profile: EngineProfileId,
@@ -546,11 +546,7 @@ impl<T: DesktopTransport> DesktopEngine<T> {
         payload: Value,
     ) -> EngineResult<Option<EngineTabId>> {
         self.on_owner()?;
-        if self.transport.backend() == EngineBackend::Windows && payload["op"] == "adoptLaunchTab" {
-            self.require_host("adopt a launch tab")?;
-        } else {
-            self.require_ops()?;
-        }
+        self.require_ops()?;
         let (tab, key, payload, native) = {
             let mut state = self.shared.state.lock();
             let native = state.window(window)?.native;
@@ -1323,13 +1319,18 @@ mod tests {
                 container: None,
             };
             let events = s.engine.subscribe();
-            answer(&s.host, "window.op prepareLaunchTab", json!(true));
+            answer(
+                &s.host,
+                "profile.op prepareLaunchTab",
+                json!({"prepared": true}),
+            );
             assert!(
                 s.engine
                     .prepare_launch_tab(&request, Some("history"))
                     .unwrap()
             );
-            let (_, args, handle) = last(&s.host);
+            let (verb, args, handle) = last(&s.host);
+            assert_eq!(verb, "profile.op");
             assert_eq!(handle, 0);
             assert_eq!(args["profile"], "Work");
             assert_eq!(args["state"], "history");
@@ -1340,7 +1341,17 @@ mod tests {
                 .adopt_launch_tab(s.window, &request)
                 .unwrap()
                 .unwrap();
+            assert_eq!(last(&s.host).0, "window.op");
             assert_eq!(last(&s.host).2, WINDOW);
+            s.engine.discard_launch_tab(s.profile).unwrap();
+            assert_eq!(
+                last(&s.host),
+                (
+                    "profile.op".into(),
+                    json!({"op": "discardLaunchTab", "profile": "Work"}),
+                    0
+                )
+            );
             assert_eq!(events.drain().iter().filter(|event| matches!(event, EngineEvent::TabInserted { tab, .. } if *tab == adopted)).count(), 1);
             assert!(
                 !s.host

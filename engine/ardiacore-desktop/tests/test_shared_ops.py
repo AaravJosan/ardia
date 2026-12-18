@@ -2294,6 +2294,7 @@ TEST_MAIN = r'''
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/ardia/ac_container_partitions.h"
 #include "chrome/browser/ardia/ac_page_commands.h"
+#include "chrome/browser/ardia/ac_prepared_launch.h"
 #include "chrome/browser/devtools/devtools_window.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
@@ -2419,18 +2420,18 @@ void TestWindowOps() {
   {
     base::DictValue args;
     args.Set("profile", "Work");
-    args.Set("url", "https://one.test");
     args.Set("key", "launch");
-    assert(DispatchDesktopWindowOp("prepareLaunchTab", args, 0, hooks)->GetBool());
+    assert(ardia::PrepareLaunchTab(&work_profile, "https://one.test", "", ""));
     auto* first = content::WebContents::last_created;
     assert(first && first->GetController().loads == 1);
     assert(created_browsers.empty() && !core.FindTab("launch"));
-    assert(DispatchDesktopWindowOp("discardLaunchTab", args, 0, hooks)->GetBool());
+    ardia::DiscardLaunchTab(&work_profile);
     assert(DispatchDesktopWindowOp("adoptLaunchTab", args, 10, hooks)->GetDict().Find("tab")->is_none());
 
     args.Set("container", "work-box");
-    args.Set("state", MakeState(1, 1, {"https://one.test", "https://two.test"}));
-    assert(DispatchDesktopWindowOp("prepareLaunchTab", args, 0, hooks)->GetBool());
+    assert(ardia::PrepareLaunchTab(
+        &work_profile, "https://two.test", "work-box",
+        MakeState(1, 1, {"https://one.test", "https://two.test"})));
     auto* ready = content::WebContents::last_created;
     assert(ready->GetBrowserContext() == &work_profile);
     assert(ready->container_ == "work-box");

@@ -348,6 +348,10 @@ pub fn hidden_pages(state: &BrowserState, window: &BrowserWindow, shown: &[TabId
 
 impl AppCoordinator {
     pub(crate) fn reconcile(&self) {
+        if self.opening_first_window() {
+            self.mark_dirty();
+            return;
+        }
         self.reconcile_in(false);
     }
 

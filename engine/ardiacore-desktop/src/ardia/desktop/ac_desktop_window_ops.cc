@@ -273,19 +273,6 @@ std::optional<base::Value> DispatchDesktopWindowOp(
     const base::DictValue& args,
     uint64_t window_handle,
     const DesktopWindowOpHooks& hooks) {
-  if (op == "prepareLaunchTab" || op == "discardLaunchTab") {
-    Profile* profile = FindLoadedDesktopProfile(StringArg(args, "profile"),
-                                                hooks.profile_directory);
-    if (op == "discardLaunchTab") {
-      DiscardLaunchTab(profile);
-      return base::Value(true);
-    }
-    return base::Value(profile &&
-                       !(hooks.is_shutting_down && hooks.is_shutting_down.Run()) &&
-                       PrepareLaunchTab(profile, StringArg(args, "url"),
-                                        StringArg(args, "container"),
-                                        StringArg(args, "state")));
-  }
   if (op == "restoreTab" || op == "adoptLaunchTab") {
     return HandleRestoreTab(op == "adoptLaunchTab", args, window_handle, hooks);
   }

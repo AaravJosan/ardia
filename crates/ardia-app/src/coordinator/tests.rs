@@ -437,6 +437,11 @@ fn launch_prepares_only_the_routed_primary_page_and_adopts_once() {
     app.set_content_blocker_extension(None);
     app.take_launch(&[], vec!["https://link.example/".into()]);
     app.start();
+    assert_eq!(app.reconcile_runs(), 1);
+    let primary = app.focused_window().unwrap();
+    assert_eq!(opened_windows(&app), [primary]);
+    let tab = app.active_tab().unwrap();
+    assert!(app.engine_tab(&tab).is_none());
     assert!(mock.live_tabs().is_empty());
     let prepared = mock
         .take_calls()
@@ -448,7 +453,10 @@ fn launch_prepares_only_the_routed_primary_page_and_adopts_once() {
         .collect::<Vec<_>>();
     assert_eq!(prepared, ["https://link.example/"]);
     app.pump();
+    let adopted = app.engine_tab(&tab).unwrap();
+    assert_eq!(mock.live_tabs(), [adopted]);
     app.pump();
+    assert_eq!(app.engine_tab(&tab), Some(adopted));
     let calls = mock.take_calls();
     assert_eq!(
         calls

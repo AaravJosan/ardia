@@ -1205,8 +1205,7 @@ void Host::DispatchWindowOp(const base::DictValue& args,
     std::move(reply).Run(base::Value(Ok()));
     return;
   }
-  if (op == "prepareLaunchTab" || op == "discardLaunchTab" ||
-      op == "adoptLaunchTab") {
+  if (op == "adoptLaunchTab") {
     ardia::desktop::DesktopWindowOpHooks hooks;
     hooks.core = &core_;
     hooks.profile_directory = ProfileDirectoryMapping();

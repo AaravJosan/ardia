@@ -3959,6 +3959,8 @@ test("desktop restart follows the shared target and has no private launchers", (
 
 test("cold launch prepares before either window path and consumes before ordinary tab creation", () => {
   const reconcile = maskLiterals(production(read(`${app}/reconcile.rs`)));
+  const direct = functionBody(reconcile, "reconcile");
+  assert.match(direct, /if self\.opening_first_window\(\)\s*\{\s*self\.mark_dirty\(\);\s*return;\s*\}\s*self\.reconcile_in\(false\)/, "route launch URLs before direct dispatch can open the home window");
   const pass = functionBody(reconcile, "reconcile_in");
   const prepare = pass.indexOf("self.prepare_launch_tab(");
   assert.ok(prepare >= 0 && prepare < pass.indexOf("self.open_new_windows("), "prepare before opening the primary window");

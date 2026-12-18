@@ -930,29 +930,17 @@ impl crate::wire_engine::WireTransport for MacEngine {
         }
     }
 
-    fn wire_validate_container(&self, container: &str) -> EngineResult<()> {
-        checked_container(Some(container))
-    }
-}
-
-impl crate::LaunchTabs for MacEngine {
-    fn prepare_launch_tab(&self, request: &OpenTab, history: Option<&str>) -> EngineResult<bool> {
-        checked_container(request.container.as_deref())?;
-        let answer = self.profile_call(request.profile, &request.prepare_request(history))?;
-        Ok(answer.as_bool() == Some(true))
-    }
-
-    fn discard_launch_tab(&self, profile: EngineProfileId) -> EngineResult<()> {
-        self.profile_call(profile, &json!({"op": "discardLaunchTab"}))
-            .map(|_| ())
-    }
-
-    fn adopt_launch_tab(
+    fn wire_open_by_op(
         &self,
         window: EngineWindowId,
-        request: &OpenTab,
+        profile: EngineProfileId,
+        request: Value,
     ) -> EngineResult<Option<EngineTabId>> {
-        tab_id(self.window_profile_call(window, request.profile, &request.adopt_request())?)
+        tab_id(self.window_profile_call(window, profile, &request)?)
+    }
+
+    fn wire_validate_container(&self, container: &str) -> EngineResult<()> {
+        checked_container(Some(container))
     }
 }
 

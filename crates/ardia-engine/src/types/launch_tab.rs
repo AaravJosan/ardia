@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 use super::{EngineProfileId, EngineTabId, EngineWindowId};
 use crate::EngineResult;
@@ -22,14 +21,4 @@ pub trait LaunchTabs {
         request: &OpenTab,
     ) -> EngineResult<Option<EngineTabId>>;
     fn discard_launch_tab(&self, profile: EngineProfileId) -> EngineResult<()>;
-}
-
-impl OpenTab {
-    pub(crate) fn prepare_request(&self, history: Option<&str>) -> Value {
-        json!({"op": "prepareLaunchTab", "url": self.url, "container": self.container, "state": history})
-    }
-
-    pub(crate) fn adopt_request(&self) -> Value {
-        json!({"op": "adoptLaunchTab", "profile": self.profile, "container": self.container})
-    }
 }
