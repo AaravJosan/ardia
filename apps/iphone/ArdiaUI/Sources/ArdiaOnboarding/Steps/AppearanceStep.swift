@@ -134,7 +134,7 @@ private struct AppearancePhonePreview: View {
           Spacer()
           Capsule().fill(swatch.opacity(0.25)).frame(width: 56, height: 18)
         }
-        RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
           .fill(
             LinearGradient(
               colors: [swatch.opacity(dark ? 0.35 : 0.20), swatch.opacity(dark ? 0.10 : 0.05)],
@@ -198,9 +198,9 @@ private struct AppearancePhonePreview: View {
     }
     .environment(\.colorScheme, dark ? .dark : .light)
     .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
-    .clipShape(.rect(cornerRadius: Radius.sheet, style: .continuous))
+    .clipShape(.rect(cornerRadius: OnboardingLayout.cardRadius, style: .continuous))
     .overlay {
-      RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous)
+      RoundedRectangle(cornerRadius: OnboardingLayout.cardRadius, style: .continuous)
         .strokeBorder(ink.opacity(0.14), lineWidth: 1)
     }
     .shadow(color: OnboardingInk.cardShadow.color, radius: 14, y: 6)

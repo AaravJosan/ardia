@@ -32,8 +32,8 @@ struct OnboardingControllerTests {
       #expect(model.onboardingStep == controller.step.rawValue)
       #expect(controller.isForward)
     }
-    #expect(seen == [.welcome, .appearance, .searchEngine, .tabs, .blocking, .defaultBrowser, .sync, .allSet])
-    #expect(haptics.played == Array(repeating: .selection, count: 7))
+    #expect(seen == [.welcome, .appearance, .searchEngine, .blocking, .defaultBrowser, .sync, .allSet])
+    #expect(haptics.played == Array(repeating: .selection, count: 6))
   }
 
   @Test func `back moves to the previous step`() {

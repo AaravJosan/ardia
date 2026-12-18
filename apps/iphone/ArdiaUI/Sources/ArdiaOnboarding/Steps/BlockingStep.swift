@@ -10,6 +10,8 @@ struct BlockingStep: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.onboardingAccent) private var accent
+  @Environment(\.haptics) private var haptics
+  @State private var nudgeCount = 0
 
   private static let rows: [(key: OnboardingSettingKey, title: String)] = [
     (.blockingAds, "Block Ads"),
@@ -23,7 +25,7 @@ struct BlockingStep: View {
     let cookiesBlocked = controller.binding(for: .blockingCookieBanners).wrappedValue
 
     OnboardingPage(
-      title: Text("Never see another \(Text("ad").foregroundStyle(RGBA(accent.ink).color))."),
+      title: Text("Browse without \(Text("noise").foregroundStyle(RGBA(accent.ink).color))."),
       subtitle: nil,
       isLive: isLive
     ) {
@@ -42,16 +44,38 @@ struct BlockingStep: View {
         .animation(reduceMotion ? nil : Motion.snap.animation, value: cookiesBlocked)
         OnboardingCard {
           ForEach(Self.rows, id: \.key) { row in
-            OnboardingToggleRow(title: row.title, isOn: controller.binding(for: row.key))
+            OnboardingToggleRow(title: row.title, isOn: binding(for: row.key))
             if row.key != Self.rows.last?.key {
               OnboardingDivider()
             }
           }
         }
+        .sensoryFeedback(.warning, trigger: nudgeCount)
       }
     } actions: {
       OnboardingPrimaryButton(title: "Continue", action: controller.advance)
     }
+  }
+
+  private func binding(for key: OnboardingSettingKey) -> Binding<Bool> {
+    guard key == .blockingAds || key == .blockingTrackers else {
+      return controller.binding(for: key)
+    }
+    return Binding(
+      get: {
+        if !controller.binding(for: key).wrappedValue {
+          controller.setSetting(key, to: true)
+        }
+        return true
+      },
+      set: { next in
+        if !next {
+          controller.setSetting(key, to: true)
+          nudgeCount += 1
+          _ = haptics?.play(.error)
+        }
+      }
+    )
   }
 }
 
@@ -105,7 +129,7 @@ private struct BlockingLivePreview: View {
           .foregroundStyle(ink)
           .fixedSize(horizontal: false, vertical: true)
 
-        RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
           .fill(
             LinearGradient(
               colors: [accent.opacity(dark ? 0.30 : 0.18), ink.opacity(0.06)],
@@ -145,9 +169,9 @@ private struct BlockingLivePreview: View {
               .lineLimit(1)
           }
           .padding(Spacing.small)
-          .background(ink.opacity(0.08), in: .rect(cornerRadius: Radius.card, style: .continuous))
+          .background(ink.opacity(0.08), in: .rect(cornerRadius: Radius.control, style: .continuous))
           .overlay {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
               .strokeBorder(ColorRoles.warningInk.style.opacity(0.35), lineWidth: 1)
           }
           .transition(.opacity.combined(with: .scale(scale: 0.95)))
@@ -196,9 +220,9 @@ private struct BlockingLivePreview: View {
             }
           }
           .padding(Spacing.small)
-          .background(dark ? ColorRoles.classicBarSurface.dark.color : Color.white, in: .rect(cornerRadius: Radius.card, style: .continuous))
+          .background(dark ? ColorRoles.classicBarSurface.dark.color : Color.white, in: .rect(cornerRadius: Radius.control, style: .continuous))
           .overlay {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
               .strokeBorder(ink.opacity(0.14), lineWidth: 1)
           }
           .shadow(color: OnboardingInk.cardShadow.color, radius: 10, y: 4)
@@ -227,9 +251,9 @@ private struct BlockingLivePreview: View {
       .padding(.bottom, Spacing.small)
     }
     .frame(maxWidth: .infinity, minHeight: 220, maxHeight: .infinity)
-    .clipShape(.rect(cornerRadius: Radius.sheet, style: .continuous))
+    .clipShape(.rect(cornerRadius: OnboardingLayout.cardRadius, style: .continuous))
     .overlay {
-      RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous)
+      RoundedRectangle(cornerRadius: OnboardingLayout.cardRadius, style: .continuous)
         .strokeBorder(ink.opacity(0.14), lineWidth: 1)
     }
     .shadow(color: OnboardingInk.cardShadow.color, radius: 14, y: 6)
