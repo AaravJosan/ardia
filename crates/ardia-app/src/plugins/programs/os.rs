@@ -440,13 +440,35 @@ mod imp {
         before_commit: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<bool> {
         use crate::plugins::beneath::file_identity;
+        use libloading::os::windows::{LOAD_LIBRARY_SEARCH_SYSTEM32, Library};
         use std::ptr::{null, null_mut};
-        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+        use windows_sys::core::{BOOL, GUID, PCWSTR};
+
+        type CreateTransactionFn = unsafe extern "system" fn(
+            *mut SECURITY_ATTRIBUTES,
+            *mut GUID,
+            u32,
+            u32,
+            u32,
+            u32,
+            PCWSTR,
+        ) -> HANDLE;
+        type CommitTransactionFn = unsafe extern "system" fn(HANDLE) -> BOOL;
 
         let pinned = folder.open_regular(name)?;
         let path = folder.path()?.join(name);
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-        let raw = unsafe { fs::CreateTransaction(null_mut(), null_mut(), 0, 0, 0, 0, null()) };
+        let ktm: libloading::Library =
+            unsafe { Library::load_with_flags("ktmw32.dll", LOAD_LIBRARY_SEARCH_SYSTEM32) }
+                .map_err(io::Error::other)?
+                .into();
+        let create_transaction = unsafe { ktm.get::<CreateTransactionFn>(b"CreateTransaction\0") }
+            .map_err(io::Error::other)?;
+        let commit_transaction = unsafe { ktm.get::<CommitTransactionFn>(b"CommitTransaction\0") }
+            .map_err(io::Error::other)?;
+        let raw = unsafe { create_transaction(null_mut(), null_mut(), 0, 0, 0, 0, null()) };
         if raw == INVALID_HANDLE_VALUE {
             return Err(io::Error::last_os_error());
         }
@@ -488,7 +510,7 @@ mod imp {
         file.set_len(replacement.len() as u64)?;
         drop(file);
         before_commit()?;
-        if unsafe { fs::CommitTransaction(transaction.as_raw_handle()) } == 0 {
+        if unsafe { commit_transaction(transaction.as_raw_handle()) } == 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(true)
