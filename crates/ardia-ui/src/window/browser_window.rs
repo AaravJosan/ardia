@@ -6198,23 +6198,25 @@ impl BrowserWindowView {
             .children(embedded)
             .children(strip_view)
             .when(stock_shown, |this| {
-                this.children(docked_resize.map(&resize_handle))
+                let under = this
+                    .children(docked_resize.map(&resize_handle))
                     .children(card_under)
-                    .children(dock_elements)
-                    .child(crate::window::swipe_tracker::swipe_area(
-                        Arc::clone(&self.host),
-                        self.window_id.clone(),
-                        self.swipe_panes(page),
-                        self.page_content(
-                            &chrome,
-                            held_page,
-                            page_glide,
-                            &natives,
-                            page_slots.as_ref(),
-                            window,
-                        ),
-                    ))
-                    .children(frozen_bridge.map(|picture| {
+                    .children(dock_elements);
+                let page_layer = crate::window::swipe_tracker::swipe_area(
+                    Arc::clone(&self.host),
+                    self.window_id.clone(),
+                    self.swipe_panes(page),
+                    self.page_content(
+                        &chrome,
+                        held_page,
+                        page_glide,
+                        &natives,
+                        page_slots.as_ref(),
+                        window,
+                    ),
+                );
+                let over = |this: gpui::Div| {
+                    this.children(frozen_bridge.map(|picture| {
                         crate::window::frozen_page::bridge_layer(&chrome, page, picture)
                     }))
                     .children(card_over)
@@ -6237,30 +6239,37 @@ impl BrowserWindowView {
                         cx
                     ))
                     .children(content_overlay)
+                };
+                let Some(panel) = layout
+                    .peek
+                    .filter(|_| layout.float_morph > 0.0 && !root_replaced)
+                else {
+                    return over(under.child(page_layer));
+                };
+                let (left, right) = if layout.trailing {
+                    (0., panel.x.max(0.))
+                } else {
+                    (panel.right().max(0.), layout.width)
+                };
+                let clip = Rect::new(left, 0., (right - left).max(0.), layout.height);
+                let clipped = |layer: gpui::Div| {
+                    div()
+                        .overflow_hidden()
+                        .window_slice(clip, layout.width, layout.height, layer)
+                };
+                let marked = |layer| clipped(layer).debug_selector(|| "docking-page-clip".into());
+                if natives.values().any(|(view, _)| view.is_some()) {
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .child(marked(under))
+                        .child(page_layer)
+                        .child(clipped(over(div().absolute().inset_0())))
+                } else {
+                    marked(over(under.child(page_layer)))
+                }
             })
             .into_any_element();
-        let stock_chrome = if let Some(panel) = layout
-            .peek
-            .filter(|_| layout.float_morph > 0.0 && !root_replaced)
-        {
-            let (left, right) = if layout.trailing {
-                (0., panel.x.max(0.))
-            } else {
-                (panel.right().max(0.), layout.width)
-            };
-            div()
-                .debug_selector(|| "docking-page-clip".into())
-                .overflow_hidden()
-                .window_slice(
-                    Rect::new(left, 0., (right - left).max(0.), layout.height),
-                    layout.width,
-                    layout.height,
-                    stock_chrome,
-                )
-                .into_any_element()
-        } else {
-            stock_chrome
-        };
         let chrome_root = if root_layered {
             let mut portal = Portal::new(crate::chrome_slots::compose(
                 SlotId::WindowRoot,
