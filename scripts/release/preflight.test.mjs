@@ -28,7 +28,7 @@ function pluginFixture(dir, version) {
   const entries = Object.fromEntries(plugins.map(({ name, version: pinned, artifacts }) => [
     name, [{ release: `v${version}`, version: pinned, artifact: artifacts["macos-arm64"].sha256 }],
   ]));
-  mkdirSync(join(dir, "apps/browser"), { recursive: true });
+  mkdirSync(dirname(join(dir, HISTORY)), { recursive: true });
   writeFileSync(join(dir, "apps/browser/official-plugins.json"), JSON.stringify({ version: 1, plugins }));
   writeFileSync(join(dir, HISTORY), JSON.stringify({ version: 1, plugins: entries }));
 }
