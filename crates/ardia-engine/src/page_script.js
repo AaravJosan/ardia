@@ -1,4 +1,5 @@
-(function (post) {
+((prepare, install) => (post) => prepare(post, null, install))(
+(function preparePage(post, load, install) {
   "use strict";
   const web = /^(https?|file):$/.test(location.protocol);
   const sameOriginChild = location.protocol === "about:" && window !== window.top && /^https?:\/\//.test(self.origin);
@@ -71,6 +72,29 @@
     };
   };
 
+  let features;
+  let installing = false;
+  let stopListening;
+  const activate = () => {
+    if (features || installing) return features;
+    installing = true;
+    try {
+      const start = install || load();
+      if (start) features = start({
+        isTop, clock, handlers, frame, send, apply, asNative, guard, later, onReady, serialize, matchesPattern, absolute,
+        listen, unlisten, session, mediaEvents, detachedMediaWatchers, pausedState, pauseMedia, connectedState,
+        askedToPlay, noteEmbedInputAge, markUsed: () => { usedHere = true; },
+        fieldIntrinsics, nativeMutationObserver, ...intrinsics,
+      });
+      if (features && stopListening) {
+        stopListening();
+        stopListening = null;
+      }
+      return features;
+    } finally {
+      installing = false;
+    }
+  };
   const displayRequests = new Map();
   let displaySeq = 0;
   let displayMediaShim = null;
@@ -159,6 +183,7 @@
       (options !== undefined && options !== null && typeof options !== "object" && typeof options !== "function") ||
       (policy && allowsFeature && !apply(allowsFeature, policy, ["display-capture"]));
     displayMediaShim = asNative(nativeGetDisplayMedia, (target, self, args) => {
+      if (web) activate();
       const constraints = args[0];
       if (nativeRejects(self, constraints)) return apply(target, self, args);
       let controller;
@@ -210,6 +235,7 @@
   installDisplayMedia();
 
   const receive = (kind, json) => {
+    if (web && kind !== "config" && kind !== "peekConfig") activate();
     const handler = handlers[kind];
     if (handler) guard(handler)(fromJSON(json));
   };
@@ -221,53 +247,6 @@
   }
 
   const frame = Math.random().toString(36).slice(2);
-  const tracked = new WeakSet();
-  let active = null;
-  let lastHeard = null;
-  const heard = new WeakSet();
-
-  const session = navigator.mediaSession;
-  const actions = new Map();
-  let positionState = null;
-  let timeline = null;
-  const listening = new WeakSet();
-  const LISTEN_TRIES = 20;
-  const playingUnmuted = (m) => !m.paused && !m.ended && !m.muted && m.volume > 0;
-  const decodedAudio = (m) =>
-    m.srcObject instanceof MediaStream
-      ? m.srcObject.getAudioTracks().length > 0
-      : typeof m.webkitAudioDecodedByteCount !== "number" || m.webkitAudioDecodedByteCount > 0;
-  const listenFor = (m, tries) => {
-    if (heard.has(m) || !playingUnmuted(m)) return listening.delete(m);
-    if (decodedAudio(m)) {
-      heard.add(m);
-      lastHeard = m;
-      listening.delete(m);
-      return reportNowPlaying();
-    }
-    if (tries >= LISTEN_TRIES) return listening.delete(m);
-    setTimeout(guard(() => listenFor(m, tries + 1)), 500);
-  };
-  const noteHeard = (m) => {
-    if (heard.has(m) || listening.has(m) || !playingUnmuted(m)) return;
-    listening.add(m);
-    listenFor(m, 0);
-  };
-  const isPlaying = (m) => !m.paused && !m.ended;
-  const pickMedia = () => {
-    const all = [...document.querySelectorAll("video,audio")];
-    for (const m of [active, lastHeard]) if (m && !all.includes(m) && tracked.has(m)) all.push(m);
-    const current = all.includes(active) ? active : null;
-    const heardBefore = all.includes(lastHeard) ? lastHeard : null;
-    return (
-      all.find((m) => heard.has(m) && isPlaying(m)) ||
-      (current && heard.has(current) ? current : null) ||
-      all.find(isPlaying) ||
-      heardBefore ||
-      current
-    );
-  };
-  const oneShot = (m) => m.duration > 0 && m.duration <= 5;
   const absolute = (src) => {
     try {
       return new URL(src, location.href).href;
@@ -275,101 +254,6 @@
       return null;
     }
   };
-  const isSizeGap = (c) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
-  const largestSide = (sizes) => {
-    const text = typeof sizes === "string" ? sizes : "";
-    let best = 0;
-    let side = 0;
-    let leading = true;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (isSizeGap(c)) {
-        side = 0;
-        leading = true;
-      } else if (leading && c >= "0" && c <= "9") {
-        side = side > 100000 ? side : side * 10 + +c;
-        if (side > best) best = side;
-      } else {
-        leading = false;
-      }
-    }
-    return best;
-  };
-  const isBlank = (text) => {
-    for (let i = 0; i < text.length; i++) if (text[i] > " ") return false;
-    return true;
-  };
-  const readAttribute = typeof Element === "function" ? Element.prototype.getAttribute : null;
-  const posterAttribute = (m) => {
-    try {
-      return readAttribute ? apply(readAttribute, m, ["poster"]) : null;
-    } catch {
-      return null;
-    }
-  };
-  const ARTWORK_URL_MAX_LENGTH = 2048;
-  const isFetchable = (src) => typeof src === "string" && src.length <= ARTWORK_URL_MAX_LENGTH && apply(matchesPattern, /^https?:/i, [src]);
-  const artworkOf = (metadata) => {
-    const art = metadata && metadata.artwork;
-    if (!art || !art.length) return null;
-    const ranked = [...art].sort((a, b) => largestSide(b.sizes) - largestSide(a.sizes)).map((a) => absolute(a.src));
-    return ranked.find(isFetchable) || ranked[0];
-  };
-  const posterOf = (m) => {
-    if (!m || m.tagName !== "VIDEO" || typeof m.poster !== "string" || !m.poster) return null;
-    const named = posterAttribute(m);
-    if (typeof named === "string" && isBlank(named)) return null;
-    const src = absolute(m.poster);
-    return isFetchable(src) ? src : null;
-  };
-  const artworkFor = (metadata, m) => {
-    const art = artworkOf(metadata);
-    return isFetchable(art) ? art : posterOf(m) || art;
-  };
-  const volumeOf = (m) => {
-    if (!m || m.muted) return m ? 0 : null;
-    const level = m.volume;
-    return typeof level === "number" && isFinite(level) && level >= 0 && level <= 1 ? ((level * 100 + 0.5) | 0) / 100 : null;
-  };
-  const NOW_PLAYING_DRIFT_S = 1;
-  let lastNowPlaying = null;
-  let reportedMedia = null;
-  const projectedPosition = (last, now) => last.position + (last.playing ? ((now - last.at) / 1000) * last.rate : 0);
-  const reportNowPlaying = later(() => {
-    const el = pickMedia();
-    reportedMedia = el;
-    const md = session && session.metadata;
-    let state = null;
-    if (el || md) {
-      const duration = positionState?.duration ?? el?.duration;
-      const sessionState = session ? session.playbackState : "none";
-      const onTimeline = timeline && timelineReport(timeline, el, performance.now());
-      state = {
-        frame,
-        title: md?.title || document.title || "",
-        artist: md?.artist || "",
-        album: md?.album || "",
-        artwork: artworkFor(md, el),
-        playbackState: sessionState !== "none" ? sessionState : el ? (el.paused || el.ended ? "paused" : "playing") : "none",
-        position: onTimeline ? onTimeline.position : (el?.currentTime ?? 0),
-        duration: Number.isFinite(duration) ? duration : null,
-        playbackRate: onTimeline ? onTimeline.playbackRate : (el?.playbackRate ?? 1),
-        hasVideo: !!el && el.tagName === "VIDEO" && el.videoWidth > 0,
-        actions: [...actions.keys()],
-        controllable: !!el && heard.has(el) && (sessionState !== "none" || !oneShot(el)),
-        loop: !positionState && !!el && el.loop,
-        volume: volumeOf(el),
-      };
-      if (!state.title && !el) state = null;
-    }
-    const now = Date.now();
-    const key = serialize(state && { ...state, position: 0 });
-    const last = lastNowPlaying;
-    if (last && key === last.key && (!state || Math.abs(state.position - projectedPosition(last, now)) < NOW_PLAYING_DRIFT_S)) return;
-    lastNowPlaying = { key, position: state ? state.position : 0, at: now, playing: !!state && state.playbackState === "playing", rate: (state && state.playbackRate) || 1 };
-    send("nowPlaying", state && { ...state, timestamp: now });
-  }, 100);
-  let blockAutoplay = false;
   let usedHere = false;
   const noteUse = (e) => {
     if (!e.isTrusted || (e.type === "keydown" && (e.key === "Escape" || e.metaKey))) return;
@@ -516,703 +400,7 @@
     return judgeFrameActivation(true, isActive, inputInEmbed, now, embedStartedAt, (fn, ms) => apply(nativeSetTimeout, window, [guard(fn), ms]));
   })();
   const askedToPlay = () => usedHere || frameActivated();
-  let autoplayBlocks = 0;
-  const reportAutoplayBlocks = later(() => {
-    const count = autoplayBlocks;
-    autoplayBlocks = 0;
-    if (count > 0) send("autoplayBlocked", { count });
-  }, 1000);
-  const noteAutoplayBlocked = (count) => {
-    if (count <= 0) return;
-    autoplayBlocks += count;
-    reportAutoplayBlocks();
-  };
-  let pipTrace = false;
-  let pipHandlerSet = null;
-  const playingMedia = new Set();
-  const onMediaEvent = (e) => {
-    const m = e.target;
-    if (!(m instanceof HTMLMediaElement)) return;
-    if (e.type === "play" || e.type === "playing") playingMedia.add(m);
-    else if (e.type === "pause" || e.type === "ended" || e.type === "emptied") playingMedia.delete(m);
-    if (blockAutoplay && e.type === "play" && !askedToPlay()) {
-      noteAutoplayBlocked(pauseUnasked([m], false));
-      return;
-    }
-    if (e.type === "emptied") timeline?.mediaTimes.delete(m);
-    if (e.type === "play" || e.type === "playing") {
-      active = m;
-      watchRemoval(m);
-      const joinedAt = timeline && anchorStartedMedia(timeline, m, reportedMedia, performance.now());
-      if (joinedAt != null) restartTimelineClock(joinedAt);
-    }
-    noteHeard(m);
-    reportNowPlaying();
-  };
-  const watched = new WeakSet();
-  const watchRemoval = (m) => {
-    if (watched.has(m)) return;
-    watched.add(m);
-    const onRemoved = (e) => {
-      if (m.isConnected || tracked.has(m)) return;
-      onMediaEvent(e);
-    };
-    m.addEventListener("pause", onRemoved);
-    m.addEventListener("emptied", onRemoved);
-  };
-  const mediaEvents = ["play", "playing", "pause", "ended", "volumechange", "emptied", "seeked", "ratechange", "loadedmetadata"];
-  for (const e of mediaEvents) document.addEventListener(e, onMediaEvent, true);
-  const detachedMediaWatchers = [];
-  const play = HTMLMediaElement.prototype.play;
-  const pausedState = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "paused").get;
-  const pauseMedia = HTMLMediaElement.prototype.pause;
-  const connectedState = Object.getOwnPropertyDescriptor(Node.prototype, "isConnected").get;
-  HTMLMediaElement.prototype.play = asNative(play, (target, self, args) => {
-    let media = false;
-    try {
-      apply(pausedState, self, []);
-      media = true;
-    } catch (e) {}
-    if (media && !tracked.has(self) && !apply(connectedState, self, [])) {
-      tracked.add(self);
-      for (const e of mediaEvents) self.addEventListener(e, onMediaEvent);
-      for (const watch of detachedMediaWatchers) guard(watch)(self);
-    }
-    if (media && blockAutoplay && !askedToPlay()) {
-      noteAutoplayBlocked(1);
-      return Promise.reject(new DOMException("play() failed because the user didn't interact with the document first.", "NotAllowedError"));
-    }
-    return apply(target, self, args);
-  });
-
-  const proto = session && Object.getPrototypeOf(session);
-  if (proto) {
-    const wrapSetter = (name, changed) => {
-      const d = Object.getOwnPropertyDescriptor(proto, name);
-      if (!d || !d.set) return;
-      Object.defineProperty(proto, name, {
-        ...d,
-        set(value) {
-          d.set.call(this, value);
-          changed?.();
-          reportNowPlaying();
-        },
-      });
-    };
-    wrapSetter("metadata");
-    wrapSetter("playbackState", () => timeline && restartTimelineClock(clockPosition(timeline.playbackRate, timeline.clock, performance.now())));
-    const setActionHandler = proto.setActionHandler;
-    proto.setActionHandler = function (action, handler) {
-      if (action === "enterpictureinpicture") {
-        pipHandlerSet = !!handler;
-        if (pipTrace) send("pipTrace", { event: "setActionHandler", action, set: pipHandlerSet });
-      }
-      const result = setActionHandler.apply(this, arguments);
-      if (handler) actions.set(action, handler);
-      else actions.delete(action);
-      reportNowPlaying();
-      return result;
-    };
-    const setPositionState = proto.setPositionState;
-    proto.setPositionState = function (state) {
-      const result = setPositionState.apply(this, arguments);
-      const media = reachableMedia();
-      timeline = typeof state?.duration === "number" ? { position: state.position ?? 0, duration: state.duration, playbackRate: state.playbackRate ?? 1, mediaTimes: mediaTimesOf(media), started: [...media, ...playingMedia].some(isPlaying) } : null;
-      positionState = timeline ? state : null;
-      if (timeline) {
-        restartTimelineClock(timeline.position);
-        const reported = timeline;
-        queueMicrotask(guard(() => timeline === reported && (reported.mediaTimes = mediaTimesOf(reachableMedia()))));
-      }
-      reportNowPlaying();
-      return result;
-    };
-  }
-  const playableMedia = (all) => all.find((m) => m.currentSrc || m.srcObject || m.src || m.querySelector("source[src]")) || null;
-  const pictureInPictureMedia = (root) => {
-    let el = root.pictureInPictureElement || null;
-    while (el?.shadowRoot?.pictureInPictureElement) el = el.shadowRoot.pictureInPictureElement;
-    return el;
-  };
-  const mediaCommandTarget = (action, inPictureInPicture, pick) => {
-    if (action !== "seekPictureInPictureBy") return { action, el: pick() };
-    if (!inPictureInPicture) return null;
-    return { action: "seekBy", el: typeof inPictureInPicture.currentTime === "number" ? inPictureInPicture : null };
-  };
-  const reachableMedia = () => [...new Set([...document.querySelectorAll("video,audio"), active, pictureInPictureMedia(document)])].filter((m) => typeof m?.currentTime === "number");
-  const clockPosition = (rate, clock, now) => {
-    return clock.position + (clock.advancing ? ((now - clock.at) / 1000) * rate : 0);
-  };
-  const timelineNow = (reported, mediaAdvance, now) => {
-    const position = mediaAdvance == null ? clockPosition(reported.playbackRate, reported.clock, now) : reported.position + mediaAdvance;
-    return { position: Math.max(0, Math.min(reported.duration, position)), duration: reported.duration };
-  };
-  const mediaTimesOf = (media) => new WeakMap(media.map((m) => [m, m.currentTime]));
-  const incidentalSound = (m, timeline) => oneShot(m) && m.duration * 2 < timeline.duration;
-  const anchorStartedMedia = (timeline, m, followed, now) => {
-    if (incidentalSound(m, timeline)) return null;
-    const started = timeline.started;
-    timeline.started = true;
-    const followedAdvance = followed === m ? null : mediaAdvanceOf(followed, timeline);
-    if (timeline.mediaTimes.has(m) && followedAdvance == null) return null;
-    const position = started ? timelineNow(timeline, followedAdvance, now).position : timeline.position;
-    timeline.mediaTimes.set(m, m.currentTime - (position - timeline.position));
-    return position;
-  };
-  const mediaAdvanceOf = (el, timeline) => (el && !incidentalSound(el, timeline) && timeline.mediaTimes.has(el) ? el.currentTime - timeline.mediaTimes.get(el) : null);
-  const timelineReport = (timeline, el, now) => {
-    const mediaAdvance = mediaAdvanceOf(el, timeline);
-    return { position: timelineNow(timeline, mediaAdvance, now).position, playbackRate: mediaAdvance == null ? timeline.playbackRate : el.playbackRate };
-  };
-  const restartTimelineClock = (position) => {
-    timeline.clock = { position, at: performance.now(), advancing: session.playbackState !== "paused" };
-  };
-  const seekByCall = (seconds, el, registered, timeline) => {
-    if (registered(seconds >= 0 ? "seekforward" : "seekbackward")) return seconds >= 0 ? ["seekforward", { seekOffset: seconds }] : ["seekbackward", { seekOffset: -seconds }];
-    const within = (position, duration) => ({ seekTime: Math.max(0, Math.min(duration || Infinity, position + seconds)) });
-    if (registered("seekto")) {
-      const at = timeline || (el && { position: el.currentTime, duration: el.duration });
-      return at ? ["seekto", within(at.position, at.duration)] : null;
-    }
-    return el ? ["currentTime", within(el.currentTime, el.duration)] : null;
-  };
-  const refreshNowPlaying = () => {
-    lastNowPlaying = null;
-    reportNowPlaying();
-  };
-  handlers.media = ({ action: asked, seconds }) => {
-    if (asked === "report") return refreshNowPlaying();
-    const target = mediaCommandTarget(asked, pictureInPictureMedia(document), () => pickMedia() || playableMedia([...document.querySelectorAll("video,audio")]));
-    if (!target) return;
-    const { action, el } = target;
-    const call = (name, details) => {
-      const h = actions.get(name);
-      if (!h) return false;
-      h({ action: name, ...details });
-      return true;
-    };
-    const askToSeek = (name, details, landsAt) => {
-      const reported = timeline;
-      if (!call(name, details)) return false;
-      if (timeline && timeline === reported) restartTimelineClock(landsAt(timeline));
-      return true;
-    };
-    const playing = session?.playbackState === "playing" || (el && !el.paused);
-    if (action === "play" || action === "toggle") usedHere = true;
-    switch (action) {
-      case "play":
-        call("play") || el?.play();
-        break;
-      case "pause":
-        call("pause") || el?.pause();
-        break;
-      case "toggle":
-        if (playing) call("pause") || el?.pause();
-        else call("play") || el?.play();
-        break;
-      case "next":
-        call("nexttrack");
-        break;
-      case "previous":
-        call("previoustrack");
-        break;
-      case "seekBy": {
-        const mediaAdvance = timeline && mediaAdvanceOf(el, timeline);
-        const [how, details] = seekByCall(seconds, el, (name) => actions.has(name), timeline && timelineNow(timeline, mediaAdvance, performance.now())) || [];
-        if (how === "currentTime") el.currentTime = details.seekTime;
-        else if (how === "seekto") askToSeek(how, details, () => details.seekTime);
-        else if (how) askToSeek(how, details, (reported) => clockPosition(reported.playbackRate, reported.clock, performance.now()) + seconds);
-        break;
-      }
-      case "seekTo":
-        if (!askToSeek("seekto", { seekTime: seconds }, () => seconds) && el) el.currentTime = seconds;
-        break;
-      case "stop":
-        call("stop") || el?.pause();
-        break;
-      case "enterpictureinpicture":
-        call("enterpictureinpicture");
-        break;
-      case "volume":
-        if (el && typeof seconds === "number" && isFinite(seconds) && seconds >= 0 && seconds <= 1) {
-          el.volume = seconds;
-          if (seconds > 0 && el.muted) el.muted = false;
-        }
-        break;
-    }
-    refreshNowPlaying();
-  };
-
-  const fieldProviderKit = (env) => {
-    const { document, send, guard, later, onReady, revealed, addListener, apply, FrameMutationObserver, setTimeout, addEventListener, requestAnimationFrame, isTop } = env;
-    const { charCodeAt, promiseThen, imul, Detector, detect, toRGBA, Set, WeakSet, WeakMap } = env.intrinsics;
-    const USERNAME_TOKEN = /(^|\s)(username|email|webauthn)(\s|$)/i;
-    const ONE_TIME_CODE = /(^|\s)one-time-code(\s|$)/i;
-    const USERNAME_HINT = /user|e-?mail|login|account/i;
-    const OTPAUTH_PREFIXES = ["otpauth://", "otpauth-migration://"];
-    const hasOwnToggle = (el) => {
-      for (let n = el.parentElement, depth = 0; n && depth < 3 && n.querySelectorAll("input").length === 1; n = n.parentElement, depth++)
-        for (const c of n.querySelectorAll('button, [role="button"], [aria-label], [title], [class*="eye" i], [class*="toggle" i]'))
-          if (c !== el && /show|hide|reveal|toggle|visib|eye|peek|afficher|mostrar|anzeigen/i.test((c.getAttribute("aria-label") || "") + " " + (c.getAttribute("title") || "") + " " + (c.getAttribute("class") || "")))
-            return true;
-      return false;
-    };
-    const nearPassword = (el, shown) => {
-      let scope = el.form;
-      for (let n = el.parentElement, depth = 0; !scope && n && depth < 6; n = n.parentElement, depth++)
-        if (n.querySelectorAll("input").length > 1) scope = n;
-      return !!scope && (!!scope.querySelector('input[type="password"]') || (!!shown && scope.contains(shown)));
-    };
-    const loginFieldKind = (el, shown) => {
-      if (!el || el.localName !== "input" || el.disabled || el.readOnly || el.hidden || el.type === "hidden") return null;
-      const auto = el.getAttribute("autocomplete") || "";
-      let kind = null;
-      if (el.type === "password" || el === shown) kind = "password";
-      else if (ONE_TIME_CODE.test(auto)) kind = "code";
-      else if (el.type === "email" || USERNAME_TOKEN.test(auto)) kind = "username";
-      else if (el.type === "text" || el.type === "tel") {
-        const hints = [el.name, el.id, auto, el.getAttribute("placeholder") || ""].join(" ");
-        if (USERNAME_HINT.test(hints) && nearPassword(el, shown)) kind = "username";
-      }
-      if (!kind || el.getBoundingClientRect().width < 80) return null;
-      return kind;
-    };
-    const startsWithFolded = (text, prefix) => {
-      if (text.length < prefix.length) return false;
-      for (let i = 0; i < prefix.length; i++) {
-        const code = apply(charCodeAt, text, [i]);
-        const folded = code >= 65 && code <= 90 ? code + 32 : code;
-        if (folded !== apply(charCodeAt, prefix, [i])) return false;
-      }
-      return true;
-    };
-    const verificationSetupURL = (raw) =>
-      typeof raw === "string" && raw.length <= 2048 && (startsWithFolded(raw, OTPAUTH_PREFIXES[0]) || startsWithFolded(raw, OTPAUTH_PREFIXES[1])) ? raw : null;
-
-    const SVG_NS = "http://www.w3.org/2000/svg";
-    const KEY = [
-      ["path", { d: "M5 4.4a3.6 3.6 0 1 0 0 7.2a3.6 3.6 0 1 0 0-7.2ZM4.2 6.9a1.1 1.1 0 1 1 0 2.2a1.1 1.1 0 1 1 0-2.2Z", fill: "currentColor", stroke: "none", "fill-rule": "evenodd" }],
-      ["path", { d: "M8 7.1h5.6v1.8H8ZM10.6 8.9h1.5v1.9h-1.5ZM12.4 8.9h1.2v1.4h-1.2Z", fill: "currentColor", stroke: "none" }],
-      ["path", { d: "M16.6 7.1l1.9 1.9 1.9-1.9", "stroke-width": "1.4" }],
-    ];
-    const KEY_BOX = { viewBox: "0 0 22 16", width: "26", height: "19", fill: "none", stroke: "currentColor", "stroke-width": "1.35", "stroke-linecap": "round", "stroke-linejoin": "round" };
-    const KEY_CSS =
-      "button{all:initial;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:6px;cursor:default;opacity:1;transition:background-color .12s;background:color-mix(in srgb,currentColor 14%,transparent)}" +
-      "button:hover{background:color-mix(in srgb,currentColor 22%,transparent)}button:active{background:color-mix(in srgb,currentColor 30%,transparent)}";
-    const ON_DARK = "#ffffff";
-    const ON_LIGHT = "#1d1d1f";
-    const DARK_LUMINANCE = 0.179;
-    const parseColor = (text) => {
-      const m = typeof text === "string" ? /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(text) : null;
-      if (!m) return null;
-      const alpha = m[4] === undefined ? 1 : m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
-      return { r: +m[1], g: +m[2], b: +m[3], a: alpha };
-    };
-    const luminance = ({ r, g, b }) => {
-      const linear = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-      return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-    };
-    const readColor = (css) => parseColor(css) || (toRGBA ? toRGBA(css) : null);
-    const badgeInk = (backgrounds, text, pageIsDark) => {
-      for (const background of backgrounds) {
-        const c = readColor(background);
-        if (c && c.a >= 0.5) return luminance(c) < DARK_LUMINANCE ? ON_DARK : ON_LIGHT;
-      }
-      const ink = readColor(text);
-      if (ink && ink.a >= 0.5) return luminance(ink) > 0.5 ? ON_DARK : ON_LIGHT;
-      return (typeof pageIsDark === "function" ? pageIsDark() : pageIsDark) ? ON_DARK : ON_LIGHT;
-    };
-    const pageIsDark = () => {
-      try {
-        const scheme = getComputedStyle(document.documentElement).colorScheme || "";
-        const dark = /\bdark\b/.test(scheme), light = /\blight\b/.test(scheme);
-        if (dark !== light) return dark;
-        const body = document.body ? readColor(getComputedStyle(document.body).color) : null;
-        if (body && body.a >= 0.5) return luminance(body) > 0.5;
-        return !!(typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
-      } catch {
-        return false;
-      }
-    };
-    const fieldInk = (field, cs) => {
-      const backgrounds = [cs.backgroundColor];
-      for (let n = field.parentElement, depth = 0; n && depth < 12; n = n.parentElement, depth++) backgrounds.push(getComputedStyle(n).backgroundColor);
-      return badgeInk(backgrounds, cs.color, pageIsDark);
-    };
-    const KEY_ASPECT = 1.4;
-    const HINT_GAP = 8;
-    const HINT_HEIGHT = 28;
-    const HINT_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-    const HINT_CSS =
-      ".chip{all:initial;box-sizing:border-box;display:flex;align-items:center;gap:6px;padding:5px 5px 5px 10px;border-radius:8px;background:#1f2328;color:#f0f6fc;border:1px solid rgba(255,255,255,.14);font:500 12.5px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.35);pointer-events:none}" +
-      "b{font-weight:650;background:rgba(255,255,255,.14);padding:0 6px;border-radius:5px}" +
-      "button{all:initial;pointer-events:auto;cursor:default;width:18px;height:18px;border-radius:5px;display:flex;align-items:center;justify-content:center;color:#9198a1;font:15px/1 -apple-system,system-ui,sans-serif}button:hover{background:rgba(255,255,255,.12);color:#f0f6fc}";
-    const KEY_REPEAT_MS = 600;
-    const QR_MIN = 64;
-    const QR_MAX = 640;
-    const QR_DETECTIONS = 12;
-    const QR_CANVAS_SCANS = 3;
-    const QR_CANVAS_RETRY_MS = 1500;
-    const LINKS_PER_SCAN = 8;
-    const FRAME_DEPTH = 4;
-
-    let config = null;
-    let listening = false;
-    let keyField = null;
-    let keyKind = null;
-    let keyHost = null;
-    let hintHost = null;
-    let hintText = null;
-    let hintClose = null;
-    let hintField = null;
-    let hintSide = "below";
-    let hintLabel = "";
-    let keyButton = null;
-    let keyClickedAt = -Infinity;
-    let reportedFocus;
-    let focusSeq = 0;
-    let observer = null;
-    let qrDetector = null;
-    let qrDetections = 0;
-    let qrChecked = new WeakMap();
-    let qrCanvasScans = new WeakMap();
-    let found = new Set();
-    const typed = new WeakSet();
-    const watchedDocuments = new WeakSet();
-
-    const findsCodes = () => !!config && config.codeSetup && isTop;
-    const wants = (kind) => !!config && (kind === "code" ? config.oneTimeCode : kind ? config.login : false);
-    const svgElement = (tag, attributes) => {
-      const el = document.createElementNS(SVG_NS, tag);
-      for (const name of Object.keys(attributes)) el.setAttribute(name, attributes[name]);
-      return el;
-    };
-    const trailingRect = (field) => {
-      const r = field.getBoundingClientRect();
-      const cs = getComputedStyle(field);
-      const size = Math.min(24, Math.max(18, r.height - 8));
-      const width = Math.round(size * KEY_ASPECT);
-      const rtl = cs.direction === "rtl";
-      const inset = Math.max(4, Math.min(10, parseFloat(rtl ? cs.paddingLeft : cs.paddingRight) || 4));
-      const border = parseFloat(rtl ? cs.borderLeftWidth : cs.borderRightWidth) || 0;
-      return { left: rtl ? r.left + border + inset : r.right - border - inset - width, top: r.top + (r.height - size) / 2, size, width, color: fieldInk(field, cs) };
-    };
-    const hideHint = () => {
-      if (hintHost) hintHost.style.display = "none";
-      hintField = null;
-    };
-    const hideKey = () => {
-      if (keyHost) keyHost.style.display = "none";
-      keyField = keyKind = null;
-      hideHint();
-    };
-    const placeHint = () => {
-      if (!hintHost || !hintField || hintField !== keyField) return;
-      const { left, top, size, width } = (env.keyRect || trailingRect)(keyField);
-      const height = (hintHost.getBoundingClientRect && hintHost.getBoundingClientRect().height) || HINT_HEIGHT;
-      const hintWidth = (hintHost.getBoundingClientRect && hintHost.getBoundingClientRect().width) || 0;
-      hintHost.style.left = Math.max(4, left + width - hintWidth) + "px";
-      hintHost.style.top = (hintSide === "above" ? Math.max(4, top - HINT_GAP - height) : top + size + HINT_GAP) + "px";
-    };
-    const makeHint = () => {
-      if (env.makeHint) return env.makeHint();
-      const host = document.createElement("ardia-field-provider-hint");
-      host.style.cssText = "all:initial;position:fixed;z-index:2147483647;display:none;";
-      const root = host.attachShadow({ mode: "closed" });
-      const style = document.createElement("style");
-      style.textContent = HINT_CSS;
-      root.appendChild(style);
-      const chip = document.createElement("div");
-      chip.className = "chip";
-      const text = document.createElement("span");
-      const close = document.createElement("button");
-      close.type = "button";
-      close.tabIndex = -1;
-      close.textContent = "\u00d7";
-      chip.appendChild(text);
-      chip.appendChild(close);
-      root.appendChild(chip);
-      return { host, text, close };
-    };
-    const showHint = (state) => {
-      const label = state && typeof state.label === "string" ? state.label : "";
-      if (!config || !keyField || !keyHost || keyHost.style.display !== "block" || !HINT_LABEL.test(label)) return hideHint();
-      if (!hintHost || !hintHost.isConnected) {
-        ({ host: hintHost, text: hintText, close: hintClose } = makeHint());
-        hintClose.setAttribute("aria-label", "Close");
-        apply(addListener, hintClose, ["mousedown", (e) => e.preventDefault()]);
-        apply(addListener, hintClose, [
-          "click",
-          guard((e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!e.isTrusted || !hintField) return;
-            hideHint();
-            send("fieldProviderHint", { state: "dismissed" });
-          }),
-        ]);
-        document.documentElement.appendChild(hintHost);
-      }
-      const side = state.side === "above" ? "above" : "below";
-      if (hintField === keyField && hintHost.style.display === "block" && hintLabel === label && hintSide === side) return placeHint();
-      hintLabel = label;
-      const bold = document.createElement("b");
-      bold.textContent = label;
-      hintText.replaceChildren("Type ", bold, " in Passwords to find this site");
-      hintSide = side;
-      hintField = keyField;
-      hintHost.style.display = "block";
-      placeHint();
-      send("fieldProviderHint", { state: "shown" });
-    };
-    const placeKey = () => {
-      if (!keyHost || !keyField) return;
-      const { left, top, size, width, color } = (env.keyRect || trailingRect)(keyField);
-      keyHost.style.left = left + "px";
-      keyHost.style.top = top + "px";
-      keyButton.style.width = width + "px";
-      keyButton.style.height = size + "px";
-      keyButton.style.color = color;
-    };
-    const makeKey = () => {
-      if (env.makeKey) return env.makeKey();
-      const host = document.createElement("ardia-field-provider");
-      host.style.cssText = "all:initial;position:fixed;z-index:2147483647;display:none;";
-      const root = host.attachShadow({ mode: "closed" });
-      const style = document.createElement("style");
-      style.textContent = KEY_CSS;
-      root.appendChild(style);
-      const button = document.createElement("button");
-      button.type = "button";
-      button.tabIndex = -1;
-      const svg = svgElement("svg", KEY_BOX);
-      for (const [tag, attributes] of KEY) svg.appendChild(svgElement(tag, attributes));
-      button.appendChild(svg);
-      root.appendChild(button);
-      return { host, button };
-    };
-    const ensureKey = () => {
-      if (keyHost && keyHost.isConnected) return;
-      ({ host: keyHost, button: keyButton } = makeKey());
-      keyButton.title = "Passwords";
-      keyButton.setAttribute("aria-label", "Fill from Passwords");
-      apply(addListener, keyButton, ["mousedown", (e) => e.preventDefault()]);
-      apply(addListener, keyButton, [
-        "click",
-        guard((e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (!e.isTrusted || !config || !keyKind || !keyField || !wants(keyKind)) return;
-          const box = (env.keyRect || trailingRect)(keyField);
-          if (!(e.clientX >= box.left - 2 && e.clientX <= box.left + box.width + 2 && e.clientY >= box.top - 2 && e.clientY <= box.top + box.size + 2)) return;
-          if (e.timeStamp - keyClickedAt < KEY_REPEAT_MS) return;
-          keyClickedAt = e.timeStamp;
-          send("fieldProvider", { field: keyKind, generation: config.generation });
-        }),
-      ]);
-      document.documentElement.appendChild(keyHost);
-    };
-    const updateKey = guard(() => {
-      if (!config) return hideKey();
-      const el = document.activeElement;
-      const kind = loginFieldKind(el, revealed());
-      if (!kind || !wants(kind)) return hideKey();
-      if (el.value && typed.has(el)) return hideKey();
-      if (kind === "password" && keyField !== el && hasOwnToggle(el)) return hideKey();
-      ensureKey();
-      keyField = el;
-      keyKind = kind;
-      keyHost.style.display = "block";
-      if (hintField && hintField !== el) hideHint();
-      placeKey();
-      placeHint();
-    });
-
-    const watchDocument = (doc) => {
-      if (watchedDocuments.has(doc)) return;
-      watchedDocuments.add(doc);
-      apply(addListener, doc, ["focusin", focusGained, true]);
-      apply(addListener, doc, ["focusout", focusLost, true]);
-    };
-    const deepActive = (doc, depth) => {
-      const el = doc.activeElement;
-      if (!el || (el.localName !== "iframe" && el.localName !== "frame") || depth >= FRAME_DEPTH) return el;
-      let inner = null;
-      try {
-        inner = el.contentDocument;
-      } catch {}
-      if (!inner) return null;
-      watchDocument(inner);
-      return deepActive(inner, depth + 1);
-    };
-    const sendFocus = (field, query) => {
-      reportedFocus = field;
-      focusSeq++;
-      send("fieldFocus", query ? { field, seq: focusSeq, generation: config.generation, query } : { field, seq: focusSeq, generation: config.generation });
-    };
-    const reportFocus = guard(() => {
-      if (!isTop || !config) return;
-      const kind = loginFieldKind(deepActive(document, 0), revealed());
-      const field = wants(kind) ? kind : null;
-      if (field !== reportedFocus) sendFocus(field);
-    });
-    const reportFocusSoon = later(reportFocus, 0);
-    const focusQuery = guard((query) => {
-      if (!isTop || !config || typeof query !== "string" || !query || query.length > 64) return;
-      const kind = loginFieldKind(deepActive(document, 0), revealed());
-      sendFocus(wants(kind) ? kind : null, query);
-    });
-    const focusGained = () => {
-      if (!config) return;
-      reportFocus();
-      reportFocusSoon();
-    };
-    const focusLost = guard(() => {
-      if (!config) return;
-      if (reportedFocus !== null) sendFocus(null);
-      reportFocusSoon();
-    });
-    const codeKey = (url) => {
-      let hash = 0x811c9dc5;
-      for (let i = 0; i < url.length; i++) hash = imul(hash ^ apply(charCodeAt, url, [i]), 0x01000193);
-      return (hash >>> 0).toString(16) + ":" + url.length.toString(36);
-    };
-
-    const noteInput = guard((e) => {
-      const el = e.target;
-      if (!el || el.localName !== "input") return;
-      if (!el.value) typed.delete(el);
-      else if (e.isTrusted) typed.add(el);
-      if (config) updateKey();
-    });
-    const qrCandidate = (el) => {
-      if (el.localName === "img" && !el.complete) return "later";
-      if (el.localName === "img" ? el.naturalWidth < QR_MIN : el.localName !== "canvas") return "never";
-      const r = el.getBoundingClientRect();
-      if (r.width < QR_MIN || r.height < QR_MIN || r.width > QR_MAX || r.height > QR_MAX) return "later";
-      const ratio = r.width / r.height;
-      if (ratio < 0.8 || ratio > 1.25) return "later";
-      return !el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? "yes" : "later";
-    };
-    const forgetFound = () => {
-      found = new Set();
-      qrChecked = new WeakMap();
-      qrCanvasScans = new WeakMap();
-      qrDetections = 0;
-    };
-    const noteCode = (raw, generation) => {
-      const url = verificationSetupURL(raw);
-      if (!url || !findsCodes() || config.generation !== generation) return false;
-      const key = codeKey(url);
-      if (found.has(key)) return true;
-      found.add(key);
-      send("verificationCode", { url, generation });
-      return true;
-    };
-    const scanLinks = guard(() => {
-      if (!findsCodes()) return;
-      let seen = 0;
-      for (const link of document.querySelectorAll('a[href^="otpauth" i]')) {
-        if (++seen > LINKS_PER_SCAN) return;
-        noteCode(link.getAttribute("href"), config.generation);
-      }
-    });
-    const scanQR = guard(() => {
-      if (!findsCodes() || !Detector || document.visibilityState !== "visible" || !document.querySelector("input")) return;
-      const generation = config.generation;
-      for (const el of document.querySelectorAll("img, canvas")) {
-        if (qrDetections >= QR_DETECTIONS) return;
-        const canvas = el.localName === "canvas";
-        const src = el.currentSrc || el.src || "";
-        if (canvas ? (qrCanvasScans.get(el) ?? 0) >= QR_CANVAS_SCANS : qrChecked.get(el) === src) continue;
-        const candidate = qrCandidate(el);
-        if (!canvas && candidate !== "later") qrChecked.set(el, src);
-        if (candidate !== "yes") continue;
-        qrDetections++;
-        if (canvas) qrCanvasScans.set(el, (qrCanvasScans.get(el) ?? 0) + 1);
-        if (!qrDetector) qrDetector = new Detector({ formats: ["qr_code"] });
-        const scans = qrCanvasScans;
-        apply(promiseThen, apply(detect, qrDetector, [el]), [
-          guard((codes) => {
-            let accepted = false;
-            for (let i = 0; i < codes.length; i++) if (noteCode(codes[i] && codes[i].rawValue, generation)) accepted = true;
-            if (canvas && accepted) scans.set(el, QR_CANVAS_SCANS);
-            else if (canvas && scans.get(el) < QR_CANVAS_SCANS) setTimeout(scanSoon, QR_CANVAS_RETRY_MS);
-          }),
-          () => {},
-        ]);
-      }
-    });
-    const scan = () => {
-      scanLinks();
-      scanQR();
-    };
-    const scanSoon = later(scan, 400);
-    const listen = () => {
-      if (listening) return;
-      listening = true;
-      if (isTop) {
-        watchDocument(document);
-        addEventListener("focus", focusGained, true);
-        addEventListener("blur", focusLost, true);
-        document.addEventListener("focusin", () => findsCodes() && scanSoon(), true);
-        document.addEventListener("load", (e) => findsCodes() && e.target && e.target.localName === "img" && scanSoon(), true);
-        document.addEventListener("visibilitychange", () => findsCodes() && scanSoon());
-        addEventListener("pageshow", (e) => e.isTrusted && e.persisted && forgetFound());
-      }
-      document.addEventListener("focusin", updateKey, true);
-      document.addEventListener(
-        "focusout",
-        guard((e) => {
-          if (config) setTimeout(() => document.activeElement !== e.target && updateKey(), 0);
-        }),
-        true,
-      );
-      document.addEventListener("input", noteInput, true);
-      addEventListener("scroll", () => keyField && requestAnimationFrame(() => (placeKey(), placeHint())), { passive: true, capture: true });
-      addEventListener("resize", () => keyField && requestAnimationFrame(() => (placeKey(), placeHint())));
-      addEventListener("pagehide", hideHint);
-    };
-    const stopScanning = () => {
-      if (observer) observer.disconnect();
-      observer = null;
-    };
-    const configure = (state) => {
-      const next =
-        state && typeof state === "object"
-          ? { login: state.login === true, oneTimeCode: state.oneTimeCode === true, codeSetup: state.codeSetup === true, generation: typeof state.generation === "number" ? state.generation : 0 }
-          : null;
-      const previous = config;
-      config = next && (next.login || next.oneTimeCode || next.codeSetup) ? next : null;
-      if (!config) {
-        hideKey();
-        stopScanning();
-        found = new Set();
-        reportedFocus = undefined;
-        return;
-      }
-      if (!previous || previous.generation !== config.generation) {
-        found = new Set();
-        qrChecked = new WeakMap();
-        qrCanvasScans = new WeakMap();
-        qrDetections = 0;
-        reportedFocus = undefined;
-      }
-      listen();
-      if (!findsCodes()) stopScanning();
-      else {
-        if (!observer && FrameMutationObserver) {
-          observer = new FrameMutationObserver(scanSoon);
-          observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "href", "class", "style", "hidden"] });
-        }
-        onReady(scan);
-      }
-      updateKey();
-      reportedFocus = undefined;
-      reportFocus();
-    };
-    return { configure, focusQuery, hint: guard((state) => (state ? showHint(state) : hideHint())), badgeInk, hasOwnToggle, loginFieldKind, verificationSetupURL, codeKey, rememberedCodes: () => found.size };
-  };
+  const { addEventListener: listen, removeEventListener: unlisten } = EventTarget.prototype;
   const fieldProviderIntrinsics = (scope) => {
     const call = Reflect.apply;
     const describe = Object.getOwnPropertyDescriptor;
@@ -1256,190 +444,72 @@
     };
   };
   const nativeMutationObserver = window.MutationObserver;
-  const nativeAddListener = EventTarget.prototype.addEventListener;
+  const dateNow = Date.now;
   const fieldIntrinsics = fieldProviderIntrinsics(window);
-  const fieldEnvironment = {
-    document,
-    send,
-    guard,
-    later,
-    onReady,
-    revealed: () => revealedField,
-    addListener: nativeAddListener,
-    apply,
-    FrameMutationObserver: nativeMutationObserver,
-    setTimeout,
-    addEventListener,
-    requestAnimationFrame,
-    isTop,
-    intrinsics: fieldIntrinsics,
+  const intrinsics = {
+    addEventListener, requestAnimationFrame, setTimeout, WeakSet, WeakMap, Set, Map, HTMLMediaElement, isFinite,
+    readAttribute: typeof Element === "function" ? Element.prototype.getAttribute : null,
   };
-  let fieldProviders;
-  const getFieldProviders = () => (fieldProviders ??= fieldProviderKit(fieldEnvironment));
-  handlers.fieldProvider = (state) => {
-    if (state || fieldProviders) getFieldProviders().configure(state);
-  };
-  handlers.fieldFocusQuery = (message) => fieldProviders?.focusQuery(message && message.query);
-  handlers.fieldProviderHint = (state) => fieldProviders?.hint(state);
-  const { addEventListener: listen, removeEventListener: unlisten } = EventTarget.prototype;
-  const typedByUser = new WeakSet();
-  let revealedField = null;
-  let eyeField = null;
-  let eyeHost = null;
-  let eyeButton = null;
-  const isPassword = (el) => el.type === "password" || el === revealedField;
-  const EYE =
-    '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2.1"/></svg>';
-  const EYE_SLASH =
-    '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 3.8A6.6 6.6 0 0 1 8 3.5c4.1 0 6.5 4.5 6.5 4.5a11 11 0 0 1-1.7 2.2M4.3 4.9C2.5 6.1 1.5 8 1.5 8s2.4 4.5 6.5 4.5c1.2 0 2.3-.4 3.2-.9"/><path d="M6.6 6.6a2.1 2.1 0 0 0 2.8 2.8"/><path d="M2 2l12 12"/></svg>';
-  const placeEye = () => {
-    if (!eyeHost || !eyeField) return;
-    const r = eyeField.getBoundingClientRect();
-    const cs = getComputedStyle(eyeField);
-    const size = Math.min(24, Math.max(18, r.height - 8));
-    const rtl = cs.direction === "rtl";
-    const inset = Math.max(4, Math.min(10, parseFloat(rtl ? cs.paddingLeft : cs.paddingRight) || 4));
-    const border = parseFloat(rtl ? cs.borderLeftWidth : cs.borderRightWidth) || 0;
-    eyeHost.style.left = (rtl ? r.left + border + inset : r.right - border - inset - size) + "px";
-    eyeHost.style.top = r.top + (r.height - size) / 2 + "px";
-    eyeButton.style.width = eyeButton.style.height = size + "px";
-    eyeButton.style.color = cs.color;
-  };
-  const hideEye = () => {
-    if (eyeHost) eyeHost.style.display = "none";
-    eyeField = null;
-  };
-  const conceal = () => {
-    const el = revealedField;
-    if (!el) return;
-    revealedField = null;
-    if (el.type === "text") el.type = "password";
-    if (eyeButton) eyeButton.innerHTML = EYE;
-    syncEyeInput();
-  };
-  const ensureEye = () => {
-    if (eyeHost && eyeHost.isConnected) return;
-    eyeHost = document.createElement("ardia-reveal");
-    eyeHost.style.cssText = "all:initial;position:fixed;z-index:2147483647;display:none;";
-    const root = eyeHost.attachShadow({ mode: "closed" });
-    root.innerHTML =
-      "<style>button{all:initial;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:5px;cursor:default;opacity:.55;transition:opacity .12s,background-color .12s}" +
-      "button:hover{opacity:.85;background:color-mix(in srgb,currentColor 9%,transparent)}button:active{background:color-mix(in srgb,currentColor 16%,transparent)}</style>" +
-      '<button type="button" tabindex="-1"></button>';
-    eyeButton = root.querySelector("button");
-    eyeButton.innerHTML = EYE;
-    eyeButton.addEventListener("mousedown", (e) => e.preventDefault());
-    eyeButton.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const el = eyeField;
-      if (!el) return;
-      const [start, end] = [el.selectionStart, el.selectionEnd];
-      if (revealedField === el) conceal();
-      else {
-        revealedField = el;
-        el.type = "text";
-        eyeButton.innerHTML = EYE_SLASH;
-      }
-      eyeButton.title = revealedField ? "Hide password" : "Show password";
-      el.focus();
-      try {
-        el.setSelectionRange(start, end);
-      } catch {}
-    });
-    eyeButton.title = "Show password";
-    document.documentElement.appendChild(eyeHost);
-  };
-  const updateEye = guard(() => {
-    const el = document.activeElement;
-    const show = el instanceof HTMLInputElement && isPassword(el) && el.value && typedByUser.has(el) && el.getBoundingClientRect().width >= 80;
-    if (!show) {
-      hideEye();
-      if (!(el instanceof HTMLInputElement && isPassword(el)) && !revealedField) setEyeListeners(false);
-      return;
-    }
-    if (eyeField !== el && getFieldProviders().hasOwnToggle(el)) return hideEye();
-    setEyeListeners(true);
-    ensureEye();
-    eyeField = el;
-    eyeHost.style.display = "block";
-    placeEye();
-  });
-  let eyeListening = false;
-  let eyeInputListening = false;
-  const setEyeInputListener = (on) => {
-    if (on === eyeInputListening) return;
-    eyeInputListening = on;
-    apply(on ? listen : unlisten, window, ["input", onEyeInput, true]);
-  };
-  const syncEyeInput = () => {
-    if (revealedField && revealedField.isConnected === false) conceal();
-    if (eyeField && eyeField.isConnected === false) hideEye();
-    const active = document.activeElement;
-    const focused = active instanceof HTMLInputElement;
-    if (!eyeField && !revealedField && !(focused && isPassword(active))) setEyeListeners(false);
-    setEyeInputListener(focused || !!eyeField || !!revealedField);
-  };
-  const onEyeInput = guard((e) => {
-    const el = e.target;
-    if (!(el instanceof HTMLInputElement) || !isPassword(el)) {
-      if (!(el instanceof HTMLInputElement) || el !== document.activeElement) syncEyeInput();
-      return;
-    }
-    setEyeListeners(true);
-    if (!el.value) typedByUser.delete(el);
-    else if (e.isTrusted) typedByUser.add(el);
-    updateEye();
-  });
-  const onEyeFocusOut = guard((e) => {
-    if (!eyeField && !revealedField && !(e.target instanceof HTMLInputElement && isPassword(e.target))) {
-      setEyeListeners(false);
-      return;
-    }
-    setTimeout(() => {
-      if (document.activeElement === e.target) return;
-      if (revealedField === e.target) conceal();
-      updateEye();
-      syncEyeInput();
-    }, 0);
-  });
-  const onEyeKeyDown = (e) => revealedField && e.key === "Enter" && conceal();
-  const onEyeClick = (e) => {
-    if (!revealedField || !eyeHost) return;
-    const b = e.target.closest && e.target.closest('button, input[type="submit"], [role="button"]');
-    if (b && !eyeHost.contains(b)) conceal();
-  };
-  const onEyeScroll = () => eyeField && requestAnimationFrame(placeEye);
-  const onEyeResize = () => eyeField && requestAnimationFrame(placeEye);
-  const setEyeListeners = (on) => {
-    if (on === eyeListening) return;
-    eyeListening = on;
-    const method = on ? listen : unlisten;
-    apply(method, document, ["keydown", onEyeKeyDown, true]);
-    apply(method, document, ["click", onEyeClick, true]);
-    apply(method, window, ["scroll", onEyeScroll, { passive: true, capture: true }]);
-    apply(method, window, ["resize", onEyeResize]);
-  };
-  if (typeof HTMLInputElement === "function") syncEyeInput();
-  addEventListener("submit", conceal, true);
-  addEventListener("pagehide", conceal, true);
-  addEventListener(
-    "focusin",
-    guard(() => {
-      syncEyeInput();
-      if (eyeListening || (eyeInputListening && isPassword(document.activeElement))) updateEye();
-    }),
-    true,
-  );
-  addEventListener(
-    "focusout",
-    guard((e) => {
-      if (eyeListening) onEyeFocusOut(e);
-      if (eyeInputListening) syncEyeInput();
-    }),
-    true,
-  );
+  const session = navigator.mediaSession;
+  const mediaEvents = ["play", "playing", "pause", "ended", "volumechange", "emptied", "seeked", "ratechange", "loadedmetadata"];
+  const detachedMediaWatchers = [];
+  const play = HTMLMediaElement.prototype.play;
+  const pausedState = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "paused").get;
+  const pauseMedia = HTMLMediaElement.prototype.pause;
+  const connectedState = Object.getOwnPropertyDescriptor(Node.prototype, "isConnected").get;
 
+  if (!install) {
+    const inputs = ["mousedown", "click", "keydown", "pointerdown", "touchstart", "focusin", "input", "beforeprint", "selectstart"];
+    const firstInput = (event) => {
+      if (!event.isTrusted) return;
+      const page = activate();
+      if (event.type === "input") page?.onEyeInput(event);
+    };
+    stopListening = () => {
+      for (const type of inputs) apply(unlisten, window, [type, firstInput, true]);
+    };
+    for (const type of inputs) apply(listen, window, [type, firstInput, true]);
+  }
+  const onMediaEvent = (event) => {
+    if (features) return features.onMediaEvent(event);
+    if (event.isTrusted && event.target instanceof intrinsics.HTMLMediaElement) activate()?.onMediaEvent(event);
+  };
+  for (const type of mediaEvents) apply(listen, document, [type, onMediaEvent, true]);
+  HTMLMediaElement.prototype.play = asNative(play, (target, self, args) => {
+    const page = activate();
+    return page ? page.play(target, self, args) : apply(target, self, args);
+  });
+  const proto = session && Object.getPrototypeOf(session);
+  if (proto) {
+    const wrapSetter = (name) => {
+      const d = Object.getOwnPropertyDescriptor(proto, name);
+      if (!d || !d.set) return;
+      Object.defineProperty(proto, name, {
+        ...d,
+        set(value) {
+          const page = activate();
+          apply(d.set, this, [value]);
+          page?.sessionChanged(name);
+        },
+      });
+    };
+    wrapSetter("metadata");
+    wrapSetter("playbackState");
+    const setActionHandler = proto.setActionHandler;
+    proto.setActionHandler = function (action, handler) {
+      const page = activate();
+      const result = apply(setActionHandler, this, arguments);
+      page?.actionChanged(action, handler);
+      return result;
+    };
+    const setPositionState = proto.setPositionState;
+    proto.setPositionState = function (state) {
+      const page = activate();
+      const result = apply(setPositionState, this, arguments);
+      page?.positionChanged(state);
+      return result;
+    };
+  }
   let pageNotification = null;
   const installNotifications = () => {
     const NativeNotification = window.Notification;
@@ -1470,6 +540,7 @@
     };
     class PageNotification extends EventTarget {
       constructor(title, options) {
+        activate();
         if (arguments.length < 1) throw new TypeError("Failed to construct 'Notification': 1 argument required, but only 0 present.");
         super();
         pageNotifications.add(this);
@@ -1527,6 +598,7 @@
     const activeWorker = nativeShow && Object.getOwnPropertyDescriptor(Registration.prototype, "active");
     if (nativeShow && activeWorker && activeWorker.get) {
       Registration.prototype.showNotification = asNative(nativeShow, (target, self, args) => {
+        activate();
         let worker = null;
         try {
           worker = apply(activeWorker.get, self, []);
@@ -1552,149 +624,6 @@
     return true;
   };
   if (!installNotifications()) queueMicrotask(() => installNotifications() || setTimeout(installNotifications, 0));
-
-  if (isTop && window.isSecureContext && window.Navigator) {
-    const navigatorProto = window.Navigator.prototype;
-    const PromiseType = Promise;
-    const { reject: promiseReject, resolve: promiseResolve } = Promise;
-    const promiseThen = Promise.prototype.then;
-    const { trunc } = Math;
-    const MAX_BADGE = 9007199254740991;
-    const badgeCount = (contents) => {
-      if (contents === undefined) return null;
-      const n = trunc(+contents);
-      if (!isFinite(n)) throw new TypeError("Failed to execute 'setAppBadge' on 'Navigator': Value is not of type 'unsigned long long'.");
-      if (n < 0 || n > MAX_BADGE) throw new TypeError("Failed to execute 'setAppBadge' on 'Navigator': Value is outside the 'unsigned long long' value range.");
-      return n === 0 ? 0 : n;
-    };
-    const ignore = () => {};
-    const BADGE_GAP_MS = 250;
-    const clock = Date.now;
-    let shownBadge;
-    let nextBadge;
-    let sentAt = -Infinity;
-    let queued = false;
-    const sendBadge = () => {
-      queued = false;
-      if (nextBadge === shownBadge) return;
-      shownBadge = nextBadge;
-      sentAt = clock();
-      send("appBadge", nextBadge === null ? { flag: true } : { count: nextBadge });
-    };
-    const noteBadge = (count) => {
-      nextBadge = count;
-      if (queued) return;
-      const wait = sentAt + BADGE_GAP_MS - clock();
-      if (wait <= 0) return sendBadge();
-      queued = true;
-      setTimeout(guard(sendBadge), wait);
-    };
-    const afterChrome = (result, count) => {
-      if (result && typeof result === "object") guard(() => apply(promiseThen, result, [() => noteBadge(count), ignore]))();
-      return result;
-    };
-    const install = (name, native, run) =>
-      typeof native === "function"
-        ? (navigatorProto[name] = asNative(native, (target, self, args) => (self === navigator ? run(target, self, args) : apply(target, self, args))))
-        : Object.defineProperty(navigatorProto, name, {
-            value: {
-              [name]() {
-                if (this !== navigator) return apply(promiseReject, PromiseType, [new TypeError("Illegal invocation")]);
-                return run(null, this, arguments);
-              },
-            }[name],
-            writable: true,
-            enumerable: true,
-            configurable: true,
-          });
-    install("setAppBadge", navigatorProto.setAppBadge, (target, self, args) => {
-      let count;
-      try {
-        count = badgeCount(args[0]);
-      } catch (e) {
-        return apply(promiseReject, PromiseType, [e]);
-      }
-      if (!target) return afterChrome(apply(promiseResolve, PromiseType, []), count);
-      return afterChrome(apply(target, self, count === null ? [] : [count]), count);
-    });
-    install("clearAppBadge", navigatorProto.clearAppBadge, (target, self) =>
-      afterChrome(target ? apply(target, self, []) : apply(promiseResolve, PromiseType, []), 0),
-    );
-  }
-  const PO = window.PerformanceObserver;
-  const disconnect = PO && PO.prototype.disconnect;
-  const raf = window.requestAnimationFrame;
-  const dateNow = Date.now;
-  const timeOrigin = performance.timeOrigin;
-  let fieldTiming = null;
-  const setFieldTiming = (on) => {
-    if (!isTop || !on === !fieldTiming) return;
-    if (!on) {
-      fieldTiming.live = false;
-      try {
-        if (fieldTiming.observer) apply(disconnect, fieldTiming.observer, []);
-      } catch (e) {}
-      apply(unlisten, document, ["visibilitychange", fieldTiming.onVisibility]);
-      fieldTiming = null;
-      return;
-    }
-    const state = (fieldTiming = { live: true, observer: null, onVisibility: null });
-    const report = (data) => state.live && send("perf", data);
-    try {
-      state.observer = new PO((list) => {
-        for (const e of list.getEntries()) if (e.name === "first-contentful-paint") report({ fcp: timeOrigin + e.startTime });
-      });
-      state.observer.observe({ type: "paint", buffered: true });
-    } catch (e) {}
-    state.onVisibility = () => {
-      if (!state.live || document.visibilityState !== "visible") return;
-      apply(raf, window, [() => apply(raf, window, [() => report({ shown: apply(dateNow, Date, []) })])]);
-    };
-    apply(listen, document, ["visibilitychange", state.onVisibility]);
-  };
-  handlers.fieldTiming = (message) => setFieldTiming(!!(message && message.on));
-  let firstPaintObserver = null;
-  handlers.firstPaint = () => {
-    if (!isTop || firstPaintObserver) return;
-    let sent = false;
-    const painted = (loaded) => {
-      if (sent) return;
-      sent = true;
-      send("firstPaint", { url: location.href, loaded: !!loaded });
-    };
-    const afterFrames = () => apply(raf, window, [() => apply(raf, window, [() => painted(true)])]);
-    if (document.readyState === "complete") afterFrames();
-    else apply(listen, window, ["load", afterFrames, { once: true }]);
-    try {
-      firstPaintObserver = new PO((list) => {
-        for (const e of list.getEntries())
-          if (e.name === "first-contentful-paint") {
-            apply(disconnect, firstPaintObserver, []);
-            return painted();
-          }
-      });
-      firstPaintObserver.observe({ type: "paint", buffered: true });
-    } catch (e) {
-      firstPaintObserver = true;
-      onReady(() => apply(raf, window, [() => painted(true)]));
-    }
-  };
-  handlers.wakeFrames = () => apply(raf, window, [() => {}]);
-
-  const pauseUnasked = (media, activated) => {
-    if (activated) return 0;
-    let paused = 0;
-    for (const m of media) {
-      let playing = false;
-      try {
-        playing = !!m && !apply(pausedState, m, []);
-      } catch (e) {}
-      if (!playing) continue;
-      apply(pauseMedia, m, []);
-      paused++;
-    }
-    return paused;
-  };
 
   let peekKey = null;
   let splitKey = null;
@@ -2244,6 +1173,7 @@
         if (activated || (stage === "createMediaKeys" && isTop && showsPlayer())) armOffer(keySystem, stage);
       };
       const wrapped = asNative(requestAccess, (target, self, args) => {
+        activate();
         const result = apply(target, self, args);
         const keySystem = args[0];
         if (!drmSent && typeof keySystem === "string" && apply(test, protectedSystem, [keySystem])) {
@@ -2327,6 +1257,33 @@
     }
   } catch (e) {}
 
+  const documentGetter = (name) => {
+    const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, name);
+    return descriptor && descriptor.get;
+  };
+  const pointerLockGetter = documentGetter("pointerLockElement");
+  const fullscreenGetter = documentGetter("fullscreenElement");
+  const holds = (get) => !!(get && apply(get, document, []));
+  let hadExclusive = false;
+  const tellExclusive = guard((e) => {
+    if (!e.isTrusted) return;
+    const pointerLock = holds(pointerLockGetter);
+    const held = pointerLock || holds(fullscreenGetter);
+    hadExclusive ||= held;
+    send("exclusive", { held, pointerLock });
+  });
+  addEventListener("pagehide", guard((e) => e.isTrusted && hadExclusive && send("peekGone", {})));
+  document.addEventListener("pointerlockchange", tellExclusive);
+  document.addEventListener("fullscreenchange", tellExclusive);
+  const documentHasFocus = Document.prototype.hasFocus;
+  document.addEventListener(
+    "fullscreenerror",
+    guard((e) => {
+      if (!e.isTrusted) return;
+      send("fullscreenRefused", { focused: apply(documentHasFocus, document, []) === true });
+    })
+  );
+
   try {
     const getterOf = (proto, name) => {
       const get = Object.getOwnPropertyDescriptor(proto, name).get;
@@ -2364,6 +1321,1160 @@
 
   handlers.config = (config) => {
     handlers.peekConfig({ modifier: config.peek, split: config.split, trace: config.peekTrace, otherSites: config.peekOtherSites });
+    if (config.displayMediaPicker) installDisplayMedia();
+    else restoreDisplayMedia();
+    if (features || config.blockAutoplay || config.embedInputAgeMs != null || config.fieldProvider || config.pipTrace || config.fieldTiming)
+      activate()?.configure(config);
+  };
+  if (install) activate();
+  send("hello", { top: isTop, url: location.href });
+  return receive;
+}),
+(function installPageFeatures(env) {
+  "use strict";
+  const {
+    isTop, clock, handlers, frame, send, apply, asNative, guard, later, onReady, serialize, matchesPattern, absolute,
+    listen, unlisten, session, mediaEvents, detachedMediaWatchers, pausedState, pauseMedia, connectedState,
+    askedToPlay, noteEmbedInputAge, markUsed, fieldIntrinsics, addEventListener,
+    requestAnimationFrame, setTimeout, WeakSet, WeakMap, Set, Map, HTMLMediaElement, isFinite,
+  } = env;
+  const tracked = new WeakSet();
+  let active = null;
+  let lastHeard = null;
+  const heard = new WeakSet();
+
+  const actions = new Map();
+  let positionState = null;
+  let timeline = null;
+  const listening = new WeakSet();
+  const LISTEN_TRIES = 20;
+  const playingUnmuted = (m) => !m.paused && !m.ended && !m.muted && m.volume > 0;
+  const decodedAudio = (m) =>
+    m.srcObject instanceof MediaStream
+      ? m.srcObject.getAudioTracks().length > 0
+      : typeof m.webkitAudioDecodedByteCount !== "number" || m.webkitAudioDecodedByteCount > 0;
+  const listenFor = (m, tries) => {
+    if (heard.has(m) || !playingUnmuted(m)) return listening.delete(m);
+    if (decodedAudio(m)) {
+      heard.add(m);
+      lastHeard = m;
+      listening.delete(m);
+      return reportNowPlaying();
+    }
+    if (tries >= LISTEN_TRIES) return listening.delete(m);
+    setTimeout(guard(() => listenFor(m, tries + 1)), 500);
+  };
+  const noteHeard = (m) => {
+    if (heard.has(m) || listening.has(m) || !playingUnmuted(m)) return;
+    listening.add(m);
+    listenFor(m, 0);
+  };
+  const isPlaying = (m) => !m.paused && !m.ended;
+  const pickMedia = () => {
+    const all = [...document.querySelectorAll("video,audio")];
+    for (const m of [active, lastHeard]) if (m && !all.includes(m) && tracked.has(m)) all.push(m);
+    const current = all.includes(active) ? active : null;
+    const heardBefore = all.includes(lastHeard) ? lastHeard : null;
+    return (
+      all.find((m) => heard.has(m) && isPlaying(m)) ||
+      (current && heard.has(current) ? current : null) ||
+      all.find(isPlaying) ||
+      heardBefore ||
+      current
+    );
+  };
+  const oneShot = (m) => m.duration > 0 && m.duration <= 5;
+  const isSizeGap = (c) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
+  const largestSide = (sizes) => {
+    const text = typeof sizes === "string" ? sizes : "";
+    let best = 0;
+    let side = 0;
+    let leading = true;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (isSizeGap(c)) {
+        side = 0;
+        leading = true;
+      } else if (leading && c >= "0" && c <= "9") {
+        side = side > 100000 ? side : side * 10 + +c;
+        if (side > best) best = side;
+      } else {
+        leading = false;
+      }
+    }
+    return best;
+  };
+  const isBlank = (text) => {
+    for (let i = 0; i < text.length; i++) if (text[i] > " ") return false;
+    return true;
+  };
+  const readAttribute = env.readAttribute;
+  const posterAttribute = (m) => {
+    try {
+      return readAttribute ? apply(readAttribute, m, ["poster"]) : null;
+    } catch {
+      return null;
+    }
+  };
+  const ARTWORK_URL_MAX_LENGTH = 2048;
+  const isFetchable = (src) => typeof src === "string" && src.length <= ARTWORK_URL_MAX_LENGTH && apply(matchesPattern, /^https?:/i, [src]);
+  const artworkOf = (metadata) => {
+    const art = metadata && metadata.artwork;
+    if (!art || !art.length) return null;
+    const ranked = [...art].sort((a, b) => largestSide(b.sizes) - largestSide(a.sizes)).map((a) => absolute(a.src));
+    return ranked.find(isFetchable) || ranked[0];
+  };
+  const posterOf = (m) => {
+    if (!m || m.tagName !== "VIDEO" || typeof m.poster !== "string" || !m.poster) return null;
+    const named = posterAttribute(m);
+    if (typeof named === "string" && isBlank(named)) return null;
+    const src = absolute(m.poster);
+    return isFetchable(src) ? src : null;
+  };
+  const artworkFor = (metadata, m) => {
+    const art = artworkOf(metadata);
+    return isFetchable(art) ? art : posterOf(m) || art;
+  };
+  const volumeOf = (m) => {
+    if (!m || m.muted) return m ? 0 : null;
+    const level = m.volume;
+    return typeof level === "number" && isFinite(level) && level >= 0 && level <= 1 ? ((level * 100 + 0.5) | 0) / 100 : null;
+  };
+  const NOW_PLAYING_DRIFT_S = 1;
+  let lastNowPlaying = null;
+  let reportedMedia = null;
+  const projectedPosition = (last, now) => last.position + (last.playing ? ((now - last.at) / 1000) * last.rate : 0);
+  const reportNowPlaying = later(() => {
+    const el = pickMedia();
+    reportedMedia = el;
+    const md = session && session.metadata;
+    let state = null;
+    if (el || md) {
+      const duration = positionState?.duration ?? el?.duration;
+      const sessionState = session ? session.playbackState : "none";
+      const onTimeline = timeline && timelineReport(timeline, el, performance.now());
+      state = {
+        frame,
+        title: md?.title || document.title || "",
+        artist: md?.artist || "",
+        album: md?.album || "",
+        artwork: artworkFor(md, el),
+        playbackState: sessionState !== "none" ? sessionState : el ? (el.paused || el.ended ? "paused" : "playing") : "none",
+        position: onTimeline ? onTimeline.position : (el?.currentTime ?? 0),
+        duration: Number.isFinite(duration) ? duration : null,
+        playbackRate: onTimeline ? onTimeline.playbackRate : (el?.playbackRate ?? 1),
+        hasVideo: !!el && el.tagName === "VIDEO" && el.videoWidth > 0,
+        actions: [...actions.keys()],
+        controllable: !!el && heard.has(el) && (sessionState !== "none" || !oneShot(el)),
+        loop: !positionState && !!el && el.loop,
+        volume: volumeOf(el),
+      };
+      if (!state.title && !el) state = null;
+    }
+    const now = Date.now();
+    const key = serialize(state && { ...state, position: 0 });
+    const last = lastNowPlaying;
+    if (last && key === last.key && (!state || Math.abs(state.position - projectedPosition(last, now)) < NOW_PLAYING_DRIFT_S)) return;
+    lastNowPlaying = { key, position: state ? state.position : 0, at: now, playing: !!state && state.playbackState === "playing", rate: (state && state.playbackRate) || 1 };
+    send("nowPlaying", state && { ...state, timestamp: now });
+  }, 100);
+  let blockAutoplay = false;
+  let autoplayBlocks = 0;
+  const reportAutoplayBlocks = later(() => {
+    const count = autoplayBlocks;
+    autoplayBlocks = 0;
+    if (count > 0) send("autoplayBlocked", { count });
+  }, 1000);
+  const noteAutoplayBlocked = (count) => {
+    if (count <= 0) return;
+    autoplayBlocks += count;
+    reportAutoplayBlocks();
+  };
+  let pipTrace = false;
+  let pipHandlerSet = null;
+  const playingMedia = new Set();
+  const onMediaEvent = (e) => {
+    const m = e.target;
+    if (!(m instanceof HTMLMediaElement)) return;
+    if (e.type === "play" || e.type === "playing") playingMedia.add(m);
+    else if (e.type === "pause" || e.type === "ended" || e.type === "emptied") playingMedia.delete(m);
+    if (blockAutoplay && e.type === "play" && !askedToPlay()) {
+      noteAutoplayBlocked(pauseUnasked([m], false));
+      return;
+    }
+    if (e.type === "emptied") timeline?.mediaTimes.delete(m);
+    if (e.type === "play" || e.type === "playing") {
+      active = m;
+      watchRemoval(m);
+      const joinedAt = timeline && anchorStartedMedia(timeline, m, reportedMedia, performance.now());
+      if (joinedAt != null) restartTimelineClock(joinedAt);
+    }
+    noteHeard(m);
+    reportNowPlaying();
+  };
+  const watched = new WeakSet();
+  const watchRemoval = (m) => {
+    if (watched.has(m)) return;
+    watched.add(m);
+    const onRemoved = (e) => {
+      if (m.isConnected || tracked.has(m)) return;
+      onMediaEvent(e);
+    };
+    m.addEventListener("pause", onRemoved);
+    m.addEventListener("emptied", onRemoved);
+  };
+  const play = (target, self, args) => {
+    let media = false;
+    try {
+      apply(pausedState, self, []);
+      media = true;
+    } catch (e) {}
+    if (media && !tracked.has(self) && !apply(connectedState, self, [])) {
+      tracked.add(self);
+      for (const e of mediaEvents) self.addEventListener(e, onMediaEvent);
+      for (const watch of detachedMediaWatchers) guard(watch)(self);
+    }
+    if (media && blockAutoplay && !askedToPlay()) {
+      noteAutoplayBlocked(1);
+      return Promise.reject(new DOMException("play() failed because the user didn't interact with the document first.", "NotAllowedError"));
+    }
+    return apply(target, self, args);
+  };
+  const sessionChanged = (name) => {
+    if (name === "playbackState" && timeline) restartTimelineClock(clockPosition(timeline.playbackRate, timeline.clock, performance.now()));
+    reportNowPlaying();
+  };
+  const actionChanged = (action, handler) => {
+    if (action === "enterpictureinpicture") {
+      pipHandlerSet = !!handler;
+      if (pipTrace) send("pipTrace", { event: "setActionHandler", action, set: pipHandlerSet });
+    }
+    if (handler) actions.set(action, handler);
+    else actions.delete(action);
+    reportNowPlaying();
+  };
+  const positionChanged = (state) => {
+    const media = reachableMedia();
+    timeline = typeof state?.duration === "number" ? { position: state.position ?? 0, duration: state.duration, playbackRate: state.playbackRate ?? 1, mediaTimes: mediaTimesOf(media), started: [...media, ...playingMedia].some(isPlaying) } : null;
+    positionState = timeline ? state : null;
+    if (timeline) {
+      restartTimelineClock(timeline.position);
+      const reported = timeline;
+      queueMicrotask(guard(() => timeline === reported && (reported.mediaTimes = mediaTimesOf(reachableMedia()))));
+    }
+    reportNowPlaying();
+  };
+  const playableMedia = (all) => all.find((m) => m.currentSrc || m.srcObject || m.src || m.querySelector("source[src]")) || null;
+  const pictureInPictureMedia = (root) => {
+    let el = root.pictureInPictureElement || null;
+    while (el?.shadowRoot?.pictureInPictureElement) el = el.shadowRoot.pictureInPictureElement;
+    return el;
+  };
+  const mediaCommandTarget = (action, inPictureInPicture, pick) => {
+    if (action !== "seekPictureInPictureBy") return { action, el: pick() };
+    if (!inPictureInPicture) return null;
+    return { action: "seekBy", el: typeof inPictureInPicture.currentTime === "number" ? inPictureInPicture : null };
+  };
+  const reachableMedia = () => [...new Set([...document.querySelectorAll("video,audio"), active, pictureInPictureMedia(document)])].filter((m) => typeof m?.currentTime === "number");
+  const clockPosition = (rate, clock, now) => {
+    return clock.position + (clock.advancing ? ((now - clock.at) / 1000) * rate : 0);
+  };
+  const timelineNow = (reported, mediaAdvance, now) => {
+    const position = mediaAdvance == null ? clockPosition(reported.playbackRate, reported.clock, now) : reported.position + mediaAdvance;
+    return { position: Math.max(0, Math.min(reported.duration, position)), duration: reported.duration };
+  };
+  const mediaTimesOf = (media) => new WeakMap(media.map((m) => [m, m.currentTime]));
+  const incidentalSound = (m, timeline) => oneShot(m) && m.duration * 2 < timeline.duration;
+  const anchorStartedMedia = (timeline, m, followed, now) => {
+    if (incidentalSound(m, timeline)) return null;
+    const started = timeline.started;
+    timeline.started = true;
+    const followedAdvance = followed === m ? null : mediaAdvanceOf(followed, timeline);
+    if (timeline.mediaTimes.has(m) && followedAdvance == null) return null;
+    const position = started ? timelineNow(timeline, followedAdvance, now).position : timeline.position;
+    timeline.mediaTimes.set(m, m.currentTime - (position - timeline.position));
+    return position;
+  };
+  const mediaAdvanceOf = (el, timeline) => (el && !incidentalSound(el, timeline) && timeline.mediaTimes.has(el) ? el.currentTime - timeline.mediaTimes.get(el) : null);
+  const timelineReport = (timeline, el, now) => {
+    const mediaAdvance = mediaAdvanceOf(el, timeline);
+    return { position: timelineNow(timeline, mediaAdvance, now).position, playbackRate: mediaAdvance == null ? timeline.playbackRate : el.playbackRate };
+  };
+  const restartTimelineClock = (position) => {
+    timeline.clock = { position, at: performance.now(), advancing: session.playbackState !== "paused" };
+  };
+  const seekByCall = (seconds, el, registered, timeline) => {
+    if (registered(seconds >= 0 ? "seekforward" : "seekbackward")) return seconds >= 0 ? ["seekforward", { seekOffset: seconds }] : ["seekbackward", { seekOffset: -seconds }];
+    const within = (position, duration) => ({ seekTime: Math.max(0, Math.min(duration || Infinity, position + seconds)) });
+    if (registered("seekto")) {
+      const at = timeline || (el && { position: el.currentTime, duration: el.duration });
+      return at ? ["seekto", within(at.position, at.duration)] : null;
+    }
+    return el ? ["currentTime", within(el.currentTime, el.duration)] : null;
+  };
+  const refreshNowPlaying = () => {
+    lastNowPlaying = null;
+    reportNowPlaying();
+  };
+  handlers.media = ({ action: asked, seconds }) => {
+    if (asked === "report") return refreshNowPlaying();
+    const target = mediaCommandTarget(asked, pictureInPictureMedia(document), () => pickMedia() || playableMedia([...document.querySelectorAll("video,audio")]));
+    if (!target) return;
+    const { action, el } = target;
+    const call = (name, details) => {
+      const h = actions.get(name);
+      if (!h) return false;
+      h({ action: name, ...details });
+      return true;
+    };
+    const askToSeek = (name, details, landsAt) => {
+      const reported = timeline;
+      if (!call(name, details)) return false;
+      if (timeline && timeline === reported) restartTimelineClock(landsAt(timeline));
+      return true;
+    };
+    const playing = session?.playbackState === "playing" || (el && !el.paused);
+    if (action === "play" || action === "toggle") markUsed();
+    switch (action) {
+      case "play":
+        call("play") || el?.play();
+        break;
+      case "pause":
+        call("pause") || el?.pause();
+        break;
+      case "toggle":
+        if (playing) call("pause") || el?.pause();
+        else call("play") || el?.play();
+        break;
+      case "next":
+        call("nexttrack");
+        break;
+      case "previous":
+        call("previoustrack");
+        break;
+      case "seekBy": {
+        const mediaAdvance = timeline && mediaAdvanceOf(el, timeline);
+        const [how, details] = seekByCall(seconds, el, (name) => actions.has(name), timeline && timelineNow(timeline, mediaAdvance, performance.now())) || [];
+        if (how === "currentTime") el.currentTime = details.seekTime;
+        else if (how === "seekto") askToSeek(how, details, () => details.seekTime);
+        else if (how) askToSeek(how, details, (reported) => clockPosition(reported.playbackRate, reported.clock, performance.now()) + seconds);
+        break;
+      }
+      case "seekTo":
+        if (!askToSeek("seekto", { seekTime: seconds }, () => seconds) && el) el.currentTime = seconds;
+        break;
+      case "stop":
+        call("stop") || el?.pause();
+        break;
+      case "enterpictureinpicture":
+        call("enterpictureinpicture");
+        break;
+      case "volume":
+        if (el && typeof seconds === "number" && isFinite(seconds) && seconds >= 0 && seconds <= 1) {
+          el.volume = seconds;
+          if (seconds > 0 && el.muted) el.muted = false;
+        }
+        break;
+    }
+    refreshNowPlaying();
+  };
+
+  const fieldProviderKit = (env) => {
+    const { document, send, guard, later, onReady, revealed, addListener, apply, FrameMutationObserver, setTimeout, addEventListener, requestAnimationFrame, isTop } = env;
+    const { charCodeAt, promiseThen, imul, Detector, detect, toRGBA, Set, WeakSet, WeakMap } = env.intrinsics;
+    const USERNAME_TOKEN = /(^|\s)(username|email|webauthn)(\s|$)/i;
+    const ONE_TIME_CODE = /(^|\s)one-time-code(\s|$)/i;
+    const USERNAME_HINT = /user|e-?mail|login|account/i;
+    const OTPAUTH_PREFIXES = ["otpauth://", "otpauth-migration://"];
+    const hasOwnToggle = (el) => {
+      for (let n = el.parentElement, depth = 0; n && depth < 3 && n.querySelectorAll("input").length === 1; n = n.parentElement, depth++)
+        for (const c of n.querySelectorAll('button, [role="button"], [aria-label], [title], [class*="eye" i], [class*="toggle" i]'))
+          if (c !== el && /show|hide|reveal|toggle|visib|eye|peek|afficher|mostrar|anzeigen/i.test((c.getAttribute("aria-label") || "") + " " + (c.getAttribute("title") || "") + " " + (c.getAttribute("class") || "")))
+            return true;
+      return false;
+    };
+    const nearPassword = (el, shown) => {
+      let scope = el.form;
+      for (let n = el.parentElement, depth = 0; !scope && n && depth < 6; n = n.parentElement, depth++)
+        if (n.querySelectorAll("input").length > 1) scope = n;
+      return !!scope && (!!scope.querySelector('input[type="password"]') || (!!shown && scope.contains(shown)));
+    };
+    const loginFieldKind = (el, shown) => {
+      if (!el || el.localName !== "input" || el.disabled || el.readOnly || el.hidden || el.type === "hidden") return null;
+      const auto = el.getAttribute("autocomplete") || "";
+      let kind = null;
+      if (el.type === "password" || el === shown) kind = "password";
+      else if (ONE_TIME_CODE.test(auto)) kind = "code";
+      else if (el.type === "email" || USERNAME_TOKEN.test(auto)) kind = "username";
+      else if (el.type === "text" || el.type === "tel") {
+        const hints = [el.name, el.id, auto, el.getAttribute("placeholder") || ""].join(" ");
+        if (USERNAME_HINT.test(hints) && nearPassword(el, shown)) kind = "username";
+      }
+      if (!kind || el.getBoundingClientRect().width < 80) return null;
+      return kind;
+    };
+    const startsWithFolded = (text, prefix) => {
+      if (text.length < prefix.length) return false;
+      for (let i = 0; i < prefix.length; i++) {
+        const code = apply(charCodeAt, text, [i]);
+        const folded = code >= 65 && code <= 90 ? code + 32 : code;
+        if (folded !== apply(charCodeAt, prefix, [i])) return false;
+      }
+      return true;
+    };
+    const verificationSetupURL = (raw) =>
+      typeof raw === "string" && raw.length <= 2048 && (startsWithFolded(raw, OTPAUTH_PREFIXES[0]) || startsWithFolded(raw, OTPAUTH_PREFIXES[1])) ? raw : null;
+
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const KEY = [
+      ["path", { d: "M5 4.4a3.6 3.6 0 1 0 0 7.2a3.6 3.6 0 1 0 0-7.2ZM4.2 6.9a1.1 1.1 0 1 1 0 2.2a1.1 1.1 0 1 1 0-2.2Z", fill: "currentColor", stroke: "none", "fill-rule": "evenodd" }],
+      ["path", { d: "M8 7.1h5.6v1.8H8ZM10.6 8.9h1.5v1.9h-1.5ZM12.4 8.9h1.2v1.4h-1.2Z", fill: "currentColor", stroke: "none" }],
+      ["path", { d: "M16.6 7.1l1.9 1.9 1.9-1.9", "stroke-width": "1.4" }],
+    ];
+    const KEY_BOX = { viewBox: "0 0 22 16", width: "26", height: "19", fill: "none", stroke: "currentColor", "stroke-width": "1.35", "stroke-linecap": "round", "stroke-linejoin": "round" };
+    const KEY_CSS =
+      "button{all:initial;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:6px;cursor:default;opacity:1;transition:background-color .12s;background:color-mix(in srgb,currentColor 14%,transparent)}" +
+      "button:hover{background:color-mix(in srgb,currentColor 22%,transparent)}button:active{background:color-mix(in srgb,currentColor 30%,transparent)}";
+    const ON_DARK = "#ffffff";
+    const ON_LIGHT = "#1d1d1f";
+    const DARK_LUMINANCE = 0.179;
+    const parseColor = (text) => {
+      const m = typeof text === "string" ? /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(text) : null;
+      if (!m) return null;
+      const alpha = m[4] === undefined ? 1 : m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+      return { r: +m[1], g: +m[2], b: +m[3], a: alpha };
+    };
+    const luminance = ({ r, g, b }) => {
+      const linear = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+      return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    };
+    const readColor = (css) => parseColor(css) || (toRGBA ? toRGBA(css) : null);
+    const badgeInk = (backgrounds, text, pageIsDark) => {
+      for (const background of backgrounds) {
+        const c = readColor(background);
+        if (c && c.a >= 0.5) return luminance(c) < DARK_LUMINANCE ? ON_DARK : ON_LIGHT;
+      }
+      const ink = readColor(text);
+      if (ink && ink.a >= 0.5) return luminance(ink) > 0.5 ? ON_DARK : ON_LIGHT;
+      return (typeof pageIsDark === "function" ? pageIsDark() : pageIsDark) ? ON_DARK : ON_LIGHT;
+    };
+    const pageIsDark = () => {
+      try {
+        const scheme = getComputedStyle(document.documentElement).colorScheme || "";
+        const dark = /\bdark\b/.test(scheme), light = /\blight\b/.test(scheme);
+        if (dark !== light) return dark;
+        const body = document.body ? readColor(getComputedStyle(document.body).color) : null;
+        if (body && body.a >= 0.5) return luminance(body) > 0.5;
+        return !!(typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
+      } catch {
+        return false;
+      }
+    };
+    const fieldInk = (field, cs) => {
+      const backgrounds = [cs.backgroundColor];
+      for (let n = field.parentElement, depth = 0; n && depth < 12; n = n.parentElement, depth++) backgrounds.push(getComputedStyle(n).backgroundColor);
+      return badgeInk(backgrounds, cs.color, pageIsDark);
+    };
+    const KEY_ASPECT = 1.4;
+    const HINT_GAP = 8;
+    const HINT_HEIGHT = 28;
+    const HINT_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+    const HINT_CSS =
+      ".chip{all:initial;box-sizing:border-box;display:flex;align-items:center;gap:6px;padding:5px 5px 5px 10px;border-radius:8px;background:#1f2328;color:#f0f6fc;border:1px solid rgba(255,255,255,.14);font:500 12.5px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.35);pointer-events:none}" +
+      "b{font-weight:650;background:rgba(255,255,255,.14);padding:0 6px;border-radius:5px}" +
+      "button{all:initial;pointer-events:auto;cursor:default;width:18px;height:18px;border-radius:5px;display:flex;align-items:center;justify-content:center;color:#9198a1;font:15px/1 -apple-system,system-ui,sans-serif}button:hover{background:rgba(255,255,255,.12);color:#f0f6fc}";
+    const KEY_REPEAT_MS = 600;
+    const QR_MIN = 64;
+    const QR_MAX = 640;
+    const QR_DETECTIONS = 12;
+    const QR_CANVAS_SCANS = 3;
+    const QR_CANVAS_RETRY_MS = 1500;
+    const LINKS_PER_SCAN = 8;
+    const FRAME_DEPTH = 4;
+
+    let config = null;
+    let listening = false;
+    let keyField = null;
+    let keyKind = null;
+    let keyHost = null;
+    let hintHost = null;
+    let hintText = null;
+    let hintClose = null;
+    let hintField = null;
+    let hintSide = "below";
+    let hintLabel = "";
+    let keyButton = null;
+    let keyClickedAt = -Infinity;
+    let reportedFocus;
+    let focusSeq = 0;
+    let observer = null;
+    let qrDetector = null;
+    let qrDetections = 0;
+    let qrChecked = new WeakMap();
+    let qrCanvasScans = new WeakMap();
+    let found = new Set();
+    const typed = new WeakSet();
+    const watchedDocuments = new WeakSet();
+
+    const findsCodes = () => !!config && config.codeSetup && isTop;
+    const wants = (kind) => !!config && (kind === "code" ? config.oneTimeCode : kind ? config.login : false);
+    const svgElement = (tag, attributes) => {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const name of Object.keys(attributes)) el.setAttribute(name, attributes[name]);
+      return el;
+    };
+    const trailingRect = (field) => {
+      const r = field.getBoundingClientRect();
+      const cs = getComputedStyle(field);
+      const size = Math.min(24, Math.max(18, r.height - 8));
+      const width = Math.round(size * KEY_ASPECT);
+      const rtl = cs.direction === "rtl";
+      const inset = Math.max(4, Math.min(10, parseFloat(rtl ? cs.paddingLeft : cs.paddingRight) || 4));
+      const border = parseFloat(rtl ? cs.borderLeftWidth : cs.borderRightWidth) || 0;
+      return { left: rtl ? r.left + border + inset : r.right - border - inset - width, top: r.top + (r.height - size) / 2, size, width, color: fieldInk(field, cs) };
+    };
+    const hideHint = () => {
+      if (hintHost) hintHost.style.display = "none";
+      hintField = null;
+    };
+    const hideKey = () => {
+      if (keyHost) keyHost.style.display = "none";
+      keyField = keyKind = null;
+      hideHint();
+    };
+    const placeHint = () => {
+      if (!hintHost || !hintField || hintField !== keyField) return;
+      const { left, top, size, width } = (env.keyRect || trailingRect)(keyField);
+      const height = (hintHost.getBoundingClientRect && hintHost.getBoundingClientRect().height) || HINT_HEIGHT;
+      const hintWidth = (hintHost.getBoundingClientRect && hintHost.getBoundingClientRect().width) || 0;
+      hintHost.style.left = Math.max(4, left + width - hintWidth) + "px";
+      hintHost.style.top = (hintSide === "above" ? Math.max(4, top - HINT_GAP - height) : top + size + HINT_GAP) + "px";
+    };
+    const makeHint = () => {
+      if (env.makeHint) return env.makeHint();
+      const host = document.createElement("ardia-field-provider-hint");
+      host.style.cssText = "all:initial;position:fixed;z-index:2147483647;display:none;";
+      const root = host.attachShadow({ mode: "closed" });
+      const style = document.createElement("style");
+      style.textContent = HINT_CSS;
+      root.appendChild(style);
+      const chip = document.createElement("div");
+      chip.className = "chip";
+      const text = document.createElement("span");
+      const close = document.createElement("button");
+      close.type = "button";
+      close.tabIndex = -1;
+      close.textContent = "\u00d7";
+      chip.appendChild(text);
+      chip.appendChild(close);
+      root.appendChild(chip);
+      return { host, text, close };
+    };
+    const showHint = (state) => {
+      const label = state && typeof state.label === "string" ? state.label : "";
+      if (!config || !keyField || !keyHost || keyHost.style.display !== "block" || !HINT_LABEL.test(label)) return hideHint();
+      if (!hintHost || !hintHost.isConnected) {
+        ({ host: hintHost, text: hintText, close: hintClose } = makeHint());
+        hintClose.setAttribute("aria-label", "Close");
+        apply(addListener, hintClose, ["mousedown", (e) => e.preventDefault()]);
+        apply(addListener, hintClose, [
+          "click",
+          guard((e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.isTrusted || !hintField) return;
+            hideHint();
+            send("fieldProviderHint", { state: "dismissed" });
+          }),
+        ]);
+        document.documentElement.appendChild(hintHost);
+      }
+      const side = state.side === "above" ? "above" : "below";
+      if (hintField === keyField && hintHost.style.display === "block" && hintLabel === label && hintSide === side) return placeHint();
+      hintLabel = label;
+      const bold = document.createElement("b");
+      bold.textContent = label;
+      hintText.replaceChildren("Type ", bold, " in Passwords to find this site");
+      hintSide = side;
+      hintField = keyField;
+      hintHost.style.display = "block";
+      placeHint();
+      send("fieldProviderHint", { state: "shown" });
+    };
+    const placeKey = () => {
+      if (!keyHost || !keyField) return;
+      const { left, top, size, width, color } = (env.keyRect || trailingRect)(keyField);
+      keyHost.style.left = left + "px";
+      keyHost.style.top = top + "px";
+      keyButton.style.width = width + "px";
+      keyButton.style.height = size + "px";
+      keyButton.style.color = color;
+    };
+    const makeKey = () => {
+      if (env.makeKey) return env.makeKey();
+      const host = document.createElement("ardia-field-provider");
+      host.style.cssText = "all:initial;position:fixed;z-index:2147483647;display:none;";
+      const root = host.attachShadow({ mode: "closed" });
+      const style = document.createElement("style");
+      style.textContent = KEY_CSS;
+      root.appendChild(style);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.tabIndex = -1;
+      const svg = svgElement("svg", KEY_BOX);
+      for (const [tag, attributes] of KEY) svg.appendChild(svgElement(tag, attributes));
+      button.appendChild(svg);
+      root.appendChild(button);
+      return { host, button };
+    };
+    const ensureKey = () => {
+      if (keyHost && keyHost.isConnected) return;
+      ({ host: keyHost, button: keyButton } = makeKey());
+      keyButton.title = "Passwords";
+      keyButton.setAttribute("aria-label", "Fill from Passwords");
+      apply(addListener, keyButton, ["mousedown", (e) => e.preventDefault()]);
+      apply(addListener, keyButton, [
+        "click",
+        guard((e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.isTrusted || !config || !keyKind || !keyField || !wants(keyKind)) return;
+          const box = (env.keyRect || trailingRect)(keyField);
+          if (!(e.clientX >= box.left - 2 && e.clientX <= box.left + box.width + 2 && e.clientY >= box.top - 2 && e.clientY <= box.top + box.size + 2)) return;
+          if (e.timeStamp - keyClickedAt < KEY_REPEAT_MS) return;
+          keyClickedAt = e.timeStamp;
+          send("fieldProvider", { field: keyKind, generation: config.generation });
+        }),
+      ]);
+      document.documentElement.appendChild(keyHost);
+    };
+    const updateKey = guard(() => {
+      if (!config) return hideKey();
+      const el = document.activeElement;
+      const kind = loginFieldKind(el, revealed());
+      if (!kind || !wants(kind)) return hideKey();
+      if (el.value && typed.has(el)) return hideKey();
+      if (kind === "password" && keyField !== el && hasOwnToggle(el)) return hideKey();
+      ensureKey();
+      keyField = el;
+      keyKind = kind;
+      keyHost.style.display = "block";
+      if (hintField && hintField !== el) hideHint();
+      placeKey();
+      placeHint();
+    });
+
+    const watchDocument = (doc) => {
+      if (watchedDocuments.has(doc)) return;
+      watchedDocuments.add(doc);
+      apply(addListener, doc, ["focusin", focusGained, true]);
+      apply(addListener, doc, ["focusout", focusLost, true]);
+    };
+    const deepActive = (doc, depth) => {
+      const el = doc.activeElement;
+      if (!el || (el.localName !== "iframe" && el.localName !== "frame") || depth >= FRAME_DEPTH) return el;
+      let inner = null;
+      try {
+        inner = el.contentDocument;
+      } catch {}
+      if (!inner) return null;
+      watchDocument(inner);
+      return deepActive(inner, depth + 1);
+    };
+    const sendFocus = (field, query) => {
+      reportedFocus = field;
+      focusSeq++;
+      send("fieldFocus", query ? { field, seq: focusSeq, generation: config.generation, query } : { field, seq: focusSeq, generation: config.generation });
+    };
+    const reportFocus = guard(() => {
+      if (!isTop || !config) return;
+      const kind = loginFieldKind(deepActive(document, 0), revealed());
+      const field = wants(kind) ? kind : null;
+      if (field !== reportedFocus) sendFocus(field);
+    });
+    const reportFocusSoon = later(reportFocus, 0);
+    const focusQuery = guard((query) => {
+      if (!isTop || !config || typeof query !== "string" || !query || query.length > 64) return;
+      const kind = loginFieldKind(deepActive(document, 0), revealed());
+      sendFocus(wants(kind) ? kind : null, query);
+    });
+    const focusGained = () => {
+      if (!config) return;
+      reportFocus();
+      reportFocusSoon();
+    };
+    const focusLost = guard(() => {
+      if (!config) return;
+      if (reportedFocus !== null) sendFocus(null);
+      reportFocusSoon();
+    });
+    const codeKey = (url) => {
+      let hash = 0x811c9dc5;
+      for (let i = 0; i < url.length; i++) hash = imul(hash ^ apply(charCodeAt, url, [i]), 0x01000193);
+      return (hash >>> 0).toString(16) + ":" + url.length.toString(36);
+    };
+
+    const noteInput = guard((e) => {
+      const el = e.target;
+      if (!el || el.localName !== "input") return;
+      if (!el.value) typed.delete(el);
+      else if (e.isTrusted) typed.add(el);
+      if (config) updateKey();
+    });
+    const qrCandidate = (el) => {
+      if (el.localName === "img" && !el.complete) return "later";
+      if (el.localName === "img" ? el.naturalWidth < QR_MIN : el.localName !== "canvas") return "never";
+      const r = el.getBoundingClientRect();
+      if (r.width < QR_MIN || r.height < QR_MIN || r.width > QR_MAX || r.height > QR_MAX) return "later";
+      const ratio = r.width / r.height;
+      if (ratio < 0.8 || ratio > 1.25) return "later";
+      return !el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? "yes" : "later";
+    };
+    const forgetFound = () => {
+      found = new Set();
+      qrChecked = new WeakMap();
+      qrCanvasScans = new WeakMap();
+      qrDetections = 0;
+    };
+    const noteCode = (raw, generation) => {
+      const url = verificationSetupURL(raw);
+      if (!url || !findsCodes() || config.generation !== generation) return false;
+      const key = codeKey(url);
+      if (found.has(key)) return true;
+      found.add(key);
+      send("verificationCode", { url, generation });
+      return true;
+    };
+    const scanLinks = guard(() => {
+      if (!findsCodes()) return;
+      let seen = 0;
+      for (const link of document.querySelectorAll('a[href^="otpauth" i]')) {
+        if (++seen > LINKS_PER_SCAN) return;
+        noteCode(link.getAttribute("href"), config.generation);
+      }
+    });
+    const scanQR = guard(() => {
+      if (!findsCodes() || !Detector || document.visibilityState !== "visible" || !document.querySelector("input")) return;
+      const generation = config.generation;
+      for (const el of document.querySelectorAll("img, canvas")) {
+        if (qrDetections >= QR_DETECTIONS) return;
+        const canvas = el.localName === "canvas";
+        const src = el.currentSrc || el.src || "";
+        if (canvas ? (qrCanvasScans.get(el) ?? 0) >= QR_CANVAS_SCANS : qrChecked.get(el) === src) continue;
+        const candidate = qrCandidate(el);
+        if (!canvas && candidate !== "later") qrChecked.set(el, src);
+        if (candidate !== "yes") continue;
+        qrDetections++;
+        if (canvas) qrCanvasScans.set(el, (qrCanvasScans.get(el) ?? 0) + 1);
+        if (!qrDetector) qrDetector = new Detector({ formats: ["qr_code"] });
+        const scans = qrCanvasScans;
+        apply(promiseThen, apply(detect, qrDetector, [el]), [
+          guard((codes) => {
+            let accepted = false;
+            for (let i = 0; i < codes.length; i++) if (noteCode(codes[i] && codes[i].rawValue, generation)) accepted = true;
+            if (canvas && accepted) scans.set(el, QR_CANVAS_SCANS);
+            else if (canvas && scans.get(el) < QR_CANVAS_SCANS) setTimeout(scanSoon, QR_CANVAS_RETRY_MS);
+          }),
+          () => {},
+        ]);
+      }
+    });
+    const scan = () => {
+      scanLinks();
+      scanQR();
+    };
+    const scanSoon = later(scan, 400);
+    const listen = () => {
+      if (listening) return;
+      listening = true;
+      if (isTop) {
+        watchDocument(document);
+        addEventListener("focus", focusGained, true);
+        addEventListener("blur", focusLost, true);
+        document.addEventListener("focusin", () => findsCodes() && scanSoon(), true);
+        document.addEventListener("load", (e) => findsCodes() && e.target && e.target.localName === "img" && scanSoon(), true);
+        document.addEventListener("visibilitychange", () => findsCodes() && scanSoon());
+        addEventListener("pageshow", (e) => e.isTrusted && e.persisted && forgetFound());
+      }
+      document.addEventListener("focusin", updateKey, true);
+      document.addEventListener(
+        "focusout",
+        guard((e) => {
+          if (config) setTimeout(() => document.activeElement !== e.target && updateKey(), 0);
+        }),
+        true,
+      );
+      document.addEventListener("input", noteInput, true);
+      addEventListener("scroll", () => keyField && requestAnimationFrame(() => (placeKey(), placeHint())), { passive: true, capture: true });
+      addEventListener("resize", () => keyField && requestAnimationFrame(() => (placeKey(), placeHint())));
+      addEventListener("pagehide", hideHint);
+    };
+    const stopScanning = () => {
+      if (observer) observer.disconnect();
+      observer = null;
+    };
+    const configure = (state) => {
+      const next =
+        state && typeof state === "object"
+          ? { login: state.login === true, oneTimeCode: state.oneTimeCode === true, codeSetup: state.codeSetup === true, generation: typeof state.generation === "number" ? state.generation : 0 }
+          : null;
+      const previous = config;
+      config = next && (next.login || next.oneTimeCode || next.codeSetup) ? next : null;
+      if (!config) {
+        hideKey();
+        stopScanning();
+        found = new Set();
+        reportedFocus = undefined;
+        return;
+      }
+      if (!previous || previous.generation !== config.generation) {
+        found = new Set();
+        qrChecked = new WeakMap();
+        qrCanvasScans = new WeakMap();
+        qrDetections = 0;
+        reportedFocus = undefined;
+      }
+      listen();
+      if (!findsCodes()) stopScanning();
+      else {
+        if (!observer && FrameMutationObserver) {
+          observer = new FrameMutationObserver(scanSoon);
+          observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "href", "class", "style", "hidden"] });
+        }
+        onReady(scan);
+      }
+      updateKey();
+      reportedFocus = undefined;
+      reportFocus();
+    };
+    return { configure, focusQuery, hint: guard((state) => (state ? showHint(state) : hideHint())), badgeInk, hasOwnToggle, loginFieldKind, verificationSetupURL, codeKey, rememberedCodes: () => found.size };
+  };
+  const nativeMutationObserver = env.nativeMutationObserver;
+  const fieldEnvironment = {
+    document,
+    send,
+    guard,
+    later,
+    onReady,
+    revealed: () => revealedField,
+    addListener: listen,
+    apply,
+    FrameMutationObserver: nativeMutationObserver,
+    setTimeout,
+    addEventListener,
+    requestAnimationFrame,
+    isTop,
+    intrinsics: fieldIntrinsics,
+  };
+  let fieldProviders;
+  const getFieldProviders = () => (fieldProviders ??= fieldProviderKit(fieldEnvironment));
+  handlers.fieldProvider = (state) => {
+    if (state || fieldProviders) getFieldProviders().configure(state);
+  };
+  handlers.fieldFocusQuery = (message) => fieldProviders?.focusQuery(message && message.query);
+  handlers.fieldProviderHint = (state) => fieldProviders?.hint(state);
+  const typedByUser = new WeakSet();
+  let revealedField = null;
+  let eyeField = null;
+  let eyeHost = null;
+  let eyeButton = null;
+  const isPassword = (el) => el.type === "password" || el === revealedField;
+  const EYE =
+    '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2.1"/></svg>';
+  const EYE_SLASH =
+    '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 3.8A6.6 6.6 0 0 1 8 3.5c4.1 0 6.5 4.5 6.5 4.5a11 11 0 0 1-1.7 2.2M4.3 4.9C2.5 6.1 1.5 8 1.5 8s2.4 4.5 6.5 4.5c1.2 0 2.3-.4 3.2-.9"/><path d="M6.6 6.6a2.1 2.1 0 0 0 2.8 2.8"/><path d="M2 2l12 12"/></svg>';
+  const placeEye = () => {
+    if (!eyeHost || !eyeField) return;
+    const r = eyeField.getBoundingClientRect();
+    const cs = getComputedStyle(eyeField);
+    const size = Math.min(24, Math.max(18, r.height - 8));
+    const rtl = cs.direction === "rtl";
+    const inset = Math.max(4, Math.min(10, parseFloat(rtl ? cs.paddingLeft : cs.paddingRight) || 4));
+    const border = parseFloat(rtl ? cs.borderLeftWidth : cs.borderRightWidth) || 0;
+    eyeHost.style.left = (rtl ? r.left + border + inset : r.right - border - inset - size) + "px";
+    eyeHost.style.top = r.top + (r.height - size) / 2 + "px";
+    eyeButton.style.width = eyeButton.style.height = size + "px";
+    eyeButton.style.color = cs.color;
+  };
+  const hideEye = () => {
+    if (eyeHost) eyeHost.style.display = "none";
+    eyeField = null;
+  };
+  const conceal = () => {
+    const el = revealedField;
+    if (!el) return;
+    revealedField = null;
+    if (el.type === "text") el.type = "password";
+    if (eyeButton) eyeButton.innerHTML = EYE;
+    syncEyeInput();
+  };
+  const ensureEye = () => {
+    if (eyeHost && eyeHost.isConnected) return;
+    eyeHost = document.createElement("ardia-reveal");
+    eyeHost.style.cssText = "all:initial;position:fixed;z-index:2147483647;display:none;";
+    const root = eyeHost.attachShadow({ mode: "closed" });
+    root.innerHTML =
+      "<style>button{all:initial;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:5px;cursor:default;opacity:.55;transition:opacity .12s,background-color .12s}" +
+      "button:hover{opacity:.85;background:color-mix(in srgb,currentColor 9%,transparent)}button:active{background:color-mix(in srgb,currentColor 16%,transparent)}</style>" +
+      '<button type="button" tabindex="-1"></button>';
+    eyeButton = root.querySelector("button");
+    eyeButton.innerHTML = EYE;
+    eyeButton.addEventListener("mousedown", (e) => e.preventDefault());
+    eyeButton.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const el = eyeField;
+      if (!el) return;
+      const [start, end] = [el.selectionStart, el.selectionEnd];
+      if (revealedField === el) conceal();
+      else {
+        revealedField = el;
+        el.type = "text";
+        eyeButton.innerHTML = EYE_SLASH;
+      }
+      eyeButton.title = revealedField ? "Hide password" : "Show password";
+      el.focus();
+      try {
+        el.setSelectionRange(start, end);
+      } catch {}
+    });
+    eyeButton.title = "Show password";
+    document.documentElement.appendChild(eyeHost);
+  };
+  const updateEye = guard(() => {
+    const el = document.activeElement;
+    const show = el instanceof HTMLInputElement && isPassword(el) && el.value && typedByUser.has(el) && el.getBoundingClientRect().width >= 80;
+    if (!show) {
+      hideEye();
+      if (!(el instanceof HTMLInputElement && isPassword(el)) && !revealedField) setEyeListeners(false);
+      return;
+    }
+    if (eyeField !== el && getFieldProviders().hasOwnToggle(el)) return hideEye();
+    setEyeListeners(true);
+    ensureEye();
+    eyeField = el;
+    eyeHost.style.display = "block";
+    placeEye();
+  });
+  let eyeListening = false;
+  let eyeInputListening = false;
+  const setEyeInputListener = (on) => {
+    if (on === eyeInputListening) return;
+    eyeInputListening = on;
+    apply(on ? listen : unlisten, window, ["input", onEyeInput, true]);
+  };
+  const syncEyeInput = () => {
+    if (revealedField && revealedField.isConnected === false) conceal();
+    if (eyeField && eyeField.isConnected === false) hideEye();
+    const active = document.activeElement;
+    const focused = active instanceof HTMLInputElement;
+    if (!eyeField && !revealedField && !(focused && isPassword(active))) setEyeListeners(false);
+    setEyeInputListener(focused || !!eyeField || !!revealedField);
+  };
+  const onEyeInput = guard((e) => {
+    const el = e.target;
+    if (!(el instanceof HTMLInputElement) || !isPassword(el)) {
+      if (!(el instanceof HTMLInputElement) || el !== document.activeElement) syncEyeInput();
+      return;
+    }
+    setEyeListeners(true);
+    if (!el.value) typedByUser.delete(el);
+    else if (e.isTrusted) typedByUser.add(el);
+    updateEye();
+  });
+  const onEyeFocusOut = guard((e) => {
+    if (!eyeField && !revealedField && !(e.target instanceof HTMLInputElement && isPassword(e.target))) {
+      setEyeListeners(false);
+      return;
+    }
+    setTimeout(() => {
+      if (document.activeElement === e.target) return;
+      if (revealedField === e.target) conceal();
+      updateEye();
+      syncEyeInput();
+    }, 0);
+  });
+  const onEyeKeyDown = (e) => revealedField && e.key === "Enter" && conceal();
+  const onEyeClick = (e) => {
+    if (!revealedField || !eyeHost) return;
+    const b = e.target.closest && e.target.closest('button, input[type="submit"], [role="button"]');
+    if (b && !eyeHost.contains(b)) conceal();
+  };
+  const onEyeScroll = () => eyeField && requestAnimationFrame(placeEye);
+  const onEyeResize = () => eyeField && requestAnimationFrame(placeEye);
+  const setEyeListeners = (on) => {
+    if (on === eyeListening) return;
+    eyeListening = on;
+    const method = on ? listen : unlisten;
+    apply(method, document, ["keydown", onEyeKeyDown, true]);
+    apply(method, document, ["click", onEyeClick, true]);
+    apply(method, window, ["scroll", onEyeScroll, { passive: true, capture: true }]);
+    apply(method, window, ["resize", onEyeResize]);
+  };
+  if (typeof HTMLInputElement === "function") syncEyeInput();
+  addEventListener("submit", conceal, true);
+  addEventListener("pagehide", conceal, true);
+  addEventListener(
+    "focusin",
+    guard(() => {
+      syncEyeInput();
+      if (eyeListening || (eyeInputListening && isPassword(document.activeElement))) updateEye();
+    }),
+    true,
+  );
+  addEventListener(
+    "focusout",
+    guard((e) => {
+      if (eyeListening) onEyeFocusOut(e);
+      if (eyeInputListening) syncEyeInput();
+    }),
+    true,
+  );
+
+  if (isTop && window.isSecureContext && window.Navigator) {
+    const navigatorProto = window.Navigator.prototype;
+    const PromiseType = Promise;
+    const { reject: promiseReject, resolve: promiseResolve } = Promise;
+    const promiseThen = Promise.prototype.then;
+    const { trunc } = Math;
+    const MAX_BADGE = 9007199254740991;
+    const badgeCount = (contents) => {
+      if (contents === undefined) return null;
+      const n = trunc(+contents);
+      if (!isFinite(n)) throw new TypeError("Failed to execute 'setAppBadge' on 'Navigator': Value is not of type 'unsigned long long'.");
+      if (n < 0 || n > MAX_BADGE) throw new TypeError("Failed to execute 'setAppBadge' on 'Navigator': Value is outside the 'unsigned long long' value range.");
+      return n === 0 ? 0 : n;
+    };
+    const ignore = () => {};
+    const BADGE_GAP_MS = 250;
+    const clock = Date.now;
+    let shownBadge;
+    let nextBadge;
+    let sentAt = -Infinity;
+    let queued = false;
+    const sendBadge = () => {
+      queued = false;
+      if (nextBadge === shownBadge) return;
+      shownBadge = nextBadge;
+      sentAt = clock();
+      send("appBadge", nextBadge === null ? { flag: true } : { count: nextBadge });
+    };
+    const noteBadge = (count) => {
+      nextBadge = count;
+      if (queued) return;
+      const wait = sentAt + BADGE_GAP_MS - clock();
+      if (wait <= 0) return sendBadge();
+      queued = true;
+      setTimeout(guard(sendBadge), wait);
+    };
+    const afterChrome = (result, count) => {
+      if (result && typeof result === "object") guard(() => apply(promiseThen, result, [() => noteBadge(count), ignore]))();
+      return result;
+    };
+    const install = (name, native, run) =>
+      typeof native === "function"
+        ? (navigatorProto[name] = asNative(native, (target, self, args) => (self === navigator ? run(target, self, args) : apply(target, self, args))))
+        : Object.defineProperty(navigatorProto, name, {
+            value: {
+              [name]() {
+                if (this !== navigator) return apply(promiseReject, PromiseType, [new TypeError("Illegal invocation")]);
+                return run(null, this, arguments);
+              },
+            }[name],
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+    install("setAppBadge", navigatorProto.setAppBadge, (target, self, args) => {
+      let count;
+      try {
+        count = badgeCount(args[0]);
+      } catch (e) {
+        return apply(promiseReject, PromiseType, [e]);
+      }
+      if (!target) return afterChrome(apply(promiseResolve, PromiseType, []), count);
+      return afterChrome(apply(target, self, count === null ? [] : [count]), count);
+    });
+    install("clearAppBadge", navigatorProto.clearAppBadge, (target, self) =>
+      afterChrome(target ? apply(target, self, []) : apply(promiseResolve, PromiseType, []), 0),
+    );
+  }
+  const PO = window.PerformanceObserver;
+  const disconnect = PO?.prototype?.disconnect;
+  const raf = requestAnimationFrame;
+  const dateNow = Date.now;
+  const timeOrigin = performance.timeOrigin;
+  let fieldTiming = null;
+  const setFieldTiming = (on) => {
+    if (!isTop || !on === !fieldTiming) return;
+    if (!on) {
+      fieldTiming.live = false;
+      try {
+        if (fieldTiming.observer) apply(disconnect, fieldTiming.observer, []);
+      } catch (e) {}
+      apply(unlisten, document, ["visibilitychange", fieldTiming.onVisibility]);
+      fieldTiming = null;
+      return;
+    }
+    const state = (fieldTiming = { live: true, observer: null, onVisibility: null });
+    const report = (data) => state.live && send("perf", data);
+    try {
+      state.observer = new PO((list) => {
+        for (const e of list.getEntries()) if (e.name === "first-contentful-paint") report({ fcp: timeOrigin + e.startTime });
+      });
+      state.observer.observe({ type: "paint", buffered: true });
+    } catch (e) {}
+    state.onVisibility = () => {
+      if (!state.live || document.visibilityState !== "visible") return;
+      apply(raf, window, [() => apply(raf, window, [() => report({ shown: apply(dateNow, Date, []) })])]);
+    };
+    apply(listen, document, ["visibilitychange", state.onVisibility]);
+  };
+  handlers.fieldTiming = (message) => setFieldTiming(!!(message && message.on));
+  let firstPaintObserver = null;
+  handlers.firstPaint = () => {
+    if (!isTop || firstPaintObserver) return;
+    let sent = false;
+    const painted = (loaded) => {
+      if (sent) return;
+      sent = true;
+      send("firstPaint", { url: location.href, loaded: !!loaded });
+    };
+    const afterFrames = () => apply(raf, window, [() => apply(raf, window, [() => painted(true)])]);
+    if (document.readyState === "complete") afterFrames();
+    else apply(listen, window, ["load", afterFrames, { once: true }]);
+    try {
+      firstPaintObserver = new PO((list) => {
+        for (const e of list.getEntries())
+          if (e.name === "first-contentful-paint") {
+            apply(disconnect, firstPaintObserver, []);
+            return painted();
+          }
+      });
+      firstPaintObserver.observe({ type: "paint", buffered: true });
+    } catch (e) {
+      firstPaintObserver = true;
+      onReady(() => apply(raf, window, [() => painted(true)]));
+    }
+  };
+  handlers.wakeFrames = () => apply(raf, window, [() => {}]);
+
+  const pauseUnasked = (media, activated) => {
+    if (activated) return 0;
+    let paused = 0;
+    for (const m of media) {
+      let playing = false;
+      try {
+        playing = !!m && !apply(pausedState, m, []);
+      } catch (e) {}
+      if (!playing) continue;
+      apply(pauseMedia, m, []);
+      paused++;
+    }
+    return paused;
+  };
+
+  const configure = (config) => {
     blockAutoplay = !!config.blockAutoplay;
     noteEmbedInputAge(config.embedInputAgeMs);
     pipTrace = !!config.pipTrace;
@@ -2371,41 +2482,12 @@
       send("pipTrace", { event: "setActionHandler", action: "enterpictureinpicture", set: pipHandlerSet });
     if (blockAutoplay)
       noteAutoplayBlocked(pauseUnasked([...playingMedia, ...document.querySelectorAll("video, audio")], askedToPlay()));
-    if (config.displayMediaPicker) installDisplayMedia();
-    else restoreDisplayMedia();
     if (config.fieldTiming) setFieldTiming(true);
     if (typeof config.selectionPopover === "boolean" && handlers.selectionPopover) handlers.selectionPopover(config.selectionPopover);
     if (config.fieldProvider !== undefined) handlers.fieldProvider(config.fieldProvider);
   };
-  send("hello", { top: isTop, url: location.href });
-  const documentGetter = (name) => {
-    const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, name);
-    return descriptor && descriptor.get;
-  };
-  const pointerLockGetter = documentGetter("pointerLockElement");
-  const fullscreenGetter = documentGetter("fullscreenElement");
-  const holds = (get) => !!(get && apply(get, document, []));
-  let hadExclusive = false;
-  const tellExclusive = guard((e) => {
-    if (!e.isTrusted) return;
-    const pointerLock = holds(pointerLockGetter);
-    const held = pointerLock || holds(fullscreenGetter);
-    hadExclusive ||= held;
-    send("exclusive", { held, pointerLock });
-  });
-  addEventListener("pagehide", guard((e) => e.isTrusted && hadExclusive && send("peekGone", {})));
-  document.addEventListener("pointerlockchange", tellExclusive);
-  document.addEventListener("fullscreenchange", tellExclusive);
-  const documentHasFocus = Document.prototype.hasFocus;
-  document.addEventListener(
-    "fullscreenerror",
-    guard((e) => {
-      if (!e.isTrusted) return;
-      send("fullscreenRefused", { focused: apply(documentHasFocus, document, []) === true });
-    })
-  );
-
-  if (!isTop) return receive;
+  const features = { configure, play, onMediaEvent, onEyeInput, sessionChanged, actionChanged, positionChanged };
+  if (!isTop) return features;
 
   const parse = (css) => {
     if (!css) return null;
@@ -3165,5 +3247,5 @@
   addEventListener("pageshow", (e) => e.isTrusted && e.persisted && askScrollDirection());
   document.addEventListener("prerenderingchange", (e) => e.isTrusted && askScrollDirection());
 
-  return receive;
-})
+  return features;
+}))

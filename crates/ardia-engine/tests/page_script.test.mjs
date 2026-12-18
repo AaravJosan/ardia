@@ -9,7 +9,9 @@ const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 const defaultScriptPath = new NativeURL("../src/page_script.js", import.meta.url);
 
-function loadPageScript({ scriptPath = process.env.PAGE_SCRIPT_PATH || defaultScriptPath, top = true, idle = false, hidden = false, viewport = { width: 1280, height: 800 }, overrides = {} } = {}) {
+const linuxScriptPath = new NativeURL("../../../packages/ardiacore/ios/page_script.js", import.meta.url);
+
+function loadPageScript({ scriptPath = process.env.PAGE_SCRIPT_PATH || defaultScriptPath, top = true, deferred = !top && scriptPath !== linuxScriptPath, idle = false, hidden = false, viewport = { width: 1280, height: 800 }, overrides = {} } = {}) {
   const source = readFileSync(scriptPath, "utf8");
   const messages = [];
   const frames = [];
@@ -566,10 +568,21 @@ function loadPageScript({ scriptPath = process.env.PAGE_SCRIPT_PATH || defaultSc
 
   const context = vm.createContext(sandbox);
   contextGlobal = vm.runInContext("globalThis", context);
-  const installer = vm.runInContext(source, context);
-  const receive = installer((kind, json) => {
-    messages.push({ kind, data: JSON.parse(json) });
-  });
+  const post = (kind, json) => messages.push({ kind, data: JSON.parse(json) });
+  let installs = 0;
+  const install = () => {
+    if (!deferred) return vm.runInContext(source, context)(post);
+    const start = source.indexOf("(function preparePage(post, load, install)");
+    const split = source.indexOf(",\n(function installPageFeatures(env)", start);
+    const end = source.indexOf("\n}))", split);
+    assert.ok(start >= 0 && split > start && end > split);
+    const prepare = vm.runInContext(source.slice(start, split), context);
+    return prepare(post, () => {
+      installs++;
+      return vm.runInContext(source.slice(split + 2, end + 3), context);
+    });
+  };
+  const receive = install();
 
   const runFrames = () => {
     for (const fn of frames.splice(0)) fn(nowMs);
@@ -627,6 +640,7 @@ function loadPageScript({ scriptPath = process.env.PAGE_SCRIPT_PATH || defaultSc
     messages,
     openCalls,
     receive,
+    installs: () => installs,
     flushTimers,
     runFrames,
     runDueTimers,
@@ -2730,8 +2744,6 @@ test("a pane cached as small is measured again on the next wheel gesture after i
   assert.ok(page.framesAsked > framesBefore, "a new wheel gesture measures the grown pane again instead of dropping its scrolls for 5 s");
 });
 
-const linuxScriptPath = new NativeURL("../../../packages/ardiacore/ios/page_script.js", import.meta.url);
-
 for (const scriptPath of [defaultScriptPath, linuxScriptPath]) {
   const platform = scriptPath === defaultScriptPath ? "GPUI" : "Linux";
   test(`${platform} ordinary same-origin frames do no background scanning or teardown IPC`, () => {
@@ -2858,7 +2870,7 @@ test("the Linux page script keeps password-eye listeners lazy, defers theme chec
   assert.ok(emailRectCalls > 0, "loginFieldKind still runs and measures eligible login inputs");
 });
 
-const displayMediaPage = ({ active, everActive }) => {
+const displayMediaPage = ({ active, everActive, top = true, inherited = false }) => {
   const state = { active, everActive };
   class UserActivation {
     get isActive() {
@@ -2877,7 +2889,9 @@ const displayMediaPage = ({ active, everActive }) => {
     }
   }
   const mediaDevices = new MediaDevices();
-  const env = loadPageScript({ overrides: { navigator: { userActivation: new UserActivation(), mediaDevices } } });
+  const overrides = { navigator: { userActivation: new UserActivation(), mediaDevices } };
+  if (inherited) Object.assign(overrides, { origin: "https://site.example", location: { protocol: "about:" } });
+  const env = loadPageScript({ top, deferred: !top && !inherited, overrides });
   const asks = () => env.messages.filter((m) => m.kind === "displayMedia").map((m) => m.data);
   return { env, mediaDevices, asks };
 };
@@ -2985,4 +2999,107 @@ test("a scripted click cancels a pending Linux site peek at window capture ahead
   const { click, peeks } = linuxSitePeekClick({ scripted: true });
   assert.equal(click.defaultPrevented, false);
   assert.deepEqual(peeks, []);
+});
+
+test("untouched macOS subframes take passive settings and ignore synthetic input until the first trusted event", () => {
+  const patch = readFileSync(new NativeURL("../../../engine/patches/chromium-lazy-subframe-input-hook.patch", import.meta.url), "utf8");
+  const shared = [...patch.matchAll(/event_type_names::k(\w+)/g)].map((match) => match[1].toLowerCase());
+  assert.deepEqual(shared, ["mousedown", "click", "keydown", "play"]);
+  for (const type of [...shared, "pointerdown", "touchstart", "focusin", "input", "beforeprint", "selectstart"]) {
+    const env = loadPageScript({ top: false });
+    env.receive("config", JSON.stringify({ blockAutoplay: false, embedInputAgeMs: null, displayMediaPicker: true }));
+    env.receive("peekConfig", JSON.stringify({ modifier: "alt" }));
+    const { Event, HTMLMediaElement, MouseEvent } = env.sandbox;
+    const target = type === "play" ? new HTMLMediaElement() : env.document.body;
+    const path = [env.sandbox, env.document, target];
+    const fire = (isTrusted) => env.dispatchAlong(path, new (type === "mousedown" || type === "click" ? MouseEvent : Event)(type, { target, isTrusted }));
+    fire(false);
+    assert.equal(env.installs(), 0, type);
+    assert.deepEqual(env.messages.map((m) => m.kind), ["hello"]);
+    let seen;
+    target.addEventListener(type, () => { seen = env.installs(); });
+    fire(true);
+    assert.equal(seen, 1, type);
+    env.receive("wakeFrames", "{}");
+    assert.equal(env.installs(), 1);
+    assert.equal(env.frames.length, 1);
+  }
+});
+
+test("a deferred frame handles its first link press with the latest Peek settings", () => {
+  const env = loadPageScript({ top: false });
+  env.receive("peekConfig", JSON.stringify({ modifier: "shift" }));
+  env.receive("peekConfig", JSON.stringify({ modifier: "alt" }));
+  assert.equal(env.installs(), 0);
+  env.peekElement(env.createHtmlLink({ href: "/first" }));
+  assert.equal(env.installs(), 1);
+  assert.equal(env.messages.find((m) => m.kind === "peek").data.url, "https://site.example/first");
+});
+
+test("a deferred frame handles password focus and autofill input before another user gesture", () => {
+  for (const focus of [true, false]) {
+    const env = loadPageScript({ top: false });
+    const eye = vm.runInContext(EYE_PAGE, env.context);
+    const input = vm.runInContext("new HTMLInputElement()", env.context);
+    input.type = "password";
+    env.document.activeElement = input;
+    if (focus) fieldEvent(env, input, "focusin");
+    assert.equal(env.installs(), Number(focus));
+    typeIntoFocused(env, input, "secret");
+    assert.equal(env.installs(), 1);
+    assert.equal(eye.host.style.display, "block");
+  }
+});
+
+test("the first targeted page command and active configuration reach a deferred frame synchronously", async () => {
+  for (const [kind, data] of [["wakeFrames", {}], ["config", { embedInputAgeMs: 0 }], ["config", { fieldProvider: {} }], ["fieldProvider", {}]]) {
+    const env = loadPageScript({ top: false });
+    env.receive(kind, JSON.stringify(data));
+    assert.equal(env.installs(), 1, JSON.stringify([kind, data]));
+    if (kind === "wakeFrames") assert.equal(env.frames.length, 1);
+  }
+  const env = loadPageScript({ top: false });
+  env.setUserActive(false);
+  const video = new env.sandbox.HTMLMediaElement();
+  const play = video.play.bind(video);
+  env.receive("config", JSON.stringify({ blockAutoplay: true }));
+  assert.equal(env.installs(), 1);
+  await assert.rejects(play, { name: "NotAllowedError" });
+  assert.equal(video.paused, true);
+});
+
+test("early media, notification and display capture calls activate a subframe exactly once", async () => {
+  const audio = loadPageScript({ top: false });
+  await new audio.sandbox.HTMLMediaElement().play();
+  assert.equal(audio.installs(), 1);
+  const media = loadPageScript({ top: false, overrides: withSessionArtwork("https://site.example/image") });
+  let paused = false;
+  media.sandbox.navigator.mediaSession.setActionHandler("pause", () => { paused = true; });
+  assert.equal(media.installs(), 1);
+  media.receive("media", JSON.stringify({ action: "pause" }));
+  assert.ok(paused);
+  class Notification {
+    static permission = "granted";
+    close() {}
+  }
+  const alerts = loadPageScript({ top: false, overrides: { Notification } });
+  const note = new alerts.sandbox.Notification("first");
+  assert.equal(alerts.installs(), 1);
+  note.close();
+  assert.deepEqual(alerts.messages.map((m) => m.kind), ["hello", "notification", "notificationClose"]);
+  const { env, asks, mediaDevices } = displayMediaPage({ active: true, everActive: true, top: false });
+  const request = mediaDevices.getDisplayMedia({ video: true });
+  assert.equal(env.installs(), 1);
+  env.receive("displayMedia", JSON.stringify({ id: asks()[0].id, sourceId: null }));
+  await assert.rejects(request, { name: "NotAllowedError" });
+  assert.equal(env.installs(), 1);
+});
+
+test("an inherited about:blank frame keeps the display-only handshake", async () => {
+  const { env, asks, mediaDevices } = displayMediaPage({ active: true, everActive: true, top: false, inherited: true });
+  assert.deepEqual(env.messages.map((m) => m.kind), ["displayMediaHello"]);
+  const request = mediaDevices.getDisplayMedia({ video: true });
+  env.receive("displayMedia", JSON.stringify({ id: asks()[0].id, sourceId: null }));
+  await assert.rejects(request, { name: "NotAllowedError" });
+  assert.equal(env.installs(), 0);
 });

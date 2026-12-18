@@ -733,6 +733,7 @@
     };
   };
   const onReady = (fn) => (document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", fn, { once: true }) : fn());
+  ARDIA_FIELD_INTRINSICS
   ARDIA_FIELD_PROVIDER_KIT
   const fieldProviders = fieldProviderKit({
     document,

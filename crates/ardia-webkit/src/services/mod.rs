@@ -7,7 +7,7 @@ mod platform;
 
 pub use platform::*;
 
-const SHARED_PAGE_SCRIPT_BLOCKS: [(&str, &str, &str); 5] = [
+const SHARED_PAGE_SCRIPT_BLOCKS: [(&str, &str, &str); 6] = [
     (
         "ARDIA_APP_BADGE",
         "if (isTop && window.isSecureContext && window.Navigator) {",
@@ -27,6 +27,11 @@ const SHARED_PAGE_SCRIPT_BLOCKS: [(&str, &str, &str); 5] = [
         "ARDIA_SELECTION_POPOVER",
         "let selectionShown = false;",
         "if (isTop) try {",
+    ),
+    (
+        "ARDIA_FIELD_INTRINSICS",
+        "const fieldProviderIntrinsics = (scope) => {",
+        "const nativeMutationObserver",
     ),
     (
         "ARDIA_FIELD_PROVIDER_KIT",

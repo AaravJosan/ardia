@@ -32,6 +32,53 @@ def gn_sources(text):
 
 
 class DesktopLayerTests(unittest.TestCase):
+    def test_macos_renderer_splits_only_the_staged_page_script(self):
+        renderer = REPO / 'engine/ardiacore/src/ardia/core/renderer'
+        header = (renderer / 'ac_render_thread_observer.h').read_text()
+        setter = header[header.index('  void SetPageScript('):header.index('  void ReleaseFreeDiscardableMemory(')]
+        script = (REPO / 'crates/ardia-engine/src/page_script.js').read_text()
+        program = r'''
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <string_view>
+
+namespace blink {
+struct WebString {
+  static WebString FromUtf8(std::string_view source) { return {std::string(source)}; }
+  std::string value;
+};
+}
+
+struct Source { blink::WebString code; };
+struct Scripts { Source page, subframe; blink::WebString features; };
+Scripts& Sources() { static Scripts scripts; return scripts; }
+''' + setter.replace(' override', '') + r'''
+int main() {
+  std::string page;
+  std::getline(std::cin, page, char(0));
+  SetPageScript(page);
+  const auto& sources = Sources();
+  assert(sources.page.code.value == page);
+  assert(!sources.subframe.code.value.empty() && !sources.features.value.empty());
+  std::cout << sources.subframe.code.value << char(0) << sources.features.value;
+  SetPageScript("(function (post) { return () => {}; })");
+  assert(sources.subframe.code.value.empty() && sources.features.value.empty());
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            binary = pathlib.Path(directory, 'renderer')
+            subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++20', '-Wall', '-Wextra', '-Werror',
+                            '-x', 'c++', '-', '-o', binary], text=True, input=program, check=True)
+            result = subprocess.run([binary], input=f'(function (post) {{ return {script}(post); }})',
+                                    text=True, capture_output=True, check=True)
+        early, deferred = result.stdout.split(chr(0))
+        self.assertEqual(script.split('\n', 1)[1].strip(), early + ',\n' + deferred + ')')
+        self.assertNotIn('installPageFeatures', early)
+        self.assertIn('const fieldProviderKit', deferred)
+        for source in (early, deferred):
+            subprocess.run(['node', '--check'], input=source, text=True, check=True)
+
     def test_both_hosts_resolve_extension_source_at_open(self):
         for path, arg, window in ((LINUX / 'ac_linux_app_host.cc', 'StringArg', 'window_handle'),
                                   (WIN / 'host.cc', 'Text', 'parent')):

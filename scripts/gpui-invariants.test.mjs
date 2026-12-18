@@ -928,6 +928,33 @@ test("a loaded document reports icon removal, blank href and repeated links with
   }
 });
 
+test("desktop renderers defer untouched web subframes and activate before trusted input", () => {
+  const mac = read("engine/ardiacore/src/ardia/core/renderer/ac_content_renderer_client.cc");
+  const linux = read("engine/ardiacore-linux/src/ardia/linux/renderer/ac_linux_page_agent.cc");
+  const win = read("scripts/windows/engine/src/ardia/win/renderer/win_page_agent.cc");
+  const script = read("crates/ardia-engine/src/page_script.js");
+  const hook = read("engine/patches/chromium-lazy-subframe-input-hook.patch");
+  for (const renderer of [linux, win]) {
+    assert.match(renderer, /SetArdiaSubframeInputHook\(/);
+    assert.match(renderer, /SchemeIsHTTPOrHTTPS\(\).*SchemeIsFile\(\)/);
+    assert.match(renderer, /void RunAtDocumentStart\(\) \{[^}]*!frame->IsOutermostMainFrame\(\)/);
+  }
+  assert.match(hook, /event_->isTrusted\(\) && frame &&\s*\+\s*!frame->IsOutermostMainFrame\(\)/);
+  const early = script.slice(0, script.indexOf("(function installPageFeatures"));
+  const events = quoted(block(early, /const inputs = \[([^\]]+)\]/, "first trusted events") +
+    block(early, /const mediaEvents = \[([^\]]+)\]/, "media events"));
+  for (const name of matches(hook, /event_type_names::k(\w+)/g)) assert.ok(events.includes(name.toLowerCase()), name);
+  const run = block(mac, /void RunPageScript\([^]*?\{([^]*?)\n  \}/, "macOS script installation");
+  assert.match(run, /installed_for_web_ = IsWebDocument\(\);/);
+  assert.match(run, /const bool defer = installed_for_web_ && !frame->IsOutermostMainFrame\(\) &&\s*!ACRenderThreadObserver::SubframeScript\(\).code.IsEmpty\(\);/);
+  assert.match(run, /source = defer \? ACRenderThreadObserver::SubframeScript\(\)\s*: ACRenderThreadObserver::PageScript\(\);/);
+  assert.match(run, /ExecuteScriptAndReturnValue\(source\)[^]*if \(defer\)[^]*&ACPageObserver::LoadSubframeFeatures[^]*defer \? 2 : 1, args/);
+  assert.doesNotMatch(mac, /ExecuteScriptAndReturnValue\(\s*ACRenderThreadObserver::PageScript\(/);
+  assert.equal(mac.match(/ACRenderThreadObserver::DeferredFeatures\(\)/g)?.length, 1);
+  assert.match(mac, /void LoadSubframeFeatures\([^]*?receive_context_\.Get\(isolate\) != context[^]*?ExecuteScriptAndReturnValue[^]*?receive_context_\.Get\(isolate\) == context/);
+  assert.deepEqual(matches(block(mac, /bool IsWebDocument\(\) \{([^]*?)\n  \}/, "web eligibility"), /ProtocolIs\("([^"]+)"\)/g), ["http", "https", "file"]);
+});
+
 test("all desktop page channels forward missing driver updates and revalidate icon bytes", () => {
   const linux = "engine/ardiacore-linux/src/ardia/linux";
   const win = "scripts/windows/engine/src/ardia/win";

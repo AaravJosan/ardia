@@ -2,6 +2,7 @@
 #define ARDIA_CORE_RENDERER_AC_RENDER_THREAD_OBSERVER_H_
 
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "ardia/core/mojom/ardiacore.mojom.h"
@@ -31,11 +32,36 @@ class ACRenderThreadObserver : public content::RenderThreadObserver,
   }
 
   static const blink::WebScriptSource& PageScript() {
-    return ScriptSource();
+    return Sources().page;
+  }
+
+  static const blink::WebScriptSource& SubframeScript() {
+    return Sources().subframe;
+  }
+
+  static const blink::WebString& DeferredFeatures() {
+    return Sources().features;
   }
 
   void SetPageScript(const std::string& script) override {
-    ScriptSource().code = blink::WebString::FromUtf8(script);
+    auto& sources = Sources();
+    sources.page.code = blink::WebString::FromUtf8(script);
+    sources.subframe.code = blink::WebString();
+    sources.features = blink::WebString();
+    const std::string_view source(script);
+    constexpr std::string_view separator = ",\n";
+    constexpr std::string_view closing = "\n})";
+    const size_t begin = source.find("(function preparePage(post, load, install)");
+    const size_t split = source.find(",\n(function installPageFeatures(env)", begin);
+    const size_t end = source.find("\n}))", split);
+    if (end == std::string_view::npos) {
+      return;
+    }
+    const size_t features = split + separator.size();
+    sources.subframe.code =
+        blink::WebString::FromUtf8(source.substr(begin, split - begin));
+    sources.features = blink::WebString::FromUtf8(
+        source.substr(features, end + closing.size() - features));
   }
 
   void ReleaseFreeDiscardableMemory() override {
@@ -45,10 +71,17 @@ class ACRenderThreadObserver : public content::RenderThreadObserver,
   }
 
  private:
-  static blink::WebScriptSource& ScriptSource() {
-    static base::NoDestructor<blink::WebScriptSource> script(
-        blink::WebString(), blink::WebURL(GURL("ardia://page-script")));
-    return *script;
+  struct PageSources {
+    blink::WebScriptSource page{blink::WebString(),
+                                blink::WebURL(GURL("ardia://page-script"))};
+    blink::WebScriptSource subframe{blink::WebString(),
+                                    blink::WebURL(GURL("ardia://subframe"))};
+    blink::WebString features;
+  };
+
+  static PageSources& Sources() {
+    static base::NoDestructor<PageSources> sources;
+    return *sources;
   }
 
   void Bind(mojo::PendingAssociatedReceiver<mojom::ACRendererConfig> receiver) {

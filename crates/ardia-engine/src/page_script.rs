@@ -44,7 +44,12 @@ mod tests {
             "const nativeMutationObserver",
         );
         assert!(kit.starts_with("  const fieldProviderKit = (env) => {\n"));
-        assert!(kit.ends_with("    };\n  };\n"));
+        assert!(kit.ends_with("rememberedCodes: () => found.size };\n  };\n"));
+        let intrinsics = page_script_block(
+            "const fieldProviderIntrinsics = (scope) => {",
+            "const nativeMutationObserver",
+        );
+        assert!(intrinsics.ends_with("    };\n  };\n"));
         assert_eq!(page_script_block("no such start", "return receive;"), "");
         assert_eq!(page_script_block("(function (post) {", "no such end"), "");
     }

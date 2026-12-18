@@ -176,6 +176,23 @@ class ACPageObserver : public content::RenderFrameObserver,
     }
   }
 
+  void LoadSubframeFeatures(const blink::WebString& code, gin::Arguments* args) {
+    auto* isolate = args->isolate();
+    const auto context = isolate->GetCurrentContext();
+    blink::WebLocalFrame* frame = render_frame()->GetWebFrame();
+    if (!frame || frame->IsOutermostMainFrame() || !IsWebDocument() ||
+        context.IsEmpty() || receive_context_.Get(isolate) != context) {
+      return;
+    }
+    auto alive = weak_factory_.GetWeakPtr();
+    auto features = frame->ExecuteScriptAndReturnValue(
+        blink::WebScriptSource(code, blink::WebURL(GURL("ardia://page-features"))));
+    if (alive && !features.IsEmpty() && features->IsFunction() &&
+        receive_context_.Get(isolate) == context) {
+      args->Return(features);
+    }
+  }
+
   void RunPageScript(v8::Local<v8::Context> context) {
     blink::WebLocalFrame* frame = render_frame()->GetWebFrame();
     v8::Isolate* isolate = frame->GetAgentGroupScheduler()->Isolate();
@@ -184,20 +201,28 @@ class ACPageObserver : public content::RenderFrameObserver,
     receive_.Reset();
     installed_for_web_ = IsWebDocument();
     base::WeakPtr<ACPageObserver> alive = weak_factory_.GetWeakPtr();
-    v8::Local<v8::Value> install =
-        frame->ExecuteScriptAndReturnValue(ACRenderThreadObserver::PageScript());
+    const bool defer = installed_for_web_ && !frame->IsOutermostMainFrame() &&
+                       !ACRenderThreadObserver::SubframeScript().code.IsEmpty();
+    const auto& source = defer ? ACRenderThreadObserver::SubframeScript()
+                               : ACRenderThreadObserver::PageScript();
+    v8::Local<v8::Value> install = frame->ExecuteScriptAndReturnValue(source);
     if (!alive || install.IsEmpty() || !install->IsFunction()) {
       return;
     }
     const int script_id = install.As<v8::Function>()->ScriptId();
-    v8::Local<v8::Value> post = PostFunction(isolate, context, std::nullopt);
+    v8::Local<v8::Value> args[2] = {PostFunction(isolate, context, std::nullopt)};
+    if (defer) {
+      auto load = base::BindRepeating(&ACPageObserver::LoadSubframeFeatures,
+                                      weak_factory_.GetWeakPtr(),
+                                      ACRenderThreadObserver::DeferredFeatures());
+      args[1] = gin::CreateFunctionTemplate(isolate, std::move(load))
+                    ->GetFunction(context)
+                    .ToLocalChecked();
+    }
+    auto result = frame->CallFunctionEvenIfScriptDisabled(
+        install.As<v8::Function>(), v8::Undefined(isolate), defer ? 2 : 1, args);
     v8::Local<v8::Value> receive;
-    const bool ran = frame
-                         ->CallFunctionEvenIfScriptDisabled(
-                             install.As<v8::Function>(), v8::Undefined(isolate),
-                             1, &post)
-                         .ToLocal(&receive);
-    if (!alive || !ran || !receive->IsFunction() ||
+    if (!alive || !result.ToLocal(&receive) || !receive->IsFunction() ||
         frame->MainWorldScriptContext() != context) {
       return;
     }
