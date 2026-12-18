@@ -2255,9 +2255,18 @@ impl MacWindow {
         let material_changes = needs_full_layout
             || native_view_layout.changes_shown_materials(&this)
             || this.native_window().inLiveResize();
+        let metal_frames = match &this.frame_source {
+            FrameSource::Metal(metal_frames) => Some(metal_frames.clone()),
+            FrameSource::DisplayLink(_) => None,
+        };
+        let link_callback = this.in_frame_callback
+            && metal_frames
+                .as_ref()
+                .is_some_and(|frames| frames.is_attached());
         let chrome_transaction = material_changes
-            && scene.traffic_lights.is_some()
-            && presentation == first_frame::Presentation::Normal;
+            && presentation == first_frame::Presentation::Normal
+            && (scene.traffic_lights.is_some()
+                || (!link_callback && native_view_layout.changes_composited_groups(&this)));
         this.renderer.set_chrome_transaction(chrome_transaction);
         if this.in_commit_frame
             && !material_changes
@@ -2266,10 +2275,6 @@ impl MacWindow {
         {
             this.renderer.set_presents_with_transaction(false);
         }
-        let metal_frames = match &this.frame_source {
-            FrameSource::Metal(metal_frames) => Some(metal_frames.clone()),
-            FrameSource::DisplayLink(_) => None,
-        };
         if material_changes
             && let Some(metal_frames) = &metal_frames
             && metal_frames.is_in_gesture_mode()
@@ -2320,11 +2325,8 @@ impl MacWindow {
             this.unpresented_frames += 1;
             return false;
         }
-        let draws_into_link_drawable = this.in_frame_callback
-            && matches!(drawable, frame_drawable::FrameDrawable::Supplied)
-            && metal_frames
-                .as_ref()
-                .is_some_and(|frames| frames.is_attached());
+        let draws_into_link_drawable =
+            link_callback && matches!(drawable, frame_drawable::FrameDrawable::Supplied);
         if draws_into_link_drawable
             && !chrome_transaction
             && composited_groups::moves_groups(

@@ -3301,6 +3301,25 @@ mod macos {
         run_main_queue(0.2);
     }
 
+    fn metal_layer(window: &dyn PlatformWindow) -> *mut AnyObject {
+        let RawWindowHandle::AppKit(handle) = window.window_handle().unwrap().as_raw() else {
+            panic!("an AppKit view");
+        };
+        unsafe { msg_send![handle.ns_view.as_ptr().cast::<AnyObject>(), layer] }
+    }
+
+    fn layer_contents(layer: *mut AnyObject) -> *mut AnyObject {
+        unsafe { msg_send![layer, contents] }
+    }
+
+    fn bound_surface(layer: *mut AnyObject) -> *mut AnyObject {
+        let surface = layer_contents(layer);
+        assert!(!surface.is_null());
+        let bound: Bool = unsafe { msg_send![surface, isKindOfClass: class!(IOSurface)] };
+        assert!(bound.as_bool(), "Metal still queued at native layout");
+        surface
+    }
+
     fn moving_chrome_uses_one_presentation_clock() {
         let platform = MacPlatform::new_attached();
         let mut params = window_params(None);
@@ -3320,11 +3339,7 @@ mod macos {
         let content: *mut AnyObject = unsafe { msg_send![ns_window, contentView] };
         let parent: *mut AnyObject = unsafe { msg_send![content, superview] };
         let root: *mut AnyObject = unsafe { msg_send![parent, layer] };
-        let RawWindowHandle::AppKit(handle) = window.window_handle().unwrap().as_raw() else {
-            panic!("an AppKit view");
-        };
-        let layer: *mut AnyObject =
-            unsafe { msg_send![handle.ns_view.as_ptr().cast::<AnyObject>(), layer] };
+        let layer = metal_layer(&*window);
         let modes = || unsafe {
             let transaction: Bool = msg_send![layer, presentsWithTransaction];
             let vsync: Bool = msg_send![layer, displaySyncEnabled];
@@ -3354,17 +3369,6 @@ mod macos {
             }
             scene.finish();
             assert!(window.draw(&scene), "draw at {x}: {}", window.debug_state());
-        };
-        let contents = |layer: *mut AnyObject| unsafe {
-            let contents: *mut AnyObject = msg_send![layer, contents];
-            contents
-        };
-        let bound_surface = |layer| {
-            let surface = contents(layer);
-            assert!(!surface.is_null());
-            let bound: Bool = unsafe { msg_send![surface, isKindOfClass: class!(IOSurface)] };
-            assert!(bound.as_bool(), "Metal still queued at native layout");
-            surface
         };
         let previous_surface = Cell::new(std::ptr::null_mut());
         let capture = layer_compositor(800, 600);
@@ -3450,7 +3454,7 @@ mod macos {
         draw(9., true);
         gpui_macos::wait_for_last_frame(&*window).expect("rendered steady chrome");
         assert_ne!(
-            contents(layer),
+            layer_contents(layer),
             previous_surface.get(),
             "steady draw did not restore the Metal queue"
         );
@@ -3927,11 +3931,32 @@ mod macos {
                 .as_u64()
                 .expect("the window counts its composited groups")
         };
+        let layer = metal_layer(&*window);
+        let composite = layer_compositor(800, 600);
         let capture = |look: Look| {
-            let scene = scene_for(look);
-            assert!(window.draw(&scene));
-            run_main_queue(0.15);
-            composite_layer_tree(mirror_layer_tree(root), 800, 600)
+            objc2::rc::autoreleasepool(|_| {
+                let moves_group = matches!(look, Look::Group(_)) || composited("placed") != 0;
+                let previous = layer_contents(layer);
+                let scene = scene_for(look);
+                assert!(window.draw(&scene));
+                gpui_macos::wait_for_last_frame(&*window).expect("rendered fade frame");
+                assert!(run_main_queue_until(
+                    || window.debug_state()["renderer"]["deferred_presents_pending"] == 0
+                ));
+                if moves_group {
+                    assert_ne!(
+                        bound_surface(layer),
+                        previous,
+                        "stale base at group handoff"
+                    );
+                    unsafe {
+                        let _: () = msg_send![class!(CATransaction), flush];
+                    }
+                } else {
+                    run_main_queue(0.15);
+                }
+                composite(mirror_layer_tree(root))
+            })
         };
         let under_shot = capture(Look::Under);
         let rest_shot = capture(Look::Rest);

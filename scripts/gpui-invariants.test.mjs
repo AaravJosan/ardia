@@ -123,7 +123,10 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
   for (const path of ["window/sidebar_peek", "window/browser_window", "sidebar/tab_strip/peek"]) {
     assert.match(maskLiterals(production(read(`${ui}/${path}.rs`))), /\bbegin_chrome_motion\(/, path);
   }
-  assert.match(draw, /let chrome_transaction = material_changes\s*&& scene\.traffic_lights\.is_some\(\)[\s\S]*?set_chrome_transaction\(chrome_transaction\)[\s\S]*?frame_drawable::next_drawable/);
+  assert.match(body(`${mac}/native_views.rs`, "changes_composited_groups"), /!self\.reuse_surfaces && \(!state\.composited_groups\.is_idle\(\) \|\| self\.has_groups\)/);
+  assert.match(body(`${mac}/native_views.rs`, "changes_shown_materials"), /self\.changes_composited_groups\(state\)/);
+  assert.match(draw, /let link_callback = this\.in_frame_callback\s*&& metal_frames\s*\.as_ref\(\)\s*\.is_some_and\(\|frames\| frames\.is_attached\(\)\)/);
+  assert.match(draw, /let chrome_transaction = material_changes\s*&& presentation == first_frame::Presentation::Normal\s*&& \(scene\.traffic_lights\.is_some\(\)\s*\|\| \(!link_callback && native_view_layout\.changes_composited_groups\(&this\)\)\);\s*this\.renderer\.set_chrome_transaction\(chrome_transaction\)[\s\S]*?frame_drawable::next_drawable/, "group placement and withdrawal must bind fresh pixels even without traffic lights");
   assert.match(draw, /if onset && !chrome_transaction \{\s*composited_groups::Prepared::none\(\)\s*\} else \{\s*self\.prepare_composited/);
   assert.match(draw, /if draws_into_link_drawable\s*&& !chrome_transaction\s*&& composited_groups::moves_groups/);
   assert.match(draw, /let present = \|\| self\.present_and_place\([\s\S]*?if chrome_transaction \{\s*liquid_glass::with_disabled_actions\(present\)/);
