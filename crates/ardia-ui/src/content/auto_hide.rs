@@ -47,6 +47,7 @@ pub struct HideMotion {
     pub hover_since: Option<std::time::Instant>,
     pub leave_at: Option<std::time::Instant>,
     pub peek: bool,
+    pub held_by_captions: bool,
     pub trail: f32,
     pub drawn: Option<f32>,
 }
@@ -83,6 +84,7 @@ impl HideMotion {
         }
         if !collapsed {
             self.peek = false;
+            self.held_by_captions = false;
             self.hover_since = None;
             self.leave_at = None;
         }
@@ -100,6 +102,7 @@ impl HideMotion {
             self.hover_since = None;
         }
         if let Some(at) = self.leave_at
+            && !self.held_by_captions
             && now.saturating_duration_since(at) >= UNPEEK_DELAY
         {
             self.peek = false;
@@ -108,7 +111,17 @@ impl HideMotion {
     }
 
     pub fn running(&self, now: std::time::Instant) -> bool {
-        self.gliding(now) || self.hover_since.is_some() || self.leave_at.is_some()
+        self.gliding(now)
+            || self.hover_since.is_some()
+            || (self.leave_at.is_some() && !self.held_by_captions)
+    }
+
+    pub fn hold_for_captions(&mut self, pointer_on_captions: bool, now: std::time::Instant) {
+        let held = pointer_on_captions && self.peek;
+        if self.held_by_captions && !held && self.leave_at.is_some() {
+            self.leave_at = Some(now);
+        }
+        self.held_by_captions = held;
     }
 
     pub fn gliding(&self, now: std::time::Instant) -> bool {

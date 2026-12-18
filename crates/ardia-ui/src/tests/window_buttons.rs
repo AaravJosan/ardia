@@ -2031,7 +2031,7 @@ fn linux_window_buttons_never_sit_on_the_page_on_any_desktop(cx: &mut TestAppCon
                                 SLIDING_DOCK
                                     .into_iter()
                                     .rev()
-                                    .map(|dock| (dock > 0.0, dock)),
+                                    .map(|dock| (dock <= 0.0, dock)),
                             )
                         {
                             dock_sidebar_at(&browser, cx, hidden, dock);
@@ -2052,7 +2052,7 @@ fn linux_window_buttons_never_sit_on_the_page_on_any_desktop(cx: &mut TestAppCon
 
 #[gpui::test]
 fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut TestAppContext) {
-    use crate::content::auto_hide::{GLIDE, PEEK_DELAY, with_motion};
+    use crate::content::auto_hide::{GLIDE, PEEK_DELAY, UNPEEK_DELAY, with_motion};
     use crate::sidebar::motion_clock;
     let _linux = DrawnAsLinux::on();
     let _clock = super::support::SteppedClock::start();
@@ -2075,6 +2075,7 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
                 let case =
                     format!("{desktop}, {tabs} tabs, sidebar hidden {hidden}, compact {compact}");
                 assert_off_the_page(&browser, cx, &format!("{case}, toolbar shown"));
+                let cornered = browser.bounds(cx, "caption-corner").is_some();
                 let full = browser.drawn(cx, "toolbar");
                 browser.host.scroll_toolbar_down(&tab);
                 browser.redraw(cx);
@@ -2104,6 +2105,31 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
                              outside the toolbar {peeking:?}"
                         );
                     }
+                }
+                let peek_corner = browser.bounds(cx, "caption-corner");
+                assert_eq!(
+                    peek_corner.is_some(),
+                    cornered,
+                    "{case}: the toolbar's peek brings back the corner it had"
+                );
+                if let Some(corner) = peek_corner {
+                    browser.visual(cx).simulate_mouse_move(
+                        gpui::point(corner.right() - gpui::px(10.0), corner.center().y),
+                        None,
+                        gpui::Modifiers::none(),
+                    );
+                    browser.redraw(cx);
+                    motion_clock::advance(UNPEEK_DELAY * 3);
+                    browser.redraw(cx);
+                    assert!(
+                        with_motion(&browser.window, |motion| motion.peek),
+                        "{case}: the peek holds while the pointer is on its window buttons"
+                    );
+                    assert_eq!(
+                        browser.bounds(cx, "caption-corner"),
+                        Some(corner),
+                        "{case}: the window buttons stay under the pointer"
+                    );
                 }
                 if tabs == "top" {
                     strip_peek_keeps_the_buttons(&browser, cx, layout, &case);
