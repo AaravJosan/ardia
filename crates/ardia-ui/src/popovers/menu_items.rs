@@ -1,3 +1,5 @@
+mod profiles;
+
 use std::sync::Arc;
 
 use ardia_state::groups::GroupColor;
@@ -167,26 +169,6 @@ fn window_items(
         .collect()
 }
 
-fn profile_items(
-    state: &BrowserState,
-    current: impl Fn(&ardia_state::ProfileId) -> bool,
-    msgs: impl Fn(&ardia_state::ProfileId) -> Vec<Msg>,
-) -> Vec<MenuEntry> {
-    profile_menu_rows(state)
-        .map(|row| {
-            let id = row.id;
-            let here = current(id);
-            let mut item = MenuItem::profile(format!("profile:{id}"), &row)
-                .checked(here)
-                .enabled(!here);
-            for msg in msgs(id) {
-                item = item.msg(msg);
-            }
-            item.entry()
-        })
-        .collect()
-}
-
 fn move_to_profile(tabs: &[TabId], profile: &ardia_state::ProfileId) -> Vec<Msg> {
     vec![store(Action::MoveTabsToProfile {
         tabs: tabs.to_vec(),
@@ -209,7 +191,7 @@ fn destinations(
         "moveToProfile",
         "Profile",
         Some(Icon::Person),
-        profile_items(state, current, move_to),
+        profiles::profile_items(state, current, move_to),
     );
     if let MenuEntry::Submenu(sub) = &mut profile {
         sub.enabled = !incognito;

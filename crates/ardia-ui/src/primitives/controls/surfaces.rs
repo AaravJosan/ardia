@@ -2,11 +2,13 @@ use crate::scale::px;
 use ardia_theme::layout::panel;
 use ardia_theme::tokens::{ShadowLevel, concentric, radius, shadow};
 use gpui::{
-    AnyElement, BoxShadow, Context, ElementId, FontWeight, Hsla, IntoElement, LiquidGlassStyle,
-    MouseButton, ParentElement, Render, SharedString, Styled, VisualEffect, VisualEffectBlending,
-    VisualEffectState, Window, div, liquid_glass, point, prelude::*, visual_effect,
+    AnyElement, BoxShadow, Context, Div, ElementId, FontWeight, Hsla, IntoElement,
+    LiquidGlassStyle, MouseButton, ParentElement, Render, SharedString, Styled, VisualEffect,
+    VisualEffectBlending, VisualEffectState, Window, div, liquid_glass, point, prelude::*,
+    visual_effect,
 };
 
+use super::BORDER_WIDTH;
 use crate::look::Palette;
 use crate::primitives::glass::GlassRole;
 
@@ -311,6 +313,32 @@ impl Palette {
             sidebar_backdrop(shell)
         }
     }
+}
+
+pub(super) fn border_layer(color: Hsla, width: f32, corner: f32) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .rounded(px(corner))
+        .border(px(width))
+        .border_color(color)
+}
+
+pub(crate) fn selection_frame<E: Styled + ParentElement>(
+    element: E,
+    selected: bool,
+    corner: f32,
+    edge: Hsla,
+) -> E {
+    element
+        .rounded(px(corner))
+        .border(px(BORDER_WIDTH))
+        .border_color(edge)
+        .children(
+            selected.then(|| border_layer(edge, BORDER_WIDTH, concentric(corner, BORDER_WIDTH))),
+        )
 }
 
 pub fn popover_arrow_x(target: f32, width: f32, arrow_width: f32) -> f32 {

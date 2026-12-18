@@ -163,6 +163,21 @@ pub struct Choice {
 }
 
 impl Choice {
+    pub fn profile(
+        row: &crate::primitives::pop_up_menu::ProfileMenuRow<'_>,
+        checked: bool,
+        verb: &'static str,
+    ) -> Self {
+        let mut choice = Self::new(
+            row.title.to_owned(),
+            checked,
+            command(verb, row.id.as_str()),
+        )
+        .verbatim();
+        choice.swatch = Some(row.accent);
+        choice
+    }
+
     pub fn new(label: impl Into<SharedString>, checked: bool, msg: Msg) -> Choice {
         Choice {
             label: label.into(),

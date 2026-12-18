@@ -1,3 +1,6 @@
+mod profiles;
+
+pub use profiles::ProfileEntry;
 use std::ffi::c_char;
 
 use serde::Serialize;
@@ -82,22 +85,6 @@ pub enum MenuItem {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct MenuBar {
     pub menus: Vec<Menu>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct ProfileEntry {
-    pub id: String,
-    pub title: String,
-    pub current: bool,
-    pub swatch: u32,
-}
-
-impl ProfileEntry {
-    pub(super) fn command(&self, id: &str) -> CommandItem {
-        let mut item = command(&self.title, id).arg(&self.id);
-        item.swatch = Some(self.swatch);
-        item
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -273,12 +260,6 @@ fn sep() -> MenuItem {
     MenuItem::Separator
 }
 
-fn profile_entries(list: &[ProfileEntry], id: &str) -> Vec<MenuItem> {
-    list.iter()
-        .map(|entry| entry.command(id).checked(entry.current).item())
-        .collect()
-}
-
 fn entries(list: &[MenuEntry], id: &str) -> Vec<MenuItem> {
     list.iter()
         .map(|entry| {
@@ -428,7 +409,7 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
                 .item(),
             hidden_submenu(
                 "New Little Ardia Window in Profile",
-                profile_entries(&context.profiles, "newLittleArdia"),
+                profiles::entries(&context.profiles, "newLittleArdia"),
                 !many_profiles,
             ),
             command(
@@ -811,7 +792,7 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
         sep(),
         submenu(
             "Move to Profile",
-            profile_entries(&context.profiles, "moveTabToProfile"),
+            profiles::entries(&context.profiles, "moveTabToProfile"),
         ),
         submenu("Move to Window", {
             let mut items = entries(&context.windows, "moveTabToWindow");

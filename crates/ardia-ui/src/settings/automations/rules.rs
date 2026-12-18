@@ -541,15 +541,7 @@ pub fn profile_choices(
         items.push(Choice::new(GONE_PROFILE, true, command(verb, gone.as_str())).enabled(false));
     }
     items.extend(profiles.enumerate().map(|(index, row)| {
-        let mut choice = Choice::new(
-            row.title.to_owned(),
-            value == Some(row.id),
-            command(verb, row.id.as_str()),
-        )
-        .verbatim()
-        .after_separator(index == 0);
-        choice.swatch = Some(row.accent);
-        choice
+        Choice::profile(&row, value == Some(row.id), verb).after_separator(index == 0)
     }));
     items
 }

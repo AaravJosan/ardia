@@ -52,36 +52,6 @@ fn fill_layer(color: Hsla, corner: f32) -> Div {
         .bg(color)
 }
 
-fn border_layer(color: Hsla, width: f32, corner: f32) -> Div {
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .rounded(px(corner))
-        .border(px(width))
-        .border_color(color)
-}
-
-pub(crate) fn selection_frame<E: Styled + ParentElement>(
-    element: E,
-    selected: bool,
-    corner: f32,
-    edge: Hsla,
-) -> E {
-    element
-        .rounded(px(corner))
-        .border(px(BORDER_WIDTH))
-        .border_color(edge)
-        .children(selected.then(|| {
-            border_layer(
-                edge,
-                BORDER_WIDTH,
-                ardia_theme::tokens::concentric(corner, BORDER_WIDTH),
-            )
-        }))
-}
-
 fn hover_fill(shown: Interaction, color: Hsla, corner: f32) -> Option<Div> {
     (shown.fill > 0.0).then(|| fill_layer(color.opacity(shown.fill), corner))
 }
