@@ -9,9 +9,12 @@ public struct StartRoot: View {
   @Environment(\.haptics) private var haptics
   @Environment(\.startShelf) private var shelfSource
   @Environment(\.startPreferences) private var injectedPreferences
+  @Environment(\.spaceDirectory) private var spaceDirectory
+  @Environment(\.glassClarity) private var clarity
   @State private var dropTargeted = false
   @State private var shelf = StartShelfModel()
   @State private var localPreferences = StartPreferencesStore()
+  @State private var autoOpenedNewTab = false
 
   private var syncEnabled: Bool { model.isSyncEnabled() }
   private let reopenClosedTab: (() -> Void)?
@@ -37,7 +40,7 @@ public struct StartRoot: View {
       let sides = insets.sideInsets(safeLeading: proxy.safeAreaInsets.leading, safeTrailing: proxy.safeAreaInsets.trailing)
       let shelves = shelf.shown(wantedSections)
       ZStack(alignment: .bottom) {
-        SpaceGradient(look: preferences.preferences.backdrop.look(space: model.spaceLook), incognito: incognito, dark: scheme == .dark)
+        backdrop
         Group {
           if shelves.isEmpty {
             mark
@@ -73,6 +76,12 @@ public struct StartRoot: View {
         .animation(contentFade, value: searching)
         .allowsHitTesting(!searching)
         .accessibilityHidden(searching)
+        if !searching, let switcher = spaceSwitcher {
+          switcher
+            .padding(.top, proxy.safeAreaInsets.top + Spacing.small)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .transition(.opacity)
+        }
         StartBar(
           leading: StartLeading.choose(hasTabs: hasTabs, syncEnabled: syncEnabled),
           plusWidth: StartPlusWidth.width(span: screen.width - sides.leading - sides.trailing, control: BarInsets.control, gap: insets.gap),
@@ -97,7 +106,17 @@ public struct StartRoot: View {
       .dropDestination(for: URL.self, isEnabled: !searching) { urls, _ in openDropped(urls) }
       .modifier(StartDropTargeting(isTargeted: $dropTargeted))
       .accessibilityDropPoint(.center, description: "Open Link", isEnabled: !searching)
-      .onAppear { model.toastAnchor = .barTop(fromBottom: insets.barTopFromBottom) }
+      .onAppear {
+        model.toastAnchor = .barTop(fromBottom: insets.barTopFromBottom)
+        maybeAutoOpenNewTab()
+      }
+      .onChange(of: hasTabs) { _, nowHasTabs in
+        if nowHasTabs {
+          autoOpenedNewTab = false
+        } else {
+          maybeAutoOpenNewTab()
+        }
+      }
     }
     .ignoresSafeArea(.keyboard)
     .background {
@@ -110,6 +129,94 @@ public struct StartRoot: View {
       guard !shelfKey.sheetOpen else { return }
       await shelf.load(from: shelfSource, sections: shelfKey.sections)
     }
+  }
+
+  private var availableSpaces: [SpaceEntry] {
+    guard syncEnabled, !incognito, let spaces = spaceDirectory?.spaces, spaces.count > 1 else { return [] }
+    return spaces
+  }
+
+  private var spaceBinding: Binding<String> {
+    Binding(
+      get: { spaceDirectory?.currentSpace?.id ?? availableSpaces.first?.id ?? "" },
+      set: { id in
+        guard id != spaceDirectory?.currentSpace?.id else { return }
+        haptics?.play(.selection)
+        spaceDirectory?.selectSpace(id: id)
+      }
+    )
+  }
+
+  @ViewBuilder
+  private var backdrop: some View {
+    let spaces = availableSpaces
+    if spaces.count > 1 {
+      #if os(iOS)
+      TabView(selection: spaceBinding) {
+        ForEach(spaces) { space in
+          SpaceGradient(look: preferences.preferences.backdrop.look(space: space.look), incognito: false, dark: scheme == .dark)
+            .ignoresSafeArea()
+            .tag(space.id)
+        }
+      }
+      .tabViewStyle(.page(indexDisplayMode: .never))
+      .ignoresSafeArea()
+      .allowsHitTesting(!searching)
+      .accessibilityHidden(searching)
+      #else
+      SpaceGradient(look: preferences.preferences.backdrop.look(space: model.spaceLook), incognito: incognito, dark: scheme == .dark)
+      #endif
+    } else {
+      SpaceGradient(look: preferences.preferences.backdrop.look(space: model.spaceLook), incognito: incognito, dark: scheme == .dark)
+    }
+  }
+
+  private var spaceSwitcher: AnyView? {
+    let spaces = availableSpaces
+    guard spaces.count > 1, let current = spaceDirectory?.currentSpace ?? spaces.first else { return nil }
+    return AnyView(
+      Menu {
+        Picker(String(localized: "Space"), selection: spaceBinding) {
+          ForEach(spaces) { space in
+            Label(space.name, systemImage: space.symbol ?? "square.stack").tag(space.id)
+          }
+        }
+      } label: {
+        HStack(spacing: Spacing.tight) {
+          if let emoji = current.emoji {
+            Text(emoji)
+          } else if let symbol = current.symbol {
+            Image(systemName: symbol)
+              .textRole(.supporting)
+          }
+          Text(current.name)
+            .textRole(.body)
+            .foregroundStyle(SemanticColor.text.scheme.style)
+          Image(systemName: "chevron.down")
+            .textRole(.tiny)
+            .fontWeight(.semibold)
+            .foregroundStyle(SemanticColor.supporting.scheme.style)
+        }
+        .padding(.horizontal, Spacing.page)
+        .frame(height: HitTarget.minimum)
+        .contentShape(.capsule)
+        .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
+      }
+      .menuOrder(.fixed)
+      .accessibilityLabel(String(localized: "Space, \(current.name)"))
+    )
+  }
+
+  private func maybeAutoOpenNewTab() {
+    guard !autoOpenedNewTab,
+      !hasTabs,
+      model.shell.surface == .start,
+      model.shell.search == nil,
+      !model.shell.isPresenting,
+      !model.shell.isOnboarding
+    else { return }
+    autoOpenedNewTab = true
+    openSearch(anchor: .startPlus)
   }
 
   private var mark: some View {

@@ -111,8 +111,6 @@ private struct SnapshotFace: View {
       ColorRoles.canvasSurface.color
       if let image {
         image.resizable().aspectRatio(contentMode: .fill).frame(maxHeight: .infinity, alignment: .top)
-      } else {
-        Favicon(image: nil, pageURL: core.url, size: FaviconSize.placeholder)
       }
     }
   }

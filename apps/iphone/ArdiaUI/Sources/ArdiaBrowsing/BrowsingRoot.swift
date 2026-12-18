@@ -353,6 +353,13 @@ public struct BrowsingRoot: View {
   private func actions(tab: WebTab, core: CoreTab, line: [CoreTab], index: Int, geometry: BarGeometry) -> BarActions {
     BarActions(
       openDeck: { openDeck(core: core, geometry: geometry) },
+      newTab: {
+        model.send(.openSearch(SearchSession(anchor: .barPlus, incognito: tab.isPrivate)))
+      },
+      newIncognitoTab: {
+        model.isIncognito = true
+        model.send(.openSearch(SearchSession(anchor: .barPlus, incognito: true)))
+      },
       editAddress: {
         model.send(.openSearch(SearchSession(anchor: .address, query: tab.state.url?.absoluteString ?? "", incognito: tab.isPrivate)))
       },

@@ -11,8 +11,8 @@ import Testing
     #expect(geometry.insets.edge == 20)
     #expect(geometry.gap == 8)
     #expect(geometry.row == CGRect(x: 20, y: 874 - 63, width: 402 - 40, height: 48))
-    #expect(geometry.tabsButton == CGRect(x: 20, y: 811, width: 48, height: 48))
-    #expect(geometry.navButton(forward: false) == CGRect(x: 334, y: 811, width: 48, height: 48))
+    #expect(geometry.navButton(forward: false) == CGRect(x: 20, y: 811, width: 48, height: 48))
+    #expect(geometry.plusButton == CGRect(x: 334, y: 811, width: 48, height: 48))
     #expect(geometry.address == CGRect(x: 76, y: 811, width: 250, height: 48))
     #expect(geometry.centerY == 835)
     #expect(geometry.sideSlide == 56)
@@ -20,12 +20,12 @@ import Testing
 
   @Test func `forward history widens the back button into a two slot capsule and narrows the address`() {
     #expect(geometry.navSlot == 44)
-    #expect(geometry.navButton(forward: true) == CGRect(x: 294, y: 811, width: 88, height: 48))
-    #expect(geometry.address(forward: true) == CGRect(x: 76, y: 811, width: 210, height: 48))
+    #expect(geometry.navButton(forward: true) == CGRect(x: 20, y: 811, width: 88, height: 48))
+    #expect(geometry.address(forward: true) == CGRect(x: 116, y: 811, width: 210, height: 48))
     #expect(geometry.address(forward: false) == geometry.address)
     let largest = BarGeometry(screen: CGSize(width: 402, height: 874), fontScale: 3.1)
     #expect(largest.navSlot == 54)
-    #expect(largest.navButton(forward: true).maxX == largest.row.maxX)
+    #expect(largest.navButton(forward: true).minX == largest.row.minX)
   }
 
   @Test func `accessibility text grows the bar by part of the text growth and stops at the chrome cap`() {
