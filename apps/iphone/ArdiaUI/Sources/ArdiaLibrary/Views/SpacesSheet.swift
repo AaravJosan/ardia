@@ -68,6 +68,11 @@ struct SpacesSheet: View {
             .textRole(.tiny)
             .foregroundStyle(SemanticColor.supporting.scheme.style)
             .lineLimit(1)
+        } else if let device = currentSpace?.devices.first(where: { !$0.links.isEmpty }) ?? currentSpace?.devices.first {
+          Label(device.name, systemImage: device.kind.systemImage)
+            .textRole(.tiny)
+            .foregroundStyle(SemanticColor.supporting.scheme.style)
+            .lineLimit(1)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -264,14 +269,21 @@ struct SpacePageView: View {
             }
           }
         }
-        ForEach(space.devices) { device in
-          if !device.links.isEmpty {
-            VStack(alignment: .leading, spacing: Spacing.hairline) {
+        let activeDevices = space.devices.filter { !$0.links.isEmpty }
+        ForEach(Array(activeDevices.enumerated()), id: \.element.id) { index, device in
+          VStack(alignment: .leading, spacing: Spacing.hairline) {
+            if activeDevices.count > 1 {
               deviceDivider(device)
-              VStack(alignment: .leading, spacing: 0) {
-                ForEach(device.links) { link in
-                  compactRow(link)
-                }
+            } else if index == 0, !space.pinned.isEmpty || !space.folders.isEmpty || !space.pinnedTabs.isEmpty {
+              Rectangle()
+                .fill(SemanticColor.border.color)
+                .frame(height: 1)
+                .padding(.horizontal, Spacing.small)
+                .padding(.vertical, Spacing.hairline)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+              ForEach(device.links) { link in
+                compactRow(link)
               }
             }
           }
