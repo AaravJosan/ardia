@@ -15,13 +15,11 @@ use ardia_theme::layout::panel;
 use gpui::{
     AnyElement, IntoElement, ParentElement, Pixels, Point, SharedString, Styled, div, prelude::*,
 };
-use gpui::{PathBuilder, canvas};
 
 use crate::msg::{MenuTarget, Msg};
 use crate::popovers::context_menu::{MenuEntry, MenuItem, sections};
 use crate::primitives::controls::{
-    ButtonKind, IconButton, PushButton, panel_triangle_glass, popover, popover_arrow_x,
-    popover_triangle_material, progress_bar, separator,
+    ButtonKind, IconButton, PushButton, pointed_popover, popover_arrow_x, progress_bar, separator,
 };
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::virtual_list::{self, VirtualItem, virtual_list};
@@ -429,7 +427,7 @@ fn row(c: &Chrome, download: &Download) -> AnyElement {
 }
 
 pub const MARGIN: f32 = ardia_theme::tokens::space::M;
-pub const ARROW_HEIGHT: f32 = 9.0;
+pub use crate::primitives::controls::{ARROW_HEIGHT, ARROW_WIDTH};
 pub const ARROW_GAP: f32 = 1.0;
 pub(super) const FALLBACK_TOP: f32 = 44.0;
 pub const FALLBACK_SIDEBAR_LEFT: f32 = 10.0;
@@ -633,7 +631,7 @@ pub fn anchor(c: &Chrome) -> (f32, f32) {
 pub const OPEN_MS: f32 = duration::ms(duration::BASE);
 pub const CLOSE_MS: f32 = duration::ms(duration::FAST);
 pub const FLIGHT_MS: f32 = duration::ms(duration::LONG);
-pub const ARROW_WIDTH: f32 = 20.0;
+
 const FLIGHT_ICON: f32 = 44.0;
 const FLIGHT_ARC: f32 = 90.0;
 const FLIGHT_START_SHARE: f32 = 0.45;
@@ -813,93 +811,6 @@ pub fn flight(c: &Chrome, motion: &Motion, now: Instant) -> Option<AnyElement> {
     )
 }
 
-pub const ARROW_OVERLAP: f32 = 0.5;
-pub const ARROW_GLASS_PAD: f32 = ardia_theme::tokens::space::S;
-
-pub fn arrow_corners(up: bool) -> [[f32; 2]; 3] {
-    let (tip, base) = if up { (0.0, 1.0) } else { (1.0, 0.0) };
-    [[0.0, base], [0.5, tip], [1.0, base]]
-}
-
-pub fn padded_arrow_corners(up: bool) -> [[f32; 2]; 3] {
-    let (width, height, pad) = (ARROW_WIDTH, ARROW_HEIGHT + ARROW_OVERLAP, ARROW_GLASS_PAD);
-    arrow_corners(up).map(|[u, v]| {
-        [
-            (pad + u * width) / (width + 2.0 * pad),
-            (pad + v * height) / (height + 2.0 * pad),
-        ]
-    })
-}
-
-fn triangle_paint(
-    corners: [[f32; 2]; 3],
-    fill: gpui::Hsla,
-    rim: Option<gpui::Hsla>,
-) -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let at = |[u, v]: [f32; 2]| {
-                gpui::point(
-                    bounds.origin.x + bounds.size.width * u,
-                    bounds.origin.y + bounds.size.height * v,
-                )
-            };
-            let mut builder = PathBuilder::fill();
-            builder.move_to(at(corners[0]));
-            builder.line_to(at(corners[1]));
-            builder.line_to(at(corners[2]));
-            builder.close();
-            if let Ok(path) = builder.build() {
-                window.paint_path(path, fill);
-            }
-            let Some(rim) = rim else {
-                return;
-            };
-            let mut edge = PathBuilder::stroke(px(0.5));
-            edge.move_to(at(corners[0]));
-            edge.line_to(at(corners[1]));
-            edge.line_to(at(corners[2]));
-            if let Ok(path) = edge.build() {
-                window.paint_path(path, rim);
-            }
-        },
-    )
-    .absolute()
-    .inset_0()
-}
-
-fn arrow(glass: bool, p: &crate::look::Palette, up: bool, x: f32) -> impl IntoElement {
-    let corners = arrow_corners(up);
-    div()
-        .absolute()
-        .left(px(x - ARROW_WIDTH / 2.0))
-        .when(up, |this| this.top(px(-ARROW_HEIGHT)))
-        .when(!up, |this| this.bottom(px(-ARROW_HEIGHT)))
-        .w(px(ARROW_WIDTH))
-        .h(px(ARROW_HEIGHT + ARROW_OVERLAP))
-        .when(glass, |this| {
-            this.child(
-                div()
-                    .absolute()
-                    .left(px(-ARROW_GLASS_PAD))
-                    .top(px(-ARROW_GLASS_PAD))
-                    .w(px(ARROW_WIDTH + 2.0 * ARROW_GLASS_PAD))
-                    .h(px(ARROW_HEIGHT + ARROW_OVERLAP + 2.0 * ARROW_GLASS_PAD))
-                    .child(panel_triangle_glass(padded_arrow_corners(up), p)),
-            )
-        })
-        .when(!glass, |this| {
-            this.child(triangle_paint(corners, p.theme_panel, None))
-                .child(popover_triangle_material(corners, p))
-                .child(triangle_paint(
-                    corners,
-                    gpui::transparent_black(),
-                    Some(p.popover_border),
-                ))
-        })
-}
-
 pub const SHRUNK: f32 = crate::primitives::appear::SHRUNK;
 
 pub fn appear_scale(appear: f32) -> f32 {
@@ -951,7 +862,12 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
     let panel = closes_on_press_away(
         c,
         closes_on_outside_press,
-        popover("downloads-popover", c.look.glass, placed.width, p),
+        pointed_popover(
+            "downloads-popover",
+            p,
+            placed.width,
+            button.map(|_| (arrow_x, !upward)),
+        ),
     );
     let panel = panel
         .debug_selector(|| "downloads-popover".into())
@@ -964,9 +880,6 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
         })
         .when_some(placed.bottom, |this, bottom| {
             this.bottom(px(bottom + clearance - shift - dy))
-        })
-        .when(button.is_some(), |this| {
-            this.child(arrow(c.look.glass, p, !upward, arrow_x))
         })
         .py(px(0.))
         .pt(px(PAD_TOP))

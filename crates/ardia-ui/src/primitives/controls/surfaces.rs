@@ -94,33 +94,6 @@ pub fn popover_material(radius: f32, p: &Palette) -> [AnyElement; 1] {
     [theme_backdrop_layer(radius, POPOVER_BORDER, p).into_any_element()]
 }
 
-pub fn popover_triangle_material(
-    corners: [[f32; 2]; 3],
-    p: &Palette,
-) -> gpui::Stateful<VisualEffect> {
-    let backdrop = p.theme_backdrop;
-    visual_effect(backdrop.material)
-        .id("popover-triangle-material")
-        .blending(VisualEffectBlending::WithinWindow)
-        .state(VisualEffectState::Active)
-        .emphasized(true)
-        .appearance(backdrop.appearance)
-        .layers(backdrop.layers)
-        .absolute()
-        .inset_0()
-        .triangle(corners)
-}
-
-pub fn panel_triangle_glass(corners: [[f32; 2]; 3], p: &Palette) -> impl IntoElement {
-    liquid_glass()
-        .id("panel-triangle-glass")
-        .absolute()
-        .inset_0()
-        .style(LiquidGlassStyle::Regular)
-        .tint(gpui::Rgba::from(p.glass_panel_tint))
-        .triangle(corners)
-}
-
 pub fn surface(glass: bool, radius: f32, p: &Palette) -> gpui::Div {
     if glass {
         div().rounded(px(radius))
@@ -339,14 +312,6 @@ pub(crate) fn selection_frame<E: Styled + ParentElement>(
         .children(
             selected.then(|| border_layer(edge, BORDER_WIDTH, concentric(corner, BORDER_WIDTH))),
         )
-}
-
-pub fn popover_arrow_x(target: f32, width: f32, arrow_width: f32) -> f32 {
-    let inset = radius::card() + arrow_width / 2.0;
-    if width <= 2.0 * inset {
-        return width / 2.0;
-    }
-    target.clamp(inset, (width - inset).max(inset))
 }
 
 pub fn popover(id: impl Into<ElementId>, glass: bool, width: f32, p: &Palette) -> PagePanel {

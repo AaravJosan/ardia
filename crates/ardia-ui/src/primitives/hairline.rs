@@ -62,13 +62,18 @@ fn paint_gradient_hairline(
         .min(bounds.size.height / 2.);
     let corner = (outer_radius - inset).max(Pixels::ZERO);
     let mut path = PathBuilder::stroke(width);
-    rounded_rect(&mut path, inner, corner);
+    rounded_rect(&mut path, inner, corner, None);
     if let Ok(path) = path.build() {
         window.paint_path(path, fill);
     }
 }
 
-fn rounded_rect(path: &mut PathBuilder, bounds: Bounds<Pixels>, radius: Pixels) {
+pub(super) fn rounded_rect(
+    path: &mut PathBuilder,
+    bounds: Bounds<Pixels>,
+    radius: Pixels,
+    pointer: Option<[gpui::Point<Pixels>; 3]>,
+) {
     let r = radius
         .max(Pixels::ZERO)
         .min(bounds.size.width / 2.)
@@ -85,6 +90,11 @@ fn rounded_rect(path: &mut PathBuilder, bounds: Bounds<Pixels>, radius: Pixels) 
     }
     let k = r * ARC_KAPPA;
     path.move_to(point(left + r, top));
+    if let Some([a, tip, b]) = pointer.filter(|[a, tip, _]| tip.y < a.y) {
+        path.line_to(a);
+        path.line_to(tip);
+        path.line_to(b);
+    }
     path.line_to(point(right - r, top));
     path.cubic_bezier_to(
         point(right, top + r),
@@ -97,6 +107,11 @@ fn rounded_rect(path: &mut PathBuilder, bounds: Bounds<Pixels>, radius: Pixels) 
         point(right, bottom - r + k),
         point(right - r + k, bottom),
     );
+    if let Some([a, tip, b]) = pointer.filter(|[a, tip, _]| tip.y > a.y) {
+        path.line_to(b);
+        path.line_to(tip);
+        path.line_to(a);
+    }
     path.line_to(point(left + r, bottom));
     path.cubic_bezier_to(
         point(left, bottom - r),

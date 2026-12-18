@@ -240,15 +240,7 @@ pub fn peek_backdrop(
         appearance: spec.appearance,
         layers: VisualEffectLayers {
             tint: Some(spec.base_tint),
-            gradients: BackdropGradients {
-                base: gradients
-                    .base
-                    .map(|gradient| reframe(&gradient, window, panel)),
-                overlay: gradients
-                    .overlay
-                    .map(|gradient| reframe(&gradient, window, panel)),
-                opacity: gradients.opacity,
-            },
+            gradients: reframe_gradients(gradients, window, panel),
             grain: (spec.grain_intensity > 0.0).then_some(GrainLayer {
                 texture: spec.grain_texture,
                 intensity: spec.grain_intensity,
@@ -274,7 +266,20 @@ fn gradient_points(angle: f32, [width, height]: [f32; 2]) -> ([f32; 2], [f32; 2]
     )
 }
 
-pub fn reframe(
+pub(crate) fn reframe_gradients(
+    gradients: BackdropGradients,
+    frame: [f32; 2],
+    area: Rect,
+) -> BackdropGradients {
+    let project = |gradient| reframe(&gradient, frame, area);
+    BackdropGradients {
+        base: gradients.base.map(project),
+        overlay: gradients.overlay.map(project),
+        opacity: gradients.opacity,
+    }
+}
+
+fn reframe(
     gradient: &BackdropGradient,
     [width, height]: [f32; 2],
     panel: Rect,
