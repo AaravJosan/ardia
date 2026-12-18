@@ -8,7 +8,16 @@
  #include "chrome/browser/file_select_helper.h"
  #include "chrome/browser/headless/headless_mode_util.h"
  #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
-@@ -1179,9 +1180,25 @@ void BrowserWebContentsDelegate::RendererResponsive(
+@@ -68,6 +69,8 @@
+ #include "components/custom_handlers/register_protocol_handler_permission_request.h"
+ #include "components/find_in_page/find_tab_helper.h"
+ #include "components/headless/console_message_logger/headless_console_message_logger.h"
++#include "components/javascript_dialogs/app_modal_dialog_controller.h"
++#include "components/javascript_dialogs/app_modal_dialog_queue.h"
+ #include "components/javascript_dialogs/tab_modal_dialog_manager.h"
+ #include "components/page_load_metrics/browser/metrics_web_contents_observer.h"
+ #include "components/paint_preview/browser/paint_preview_client.h"
+@@ -1179,9 +1182,32 @@ void BrowserWebContentsDelegate::RendererResponsive(
    }
  }
  
@@ -23,9 +32,16 @@
  content::JavaScriptDialogManager*
  BrowserWebContentsDelegate::GetJavaScriptDialogManager(
      content::WebContents* source) {
-+  if (g_ardia_agent_javascript_dialog_manager &&
-+      !(source == g_ardia_window_close_dialog &&
-+        unload_controller_->is_attempting_to_close_browser())) {
++  auto* active =
++      javascript_dialogs::AppModalDialogQueue::GetInstance()->active_dialog();
++  const bool showing_leave_dialog =
++      active && active->web_contents() == source &&
++      active->is_before_unload_dialog();
++  const bool requesting_leave_dialog =
++      source == g_ardia_window_close_dialog &&
++      unload_controller_->is_attempting_to_close_browser();
++  if (g_ardia_agent_javascript_dialog_manager && !requesting_leave_dialog &&
++      !showing_leave_dialog) {
 +    if (content::JavaScriptDialogManager* manager =
 +            g_ardia_agent_javascript_dialog_manager(source)) {
 +      return manager;
@@ -34,7 +50,7 @@
    if (content::JavaScriptDialogManager* interceptor =
            actor::JavaScriptDialogInterceptor::MaybeGetForWebContents(source)) {
      return interceptor;
-@@ -1200,6 +1217,10 @@ void BrowserWebContentsDelegate::RunFileChooser(
+@@ -1200,6 +1226,10 @@ void BrowserWebContentsDelegate::RunFileChooser(
      content::RenderFrameHost* render_frame_host,
      scoped_refptr<content::FileSelectListener> listener,
      const blink::mojom::FileChooserParams& params) {

@@ -78,6 +78,19 @@ struct content::WebContents {
 };
 TabBridge* TabBridge::FromWebContents(content::WebContents* tab) { return &tab->bridge; }
 namespace javascript_dialogs {
+struct AppModalDialogController {
+  content::WebContents* tab;
+  bool is_before_unload_dialog() const { return true; }
+  auto* web_contents() const { return tab; }
+};
+struct AppModalDialogQueue {
+  AppModalDialogController* active = nullptr;
+  static AppModalDialogQueue* GetInstance() {
+    static AppModalDialogQueue queue;
+    return &queue;
+  }
+  auto* active_dialog() { return active; }
+};
 struct TabModalDialogManager {
   static auto* FromWebContents(content::WebContents*) { return &content::browser; }
 };
@@ -123,12 +136,18 @@ int main() {
   tab.bridge.asking = false;
   assert(manager() == &content::agent);
   tab.Confirm(&tab, [&] { assert(manager() == &content::agent); });
+  javascript_dialogs::AppModalDialogController dialog{&tab};
+  auto* queue = javascript_dialogs::AppModalDialogQueue::GetInstance();
   delegate.closing = true;
   assert(manager() == &content::agent);
   tab.Confirm(&tab, [&] {
     assert(manager() == &content::browser);
     assert(delegate.GetJavaScriptDialogManager(&other) == &content::agent);
+    queue->active = &dialog;
   });
+  assert(manager() == &content::browser);
+  assert(delegate.GetJavaScriptDialogManager(&other) == &content::agent);
+  queue->active = nullptr;
   assert(manager() == &content::agent);
   tab.unload_ack_is_for_navigation_ = true;
   tab.Confirm(&tab, [&] { assert(manager() == &content::agent); });
