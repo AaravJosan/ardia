@@ -52,10 +52,7 @@ struct SpacesSheet: View {
 
   private var header: some View {
     HStack(spacing: Spacing.tight) {
-      Color.clear
-        .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-        .accessibilityHidden(true)
-      VStack(spacing: Spacing.scale[2]) {
+      VStack(alignment: .leading, spacing: Spacing.scale[2]) {
         SpacesTitle(pages: pages, current: currentSpace, selection: pageSelection)
         if case .on(let attention?) = state?.sync {
           Label(attention.message, systemImage: attention.systemImage)
@@ -64,7 +61,7 @@ struct SpacesSheet: View {
             .lineLimit(1)
         }
       }
-      .frame(maxWidth: .infinity)
+      .frame(maxWidth: .infinity, alignment: .leading)
       Button("Close", systemImage: "xmark") { dismiss() }
         .labelStyle(.iconOnly)
         .font(.system(size: TextRole.body.referenceSize, weight: .medium))

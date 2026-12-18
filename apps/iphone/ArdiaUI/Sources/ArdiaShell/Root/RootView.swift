@@ -73,6 +73,7 @@ public struct RootView: View {
         .privacyCover(model)
         .environment(model)
         .environment(\.haptics, model.haptics)
+        .preferredColorScheme(model.preferredDark.map { $0 ? .dark : .light })
     }
     #if os(iOS)
     .fullScreenCover(item: coverBinding, onDismiss: { model.send(.coverDismissed) }) { route in
@@ -81,6 +82,7 @@ public struct RootView: View {
         .privacyCover(model)
         .environment(model)
         .environment(\.haptics, model.haptics)
+        .preferredColorScheme(model.preferredDark.map { $0 ? .dark : .light })
     }
     #endif
     .onOpenURL { url in model.receive(url: url) }

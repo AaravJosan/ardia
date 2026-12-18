@@ -75,7 +75,19 @@ struct AppearancePage: View {
       Section {
         Picker(String(localized: "Light or Dark"), selection: Binding(
           get: { SchemeChoice.shown(services.choice(.schemeChoice, as: SchemeChoice.self), syncs: services.offers.sync) },
-          set: { services.setChoice(.schemeChoice, $0) }
+          set: { choice in
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+              switch choice {
+              case .light: model.preferredDark = false
+              case .dark: model.preferredDark = true
+              case .system: model.preferredDark = nil
+              case .matchMac: break
+              }
+            }
+            services.setChoice(.schemeChoice, choice)
+          }
         )) {
           ForEach(SchemeChoice.offered(syncs: services.offers.sync)) { choice in
             schemeLabel(choice).tag(choice)

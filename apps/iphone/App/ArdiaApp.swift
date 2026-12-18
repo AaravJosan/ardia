@@ -159,12 +159,17 @@ struct ArdiaApp: App {
             .modifier(VisibleTabEntity(model: model))
         }
       }
-      .preferredColorScheme(launch.scheme.map { $0 == .dark ? .dark : .light })
+      .preferredColorScheme(
+        launch.scheme.map { $0 == .dark ? .dark : .light }
+          ?? model.preferredDark.map { $0 ? .dark : .light }
+      )
       .onChange(of: model.preferredDark, initial: true) { _, dark in
         guard launch.scheme == nil else { return }
         let style: UIUserInterfaceStyle = dark.map { $0 ? .dark : .light } ?? .unspecified
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-          scene.windows.forEach { $0.overrideUserInterfaceStyle = style }
+        UIView.performWithoutAnimation {
+          for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.windows.forEach { $0.overrideUserInterfaceStyle = style }
+          }
         }
       }
       .onAppear {
