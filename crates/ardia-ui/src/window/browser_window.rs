@@ -5469,8 +5469,9 @@ impl BrowserWindowView {
                 &self.window_id,
                 &layout,
                 now,
-                (!window.pointer_exited())
-                    .then(|| crate::scale::logical_point(window.mouse_position())),
+                (crate::content::auto_hide::with_motion(&self.window_id, |motion| motion.peek)
+                    && !window.pointer_exited())
+                .then(|| crate::scale::logical_point(window.mouse_position())),
             )
         });
         let toolbar_moving = toolbar_height.as_ref().is_some_and(|height| height.moving);
