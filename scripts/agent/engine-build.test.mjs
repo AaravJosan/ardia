@@ -37,6 +37,29 @@ function file(t, name, bytes) {
 
 const values = (args, key) => args.filter((a) => a.startsWith(`${key}=`));
 
+test("desktop releases keep official PGO and never override ThinLTO off", (t) => {
+  const { dir, env } = scratch(t);
+  for (const os of ["mac", "linux", "win"]) {
+    const config = os === "win" ? join(here, "../windows/engine") : build;
+    for (const cpu of ["x64", "arm64"]) {
+      const target = `${os}-${cpu}`;
+      const r = spawnSync("bash", ["-c", 'source "$1/env.sh" && source "$1/gn_defines.sh" && printf "%s\\n" "${_gn_args[@]}"', "bash", config], {
+        encoding: "utf8",
+        env: { ...env, AC_CHROMIUM_BUILD: dir, AC_TARGET_OS: os, AC_TARGET_CPU: cpu, WIN_CPU: cpu },
+      });
+      assert.equal(r.status, 0, `${target}: ${r.stderr}`);
+      const args = r.stdout.trim().split("\n");
+      for (const flag of [`target_os="${os}"`, `target_cpu="${cpu}"`, "is_official_build=true", "is_debug=false", "is_component_build=false", "chrome_pgo_phase=2"]) {
+        assert.deepEqual(values(args, flag.split("=")[0]), [flag], `${target} needs ${flag}`);
+      }
+      for (const option of ["use_thin_lto", "thin_lto_enable_optimizations"]) {
+        const entries = values(args, option);
+        if (entries.length) assert.deepEqual(entries, [`${option}=true`], `${target} overrides ${option}`);
+      }
+    }
+  }
+});
+
 test("--print-args for the release out dir is gn_defines.sh's list, untouched by the PGO options", (t) => {
   const r = run(t, ["--print-args"]);
   assert.equal(r.status, 0, r.stderr);
