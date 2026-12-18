@@ -29,6 +29,19 @@ nonisolated public enum DeviceKind: Hashable, Sendable {
     case .desktop: "desktopcomputer"
     }
   }
+
+  public static func mac(named name: String) -> DeviceKind {
+    let desktops = ["imac", "mac mini", "macmini", "mac studio", "macstudio", "mac pro", "macpro"]
+    let folded = name.lowercased()
+    return desktops.contains { folded.contains($0) } && !folded.contains("macbook") ? .desktop : .laptop
+  }
+
+  var place: String {
+    switch self {
+    case .phone: String(localized: "On your iPhone")
+    case .laptop, .desktop: String(localized: "On your Mac")
+    }
+  }
 }
 
 nonisolated public struct SpaceDevice: Identifiable, Hashable, Sendable {
@@ -46,12 +59,29 @@ nonisolated public struct SpaceDevice: Identifiable, Hashable, Sendable {
     self.lastSeen = lastSeen
   }
 
-  public func sectionTitle(alone: Bool, now: Date) -> String {
-    let place = alone ? String(localized: "On your Mac") : name
-    guard let lastSeen else { return place }
-    let age = now.timeIntervalSince(lastSeen)
-    let when = age < 60 ? String(localized: "just now") : lastSeen.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
-    return "\(place) · \(when)"
+  public func sectionTitle(showsName: Bool, now: Date) -> String {
+    switch (showsName, seen(now: now)) {
+    case (true, let when?): "\(name) · \(when)"
+    case (true, nil): name
+    case (false, let when?): when
+    case (false, nil): kind.place
+    }
+  }
+
+  public func spokenTitle(showsName: Bool, now: Date) -> String {
+    let place = showsName ? name : kind.place
+    return seen(now: now).map { "\(place), \($0)" } ?? place
+  }
+
+  public static func namesShown(among devices: [SpaceDevice]) -> Set<String> {
+    let crowded = Dictionary(grouping: devices, by: \.kind).filter { $0.value.count > 1 }.keys
+    return Set(devices.filter { crowded.contains($0.kind) }.map(\.id))
+  }
+
+  private func seen(now: Date) -> String? {
+    guard let lastSeen else { return nil }
+    if now.timeIntervalSince(lastSeen) < 60 { return String(localized: "just now") }
+    return lastSeen.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
   }
 
   public static let collapsedLimit = 8

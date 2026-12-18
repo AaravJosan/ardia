@@ -265,10 +265,14 @@ struct SpacePageView: View {
           }
         }
         let activeDevices = space.devices.filter { !$0.links.isEmpty }
+        let named = SpaceDevice.namesShown(among: activeDevices)
         ForEach(activeDevices) { device in
           VStack(alignment: .leading, spacing: Spacing.small) {
             TimelineView(.periodic(from: .now, by: 60)) { context in
-              deviceDivider(device, title: device.sectionTitle(alone: activeDevices.count == 1, now: context.date))
+              deviceDivider(
+                device,
+                title: device.sectionTitle(showsName: named.contains(device.id), now: context.date),
+                spoken: device.spokenTitle(showsName: named.contains(device.id), now: context.date))
             }
             VStack(alignment: .leading, spacing: 0) {
               ForEach(device.links) { link in
@@ -359,7 +363,7 @@ struct SpacePageView: View {
     .clarityGlass(clarity.glass, clarity: clarity, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
   }
 
-  private func deviceDivider(_ device: SpaceDevice, title: String) -> some View {
+  private func deviceDivider(_ device: SpaceDevice, title: String, spoken: String) -> some View {
     HStack(spacing: Spacing.small) {
       Image(systemName: device.kind.systemImage)
         .textRole(.caption)
@@ -374,6 +378,7 @@ struct SpacePageView: View {
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(1)
+        .accessibilityLabel(Text(spoken))
         .accessibilityAddTraits(.isHeader)
       Rectangle()
         .fill(SemanticColor.border.color)
