@@ -35,7 +35,7 @@ mod macos {
     };
     use serde_json::Value;
 
-    use crate::common::native::{Run, pump};
+    use crate::common::native::{Run, pump, pump_until as wait};
 
     fn fake_native_view_container_class() -> &'static AnyClass {
         AnyClass::get(c"GPUINativeViewContainer").unwrap_or_else(|| {
@@ -199,17 +199,6 @@ mod macos {
             }
         });
         Some(Server { port, requests })
-    }
-
-    fn wait(seconds: u64, mut done: impl FnMut() -> bool) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(seconds);
-        while Instant::now() < deadline {
-            if done() {
-                return true;
-            }
-            pump(Duration::from_millis(20));
-        }
-        done()
     }
 
     fn any(seen: &Seen, test: impl Fn(&WebKitEvent) -> bool) -> bool {
@@ -737,8 +726,8 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         );
         answer(ArmedPanel::Cancel);
         click_field(tab, "one");
-        pump(Duration::from_millis(500));
-        let cancelled_quietly = picked_names(tab, "one").as_deref() == Some("");
+        let cancelled_quietly =
+            wait(5, || asked().len() == 3) && picked_names(tab, "one").as_deref() == Some("");
         answer(ArmedPanel::Chose(vec![files[1].clone()]));
         click_field(tab, "one");
         run.check(
@@ -783,11 +772,11 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         let pending_kept_committed = if let Some(listener) = stalled.as_ref() {
             let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
             page::load(tab, &format!("http://127.0.0.1:{port}/pending"));
-            pump(Duration::from_millis(250));
+            let started = wait(5, || services::page_loading(tab));
             let during_pending = page::committed_document(tab);
             page::stop(tab);
-            pump(Duration::from_millis(100));
-            during_pending == committed
+            let stopped = wait(5, || !services::page_loading(tab));
+            started && stopped && during_pending == committed
         } else {
             false
         };
@@ -918,10 +907,9 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
                 .lock()
                 .is_ok_and(|requests| requests.contains("/held"))
         });
-        pump(Duration::from_millis(500));
         run.check(
             "the backdrop stays and fills the page once it is in a window, while its navigation is pending",
-            window.is_some() && asked && backdrop_is(&tab, light, Some([800.0, 600.0])),
+            window.is_some() && asked && wait(5, || backdrop_is(&tab, light, Some([800.0, 600.0]))),
         );
         if let Some(view) = page::view(&tab) {
             unsafe {
@@ -930,16 +918,14 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
                 let _: () = msg_send![web, setFrame: frame];
             }
         }
-        pump(Duration::from_millis(200));
         run.check(
             "the backdrop follows the page when it is resized",
-            backdrop_is(&tab, light, Some([640.0, 480.0])),
+            wait(5, || backdrop_is(&tab, light, Some([640.0, 480.0]))),
         );
         page::recolor_backdrop(&tab, dark);
-        pump(Duration::from_millis(200));
         run.check(
             "an appearance change recolors the backdrop of a page that hasn't painted",
-            backdrop_is(&tab, dark, Some([640.0, 480.0])),
+            wait(5, || backdrop_is(&tab, dark, Some([640.0, 480.0]))),
         );
         HELD_OPEN.store(false, std::sync::atomic::Ordering::SeqCst);
         run.check(
@@ -976,15 +962,15 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         let held = page::hold_retiring(&tab).is_some();
         let before = page::retiring_view(&tab).and_then(backdrop_on);
         page::recolor_backdrop(&tab, light);
-        pump(Duration::from_millis(200));
-        let after = page::retiring_view(&tab).and_then(backdrop_on);
         run.check(
             "a WebKit page held over a swap takes its window's new backdrop color",
             opened
                 && held
                 && page::view(&tab).is_none()
                 && backdrop_matches(before, dark, None)
-                && backdrop_matches(after, light, None),
+                && wait(5, || {
+                    backdrop_matches(page::retiring_view(&tab).and_then(backdrop_on), light, None)
+                }),
         );
         page::release_retiring(&tab);
         HELD_OPEN.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -1146,20 +1132,16 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
                 loaded_index()
             });
         app.send(ardia_ui::HostCommand::RefreshSitePanel(tab.clone()));
-        for _ in 0..20 {
-            app.pump();
-            app.poll_parked();
-            pump(Duration::from_millis(10));
-        }
         let queried = state
             .tab(tab.as_str())
             .map(|t| state.engine_profile(&t.profile_id))
             .unwrap_or_default();
-        let asked = ardia_app::webkit::site_answers::answer(
-            &queried,
-            "https://s6-stored.example",
-            "popups",
-        );
+        let asked = wait(5, || {
+            app.pump();
+            app.poll_parked();
+            ardia_app::webkit::site_answers::answer(&queried, "https://s6-stored.example", "popups")
+                == Some(true)
+        });
         let view_profile = ardia_app::webkit::site_answers::answer(
             "native-test",
             "https://s6-stored.example",
@@ -1177,7 +1159,7 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         eprintln!(
             "loaded {loaded}, asked profile and origin {asked:?}, the view's own profile {view_profile:?}, live origin {leaked:?}"
         );
-        loaded && asked == Some(true) && view_profile.is_none() && leaked.is_none()
+        loaded && asked && view_profile.is_none() && leaked.is_none()
     }
 
     fn poll_ready<T>(
@@ -1186,16 +1168,14 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
     ) -> Option<T> {
         let waker = futures::task::noop_waker();
         let mut cx = std::task::Context::from_waker(&waker);
-        let deadline = Instant::now() + Duration::from_secs(seconds);
-        loop {
+        let mut result = None;
+        wait(seconds, || {
             if let std::task::Poll::Ready(value) = work.as_mut().poll(&mut cx) {
-                return Some(value);
+                result = Some(value);
             }
-            if Instant::now() >= deadline {
-                return None;
-            }
-            pump(Duration::from_millis(20));
-        }
+            result.is_some()
+        });
+        result
     }
 
     fn a_clear_cancels_a_carry_write_in_flight(origin: &str, tab: &TabId) -> bool {
@@ -1369,18 +1349,21 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         let profile = "clip@native-clipboard";
         let url = "https://clipboard.example/";
         site_settings::set_private_choice(profile, url.trim_end_matches('/'), "clipboard", "block");
-        let (first_guarded, freed) = objc2::rc::autoreleasepool(|_| {
+        let (first_guarded, freed, previous) = objc2::rc::autoreleasepool(|_| {
             let controller = unsafe { WKUserContentController::new(mtm) };
             let web = page_on(mtm, &controller);
             let guarded = apply_settings(mtm, &web, profile, url) && clipboard_guarded(&web);
             let shown = unsafe { web.configuration().userContentController() };
-            (guarded, Retained::as_ptr(&shown) as usize)
+            (
+                guarded,
+                Retained::as_ptr(&shown) as usize,
+                objc2::rc::Weak::from_retained(&shown),
+            )
         });
-        if !first_guarded {
+        if !first_guarded || !wait(5, || previous.load().is_none()) {
             site_settings::end_private_session("native-clipboard");
             return Some(false);
         }
-        pump(Duration::from_millis(200));
         let mut held = Vec::new();
         let reused = (0..20_000).find_map(|_| {
             let controller = unsafe { WKUserContentController::new(mtm) };
@@ -1737,8 +1720,19 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
                 any(&seen, |e| matches!(e, WebKitEvent::FindMatches(Some(3), _)))
             }),
         );
+        let before_find = seen.lock().map(|events| events.len()).unwrap_or(0);
         page::find(&tab, "needle", false);
-        pump(Duration::from_millis(300));
+        run.check(
+            "reverse find reports a fresh result",
+            wait(5, || {
+                seen.lock().is_ok_and(|events| {
+                    events
+                        .iter()
+                        .skip(before_find)
+                        .any(|(_, event)| matches!(event, WebKitEvent::FindMatches(Some(3), _)))
+                })
+            }),
+        );
         page::stop_finding(&tab);
 
         page::zoom_step(&tab, 1);
@@ -1908,14 +1902,20 @@ true"#,
                 &|e: &WebKitEvent| matches!(e, WebKitEvent::Navigation(n) if n.url.ends_with("/again") && !n.loading),
             )
         });
-        page::go_back(&tab);
-        pump(Duration::from_millis(500));
-        page::go_forward(&tab);
-        pump(Duration::from_millis(500));
-        page::reload(&tab, false);
-        pump(Duration::from_millis(500));
-        page::reload(&tab, true);
-        pump(Duration::from_millis(500));
+        let navigate = |command: fn(&TabId)| {
+            let before = page::document_count(&tab);
+            command(&tab);
+            wait(10, || {
+                page::document_count(&tab) > before && !services::page_loading(&tab)
+            })
+        };
+        run.check("back finishes", navigate(page::go_back));
+        run.check("forward finishes", navigate(page::go_forward));
+        run.check("reload finishes", navigate(|tab| page::reload(tab, false)));
+        run.check(
+            "reload from origin finishes",
+            navigate(|tab| page::reload(tab, true)),
+        );
         page::stop(&tab);
 
         page::flush_history();
@@ -2029,7 +2029,7 @@ true"#,
                 ardia_app::webkit::page_text::hex_upper("native-test")
             ))
             .join(ardia_app::webkit::page_text::hex_upper("native-cookie"));
-        let saved = tab_history.is_file();
+        let saved = wait(5, || tab_history.is_file());
         let cleared = Arc::new(Mutex::new(false));
         let flag = cleared.clone();
         page::clear_browsing_data(
@@ -2065,11 +2065,12 @@ true"#,
             a_storage_write_whose_move_went_stale_while_loading_never_runs(&origin),
         );
         page::flush_history();
+        let cleared_history = wait(5, || !tab_history.exists());
         page::close(&cookie_tab);
         pump(Duration::from_millis(300));
         run.check(
             "clearing history drops saved tab history and stops pages saved before it",
-            saved && !tab_history.exists(),
+            saved && cleared_history && !tab_history.exists(),
         );
 
         site_settings::remember_policy(
