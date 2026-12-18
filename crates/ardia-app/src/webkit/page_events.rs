@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn webkit_failure_reports_reach_download_history() {
-        let _sharing = crate::telemetry::test_client::start(true);
+        let _sharing = crate::telemetry::test_client::start_isolated(true);
         let consent = ardia_telemetry::consent_now();
         let _ = ardia_telemetry::counts::take(consent.as_ref());
         let _scope = crate::control_scope::ControlScope::isolated();

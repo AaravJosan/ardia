@@ -184,7 +184,7 @@ fn downloads_after_allowing_multiple_downloads_count_as_follow_ups_once_the_wind
 
 #[test]
 fn download_failures_count_once_per_transition_under_consent() {
-    let _started = crate::telemetry::test_client::start(true);
+    let _started = crate::telemetry::test_client::start_isolated(true);
     let _scope = crate::control_scope::ControlScope::isolated();
     let mut download: Download = serde_json::from_value(serde_json::json!({
         "id": "dl-failure-reason", "state": "downloading"
