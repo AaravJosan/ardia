@@ -3897,6 +3897,21 @@ test("the page-first window check rejects a chrome build that runs ahead of the 
   assert.equal(broken("pageFirst", ".clock()", ".later_clock()").length, 1);
 });
 
+test("GPUI tests look up PushButton bounds only through registered debug selectors", () => {
+  const buttons = new Set();
+  const selectors = new Set();
+  for (const path of rust(ui)) {
+    const source = production(read(path));
+    for (const id of matches(source, /\bPushButton::new\s*\(\s*"([^"]+)"/g)) buttons.add(id);
+    for (const id of matches(source, /\.debug_selector\s*\(\s*(?:move\s*)?\|\|\s*"([^"]+)"/g)) selectors.add(id);
+  }
+  const missing = files(`${ui}/tests`, (path) => path.endsWith(".rs")).flatMap((path) =>
+    matches(withoutComments(read(path)), /\.(?:bounds|drawn|click|click_with)\s*\(\s*cx\s*,\s*"([^"]+)"/g)
+      .filter((id) => buttons.has(id) && !selectors.has(id))
+      .map((id) => `${path}: ${id}`));
+  assert.deepEqual(missing, [], "PushButton IDs are not debug selectors. Use the accessible button label or register a debug selector.");
+});
+
 function checkDesktopRestart(source) {
   const body = (path, name) => {
     const code = functionBody(production(source(path)), name);
