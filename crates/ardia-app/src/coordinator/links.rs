@@ -353,12 +353,21 @@ impl AppCoordinator {
                 }
             }
             LinkPlan::NewWindow { kind, profile } => {
-                let outcome = self.dispatch_quietly(Action::OpenWindow {
-                    kind,
-                    profile: Some(profile.clone()),
-                    url: Some(url),
-                    frame: None,
-                });
+                let outcome =
+                    self.dispatch_quietly(if origin.activation == LinkActivation::Background {
+                        Action::OpenBackgroundWindow {
+                            kind,
+                            profile: profile.clone(),
+                            url,
+                        }
+                    } else {
+                        Action::OpenWindow {
+                            kind,
+                            profile: Some(profile.clone()),
+                            url: Some(url),
+                            frame: None,
+                        }
+                    });
                 if let Some(outcome) = outcome {
                     if kind == WindowKind::Main
                         && let Some(window) = outcome.window.as_ref()

@@ -474,6 +474,8 @@ fn external_activation_follows_the_routed_window_unless_focus_is_suppressed() {
         (false, false, true),
         (true, false, false),
         (false, true, false),
+        (false, true, true),
+        (true, false, true),
     ] {
         let _scope = crate::control_scope::ControlScope::isolated();
         let (app, mock) = unstarted_app_with(
@@ -506,6 +508,23 @@ fn external_activation_follows_the_routed_window_unless_focus_is_suppressed() {
         let state = app.store.snapshot();
         let tab = state.tabs.values().find(|t| t.url == url).unwrap();
         assert_eq!(tab.window_id != original, little);
+        if background {
+            assert_eq!(state.focus_order.first(), Some(&original));
+        }
+        if little {
+            assert_eq!(
+                app.should_focus_browser_window(&tab.window_id),
+                !hidden && !background
+            );
+            assert_eq!(
+                app.window_presentation(&tab.window_id),
+                if hidden || background {
+                    super::Presentation::ShowInactive
+                } else {
+                    super::Presentation::Activate
+                }
+            );
+        }
         let effects = app.take_effects();
         assert!(
             !effects
@@ -525,6 +544,27 @@ fn external_activation_follows_the_routed_window_unless_focus_is_suppressed() {
             assert_eq!(activated, [(tab.window_id.clone(), "external".to_owned())]);
         }
     }
+}
+
+#[test]
+fn a_background_launch_with_no_windows_shows_the_first_main_window_inactive() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let (app, _) = unstarted_app("background-launch");
+    app.open_launch_urls(
+        &serde_json::json!({"urls": ["https://first.example/", "https://second.example/"]}),
+        ardia_engine::LinkActivation::Background,
+    )
+    .unwrap();
+    let state = app.store.snapshot();
+    assert_eq!(state.windows.len(), 1);
+    let window = state.main_window_for(None).unwrap();
+    assert_eq!(state.windows[window].tab_ids.len(), 2);
+    assert!(state.focus_order.is_empty());
+    assert!(!app.should_focus_browser_window(window));
+    assert_eq!(
+        app.window_presentation(window),
+        super::Presentation::ShowInactive
+    );
 }
 
 #[test]

@@ -13,7 +13,8 @@ impl Shell {
         token: Option<String>,
         cx: &mut App,
     ) {
-        self.pending_focus = None;
+        let pending = self.pending_focus.take().filter(|(id, _)| id == &window);
+        let token = token.or_else(|| pending.and_then(|(_, token)| token));
         let background = self.coordinator.config().background;
         if let Some(handle) = self.coordinator.gpui_window(&window) {
             if background {

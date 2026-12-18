@@ -117,7 +117,11 @@ pub fn open_placeholder(
             title: Some(SharedString::from(title.to_owned())),
             ..TitlebarOptions::default()
         }),
-        focus: !coordinator.config().background,
+        focus: window
+            .as_ref()
+            .map_or(!coordinator.config().background, |id| {
+                coordinator.should_focus_browser_window(id)
+            }),
         show: true,
         host_window: host,
         app_id: Some(ardia_ui::window::WindowClass::Main.app_id()),
@@ -309,8 +313,7 @@ impl Shell {
             log::debug!("{window}'s engine window closed before it could show");
             return;
         }
-        let background = self.coordinator.config().background
-            || (host.is_none() && !self.coordinator.should_focus_browser_window(&window));
+        let background = !self.coordinator.should_focus_browser_window(&window);
         let target = OpenWindowTarget {
             window_id: window.clone(),
             host_window: external(host),
