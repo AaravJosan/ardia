@@ -2088,7 +2088,6 @@ impl LoadHealthBook {
         let Some(consent) = consent.filter(|_| valid) else {
             return;
         };
-        let path = self.path.clone();
         let saved = self.saved();
         if saved.consent.as_deref() != Some(consent.epoch()) {
             saved.consent = Some(consent.epoch().to_owned());
@@ -2106,9 +2105,35 @@ impl LoadHealthBook {
             })
             .collect();
         let doc = json!({"consent": consent.epoch(), "profiles": profiles, "version": LOAD_HEALTH_VERSION});
-        if let Err(problem) = std::fs::write(&path, doc.to_string()) {
+        let result = self.save(&doc, consent);
+        if !matches!(result, Ok(true)) {
+            self.saved = None;
+        }
+        if let Err(problem) = result {
             log::debug!("the extensions load health baseline wasn't saved: {problem}");
         }
+    }
+
+    fn save(&self, doc: &Value, consent: &ardia_telemetry::Consent) -> std::io::Result<bool> {
+        use std::io::Write as _;
+
+        let staged = self
+            .path
+            .with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+        let mut file = std::fs::File::create_new(&staged)?;
+        let written = file.write_all(doc.to_string().as_bytes());
+        drop(file);
+        let result = written.and_then(|()| {
+            let mut committed = Ok(false);
+            ardia_telemetry::consent::counted(Some(consent), || {
+                committed = std::fs::rename(&staged, &self.path).map(|()| true);
+            });
+            committed
+        });
+        if !matches!(result, Ok(true)) {
+            let _ = std::fs::remove_file(staged);
+        }
+        result
     }
 
     pub fn exchange(
@@ -2678,7 +2703,8 @@ mod tests {
     #[test]
     fn a_launch_reports_drops_since_the_last_one_in_its_consent_period_and_what_was_on_then() {
         let dir = tempfile::tempdir().expect("dir");
-        let period = ardia_telemetry::Consent::from_epoch("load-health-a");
+        let _started = crate::telemetry::test_client::start_isolated(true);
+        let period = ardia_telemetry::consent_now();
         let first = json!({"dropped": 3, "enabled": 0});
         let mut book = LoadHealthBook::at(dir.path());
         assert_eq!(
@@ -2728,20 +2754,39 @@ mod tests {
         )
         .expect("json");
         assert_eq!(saved["version"], 2);
-        assert_eq!(saved["consent"], "load-health-a");
+        assert_eq!(saved["consent"], period.as_ref().unwrap().epoch());
         assert_eq!(saved["profiles"][""], json!({"dropped": 7, "enabled": 0}));
     }
 
     #[test]
     fn the_baseline_never_crosses_a_consent_period() {
         let dir = tempfile::tempdir().expect("dir");
-        let shared = ardia_telemetry::Consent::from_epoch("load-health-b");
-        let later = ardia_telemetry::Consent::from_epoch("load-health-c");
-        LoadHealthBook::at(dir.path()).exchange(
+        let started = crate::telemetry::test_client::start_isolated(true);
+        let shared = ardia_telemetry::consent_now();
+        let mut book = LoadHealthBook::at(dir.path());
+        book.exchange(
             "",
             &json!({"dropped": 2, "enabled": 5}),
             shared.as_ref(),
             true,
+        );
+        let saved = std::fs::read(&book.path).unwrap();
+        let valid = ardia_telemetry::consent::still_valid(shared.as_ref());
+        assert!(valid);
+        started
+            .client
+            .set_sharing(false, ardia_telemetry::SharingSource::Settings, None);
+        book.exchange(
+            "",
+            &json!({"dropped": 9, "enabled": 0}),
+            shared.as_ref(),
+            valid,
+        );
+        assert_eq!(std::fs::read(&book.path).unwrap(), saved);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert_eq!(
+            book.last_load("", shared.as_ref(), true).unwrap().enabled,
+            5
         );
         assert_eq!(
             LoadHealthBook::at(dir.path()).exchange(
@@ -2765,6 +2810,11 @@ mod tests {
             None,
             "a load whose period ended before it answered reads no baseline"
         );
+        started
+            .client
+            .set_sharing(true, ardia_telemetry::SharingSource::Settings, None);
+        let later = ardia_telemetry::consent_now();
+        assert_ne!(later, shared);
         assert_eq!(
             LoadHealthBook::at(dir.path()).exchange(
                 "",
