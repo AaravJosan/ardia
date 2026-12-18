@@ -720,12 +720,11 @@ fn a_delayed_switch_cannot_repopulate_the_log_after_a_clear_or_id_reset() {
         let client = ardia_telemetry::client().unwrap();
         let switch = || {
             let pending = ardia_telemetry::DeferredCapture::try_current().unwrap();
-            let at = ardia_telemetry::ids::now_ms();
+            let capture = pending.at_frame(ardia_telemetry::ids::now_ms());
             move |via: &'static str| {
-                pending.capture(
+                capture(
                     "profile_switched",
                     &Map::from_iter([("via".into(), json!(via))]),
-                    at,
                 );
             }
         };

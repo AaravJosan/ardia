@@ -12,7 +12,13 @@ pub(super) struct History {
     clearing: usize,
 }
 
-struct Reset<'a>(&'a Client);
+pub(crate) struct Reset<'a>(&'a Client);
+
+impl Reset<'_> {
+    pub(crate) fn replace_install_id(&self) -> String {
+        self.0.rotate_install_id()
+    }
+}
 
 impl Drop for Reset<'_> {
     fn drop(&mut self) {
@@ -22,25 +28,49 @@ impl Drop for Reset<'_> {
 
 impl Client {
     pub fn clear_local(&self) {
-        drop(self.clearing_local(false));
-    }
-
-    pub(crate) fn clearing_local(&self, reset_identity: bool) -> impl Drop + '_ {
-        {
-            let mut history = self.history.write();
-            history.generation += 1;
-            if reset_identity {
-                history.last_identity_reset = history.generation;
-            }
-            history.clearing += 1;
-        }
-        let reset = Reset(self);
-        let (ack, done) = mpsc::sync_channel(1);
-        if self.tx.send(Msg::ClearLocal(ack)).is_ok() {
+        if let Some(done) = self.enqueue_local_clear() {
             let _ = done.recv_timeout(Duration::from_secs(2));
         }
-        reset
     }
+
+    pub(super) fn enqueue_local_clear(&self) -> Option<mpsc::Receiver<()>> {
+        let _pause = self.changing_history(false);
+        let (ack, done) = mpsc::sync_channel(1);
+        self.tx.send(Msg::ClearLocal(ack)).ok()?;
+        Some(done)
+    }
+
+    pub fn replace_install_id(&self) -> String {
+        self.resetting_identity().replace_install_id()
+    }
+
+    pub(crate) fn resetting_identity(&self) -> Reset<'_> {
+        self.changing_history(true)
+    }
+
+    fn changing_history(&self, reset_identity: bool) -> Reset<'_> {
+        let mut history = self.history.write();
+        history.generation += 1;
+        if reset_identity {
+            history.last_identity_reset = history.generation;
+        }
+        history.clearing += 1;
+        Reset(self)
+    }
+
+    pub(super) fn event_delivery(&self, deferred: Option<Delivery>) -> (Option<String>, Delivery) {
+        let saved = self.saved.lock();
+        let delivery = deferred.unwrap_or_else(|| Delivery {
+            local: true,
+            watch: saved.watch_report_now(crate::ids::now_ms()),
+        });
+        (saved.install_id(), delivery)
+    }
+}
+
+pub(super) struct Delivery {
+    pub(super) local: bool,
+    pub(super) watch: Option<String>,
 }
 
 pub struct DeferredCapture {
@@ -66,7 +96,26 @@ impl DeferredCapture {
         })
     }
 
-    pub fn capture(self, event: &'static str, props: &Map<String, Value>, at: i64) {
+    pub fn at_frame(self, at: i64) -> impl FnOnce(&'static str, &Map<String, Value>) + Send {
+        let watch = self.client.upgrade().and_then(|client| {
+            let saved = client.saved.try_lock()?;
+            if saved.number("watchStartedAt")? > at
+                || saved.epoch().as_deref() != Some(self.consent.as_ref()?.epoch())
+            {
+                return None;
+            }
+            saved.watch_report_now(at)
+        });
+        move |event, props| self.capture(event, props, at, watch)
+    }
+
+    fn capture(
+        self,
+        event: &'static str,
+        props: &Map<String, Value>,
+        at: i64,
+        watch: Option<String>,
+    ) {
         let Some(client) = self.client.upgrade() else {
             return;
         };
@@ -83,7 +132,10 @@ impl DeferredCapture {
                     at: Some(at),
                     ..Default::default()
                 },
-                self.generation == history.generation,
+                Some(Delivery {
+                    local: self.generation == history.generation,
+                    watch,
+                }),
             );
         });
     }

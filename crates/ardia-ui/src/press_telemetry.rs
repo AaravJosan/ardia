@@ -638,13 +638,12 @@ pub fn profile_switched(browser: &BrowserWindow, profiles: usize, window: &mut g
     window.on_next_frame(move |window, _| {
         window.on_next_frame(move |_, cx| {
             let elapsed = start.elapsed();
-            let at = ardia_telemetry::ids::now_ms();
+            let capture = pending.at_frame(ardia_telemetry::ids::now_ms());
             cx.background_executor()
                 .spawn(async move {
-                    pending.capture(
+                    capture(
                         PROFILE_SWITCHED_EVENT,
                         &source.properties(profiles, elapsed),
-                        at,
                     );
                 })
                 .detach();
