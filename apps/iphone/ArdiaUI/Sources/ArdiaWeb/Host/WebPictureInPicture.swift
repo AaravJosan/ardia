@@ -34,6 +34,7 @@ public struct WebPictureInPicture: UIViewRepresentable {
       accessibilityElementsHidden = true
       clipsToBounds = true
       crop.clipsToBounds = true
+      crop.alpha = 0
       addSubview(crop)
       crop.addSubview(page)
     }
@@ -64,6 +65,7 @@ public struct WebPictureInPicture: UIViewRepresentable {
           self.videoRect = rect.intersection(view.bounds)
           self.setNeedsLayout()
           self.layoutIfNeeded()
+          UIView.animate(withDuration: 0.18) { self.crop.alpha = 1 }
         }
         self.tab.state.videoCropUnavailable = self.videoRect.isNull || self.videoRect.width < 1 || self.videoRect.height < 1
         if self.window?.windowScene?.activationState == .foregroundActive, AVPictureInPictureController.isPictureInPictureSupported() {

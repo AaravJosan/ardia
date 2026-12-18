@@ -101,7 +101,7 @@ public struct MiniPlayerLayer: View {
             .transition(videoTransition)
         }
       }
-      .animation(Motion.handoff.animation(reduceMotion: reduceMotion), value: video?.id)
+      .animation(reduceMotion ? Motion.fade : .spring(response: 0.34, dampingFraction: 0.88), value: video?.id)
       .id(source.viewingPrivate)
       .transition(.identity)
     }
@@ -130,8 +130,10 @@ public struct MiniPlayerLayer: View {
 
   private var videoTransition: AnyTransition {
     guard !reduceMotion else { return .opacity }
-    let lift = AnyTransition.opacity.combined(with: .offset(y: -Spacing.small))
-    return .asymmetric(insertion: lift, removal: lift.animation(Motion.contentHide.animation))
+    return .asymmetric(
+      insertion: .scale(scale: 0.78, anchor: .topTrailing).combined(with: .opacity),
+      removal: .scale(scale: 0.84, anchor: .topTrailing).combined(with: .opacity).animation(.easeOut(duration: 0.2))
+    )
   }
 
   private var arrival: AnyTransition {

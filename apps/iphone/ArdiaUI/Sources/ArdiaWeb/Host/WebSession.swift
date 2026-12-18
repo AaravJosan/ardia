@@ -205,6 +205,11 @@ public final class WebSession {
     pictureInPictureReturn.resignedActive()
     cancelVideoDeparture()
     guard mediaPreferences.keepsPlaying else { return }
+    if mediaTabs.contains(where: { $0.state.media?.state == .playing }) {
+      if nowPlaying == nil { nowPlaying = NowPlayingBridge(session: self) }
+      nowPlaying?.activateAudioSessionIfNeeded()
+      nowPlaying?.update()
+    }
     let deadline = (Date().timeIntervalSince1970 + 1.5) * 1000
     departingVideos = mediaTabs.compactMap { $0.prepareVideoDeparture(deadline: deadline) }
   }

@@ -54,7 +54,8 @@ struct FloatingVideo: View {
         .textRole(.label)
         .foregroundStyle(.white)
         .frame(width: 32, height: 32)
-        .background(.black.opacity(0.55), in: .circle)
+        .background(.ultraThinMaterial, in: .circle)
+        .environment(\.colorScheme, .dark)
         .frame(width: HitTarget.minimum, height: HitTarget.minimum)
         .contentShape(.rect)
     }
@@ -112,7 +113,10 @@ private struct VideoPlacement: ViewModifier {
   private func release(velocity: CGSize) {
     let frequency = Motion.handoff.angularFrequency
     let start = center
-    let end = clamped(CGPoint(x: start.x + velocity.width / frequency, y: start.y + velocity.height / frequency))
+    let projected = CGPoint(x: start.x + velocity.width / frequency, y: start.y + velocity.height / frequency)
+    let snapX = projected.x < bounds.midX ? bounds.minX : bounds.maxX
+    let snapY = projected.y < bounds.midY ? bounds.minY : bounds.maxY
+    let end = clamped(CGPoint(x: snapX, y: snapY))
     guard abs(end.x - start.x) >= 1 || abs(end.y - start.y) >= 1 else { return }
     travel = CGSize(width: end.x - start.x, height: end.y - start.y)
     glide.animate(to: 1, velocity: frequency, token: Motion.handoff)

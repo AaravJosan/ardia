@@ -59,7 +59,6 @@ nonisolated public enum PageMenuLayout {
     if facts.canPrint, !facts.shareOffersPrint { rows.append(.print) }
     if !facts.isPrivate, !facts.isLoading, facts.canAddToHomeScreen { rows.append(.addToHomeScreen) }
     if facts.canHideItems { rows.append(.hideDistractingItems) }
-    if facts.hiddenItemCount > 0 { rows.append(.showHiddenItems(count: facts.hiddenItemCount)) }
     if facts.currentSite != nil { rows.append(.siteSettings) }
     return rows.isEmpty ? [] : [rows]
   }

@@ -173,9 +173,10 @@ import Testing
     #expect(PageMenuLayout.groups(for: facts { $0.canHideItems = true; $0.isWebPage = false }).isEmpty)
   }
 
-  @Test func hideDistractingItemsSitsBesideShowHiddenItemsInEveryLayout() {
+  @Test func hideDistractingItemsSitsBeforeSiteSettingsAndShowHiddenLivesInSiteSettings() {
     let items = rows(facts { $0.canHideItems = true; $0.hiddenItemCount = 2 })
-    #expect(items.dropLast().suffix(2) == [.hideDistractingItems, .showHiddenItems(count: 2)])
+    #expect(items.suffix(2) == [.hideDistractingItems, .siteSettings])
+    #expect(!items.contains(.showHiddenItems(count: 2)))
   }
 
   @Test func hideDistractingItemsStartsAfterTheMenuCloses() {
@@ -183,10 +184,7 @@ import Testing
     #expect(PageMenuLayout.runsAfterDismissal(.hideDistractingItems))
   }
 
-  @Test func showHiddenItemsAppearsWithItsCountOnlyWhenSomethingIsHidden() {
-    #expect(!rows(facts { $0.canHideItems = true }).contains(.showHiddenItems(count: 0)))
-    let items = rows(facts { $0.canHideItems = true; $0.hiddenItemCount = 3 })
-    #expect(items.contains(.showHiddenItems(count: 3)))
+  @Test func showHiddenItemsTitleAndActionMetadataStayConsistent() {
     #expect(PageMenuRow.showHiddenItems(count: 3).title == "Show Hidden Items (3)")
     #expect(PageMenuLayout.closesMenu(.showHiddenItems))
     #expect(!PageMenuLayout.runsAfterDismissal(.showHiddenItems))
@@ -232,7 +230,6 @@ import Testing
     #expect(PageMenuLayout.groups(for: page) == [[
       .readingList(isSaved: false),
       .hideDistractingItems,
-      .showHiddenItems(count: 1),
       .siteSettings,
     ]])
   }

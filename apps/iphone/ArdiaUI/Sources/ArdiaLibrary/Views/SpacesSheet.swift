@@ -28,7 +28,7 @@ struct SpacesSheet: View {
         .ignoresSafeArea()
     }
     .presentationDetents(isCompact ? [.medium] : [.large])
-    .presentationDragIndicator(.visible)
+    .presentationDragIndicator(.hidden)
     .task {
       let next = await store.source.spaces()
       state = next
@@ -359,11 +359,16 @@ struct SpacePageView: View {
   }
 
   private func deviceDivider(_ device: SpaceDevice) -> some View {
-    HStack(spacing: Spacing.tight) {
-      Label("\(device.name) · \(device.links.count)", systemImage: device.kind.systemImage)
+    HStack(spacing: Spacing.small) {
+      Image(systemName: device.kind.systemImage)
         .textRole(.caption)
         .fontWeight(.semibold)
-        .imageScale(.small)
+        .foregroundStyle(SemanticColor.supporting.scheme.style)
+        .frame(width: FaviconSize.row)
+        .accessibilityHidden(true)
+      Text(device.name)
+        .textRole(.caption)
+        .fontWeight(.semibold)
         .foregroundStyle(SemanticColor.supporting.scheme.style)
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
@@ -373,7 +378,7 @@ struct SpacePageView: View {
         .fill(SemanticColor.border.color)
         .frame(height: 1)
     }
-    .padding(.horizontal, Spacing.hairline)
+    .padding(.horizontal, Spacing.small)
     .padding(.top, Spacing.hairline)
   }
 

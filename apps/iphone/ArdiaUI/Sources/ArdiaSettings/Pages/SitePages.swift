@@ -76,6 +76,10 @@ public struct CurrentSiteSettings: View {
             SiteSheetControls(
               facts: facts,
               perform: { source.perform($0, for: site) },
+              showHidden: {
+                source.perform(.showHiddenItems, for: site)
+                model.send(.dismissSheet)
+              },
               translate: {
                 if facts.translateAsks {
                   confirmingTranslate = true
@@ -226,6 +230,7 @@ private struct SiteSheetDivider: View {
 private struct SiteSheetControls: View {
   let facts: PageMenuFacts
   let perform: (PageMenuAction) -> Void
+  let showHidden: () -> Void
   let translate: () -> Void
 
   private var translateTitle: String {
@@ -320,6 +325,14 @@ private struct SiteSheetControls: View {
         Toggle(String(localized: "Desktop Site"), isOn: Binding(get: { site.desktopSite }, set: { perform(.setDesktopSite($0)) }))
           .labelsHidden()
           .tint(ColorRoles.settingsSwitchTint)
+      }
+
+      if facts.hiddenItemCount > 0 {
+        SiteSheetDivider()
+        Button(action: showHidden) {
+          SiteSheetRow(title: String(localized: "Show Hidden Items (\(facts.hiddenItemCount))"), systemImage: "eye") { EmptyView() }
+        }
+        .buttonStyle(.ardiaRow)
       }
 
       if facts.translateOffered {
