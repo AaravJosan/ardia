@@ -1217,7 +1217,7 @@ fn corner_bar(c: &Chrome) -> CornerBar {
 }
 
 fn fit_on_bar(corner: [f32; 2], bar: &CornerBar, m: Metrics) -> Option<[f32; 2]> {
-    (bar.fade > 0.0 && bar.height > 0.0).then(|| {
+    (bar.fade > 0.0 && bar.height >= m.height).then(|| {
         [
             corner[0],
             corner[1].min(bar.top + bar.height - m.height / 2.0),
@@ -2175,6 +2175,45 @@ mod tests {
         let toggle_left =
             crate::sidebar::header::TOOLS_TOGGLE_X - crate::sidebar::header::TOOLS_PLATE / 2.0;
         assert!(last[0] + LIGHT / 2.0 <= toggle_left, "{last:?}");
+    }
+
+    #[test]
+    fn linux_corner_buttons_fit_inside_their_bar_or_are_not_drawn() {
+        let corner = [800.0, 30.2];
+        let bar = |height: f32| CornerBar {
+            top: 9.0,
+            height,
+            fade: 0.5,
+        };
+        for height in [28.0, 34.0, 41.0] {
+            let [_, y] = fit_on_bar(corner, &bar(height), LINUX_METRICS).expect("drawn");
+            assert!(
+                y - LINUX_METRICS.height / 2.0 >= 9.0,
+                "{height}: top stays in the bar"
+            );
+            assert!(
+                y + LINUX_METRICS.height / 2.0 <= 9.0 + height,
+                "{height}: bottom too"
+            );
+        }
+        for height in [27.5, 23.2, 0.0] {
+            assert_eq!(
+                fit_on_bar(corner, &bar(height), LINUX_METRICS),
+                None,
+                "{height}"
+            );
+        }
+        assert_eq!(
+            fit_on_bar(
+                corner,
+                &CornerBar {
+                    fade: 0.0,
+                    ..bar(41.0)
+                },
+                LINUX_METRICS
+            ),
+            None
+        );
     }
 
     #[test]
