@@ -1,10 +1,16 @@
 id: no-kill-by-name
 valid:
   - "fn f(s: &str) { std::process::Command::new(\"/bin/launchctl\").args([\"kickstart\", \"-k\", s]).status(); }"
+  - "fn f(s: &str) { std::process::Command::new(r\"/bin/launchctl\").args([\"kickstart\", \"-k\", s]).status(); }"
   - "fn f(c: &mut std::process::Child) { c.kill(); }"
   - "fn f() { std::process::Command::new(\"kill\").arg(\"-TERM\").arg(\"42\").status(); }"
+  - "fn f() { let name = String::new(); log::info!(\"killall\"); }"
 invalid:
   - "fn f() { std::process::Command::new(\"/usr/bin/killall\").arg(\"Dock\").spawn(); }"
   - "fn f() { Command::new(\"killall\").arg(\"Finder\").status(); }"
   - "fn f() { std::process::Command::new(\"pkill\").arg(\"-x\").arg(\"SystemUIServer\").status(); }"
   - "fn f() { Command::new(\"/usr/bin/pkill\").arg(\"Dock\").spawn(); }"
+  - "fn f() { Command::new(r\"killall\").arg(\"Dock\").spawn(); }"
+  - "fn f() { std::process::Command::new(r#\"/usr/bin/pkill\"#).arg(\"Dock\").spawn(); }"
+  - "use std::process::Command as Cmd; fn f() { Cmd::new(\"killall\").arg(\"Dock\").spawn(); }"
+  - "fn f() { tokio::process::Command::new(\"pkill\").arg(\"Dock\").spawn(); }"
