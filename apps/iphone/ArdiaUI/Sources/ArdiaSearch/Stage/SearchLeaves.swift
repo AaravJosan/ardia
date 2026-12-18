@@ -74,7 +74,7 @@ struct SearchCompanion: View {
   }
 
   private var fittedHeight: CGFloat {
-    ((contentHeight ?? estimatedHeight)).rounded(.up)
+    ((contentHeight ?? estimatedHeight) + SearchGeometry.phoneResultsTop).rounded(.up)
   }
 
   var body: some View {
@@ -147,6 +147,7 @@ struct SearchCompanion: View {
     }
     .defaultScrollAnchor(opensDownward ? .top : .bottom)
     .scrollPosition($position)
+    .scrollDisabled(!opensDownward && query.text.isEmpty)
     .scrollBounceBehavior(.basedOnSize)
     .scrollDismissesKeyboard(.never)
     .scrollIndicators(.hidden)

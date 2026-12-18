@@ -160,20 +160,22 @@ struct SearchStage: View {
   }
 
   private func phonePanel(container: CGSize, field: CGRect, safeTop: CGFloat) -> some View {
-    let bottom = max(field.minY - SearchGeometry.fieldGap, 0)
-    let available = max(bottom - safeTop - SearchGeometry.phoneTopMargin, 0)
+    let available = max(container.height - safeTop - SearchGeometry.phoneTopMargin, 0)
     let panelHeight = min(available, SearchGeometry.phoneMaxPanelHeight)
     let width = max(container.width - 2 * SearchGeometry.panelInset, 0)
-    let panel = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-    return companion(height: container.height, maxHeight: panelHeight, opensDownward: false)
+    let bottom = max(field.minY - SearchGeometry.fieldGap, 0)
+    let radius = field.height / 2 + SearchGeometry.fieldGap
+    let panel = UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: .continuous)
+    let listMaxHeight = max(panelHeight - (container.height - bottom), 0)
+    return companion(height: container.height, maxHeight: listMaxHeight, opensDownward: false)
       .frame(width: width)
-      .padding(.vertical, SearchGeometry.fieldGap)
+      .padding(.bottom, container.height - bottom + BackdropTiming.overhang)
       .clipShape(panel)
       .materializedGlass(companionShown, panelGlass, in: panel, clarity: clarity)
+      .padding(.bottom, -BackdropTiming.overhang)
       .opacity(companionShown ? companionOpacity(height: container.height) : 0)
       .scaleEffect(phase == .closing && !reduceMotion ? 0.97 : 1, anchor: .bottom)
-      .frame(maxHeight: panelHeight, alignment: .bottom)
-      .padding(.bottom, max(container.height - bottom, 0))
+      .frame(height: panelHeight, alignment: .bottom)
       .frame(width: container.width, height: container.height, alignment: .bottom)
   }
 
@@ -261,7 +263,8 @@ struct SearchStage: View {
   }
 
   private func fieldBar(height: CGFloat) -> some View {
-    SearchFieldContent(
+    let insidePanel = hasPhonePanel && companionShown
+    return SearchFieldContent(
       query: query,
       wantsFocus: wantsFocus,
       selectAllToken: selectAllToken,
@@ -281,7 +284,18 @@ struct SearchStage: View {
     }
     .clipShape(.capsule)
     .contentShape(.capsule)
-    .materializedGlass(true, fieldGlass, in: .capsule, clarity: clarity)
+    .materializedGlass(!insidePanel, fieldGlass, in: .capsule, clarity: clarity)
+    .background {
+      Capsule()
+        .fill(.fill.secondary)
+        .opacity(insidePanel ? 1 : 0)
+    }
+    .background {
+      Capsule()
+        .fill(Material.searchBackdrop(clarity: searchClarity))
+        .opacity(fieldBacking && !backdropShown ? 1 : 0)
+        .animation(BackdropTiming.curve(reduceMotion: reduceMotion).animation, value: backdropShown)
+    }
     .simultaneousGesture(dismissDrag(height: height))
   }
 

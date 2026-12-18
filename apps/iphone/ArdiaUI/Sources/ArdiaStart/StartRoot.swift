@@ -48,9 +48,11 @@ public struct StartRoot: View {
             startSpaceDots
               .transition(.opacity)
           }
+          let showsMacButton = hasTabs && syncEnabled
+          let barSpan = screen.width - sides.leading - sides.trailing - (showsMacButton ? BarInsets.control + insets.gap : 0)
           StartBar(
             leading: StartLeading.choose(hasTabs: hasTabs, syncEnabled: syncEnabled),
-            plusWidth: StartPlusWidth.width(span: screen.width - sides.leading - sides.trailing, control: BarInsets.control, gap: insets.gap),
+            plusWidth: StartPlusWidth.width(span: barSpan, control: BarInsets.control, gap: insets.gap),
             gap: insets.gap,
             incognito: incognito,
             canReopen: reopenClosedTab != nil,
@@ -60,6 +62,7 @@ public struct StartRoot: View {
             currentSpaceID: spaceDirectory?.currentSpace?.id ?? availableSpaces.first?.id,
             actions: StartBarActions(
               leading: openLeading,
+              spaces: showsMacButton ? { model.present(.spaces, from: .spaces) } : nil,
               plus: { openSearch(anchor: .startPlus) },
               menu: perform,
               settings: { model.present(.settings(page: nil), from: .settings) },
