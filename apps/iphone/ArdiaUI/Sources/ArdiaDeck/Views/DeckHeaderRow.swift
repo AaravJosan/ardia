@@ -53,9 +53,12 @@ struct DeckSpaceSwitcher: View {
       .accessibilityAddTraits(.isHeader)
     } else {
       Menu {
-        Picker("Space", selection: spaceBinding) {
-          ForEach(spaces) { space in
-            Label(space.name, systemImage: space.symbol ?? "square.stack").tag(space.id)
+        ForEach(spaces) { space in
+          let selected = space.id == deck.snapshot.currentSpace?.id
+          Button {
+            deck.selectSpace(space)
+          } label: {
+            Label(space.name, systemImage: selected ? "checkmark" : (space.symbol ?? "square.stack"))
           }
         }
       } label: {

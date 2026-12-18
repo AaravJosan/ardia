@@ -131,13 +131,14 @@ struct SpacesTitle: View {
   var body: some View {
     if pages.count > 1, let current {
       Menu {
-        Picker("Space", selection: selection) {
-          ForEach(pages) { space in
-            Label(space.name, systemImage: space.symbol ?? "square.stack")
-              .tag(Optional(space.id))
+        ForEach(pages) { space in
+          let selected = space.id == current.id
+          Button {
+            selection.wrappedValue = space.id
+          } label: {
+            Label(space.name, systemImage: selected ? "checkmark" : (space.symbol ?? "square.stack"))
           }
         }
-        .pickerStyle(.inline)
       } label: {
         HStack(spacing: Spacing.tight) {
           if let symbol = current.symbol {

@@ -7,6 +7,7 @@ struct StartBarActions {
   var plus: () -> Void
   var menu: (StartPlusMenuItem) -> Void
   var settings: () -> Void
+  var selectSpace: (String) -> Void = { _ in }
 }
 
 struct StartBar: View {
@@ -17,6 +18,8 @@ struct StartBar: View {
   let canReopen: Bool
   let searching: Bool
   let hidesPlusGlass: Bool
+  var spaces: [SpaceEntry] = []
+  var currentSpaceID: String?
   let actions: StartBarActions
 
   @Environment(\.searchMorphNamespace) private var morph
@@ -38,6 +41,19 @@ struct StartBar: View {
           .presentationSource(.spaces)
           .accessibilityShowsLargeContentViewer()
           .materializedGlass(!searching, clarity.glass.interactive(), in: .circle, clarity: clarity)
+          .contextMenu {
+            if spaces.count > 1 {
+              ForEach(spaces) { space in
+                let selected = space.id == currentSpaceID
+                Button {
+                  actions.selectSpace(space.id)
+                } label: {
+                  Label(space.name, systemImage: selected ? "checkmark" : (space.symbol ?? "square.stack"))
+                }
+              }
+            }
+          }
+          .roundMenuPreview()
         plus
         Button("Settings", systemImage: "gearshape", action: actions.settings)
           .fixedFont(.init(size: 16, weight: .medium))

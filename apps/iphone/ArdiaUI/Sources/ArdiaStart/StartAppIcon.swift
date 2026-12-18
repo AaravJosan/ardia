@@ -18,22 +18,29 @@ struct StartAppIcon: View {
   @GestureState private var touching = false
 
   var body: some View {
-    WinterMarkView(look: look, dark: dark, incognito: incognito)
-      .frame(width: StartIconMetrics.side, height: StartIconMetrics.side)
-      .shadow(color: .black.opacity(dark || incognito ? 0.32 : 0.14), radius: 14, y: 6)
-      .pressEffect(.filled, isPressed: touching && !lifted)
-      .scaleEffect(lifted && !reduceMotion ? StartIconToy.liftScale : 1)
-      .rotationEffect(.degrees(reduceMotion ? 0 : StartIconToy.tilt(for: offset)))
-      .offset(offset)
-      .contentShape(.rect)
-      .gesture(drag)
-      .onChange(of: touching) { _, touching in
-        if !touching, slop != nil { release(translation: .zero, velocity: .zero) }
+    Group {
+      if incognito {
+        IncognitoEyes(isOpen: false, size: StartIconMetrics.side * 0.82)
+          .foregroundStyle(SemanticColor.text.scheme.style)
+      } else {
+        WinterMarkView(look: look, dark: dark, incognito: false)
       }
-      .accessibilityElement()
-      .accessibilityLabel(incognito ? "New Incognito Tab" : "New Tab")
-      .accessibilityAddTraits(.isButton)
-      .accessibilityAction { open() }
+    }
+    .frame(width: StartIconMetrics.side, height: StartIconMetrics.side)
+    .shadow(color: .black.opacity(dark || incognito ? 0.32 : 0.14), radius: 14, y: 6)
+    .scaleEffect(touching && !lifted && !reduceMotion ? 0.94 : 1)
+    .scaleEffect(lifted && !reduceMotion ? StartIconToy.liftScale : 1)
+    .rotationEffect(.degrees(reduceMotion ? 0 : StartIconToy.tilt(for: offset)))
+    .offset(offset)
+    .contentShape(.rect)
+    .gesture(drag)
+    .onChange(of: touching) { _, touching in
+      if !touching, slop != nil { release(translation: .zero, velocity: .zero) }
+    }
+    .accessibilityElement()
+    .accessibilityLabel(incognito ? "New Incognito Tab" : "New Tab")
+    .accessibilityAddTraits(.isButton)
+    .accessibilityAction { open() }
   }
 
   private var drag: some Gesture {

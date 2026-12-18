@@ -76,10 +76,6 @@ public struct StartRoot: View {
         .animation(contentFade, value: searching)
         .allowsHitTesting(!searching)
         .accessibilityHidden(searching)
-        if !searching, let topBar = startHeader(sides: sides, safeTop: proxy.safeAreaInsets.top) {
-          topBar
-            .transition(.opacity)
-        }
         VStack(spacing: Spacing.small) {
           if !searching, availableSpaces.count > 1 {
             startSpaceDots
@@ -93,11 +89,17 @@ public struct StartRoot: View {
             canReopen: reopenClosedTab != nil,
             searching: searching,
             hidesPlusGlass: model.shell.search?.anchor == .startPlus,
+            spaces: availableSpaces,
+            currentSpaceID: spaceDirectory?.currentSpace?.id ?? availableSpaces.first?.id,
             actions: StartBarActions(
               leading: openLeading,
               plus: { openSearch(anchor: .startPlus) },
               menu: perform,
-              settings: { model.present(.settings(page: nil), from: .settings) }
+              settings: { model.present(.settings(page: nil), from: .settings) },
+              selectSpace: { id in
+                haptics?.play(.selection)
+                spaceDirectory?.selectSpace(id: id)
+              }
             )
           )
         }
@@ -176,80 +178,36 @@ public struct StartRoot: View {
     }
   }
 
-  private func startHeader(sides: (leading: CGFloat, trailing: CGFloat), safeTop: CGFloat) -> AnyView? {
-    let spaces = availableSpaces
-    guard spaces.count > 1, let current = spaceDirectory?.currentSpace ?? spaces.first else { return nil }
-    return AnyView(
-      GlassEffectContainer(spacing: GlassTokens.deckHeaderSpacing) {
-        HStack(spacing: GlassTokens.deckHeaderSpacing) {
-          Menu {
-            Picker(String(localized: "Space"), selection: spaceBinding) {
-              ForEach(spaces) { space in
-                Label(space.name, systemImage: space.symbol ?? "square.stack").tag(space.id)
-              }
-            }
-          } label: {
-            HStack(spacing: Spacing.tight) {
-              if let emoji = current.emoji {
-                Text(emoji)
-              } else if let symbol = current.symbol {
-                Image(systemName: symbol)
-                  .textRole(.supporting)
-                  .foregroundStyle(SemanticColor.icon.scheme.style)
-              }
-              Text(current.name)
-                .textRole(.body)
-                .foregroundStyle(SemanticColor.text.scheme.style)
-              Image(systemName: "chevron.down")
-                .textRole(.tiny)
-                .fontWeight(.semibold)
-                .foregroundStyle(SemanticColor.supporting.scheme.style)
-            }
-            .padding(.horizontal, Spacing.page)
-            .frame(height: HitTarget.minimum)
-            .contentShape(.capsule)
-            .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
-          }
-          .menuOrder(.fixed)
-          .accessibilityLabel(String(localized: "Space, \(current.name)"))
-          Spacer(minLength: Spacing.tight)
-          Button {
-            haptics?.play(.selection)
-            model.isIncognito.toggle()
-          } label: {
-            IncognitoEyes(isOpen: !incognito, size: 20)
-              .foregroundStyle(SemanticColor.text.scheme.style)
-              .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-              .contentShape(.circle)
-          }
-          .buttonStyle(.ardiaGlyphOnGlass)
-          .clarityGlass(GlassTokens.glass(clarity: clarity, interactive: true, tint: nil, incognito: incognito), clarity: clarity, in: .circle)
-          .incognitoGlassScheme(incognito)
-          .accessibilityLabel(String(localized: "Incognito"))
-        }
-      }
-      .padding(.leading, sides.leading)
-      .padding(.trailing, sides.trailing)
-      .padding(.top, safeTop + Spacing.small)
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    )
-  }
-
   private var startSpaceDots: some View {
     let spaces = availableSpaces
     let currentID = spaceDirectory?.currentSpace?.id ?? spaces.first?.id
-    return HStack(spacing: Spacing.tight) {
+    return Menu {
       ForEach(spaces) { space in
-        let active = space.id == currentID
-        let ink = RGBA(SpaceInk.accent(for: model.chosenLook ?? space.look, dark: scheme == .dark).glyph).color
-        Circle()
-          .fill(ink)
-          .frame(width: active ? 8 : 7, height: active ? 8 : 7)
-          .opacity(active ? 1 : 0.35)
+        let selected = space.id == currentID
+        Button {
+          haptics?.play(.selection)
+          spaceDirectory?.selectSpace(id: space.id)
+        } label: {
+          Label(space.name, systemImage: selected ? "checkmark" : (space.symbol ?? "square.stack"))
+        }
       }
+    } label: {
+      HStack(spacing: Spacing.tight) {
+        ForEach(spaces) { space in
+          let active = space.id == currentID
+          let ink = RGBA(SpaceInk.accent(for: model.chosenLook ?? space.look, dark: scheme == .dark).glyph).color
+          Circle()
+            .fill(ink)
+            .frame(width: active ? 8 : 7, height: active ? 8 : 7)
+            .opacity(active ? 1 : 0.35)
+        }
+      }
+      .padding(.horizontal, Spacing.small)
+      .frame(minHeight: 28)
+      .contentShape(.capsule)
     }
-    .frame(height: 12)
-    .accessibilityHidden(true)
+    .menuOrder(.fixed)
+    .accessibilityLabel(String(localized: "Switch Space"))
   }
 
   private func maybeAutoOpenNewTab() {
