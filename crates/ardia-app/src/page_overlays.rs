@@ -321,6 +321,22 @@ mod tests {
         assert!(book.apply(&tab, &failed, false, None));
         assert!(book.apply(&tab, &reload, false, None));
         assert_eq!(book.overlay(&tab).gone, None);
+        for reason in crate::telemetry_events::engine::GONE_REASONS {
+            let expected = match reason {
+                "launchFailed" => launch_failed,
+                "abnormal" | "killed" | "crashed" | "oom" | "integrity" | "unknown" => {
+                    Some(PageGone::Crashed)
+                }
+                other => panic!("choose which sad-tab card a page gone for {other} shows"),
+            };
+            let event = EngineEvent::RendererGone {
+                tab: engine_tab(),
+                status: reason.into(),
+                code: 0,
+            };
+            book.apply(&tab, &event, false, None);
+            assert_eq!(book.overlay(&tab).gone, expected, "{reason}");
+        }
     }
 
     #[test]

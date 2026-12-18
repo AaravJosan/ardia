@@ -42,6 +42,8 @@ pub struct PageOverlay {
     pub cursor: Option<(i32, i32)>,
 }
 
+pub const RESTART_ARDIA: &str = "restartArdia";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageGone {
     Crashed,
@@ -1024,7 +1026,7 @@ impl PaneOverlays {
                 return Some("showHistory");
             }
             PaneOverlayMsg::Reload(tab) => host.send(HostCommand::RecoverCrashedPage(tab)),
-            PaneOverlayMsg::RestartArdia => host.send(HostCommand::RestartArdia),
+            PaneOverlayMsg::RestartArdia => host.run_app_command(window.clone(), RESTART_ARDIA),
             PaneOverlayMsg::StopProgramControl => host.stop_program_control(),
             PaneOverlayMsg::DismissControlPill => {
                 self.control.dismissed(now);
