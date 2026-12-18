@@ -33,7 +33,7 @@ use std::{
 use parking_lot::{Condvar, Mutex, MutexGuard, RwLock};
 use x11rb::{
     COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, NONE,
-    connection::Connection,
+    connection::{Connection, RequestConnection},
     protocol::{
         Event,
         xproto::{
@@ -717,28 +717,23 @@ impl Inner {
         } else {
             log::trace!("Handling request for (probably) the clipboard contents.");
             let data = self.selection_of(selection).data.read();
-            if let Some(data_list) = &*data {
-                success = match data_list.iter().find(|d| d.format == event.target) {
-                    Some(data) => {
-                        self.server
-                            .conn
-                            .change_property8(
-                                PropMode::REPLACE,
-                                event.requestor,
-                                event.property,
-                                event.target,
-                                &data.bytes,
-                            )
-                            .map_err(into_unknown)?;
-                        self.server.conn.flush().map_err(into_unknown)?;
-                        true
-                    }
-                    None => false,
-                };
+            if let Some(data) = data
+                .as_ref()
+                .and_then(|items| items.iter().find(|d| d.format == event.target))
+                && property_fits(data.bytes.len(), self.server.conn.maximum_request_bytes())
+            {
+                self.server
+                    .conn
+                    .change_property8(
+                        PropMode::REPLACE,
+                        event.requestor,
+                        event.property,
+                        event.target,
+                        &data.bytes,
+                    )
+                    .map_err(into_unknown)?;
+                success = true;
             } else {
-                // This must mean that we lost ownership of the data
-                // since the other side requested the selection.
-                // Let's respond with the property set to none.
                 success = false;
             }
         }
@@ -832,6 +827,13 @@ impl Inner {
             "The handover was not finished and the condvar didn't time out, yet the condvar wait ended. This should be unreachable.",
         ))
     }
+}
+
+fn property_fits(bytes: usize, maximum_request_bytes: usize) -> bool {
+    const CHANGE_PROPERTY_WORDS: usize = 6;
+    let words = CHANGE_PROPERTY_WORDS + bytes.div_ceil(4);
+    let extended_length = usize::from(words > u16::MAX as usize);
+    u32::try_from(bytes).is_ok() && words + extended_length <= maximum_request_bytes / 4
 }
 
 fn serve_requests(context: Arc<Inner>) -> Result<(), Box<dyn std::error::Error>> {
@@ -1300,9 +1302,22 @@ fn clipboard_data(
 
 #[cfg(test)]
 mod tests {
-    use super::{ClipboardKind, clipboard_data};
+    use std::{
+        io::{BufRead, BufReader},
+        process::{Command, Stdio},
+        sync::Arc,
+    };
+
+    use super::{
+        ClipboardData, ClipboardKind, Error, Inner, WaitConfig, XContext, clipboard_data,
+        serve_requests,
+    };
     use gpui::{ClipboardItem, Image, ImageFormat};
-    use x11rb::protocol::xproto::Atom;
+    use x11rb::{
+        connection::{Connection, RequestConnection},
+        protocol::xproto::{Atom, ConnectionExt as _},
+        wrapper::ConnectionExt as _,
+    };
 
     const PNG: Atom = 10;
     const JPEG: Atom = 11;
@@ -1317,6 +1332,53 @@ mod tests {
             .into_iter()
             .map(|data| (data.format, data.bytes))
             .collect()
+    }
+
+    #[test]
+    fn an_oversized_image_keeps_both_selections_alive() {
+        let mut xvfb = Command::new("Xvfb")
+            .args(["-displayfd", "1", "-nolisten", "tcp"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = xvfb.stdout.take().unwrap();
+        let _cleanup = gpui_util::defer(move || {
+            let _ = xvfb.kill();
+            let _ = xvfb.wait();
+        });
+        let number = BufReader::new(output).lines().next().unwrap().unwrap();
+        let display = format!(":{number}");
+        let owner = Arc::new(Inner::new(&display).unwrap());
+        let reader = XContext::new(&display).unwrap();
+        let server = owner.clone();
+        let worker = std::thread::spawn(move || serve_requests(server).unwrap());
+        let transfer = |selection, format, bytes| {
+            owner
+                .write(
+                    vec![ClipboardData { format, bytes }],
+                    selection,
+                    WaitConfig::None,
+                )
+                .unwrap();
+            owner.server.conn.sync().unwrap();
+            owner.read_single(&reader, selection, format)
+        };
+        let oversized = vec![0; owner.server.conn.maximum_request_bytes()];
+        assert!(matches!(
+            transfer(ClipboardKind::Clipboard, owner.atoms.PNG__MIME, oversized),
+            Err(Error::ContentNotAvailable)
+        ));
+        for selection in [ClipboardKind::Clipboard, ClipboardKind::Primary] {
+            let text = transfer(selection, owner.atoms.UTF8_STRING, b"next".to_vec()).unwrap();
+            assert_eq!(text.bytes, b"next");
+        }
+        owner
+            .server
+            .conn
+            .destroy_window(owner.server.win_id)
+            .unwrap();
+        owner.server.conn.flush().unwrap();
+        worker.join().unwrap();
     }
 
     #[test]
