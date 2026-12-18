@@ -137,13 +137,13 @@ impl Window {
         cx: &mut App,
     ) -> DispatchEventResult {
         let Some(state) = self.control_clicks.get_mut() else {
-            return self.dispatch_event(event, cx);
+            return self.dispatch_scoped_event(event, cx);
         };
         if state.press.is_none()
             && state.previous.is_none()
             && !matches!(event, PlatformInput::MouseDown(_))
         {
-            return self.dispatch_event(event, cx);
+            return self.dispatch_scoped_event(event, cx);
         }
         let down = match &event {
             PlatformInput::MouseDown(event)
@@ -169,22 +169,22 @@ impl Window {
                         (movement.position - p.origin).magnitude() <= crate::DRAG_THRESHOLD
                     }) =>
             {
-                return self.dispatch_event(event, cx);
+                return self.dispatch_scoped_event(event, cx);
             }
             PlatformInput::MousePressure(pressure) if pressure.stage != PressureStage::Force => {
-                return self.dispatch_event(event, cx);
+                return self.dispatch_scoped_event(event, cx);
             }
             _ => {
                 self.cancel_control_click(cx);
-                return self.dispatch_event(event, cx);
+                return self.dispatch_scoped_event(event, cx);
             }
         };
         if state.observers.is_empty() || cx.active_drag.is_some() {
             self.cancel_control_click(cx);
-            return self.dispatch_event(event, cx);
+            return self.dispatch_scoped_event(event, cx);
         }
         state.accepting = true;
-        let result = self.dispatch_event(event, cx);
+        let result = self.dispatch_scoped_event(event, cx);
         let state = self.control_clicks.get_mut().unwrap();
         state.accepting = false;
         if cx.active_drag.is_some() {

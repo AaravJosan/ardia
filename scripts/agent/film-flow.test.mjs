@@ -622,7 +622,11 @@ test("late redraws cannot stand in for a missing sidebar transition", () => {
   assert.throws(() => motionIntervals("0 slot 0 dropped 0\n400 slot 24 dropped 0", motions, 0.35), /Ambiguous legacy/);
 });
 
-test("sidebar checks both bursts despite legacy writer lag and delayed input dispatch", async () => {
+for (const pattern of ["matching bursts", "continuous redraws", "extra burst"]) {
+  test(`sidebar compares timestamped frames with legacy ${pattern}`, () => checkSidebarComparison(pattern));
+}
+
+async function checkSidebarComparison(pattern) {
   assert.deepEqual(computeSyncOffsets({ beforeAnchorSec: 1.05, afterAnchorSec: 2.45, leadInSec: 0.35 }), {
     beforeTrimSec: 0.7,
     afterTrimSec: 2.1,
@@ -718,7 +722,12 @@ test("sidebar checks both bursts despite legacy writer lag and delayed input dis
           }
           if (method === "input" || method === "quit") {
             const timestamped = sideIndex === 2;
-            const lines = [0, ...info.inputSlots, ...(method === "quit" ? [currentSlot] : [])].map((slot) => {
+            let slots = [0, ...info.inputSlots, ...(method === "quit" ? [currentSlot] : [])];
+            if (!timestamped && method === "quit") {
+              if (pattern === "continuous redraws") slots = Array.from({ length: currentSlot + 1 }, (_, i) => i);
+              if (pattern === "extra burst") slots.splice(-1, 0, currentSlot - 12, currentSlot - 11);
+            }
+            const lines = slots.map((slot) => {
               const ms = slot * 1000 / DEFAULT_FPS;
               const stamp = timestamped ? ` capture_unix_ms ${info.firstFrameWallMs + Math.floor(ms)}` : "";
               return `${ms.toFixed(3)} slot ${slot} dropped 0${stamp}\n`;
@@ -747,10 +756,11 @@ test("sidebar checks both bursts despite legacy writer lag and delayed input dis
         }),
     });
 
+    const matched = pattern === "matching bursts";
     assert.deepEqual(motions, [
       [["collapse-sidebar", 550, 700], ["expand-sidebar", 1050, 1200]],
       [["collapse-sidebar", 1433, 1583], ["expand-sidebar", 1933, 2083]],
-    ]);
+    ].slice(matched ? 0 : 1));
     const sync = result.videos[0].sync;
     assert.equal(sync.anchorAction, "collapse-sidebar");
     assert.equal(sync.anchorOutputSec, 0.35);
@@ -758,6 +768,9 @@ test("sidebar checks both bursts despite legacy writer lag and delayed input dis
     assert.equal(sync.afterTrimSec, 1.083);
     assert.deepEqual(result.videos[0].motion.before.map((m) => m.firstCaptureAfterRequestMs), [null, null]);
     assert.ok(result.videos[0].motion.before.every((m) => m.inferred));
+    assert.ok(result.videos[0].motion.before.every((m) => m.coverage === (matched ? "inferred" : "unverified")));
+    if (!matched) assert.ok(result.videos[0].motion.before.every((m) => m.startSec === null && m.endSec === null));
+    assert.ok(result.videos[0].motion.after.every((m) => m.coverage === "verified"));
     assert.deepEqual(result.videos[0].motion.after.map((m) => m.firstCaptureAfterRequestMs), [133, 133]);
 
     const filterIdx = ffmpegCalls[0].indexOf("-filter_complex");
@@ -769,7 +782,7 @@ test("sidebar checks both bursts despite legacy writer lag and delayed input dis
     rmSync(work, { recursive: true, force: true });
     rmSync(fixtureHome, { recursive: true, force: true });
   }
-});
+}
 
 test("page overlay keyframes follow both recordings' actions despite unequal RPC delays", async () => {
   const home = makeShortFixtureHome();

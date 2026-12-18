@@ -224,6 +224,55 @@ test("crossing UTC midnight backwards follows yesterday without replaying either
   assert.deepEqual(lines.map((s) => s.slice(0, 13)), ["23:59:59.000Z", "00:00:00.001Z"]);
 });
 
+test("revisiting days after a clock correction preserves cursors and retained record identities", (t) => {
+  const { dir, reader, lines, advance } = fixture(t);
+  mkdirSync(dir);
+  const twoDays = 2 * 86400000;
+  const now = start + 5000;
+  const current = join(dir, "2026-12-19.jsonl");
+  const older = join(dir, "2026-12-17.jsonl");
+  const history = record(now - 1);
+  const pending = record(now, { activity: "keyboard" });
+  writeFileSync(current, history + pending.slice(0, -1));
+  writeFileSync(older, record(now - twoDays));
+  advance(5000);
+  const scan = reader();
+  advance(-twoDays);
+  scan();
+  advance(twoDays);
+  scan();
+  assert.deepEqual(lines, []);
+  appendFileSync(current, "\n");
+  scan();
+  appendFileSync(older, record(now - twoDays - 1, { activity: "scroll" }));
+  advance(-twoDays);
+  scan();
+  writeFileSync(current + ".tmp", history + pending + record(now - 2, { activity: "drag" }));
+  renameSync(current + ".tmp", current);
+  advance(twoDays);
+  scan();
+  scan();
+  assert.deepEqual(lines.map((line) => line.split("  ")[1].split(" ")[0]), ["keyboard", "scroll", "drag"]);
+});
+
+test("an evicted log becomes the baseline on return and accepts subsequent earlier records", (t) => {
+  const { dir, file, reader, lines, advance } = fixture(t);
+  mkdirSync(dir);
+  writeFileSync(file, record(start));
+  const scan = reader();
+  for (let i = 0; i < 10; i++) {
+    advance(-86400000);
+    scan();
+  }
+  advance(10 * 86400000);
+  scan();
+  assert.deepEqual(lines, []);
+  appendFileSync(file, record(start - 1, { activity: "pointer" }));
+  scan();
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /pointer/);
+});
+
 test("a record completed across a clock correction is delivered once", (t) => {
   const { dir, file, reader, lines, advance } = fixture(t);
   mkdirSync(dir);

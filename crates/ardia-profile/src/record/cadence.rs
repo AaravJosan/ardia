@@ -292,7 +292,8 @@ struct EarlyDisplay {
 
 #[derive(Default)]
 struct Stream {
-    demand: Option<(Demand, u64)>,
+    active: bool,
+    last_slow_report: Option<(Demand, u64)>,
     generation: u32,
     pending: [Option<(usize, Demand)>; IN_FLIGHT],
     early: Option<EarlyDisplay>,
@@ -359,7 +360,6 @@ impl Stream {
                         FrameActivity::Scroll
                             | FrameActivity::ProfileSwipe
                             | FrameActivity::TabDrag
-                            | FrameActivity::Pointer
                             | FrameActivity::Gesture
                             | FrameActivity::Drag
                     )))
@@ -444,7 +444,8 @@ impl FrameCadence {
     pub fn end_demand(&self) {
         if let Some(mut stream) = self.try_stream() {
             stream.early = None;
-            if stream.demand.take().is_some() {
+            stream.last_slow_report = None;
+            if std::mem::take(&mut stream.active) {
                 stream.generation = stream.generation.wrapping_add(1);
             }
         }
@@ -502,18 +503,18 @@ impl FrameCadence {
             period,
             at_ns,
         };
-        if demand.work_ns > budget_ns
-            && !stream.demand.is_some_and(|(prev, submitted)| {
-                prev.period == period
-                    && prev.budget_ns == budget_ns
-                    && prev.activity == activity
-                    && prev.work_ns > budget_ns
-                    && stamp.saturating_sub(submitted) < 100_000_000
-            })
+        stream.active = true;
+        if demand.work_ns <= budget_ns {
+            stream.last_slow_report = None;
+        } else if !stream.last_slow_report.is_some_and(|(prev, submitted)| {
+            prev.period == period
+                && prev.budget_ns == budget_ns
+                && prev.activity == activity
+                && stamp.saturating_sub(submitted) < 100_000_000
+        }) && self.enqueue(demand, activity, false, 0, 0)
         {
-            self.enqueue(demand, activity, false, 0, 0);
+            stream.last_slow_report = Some((demand, stamp));
         }
-        stream.demand = Some((demand, stamp));
         if let Some(id) = drawable {
             stream.queue(id, demand);
             if let Some(early) = stream.early.take() {
@@ -532,7 +533,7 @@ impl FrameCadence {
 
     pub fn displayed(&self, id: usize, at: Duration) {
         if let Some(mut stream) = self.try_stream()
-            && (stream.metal || stream.demand.is_none())
+            && (stream.metal || !stream.active)
             && at > stream.last_at
             && stream.early.as_ref().is_none_or(|early| early.at != at)
         {
@@ -584,9 +585,9 @@ impl FrameCadence {
         displayed: bool,
         gap_us: u64,
         missed: u64,
-    ) {
+    ) -> bool {
         if !REPORTING.load(Ordering::Acquire) {
-            return;
+            return false;
         }
         if let Some(mut events) = EVENTS.try_lock()
             && REPORTING.load(Ordering::Relaxed)
@@ -605,7 +606,9 @@ impl FrameCadence {
             if wake {
                 crate::wake_reporter();
             }
+            return true;
         }
+        false
     }
 }
 
@@ -1065,6 +1068,75 @@ mod tests {
             let row = fps_totals()[FrameSlot::Main as usize].total;
             assert_eq!((row.intervals, row.missed), (1, 1));
         }
+    }
+
+    #[test]
+    fn isolated_hover_redraws_do_not_create_demand_between_pointer_events() {
+        let _guard = crate::tests::GLOBALS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        record::reset_for_tests();
+        let clock = record::freeze_clock(1_000_000);
+        report_fps(true);
+        let cadence = FrameCadence::new(FrameSlot::Main);
+        let redraw = |activity, continuous| {
+            let now = clock.advance(Duration::from_millis(50));
+            cadence.submit_frame(
+                Some(Duration::from_nanos(16_666_667)),
+                activity,
+                continuous,
+                None,
+                (now..now, Duration::ZERO),
+                None,
+            );
+        };
+        redraw(FrameActivity::Pointer, false);
+        redraw(FrameActivity::Pointer, false);
+        assert!(take_fps_events(0).is_empty());
+        assert_eq!(fps_totals()[FrameSlot::Main as usize].total.intervals, 0);
+        for (activity, continuous) in [
+            (FrameActivity::Pointer, true),
+            (FrameActivity::Scroll, false),
+            (FrameActivity::Drag, false),
+        ] {
+            cadence.end_demand();
+            redraw(activity, continuous);
+            redraw(activity, continuous);
+            let events = take_fps_events(0);
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0].1["missed_refreshes"], 2);
+        }
+    }
+
+    #[test]
+    fn a_busy_queue_does_not_suppress_the_next_slow_frame() {
+        let _guard = crate::tests::GLOBALS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        record::reset_for_tests();
+        let clock = record::freeze_clock(1_000_000);
+        report_fps(true);
+        let cadence = FrameCadence::new(FrameSlot::Main);
+        let redraw = || {
+            let work = Duration::from_millis(20);
+            cadence.submit_frame(
+                Some(Duration::from_millis(10)),
+                FrameActivity::Keyboard,
+                false,
+                None,
+                (clock.now()..clock.advance(work), work),
+                None,
+            );
+        };
+        {
+            let _busy = EVENTS.lock();
+            redraw();
+        }
+        clock.advance(Duration::from_millis(60));
+        redraw();
+        assert_eq!(take_fps_events(0).len(), 1);
+        redraw();
+        assert!(take_fps_events(0).is_empty());
     }
 
     #[test]

@@ -34,6 +34,7 @@ const ms = (us) => (us / 1000).toFixed(2);
 const day = (at) => new Date(at).toISOString().slice(0, 10);
 const localBytes = 8 * 1024 * 1024;
 const maxIdentities = localBytes / 64;
+const localKeepDays = 7;
 
 function dataDir() {
   if (process.env.ARDIA_DATA_DIR) return process.env.ARDIA_DATA_DIR;
@@ -77,20 +78,21 @@ function diagnostic(line) {
 export function localReader(dir, emit, clock = Date.now) {
   const start = clock();
   const files = new Map();
-  let oldestScannedDay;
+  let latestDay;
   function scan() {
     const now = clock();
-    const yesterday = day(now - 86400000);
-    const tomorrow = day(now + 86400000);
-    for (const name of files.keys()) if (name < yesterday || name > tomorrow) files.delete(name);
-    for (const name of [yesterday, day(now)]) {
+    const today = day(now);
+    for (const name of [day(now - 86400000), today]) {
+      const prev = files.get(name);
+      files.delete(name);
+      files.set(name, prev ?? {});
+      const seedHistory = !prev && latestDay !== undefined && name <= latestDay;
       let fd;
       try {
         fd = openSync(join(dir, `${name}.jsonl`), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         const stat = fstatSync(fd);
         if (!stat.isFile()) continue;
         const { ino, dev, size, mtimeMs } = stat;
-        const prev = files.get(name);
         const same = prev?.ino === ino && prev.dev === dev;
         if (same && size === prev.size && mtimeMs === prev.mtimeMs) continue;
         const append = same && size > prev.size;
@@ -107,7 +109,7 @@ export function localReader(dir, emit, clock = Date.now) {
           if (!record || record.at < midnight || record.at >= midnight + 86400000) continue;
           const key = hash("sha256", line);
           if (seen.size < maxIdentities || seen.has(key)) seen.set(key, (seen.get(key) ?? 0) + 1);
-          if (oldestScannedDay ? name < oldestScannedDay : record.at <= start || record.at > readAt) continue;
+          if (seedHistory || (!latestDay && (record.at <= start || record.at > readAt))) continue;
           const retained = replay?.get(key);
           if (retained) {
             replay.set(key, retained - 1);
@@ -122,7 +124,14 @@ export function localReader(dir, emit, clock = Date.now) {
         if (fd !== undefined) closeSync(fd);
       }
     }
-    oldestScannedDay = yesterday;
+    if (!latestDay || today > latestDay) latestDay = today;
+    let identities = 0;
+    for (const cursor of files.values()) identities += cursor.seen?.size ?? 0;
+    for (const [name, cursor] of files) {
+      if (files.size <= localKeepDays + 2 && identities <= 2 * maxIdentities) break;
+      identities -= cursor.seen?.size ?? 0;
+      files.delete(name);
+    }
   }
   scan();
   return scan;
