@@ -160,6 +160,30 @@ test("Settings uses shared Design System controls and themed values", () => {
   }
 });
 
+function rawSettingsMenu(path, text) {
+  let code = maskLiterals(production(text));
+  if (path === `${ui}/settings/fitted_menu.rs`) {
+    const show = rustFns(code).find((fn) => fn.name === "show")?.body ?? "";
+    const guarded = /host\.native_menus\(\)\s*&&\s*let Some\(reply\) = host\.show_menu\(/;
+    if (show.includes("popup.update(")) code = code.replace(show, show.replace(guarded, ""));
+  }
+  if (path === `${ui}/settings/sync_sheets.rs`) {
+    const sync = rustFns(code).find((fn) => fn.name === "show_menu")?.body ?? "";
+    code = code.replace(sync, sync.replace(/view\.host\.show_menu\(items\)/, ""));
+  }
+  return /\.\s*show_menu\s*\(/.test(code);
+}
+
+test("Settings and theme editors route native menus through the fitted fallback", () => {
+  const editors = ["theme_editor", "ntp/personalize", "onboarding/mod"].map((name) => `${ui}/${name}.rs`);
+  const paths = [...rust(`${ui}/settings`), ...rust(`${ui}/theme_editor`), ...editors];
+  const raw = "fn open() { view.host\n    .show_menu(items); }";
+  assert.ok(rawSettingsMenu(`${ui}/settings/fitted_menu.rs`, raw));
+  assert.ok(rawSettingsMenu(`${ui}/settings/sync_sheets.rs`, raw));
+  assert.deepEqual(paths.filter((path) => rawSettingsMenu(path, read(path))), [],
+    "Use Popup::show so hosts without native menus still get a choice");
+});
+
 const settingsTargets = () => {
   const rows = read(`${ui}/settings/rows.rs`);
   const navigation = read(`${ui}/settings/navigation.rs`);
@@ -226,7 +250,7 @@ test("shared control functions require a rendered gallery example", () => {
     ["multiline_field_box", "multiline_text_field("], ["keyboard_only", "Segmented::new("],
     ["keycap", "KeyCap::new("], ["badge", "Badge::new("],
     ["surface", "popover_panel("], ["hover_card", "hover_card_surface("],
-    ["panel_triangle_glass", "site_controls_panel("],
+    ["popover", "pointed_popover("],
   ]);
   for (const [name, parent] of via) {
     assert.ok(names.has(name), "remove stale gallery mapping for " + name);
@@ -550,8 +574,106 @@ test("the wall-clock pattern catches sleeps, elapsed reads and Instant::now", ()
   assert.doesNotMatch("let a = motion_clock::now(); motion_clock::since(a);", wallClock);
 });
 
-test("the tour, onboarding and top-strip motion tests step the motion clock instead of the wall clock", () => {
-  const paths = [`${ui}/onboarding/tour.rs`, `${ui}/tests/tool_tour.rs`, `${ui}/tests/onboarding_swipe.rs`, `${ui}/tests/pinned_folder_minus.rs`, `${ui}/tests/split_pane_replace.rs`, `${ui}/tests/strip_modes.rs`];
+const engine = "crates/ardia-engine/src";
+const telemetry = "crates/ardia-telemetry/src";
+const SUBSECOND_POLL_MS = 1000;
+const timerDuration = String.raw`(?:std::time::)?Duration::from_(millis|secs|micros)\(\s*([\d_]+)\s*\)`;
+const durationConst = new RegExp(String.raw`\bconst\s+(\w+)\s*:\s*(?:std::time::)?Duration\s*=\s*${timerDuration}`, "g");
+const executorTimer = new RegExp(String.raw`(?:\.timer|\bTimer::after|\btokio::time::(?:sleep|interval))\(\s*(?:${timerDuration}|(?:\w+::)*([A-Z][A-Z0-9_]+))\s*\)`, "g");
+const durationMs = (unit, count) => ({ micros: 0.001, millis: 1, secs: 1000 })[unit] * Number(count.replace(/_/g, ""));
+
+function durationConsts(code) {
+  return new Map([...code.matchAll(durationConst)].map((m) => [m[1], durationMs(m[2], m[3])]));
+}
+
+function sharedDurationConsts(codes) {
+  const shared = new Map();
+  for (const code of codes) {
+    for (const [name, ms] of durationConsts(code)) shared.set(name, shared.has(name) && shared.get(name) !== ms ? null : ms);
+  }
+  return shared;
+}
+
+function braceBlockEnd(code, open) {
+  for (let at = open, depth = 0; at < code.length; at++) {
+    if (code[at] === "{") depth++;
+    else if (code[at] === "}" && --depth === 0) return at;
+  }
+  return code.length;
+}
+
+function subsecondPollingLoops(code, shared = new Map()) {
+  const local = durationConsts(code);
+  const seen = new Set();
+  const found = [];
+  for (const loop of code.matchAll(/\b(?:loop\s*\{|while\b[^{;]*\{)/g)) {
+    const open = loop.index + loop[0].length - 1;
+    const body = code.slice(open, braceBlockEnd(code, open));
+    for (const timer of body.matchAll(executorTimer)) {
+      const at = open + timer.index;
+      if (seen.has(at)) continue;
+      seen.add(at);
+      const ms = timer[3] ? (local.get(timer[3]) ?? shared.get(timer[3])) : durationMs(timer[1], timer[2]);
+      if (ms == null || ms >= SUBSECOND_POLL_MS) continue;
+      const before = code.slice(0, at);
+      const owner = matches(before, /\bfn\s+(\w+)\s*(?=[(<])/g).at(-1) ?? "<module>";
+      found.push({ owner, line: before.split("\n").length });
+    }
+  }
+  return found;
+}
+
+test("idle app, UI, engine and sync code never polls an executor timer faster than once a second", () => {
+  const approved = {
+    "crates/ardia-app/src/shell/pump.rs#keep_pumping": 1,
+    "crates/ardia-ui/src/plugins/inspector/view.rs#new": 1,
+    "crates/ardia-ui/src/primitives/text_input.rs#drag_select_to": 1,
+    "crates/ardia-ui/src/sidebar/drag.rs#auto_scroll": 1,
+    "crates/ardia-ui/src/sidebar/drag.rs#retarget_after_relift": 1,
+    "crates/ardia-ui/src/window/browser_window.rs#cover_then_toggle": 1,
+    "crates/ardia-ui/src/window/browser_window.rs#wait_for_page_focus": 1,
+  };
+  const paths = [app, ui, engine, sync, webkit, telemetry].flatMap(rust);
+  const codes = new Map(paths.map((path) => [path, production(read(path))]));
+  const shared = sharedDurationConsts(codes.values());
+  const found = new Map();
+  for (const [path, code] of codes) {
+    for (const { owner, line } of subsecondPollingLoops(code, shared)) {
+      const key = `${path}#${owner}`;
+      found.set(key, [...(found.get(key) ?? []), line]);
+    }
+  }
+  const extra = [...found].filter(([key, lines]) => (approved[key] ?? 0) !== lines.length);
+  assert.deepEqual(extra.map(([key, lines]) => `${key} at line(s) ${lines.join(", ")}`), [],
+    "wake on the event itself (a channel, a notify, a platform callback), or poll no faster than once a second with the slowest pace the feature allows");
+  assert.deepEqual(Object.keys(approved).filter((key) => !found.has(key)), [], "remove unused polling exemptions");
+});
+
+test("the polling rule rejects short executor timers in loops and allows slow or one-shot ones", () => {
+  const polling = "const POLL: Duration = Duration::from_millis(250);\nfn watch(cx: &mut App) {\n    loop {\n        cx.background_executor().timer(POLL).await;\n    }\n}\n";
+  assert.deepEqual(subsecondPollingLoops(polling), [{ owner: "watch", line: 4 }]);
+  const literal = "fn watch() {\n    while alive() {\n        executor.timer(Duration::from_millis(16)).await;\n    }\n}\n";
+  assert.deepEqual(subsecondPollingLoops(literal), [{ owner: "watch", line: 3 }]);
+  const shared = "fn watch() {\n    loop {\n        smol::Timer::after(super::TICK).await;\n    }\n}\n";
+  assert.deepEqual(subsecondPollingLoops(shared, new Map([["TICK", 100]])), [{ owner: "watch", line: 3 }]);
+  assert.deepEqual(subsecondPollingLoops(polling.replace("from_millis(250)", "from_secs(5)")), []);
+  assert.deepEqual(subsecondPollingLoops("fn once() {\n    executor.timer(Duration::from_millis(16)).await;\n}\n"), []);
+});
+
+test("the tour, onboarding, toolbar and tab motion tests step the motion clock instead of the wall clock", () => {
+  const paths = [
+    "onboarding/tour.rs",
+    "tests/tool_tour.rs",
+    "tests/onboarding_swipe.rs",
+    "tests/pinned_folder_minus.rs",
+    "tests/split_pane_replace.rs",
+    "tests/strip_modes.rs",
+    "tests/toolbar_motion.rs",
+    "tests/toolbar_peek.rs",
+    "tests/sidebar_scroll_clip.rs",
+    "tests/stationary_dock.rs",
+    "tests/stationary_strip.rs",
+  ].map((path) => `${ui}/${path}`);
   const offenders = paths.filter((path) => wallClock.test(withoutComments(read(path))));
   assert.deepEqual(offenders, [], "use motion_clock::step_by_hand and motion_clock::advance so a loaded machine cannot move the card between a click's aim and its press");
 });
@@ -619,10 +741,13 @@ function attributesBefore(text) {
   return attributes;
 }
 
+const rustFnQualifiers = String.raw`(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+(?:"[^"]*"\s+)?)?`;
+const rustFnDeclaration = new RegExp(String.raw`^\s*${rustFnQualifiers}fn\s+(\w+)`);
+
 function rustFns(code) {
   const lines = code.split("\n");
   const starts = lines.flatMap((line, at) => {
-    const named = /^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)/.exec(line);
+    const named = rustFnDeclaration.exec(line);
     return named ? [{ name: named[1], at }] : [];
   });
   return starts.map(({ name, at }, index) => {
@@ -2188,7 +2313,7 @@ const designRules = {
   "hand-state-fill": "a hand-written hover or press fill (.hover/.active/.group_hover with .bg); use ListRow, IconButton (.fills), PushButton, PillButton, or hover_fill_layer(p.row_hover, ..) so the fill, motion and press state stay shared",
   "raw-spacing": "a raw padding, margin or gap; use px(spacing(space::XXS..HUGE)) from crate::primitives::tokens or the primitive's own padding",
   "literal-wash": "a literal alpha (.opacity(0.4), .with_alpha(0.3), white(0.1)); use DISABLED_OPACITY or the opacity scale in crate::primitives::tokens, or a semantic wash role on Palette, so washes stay shared across light, dark and High Contrast",
-  "restyled-primitive": "a shared primitive restyled through a variable, a helper that returns it, or a .when/.when_some/.map closure (|t| t.bg(..)); pick a variant or size, or add the look to the primitive as a variant, so one fix reaches every caller",
+  "restyled-primitive": "a shared primitive restyled through a variable, a helper, a builder closure, or a conditional state style; pick a variant or size, or add the look to the primitive as a variant, so one fix reaches every caller",
   "hand-text-style": "a text_size chain whose size and weight (or size and line height) equal a TextRole; use TextRole::<Role>.apply(el) from crate::primitives::tokens::typography",
   "hand-text-pair": "a text_size and font_weight pair built by hand; use a TextRole, or add the role to TextRole when no role fits",
   "hand-built-card-or-pill": "a hand-built group card, pill or empty line (warning-level heuristic); use list::group_box (or group_well) for a bordered group card, Badge for a text pill, list::empty_line for a quiet empty message",
@@ -2299,15 +2424,23 @@ function primitiveHelpers(code) {
   return fnBodies(code).filter(({ signature }) => primitiveHelper.test(signature.trim())).map(({ name }) => name);
 }
 
+function conditionalStateStyle({ name, args }) {
+  if (!/^(?:active|hover|group_active|group_hover|focus|in_focus|focus_visible|drag_over|group_drag_over)$/.test(name)) return false;
+  const start = name.startsWith("group_") ? chainBounds(args, 0, 0)[1] + 1 : 0;
+  return /^\s*(?:move\s+)?\|[^|]*\|[\s\S]*\b(?:if|match)\b/.test(args.slice(start));
+}
+
 function restyledPrimitives(code, helpers = primitiveHelpers(code)) {
   const helper = helpers.length ? `|${helpers.join("|")}` : "";
   const root = new RegExp(String.raw`(?<![\w:.])(?:(${primitiveCtor})${helper})\s*\(`, "g");
   const hits = new Set();
   const restyles = (from, to, ownChain) => {
     const calls = chainCalls(code.slice(from, to));
-    if (!ownChain) calls.filter(({ name }) => restyleMethod.test(name)).forEach((call) => hits.add(from + call.at));
+    for (const call of calls) {
+      if ((!ownChain && restyleMethod.test(call.name)) || conditionalStateStyle(call)) hits.add(from + call.at);
+    }
     for (const call of closureCalls(calls, from)) {
-      if (restyleMethod.test(call.name)) hits.add(call.at);
+      if (restyleMethod.test(call.name) || conditionalStateStyle(call)) hits.add(call.at);
     }
   };
   const fns = fnBodies(code);
@@ -2559,6 +2692,28 @@ test("the design ratchet catches hand-built controls and ignores tokens, primiti
   assert.match(washed[0], /literal-wash: a\.rs has 5, the baseline allows 4 \(lines 6, 9, 9, 10, 12\): .*opacity scale/);
 });
 
+test("the design ratchet catches conditional state styles on the primitive's own chain", () => {
+  const found = designFindings([
+    "TabControl::action(id, label, h, radius)",
+    "    .active(move |s| if on { pressed_scale(s, press_scale::ICON) } else { s })",
+    "    .hover(|s| { match tone { Hot => s.bg(fill), _ => s } })",
+    "    .group_hover(group, move |s| if let Some(ink) = ink { s.text_color(ink) } else { s })",
+    "    .group_active(group, |s| match mode { On => press(s), _ => s })",
+    "    .focus(|s| s.border_color(if on { accent } else { muted }))",
+    "    .in_focus(|s| if on { s.shadow_sm() } else { s })",
+    "    .focus_visible(|s: StyleRefinement| if on { ring(s) } else { s })",
+    "    .drag_over::<Paths>(move |s, paths, _, _| if accepts(paths) { highlight(s) } else { s })",
+    "    .group_drag_over::<Paths>(group, |s| { if on { highlight(s) } else { s } });",
+    "TabControl::action(id, label, h, radius).when(ready, |t| t.group_hover(group, |s| if on { glow(s) } else { s }));",
+    "PushButton::card_face(div(), false, &p).drag_over::<Paths>(move |s, _, _, _| s.bg(selected));",
+    "TabControl::action(id, label, h, radius).group_hover(if on { a } else { b }, |s| s);",
+    "TabControl::action(id, label, h, radius).hover(|s| paint(s, \"if match\"));",
+    "TabControl::action(id, label, h, radius).on_hover(|on, _, _| if *on { notify() });",
+    "TabControl::action(id, label, h, radius).child(div().active(|s| if on { press(s) } else { s }));",
+  ].join("\n"));
+  assert.deepEqual(found["restyled-primitive"], [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+});
+
 test("the design ratchet catches restyled primitives, hand-built text styles, cards, pills and empty lines", () => {
   const sample = [
     "fn chip(c: &Chrome) -> IconButton {",
@@ -2622,3 +2777,127 @@ if (process.argv.includes("--update-design-baseline")) {
   console.log(`wrote ${designBaselinePath}`);
   process.exit(0);
 }
+
+const pluginUpdatePaths = [
+  `${app}/plugins/v3/manager_updates.rs`,
+  `${app}/plugins/v3/manager_upgrade.rs`,
+  `${app}/plugins/v3/manager_catalog.rs`,
+  `${app}/plugins/v3/manager_delivery.rs`,
+  `${app}/plugins/v3/official.rs`,
+  `${app}/plugins/v3/migrate.rs`,
+  `${app}/plugins/after_update.rs`,
+];
+const turnsPluginOff = /\bturn_off\s*\(|\.disable\s*\(\s*\)|Activation::Disabled|\bset_toggle\s*\(|\bset_grant\s*\(|AccessToggle::Enabled\s*,\s*false|\bforget\s*\(\s*name\s*\)/;
+const pluginOffExemptions = { uninstall_official_locked: /\bforget\s*\(\s*name\s*\)/ };
+
+function pluginUpdateTurnOffs(source) {
+  const code = maskLiterals(production(source));
+  return rustFns(code).flatMap(({ name, body }) => body.split("\n").flatMap((line) => {
+    const hit = turnsPluginOff.exec(line);
+    if (!hit || pluginOffExemptions[name]?.test(hit[0])) return [];
+    return [`${name}: ${line.trim()}`];
+  }));
+}
+
+function callersOf(paths, call, source = read) {
+  const pattern = new RegExp(String.raw`(?<!fn\s)\b${call}\s*\(`);
+  return paths.flatMap((path) => rustFns(maskLiterals(production(source(path))))
+    .filter(({ body }) => pattern.test(body.replace(new RegExp(String.raw`^\s*${rustFnQualifiers}fn\s+${call}\b`), "")))
+    .map(({ name }) => `${path.replace(`${app}/`, "")}#${name}`));
+}
+
+test("browser-update plugin updates never turn an enabled plugin off", () => {
+  assert.deepEqual(pluginUpdatePaths.flatMap((path) => pluginUpdateTurnOffs(read(path)).map((hit) => `${path}: ${hit}`)), [],
+    "a plugin update keeps every enabled plugin enabled; only the user's toggle or an uninstall turns one off");
+});
+
+test("an intact official copy Ardia installed keeps running after a browser update moves its pin", () => {
+  const trusted = functionBody(production(read(`${app}/plugins/v3/official.rs`)), "trusted_copy");
+  assert.ok(trusted, "trusted_copy exists");
+  assert.doesNotMatch(trusted, /\.trusts\s*\(/, "a pin bump must not stop the copy that still matches its receipt before its update lands");
+});
+
+test("the plugin turn-off rule rejects every way an update could switch a plugin off", () => {
+  const offenders = [
+    "fn a() { book.turn_off(id); }",
+    "fn b() { grants.disable(); }",
+    "fn c() { let x = Activation::Disabled; }",
+    "fn d() { self.set_toggle(id, AccessToggle::Enabled, false, \"\"); }",
+    "fn e() { self.set_grant(id, AccessToggle::Enabled, false); }",
+    "fn f() { self.write_book(|book| book.forget(name)); }",
+  ];
+  for (const source of offenders) assert.equal(pluginUpdateTurnOffs(source).length, 1, source);
+  assert.deepEqual(pluginUpdateTurnOffs("fn uninstall_official_locked() { book.forget(name); }"), []);
+  assert.deepEqual(pluginUpdateTurnOffs("async fn h() { book.turn_off(id); }"), ["h: async fn h() { book.turn_off(id); }"]);
+  assert.deepEqual(pluginUpdateTurnOffs("pub(super) async unsafe fn i() {\n    grants.disable();\n}"), ["i: grants.disable();"]);
+  assert.deepEqual(pluginUpdateTurnOffs("pub async fn uninstall_official_locked() {\n    book.forget(name);\n    book.turn_off(id);\n}"), ["uninstall_official_locked: book.turn_off(id);"]);
+  assert.deepEqual(pluginUpdateTurnOffs("async fn uninstall_official() {\n    book.forget(name);\n}"), ["uninstall_official: book.forget(name);"]);
+  assert.deepEqual(pluginUpdateTurnOffs("fn g() { book.turn_on_with_access(&manifest); }"), []);
+});
+
+test("browser-update plugin updates run once from the plugin start thread under consent", () => {
+  const paths = rust(app);
+  assert.deepEqual(callersOf(paths, "update_plugins_for_browser"), ["plugins/v3/manager.rs#start"]);
+  assert.deepEqual(callersOf(paths, "update_officials_at_start"), ["plugins/v3/manager_upgrade.rs#update_plugins_for_browser"]);
+  assert.deepEqual(callersOf(paths, "upgrade_legacy_officials"), ["plugins/v3/manager_updates.rs#update_officials_at_start"]);
+  const background = functionBody(production(read(`${app}/plugins/v3/mod.rs`)), "start_in_background");
+  assert.ok(background, "start_in_background exists");
+  assert.match(background, /crate::counted::thread_under\(\s*"ardia-plugins-v3-start",\s*crate::counted::token\(\),\s*move \|\| \{[^}]*\}\s*manager\.start\(\)\s*\},\s*\);/);
+  assert.match(background, /manager\.start\(\)/);
+  const starts = paths.flatMap((path) => (production(read(path)).match(/\bmanager\.start\(\)/g) ?? []).map(() => path));
+  assert.deepEqual(starts, [`${app}/plugins/v3/mod.rs`], "the v3 manager starts only on its counted background thread");
+});
+
+test("the plugin update caller rule sees direct calls and ignores the definition", () => {
+  const sources = {
+    "a.rs": "fn start() { self.update_plugins_for_browser(v); }\nfn update_plugins_for_browser() {}\n",
+    "b.rs": "fn elsewhere() { manager.update_plugins_for_browser(v); }\n",
+    "c.rs": "async fn extra() { manager.update_plugins_for_browser(v); }\npub(crate) async fn update_plugins_for_browser() {}\n",
+  };
+  assert.deepEqual(callersOf(Object.keys(sources), "update_plugins_for_browser", (path) => sources[path]), ["a.rs#start", "b.rs#elsewhere", "c.rs#extra"]);
+});
+
+const appActivations = /"NSWorkspaceDidActivateApplicationNotification"/g;
+const launchServicesQueries = /\b(?:activationPolicy|processIdentifier|bundleIdentifier|bundleURL|executableURL|localizedName|isTerminated|ownsMenuBar|LSCopy\w*|URLs?ForApplications?ToOpenURL)\b|\.(?:pid|regular|latest_other\w*)\(\)/;
+
+function launchServicesOnActivation(path, source) {
+  const uncommented = withoutComments(source);
+  const code = maskLiterals(uncommented);
+  const fns = fnBodies(code);
+  const byName = Map.groupBy(fns, (fn) => fn.name);
+  const found = [];
+  for (const match of uncommented.matchAll(appActivations)) {
+    const start = innermostFn(fns, match.index);
+    if (!start) continue;
+    const seen = new Set([start]);
+    const queue = [start];
+    while (queue.length) {
+      const fn = queue.shift();
+      if (launchServicesQueries.test(fn.body)) found.push(`${path}: ${start.name} reaches ${fn.name}`);
+      for (const [name] of fn.body.matchAll(/\b\w+\b/g)) {
+        for (const callee of byName.get(name) ?? []) {
+          if (!seen.has(callee)) {
+            seen.add(callee);
+            queue.push(callee);
+          }
+        }
+      }
+    }
+  }
+  return [...new Set(found)];
+}
+
+test("app activation observers never read the activated app from LaunchServices on the main thread", () => {
+  const found = [app, webkit, ui].flatMap((dir) => rust(dir).map((path) => launchServicesOnActivation(path, production(read(path))))).flat();
+  assert.deepEqual(found, [], "keep the activated app in little_handoff::recent::RecentApps and read it only when a link or hand-back needs it");
+});
+
+test("the activation LaunchServices rule follows observers into helpers and ignores unrelated code", () => {
+  const observer = (handler) => `fn observe() {\n    let block = RcBlock::new(|note| ${handler});\n    observe_forever(Center::Workspace, "NSWorkspaceDidActivateApplicationNotification", Queue::Main, &block);\n}\n`;
+  const policy = "fn is_other(app: &AnyObject) -> bool {\n    let policy: isize = unsafe { msg_send![app, activationPolicy] };\n    policy == 0\n}\n";
+  assert.deepEqual(launchServicesOnActivation("a.rs", observer("note_active(note)") + "fn note_active(app: &AnyObject) {\n    if is_other(app) {}\n}\n" + policy), ["a.rs: observe reaches is_other"]);
+  assert.deepEqual(launchServicesOnActivation("b.rs", observer("h.recent.latest_other_regular()")), ["b.rs: observe reaches observe"]);
+  assert.deepEqual(launchServicesOnActivation("e.rs", observer("if app.pid() > 0 { h.recent.activated(app) }")), ["e.rs: observe reaches observe"]);
+  assert.deepEqual(launchServicesOnActivation("c.rs", observer("h.recent.activated(app, now)") + "fn app_for_link() {\n    is_other(app);\n}\n" + policy), []);
+  assert.deepEqual(launchServicesOnActivation("d.rs", observer("note_active(note)") + "fn note_active(app: Retained<AnyObject>) {\n    with(|h| h.recent.activated(app));\n}\n// activationPolicy processIdentifier\n"), []);
+});

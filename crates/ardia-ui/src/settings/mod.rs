@@ -201,6 +201,7 @@ pub struct SettingsWindowView {
     menu_return: Option<FocusHandle>,
     pub(crate) system: rows::System,
     pub(crate) login: Option<crate::host::LoginItemState>,
+    pub(crate) popup: Entity<fitted_menu::Popup>,
     pub(crate) menu: Option<SharedString>,
     pub(crate) profile: Option<ardia_state::ProfileId>,
     pub(crate) selected_result: usize,
@@ -424,6 +425,7 @@ impl SettingsWindowView {
             menu_return: None,
             system: rows::System::default(),
             login: None,
+            popup: cx.new(|_| fitted_menu::Popup::default()),
             menu: None,
             profile: requested.as_ref().and_then(|d| d.profile.clone()),
             selected_result: 0,
@@ -1307,9 +1309,16 @@ impl SettingsWindowView {
             NativeMenuItem::separator(),
             NativeMenuItem::new("delete", "Delete Profile…", "trash").enabled(!only),
         ]);
-        let Some(choice) = self.host.show_menu(items) else {
-            return;
-        };
+        let trigger = gpui::Bounds::new(window.mouse_position(), gpui::Size::default());
+        let choice = fitted_menu::Popup::show(
+            &self.popup,
+            self.host.as_ref(),
+            items,
+            trigger,
+            self.look.p,
+            window,
+            cx,
+        );
         cx.spawn_in(window, async move |view, cx| {
             let Ok(Some(choice)) = choice.await else {
                 return;
@@ -2287,6 +2296,7 @@ impl SettingsWindowView {
                     .child(pane.label());
                 div()
                     .debug_selector(move || format!("settings-pane:{}", pane.title()))
+                    .block_mouse_except_scroll()
                     .flex_none()
                     .text_size(px(type_size::body()))
                     .text_color(p.text)
@@ -2336,6 +2346,7 @@ impl SettingsWindowView {
             let key = SharedString::from(format!("settings-keys:{id}"));
             div()
                 .debug_selector(move || format!("settings-keys:{id}"))
+                .block_mouse_except_scroll()
                 .flex_none()
                 .child(
                     ListRow::new(key, &p)
@@ -2398,6 +2409,7 @@ impl SettingsWindowView {
                 .then(|| crate::primitives::fade_label::without_orphan(crate::i18n::t(row.needs)));
             div()
                 .debug_selector(move || format!("settings-result:{}", row.id))
+                .block_mouse_except_scroll()
                 .flex_none()
                 .child(
                     ListRow::new(
@@ -2538,7 +2550,7 @@ impl SettingsWindowView {
 
     fn nav(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
         let searching = !self.query.trim().is_empty();
-        div()
+        crate::sidebar::header::window_drag(div())
             .id("settings-nav")
             .bg(self.look.p.canvas().blend(self.look.p.group_fill))
             .flex_none()
@@ -2706,17 +2718,6 @@ impl SettingsWindowView {
                     },
                 ))
             })
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .w(px(NAV_WIDTH))
-                    .h(px(TITLEBAR))
-                    .on_mouse_down(MouseButton::Left, |event, window, _| {
-                        crate::sidebar::header::titlebar_press(event, window)
-                    }),
-            )
             .child(self.nav(window, cx))
             .child(crate::primitives::shapes::Divider::vertical(&p).thick())
             .child(
@@ -2756,6 +2757,7 @@ impl SettingsWindowView {
             .children(subpages::sheet(self, cx))
             .children(sync_sheets::sheet(self, cx))
             .child(self.people.clone())
+            .child(self.popup.clone())
             .map(|root| crate::window::client_frame::decorate(root, window))
     }
 }

@@ -1009,6 +1009,15 @@ impl BrowserWindowView {
         if self.removed {
             return;
         }
+        if !Arc::ptr_eq(&self.state.windows, &next.windows)
+            && let Some(before) = self.state.window(self.window_id.as_str())
+            && let Some(after) = next.window(self.window_id.as_str())
+            && before.profile_id != after.profile_id
+            && next.profile_order.contains(&before.profile_id)
+            && next.profile_order.contains(&after.profile_id)
+        {
+            crate::primitives::haptics::space_switch_tick();
+        }
         let previous_page = self
             .state
             .active_tab(self.window_id.as_str())
@@ -1129,9 +1138,6 @@ impl BrowserWindowView {
             let from = order.iter().position(|p| *p == self.shown_profile);
             let to = order.iter().position(|p| *p == browser.profile_id);
             self.shown_profile = browser.profile_id.clone();
-            if from.is_some() && to.is_some() {
-                crate::primitives::haptics::space_switch_tick();
-            }
             crate::press_telemetry::profile_switched(&browser, self.state.profiles.len(), window);
             crate::sidebar::drag::note_profile_shown(self.window_id.as_str(), &browser.profile_id);
             let animate = !self.reduce_motion(cx);
@@ -4049,9 +4055,13 @@ impl BrowserWindowView {
         let full = self.window_full_screen(window);
         self.full_screen_counts
             .note(page.as_ref(), entry_kind(takes_window, full));
-        let step =
-            self.page_full_screen
-                .step(page.as_ref(), takes_window, full, motion_clock::now());
+        let step = self.page_full_screen.step(
+            page.as_ref(),
+            takes_window,
+            full,
+            motion_clock::now(),
+            || self.host.can_exit_page_full_screen(window),
+        );
         use crate::window::page_full_screen::Step;
         match step {
             Step::Stay => {}
@@ -4162,8 +4172,10 @@ impl BrowserWindowView {
                         1,
                     );
                 }
-                let moved =
-                    transitions != started_transitions || page.is_some() != on || other_page;
+                let moved = transitions != started_transitions
+                    || page.is_some() != on
+                    || other_page
+                    || (!on && !view.host.can_exit_page_full_screen(window));
                 match view.cover_turns.finish(turn, moved) {
                     CoverOutcome::Apply => {}
                     CoverOutcome::Retry => {
@@ -4182,6 +4194,9 @@ impl BrowserWindowView {
                     }
                 }
                 let toggles = view.window_full_screen(window) != on;
+                if !on && toggles {
+                    view.host.will_exit_page_full_screen();
+                }
                 view.set_window_full_screen(on, window, cx);
                 if on && toggles {
                     view.cover_turns.count_window_start(motion_clock::now());
@@ -5290,27 +5305,24 @@ impl BrowserWindowView {
         }
     }
 
-    fn other_pane_marks(&self, c: &Chrome, page: Rect, active: &TabId) -> Vec<AnyElement> {
+    fn other_pane_marks(
+        &self,
+        c: &Chrome,
+        page: Rect,
+        active: &TabId,
+        stage: &crate::window::overlay_stage::OverlayStage,
+    ) -> Vec<AnyElement> {
         self.shown_split_panes()
             .into_iter()
             .filter(|tab| tab != active)
             .filter_map(|tab| {
-                let overlay = self.host.page_overlay(&tab);
-                let marks = crate::window::page_overlays::pane_marks(
+                crate::window::page_overlays::pane_marks_layer(
                     c,
                     self.active_pane(page, &tab),
                     &tab,
-                    &overlay,
-                    None,
-                );
-                (!marks.is_empty()).then(|| {
-                    div()
-                        .id(SharedString::from(format!("pane-marks:{tab}")))
-                        .absolute()
-                        .inset_0()
-                        .children(marks)
-                        .into_any_element()
-                })
+                    &self.host.page_overlay(&tab),
+                    stage,
+                )
             })
             .collect()
     }
@@ -5851,6 +5863,7 @@ impl BrowserWindowView {
             crate::sidebar::hover_card::interrupt_now(self.window_id.as_str(), window, cx);
             crate::sidebar::strip_hover::interrupt_now(self.window_id.as_str());
         }
+        let beside_peek = layout.area_beside_peek().filter(|_| !root_replaced);
         let panel_priority = if self.panel.is_hero() && popup.is_some() {
             0
         } else {
@@ -5956,6 +5969,11 @@ impl BrowserWindowView {
         let alert_front = window.is_window_active()
             || self.keeps_calendar_alert_with_pip()
             || super::preview_hooks::alert_active(cx);
+        let handoffs = active_id
+            .as_ref()
+            .filter(|_| !root_replaced)
+            .map(|tab| self.pane_handoffs(tab, pane_overlay.handoff.as_ref()))
+            .unwrap_or_default();
         let stage_claims = self.overlay_claims(
             &chrome,
             overlay_claims::Sources {
@@ -5963,10 +5981,7 @@ impl BrowserWindowView {
                 find_plate,
                 site_panels: &site_panels,
                 sidebar_toggle,
-                handoff: active_id
-                    .as_ref()
-                    .filter(|_| !root_replaced)
-                    .zip(pane_overlay.handoff.as_ref()),
+                handoffs: &handoffs,
                 alert: crate::live::views::alert_claim(
                     &chrome,
                     crate::scale::points(window.viewport_size().width),
@@ -6062,19 +6077,10 @@ impl BrowserWindowView {
             let clip = layout.sidebar_clip.unwrap_or(rect);
             let view = place_sidebar(rect);
             div()
-                .id("sidebar-clip")
+                .id(crate::sidebar::SIDEBAR_HOST)
                 .debug_selector(|| "sidebar-clip".into())
-                .place_at(clip)
                 .when(!stationary, |this| this.overflow_hidden())
-                .child(
-                    div()
-                        .absolute()
-                        .left(crate::scale::px(-clip.x))
-                        .top(crate::scale::px(-clip.y))
-                        .w(crate::scale::px(layout.width))
-                        .h(crate::scale::px(layout.height))
-                        .child(view),
-                )
+                .window_slice(clip, layout.width, layout.height, view)
                 .into_any_element()
         });
         let floating_body = layout
@@ -6188,23 +6194,25 @@ impl BrowserWindowView {
             .children(embedded)
             .children(strip_view)
             .when(stock_shown, |this| {
-                this.children(docked_resize.map(&resize_handle))
+                let under = this
+                    .children(docked_resize.map(&resize_handle))
                     .children(card_under)
-                    .children(dock_elements)
-                    .child(crate::window::swipe_tracker::swipe_area(
-                        Arc::clone(&self.host),
-                        self.window_id.clone(),
-                        self.swipe_panes(page),
-                        self.page_content(
-                            &chrome,
-                            held_page,
-                            page_glide,
-                            &natives,
-                            page_slots.as_ref(),
-                            window,
-                        ),
-                    ))
-                    .children(frozen_bridge.map(|picture| {
+                    .children(dock_elements);
+                let page_layer = crate::window::swipe_tracker::swipe_area(
+                    Arc::clone(&self.host),
+                    self.window_id.clone(),
+                    self.swipe_panes(page),
+                    self.page_content(
+                        &chrome,
+                        held_page,
+                        page_glide,
+                        &natives,
+                        page_slots.as_ref(),
+                        window,
+                    ),
+                );
+                let over = |this: gpui::Div| {
+                    this.children(frozen_bridge.map(|picture| {
                         crate::window::frozen_page::bridge_layer(&chrome, page, picture)
                     }))
                     .children(card_over)
@@ -6227,6 +6235,26 @@ impl BrowserWindowView {
                         cx
                     ))
                     .children(content_overlay)
+                };
+                let Some(clip) = beside_peek.filter(|_| layout.float_morph > 0.0) else {
+                    return over(under.child(page_layer));
+                };
+                let clipped = |layer: gpui::Div| {
+                    div()
+                        .overflow_hidden()
+                        .window_slice(clip, layout.width, layout.height, layer)
+                };
+                let marked = |layer| clipped(layer).debug_selector(|| "docking-page-clip".into());
+                if natives.values().any(|(view, _)| view.is_some()) {
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .child(marked(under))
+                        .child(page_layer)
+                        .child(clipped(over(div().absolute().inset_0())))
+                } else {
+                    marked(over(under.child(page_layer)))
+                }
             })
             .into_any_element();
         let chrome_root = if root_layered {
@@ -6436,7 +6464,12 @@ impl BrowserWindowView {
                         &self.overlay_stage,
                     ))
                     .children(self.swipe.render(&chrome, pane, swipe_closes, now))
-                    .children(self.other_pane_marks(&chrome, page, tab))
+                    .children(self.other_pane_marks(
+                        &chrome,
+                        page,
+                        tab,
+                        &self.overlay_stage,
+                    ))
                 },
             )
             .when_some(
@@ -6637,6 +6670,13 @@ impl BrowserWindowView {
                 |this, menu| this.child(deferred(menu).with_priority(2)),
             )
             .when_some(panel_layer, |this, layer| {
+                let layer = match beside_peek.filter(|_| self.panel.is_hero()) {
+                    Some(clip) => div()
+                        .overflow_hidden()
+                        .window_slice(clip, layout.width, layout.height, layer)
+                        .into_any_element(),
+                    None => layer,
+                };
                 this.child(deferred(layer).with_priority(panel_priority))
             })
             .when_some(menu, |this, (target, at)| {
