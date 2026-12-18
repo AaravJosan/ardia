@@ -2253,6 +2253,10 @@ impl MacWindow {
         let material_changes = needs_full_layout
             || native_view_layout.changes_shown_materials(&this)
             || this.native_window().inLiveResize();
+        let native_motion = material_changes
+            && scene.traffic_lights.is_some()
+            && presentation == first_frame::Presentation::Normal;
+        this.renderer.set_native_motion(native_motion);
         if this.in_commit_frame
             && !material_changes
             && presentation == first_frame::Presentation::Normal
@@ -2276,13 +2280,13 @@ impl MacWindow {
         let onset = presents_material_changes && this.in_frame_callback;
         let mut restart_link = false;
         if presents_material_changes {
-            if onset
-                && !metal_frames
-                    .as_ref()
-                    .is_some_and(|frames| frames.supports_gesture_present())
-            {
+            let can_detach = metal_frames
+                .as_ref()
+                .is_some_and(|frames| frames.supports_gesture_present());
+            if onset && (native_motion || !can_detach) {
                 this.renderer.set_frame_drawable(None);
                 this.frame_drawable_discarded = true;
+                this.pending_material_motion = can_detach;
                 this.unpresented_frames = this.unpresented_frames.saturating_add(1);
                 return false;
             }
@@ -2337,11 +2341,6 @@ impl MacWindow {
         native_view_layout.apply_composited(&this, scene, composited.groups);
         native_views::update_background(&mut this, scene);
         native_views::scene_drawn(&mut this, scene);
-        this.renderer.set_defer_until_rendered(
-            material_changes
-                && scene.traffic_lights.is_some()
-                && presentation == first_frame::Presentation::Normal,
-        );
         this.renderer.set_composited_targets(composited.targets);
         if !presents_material_changes {
             let drew = self.present_and_place(this, drawable, scene, native_view_layout);

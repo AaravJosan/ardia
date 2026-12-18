@@ -113,6 +113,7 @@ mod macos {
             traffic_lights_hold_still_while_a_sheet_is_attached();
             a_hosted_window_dropped_during_a_sheet_gives_the_host_its_buttons_back_after_it();
             own_window_presents_material_changes_with_the_transaction();
+            moving_chrome_uses_one_presentation_clock();
             own_window_presents_native_view_motion_with_the_transaction();
             classic_window_glass_pins_its_window_side_until_the_next_frame();
             own_window_presents_each_layout_with_its_frame_behind_a_stalled_gpu();
@@ -192,6 +193,7 @@ mod macos {
         assert!(fallback.success());
         own_window_tears_down_with_its_glass();
         own_window_presents_material_changes_with_the_transaction();
+        moving_chrome_uses_one_presentation_clock();
         own_window_presents_native_view_motion_with_the_transaction();
         own_window_shows_fading_materials_at_their_own_alpha();
         own_window_fades_a_material_and_its_content_as_one_layer();
@@ -3297,6 +3299,84 @@ mod macos {
         drop(window);
         drop(attachment);
         run_main_queue(0.2);
+    }
+
+    fn moving_chrome_uses_one_presentation_clock() {
+        let platform = MacPlatform::new_attached();
+        let mut params = window_params(None);
+        params.titlebar = Some(gpui::TitlebarOptions {
+            appears_transparent: true,
+            ..Default::default()
+        });
+        let window = platform
+            .open_window(
+                WindowHandle::<Blank>::new(WindowId::from(143)).into(),
+                params,
+            )
+            .expect("a titled window");
+        window.set_background_appearance(WindowBackgroundAppearance::LiquidGlass);
+        let ns_window = gpui_ns_window(&*window);
+        let content: *mut AnyObject = unsafe { msg_send![ns_window, contentView] };
+        let parent: *mut AnyObject = unsafe { msg_send![content, superview] };
+        let root: *mut AnyObject = unsafe { msg_send![parent, layer] };
+        let RawWindowHandle::AppKit(handle) = window.window_handle().unwrap().as_raw() else {
+            panic!("an AppKit view");
+        };
+        let layer: *mut AnyObject =
+            unsafe { msg_send![handle.ns_view.as_ptr().cast::<AnyObject>(), layer] };
+        let modes = || unsafe {
+            let transaction: Bool = msg_send![layer, presentsWithTransaction];
+            let vsync: Bool = msg_send![layer, displaySyncEnabled];
+            (transaction.as_bool(), vsync.as_bool())
+        };
+        let scale = window.scale_factor();
+        let draw = |x: f32| {
+            let mut scene = Scene::default();
+            scene.traffic_lights = Some((point(px(x + 18.), px(26.)), 1.));
+            scene.insert_visual_effect(opaque_band(
+                scaled(x * scale, 9. * scale, 240. * scale, 480. * scale),
+                1.,
+            ));
+            scene.insert_primitive(solid_quad(
+                scaled((x + 95.) * scale, 25. * scale, 16. * scale, 16. * scale),
+                gpui::red(),
+            ));
+            scene.finish();
+            assert!(window.draw(&scene));
+        };
+        for x in [-62, -32, -12, 9, -12, -32] {
+            let stall = gpui_macos::stall_gpu_queue(&*window).expect("a stalled GPU queue");
+            let before = window_button_origins(ns_window);
+            draw(x as f32);
+            assert_eq!(window_button_origins(ns_window), before);
+            assert_eq!(modes(), (true, false), "during handoff at {x}");
+            stall.release();
+            assert!(run_main_queue_until(
+                || window.debug_state()["renderer"]["deferred_presents_pending"] == 0
+            ));
+            assert_eq!(
+                modes(),
+                (true, false),
+                "after the main queue presents at {x}"
+            );
+            let [(close, _), _, (green, _)] = window_button_origins(ns_window);
+            assert_eq!(close, f64::from(x + 18));
+            let effect = shown_subview_at(content, "GPUIVisualEffectView", 120., 150.);
+            let panel: Rect = unsafe { msg_send![effect, frame] };
+            assert_eq!(panel.x + panel.width, close + 222.);
+            let frame = composite_layer_tree(mirror_layer_tree(root), 800, 600);
+            let center = (close + 85.) as usize;
+            assert!(green + 14. < center as f64 - 8.);
+            assert!(
+                [33, 600 - 33].into_iter().any(|y| {
+                    let [r, g, b, _] = frame.at(center, y);
+                    r > 0.8 && g < 0.2 && b < 0.2
+                }),
+                "Metal toggle missing at {center} with panel at {x}"
+            );
+        }
+        draw(-32.);
+        assert_eq!(modes(), (false, true), "steady frames resume display sync");
     }
 
     fn own_window_presents_material_changes_with_the_transaction() {

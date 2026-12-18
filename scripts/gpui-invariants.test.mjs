@@ -119,14 +119,22 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
   assert.match(sync, /place_frame_lights\(origin, alpha, window\)/);
   const draw = body(`${mac}.rs`, "draw_scene");
   assert.match(draw, /set_traffic_light\([\s\S]*?scene\.traffic_lights[\s\S]*?let material_changes/);
-  assert.match(draw, /set_defer_until_rendered\(\s*material_changes\s*&&\s*scene\.traffic_lights\.is_some\(\)/);
+  assert.match(draw, /let native_motion = material_changes\s*&&\s*scene\.traffic_lights\.is_some\(\)/);
+  assert.match(draw, /if onset && \(native_motion \|\| !can_detach\) \{[^}]*frame_drawable_discarded = true;[^}]*pending_material_motion = can_detach;[^}]*return false;/,
+    "a drawable timed by CAMetalDisplayLink cannot start a native slide");
+  assert.match(draw, /set_native_motion\(native_motion\)[\s\S]*?frame_drawable::next_drawable[\s\S]*?prepare_composited/);
   assert.doesNotMatch(draw, /native_views::apply_layout/, "a parked or skipped drawable cannot advance the native panel");
   const present = body(`${mac}.rs`, "present_and_place");
   assert.match(present, /if drew \{[\s\S]*?take_deferred_present\(\)[\s\S]*?push\(present, native_view_layout\)[\s\S]*?return true;[\s\S]*?native_views::apply_layout/);
   const ready = body(`${mac}/deferred_presents.rs`, "present_ready");
-  assert.match(ready, /take_ready\(\)[\s\S]*?present\.present\(\);\s*native_views::apply_layout\(window_state, layout\)/);
-  const metal = body("third_party/gpui/gpui_apple/src/metal_renderer.rs", "present_in_transaction");
-  assert.match(metal, /if wait_for_pixels \{\s*command_buffer\.addCompletedHandler\(/);
+  assert.match(ready, /take_ready\(\)[\s\S]*?with_disabled_actions\(\|\| \{\s*present\.present\(\);\s*native_views::apply_layout\(window_state, layout\)/);
+  const renderer = (name) => body("third_party/gpui/gpui_apple/src/metal_renderer.rs", name);
+  assert.match(renderer("present_in_transaction"), /wait_for_pixels = self\.native_motion && ready\.is_some\(\)[\s\S]*?if wait_for_pixels \{\s*command_buffer\.addCompletedHandler\(/);
+  assert.match(renderer("set_native_motion"), /setPresentsWithTransaction\(active \|\| self\.presents_with_transaction\);\s*layer\.setDisplaySyncEnabled\(!active\)/,
+    "only Core Animation should pace moving chrome");
+  assert.match(renderer("set_presents_with_transaction"), /if !self\.native_motion\s*&& let Some\(layer\)[^{]*\{\s*layer\.setPresentsWithTransaction/,
+    "callback cleanup must leave the layer transactional through the AppKit commit");
+  assert.match(body(`${mac}/composited_groups.rs`, "layers_for"), /setDisplaySyncEnabled\(like\.displaySyncEnabled\(\)\)/);
 });
 
 test("dialogs, empty states and page rows draw through their shared primitives", () => {

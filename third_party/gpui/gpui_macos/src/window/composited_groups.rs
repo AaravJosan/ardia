@@ -638,6 +638,9 @@ impl CompositedHost {
                 if layer.presentsWithTransaction() != like.presentsWithTransaction() {
                     layer.setPresentsWithTransaction(like.presentsWithTransaction());
                 }
+                if layer.displaySyncEnabled() != like.displaySyncEnabled() {
+                    layer.setDisplaySyncEnabled(like.displaySyncEnabled());
+                }
                 if layer.pixelFormat() != like.pixelFormat() {
                     layer.setPixelFormat(like.pixelFormat());
                     layer.setColorspace(like.colorspace().as_deref());

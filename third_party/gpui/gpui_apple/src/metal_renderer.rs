@@ -900,7 +900,7 @@ pub struct MetalRenderer {
     transaction_presents_handed_off: u64,
     display_refresh_interval: f64,
     display_time_observer: Option<DisplayTimeObserver>,
-    defer_until_rendered: bool,
+    native_motion: bool,
     deferred_present_ready: Option<DeferredPresentReady>,
     deferred_present: Option<DeferredPresent>,
     composited_targets: Vec<CompositedTarget>,
@@ -1273,7 +1273,7 @@ impl MetalRenderer {
             transaction_presents_handed_off: 0,
             display_refresh_interval: 0.,
             display_time_observer: None,
-            defer_until_rendered: false,
+            native_motion: false,
             deferred_present_ready: None,
             deferred_present: None,
             composited_targets: Vec::new(),
@@ -1387,8 +1387,23 @@ impl MetalRenderer {
 
     pub fn set_presents_with_transaction(&mut self, presents_with_transaction: bool) {
         self.presents_with_transaction = presents_with_transaction;
-        if let Some(layer) = &self.layer {
+        if !self.native_motion
+            && let Some(layer) = &self.layer
+        {
             layer.setPresentsWithTransaction(presents_with_transaction);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[allow(missing_docs)]
+    pub fn set_native_motion(&mut self, active: bool) {
+        if self.native_motion == active {
+            return;
+        }
+        self.native_motion = active;
+        if let Some(layer) = &self.layer {
+            layer.setPresentsWithTransaction(active || self.presents_with_transaction);
+            layer.setDisplaySyncEnabled(!active);
         }
     }
 
@@ -1552,7 +1567,8 @@ impl MetalRenderer {
         );
         let format = texture.pixelFormat();
 
-        let use_shared_event = !self.presents_with_transaction && self.frame_tap.is_none();
+        let transactional = self.presents_with_transaction || self.native_motion;
+        let use_shared_event = !transactional && self.frame_tap.is_none();
         let command_buffer = match self.render_frame_inner(
             scene,
             &texture,
@@ -1598,7 +1614,7 @@ impl MetalRenderer {
             observer.submitted.set(Some(drawable.drawableID()));
             unsafe { drawable.addPresentedHandler(RcBlock::as_ptr(&observer.handler)) };
         }
-        if self.presents_with_transaction {
+        if transactional {
             self.present_in_transaction(&command_buffer, drawable, composited, layer, layer_opaque);
         } else {
             set_layer_opacity(&layer, layer_opaque);
@@ -1628,7 +1644,7 @@ impl MetalRenderer {
         let presents_itself = ready
             .is_none()
             .then(|| (drawable.clone(), composited.clone()));
-        let wait_for_pixels = self.defer_until_rendered && ready.is_some();
+        let wait_for_pixels = self.native_motion && ready.is_some();
         let on_ready = {
             let handoff = handoff.clone();
             RcBlock::new(
@@ -1718,11 +1734,6 @@ impl MetalRenderer {
             ),
         });
         submitted
-    }
-
-    #[allow(missing_docs)]
-    pub fn set_defer_until_rendered(&mut self, defer: bool) {
-        self.defer_until_rendered = defer;
     }
 
     #[allow(missing_docs)]
