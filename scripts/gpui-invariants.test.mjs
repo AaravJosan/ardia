@@ -584,6 +584,13 @@ test("hosted input waits for events without fixed sleeps", () => {
     "wait for the modifier callback after GPUI takes focus");
 });
 
+test("a pending WebKit navigation waits for the request before sampling the document", () => {
+  const source = maskLiterals(withoutComments(read("crates/ardia-app/tests/webkit_native.rs")));
+  const upload = functionBody(source, "uploads_reach_the_page");
+  assert.match(upload, /\bwait\([^;]*\bserver\s*\.\s*pending\b[^;]*;[^]*?\bpage::committed_document\(tab\)[^]*?\bpage::stop\(tab\)/,
+    "wait for the held request because isLoading can be true before it reaches the server");
+});
+
 const engine = "crates/ardia-engine/src";
 const telemetry = "crates/ardia-telemetry/src";
 const SUBSECOND_POLL_MS = 1000;

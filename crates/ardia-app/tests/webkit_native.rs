@@ -79,10 +79,11 @@ mod macos {
 
     struct Server {
         port: u16,
-        requests: Arc<Mutex<HashSet<String>>>,
+        requests: Mutex<HashSet<String>>,
+        pending: Mutex<Option<TcpStream>>,
     }
 
-    fn respond(mut stream: TcpStream, requests: &Arc<Mutex<HashSet<String>>>) {
+    fn respond(mut stream: TcpStream, server: &Server) {
         let mut reader = BufReader::new(match stream.try_clone() {
             Ok(s) => s,
             Err(_) => return,
@@ -104,7 +105,11 @@ mod macos {
         let mut body = vec![0u8; length];
         let _ = reader.read_exact(&mut body);
         let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
-        if let Ok(mut seen) = requests.lock() {
+        if path == "/pending" {
+            *server.pending.lock().expect("pending request") = Some(stream);
+            return;
+        }
+        if let Ok(mut seen) = server.requests.lock() {
             seen.insert(path.clone());
         }
         if path == "/held" {
@@ -187,18 +192,21 @@ mod macos {
         Some(format!("http://127.0.0.1:{port}/"))
     }
 
-    fn serve() -> Option<Server> {
+    fn serve() -> Option<Arc<Server>> {
         let listener = TcpListener::bind("127.0.0.1:0").ok()?;
-        let port = listener.local_addr().ok()?.port();
-        let requests = Arc::new(Mutex::new(HashSet::new()));
-        let seen = requests.clone();
+        let server = Arc::new(Server {
+            port: listener.local_addr().ok()?.port(),
+            requests: Mutex::default(),
+            pending: Mutex::default(),
+        });
+        let serving = server.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let seen = seen.clone();
-                std::thread::spawn(move || respond(stream, &seen));
+                let server = serving.clone();
+                std::thread::spawn(move || respond(stream, &server));
             }
         });
-        Some(Server { port, requests })
+        Some(server)
     }
 
     fn any(seen: &Seen, test: impl Fn(&WebKitEvent) -> bool) -> bool {
@@ -669,7 +677,14 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         }
     }
 
-    fn uploads_reach_the_page(run: &mut Run, tab: &TabId, dir: &Path, base: &str, seen: &Seen) {
+    fn uploads_reach_the_page(
+        run: &mut Run,
+        tab: &TabId,
+        dir: &Path,
+        base: &str,
+        seen: &Seen,
+        server: &Server,
+    ) {
         let asks: Asks = Arc::new(Mutex::new(Vec::new()));
         let answers: Answers = Arc::new(Mutex::new(std::collections::VecDeque::new()));
         let (seen_asks, queued) = (asks.clone(), answers.clone());
@@ -768,24 +783,25 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         );
         let committed = page::committed_document(tab);
         let expected_origin = site_settings::origin_of(base);
-        let stalled = TcpListener::bind("127.0.0.1:0").ok();
-        let pending_kept_committed = if let Some(listener) = stalled.as_ref() {
-            let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
-            page::load(tab, &format!("http://127.0.0.1:{port}/pending"));
-            let started = wait(5, || services::page_loading(tab));
-            let during_pending = page::committed_document(tab);
-            page::stop(tab);
-            let stopped = wait(5, || !services::page_loading(tab));
-            started && stopped && during_pending == committed
-        } else {
-            false
-        };
-        drop(stalled);
+        page::load(tab, &format!("http://localhost:{}/pending", server.port));
+        let pending = wait(10, || {
+            server.pending.lock().is_ok_and(|request| request.is_some())
+        });
+        run.check("the cross-origin request reaches the server", pending);
+        let during_pending = page::committed_document(tab);
         run.check(
             "a pending navigation keeps the committed document count and origin paired",
-            committed.as_ref().is_some_and(|(count, origin)| {
-                *count > 0 && Some(origin.as_str()) == expected_origin.as_deref()
-            }) && pending_kept_committed,
+            pending
+                && committed.as_ref().is_some_and(|(count, origin)| {
+                    *count > 0 && Some(origin.as_str()) == expected_origin.as_deref()
+                })
+                && during_pending == committed,
+        );
+        page::stop(tab);
+        drop(server.pending.lock().expect("pending request").take());
+        run.check(
+            "the pending navigation stops",
+            wait(5, || !services::page_loading(tab)),
         );
         unsafe {
             let view: *mut AnyObject = page::view(tab).map_or(std::ptr::null_mut(), |v| v.0.cast());
@@ -1775,7 +1791,7 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
 
         page::load(&tab, &format!("{base}/upload"));
         if wait(10, titled(&seen, "upload")) {
-            uploads_reach_the_page(&mut run, &tab, &scratch, &base, &seen);
+            uploads_reach_the_page(&mut run, &tab, &scratch, &base, &seen, &server);
         } else {
             run.check("the upload page loads", false);
         }
