@@ -30,7 +30,7 @@ class MacPresentationTimingTests(unittest.TestCase):
         self.assertIn('wait_for_video_upscale || features::IsVSyncAligned()', self.code)
         self.assertIn('ca_layer_tree_coordinator_->NumPendingSwaps());', self.code)
         self.assertIn('if (vsync_callback_mac_ && !share_timing)', self.code)
-        self.assertIn('else if (!share_timing && display_link_mac_ && !vsync_callback_mac_)', self.code)
+        self.assertIn('if (!share_timing && display_link_mac_ && !vsync_callback_mac_)', self.code)
         self.assertIn('if (share_timing && !vsync_callback_mac_)', self.code)
         self.assertIn('current_display_time_ = data.presentation_timing.current;', self.code)
         self.assertIn('next_display_time_ = data.presentation_timing.next;', self.code)
@@ -43,7 +43,10 @@ class MacPresentationTimingTests(unittest.TestCase):
         timing = excerpt(self.code, 'struct PresentationTiming {', '\n#endif')
         tick = excerpt(self.code, 'void Tick(ui::VSyncParamsMac params)', '\n  const int64_t display_id;')
         predicate = excerpt(self.code, 'bool CanShareVizTiming(', '\n#endif')
+        apply = excerpt(self.code, 'if (share_timing && !vsync_callback_mac_)',
+                        'if (!share_timing && display_link_mac_')
         source = FIXTURE.replace('@timing', timing).replace('@tick', tick).replace('@predicate', predicate)
+        source = source.replace('@apply', apply)
         subprocess.run([compiler, '-x', 'c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-fsyntax-only', '-'],
                        text=True, input=source, check=True)
 
@@ -89,6 +92,16 @@ struct Clock {
   constexpr @tick
 };
 constexpr @predicate
+constexpr void TRACE_EVENT_INSTANT(const char*, const char*) {}
+struct Overlay {
+  bool vsync_callback_mac_ = false;
+  bool using_shared_timing_ = false;
+  base::TimeTicks current_display_time_, next_display_time_;
+  base::TimeDelta frame_interval_;
+  constexpr void present(const gfx::FrameData& data, bool share_timing) {
+    @apply
+  }
+};
 constexpr bool check(int period) {
   Clock clock;
   gfx::FrameData frame;
@@ -104,6 +117,9 @@ constexpr bool check(int period) {
   if (can(t - period)) return false;
   deliver(t, period);
   if (!can(t) || !can(t + period / 2 - 1) || !can(t + period / 2 + 1)) return false;
+  Overlay overlay;
+  overlay.present(frame, can(t));
+  if (overlay.frame_interval_.us != period || overlay.next_display_time_.is_null()) return false;
   if (can(t - 1) || can(t + period) || can(t, 8) || can(t, 7, t + 1)) return false;
   if (can(t, 7, t - period + 1) || !can(t, 7, t - period)) return false;
   if (can(t, 7, 1, true) || can(t, 7, 1, false, 2)) return false;
@@ -114,6 +130,13 @@ constexpr bool check(int period) {
   if (can(t + period * 2)) return false;
   deliver(t + period * 3, period * 2);
   if (can(t + period * 3)) return false;
+  overlay.present(frame, can(t + period * 3));
+  if (!overlay.current_display_time_.is_null() || !overlay.next_display_time_.is_null() ||
+      !overlay.frame_interval_.is_null()) return false;
+  overlay.vsync_callback_mac_ = true;
+  overlay.frame_interval_ = {period * 2};
+  overlay.present(frame, false);
+  if (overlay.frame_interval_.us != period * 2) return false;
   deliver(t + period * 5, period * 2);
   if (!can(t + period * 5)) return false;
   deliver(t + period * 7, period * 2, false);

@@ -172,11 +172,12 @@
  #endif
 --- a/gpu/ipc/service/image_transport_surface_overlay_mac.h
 +++ b/gpu/ipc/service/image_transport_surface_overlay_mac.h
-@@ -114,6 +114,7 @@
+@@ -114,6 +114,8 @@
    constexpr static int kMaxKeepAliveCounter = 8;
 
    // Parameters from CVDisplayLinkCallback
 +  base::TimeTicks presentation_clock_start_;
++  bool using_shared_timing_ = false;
    base::TimeTicks current_display_time_;
    base::TimeTicks next_display_time_;
    base::TimeDelta frame_interval_;
@@ -211,7 +212,7 @@
  #endif  // BUILDFLAG(IS_MAC)
 
  id<MTLDevice> GetMTLDevice(scoped_refptr<SharedContextState> context_state) {
-@@ -211,7 +233,18 @@
+@@ -211,7 +233,25 @@
                                        std::move(presentation_callback));
 
  #if BUILDFLAG(IS_MAC)
@@ -224,14 +225,21 @@
 +                        ca_layer_tree_coordinator_->NumPendingSwaps());
 +  if (share_timing && !vsync_callback_mac_) {
 +    TRACE_EVENT_INSTANT("gpu", "ShareVizPresentationTiming");
++    using_shared_timing_ = true;
 +    current_display_time_ = data.presentation_timing.current;
 +    next_display_time_ = data.presentation_timing.next;
 +    frame_interval_ = data.presentation_timing.interval;
-+  } else if (!share_timing && display_link_mac_ && !vsync_callback_mac_) {
++  } else if (using_shared_timing_) {
++    using_shared_timing_ = false;
++    current_display_time_ = {};
++    next_display_time_ = {};
++    frame_interval_ = {};
++  }
++  if (!share_timing && display_link_mac_ && !vsync_callback_mac_) {
      vsync_callback_mac_ =
          display_link_mac_->RegisterCallback(base::BindRepeating(
              &ImageTransportSurfaceOverlayMacEGL::OnVSyncPresentation,
-@@ -232,7 +265,7 @@
+@@ -232,7 +272,7 @@
      delay_presentation_until_next_vsync = true;
    }
 
@@ -240,7 +248,7 @@
      vsync_callback_mac_keep_alive_counter_ = kMaxKeepAliveCounter;
      if (delay_presentation_until_next_vsync) {
        // Delay CommitPresentedFrameToCA() until OnVSyncPresentation().
-@@ -349,6 +382,7 @@
+@@ -349,6 +389,7 @@
      OnVSyncPresentation(ui::VSyncParamsMac());
    }
 
