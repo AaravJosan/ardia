@@ -1511,7 +1511,7 @@ const PILL_PATCH = [
   "+        .when(selected, |this| this.child(div().rounded_full()))",
 ].join("\n");
 
-test("a desktop UI PR adding visible chrome fails the gate until owner adds ui-approved, even with a bug label and video", async () => {
+test("a desktop UI PR adding visible chrome fails the gate until it has ui-approved, even with a bug label and video", async () => {
   const videoBody = `<p>Closes #9161</p><video src="${PRIVATE_VIDEO}"></video>`;
   const files = ["crates/ardia-ui/src/omnibox/view.rs"];
   const prFiles = { 5: [{ filename: files[0], patch: PILL_PATCH, changes: 2, additions: 1, deletions: 1 }] };
@@ -1519,7 +1519,8 @@ test("a desktop UI PR adding visible chrome fails the gate until owner adds ui-a
   await gate.gateHead(blocked, REPO, sha(5), [5], null);
   const [create] = writes(blocked);
   assert.equal(create.params.conclusion, "failure");
-  assert.match(create.params.output.summary, /Needs owner UI sign-off \(`ui-approved` label\): adds or moves visible UI chrome or Settings controls in `crates\/ardia-ui\/src\/omnibox\/view\.rs` \(new_element, new_chrome_shape\) — a bug-fix issue or label never waives UI design review/);
+  assert.match(create.params.output.summary, /Needs human UI sign-off \(`ui-approved` label\): adds or moves visible UI chrome or Settings controls in `crates\/ardia-ui\/src\/omnibox\/view\.rs` \(new_element, new_chrome_shape\) — a bug-fix issue or label never waives UI design review/);
+  assert.match(create.params.output.summary, /After reviewing before\/after visual proof, any human maintainer or collaborator driving this session can add ui-approved or explicitly ask their agent in chat to add it/);
   assert.equal(blocked.calls.filter((call) => call.kind === "listFiles").length, 1);
 
   const approved = fakeGithub({ pulls: { 5: graphNode({ number: 5, files, bodyHTML: videoBody, labels: ["bug", gate.UI_APPROVED] }) }, prFiles });
