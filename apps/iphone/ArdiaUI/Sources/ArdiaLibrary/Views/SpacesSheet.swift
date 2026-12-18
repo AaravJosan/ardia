@@ -84,7 +84,7 @@ struct SpacesSheet: View {
   }
 
   private var spaceFooter: some View {
-    HStack(spacing: Spacing.medium) {
+    HStack(spacing: Spacing.tight) {
       ForEach(pages) { space in
         let selected = space.id == currentSpace?.id
         let tint = RGBA(SpaceInk.accent(for: space.look, dark: scheme == .dark).glyph).color
@@ -94,21 +94,18 @@ struct SpacesSheet: View {
           Image(systemName: space.symbol ?? "square.stack")
             .textRole(.supporting)
             .fontWeight(selected ? .semibold : .regular)
-            .foregroundStyle(selected ? tint : SemanticColor.supporting.color.opacity(0.6))
+            .foregroundStyle(selected ? tint : SemanticColor.supporting.color.opacity(0.65))
             .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
-            .contentShape(.rect)
+            .contentShape(.circle)
         }
         .buttonStyle(.ardiaGlyphOnGlass)
         .accessibilityLabel(Text(space.name))
         .accessibilityAddTraits(selected ? .isSelected : [])
       }
     }
-    .frame(maxWidth: .infinity)
-    .padding(.horizontal, Spacing.page)
-    .padding(.bottom, Spacing.tight)
-    .overlay(alignment: .top) {
-      Divider().opacity(0.4)
-    }
+    .padding(.horizontal, Spacing.tight)
+    .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
+    .padding(.vertical, Spacing.tight)
   }
 
   private var pageSelection: Binding<String?> {
@@ -214,9 +211,7 @@ struct SpacesBackdrop: View {
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    let stops = SpaceInk.windowTintStops(for: look, dark: scheme == .dark)
-    LinearGradient(colors: [RGBA(stops.0).color, RGBA(stops.1).color], startPoint: .top, endPoint: .bottom)
-      .overlay(Color(.systemBackground).opacity(scheme == .dark ? 0.35 : 0.25))
+    SpaceGradient(look: look, incognito: false, dark: scheme == .dark)
   }
 }
 
@@ -228,11 +223,10 @@ struct SpacePageView: View {
   @Environment(\.colorScheme) private var scheme
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.glassClarity) private var clarity
   @ScaledMetric(relativeTo: .body) private var icon: CGFloat = FaviconSize.row
   @State private var openFolderID: String?
-  @State private var expanded: Set<String> = []
   @State private var open: Set<String> = []
-  @State private var bookmarksOpen = false
 
   private var columns: [GridItem] {
     let count = typeSize.isAccessibilitySize ? 3 : 4
@@ -275,25 +269,12 @@ struct SpacePageView: View {
             VStack(alignment: .leading, spacing: Spacing.hairline) {
               deviceDivider(device)
               VStack(alignment: .leading, spacing: 0) {
-                ForEach(device.shown(expanded: expanded.contains(device.id))) { link in
+                ForEach(device.links) { link in
                   compactRow(link)
-                }
-                if device.needsShowAll, !expanded.contains(device.id) {
-                  Button("Show All \(device.links.count)") {
-                    withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { _ = expanded.insert(device.id) }
-                  }
-                  .textRole(.supporting)
-                  .fontWeight(.medium)
-                  .foregroundStyle(accent)
-                  .padding(.vertical, Spacing.tight)
-                  .padding(.horizontal, Spacing.small)
                 }
               }
             }
           }
-        }
-        if !space.bookmarks.isEmpty {
-          bookmarksSection
         }
       }
       .padding(.horizontal, Spacing.page)
@@ -314,11 +295,7 @@ struct SpacePageView: View {
           Favicon(image: SiteIconImages.image(for: link.url, dark: scheme == .dark), pageURL: link.url, size: FaviconSize.tile)
             .frame(maxWidth: .infinity)
             .frame(height: 54)
-            .background(SemanticColor.rest.color, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            .overlay {
-              RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                .strokeBorder(SemanticColor.border.color, lineWidth: 1)
-            }
+            .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(.ardiaGlyphOnGlass)
         .linkMenu(title: link.displayTitle, url: link.url, host: link.host)
@@ -334,14 +311,11 @@ struct SpacePageView: View {
           folderMosaic(folder)
             .frame(maxWidth: .infinity)
             .frame(height: 54)
-            .background(
-              active ? accent.opacity(0.22) : SemanticColor.rest.color,
+            .clarityGlass(
+              active ? clarity.glass.interactive().tint(accent.opacity(0.28)) : clarity.glass.interactive(),
+              clarity: clarity,
               in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
             )
-            .overlay {
-              RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                .strokeBorder(active ? accent.opacity(0.55) : SemanticColor.border.color, lineWidth: 1)
-            }
         }
         .buttonStyle(.ardiaGlyphOnGlass)
         .accessibilityLabel(Text(folder.title))
@@ -381,11 +355,7 @@ struct SpacePageView: View {
       }
     }
     .padding(.bottom, Spacing.hairline)
-    .background(SemanticColor.rest.color, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-    .overlay {
-      RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-        .strokeBorder(SemanticColor.border.color, lineWidth: 1)
-    }
+    .clarityGlass(clarity.glass, clarity: clarity, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
   }
 
   private func deviceDivider(_ device: SpaceDevice) -> some View {
@@ -396,6 +366,8 @@ struct SpacePageView: View {
         .imageScale(.small)
         .foregroundStyle(SemanticColor.supporting.scheme.style)
         .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .layoutPriority(1)
         .accessibilityAddTraits(.isHeader)
       Rectangle()
         .fill(SemanticColor.border.color)
@@ -403,43 +375,6 @@ struct SpacePageView: View {
     }
     .padding(.horizontal, Spacing.hairline)
     .padding(.top, Spacing.hairline)
-  }
-
-  private var bookmarksSection: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Divider().opacity(0.4).padding(.bottom, Spacing.hairline)
-      Button {
-        withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) {
-          bookmarksOpen.toggle()
-        }
-      } label: {
-        HStack(spacing: Spacing.small) {
-          Image(systemName: "book")
-            .foregroundStyle(SemanticColor.icon.scheme.style)
-            .frame(width: min(icon, 40))
-          Text("Bookmarks")
-            .textRole(.supporting)
-            .fontWeight(.medium)
-            .foregroundStyle(SemanticColor.supporting.scheme.style)
-            .frame(maxWidth: .infinity, alignment: .leading)
-          Image(systemName: "chevron.right")
-            .textRole(.caption)
-            .fontWeight(.semibold)
-            .foregroundStyle(SemanticColor.icon.scheme.style)
-            .rotationEffect(.degrees(bookmarksOpen ? 90 : 0))
-            .accessibilityHidden(true)
-        }
-        .padding(.horizontal, Spacing.small)
-        .frame(maxWidth: .infinity, minHeight: HitTarget.minimum, alignment: .leading)
-        .contentShape(.rect)
-      }
-      .buttonStyle(.ardiaRow)
-      if bookmarksOpen {
-        ForEach(space.bookmarkRows(open: open)) { item in
-          treeRow(item)
-        }
-      }
-    }
   }
 
   private func indent(_ depth: Int) -> CGFloat {

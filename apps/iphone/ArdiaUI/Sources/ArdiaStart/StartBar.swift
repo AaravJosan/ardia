@@ -4,7 +4,6 @@ import SwiftUI
 
 struct StartBarActions {
   var leading: () -> Void
-  var spaces: (() -> Void)? = nil
   var plus: () -> Void
   var menu: (StartPlusMenuItem) -> Void
   var settings: () -> Void
@@ -55,16 +54,6 @@ struct StartBar: View {
             }
           }
           .roundMenuPreview()
-        if let openSpaces = actions.spaces {
-          Button("Spaces", systemImage: "laptopcomputer", action: openSpaces)
-            .fixedFont(.init(size: 16, weight: .medium))
-            .dynamicTypeSize(.large)
-            .frame(width: BarInsets.control, height: BarInsets.control)
-            .contentShape(.circle)
-            .presentationSource(.spaces)
-            .accessibilityShowsLargeContentViewer()
-            .materializedGlass(!searching, clarity.glass.interactive(), in: .circle, clarity: clarity)
-        }
         plus
         Button("Settings", systemImage: "gearshape", action: actions.settings)
           .fixedFont(.init(size: 16, weight: .medium))
