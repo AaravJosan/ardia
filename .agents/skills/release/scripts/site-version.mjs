@@ -25,8 +25,10 @@ function publishedAssets(version, optional = false) {
       encoding: "utf8", stdio: "pipe",
     });
   } catch (error) {
-    if (optional && error.stderr?.trim() === "release not found") return [];
-    throw error;
+    if (!optional) throw error;
+    const reason = error.stderr?.trim() || error.message;
+    if (reason !== "release not found") console.warn(`Warning: skipping v${version} downloads after GitHub lookup failed: ${reason}`);
+    return [];
   }
   const { assets, isDraft, isPrerelease } = JSON.parse(result);
   if (optional && isDraft) return [];

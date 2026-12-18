@@ -230,6 +230,7 @@ const simulate = (inputs, preflightOutputs, engine = "true") => {
     assert.ok(ready, "release.yml's needs graph has a cycle");
     pending.delete(ready);
     results[ready] = evaluate(ready, { inputs, results, outputs }) ? "success" : "skipped";
+    if (ready === "publish") outputs.publish = { primary_outcome: results.publish };
   }
   return results;
 };
@@ -276,6 +277,25 @@ test("promoting skips every build, sign and smoke job and still runs publish, ar
   );
   assert.equal(macOnly.publish, "success");
   assert.equal(macOnly["site-downloads"], "skipped");
+});
+
+test("site downloads follow the primary publication even if Intel later fails", () => {
+  const site = jobs["site-downloads"];
+  assert.equal(jobs.publish.outputs?.primary_outcome, "${{ steps.publish-arm64.outcome }}");
+  assert.match(site.if, /!cancelled\(\)/);
+  for (const os of ["windows", "linux"]) {
+    assert.ok(site.if.includes(`needs.${os}.result == 'success'`));
+    assert.ok(site.if.includes(`needs.preflight.outputs.source_has_${os} == 'true'`));
+  }
+  assert.equal(site.steps[0].run, "gh workflow run deploy.yml --ref main -f service=site");
+  const refresh = (primary_outcome) => evaluate("site-downloads", {
+    inputs: promotedInputs,
+    results: { publish: "failure", linux: "skipped", windows: "skipped" },
+    outputs: { preflight: promotedOutputs, publish: { primary_outcome } },
+  });
+  assert.equal(refresh("success"), true);
+  assert.equal(refresh("failure"), false);
+  assert.equal(refresh("skipped"), false);
 });
 
 test("without from_run every build, sign and smoke job runs and publish waits for them", () => {

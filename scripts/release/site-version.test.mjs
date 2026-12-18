@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import YAML from "yaml";
 
 const script = fileURLToPath(new URL("../../.agents/skills/release/scripts/site-version.mjs", import.meta.url));
 const digest = "sha256:fa6aefa51ff6bab3ed9955c96435d95367622e8c0c9746675f9e15fbf7658a48";
@@ -134,14 +135,34 @@ test("site builds pick each platform's latest published assets, skipping pending
   assert.equal(pin("stable").version, "0.2.9");
 });
 
-test("only published PC builds refresh the site, which resolves downloads before building", () => {
-  const workflow = (name) => readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), "utf8");
-  const job = workflow("release").split("\n  site-downloads:\n")[1].split(/\n  [a-z]/)[0];
-  assert.match(job, /!inputs\.dry_run && needs\.publish\.result == 'success'/);
-  for (const os of ["windows", "linux"]) {
-    assert.ok(job.includes(`needs.${os}.result == 'success'`));
-    assert.ok(job.includes(`needs.preflight.outputs.source_has_${os} == 'true'`));
-  }
-  assert.match(job, /gh workflow run deploy\.yml --ref main -f service=site/);
-  assert.match(workflow("deploy"), /site-version\.mjs --published[\s\S]*infra\/site\/deploy\.sh build/);
+test("GitHub errors warn during discovery but fail an explicit release update", (t) => {
+  const { cwd, run, site } = checkout(t);
+  const notes = join(cwd, "apps/site/src/content/release-notes");
+  mkdirSync(notes, { recursive: true });
+  writeFileSync(join(notes, "0.2.10.md"), "");
+  writeFileSync(join(cwd, "gh"), '#!/bin/sh\necho "HTTP 503" >&2\nexit 1\n');
+  const before = site();
+  const discovery = run("--published");
+  assert.equal(discovery.status, 0, discovery.stderr);
+  assert.match(discovery.stderr, /warning.*v0\.2\.10.*HTTP 503/i);
+  assert.deepEqual(site(), before);
+  assert.equal(run("0.2.10").status, 1);
+  assert.deepEqual(site(), before);
+});
+
+test("one site lock covers pin resolution through deployment on separate runners", () => {
+  const jobs = (file) => YAML.parse(readFileSync(new URL(`../../.github/workflows/${file}.yml`, import.meta.url), "utf8")).jobs;
+  const { site } = jobs("deploy");
+  assert.deepEqual(site.concurrency, { group: "deploy-site", "cancel-in-progress": false });
+  assert.equal(site.uses, "./.github/workflows/deploy-site.yml");
+  const { build, deploy } = jobs("deploy-site");
+  assert.equal(build.steps.find((step) => step.id === "checkout").with.ref, "${{ github.ref }}");
+  assert.equal(build.outputs.sha, "${{ steps.checkout.outputs.commit }}");
+  assert.equal(deploy.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with.ref, "${{ needs.build.outputs.sha }}");
+  const steps = build.steps.map((step) => step.run);
+  const resolve = steps.indexOf("node .agents/skills/release/scripts/site-version.mjs --published");
+  assert.ok(resolve >= 0 && resolve < steps.indexOf("infra/site/deploy.sh build"));
+  assert.doesNotMatch(JSON.stringify(build), /HEXCLAVE_SECRET_SERVER_KEY/);
+  assert.equal(deploy.needs, "build");
+  assert.ok(deploy.steps.some((step) => step.run === "infra/site/deploy.sh deploy"));
 });
