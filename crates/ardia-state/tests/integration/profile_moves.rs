@@ -682,7 +682,7 @@ fn unshare_profile_data_persists_without_moving_tabs_or_pins() {
             .topics
             .contains(ardia_state::actions::Topics::PROFILES)
     );
-    assert_eq!(changes.profiles, [side.clone()]);
+    assert_eq!(changes.profiles, std::slice::from_ref(&side));
     assert!(changes.persists_session());
     assert!(w.act(unshare).changes.is_empty());
     assert_eq!(w.order(&win), before);
