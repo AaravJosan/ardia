@@ -64,6 +64,11 @@ import Testing
     #expect(summarizer.availability() == .turnedOff)
     defaults.set(true, forKey: "pageSummaries.enabled")
     #expect(summarizer.availability() == nil)
+    var liveFlag = false
+    let wired = OnDeviceSummarizer(defaults: defaults, isEnabled: { liveFlag })
+    #expect(wired.availability() == .turnedOff)
+    liveFlag = true
+    #expect(wired.availability() == nil)
   }
 }
 

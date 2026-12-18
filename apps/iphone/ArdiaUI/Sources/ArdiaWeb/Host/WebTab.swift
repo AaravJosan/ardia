@@ -411,6 +411,7 @@ public final class WebTab: NSObject {
     webView = view
     state.isLoaded = true
     observe(view)
+    installPinchToSummarize()
     return view
   }
 

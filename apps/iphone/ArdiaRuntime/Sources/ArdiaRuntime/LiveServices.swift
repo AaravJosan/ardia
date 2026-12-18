@@ -118,6 +118,9 @@ public final class LiveServices {
     web.hiddenElements = LiveHiddenElements(runtime: runtime)
     web.sites = sites
     web.opensAppLinks = { [weak settings] in settings?.choice(.appLinks, as: AppLinks.self) == .app }
+    web.summarizer = OnDeviceSummarizer(isEnabled: { [weak settings] in
+      settings?.bool(.pageSummaries) ?? UserDefaults.standard.bool(forKey: OnDeviceSummarizer.enabledKey)
+    })
     web.background = SystemBackgroundWork()
     web.prewarm()
     web.blocker.source = rules
