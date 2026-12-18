@@ -273,8 +273,9 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use std::fs::{File, Metadata, OpenOptions};
-    use std::io::Read;
-    use std::os::windows::io::AsRawHandle;
+    use std::io::{self, Read, Seek, Write};
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::path::{Path, PathBuf};
 
     use windows_sys::Win32::Storage::FileSystem as fs;
@@ -288,7 +289,7 @@ mod imp {
     };
     use crate::plugins::os_fs::{is_reparse, pointer};
 
-    const LAUNCHER_LIMIT: u64 = 8192;
+    const LAUNCHER_LIMIT: usize = 8192;
     const RUNNABLE: [&str; 4] = ["exe", "com", "cmd", "bat"];
 
     pub fn system_dirs() -> Vec<PathBuf> {
@@ -370,7 +371,7 @@ mod imp {
     }
 
     pub fn read_launcher(entry: &Path, store: &Path) -> Option<Vec<u8>> {
-        let file = OpenOptions::new()
+        let mut file = OpenOptions::new()
             .read(true)
             .open_flags(NO_FOLLOW)
             .open(entry)
@@ -378,11 +379,15 @@ mod imp {
         if !file.metadata().ok()?.is_file() {
             return None;
         }
-        let mut text = String::new();
-        file.take(LAUNCHER_LIMIT).read_to_string(&mut text).ok()?;
+        let mut buffer = vec![0; LAUNCHER_LIMIT + 1];
+        let count = file.read(&mut buffer).ok()?;
+        if count > LAUNCHER_LIMIT {
+            return None;
+        }
+        let text = std::str::from_utf8(&buffer[..count]).ok()?;
         let base = normalized(store);
         let target =
-            format!("{}/{}", base.trim_end_matches('/'), cmd::marker_of(&text)?).into_bytes();
+            format!("{}/{}", base.trim_end_matches('/'), cmd::marker_of(text)?).into_bytes();
         (launcher_text(&target, store, entry.parent()?)? == text).then_some(target)
     }
 
@@ -416,25 +421,77 @@ mod imp {
         ) else {
             return Swapped::Failed;
         };
-        let mut before = Some(before_publish);
-        let result = folder.write_atomic_if(name, text.as_bytes(), true, || {
-            if let Some(run) = before.take() {
-                run();
-            }
-            if folder
-                .read_bounded(name, LAUNCHER_LIMIT as usize)?
-                .as_deref()
-                != Some(expected.as_bytes())
-            {
-                return Err(std::io::ErrorKind::AlreadyExists.into());
-            }
+        before_publish();
+        match replace_checked(&folder, name, expected.as_bytes(), text.as_bytes(), || {
             Ok(())
-        });
-        match result {
-            Ok(()) => Swapped::Done,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Swapped::Changed,
+        }) {
+            Ok(true) => Swapped::Done,
+            Ok(false) => Swapped::Changed,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Swapped::Changed,
             Err(_) => Swapped::Failed,
         }
+    }
+
+    fn replace_checked(
+        folder: &crate::plugins::beneath::Folder,
+        name: &str,
+        expected: &[u8],
+        replacement: &[u8],
+        before_commit: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<bool> {
+        use crate::plugins::beneath::file_identity;
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+
+        let pinned = folder.open_regular(name)?;
+        let path = folder.path()?.join(name);
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let raw = unsafe { fs::CreateTransaction(null_mut(), null_mut(), 0, 0, 0, 0, null()) };
+        if raw == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let transaction = unsafe { OwnedHandle::from_raw_handle(raw) };
+        let handle = unsafe {
+            fs::CreateFileTransactedW(
+                wide.as_ptr(),
+                fs::FILE_GENERIC_READ | fs::FILE_GENERIC_WRITE,
+                fs::FILE_SHARE_READ,
+                null(),
+                fs::OPEN_EXISTING,
+                fs::FILE_FLAG_OPEN_REPARSE_POINT,
+                null_mut(),
+                transaction.as_raw_handle(),
+                null(),
+                null(),
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let mut file = unsafe { File::from_raw_handle(handle) };
+        let meta = file.metadata()?;
+        if !meta.is_file()
+            || is_reparse(&meta)
+            || link_count(&file) != Some(1)
+            || file_identity(&file)? != file_identity(&pinned)?
+            || meta.len() != expected.len() as u64
+        {
+            return Ok(false);
+        }
+        let mut actual = vec![0; expected.len()];
+        file.read_exact(&mut actual)?;
+        if actual != expected {
+            return Ok(false);
+        }
+        file.rewind()?;
+        file.write_all(replacement)?;
+        file.set_len(replacement.len() as u64)?;
+        drop(file);
+        before_commit()?;
+        if unsafe { fs::CommitTransaction(transaction.as_raw_handle()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(true)
     }
 
     pub fn launcher_runs(_entry: &Path, target: &[u8], store: &Path) -> bool {
@@ -515,5 +572,47 @@ mod imp {
             )
         };
         (read != 0).then_some(u64::from(info.NumberOfLinks))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::plugins::beneath::Folder;
+
+        #[test]
+        fn a_verified_launcher_stays_protected_through_commit() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = std::fs::canonicalize(dir.path()).unwrap();
+            let folder = Folder::open(&root).unwrap();
+            let name = "ardia.cmd";
+            let entry = root.join(name);
+            std::fs::write(&entry, b"previous launcher").unwrap();
+            let changed = replace_checked(&folder, name, b"previous launcher", b"next", || {
+                assert_eq!(std::fs::read(&entry).unwrap(), b"previous launcher");
+                assert!(folder.replace(name, b"another installer").is_err());
+                Ok(())
+            });
+            assert!(changed.unwrap());
+            assert_eq!(std::fs::read(&entry).unwrap(), b"next");
+            assert_eq!(folder.all_names().unwrap(), [name]);
+        }
+
+        #[test]
+        fn aborting_a_verified_launcher_update_leaves_the_original_bytes() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = std::fs::canonicalize(dir.path()).unwrap();
+            let folder = Folder::open(&root).unwrap();
+            let entry = root.join("ardia.cmd");
+            std::fs::write(&entry, b"original").unwrap();
+            let result = replace_checked(
+                &folder,
+                "ardia.cmd",
+                b"original",
+                b"longer launcher",
+                || Err(io::ErrorKind::Interrupted.into()),
+            );
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+            assert_eq!(std::fs::read(entry).unwrap(), b"original");
+        }
     }
 }

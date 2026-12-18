@@ -775,7 +775,6 @@ impl Folder {
             if same_folder { None } else { Some(dest) },
             &to,
             replace,
-            || Ok(()),
         )
     }
 
@@ -835,16 +834,6 @@ impl Folder {
     }
 
     pub fn write_atomic(&self, name: &str, bytes: &[u8], replace: bool) -> io::Result<()> {
-        self.write_atomic_if(name, bytes, replace, || Ok(()))
-    }
-
-    pub fn write_atomic_if(
-        &self,
-        name: &str,
-        bytes: &[u8],
-        replace: bool,
-        check: impl FnMut() -> io::Result<()>,
-    ) -> io::Result<()> {
         if self.metadata_at(name)?.is_some_and(|meta| !meta.is_file()) {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -858,7 +847,7 @@ impl Folder {
         let result = file
             .write_all(bytes)
             .and_then(|()| file.sync_all())
-            .and_then(|()| rename_entry(&file, None, &name_utf16(name)?, replace, check));
+            .and_then(|()| rename_entry(&file, None, &name_utf16(name)?, replace));
         if result.is_err() {
             let _ = dispose(file);
         }
@@ -892,11 +881,9 @@ fn rename_entry(
     folder: Option<&Folder>,
     name: &[u16],
     replace: bool,
-    mut check: impl FnMut() -> io::Result<()>,
 ) -> io::Result<()> {
     let mut attempt = 1;
     loop {
-        check()?;
         let status = if replace {
             match set_rename(
                 file,

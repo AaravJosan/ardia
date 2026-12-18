@@ -50,6 +50,18 @@ pub(super) mod pointer {
         if name.contains('/') {
             return Swapped::Failed;
         }
+        let previous;
+        let expected = match expected {
+            Some(bytes) => Some(bytes),
+            None => match atomic::read_link_at(dir, name) {
+                Ok(link) => {
+                    previous = link;
+                    Some(previous.as_os_str().as_bytes())
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(_) => return Swapped::Failed,
+            },
+        };
         let staged = format!(".{name}.{}", unique_tag());
         let (Ok(temp), Ok(target)) = (CString::new(staged.as_str()), CString::new(target)) else {
             return Swapped::Failed;
@@ -58,6 +70,13 @@ pub(super) mod pointer {
         if unsafe { libc::symlinkat(target.as_ptr(), fd, temp.as_ptr()) } != 0 {
             return Swapped::Failed;
         }
+        let identity = |path: &str| {
+            atomic::fstat_at(dir, path)
+                .ok()
+                .filter(atomic::is_symlink)
+                .map(|stat| (stat.st_dev, stat.st_ino))
+        };
+        let ours = identity(&staged);
         before_publish();
         let outcome = if let Some(expected) = expected {
             let matches = |path: &str, bytes: &[u8]| {
@@ -70,8 +89,10 @@ pub(super) mod pointer {
                 Swapped::Failed
             } else if matches(&staged, expected) {
                 Swapped::Done
-            } else if matches(name, target.as_bytes())
+            } else if ours.is_some()
+                && identity(name) == ours
                 && super::super::platform::exchange(fd, &temp, name)
+                && identity(&staged) == ours
             {
                 Swapped::Changed
             } else {
@@ -79,11 +100,7 @@ pub(super) mod pointer {
                 return Swapped::Changed;
             }
         } else {
-            let replaceable = match atomic::fstat_at(dir, name) {
-                Ok(stat) => atomic::is_symlink(&stat),
-                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-            };
-            if replaceable && atomic::rename_at(dir, &staged, dir, name).is_ok() {
+            if atomic::rename_excl_at(dir, &staged, dir, name).is_ok() {
                 return Swapped::Done;
             }
             Swapped::Failed

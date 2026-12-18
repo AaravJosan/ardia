@@ -2804,7 +2804,7 @@ if (process.argv.includes("--update-design-baseline")) {
 }
 
 function nonAtomicPluginSwaps(source) {
-  const publish = /\b(?:symlink(?:at|_file|_dir)?|write_launcher|replace_launcher|replace_at|swap_link|swap_pointer|pointer::swap|write_atomic(?:_if)?)\s*\(/;
+  const publish = /\b(?:symlink(?:at|_file|_dir)?|write_launcher|replace_launcher|replace_checked|replace_at|swap_link|swap_pointer|pointer::swap|write_atomic(?:_if)?)\s*\(/;
   const remove = /\b(?:remove_file|remove_holding|unlink(?:at|_at)?|delete_regular|pointer::remove)\s*\(/;
   const removeLive = /\b(?:remove_file|unlink|delete_regular)\s*\(\s*&?(?:entry|current|previous|launcher|path|shim)\b/;
   const moveAside = /\b(?:rename|moved_without_replacing|exclusive_rename_path)\s*\(\s*&?(?:entry|current|previous|launcher|path|shim)\b/;
@@ -2818,6 +2818,22 @@ test("plugin pointers and CLI PATH shims stay live during atomic replacement", (
   const paths = [...rust(`${app}/plugins`), ...rust(`${app}/cli`)];
   assert.deepEqual(paths.flatMap((path) => nonAtomicPluginSwaps(read(path)).map((name) => `${path}#${name}`)), [],
     "publish a staged sibling over the live entry without unlinking or moving it aside");
+});
+
+test("a Windows launcher update checks and writes the same file inside one transaction", () => {
+  const code = maskLiterals(production(read(`${app}/plugins/programs/os.rs`)));
+  const publish = rustFns(code).filter(({ name }) => name === "replace_launcher");
+  assert.ok(publish.some(({ body }) => /\breplace_checked\s*\(/.test(body)));
+  const checked = functionBody(code, "replace_checked");
+  assert.match(checked, /CreateFileTransactedW\b[\s\S]*file\.read_exact\b[\s\S]*file\.write_all\b[\s\S]*CommitTransaction\b/);
+  assert.doesNotMatch(checked, /\b(?:write_atomic(?:_if)?|rename(?:_entry)?|replace)\s*\(/);
+});
+
+test("Unix pointer creation is exclusive and rollback verifies the displaced link before cleanup", () => {
+  const swap = functionBody(maskLiterals(production(read(`${app}/plugins/os_fs/unix.rs`))), "replace_at");
+  assert.match(swap, /\brename_excl_at\s*\(/);
+  assert.doesNotMatch(swap, /\brename_at\s*\(/);
+  assert.match(swap, /\bexchange\([^)]*\)\s*&&\s*identity\(&staged\)\s*==\s*ours/);
 });
 
 test("the atomic replacement guard rejects both unlink and claim gaps", () => {
