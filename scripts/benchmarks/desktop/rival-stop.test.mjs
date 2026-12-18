@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -65,9 +65,14 @@ for (const [signal, code, mode] of [["SIGHUP", 129, "slow"], ["SIGTERM", 143, "s
   });
 }
 
-test("both rival benches cancel through rival-stop", () => {
-  for (const bench of ["energy.mjs", "xbench.mjs"]) {
-    const source = readFileSync(new URL(bench, import.meta.url), "utf8");
+test("every bench that takes perflab cancels through rival-stop", () => {
+  const root = new URL("../", import.meta.url);
+  const takers = readdirSync(root, { recursive: true })
+    .filter((file) => file.endsWith(".mjs") && !file.endsWith(".test.mjs"))
+    .map((file) => [file, readFileSync(new URL(file, root), "utf8")])
+    .filter(([, source]) => /\["perflab", "--take"/.test(source));
+  for (const bench of ["desktop/energy.mjs", "desktop/xbench.mjs"]) assert.ok(takers.some(([file]) => file === bench), bench);
+  for (const [, source] of takers) {
     assert.match(source, /^onCancel\(/m);
     assert.doesNotMatch(source, /process\.on\("SIG/);
     assert.match(source, /^onCancel\(\(\) => \{\n  try \{\n    stopApps\(live\);[\s\S]*?\} finally \{[^}]*releaseLock\(\);\n  \}\n\}\);/m);
