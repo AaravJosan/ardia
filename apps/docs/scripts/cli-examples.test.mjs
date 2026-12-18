@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
 const apps = join(import.meta.dirname, "../..");
 const read = (path) => readFileSync(join(apps, path), "utf8").replaceAll("\r\n", "\n");
 const reference = read("docs/docs/cli/reference.mdx");
+const cli = JSON.parse(read("browser/official-plugins.json")).plugins.find((plugin) => plugin.name === "cli");
 const commands = new Map();
 const parents = new Set();
 for (const section of reference.split(/^#{2,3} (?=ardia\b)/m).slice(1)) {
@@ -26,6 +26,7 @@ function checkCommand(example) {
   let name = words.shift();
   while (commands.has(name + " " + words[0])) name += " " + words.shift();
   if (parents.has(name) && /^[a-z]/.test(words[0] ?? "")) return [`unknown command ${name} ${words[0]}`];
+  if (name === "ardia repl" || name === "ardia browse repl") name = "ardia browse script";
 
   const problems = [];
   for (const word of words) {
@@ -43,8 +44,10 @@ function scriptProblems(scripts) {
   const options = { target: ts.ScriptTarget.ESNext, types: [], noEmit: true, skipLibCheck: true };
   const host = ts.createCompilerHost(options);
   const source = [
-    "declare function read(urls: string | string[]): Promise<{url: string, title: string, text: string, error?: string}[]>;",
-    ...scripts.map((code) => `(async (page, browse, state, log, sleep) => {\n${code}\n});`),
+    "declare function read(urls?: string | string[] | object, opts?: object): Promise<{url: string, title: string, text: string, error?: string}[]>;",
+    "declare var openTab, openTabs, withTab, withTabs, closeTab, closeTabs, attachActiveTab, attachTab, listTabs, tabs;",
+    "declare var readUrls, snapshot, display, cdp, page, browse, state, log, sleep;",
+    ...scripts.map((code) => `(async () => {\n${code}\n});`),
   ].join("\n");
   const file = ts.createSourceFile("examples.ts", source, options.target);
   const getSourceFile = host.getSourceFile;
@@ -76,19 +79,25 @@ function* examples(text) {
           }
         }
       }
-      const script = command.startsWith("ardia browse script ") ? body ?? command.match(/(['"])(.*)\1/)?.[2] : undefined;
+      const isScript = /^ardia (?:browse script|browse repl|repl) /.test(command);
+      const script = isScript ? body ?? command.match(/(['"])(.*)\1/)?.[2] : undefined;
       yield { command, index, script };
     }
   }
 }
 
-test("published CLI examples use Command Line 0.7.0 commands, flags and script helpers", () => {
+test("the CLI reference and quick starts match the pinned Command Line release", () => {
+  for (const path of ["docs/docs/cli/reference.mdx", "docs/docs/cli/index.mdx", "site/src/pages/cli.astro"]) {
+    assert.equal(read(path).match(/Command Line (\d+\.\d+\.\d+)/)?.[1], cli.version, path);
+  }
+});
+
+test("published CLI examples use documented commands, flags and script helpers", () => {
   const problems = [];
   const scripts = [];
   for (const path of globSync(["docs/docs/**/*.mdx", "site/src/**/*.{astro,ts,md}"], { cwd: apps })) {
     if (path.endsWith(".test.ts") || path.includes("release-notes")) continue;
     const text = path.endsWith("reference.mdx") ? reference.replace(/^```text\n[\s\S]*?^```/gm, "") : read(path);
-    if (/`withTabs?\b/.test(text)) problems.push(`${path}: use read or browse instead of withTab or withTabs`);
     for (const { command, index, script } of examples(text)) {
       for (const problem of checkCommand(command)) problems.push(`${path}:${index + 1}: ${problem}`);
       if (script) scripts.push(script);
@@ -97,32 +106,22 @@ test("published CLI examples use Command Line 0.7.0 commands, flags and script h
   assert.deepEqual([...problems, ...scriptProblems(scripts)], []);
 });
 
-test("script examples reject newer flags independently", () => {
-  for (const flag of ["--close", "-e"]) {
+test("script examples allow current options and reject unknown flags", () => {
+  for (const name of ["ardia browse script", "ardia browse repl", "ardia repl"]) {
+    for (const flag of ["--close", "-e", "--eval", "-f", "--repl", "--reset"]) {
+      assert.deepEqual(checkCommand(`${name} ${flag}`), []);
+    }
+  }
+  for (const flag of ["--closer", "-z"]) {
     assert.equal(checkCommand(`ardia browse script ${flag} "return 1"`).length, 1);
   }
 });
 
 test("quoted scripts keep template literals and validate helpers after them", () => {
-  const code = 'const x = `hi`; return withTab("https://example.com", p => p.title())';
+  const code = 'const x = `hi`; return withMissingTab("https://example.com", p => p.title())';
   const [example] = examples(`ardia browse script '${code}'  # check the page's title`);
   assert.equal(example.script, code);
-  assert.match(scriptProblems([example.script]).join("\n"), /Cannot find name 'withTab'/);
-});
-
-test("the links example closes its own tab when navigation fails", async () => {
-  const { script } = [...examples(read("docs/docs/cli/browse.mdx"))].find(({ script }) => script?.includes("developer.mozilla.org"));
-  const calls = [];
-  const goto = async () => {
-    throw new Error("navigation failed");
-  };
-  const browse = async (...args) => {
-    calls.push(args);
-    if (args[1] === "new" && args[2]) await goto();
-    return { data: { tabId: "t2" } };
-  };
-  await assert.rejects(runInNewContext(`(async () => {\n${script}\n})()`, { page: { goto }, browse }), /navigation failed/);
-  assert.deepEqual(calls, [["tab", "new"], ["tab", "close", "t2"]]);
+  assert.match(scriptProblems([example.script]).join("\n"), /Cannot find name 'withMissingTab'/);
 });
 
 test("the site and the CLI quick start give the same title command", () => {

@@ -76,7 +76,7 @@ export const GET: APIRoute = async ({ site }) => {
     "- `ardia browse`: Full Chrome DevTools Protocol automation over your live tabs and real logins — navigation, DOM reading, clicks, typing, file uploads, downloads, console deltas, network inspection, and off-screen background tabs.",
     "- `ardia computer`: Native macOS computer-use automation for desktop apps alongside the browser.",
     "- Command Line installs skills for detected agents, skipping custom folders and skills you removed. Check `ardia skills status` or run `ardia skills install --auto` after adding an agent.",
-    "- Use `ardia browse script` for complex tasks. Call `read(urls)` to compare pages and return only the fields you need.",
+    "- Prefer `ardia browse script --close` for complex tasks. Use `withTabs` to compare pages and return only the fields you need.",
     "- **Local-only security:** Runs over a mode `0600` local UNIX control socket (`ArdiaControl.sock`) with macOS code-signature verification and an interactive doorbell prompt for third-party programs. Loopback-only, Fetch-Metadata-guarded, zero cloud proxy.",
     `- Full CLI page: ${url("cli/")}`,
     `- Source & docs: https://github.com/ardia-browser/plugins/blob/main/plugins/cli/docs/cli.md`,

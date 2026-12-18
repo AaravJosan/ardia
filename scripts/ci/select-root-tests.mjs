@@ -122,6 +122,7 @@ export function selectGlobs({ eventName, fullCi, allGlobs, changedFiles }) {
       selected.add("scripts/ci/parity-tests.test.mjs");
       selected.add("scripts/ci/promises.test.mjs");
     } else if (file.startsWith("apps/browser/")) {
+      if (file === "apps/browser/official-plugins.json") selected.add("apps/docs/scripts/cli-examples.test.mjs");
       selected.add("apps/browser/src/boundaries.test.mjs");
       selected.add("packages/ardiacore/tests/*.test.mjs");
       selected.add("scripts/release/official-plugins.test.mjs");
