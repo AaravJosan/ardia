@@ -296,7 +296,11 @@ pub fn page_message(value: &serde_json::Value) -> Option<PageNote> {
                 icons
                     .iter()
                     .filter_map(|icon| icon.as_str())
-                    .filter(|icon| icon.starts_with("https://") || icon.starts_with("http://"))
+                    .filter(|icon| {
+                        icon.starts_with("https://")
+                            || icon.starts_with("http://")
+                            || icon.starts_with("data:image/")
+                    })
                     .take(16)
                     .map(str::to_owned)
                     .collect(),
@@ -309,11 +313,15 @@ pub fn page_message(value: &serde_json::Value) -> Option<PageNote> {
 pub const PAGE_SCRIPT: &str = r#"(() => {
   const post = (kind, data) => { try { window.webkit.messageHandlers.ardia.postMessage(JSON.stringify({ kind, data })); } catch (e) {} };
   const icons = () => {
-    const out = [];
+    const out = [], touch = [];
     for (const link of document.querySelectorAll("link[rel]")) {
       const rel = (link.getAttribute("rel") || "").toLowerCase().split(/\s+/);
-      if ((rel.includes("icon") || rel.includes("apple-touch-icon")) && link.href) out.push(link.href);
+      if (!link.href) continue;
+      if (rel.includes("icon")) out.push(link.href);
+      else if (rel.includes("apple-touch-icon")) touch.push(link.href);
     }
+    if (out.length) return out.reverse();
+    if (touch.length) return touch;
     if (!out.length && /^https?:$/.test(location.protocol)) out.push(location.origin + "/favicon.ico");
     return out;
   };
@@ -330,7 +338,12 @@ pub const PAGE_SCRIPT: &str = r#"(() => {
   const soon = () => { if (!queued) { queued = true; setTimeout(send, 50); } };
   send();
   addEventListener("load", soon); addEventListener("pageshow", (event) => { if (event.persisted) { last = null; soon(); } });
-  try { new MutationObserver(soon).observe(document.head || document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "rel"] }); } catch (e) {}
+  try {
+    new MutationObserver(records => {
+      if (records.some(r => r.attributeName === "href" && r.target.nodeName === "LINK" && r.target.relList.contains("icon"))) last = null;
+      soon();
+    }).observe(document.head || document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "rel"] });
+  } catch (e) {}
 })();"#;
 
 pub const HIDE_PASSKEYS: &str = r#"(() => {

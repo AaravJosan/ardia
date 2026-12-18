@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -265,7 +265,7 @@ pub enum IconRequest {
 pub struct IconCache {
     ready: HashMap<String, IconEntry>,
     order: VecDeque<String>,
-    waiting: HashSet<String>,
+    waiting: HashMap<String, Option<ardia_state::ProfileId>>,
     failed: HashMap<String, Instant>,
     fetching: usize,
     queued_fetches: VecDeque<crate::counted::Counted<(String, String)>>,
@@ -309,7 +309,7 @@ impl IconCache {
     }
 
     pub fn status(&self, url: &str, now: Instant) -> Option<IconRequest> {
-        if self.waiting.contains(url) {
+        if self.waiting.contains_key(url) {
             return Some(IconRequest::Waiting);
         }
         self.failed
@@ -322,6 +322,27 @@ impl IconCache {
         if self.ready.contains_key(url) {
             return IconRequest::Waiting;
         }
+        self.reserve(url, now)
+    }
+
+    pub(crate) fn begin_refresh(
+        &mut self,
+        profile: &ardia_state::ProfileId,
+        url: &str,
+        now: Instant,
+    ) -> IconRequest {
+        if let Some(next) = self.waiting.get_mut(url) {
+            *next = Some(profile.clone());
+            return IconRequest::Waiting;
+        }
+        self.reserve(url, now)
+    }
+
+    pub(crate) fn take_refresh(&mut self, url: &str) -> Option<ardia_state::ProfileId> {
+        self.waiting.get_mut(url)?.take()
+    }
+
+    fn reserve(&mut self, url: &str, now: Instant) -> IconRequest {
         if let Some(status) = self.status(url, now) {
             return status;
         }
@@ -329,7 +350,7 @@ impl IconCache {
             return IconRequest::Busy;
         }
         self.failed.remove(url);
-        self.waiting.insert(url.to_owned());
+        self.waiting.insert(url.to_owned(), None);
         IconRequest::Started
     }
 
@@ -992,6 +1013,30 @@ pub(crate) mod tests {
             cache.get("https://a/i.png").is_none(),
             "the oldest icon goes first"
         );
+    }
+
+    #[test]
+    fn live_refreshes_coalesce_behind_one_fetch_and_keep_the_last_good_image() {
+        let mut cache = IconCache::default();
+        let profile = ardia_state::ProfileId::default_profile();
+        let url = "https://chat.example/icon.png";
+        let now = Instant::now();
+        cache.settle(url, prepare(WHITE_MARK.as_bytes()), now);
+        let image = cache.get(url).unwrap().image.id;
+        assert_eq!(
+            cache.begin_refresh(&profile, url, now),
+            IconRequest::Started
+        );
+        for _ in 0..3 {
+            assert_eq!(
+                cache.begin_refresh(&profile, url, now),
+                IconRequest::Waiting
+            );
+        }
+        assert_eq!(cache.take_refresh(url), Some(profile));
+        assert_eq!(cache.take_refresh(url), None);
+        cache.settle(url, None, now);
+        assert_eq!(cache.get(url).unwrap().image.id, image);
     }
 
     #[test]

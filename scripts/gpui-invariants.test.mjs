@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import baseline from "./gpui-invariants-baseline.json" with { type: "json" };
 
@@ -787,6 +788,57 @@ test("state_download forwards Chromium's last interrupt reason to the failure al
   const convert = functions.find(({ name }) => name === "state_download");
   assert.ok(convert);
   assert.match(convert.body, /\bfailure_reason:\s*download_failure_reason\(\s*state,\s*item\.error\.as_deref\(\)\s*,?\s*\)/);
+});
+
+test("WebKit follows a loaded document's dynamic icon links and same-URL refreshes", () => {
+  const script = block(read("crates/ardia-webkit/src/page.rs"), /const PAGE_SCRIPT: &str = r#"([\s\S]*?)"#;/, "WebKit page script");
+  const normal = "https://chat.example/favicon.ico";
+  const badge = "data:image/png;base64,AAAA";
+  const link = (rel, href) => ({ nodeName: "LINK", getAttribute: () => rel, relList: { contains: (name) => name === rel }, href });
+  const icon = link("icon", normal);
+  const links = [link("apple-touch-icon", "https://chat.example/touch.png"), icon];
+  const shown = [];
+  let changed;
+  runInNewContext(script, {
+    document: { head: {}, querySelectorAll: () => links },
+    window: { webkit: { messageHandlers: { ardia: { postMessage: (msg) => shown.push(JSON.parse(msg).data.icons[0]) } } } },
+    addEventListener() {},
+    setTimeout: (send) => send(),
+    MutationObserver: class { constructor(callback) { changed = callback; } observe() {} },
+  });
+  for (const href of [badge, normal, normal]) {
+    icon.href = href;
+    changed([{ attributeName: "href", target: icon }]);
+  }
+  links.push(link("icon", badge));
+  changed([{ type: "childList" }]);
+  links.pop();
+  changed([{ type: "childList" }]);
+  assert.deepEqual(shown, [normal, badge, normal, normal, badge, normal]);
+});
+
+test("a live favicon report can replace cached pixels even at the same URL", () => {
+  const body = (path, name) => {
+    const fn = rustFns(maskLiterals(production(read(path)))).find((item) => item.name === name);
+    assert.ok(fn, name);
+    return fn.body;
+  };
+  const report = body(`${app}/events_pump.rs`, "favicon_for_tab");
+  assert.doesNotMatch(report, /if\s+already\s*\{\s*return|if\s+\w+\.url\.as_deref\(\)\s*==[^{}]*\{\s*return/, "URL equality does not imply equal pixels");
+  assert.match(report, /refresh_icon\([\s\S]*cached_icon_theme\(/, "schedule a refresh before accepting a cached theme");
+  const refresh = body(`${app}/icon_loader.rs`, "refresh_icon");
+  assert.match(refresh, /\.fetch_remote_icon\(/, "a changed icon must bypass the disk cache");
+  assert.doesNotMatch(refresh, /\.load_stored_icon\(/);
+});
+
+test("an explicit favicon clear cannot restore the last badge from pin or page history", () => {
+  const observer = read("engine/ardiacore-desktop/src/ardia/desktop/ac_desktop_tab_observer.cc");
+  const update = block(observer, /void DesktopTabObserver::OnFaviconUpdated\(([\s\S]*?)\n}/, "desktop favicon observer");
+  assert.doesNotMatch(update, /if\s*\(!icon_url\.is_valid\(\)\)\s*\{?\s*return/);
+  const pinned = production(read(`${ui}/primitives/favicon/pinned_site_icons.rs`));
+  assert.match(pinned, /if tab\.favicon_cleared\(\)\s*\{[^}]*\.remove\(&tab\.id\)[^}]*return None/);
+  const icons = production(read(`${ui}/primitives/favicon/page_icon.rs`));
+  assert.match(icons, /if tab\.favicon_cleared\(\)\s*\{\s*return favicon;/);
 });
 
 test("tab switch echoes and side effects cannot force a second reconcile", () => {

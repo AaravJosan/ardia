@@ -278,6 +278,7 @@ fn merge_update(into: &mut PageUpdate, from: PageUpdate) {
         url,
         title,
         favicon,
+        favicon_navigation,
         loading,
         progress,
         can_go_back,
@@ -293,6 +294,9 @@ fn merge_update(into: &mut PageUpdate, from: PageUpdate) {
         fullscreen,
         requested,
     } = from;
+    if favicon.is_some() {
+        into.favicon_navigation = favicon_navigation;
+    }
     macro_rules! take {
         ($($field:ident),+) => {$(
             if $field.is_some() {
@@ -2973,46 +2977,29 @@ impl AppCoordinator {
     }
 
     pub(crate) fn favicon_for_tab(&self, state_tab: TabId, url: Option<String>) {
-        let page = self
-            .store
-            .snapshot()
-            .tab(state_tab.as_str())
-            .map(|listed| listed.url.clone())
-            .unwrap_or_default();
-        self.bridge
-            .lock()
-            .tab_icons
-            .entry(state_tab.clone())
-            .or_default()
-            .page = Some(page);
+        let url = url.filter(|url| !url.trim().is_empty());
+        let Some(tab) = self.store.snapshot().tab(state_tab.as_str()).cloned() else {
+            return;
+        };
+        {
+            let mut bridge = self.bridge.lock();
+            let entry = bridge.tab_icons.entry(state_tab.clone()).or_default();
+            entry.page = Some(tab.url.clone());
+            entry.url = url.clone();
+        }
         self.dispatch_quietly(Action::UpdatePage {
             tab: state_tab.clone(),
             update: PageUpdate {
                 favicon: Some(url.clone()),
+                favicon_navigation: tab.page.navigation_seq(),
                 ..PageUpdate::default()
             },
         });
-        let Some(url) = url.filter(|url| !url.is_empty()) else {
-            if let Some(icon) = self.bridge.lock().tab_icons.get_mut(&state_tab) {
-                icon.url = None;
-            }
+        let Some(url) = url else {
             self.set_icon_theme(&state_tab, None);
             return;
         };
         self.recheck_missing_page_icon(&state_tab, None);
-        let already = {
-            let mut bridge = self.bridge.lock();
-            let entry = bridge.tab_icons.entry(state_tab.clone()).or_default();
-            if entry.url.as_deref() == Some(url.as_str()) {
-                true
-            } else {
-                entry.url = Some(url.clone());
-                false
-            }
-        };
-        if already {
-            return;
-        }
         if url.starts_with("data:") {
             let theme = ardia_ui::primitives::favicon::cached_data_uri(&url)
                 .is_some()
@@ -3024,6 +3011,11 @@ impl AppCoordinator {
             self.set_icon_theme(&state_tab, Some(ardia_theme::IconTheme::Default));
             return;
         }
+        let request = if tab.favicon_reported() {
+            self.refresh_icon(&tab.profile_id, &url)
+        } else {
+            self.request_icon(&tab.profile_id, &url)
+        };
         if let Some(theme) = self.cached_icon_theme(&url) {
             self.set_icon_theme(&state_tab, Some(theme));
             return;
@@ -3037,15 +3029,6 @@ impl AppCoordinator {
         if stale {
             self.set_icon_theme(&state_tab, None);
         }
-        let profile = self
-            .store
-            .snapshot()
-            .tab(state_tab.as_str())
-            .map(|listed| listed.profile_id.clone());
-        let request = match profile {
-            Some(profile) => self.request_icon(&profile, &url),
-            None => favicons::IconRequest::FailedRecently,
-        };
         if request == favicons::IconRequest::FailedRecently {
             let fallback = self
                 .store

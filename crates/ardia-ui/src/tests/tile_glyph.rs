@@ -168,6 +168,45 @@ fn resting_tile_face(browser: &Browser, cx: &mut TestAppContext) -> Favicon {
 }
 
 #[gpui::test]
+fn a_loaded_top_app_follows_badge_swaps_and_an_explicit_clear(cx: &mut TestAppContext) {
+    use crate::primitives::favicon::{cached_data_uri, prime_data_uri};
+
+    let browser = Browser::open(cx);
+    let page = "https://chat.google.com/";
+    let normal = "https://chat.google.com/favicon.ico";
+    let badge = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='7' fill='red'/%3E%3C/svg%3E";
+    prime_data_uri(badge);
+    let unread = cached_data_uri(badge).unwrap();
+    let plain = flat_icon([30, 160, 90]);
+    browser.host.set_favicon_image(normal, Arc::clone(&plain));
+    browser.host.set_page_favicon(page, Arc::clone(&unread));
+    let tile = browser.new_tab(cx, page);
+    pin_tile(&browser, cx, &tile);
+    browser.activate_tab(cx, &tile);
+    let state = browser.state();
+    let navigation = state.tab(tile.as_str()).unwrap().page.navigation_seq();
+    for (icon, expected) in [
+        (Some(normal), Favicon::Image(Arc::clone(&plain))),
+        (Some(badge), Favicon::Image(Arc::clone(&unread))),
+        (Some(normal), Favicon::Image(plain)),
+        (Some(badge), Favicon::Image(unread)),
+        (None, favicon_of(page, None, None, "")),
+    ] {
+        browser.update_page(
+            cx,
+            &tile,
+            PageUpdate {
+                favicon: Some(icon.map(str::to_owned)),
+                favicon_navigation: navigation,
+                ..Default::default()
+            },
+        );
+        assert!(browser.state().tab(tile.as_str()).unwrap().page.has_page());
+        assert_eq!(selected_tile_face(&browser, cx), expected);
+    }
+}
+
+#[gpui::test]
 fn a_top_app_sent_to_a_sign_in_host_keeps_its_pinned_sites_icon(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     let calendar = flat_icon([66, 133, 244]);

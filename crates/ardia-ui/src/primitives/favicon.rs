@@ -171,7 +171,7 @@ pub use pinned_site_icons::{PinnedFace, pinned_tile_face};
 
 mod data_uri;
 mod page_icon;
-pub use page_icon::PageKind;
+pub use page_icon::{PageKind, resolve_listed_favicon};
 use page_icon::{page_icon, shows_page_icon};
 mod svg_variables;
 pub use data_uri::{

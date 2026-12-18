@@ -88,6 +88,10 @@ pub fn pinned_tile_face(tab: &ardia_state::tabs::Tab) -> Option<PinnedFace> {
         return known.icon.map(face);
     }
     let Some(icon) = shown else {
+        if tab.favicon_cleared() {
+            PINNED_SITE_ICONS.with_borrow_mut(|memo| memo.remove(&tab.id));
+            return None;
+        }
         return known?.icon.map(face);
     };
     if known.is_none_or(|known| known.icon.as_deref() != Some(icon) || known.left_on.is_some()) {

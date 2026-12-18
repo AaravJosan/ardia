@@ -108,6 +108,9 @@ impl AppCoordinator {
         if let Some(theme) = self.custom_icon_theme(tab) {
             return Some(theme);
         }
+        if face.is_none() && tab.favicon_cleared() {
+            return None;
+        }
         let (favicon, icon, page, live) = match face {
             Some(face) => (
                 face.favicon.clone(),
@@ -119,7 +122,7 @@ impl AppCoordinator {
                 tab_favicon_of(tab),
                 tab.favicon.as_deref(),
                 tab.url.as_str(),
-                tab.live.engine_tab_id.is_some(),
+                tab.has_live_favicon(),
             ),
         };
         match favicon {
@@ -154,6 +157,21 @@ impl AppCoordinator {
         }
         self.load_stored_icon(profile, url);
         IconRequest::Started
+    }
+
+    pub(crate) fn refresh_icon(&self, profile: &ProfileId, url: &str) -> IconRequest {
+        if profile.is_incognito() || !favicons::is_remote(url) {
+            return IconRequest::FailedRecently;
+        }
+        let request = self
+            .bridge
+            .lock()
+            .icons
+            .begin_refresh(profile, url, Instant::now());
+        if request == IconRequest::Started {
+            self.fetch_remote_icon(profile, url);
+        }
+        request
     }
 
     fn load_stored_icon(&self, profile: &ProfileId, url: &str) {
@@ -236,17 +254,24 @@ impl AppCoordinator {
     }
 
     fn icon_settled(&self, url: &str, entry: Option<IconEntry>) {
-        let settled = entry.as_ref().map(|entry| entry.theme);
-        let tabs: Vec<TabId> = {
+        let (settled, refresh, tabs) = {
             let mut bridge = self.bridge.lock();
+            let refresh = bridge.icons.take_refresh(url);
             bridge.icons.settle(url, entry, Instant::now());
-            bridge
+            let settled = bridge.icons.get(url).map(|entry| entry.theme);
+            let tabs: Vec<TabId> = bridge
                 .tab_icons
                 .iter()
                 .filter(|(_, icon)| icon.url.as_deref() == Some(url))
                 .map(|(tab, _)| tab.clone())
-                .collect()
+                .collect();
+            (settled, refresh, tabs)
         };
+        if let Some(profile) = refresh
+            && !tabs.is_empty()
+        {
+            self.refresh_icon(&profile, url);
+        }
         for tab in &tabs {
             self.recheck_missing_page_icon(tab, None);
         }
