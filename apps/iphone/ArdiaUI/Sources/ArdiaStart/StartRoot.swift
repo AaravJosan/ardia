@@ -160,8 +160,7 @@ public struct StartRoot: View {
       #if os(iOS)
       TabView(selection: spaceBinding) {
         ForEach(spaces) { space in
-          let activeLook = model.chosenLook ?? (space.id == spaceDirectory?.currentSpace?.id ? model.spaceLook : space.look)
-          SpaceGradient(look: preferences.preferences.backdrop.look(space: activeLook), incognito: false, dark: scheme == .dark)
+          SpaceGradient(look: space.look, incognito: false, dark: scheme == .dark)
             .ignoresSafeArea()
             .tag(space.id)
         }
@@ -171,10 +170,10 @@ public struct StartRoot: View {
       .allowsHitTesting(!searching)
       .accessibilityHidden(searching)
       #else
-      SpaceGradient(look: preferences.preferences.backdrop.look(space: model.spaceLook), incognito: incognito, dark: scheme == .dark)
+      SpaceGradient(look: model.spaceLook, incognito: incognito, dark: scheme == .dark)
       #endif
     } else {
-      SpaceGradient(look: preferences.preferences.backdrop.look(space: model.spaceLook), incognito: incognito, dark: scheme == .dark)
+      SpaceGradient(look: model.spaceLook, incognito: incognito, dark: scheme == .dark)
     }
   }
 
@@ -195,9 +194,8 @@ public struct StartRoot: View {
       HStack(spacing: Spacing.tight) {
         ForEach(spaces) { space in
           let active = space.id == currentID
-          let dotLook = model.chosenLook ?? space.look
           Circle()
-            .fill(RGBA(dotLook.swatch).color)
+            .fill(RGBA(space.look.swatch).color)
             .frame(width: active ? 8 : 7, height: active ? 8 : 7)
             .opacity(active ? 1 : 0.45)
         }
