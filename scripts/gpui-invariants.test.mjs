@@ -124,6 +124,8 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
     assert.match(maskLiterals(production(read(`${ui}/${path}.rs`))), /\bbegin_chrome_motion\(/, path);
   }
   assert.match(draw, /let chrome_transaction = material_changes\s*&& scene\.traffic_lights\.is_some\(\)[\s\S]*?set_chrome_transaction\(chrome_transaction\)[\s\S]*?frame_drawable::next_drawable/);
+  assert.match(draw, /if onset && !chrome_transaction \{\s*composited_groups::Prepared::none\(\)\s*\} else \{\s*self\.prepare_composited/);
+  assert.match(draw, /if draws_into_link_drawable\s*&& !chrome_transaction\s*&& composited_groups::moves_groups/);
   assert.match(draw, /let present = \|\| self\.present_and_place\([\s\S]*?if chrome_transaction \{\s*liquid_glass::with_disabled_actions\(present\)/);
   assert.doesNotMatch(draw, /native_views::apply_layout/, "a parked or skipped drawable cannot advance the native panel");
   const present = body(`${mac}.rs`, "present_and_place");
@@ -142,7 +144,14 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
   assert.match(body(metal, "draw"), /let transactional = self\.transaction_enabled\(\)[\s\S]*?if transactional \{\s*self\.present_in_transaction\(/);
   const submit = body(metal, "present_in_transaction");
   assert.doesNotMatch(submit, /\b(?:addCompletedHandler|presentDrawable)\b/, "chrome cannot wait another run-loop turn for GPU completion");
-  assert.match(submit, /command_buffer\.addScheduledHandler\([\s\S]*?command_buffer\.commit\(\);[\s\S]*?if handoff\.wait_for_schedule\(wait\) \{\s*if self\.chrome_transaction \{\s*command_buffer\.waitUntilScheduled\(\);\s*\}\s*set_layer_opacity\([^;]*;\s*drawable\.present\(\);/);
+  assert.match(submit, /command_buffer\.addScheduledHandler\([\s\S]*?command_buffer\.commit\(\);[\s\S]*?if handoff\.wait_for_schedule\(wait\) \{\s*if self\.chrome_transaction \{\s*command_buffer\.waitUntilScheduled\(\);\s*\}\s*set_layer_opacity\([^;]*;\s*self\.chrome_surfaces\s*\.present_frame\(self\.chrome_transaction, drawable, composited\);/);
+  assert.match(submit, /DeferredPresent \{\s*chrome_transaction: self\.chrome_transaction,\s*chrome_surfaces: self\.chrome_surfaces\.clone\(\)/);
+  assert.match(body(metal, "present"), /self\.chrome_surfaces\s*\.present_frame\(self\.chrome_transaction, self\.drawable, self\.composited\)/);
+  const frame = body(metal, "present_frame");
+  assert.match(frame, /once\(drawable\)\.chain\(composited\)[\s\S]*?if chrome && let Some\(surface\) = drawable\.texture\(\)\.iosurface\(\)/);
+  assert.match(frame, /frame\.drawable = drawable;[\s\S]*?layer\.setContents\(Some\(\(\*surface\)\.as_ref\(\)\)\)[\s\S]*?current\.push\(frame\);\s*\} else \{\s*drawable\.present\(\);\s*\}\s*\}\s*self\.0\.set\(current\)/);
+  assert.doesNotMatch(frame.split("} else {")[0], /\.(?:present|presentDrawable)\(/, "the image queue can show the preceding frame during native motion");
+  assert.match(body(metal, "draw"), /chrome_surfaces\.restore_queues\(\);\s*command_buffer\.presentDrawable/);
   for (const path of [metal, ...rust("third_party/gpui/gpui_macos/src")]) {
     assert.doesNotMatch(maskLiterals(production(read(path))), /\bsetDisplaySyncEnabled\b/, path);
   }

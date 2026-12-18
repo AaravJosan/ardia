@@ -1,5 +1,6 @@
 #[path = "fast/frame.rs"]
 mod fast_frame;
+use crate::drawable::Drawable;
 use crate::metal_atlas::{AtlasReclaimer, MetalAtlas};
 use fast_frame::EncoderState;
 
@@ -762,8 +763,61 @@ fn display_time(seconds: f64) -> Option<Duration> {
         .filter(|time| !time.is_zero())
 }
 
+struct ChromeSurface {
+    layer: Retained<CAMetalLayer>,
+    queue: Option<Retained<objc2::runtime::AnyObject>>,
+    drawable: Drawable,
+}
+
+impl Drop for ChromeSurface {
+    fn drop(&mut self) {
+        unsafe { self.layer.setContents(self.queue.as_deref()) };
+    }
+}
+
+#[derive(Clone, Default)]
+struct ChromeSurfaces(Rc<Cell<SmallVec<[ChromeSurface; 2]>>>);
+
+impl ChromeSurfaces {
+    fn restore_queues(&self) {
+        drop(self.0.take());
+    }
+
+    fn present_frame(&self, chrome: bool, drawable: Drawable, composited: Vec<Drawable>) {
+        let mut previous = self.0.take();
+        let mut current = SmallVec::new();
+        for drawable in std::iter::once(drawable).chain(composited) {
+            if chrome && let Some(surface) = drawable.texture().iosurface() {
+                let layer = drawable.layer();
+                let frame = match previous
+                    .iter()
+                    .position(|frame| ptr::eq(&*frame.layer, &*layer))
+                {
+                    Some(index) => {
+                        let mut frame = previous.swap_remove(index);
+                        frame.drawable = drawable;
+                        frame
+                    }
+                    None => ChromeSurface {
+                        queue: unsafe { layer.contents() },
+                        layer,
+                        drawable,
+                    },
+                };
+                unsafe { frame.layer.setContents(Some((*surface).as_ref())) };
+                current.push(frame);
+            } else {
+                drawable.present();
+            }
+        }
+        self.0.set(current);
+    }
+}
+
 #[allow(missing_docs)]
 pub struct DeferredPresent {
+    chrome_transaction: bool,
+    chrome_surfaces: ChromeSurfaces,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
     composited: Vec<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
     handoff: Arc<TransactionHandoff>,
@@ -792,10 +846,8 @@ impl DeferredPresent {
     #[allow(missing_docs)]
     pub fn present(self) {
         set_layer_opacity(&self.layer, self.layer_opaque);
-        self.drawable.present();
-        for drawable in &self.composited {
-            drawable.present();
-        }
+        self.chrome_surfaces
+            .present_frame(self.chrome_transaction, self.drawable, self.composited);
     }
 }
 
@@ -895,6 +947,7 @@ pub struct MetalRenderer {
     pub(crate) is_unified_memory: bool,
     presents_with_transaction: bool,
     chrome_transaction: bool,
+    chrome_surfaces: ChromeSurfaces,
     display_link_mode: DisplayLinkMode,
     opaque: bool,
     shows_native_views: bool,
@@ -1266,6 +1319,7 @@ impl MetalRenderer {
             layer,
             presents_with_transaction: false,
             chrome_transaction: false,
+            chrome_surfaces: ChromeSurfaces::default(),
             display_link_mode: DisplayLinkMode::Detached,
             is_apple_gpu,
             is_unified_memory,
@@ -1434,6 +1488,7 @@ impl MetalRenderer {
         if self.parked || self.sprite_atlas.gpu_reads().outstanding_reads() != 0 {
             return;
         }
+        self.chrome_surfaces.restore_queues();
         self.parked = true;
         if let Some(render_pass) = &mut self.render_pass {
             render_pass.clear_texture();
@@ -1622,6 +1677,7 @@ impl MetalRenderer {
             self.present_in_transaction(&command_buffer, drawable, composited, layer, layer_opaque);
         } else {
             set_layer_opacity(&layer, layer_opaque);
+            self.chrome_surfaces.restore_queues();
             command_buffer.presentDrawable(ProtocolObject::from_ref(&*drawable));
             for drawable in &composited {
                 command_buffer.presentDrawable(ProtocolObject::from_ref(&**drawable));
@@ -1681,15 +1737,15 @@ impl MetalRenderer {
                 command_buffer.waitUntilScheduled();
             }
             set_layer_opacity(&layer, layer_opaque);
-            drawable.present();
-            for drawable in &composited {
-                drawable.present();
-            }
+            self.chrome_surfaces
+                .present_frame(self.chrome_transaction, drawable, composited);
         } else {
             self.transaction_presents_handed_off += 1;
             if self.deferred_present_ready.is_some() {
                 let format_generation = self.generation_for(drawable.texture().pixelFormat());
                 self.deferred_present = Some(DeferredPresent {
+                    chrome_transaction: self.chrome_transaction,
+                    chrome_surfaces: self.chrome_surfaces.clone(),
                     drawable,
                     composited,
                     handoff,

@@ -2302,7 +2302,7 @@ impl MacWindow {
         }
         drop(this);
         let drawable = self.usable_drawable(frame_drawable::next_drawable(&self.0));
-        let composited = if onset {
+        let composited = if onset && !chrome_transaction {
             composited_groups::Prepared::none()
         } else {
             self.prepare_composited(&groups, &drawable)
@@ -2326,6 +2326,7 @@ impl MacWindow {
                 .as_ref()
                 .is_some_and(|frames| frames.is_attached());
         if draws_into_link_drawable
+            && !chrome_transaction
             && composited_groups::moves_groups(
                 &this.composited_groups.placed_keys(),
                 &composited.groups,

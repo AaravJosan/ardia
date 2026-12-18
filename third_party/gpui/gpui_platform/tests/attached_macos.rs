@@ -3331,7 +3331,7 @@ mod macos {
             (transaction.as_bool(), vsync.as_bool())
         };
         let scale = window.scale_factor();
-        let draw = |x: f32| {
+        let draw = |x: f32, steady: bool| {
             let mut scene = Scene::default();
             scene.traffic_lights = Some((point(px(x + 18.), px(26.)), 1.));
             scene.insert_visual_effect(opaque_band(
@@ -3346,13 +3346,31 @@ mod macos {
                 scaled((x + 232.) * scale, 90. * scale, 8. * scale, 12. * scale),
                 gpui::red(),
             ));
+            if steady {
+                scene.insert_primitive(solid_quad(
+                    scaled(395. * scale, 295. * scale, 10. * scale, 10. * scale),
+                    gpui::red(),
+                ));
+            }
             scene.finish();
             assert!(window.draw(&scene), "draw at {x}: {}", window.debug_state());
         };
+        let contents = |layer: *mut AnyObject| unsafe {
+            let contents: *mut AnyObject = msg_send![layer, contents];
+            contents
+        };
+        let bound_surface = |layer| {
+            let surface = contents(layer);
+            assert!(!surface.is_null());
+            let bound: Bool = unsafe { msg_send![surface, isKindOfClass: class!(IOSurface)] };
+            assert!(bound.as_bool(), "Metal still queued at native layout");
+            surface
+        };
+        let previous_surface = Cell::new(std::ptr::null_mut());
         let capture = layer_compositor(800, 600);
         let step = |x: i32| {
             let before = window_button_origins(ns_window);
-            draw(x as f32);
+            draw(x as f32, false);
             assert_eq!(modes(), (true, true), "transaction lost during draw at {x}");
             let deferred = || window.debug_state()["renderer"]["deferred_presents_pending"] == 1;
             let handed_off = deferred();
@@ -3368,13 +3386,24 @@ mod macos {
                 });
                 assert_eq!(seen[0], before, "GPU completion moved the buttons at {x}");
             }
+            let surface = bound_surface(layer);
+            assert_ne!(
+                previous_surface.replace(surface),
+                surface,
+                "rewrote the visible surface at {x}"
+            );
             unsafe {
                 let _: () = msg_send![class!(CATransaction), flush];
             }
             assert_eq!(modes(), (true, true), "transaction lost at commit at {x}");
             let [(close, _), _, (green, _)] = window_button_origins(ns_window);
             assert_eq!(close, f64::from(x + 18));
-            let effect = shown_subview_at(content, "GPUIVisualEffectView", 20., 150.);
+            let effect = shown_subview_at(
+                content,
+                "GPUIVisualEffectView",
+                f64::from((x + 1).max(2)),
+                150.,
+            );
             let panel: Rect = unsafe { msg_send![effect, frame] };
             let right = panel.x + panel.width;
             assert_eq!(right, close + 222.);
@@ -3402,7 +3431,9 @@ mod macos {
             run_main_queue(0.02);
             handed_off
         };
-        let positions = [-201, -132, -84, -46, -21, -32, 9, -66, -128, -201, -32, 9];
+        let positions = [
+            -232, -201, -132, -84, -46, -21, -32, 9, -66, -128, -201, -235, -32, 9,
+        ];
         let mut handed_off = 0;
         for x in positions {
             handed_off += usize::from(objc2::rc::autoreleasepool(|_| step(x)));
@@ -3416,13 +3447,39 @@ mod macos {
         assert_eq!(renderer["deferred_presents_presented"], handed_off);
         assert_eq!(renderer["layouts_held_for_present"], 0);
         assert_eq!(renderer["deferred_presents_superseded"], 0);
-        draw(9.);
+        draw(9., true);
         gpui_macos::wait_for_last_frame(&*window).expect("rendered steady chrome");
+        assert_ne!(
+            contents(layer),
+            previous_surface.get(),
+            "steady draw did not restore the Metal queue"
+        );
         assert_eq!(
             modes(),
             (false, true),
             "steady frames resume direct presentation"
         );
+        assert!(
+            run_main_queue_until(|| {
+                let [r, g, b, _] = capture(mirror_layer_tree(root)).at(400, 300);
+                r > 0.8 && g < 0.2 && b < 0.2
+            }),
+            "the first steady frame did not reach the restored queue"
+        );
+        let mut scene = sliding_fade(15, scale);
+        scene.traffic_lights = Some((point(px(30.), px(26.)), 1.));
+        assert!(window.draw(&scene));
+        gpui_macos::wait_for_last_frame(&*window).expect("composited chrome");
+        assert!(run_main_queue_until(
+            || window.debug_state()["renderer"]["deferred_presents_pending"] == 0
+        ));
+        let group = shown_subview_at(content, "GPUICompositedGroupView", 2., 150.);
+        let overlay = subviews(group)
+            .into_iter()
+            .find(|view| class_name(*view) == "GPUICompositedContentView")
+            .expect("Metal overlay");
+        let overlay_layer = unsafe { msg_send![overlay, layer] };
+        assert_ne!(bound_surface(layer), bound_surface(overlay_layer));
     }
 
     fn own_window_presents_material_changes_with_the_transaction() {
