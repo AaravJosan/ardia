@@ -140,9 +140,6 @@ class Confirmation : public views::WidgetObserver {
     observation_.Observe(widget_.get());
     widget_->MakeCloseSynchronous(
         base::BindOnce(&Confirmation::OnClose, weak_factory_.GetWeakPtr()));
-    if (own_window) {
-      widget_->SetZOrderLevel(ui::ZOrderLevel::kFloatingWindow);
-    }
     widget_->Show();
   }
 
