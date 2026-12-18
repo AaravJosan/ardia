@@ -844,7 +844,7 @@ impl Client {
             self.dropped_while_off.fetch_add(1, Ordering::Relaxed);
             return false;
         }
-        let (install_id, delivery) = self.event_delivery(deferred);
+        let (install_id, delivery) = self.event_delivery(deferred, sharing);
         let at = options.at.unwrap_or_else(now_ms);
         let mut properties = self.info.read().context(&self.session_id(), delivery.watch);
         for (key, value) in clean_properties(props) {
@@ -1928,6 +1928,41 @@ mod tests {
             })
             .collect();
         assert_eq!(tags, [None, None, Some(json!("FB-1"))]);
+    }
+
+    #[test]
+    fn deferred_switch_forgets_feedback_after_opt_out_even_if_sharing_resumes() {
+        let _serial = consent::TEST_PERIOD.lock();
+        for reenable in [false, true] {
+            let _scope = crate::scope::isolated();
+            let h = harness(true);
+            set_current(Some(h.client.clone()));
+            h.client.start_watch("FB-1", 1);
+            let pending = delayed_switch();
+            h.client.set_sharing(false, SharingSource::Settings, None);
+            if reenable {
+                h.client.set_sharing(true, SharingSource::Settings, None);
+            }
+            pending();
+            set_current(None);
+            let mut switches = 0;
+            for message in h._messages.try_iter() {
+                match message {
+                    Msg::Local { line, .. } => {
+                        let row: Value = serde_json::from_str(&line).unwrap();
+                        if row["event"] == "profile_switched" {
+                            switches += 1;
+                            assert_eq!(row["sent"], false);
+                            assert!(row["distinct_id"].is_null());
+                            assert!(row["properties"].get("watch_report").is_none());
+                        }
+                    }
+                    Msg::Event { record, .. } => assert_ne!(record.event, "profile_switched"),
+                    _ => {}
+                }
+            }
+            assert_eq!(switches, 1);
+        }
     }
 
     #[test]

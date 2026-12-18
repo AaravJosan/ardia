@@ -58,12 +58,19 @@ impl Client {
         Reset(self)
     }
 
-    pub(super) fn event_delivery(&self, deferred: Option<Delivery>) -> (Option<String>, Delivery) {
+    pub(super) fn event_delivery(
+        &self,
+        deferred: Option<Delivery>,
+        sharing: bool,
+    ) -> (Option<String>, Delivery) {
         let saved = self.saved.lock();
-        let delivery = deferred.unwrap_or_else(|| Delivery {
+        let mut delivery = deferred.unwrap_or_else(|| Delivery {
             local: true,
             watch: saved.watch_report_now(crate::ids::now_ms()),
         });
+        if !sharing {
+            delivery.watch = None;
+        }
         (saved.install_id(), delivery)
     }
 }
