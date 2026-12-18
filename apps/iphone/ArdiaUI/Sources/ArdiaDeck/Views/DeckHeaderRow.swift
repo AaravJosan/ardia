@@ -60,6 +60,11 @@ struct DeckSpaceSwitcher: View {
         }
       } label: {
         HStack(spacing: 6) {
+          if let current = deck.snapshot.currentSpace, current.emoji != nil || current.symbol != nil {
+            DeckSpaceGlyph(space: current)
+              .textRole(.supporting)
+              .foregroundStyle(SemanticColor.icon.scheme.style)
+          }
           Text(deck.snapshot.currentSpace?.name ?? "")
             .textRole(.body)
             .foregroundStyle(SemanticColor.text.scheme.style)

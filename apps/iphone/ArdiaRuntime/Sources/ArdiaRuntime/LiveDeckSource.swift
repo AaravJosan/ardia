@@ -30,10 +30,23 @@ public final class LiveDeckSource: DeckSource {
     return .defaultLook
   }
 
+  nonisolated static func parsedIcon(_ raw: String?) -> (symbol: String?, emoji: String?) {
+    guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return (nil, nil) }
+    if trimmed.hasPrefix("symbol:") {
+      let name = String(trimmed.dropFirst("symbol:".count).prefix(64))
+      return (name.isEmpty ? nil : name, nil)
+    }
+    if trimmed.hasPrefix("ardia-icon:") {
+      return (nil, nil)
+    }
+    let clipped = String(trimmed.prefix(64))
+    let isSymbol = clipped.unicodeScalars.allSatisfy { $0.isASCII }
+    return (isSymbol ? clipped : nil, isSymbol ? nil : clipped)
+  }
+
   nonisolated static func space(_ space: MobileSpace, lookOverride: SpaceLook? = nil) -> DeckSpace {
-    let icon = space.icon.flatMap { $0.isEmpty ? nil : String($0.prefix(64)) }
-    let isSymbol = icon?.unicodeScalars.allSatisfy { $0.isASCII } ?? false
-    return DeckSpace(id: space.id, name: space.name, symbol: isSymbol ? icon : nil, emoji: isSymbol ? nil : icon, look: lookOverride ?? look(for: space.color))
+    let icon = parsedIcon(space.icon)
+    return DeckSpace(id: space.id, name: space.name, symbol: icon.symbol, emoji: icon.emoji, look: lookOverride ?? look(for: space.color))
   }
 
   struct SnapshotKey: Equatable {

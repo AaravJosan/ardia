@@ -76,27 +76,31 @@ public struct StartRoot: View {
         .animation(contentFade, value: searching)
         .allowsHitTesting(!searching)
         .accessibilityHidden(searching)
-        if !searching, let switcher = spaceSwitcher {
-          switcher
-            .padding(.top, proxy.safeAreaInsets.top + Spacing.small)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        if !searching, let topBar = startHeader(sides: sides, safeTop: proxy.safeAreaInsets.top) {
+          topBar
             .transition(.opacity)
         }
-        StartBar(
-          leading: StartLeading.choose(hasTabs: hasTabs, syncEnabled: syncEnabled),
-          plusWidth: StartPlusWidth.width(span: screen.width - sides.leading - sides.trailing, control: BarInsets.control, gap: insets.gap),
-          gap: insets.gap,
-          incognito: incognito,
-          canReopen: reopenClosedTab != nil,
-          searching: searching,
-          hidesPlusGlass: model.shell.search?.anchor == .startPlus,
-          actions: StartBarActions(
-            leading: openLeading,
-            plus: { openSearch(anchor: .startPlus) },
-            menu: perform,
-            settings: { model.present(.settings(page: nil), from: .settings) }
+        VStack(spacing: Spacing.small) {
+          if !searching, availableSpaces.count > 1 {
+            startSpaceDots
+              .transition(.opacity)
+          }
+          StartBar(
+            leading: StartLeading.choose(hasTabs: hasTabs, syncEnabled: syncEnabled),
+            plusWidth: StartPlusWidth.width(span: screen.width - sides.leading - sides.trailing, control: BarInsets.control, gap: insets.gap),
+            gap: insets.gap,
+            incognito: incognito,
+            canReopen: reopenClosedTab != nil,
+            searching: searching,
+            hidesPlusGlass: model.shell.search?.anchor == .startPlus,
+            actions: StartBarActions(
+              leading: openLeading,
+              plus: { openSearch(anchor: .startPlus) },
+              menu: perform,
+              settings: { model.present(.settings(page: nil), from: .settings) }
+            )
           )
-        )
+        }
         .padding(.leading, sides.leading)
         .padding(.trailing, sides.trailing)
         .padding(.bottom, insets.bottom)
@@ -172,40 +176,80 @@ public struct StartRoot: View {
     }
   }
 
-  private var spaceSwitcher: AnyView? {
+  private func startHeader(sides: (leading: CGFloat, trailing: CGFloat), safeTop: CGFloat) -> AnyView? {
     let spaces = availableSpaces
     guard spaces.count > 1, let current = spaceDirectory?.currentSpace ?? spaces.first else { return nil }
     return AnyView(
-      Menu {
-        Picker(String(localized: "Space"), selection: spaceBinding) {
-          ForEach(spaces) { space in
-            Label(space.name, systemImage: space.symbol ?? "square.stack").tag(space.id)
+      GlassEffectContainer(spacing: GlassTokens.deckHeaderSpacing) {
+        HStack(spacing: GlassTokens.deckHeaderSpacing) {
+          Menu {
+            Picker(String(localized: "Space"), selection: spaceBinding) {
+              ForEach(spaces) { space in
+                Label(space.name, systemImage: space.symbol ?? "square.stack").tag(space.id)
+              }
+            }
+          } label: {
+            HStack(spacing: Spacing.tight) {
+              if let emoji = current.emoji {
+                Text(emoji)
+              } else if let symbol = current.symbol {
+                Image(systemName: symbol)
+                  .textRole(.supporting)
+                  .foregroundStyle(SemanticColor.icon.scheme.style)
+              }
+              Text(current.name)
+                .textRole(.body)
+                .foregroundStyle(SemanticColor.text.scheme.style)
+              Image(systemName: "chevron.down")
+                .textRole(.tiny)
+                .fontWeight(.semibold)
+                .foregroundStyle(SemanticColor.supporting.scheme.style)
+            }
+            .padding(.horizontal, Spacing.page)
+            .frame(height: HitTarget.minimum)
+            .contentShape(.capsule)
+            .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
           }
-        }
-      } label: {
-        HStack(spacing: Spacing.tight) {
-          if let emoji = current.emoji {
-            Text(emoji)
-          } else if let symbol = current.symbol {
-            Image(systemName: symbol)
-              .textRole(.supporting)
+          .menuOrder(.fixed)
+          .accessibilityLabel(String(localized: "Space, \(current.name)"))
+          Spacer(minLength: Spacing.tight)
+          Button {
+            haptics?.play(.selection)
+            model.isIncognito.toggle()
+          } label: {
+            IncognitoEyes(isOpen: !incognito, size: 20)
+              .foregroundStyle(SemanticColor.text.scheme.style)
+              .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+              .contentShape(.circle)
           }
-          Text(current.name)
-            .textRole(.body)
-            .foregroundStyle(SemanticColor.text.scheme.style)
-          Image(systemName: "chevron.down")
-            .textRole(.tiny)
-            .fontWeight(.semibold)
-            .foregroundStyle(SemanticColor.supporting.scheme.style)
+          .buttonStyle(.ardiaGlyphOnGlass)
+          .clarityGlass(GlassTokens.glass(clarity: clarity, interactive: true, tint: nil, incognito: incognito), clarity: clarity, in: .circle)
+          .incognitoGlassScheme(incognito)
+          .accessibilityLabel(String(localized: "Incognito"))
         }
-        .padding(.horizontal, Spacing.page)
-        .frame(height: HitTarget.minimum)
-        .contentShape(.capsule)
-        .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
       }
-      .menuOrder(.fixed)
-      .accessibilityLabel(String(localized: "Space, \(current.name)"))
+      .padding(.leading, sides.leading)
+      .padding(.trailing, sides.trailing)
+      .padding(.top, safeTop + Spacing.small)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     )
+  }
+
+  private var startSpaceDots: some View {
+    let spaces = availableSpaces
+    let currentID = spaceDirectory?.currentSpace?.id ?? spaces.first?.id
+    return HStack(spacing: Spacing.tight) {
+      ForEach(spaces) { space in
+        let active = space.id == currentID
+        let ink = RGBA(SpaceInk.accent(for: model.chosenLook ?? space.look, dark: scheme == .dark).glyph).color
+        Circle()
+          .fill(ink)
+          .frame(width: active ? 8 : 7, height: active ? 8 : 7)
+          .opacity(active ? 1 : 0.35)
+      }
+    }
+    .frame(height: 12)
+    .accessibilityHidden(true)
   }
 
   private func maybeAutoOpenNewTab() {
@@ -221,7 +265,7 @@ public struct StartRoot: View {
   }
 
   private var mark: some View {
-    StartAppIcon(incognito: incognito, previewName: model.appIconPreviewName) { openSearch(anchor: nil) }
+    StartAppIcon(look: model.spaceLook, dark: scheme == .dark, incognito: incognito) { openSearch(anchor: nil) }
       .scaleEffect(dropTargeted && !reduceMotion ? StartDrop.targetScale : 1)
       .animation(Motion.snap.animation(reduceMotion: reduceMotion), value: dropTargeted)
   }

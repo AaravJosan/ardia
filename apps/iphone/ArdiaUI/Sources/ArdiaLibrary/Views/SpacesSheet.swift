@@ -139,7 +139,12 @@ struct SpacesTitle: View {
         }
         .pickerStyle(.inline)
       } label: {
-        HStack(spacing: Spacing.hairline) {
+        HStack(spacing: Spacing.tight) {
+          if let symbol = current.symbol {
+            Image(systemName: symbol)
+              .textRole(.supporting)
+              .foregroundStyle(SemanticColor.icon.scheme.style)
+          }
           Text(current.name)
             .textRole(.label)
             .lineLimit(1)
