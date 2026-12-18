@@ -5,12 +5,8 @@ pub(super) const PLATFORM_TURN: std::time::Duration = std::time::Duration::from_
 pub(super) async fn keep_pumping(
     mut shell: Shell,
     mut wakes: UnboundedReceiver<()>,
-    opened_first: bool,
     cx: &mut gpui::AsyncApp,
 ) {
-    if opened_first {
-        cx.background_executor().timer(PLATFORM_TURN).await;
-    }
     loop {
         if cx.update(|cx| shell.run_pump(cx)) || shell.coordinator.has_pending_work() {
             cx.background_executor().timer(PLATFORM_TURN).await;

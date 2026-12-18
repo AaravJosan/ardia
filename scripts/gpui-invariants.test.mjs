@@ -93,6 +93,32 @@ const production = (text) => {
   return result;
 };
 
+test("desktop launch overlaps Metal and renderer startup without blocking the first frame or delaying navigation", () => {
+  const blocking = /\b(?:(?:fs|File|Connection|Library)\s*::\s*(?:read\w*|open\w*|new|metadata|canonicalize)|dlopen|block_on|sleep|recv|recv_timeout|wait|wait_timeout|join(?=\s*\(\s*\)))\s*\(/;
+  const stage = (file, name) => {
+    const source = production(read(`${app}/${file}.rs`)).replace(rustLiterals, '""').replace(/\basync\s+fn\b/g, "fn");
+    const fn = rustFns(source).find((item) => item.name === name);
+    assert.ok(fn, `${file} ${name}`);
+    assert.doesNotMatch(fn.body, blocking, `${file} ${name}`);
+    return fn.body;
+  };
+  stage("main", "main");
+  stage("boot", "run");
+  stage("boot", "launch");
+  stage("boot", "hosted_coordinator");
+  stage("boot/macos", "run");
+  stage("boot/macos", "tick");
+  stage("shell", "install");
+  stage("coordinator/launch", "boot_session");
+  assert.match(stage("boot/macos", "load"), /prewarm_metal\(\)[\s\S]*MacEngine::load\(\)/);
+  const reconcile = stage("reconcile", "reconcile_in");
+  const warm = reconcile.indexOf("self.warm_spare_renderer_for_launch(");
+  assert.ok(warm >= 0 && warm < reconcile.indexOf("self.open_new_windows("), "warm the renderer before opening the first native window");
+  const pump = stage("shell/pump", "keep_pumping");
+  const first = pump.indexOf("shell.run_pump(");
+  assert.ok(first >= 0 && !pump.slice(0, first).includes(".await"), "the first scheduled pump must start navigation before yielding");
+});
+
 test("macOS frames leave the display cycle to AppKit and use guarded subtree layout", () => {
   const dir = "third_party/gpui/gpui_macos/src";
   for (const path of rust(dir)) {

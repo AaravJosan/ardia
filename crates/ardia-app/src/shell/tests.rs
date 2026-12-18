@@ -601,7 +601,7 @@ fn a_pump_that_stays_busy_gives_the_platform_a_turn_before_pumping_again(
     let shell = super::Shell::new(app.clone(), super::ShellMode::Standalone);
     let runs = Arc::new(AtomicUsize::new(0));
     keep_busy(&app, runs.clone());
-    cx.spawn(|mut cx| async move { super::pump::keep_pumping(shell, wakes, false, &mut cx).await })
+    cx.spawn(|mut cx| async move { super::pump::keep_pumping(shell, wakes, &mut cx).await })
         .detach();
     let other_turn = Arc::new(AtomicBool::new(false));
     let seen = other_turn.clone();

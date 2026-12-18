@@ -377,18 +377,16 @@ impl AppCoordinator {
         let shows_before_tabs = show_windows_first && holding_for_primary;
         let primary = primary_browser_window(&state);
         let only_window = primary.as_ref().filter(|_| holding_for_primary);
+        if shows_before_tabs && requested == 0 && self.bridge.lock().window_failures.is_empty() {
+            self.warm_spare_renderer_for_launch(&state, primary.as_ref(), &engine);
+        }
         self.open_new_windows(&state, &engine, only_window);
         self.hold_wanted_pages();
         if shows_before_tabs && self.bridge.lock().gpui_requested.len() > requested {
-            *self.launch_spare_after_present.lock() = primary.clone();
             self.windows_waiting_to_show
                 .store(true, std::sync::atomic::Ordering::Release);
             self.mark_dirty();
             return;
-        }
-        let presented = self.launch_spare_after_present.lock().take();
-        if let Some(window) = presented {
-            self.warm_spare_renderer_for_launch(&state, Some(&window), &engine);
         }
         self.take_in_strays(&state, &engine);
         self.refresh_profile_bindings(&state);

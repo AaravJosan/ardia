@@ -397,7 +397,7 @@ fn launch_ordering_waits_for_focused_window_profile_and_plugin_discovery() {
 }
 
 #[test]
-fn launch_warms_a_spare_renderer_for_the_restored_page_once_its_window_shows() {
+fn launch_warms_a_renderer_while_drawing_the_first_window() {
     let (app, mock) = unstarted_app("unit-launch-spare");
     app.show_windows_before_tabs();
     open_window(
@@ -425,15 +425,11 @@ fn launch_warms_a_spare_renderer_for_the_restored_page_once_its_window_shows() {
     };
     assert_eq!(
         warms(&mock.take_calls()),
-        0,
-        "nothing but the window runs before it shows"
+        1,
+        "the renderer starts while the first draw is still pending"
     );
     app.pump();
-    assert_eq!(
-        warms(&mock.take_calls()),
-        1,
-        "the pass after the window shows warms one spare renderer"
-    );
+    assert_eq!(warms(&mock.take_calls()), 0);
     assert_eq!(mock.live_tabs().len(), 1);
     app.pump();
     assert_eq!(warms(&mock.take_calls()), 0);

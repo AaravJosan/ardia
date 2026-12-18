@@ -485,8 +485,8 @@ pub fn install(
     bind_launch_shortcuts(&coordinator, cx);
     coordinator.show_windows_before_tabs();
     coordinator.start();
-    let opened_first = shell.run_pump(cx);
-    cx.spawn(async move |cx| pump::keep_pumping(shell, wakes, opened_first, cx).await)
+    shell.run_pump(cx);
+    cx.spawn(async move |cx| pump::keep_pumping(shell, wakes, cx).await)
         .detach();
 }
 
