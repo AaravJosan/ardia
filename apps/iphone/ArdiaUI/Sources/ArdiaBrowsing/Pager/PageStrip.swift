@@ -85,7 +85,9 @@ struct PageSlot: View {
           .allowsHitTesting(snapshot == nil)
           .accessibilityHidden(snapshot != nil)
       }
-      if !painted {
+      if tab?.state.isFloatingVideo == true {
+        SnapshotFace(core: core, image: snapshots.snapshot(for: core.id))
+      } else if !painted {
         if isCurrent, let tab {
           PagePlaceholder(page: tab.state, snapshot: snapshot)
             .transition(snapshot == nil
@@ -94,9 +96,11 @@ struct PageSlot: View {
         } else {
           SnapshotFace(core: core, image: snapshot)
         }
-      } else if let snapshot {
-        SnapshotFace(core: core, image: snapshot)
-          .transition(.identity)
+      } else if tab?.state.isOnScreen == false {
+        if !isCurrent || snapshot != nil {
+          SnapshotFace(core: core, image: snapshot)
+            .transition(.identity)
+        }
       }
     }
   }
@@ -108,11 +112,9 @@ private struct SnapshotFace: View {
 
   var body: some View {
     ZStack {
-      Color(uiColor: .systemBackground)
+      ColorRoles.canvasSurface.color
       if let image {
         image.resizable().aspectRatio(contentMode: .fill).frame(maxHeight: .infinity, alignment: .top)
-      } else {
-        Favicon(image: nil, pageURL: core.url, size: FaviconSize.placeholder)
       }
     }
     .allowsHitTesting(false)

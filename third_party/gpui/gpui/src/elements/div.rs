@@ -60,7 +60,7 @@ type StackSafe<T> = stacksafe::StackSafe<T>;
 #[cfg(not(feature = "stacker"))]
 type StackSafe<T> = T;
 
-const DRAG_THRESHOLD: f64 = 2.;
+pub(crate) const DRAG_THRESHOLD: f64 = 2.;
 const DEFAULT_TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(500);
 const HOVERABLE_TOOLTIP_HIDE_DELAY: Duration = Duration::from_millis(500);
 
@@ -1410,6 +1410,12 @@ pub trait InteractiveElement: Sized {
 /// A trait for elements that want to use the standard GPUI interactivity features
 /// that require state.
 pub trait StatefulInteractiveElement: InteractiveElement {
+    #[allow(missing_docs)]
+    fn observe_control_click(mut self, tag: u16) -> Self {
+        self.interactivity().aria.control_click = Some(tag);
+        self
+    }
+
     /// Set the accessible role for this element.
     ///
     /// See the [accessibility guide](crate::_accessibility) for an overview.
@@ -5065,6 +5071,7 @@ pub(crate) struct AriaProperties {
     pub(crate) column_index: Option<usize>,
     pub(crate) row_count: Option<usize>,
     pub(crate) column_count: Option<usize>,
+    pub(crate) control_click: Option<u16>,
     pub(crate) pressable: bool,
     pub(crate) disabled: bool,
     pub(crate) busy: bool,
@@ -6072,7 +6079,7 @@ impl Interactivity {
 
         if self.hover_style.is_some()
             || self.base_style.mouse_cursor.is_some()
-            || cx.active_drag.is_some() && !self.drag_over_styles.is_empty()
+            || !self.drag_over_styles.is_empty() && cx.has_active_drag()
         {
             let hitbox = hitbox.clone();
             let hover_state = self.hover_style.as_ref().and_then(|_| {
@@ -6134,7 +6141,7 @@ impl Interactivity {
         if let Some(drag_over_state) = element_state
             .as_ref()
             .and_then(|state| state.drag_over_state.clone())
-            .filter(|_| cx.active_drag.is_some())
+            .filter(|_| cx.has_active_drag())
         {
             let hitbox = hitbox.clone();
             let element_types = self
@@ -6221,6 +6228,9 @@ impl Interactivity {
                 || !aux_click_listeners.is_empty()
                 || drag_listener.is_some()
             {
+                let control = (!click_listeners.is_empty())
+                    .then(|| self.control_click_tag())
+                    .flatten();
                 let pending_mouse_down = element_state
                     .pending_mouse_down
                     .get_or_insert_with(Default::default)
@@ -6246,6 +6256,7 @@ impl Interactivity {
                             && hitbox.is_hovered(window)
                         {
                             *pending_mouse_down.borrow_mut() = Some(event.clone());
+                            window.control_pressed(control, &pending_mouse_down, event.position);
                             window.refresh();
                         }
                     }
@@ -6293,7 +6304,8 @@ impl Interactivity {
                                 source_window: Some(window.window_handle().window_id()),
                             });
                             pending_mouse_down.take();
-                            window.refresh();
+                            cx.ambient_changed::<crate::fast::dependencies::ambient::ActiveDrag>();
+                            window.request_redraw();
                             cx.stop_propagation();
                         }
                     }
@@ -6374,17 +6386,18 @@ impl Interactivity {
                         // so that it happens even if another event handler stops
                         // propagation.
                         DispatchPhase::Capture => {
-                            let mut pending_mouse_down = pending_mouse_down.borrow_mut();
-                            if pending_mouse_down.is_some() && hitbox.is_hovered(window) {
-                                captured_mouse_down = pending_mouse_down.take();
+                            let mut pending = pending_mouse_down.borrow_mut();
+                            if pending.is_some() && hitbox.is_hovered(window) {
+                                captured_mouse_down = pending.take();
+                                window.control_released(control, &pending_mouse_down, false);
                                 window.refresh();
-                            } else if pending_mouse_down.is_some() {
+                            } else if pending.is_some() {
                                 // Clear the pending mouse down event (without firing click handlers)
                                 // if the hitbox is not being hovered.
                                 // This avoids dragging elements that changed their position
                                 // immediately after being clicked.
                                 // See https://github.com/zed-industries/zed/issues/24600 for more details
-                                pending_mouse_down.take();
+                                pending.take();
                                 window.refresh();
                             }
                         }
@@ -6403,6 +6416,7 @@ impl Interactivity {
                                         for listener in &click_listeners {
                                             listener(&mouse_click, window, cx);
                                         }
+                                        window.control_released(control, &pending_mouse_down, true);
                                     }
                                     _ => {
                                         for listener in &aux_click_listeners {

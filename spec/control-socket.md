@@ -135,6 +135,16 @@ UI update still happens.
   `{removed}`), and is `refused` when nobody can see the question: no window is open to ask in, or Ardia runs in the
   background (`ARDIA_BACKGROUND`) without the `appDialog` test hook, where the alert would be suppressed and read as
   Cancel.
+- **Launch handoff.** An Ardia instance can send `open_window {private, urls, more}` with up to 64 links
+  per line, including the last batch with `more: false`. Each JSON line including its newline must fit in 1 MiB.
+  The reply lists zero-based `accepted` positions in that batch after opening decisions, without promising
+  that pages finished loading. With `more: true`, pass the returned `continuation` in the next request on
+  the same connection with the same private flag. This single-use token appends to the original window.
+  If every link so far was skipped or opened Settings, the first accepted page creates the window.
+  Disconnecting invalidates the token and leaves the window open. The original form without `more`
+  keeps its `{opened, links}` reply and waits for decisions before reporting the count. Regular links
+  respect `tab.opening` and, when no Air Traffic Control rule matches, a `link.opening` veto.
+  A routing suggestion cannot override the requested window. Private links bypass both hooks.
 - **Private stays private.** Private windows, incognito profiles and Peek's own tabs are invisible and untouchable, as
   in `windows` and `workspace` (`eligibleKind`, `isEligibleTab`). The one opening is `windows.create {private: true}`
   (#10520), refused (`refused`) unless the person turned on `cliPrivateWindows` (Let it open private windows on
@@ -338,7 +348,7 @@ changes it today, 🔍 read only, 🗺️ designed below, ⛔ deliberately not e
 | spaces | `spaces.list {limit?, offset?}` (paged, a space is a profile's tabs: `{id, name, profileId, color, icon, active, default, windowIds, tabCount, pinnedCount, groupCount}`), `tabGroups.list {space?, limit?, offset?}` (`{id, title, color, icon, spaceId, windowId, collapsed, pinned, parentId, tabIds, tabs: [{id, url, title, active, clipped?}]}`, at most 200 tabs and about 768 KiB of them a group, URLs cut at 2,048 characters and titles at 512, then `truncated` and `tabCount`) | none (groups change through `apply`'s `group.*` ops) |
 | bookmarks | `bookmarks.tree {profile?, folder?, depth?}`, `bookmarks.search {profile?, folder?, query, limit?, offset?}` (each row with `folderPath`, the titles of the folders it sits in), `bookmarks.get {id}` | `bookmarks.add`, `bookmarks.addFolder`, `bookmarks.update`, `bookmarks.move {ids, parent, index?}`, `bookmarks.remove {ids}` |
 | history | `history.search {profile?, query?, since?, until?, limit?, offset?}` (rows `{id, url, title, visits, lastVisit, clipped?}`) | `history.remove {profile?, ids \| urls}`, `history.clear {profile?, since?}` |
-| downloads | `downloads.list {profile?, state?, limit?, offset?}` (live progress for running downloads), `downloads.settings {profile?}` | `downloads.pause`, `downloads.resume`, `downloads.cancel`, `downloads.keep`, `downloads.open`, `downloads.reveal`, `downloads.remove`, `downloads.clear`, `downloads.setSettings` |
+| downloads | `downloads.list {profile?, state?, limit?, offset?}` (live progress for running downloads, optional `failureReason` such as `accessDenied` or `diskFull` for failed downloads), `downloads.settings {profile?}` | `downloads.pause`, `downloads.resume`, `downloads.cancel`, `downloads.keep`, `downloads.open`, `downloads.reveal`, `downloads.remove`, `downloads.clear`, `downloads.setSettings` |
 | settings | `settings.get {keys?}`, `settings.schema` | `settings.set {values}`, `settings.reset {keys}` |
 | search | `search.engines` (`default` is the engine searches use, an extension's when one controls it, with `controlledBy`) | `search.setDefault {id}` (`refused` while an extension controls it, as Settings disables the picker; so is `settings.set {searchEngine}`), `search.add`, `search.update`, `search.remove` |
 | sites | `sites.origins {profile?}`, `sites.get {origin, profile?}`, `sites.zoomLevels {profile?}`, `sites.adBlocker` → `{enabled, allowedSites}` | `sites.set {origin, type, value}`, `sites.reset {origin}`, `sites.setZoom {host, zoom}`, `sites.clearData {site}`, `sites.allowAds {site}` → `{site, trusted, covers, enabled, allowedSites}` and `sites.blockAds {site}` → `{site, removed, trusted, coveredBy?, enabled, allowedSites}`: the built-in uBlock Origin's trusted sites, the list Site Controls' Block Ads & Trackers switch edits (shared by every profile, from the next load). `allowAds` trusts the site and its subdomains, as the switch does (`covers` says so); the site can't be a public suffix (Chromium's list, private section included) or an IP address, so `co.uk`, `github.io` and `s3.amazonaws.com` are refused, while a name under a top-level domain the list doesn't know, like `wiki.intranet.corp`, counts as one site, as Chromium counts it. `blockAds` takes out exactly that entry (`contentBlocker.removeAllowed`): never a broader entry or one uBlock ships with; it answers `removed`, and `trusted` with `coveredBy` when a broader entry still lets the site through, and is refused naming the broader entry when the site itself isn't listed. An Ardia whose host lacks these calls (Linux until its engine has them) refuses both with `refused` |
@@ -560,10 +570,13 @@ Incognito write is read back, so a change Chromium declines without an error ans
 
 ### Tab diagnostics and trusted input
 
-Both are macOS only for now (`PLATFORM_FEATURES.nativeTabTools`; Linux and Windows don't list them, so the command gets
-`unknown_method`), engine calls the app passes straight through (`tabs.diagnostics` → `ac_tab_diagnostics`,
-`tabs.input` → `ac_tab_input`, `engine/ardiacore/src/ardia/core/ac_tab_diagnostics.cc`, `ac_tab_input.cc`), and neither attaches a
-DevTools session, raises the debugger infobar, shows the tab, focuses its window or activates Ardia.
+The socket lists both methods on all desktop platforms. The native services (`tabs.diagnostics` → `ac_tab_diagnostics`,
+`tabs.input` → `ac_tab_input`) currently ship on macOS. Neither attaches a DevTools session, raises the debugger
+infobar, shows the tab, focuses its window or activates Ardia.
+
+When the engine lacks either service, the socket returns `failed` with the exact message
+`This Ardia's engine can't do that yet; update Ardia.` The CLI uses this signal to disable that native method
+and fall back to CDP. An ambiguous failure after sending input must keep its own error to avoid repeating an action.
 
 - `tabs.diagnostics {tab, since?, kind?, onlyErrors?, limit?, clear?}` → `{tab, nextSeq, console, network, dropped, more,
   capacity}`. From the moment a tab is created (`TabBridge`'s constructor) the engine keeps its console messages of

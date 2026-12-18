@@ -16,6 +16,10 @@ pub(super) struct State {
 }
 
 impl AppCoordinator {
+    pub(crate) fn docked_devtools_focused(&self, _: ardia_engine::EngineWindowId) -> bool {
+        false
+    }
+
     pub(crate) fn choose_sync_folder(
         &self,
         prompt: &'static str,
@@ -132,3 +136,11 @@ pub(super) fn apply_onboarding_system(
 pub(super) fn safari_access() -> bool {
     false
 }
+
+pub(super) fn can_exit_page_full_screen(_: &AppCoordinator, _: &gpui::Window) -> bool {
+    true
+}
+
+pub(super) fn will_exit_page_full_screen(_: &AppCoordinator) {}
+
+pub(super) fn settings_pane_shown(_: Option<&'static str>) {}

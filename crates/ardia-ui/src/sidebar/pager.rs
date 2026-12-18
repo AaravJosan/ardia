@@ -64,7 +64,7 @@ impl Default for Pager {
     fn default() -> Self {
         Pager {
             profile: None,
-            swipe: SwipePager::new(TRACKING_SCALE, 0.0),
+            swipe: SwipePager::profiles(),
             pages: None,
             index: 0,
             wheel: profile_wheel(),
@@ -116,6 +116,15 @@ impl Pager {
 
     pub fn animating(&self) -> bool {
         self.swipe.animating()
+    }
+
+    pub fn motion_mark(&self) -> (bool, bool, u32, Option<u32>) {
+        (
+            self.moving(),
+            self.engaged(),
+            self.swipe.last_position().to_bits(),
+            self.swipe.settling_to().map(f32::to_bits),
+        )
     }
 
     pub fn swallows_momentum(&self) -> bool {
@@ -260,6 +269,28 @@ crate::window::forget::window_state! {
     static PAGERS: HashMap<String, Pager>;
 }
 
+pub fn gesture_phase(event: &gpui::ScrollEvent, window: &str) -> Option<Phase> {
+    use gpui::{ScrollDelta, ScrollPhase, TouchPhase};
+    match event.gesture_phase {
+        ScrollPhase::MayBegin => Some(Phase::Prepare),
+        ScrollPhase::Began => Some(Phase::Started),
+        ScrollPhase::Changed | ScrollPhase::Stationary => Some(Phase::Moved),
+        ScrollPhase::Ended => Some(Phase::Ended),
+        ScrollPhase::Cancelled => Some(Phase::Cancelled),
+        ScrollPhase::None => match (event.delta, event.touch_phase) {
+            (ScrollDelta::Pixels(_), TouchPhase::Started) => Some(Phase::Started),
+            (ScrollDelta::Pixels(_), TouchPhase::Ended) => Some(Phase::Ended),
+            (ScrollDelta::Pixels(_), TouchPhase::Cancelled) => Some(Phase::Cancelled),
+            (ScrollDelta::Pixels(_), TouchPhase::Moved)
+                if with_pager(window, |pager| pager.tracking()) =>
+            {
+                Some(Phase::Moved)
+            }
+            _ => None,
+        },
+    }
+}
+
 pub fn with_pager<R>(window: &str, f: impl FnOnce(&mut Pager) -> R) -> R {
     PAGERS.with(|pagers| {
         let mut pagers = pagers.borrow_mut();
@@ -396,6 +427,67 @@ mod tests {
         }
         assert!(1.0 - critically_damped(0.0, 1.0, 0.0, 0.25).0 < 0.02);
         assert!(1.0 - critically_damped(0.0, 1.0, 0.0, 0.4).0 < 0.001);
+    }
+
+    #[test]
+    fn a_profile_slide_finishes_redrawing_within_a_quarter_second() {
+        let start = crate::sidebar::motion_clock::now();
+        let mut pager = Pager::default();
+        pager.sync(&ProfileId::new("a"), Some(0), start);
+        pager.page_to(&ProfileId::new("b"), 1, start, true);
+        let halfway = pager.position(start + Duration::from_millis(100));
+        assert!((0.9..1.0).contains(&halfway), "{halfway}");
+        assert_eq!(pager.position(start + Duration::from_millis(250)), 1.0);
+        assert!(!pager.moving());
+    }
+
+    #[test]
+    fn fast_profile_flicks_stop_at_the_target_without_reversing() {
+        let start = crate::sidebar::motion_clock::now();
+        let ms = Duration::from_millis;
+        for direction in [-1.0, 1.0] {
+            let mut pager = Pager::default();
+            pager.sync(&ProfileId::new("a"), Some(1), start);
+            pager.swipe(Phase::Started, -320.0 * direction, 0.0, 200.0, 3, start);
+            pager.swipe(
+                Phase::Moved,
+                -76.0 * direction,
+                0.0,
+                200.0,
+                3,
+                start + ms(8),
+            );
+            let lift = start + ms(9);
+            let target = 1.0 + direction;
+            let outcome = pager.swipe(Phase::Ended, 0.0, 0.0, 200.0, 3, lift);
+            assert_eq!(outcome.target, Some(target as usize));
+            let mut previous = pager.position(lift);
+            for tick in 1..=30 {
+                let position = pager.position(lift + ms(tick * 8));
+                assert!((position - previous) * direction >= 0.0);
+                assert!((target - position) * direction >= 0.0, "{position}");
+                previous = position;
+            }
+            assert!(!pager.moving());
+        }
+    }
+
+    #[test]
+    fn a_still_swipe_tick_leaves_the_motion_mark_alone_and_a_move_changes_it() {
+        let now = crate::sidebar::motion_clock::now();
+        let mut pager = Pager::default();
+        pager.sync(&ProfileId::new("a"), Some(1), now);
+        pager.swipe(Phase::Started, 0.0, 0.0, 200.0, 3, now);
+        pager.swipe(Phase::Moved, -40.0, 0.0, 200.0, 3, now);
+        assert!(pager.moving());
+        let tracked = pager.motion_mark();
+        pager.swipe(Phase::Moved, 0.0, 0.0, 200.0, 3, now);
+        assert_eq!(pager.motion_mark(), tracked);
+        pager.swipe(Phase::Moved, -20.0, 0.0, 200.0, 3, now);
+        assert_ne!(pager.motion_mark(), tracked);
+        let moved = pager.motion_mark();
+        pager.swipe(Phase::Ended, 0.0, 0.0, 200.0, 3, now);
+        assert_ne!(pager.motion_mark(), moved);
     }
 
     #[test]
