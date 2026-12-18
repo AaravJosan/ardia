@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 
 use super::SyncEngine;
 use crate::coordinator::AppCoordinator;
@@ -43,24 +43,22 @@ impl SyncFolderWatch {
             if self.inner.lock().closed {
                 return;
             }
-            let mut ready = WatchState {
-                watcher: Some(build()),
-                ..Default::default()
-            };
+            let watcher = build();
             let target = engine.watched_folder();
-            if self.inner.lock().closed {
+            let mut state = self.inner.lock();
+            if state.closed {
                 return;
             }
+            state.watcher = Some(watcher);
+            state.watched = None;
             let requested = target.is_some();
-            Self::watch_target(&mut ready, target);
-            if attempt == 0 && requested && ready.watched.is_none() {
-                continue;
+            Self::watch_target(&mut state, target);
+            if attempt != 0 || !requested || state.watched.is_some() {
+                return;
             }
-            let mut state = self.inner.lock();
-            if !state.closed {
-                *state = ready;
-            }
-            return;
+            let failed = state.watcher.take();
+            drop(state);
+            drop(failed);
         }
     }
 
@@ -80,7 +78,8 @@ impl SyncFolderWatch {
         Self::watch_target(&mut inner.lock(), target);
     }
 
-    fn watch_target(state: &mut WatchState, target: Option<String>) {
+    fn watch_target(guard: &mut MutexGuard<'_, WatchState>, target: Option<String>) {
+        let state = &mut **guard;
         if state.closed {
             return;
         }
@@ -239,18 +238,44 @@ mod tests {
         assert!(watch.watched().is_none() && watch.inner.lock().watcher.is_none());
     }
 
+    #[cfg(unix)]
+    fn enabled_engine(
+        data: &std::path::Path,
+        folder: &std::path::Path,
+    ) -> (Arc<ardia_state::BrowserStore>, Arc<SyncEngine>) {
+        std::fs::write(
+            data.join("sync.json"),
+            serde_json::json!({"v": 1, "enabled": true, "folder": folder, "deviceId": "dev-1"})
+                .to_string(),
+        )
+        .unwrap();
+        test_engine(data, "Startup")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shutdown_during_construction_prevents_stream_registration() {
+        let data = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let (_store, engine) = enabled_engine(data.path(), folder.path());
+        assert_eq!(engine.watched_folder().as_deref(), folder.path().to_str());
+        let watch = SyncFolderWatch::default();
+        let watcher = SyncFolderWatch::watcher(&engine);
+        watch.register(&engine, || {
+            assert!(watch.inner.try_lock().is_some());
+            SyncFolderWatch::stop(watch.stop_handle());
+            watcher.clone()
+        });
+        assert!(!watcher.watching());
+        assert!(watch.inner.lock().watcher.is_none());
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn cold_registration_rebuilds_a_failed_watcher_once_without_a_status_change() {
         let data = tempfile::tempdir().unwrap();
         let folder = tempfile::tempdir().unwrap();
-        std::fs::write(
-            data.path().join("sync.json"),
-            serde_json::json!({"v": 1, "enabled": true, "folder": folder.path(), "deviceId": "dev-1"})
-                .to_string(),
-        )
-        .unwrap();
-        let (_store, engine) = test_engine(data.path(), "Retry");
+        let (_store, engine) = enabled_engine(data.path(), folder.path());
         let watch = SyncFolderWatch::default();
         let mut attempts = Vec::new();
         watch.register(&engine, || {
