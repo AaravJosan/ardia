@@ -193,7 +193,18 @@ struct SettingsHome: View {
     .overlay {
       if rows.isEmpty { ContentUnavailableView.search(text: query) }
     }
-    .settingsChrome(String(localized: "Settings"), largeTitle: true)
+    .settingsChrome("")
+    .toolbar {
+      ToolbarItem(placement: .topBarLeading) {
+        Text("Settings")
+          .textRole(.title)
+          .fontWeight(.bold)
+          .foregroundStyle(SemanticColor.text.scheme.style)
+          .fixedSize()
+          .padding(.leading, Spacing.tight)
+      }
+      .sharedBackgroundVisibility(.hidden)
+    }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       searchField
         .padding(.horizontal, Spacing.page)

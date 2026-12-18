@@ -144,7 +144,6 @@ struct SettingsHeroView<Accessory: View>: View {
 struct SettingsChrome: ViewModifier {
   let title: String
   let hero: Bool
-  let largeTitle: Bool
   @State private var heroVisible = true
 
   func body(content: Content) -> some View {
@@ -161,7 +160,7 @@ struct SettingsChrome: ViewModifier {
       .contentMargins(.top, Spacing.small, for: .scrollContent)
       .scrollBounceBehavior(.basedOnSize)
       .navigationTitle(title)
-      .navigationBarTitleDisplayMode(largeTitle ? .large : .inline)
+      .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         if hero {
           ToolbarItem(placement: .principal) {
@@ -178,8 +177,8 @@ struct SettingsChrome: ViewModifier {
 }
 
 extension View {
-  func settingsChrome(_ title: String, hero: Bool = false, largeTitle: Bool = false) -> some View {
-    modifier(SettingsChrome(title: title, hero: hero, largeTitle: largeTitle))
+  func settingsChrome(_ title: String, hero: Bool = false) -> some View {
+    modifier(SettingsChrome(title: title, hero: hero))
   }
 }
 

@@ -102,7 +102,7 @@ struct PrivacyPage: View {
       }
       Section(String(localized: "Usage Stats")) {
         Toggle(isOn: services.binding(.telemetrySharing)) {
-          TileLabel(title: String(localized: "Share Anonymous Usage Stats"), systemImage: "chart.bar.fill", tint: SettingsTint.blue)
+          TileLabel(title: String(localized: "Anonymous Stats"), systemImage: "chart.bar.fill", tint: SettingsTint.blue)
         }
         SettingsPageLink(page: .whatsSent)
       }
