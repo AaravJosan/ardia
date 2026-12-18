@@ -296,11 +296,7 @@ pub fn page_message(value: &serde_json::Value) -> Option<PageNote> {
                 icons
                     .iter()
                     .filter_map(|icon| icon.as_str())
-                    .filter(|icon| {
-                        icon.starts_with("https://")
-                            || icon.starts_with("http://")
-                            || icon.starts_with("data:image/")
-                    })
+                    .filter(|icon| ardia_engine::bridge_event::is_favicon_link(icon))
                     .take(16)
                     .map(str::to_owned)
                     .collect(),

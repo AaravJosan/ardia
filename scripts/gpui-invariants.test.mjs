@@ -946,6 +946,19 @@ test("all desktop page channels forward missing driver updates and revalidate ic
   }
 });
 
+test("WebKit and Chromium validate inline favicon prefixes without changing the payload", () => {
+  const bridge = production(read("crates/ardia-engine/src/bridge_event.rs"));
+  const webkit = production(read(webkitPage));
+  for (const receiver of [bridge, webkit]) {
+    assert.doesNotMatch(receiver, /\.(?:starts_with|strip_prefix)\("data:image\/"\)/);
+  }
+  assert.match(bridge, /!is_favicon_link\(url\)/);
+  assert.match(webkit, /ardia_engine::bridge_event::is_favicon_link\(icon\)/);
+  const check = rustFns(bridge).find(({ name }) => name === "is_favicon_link");
+  assert.match(check.body, /\.eq_ignore_ascii_case\(/);
+  assert.doesNotMatch(check.body, /url\.to_(?:ascii_)?lowercase\(/);
+});
+
 test("a live favicon report can replace cached pixels even at the same URL", () => {
   const body = (path, name) => {
     const fn = rustFns(maskLiterals(production(read(path)))).find((item) => item.name === name);
@@ -964,6 +977,9 @@ test("a live favicon report can replace cached pixels even at the same URL", () 
     assert.doesNotMatch(report.slice(start), /self\.set_icon_theme\(/, "preserve the result of an inline completion");
   }
   const settled = body(`${app}/icon_loader.rs`, "icon_settled");
+  const settle = body(`${app}/favicons.rs`, "settle");
+  assert.match(settled, /let refresh = bridge\.icons\.settle\(/);
+  assert.match(settle, /None if refresh\.is_some\(\) => \{\}[\s\S]*self\.failed\.insert\(/, "a queued refresh must survive a failed fetch before backoff applies");
   assert.match(settled, /apply_settled_icon_theme\([\s\S]*self\.refresh_icon\(/, "finish applying the older result before starting a queued refresh");
   const refresh = body(`${app}/icon_loader.rs`, "refresh_icon");
   assert.match(refresh, /\.fetch_remote_icon\(/, "a changed icon must bypass the disk cache");
@@ -975,7 +991,11 @@ test("an explicit favicon clear cannot restore the last badge from pin or page h
   const update = block(observer, /void DesktopTabObserver::OnFaviconUpdated\(([\s\S]*?)\n}/, "desktop favicon observer");
   assert.doesNotMatch(update, /if\s*\(!icon_url\.is_valid\(\)\)\s*\{?\s*return/);
   const pinned = production(read(`${ui}/primitives/favicon/pinned_site_icons.rs`));
-  assert.match(pinned, /if tab\.favicon_cleared\(\)\s*\{[^}]*\.remove\(&tab\.id\)[^}]*return None/);
+  const tile = rustFns(pinned).find(({ name }) => name === "pinned_tile_face");
+  assert.doesNotMatch(tile.body, /\.remove\(&tab\.id\)|known\.icon\.map\(face\)/);
+  assert.match(tile.body, /return Some\(face\(known\.icon\)\)/, "a cleared pin still represents its home site on redirects");
+  const chrome = production(read(`${ui}/window/chrome.rs`));
+  assert.match(chrome, /if face\.icon\.is_none\(\)\s*\{\s*return face\.favicon;/, "a cleared home mark bypasses history");
   const icons = production(read(`${ui}/primitives/favicon/page_icon.rs`));
   assert.match(icons, /if tab\.favicon_cleared\(\)\s*\{\s*return favicon;/);
 });

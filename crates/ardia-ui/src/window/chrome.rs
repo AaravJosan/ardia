@@ -127,6 +127,9 @@ impl<'a> Chrome<'a> {
         let Some(face) = crate::primitives::favicon::pinned_tile_face(tab) else {
             return self.favicon(tab);
         };
+        if face.icon.is_none() {
+            return face.favicon;
+        }
         let resolved = crate::primitives::favicon::resolve_tab_favicon(
             face.favicon,
             &face.page,

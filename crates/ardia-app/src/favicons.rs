@@ -338,10 +338,6 @@ impl IconCache {
         self.reserve(url, now)
     }
 
-    pub(crate) fn take_refresh(&mut self, url: &str) -> Option<ardia_state::ProfileId> {
-        self.waiting.get_mut(url)?.take()
-    }
-
     fn reserve(&mut self, url: &str, now: Instant) -> IconRequest {
         if let Some(status) = self.status(url, now) {
             return status;
@@ -377,8 +373,13 @@ impl IconCache {
         self.waiting.remove(url);
     }
 
-    pub fn settle(&mut self, url: &str, entry: Option<IconEntry>, now: Instant) {
-        self.waiting.remove(url);
+    pub fn settle(
+        &mut self,
+        url: &str,
+        entry: Option<IconEntry>,
+        now: Instant,
+    ) -> Option<ardia_state::ProfileId> {
+        let refresh = self.waiting.remove(url).flatten();
         match entry {
             Some(entry) => {
                 self.revision = self.revision.wrapping_add(1);
@@ -394,6 +395,7 @@ impl IconCache {
                     }
                 }
             }
+            None if refresh.is_some() => {}
             None => {
                 if self.failed.len() >= MAX_FAILED_ICONS {
                     self.failed
@@ -405,6 +407,7 @@ impl IconCache {
                 self.failed.insert(url.to_owned(), now);
             }
         }
+        refresh
     }
 
     pub(crate) fn remove_ready(&mut self, url: &str) -> bool {
@@ -1033,10 +1036,29 @@ pub(crate) mod tests {
                 IconRequest::Waiting
             );
         }
-        assert_eq!(cache.take_refresh(url), Some(profile));
-        assert_eq!(cache.take_refresh(url), None);
-        cache.settle(url, None, now);
+        assert_eq!(cache.settle(url, None, now), Some(profile));
         assert_eq!(cache.get(url).unwrap().image.id, image);
+    }
+
+    #[test]
+    fn a_failed_fetch_allows_one_queued_refresh_before_backoff() {
+        let mut cache = IconCache::default();
+        let profile = ardia_state::ProfileId::default_profile();
+        let url = "https://chat.example/icon.png";
+        let now = Instant::now();
+        assert_eq!(cache.begin(url, now), IconRequest::Started);
+        assert_eq!(
+            cache.begin_refresh(&profile, url, now),
+            IconRequest::Waiting
+        );
+        let queued = cache.settle(url, None, now).unwrap();
+        assert_eq!(queued, profile);
+        assert_eq!(cache.begin_refresh(&queued, url, now), IconRequest::Started);
+        assert_eq!(cache.settle(url, None, now), None);
+        assert_eq!(
+            cache.begin_refresh(&profile, url, now),
+            IconRequest::FailedRecently
+        );
     }
 
     #[test]

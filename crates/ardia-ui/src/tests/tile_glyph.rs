@@ -207,6 +207,40 @@ fn a_loaded_top_app_follows_badge_swaps_and_an_explicit_clear(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn a_cleared_top_app_keeps_its_home_mark_during_sign_in(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let badge = flat_icon([217, 48, 37]);
+    browser
+        .host
+        .set_favicon_image(CALENDAR_ICON, Arc::clone(&badge));
+    browser.host.set_page_favicon(CALENDAR, Arc::clone(&badge));
+    browser
+        .host
+        .set_favicon_image(SIGN_IN_ICON, flat_icon([66, 133, 244]));
+    let tile = browser.new_tab(cx, CALENDAR);
+    pin_tile(&browser, cx, &tile);
+    browser.activate_tab(cx, &tile);
+    icon_arrives(&browser, cx, &tile, CALENDAR_ICON);
+    assert_eq!(selected_tile_face(&browser, cx), Favicon::Image(badge));
+    let state = browser.state();
+    let navigation = state.tab(tile.as_str()).unwrap().page.navigation_seq();
+    browser.update_page(
+        cx,
+        &tile,
+        PageUpdate {
+            favicon: Some(None),
+            favicon_navigation: navigation,
+            ..Default::default()
+        },
+    );
+    let home = favicon_of(CALENDAR, None, None, "");
+    assert_eq!(selected_tile_face(&browser, cx), home);
+    commit(&browser, cx, &tile, SIGN_IN);
+    icon_arrives(&browser, cx, &tile, SIGN_IN_ICON);
+    assert_eq!(selected_tile_face(&browser, cx), home);
+}
+
+#[gpui::test]
 fn a_top_app_sent_to_a_sign_in_host_keeps_its_pinned_sites_icon(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     let calendar = flat_icon([66, 133, 244]);

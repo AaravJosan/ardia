@@ -109,10 +109,11 @@ fn helpers_follow_webkit_tab() {
     let note = |text: &str| page_message(&serde_json::from_str(text).unwrap());
     assert_eq!(
         note(
-            r#"{"kind":"icons","data":{"icons":["data:image/png;base64,AAAA","https://a/x.ico","javascript:1","data:text/plain,a"]}}"#
+            r#"{"kind":"icons","data":{"icons":["data:image/png;base64,AAAA","data:ImAgE/PNG;base64,aBcD","https://a/x.ico","javascript:1","data:text/plain,a"]}}"#
         ),
         Some(PageNote::Icons(vec![
             "data:image/png;base64,AAAA".to_owned(),
+            "data:ImAgE/PNG;base64,aBcD".to_owned(),
             "https://a/x.ico".to_owned()
         ]))
     );

@@ -108,13 +108,13 @@ impl AppCoordinator {
         if let Some(theme) = self.custom_icon_theme(tab) {
             return Some(theme);
         }
-        if face.is_none() && tab.favicon_cleared() {
+        if face.map_or_else(|| tab.favicon_cleared(), |face| face.icon.is_none()) {
             return None;
         }
         let (favicon, icon, page, live) = match face {
             Some(face) => (
                 face.favicon.clone(),
-                Some(face.icon.as_str()),
+                face.icon.as_deref(),
                 face.page.as_str(),
                 true,
             ),
@@ -267,8 +267,7 @@ impl AppCoordinator {
     fn icon_settled(&self, url: &str, entry: Option<IconEntry>) {
         let (settled, refresh, tabs) = {
             let mut bridge = self.bridge.lock();
-            let refresh = bridge.icons.take_refresh(url);
-            bridge.icons.settle(url, entry, Instant::now());
+            let refresh = bridge.icons.settle(url, entry, Instant::now());
             let settled = bridge.icons.get(url).map(|entry| entry.theme);
             let tabs: Vec<TabId> = bridge
                 .tab_icons
