@@ -86,4 +86,6 @@ nonisolated public struct BarGeometry: Hashable, Sendable {
   public var toastAnchorBottom: CGFloat { insets.bottom + control }
 
   public var pageBottomSlot: CGFloat { insets.barTopFromBottom + Self.pageSlotAboveBar }
+
+  public var foldedPageBottomSlot: CGFloat { insets.bottom + Self.pillHeight + Spacing.tight }
 }

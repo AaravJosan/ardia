@@ -91,7 +91,11 @@ public struct BrowsingRoot: View {
       fullscreen: page.isFullscreen,
       failed: page.failure != nil
     ).presentation
-    let bottomInset = presentation == .hidden ? 0 : geometry.pageBottomSlot
+    let bottomInset: CGFloat = switch presentation {
+    case .hidden: 0
+    case .folded: geometry.foldedPageBottomSlot
+    case .expanded: geometry.pageBottomSlot
+    }
     let tabs = drag.tabs(for: model.tabs)
     let line = tabs.line(isPrivate: core.isPrivate, frozen: frozenOrder, scope: model.spaceScope, selectedId: core.id)
     let index = line.firstIndex { $0.id == core.id } ?? 0

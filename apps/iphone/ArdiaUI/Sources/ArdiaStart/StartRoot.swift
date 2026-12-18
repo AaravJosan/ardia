@@ -195,11 +195,11 @@ public struct StartRoot: View {
       HStack(spacing: Spacing.tight) {
         ForEach(spaces) { space in
           let active = space.id == currentID
-          let ink = RGBA(SpaceInk.accent(for: model.chosenLook ?? space.look, dark: scheme == .dark).glyph).color
+          let dotLook = model.chosenLook ?? space.look
           Circle()
-            .fill(ink)
+            .fill(RGBA(dotLook.swatch).color)
             .frame(width: active ? 8 : 7, height: active ? 8 : 7)
-            .opacity(active ? 1 : 0.35)
+            .opacity(active ? 1 : 0.45)
         }
       }
       .padding(.horizontal, Spacing.small)
@@ -223,7 +223,7 @@ public struct StartRoot: View {
   }
 
   private var mark: some View {
-    StartAppIcon(look: model.spaceLook, dark: scheme == .dark, incognito: incognito) { openSearch(anchor: nil) }
+    StartAppIcon(incognito: incognito, previewName: model.appIconPreviewName) { openSearch(anchor: nil) }
       .scaleEffect(dropTargeted && !reduceMotion ? StartDrop.targetScale : 1)
       .animation(Motion.snap.animation(reduceMotion: reduceMotion), value: dropTargeted)
   }
