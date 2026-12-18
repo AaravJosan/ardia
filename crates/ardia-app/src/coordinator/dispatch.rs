@@ -33,6 +33,7 @@ impl AppCoordinator {
             Action::DeleteProfile { .. }
             | Action::SwitchProfile { .. }
             | Action::OpenWindow { .. }
+            | Action::OpenBackgroundWindow { .. }
             | Action::ReopenClosed { .. }
             | Action::RestoreClosed { .. }
             | Action::DeleteContainer { .. }
@@ -57,6 +58,14 @@ impl AppCoordinator {
 
     pub fn dispatch_action(&self, action: Action) -> Result<Outcome, ActionError> {
         self.note_close_request(&action);
+        match &action {
+            Action::SetPopover {
+                window,
+                popover: Some(_),
+            } => self.close_popup(window),
+            Action::SetCommandBar { window, state } if state.open => self.close_popup(window),
+            _ => {}
+        }
         if let Action::ActivateTab { tab } = &action
             && self.hands_off_pin(tab)
         {
@@ -69,7 +78,7 @@ impl AppCoordinator {
         };
         let action = match self.gate_opening_action(action) {
             crate::control_decide::Gated::Proceed(action) => action,
-            crate::control_decide::Gated::Done(outcome) => return Ok(outcome),
+            crate::control_decide::Gated::Done(outcome) => return Ok(*outcome),
             crate::control_decide::Gated::Fail(err) => return Err(err),
         };
         if self.guard_shared_removal(&action) {
@@ -134,6 +143,8 @@ impl AppCoordinator {
             _ => None,
         };
         let arranged = self.arrangement_before(&action);
+        let blank_tab =
+            matches!(&action, Action::NewTab { tab, .. } if tab.url.is_none() && !tab.background);
         let click = match &action {
             Action::ActivateTab { tab } => self.store.read(|state| {
                 let target = state.tab(tab.as_str())?;
@@ -167,10 +178,13 @@ impl AppCoordinator {
         for (field, by) in counted.into_iter().chain(outcome.counts.iter().copied()) {
             ardia_telemetry::counts::add(field, by);
         }
-        self.follow_through(intent, &outcome);
         self.retire_unloaded(&closing.unloaded);
+        self.follow_through(intent, &outcome);
         if self.side.is_owner() && self.is_started() {
             self.reconcile();
+            if let Some(tab) = outcome.tab.as_ref().filter(|_| blank_tab) {
+                self.warm_spare_renderer_for_blank_tab(tab);
+            }
         } else {
             self.mark_dirty();
         }
@@ -183,6 +197,9 @@ impl AppCoordinator {
     }
 
     fn follow_through(&self, intent: Intent, outcome: &Outcome) {
+        for tab in &outcome.replacement_tabs {
+            self.open_new_tab_home_in(tab);
+        }
         match intent {
             Intent::None => {}
             Intent::ShowsProfile => self.password_app_profile_shown(),
@@ -343,6 +360,7 @@ impl AppCoordinator {
         match action {
             Action::SwitchProfile { profile, .. }
             | Action::ShareProfileData { profile, .. }
+            | Action::OpenBackgroundWindow { profile, .. }
             | Action::OpenWindow {
                 profile: Some(profile),
                 ..
@@ -431,7 +449,9 @@ impl Intent {
             Action::Navigate { tab, .. } => Intent::Navigate(tab.clone()),
             Action::SetPinnedUrl { url: Some(_), .. } => Intent::NavigateIfMoved,
             Action::DuplicateTab { tab, .. } => Intent::Duplicate(tab.clone()),
-            Action::SwitchProfile { .. } | Action::OpenWindow { .. } => Intent::ShowsProfile,
+            Action::SwitchProfile { .. }
+            | Action::OpenWindow { .. }
+            | Action::OpenBackgroundWindow { .. } => Intent::ShowsProfile,
             Action::ReopenClosed { .. }
             | Action::RestoreClosed { .. }
             | Action::OpenLastWindowOrNew => Intent::MayRevealProfile(

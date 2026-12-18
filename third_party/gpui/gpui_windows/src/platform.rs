@@ -489,7 +489,17 @@ impl WindowsPlatform {
                     &directx_device.device,
                 );
                 while crate::fast::frame_schedule::Worker::wait(&fast_worker, &stop) {
-                    let signal_source = crate::fast::frame_schedule::next(&vsync_provider);
+                    let shown_demand = all_windows.upgrade().is_some_and(|windows| {
+                        crate::fast::frame_schedule::shown_demand(
+                            windows
+                                .read()
+                                .iter()
+                                .map(|window| (window.as_raw(), &*window.fast_frame_request)),
+                            is_shown_and_not_minimized,
+                        )
+                    });
+                    let signal_source =
+                        crate::fast::frame_schedule::next(&vsync_provider, shown_demand);
                     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
                     if stop.load(Ordering::Acquire) {
                         break;
@@ -856,7 +866,9 @@ impl Platform for WindowsPlatform {
     }
 
     fn set_window_appearance(&self, appearance: Option<WindowAppearance>) {
-        crate::window_frame::choose_chrome_appearance(appearance);
+        if !crate::window_frame::choose_chrome_appearance(appearance) {
+            return;
+        }
         let system = system_appearance().log_err().unwrap_or_default();
         let build = crate::window_frame::windows_build();
         for window in self.raw_window_handles.read().iter() {

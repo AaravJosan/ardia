@@ -2,7 +2,7 @@ use crate::ids::{ContainerId, ProfileId, TabId, WindowId};
 use crate::json::{self, Fields};
 use crate::macros::string_enum;
 use crate::model::{LiveItem, Millis, PageEngine, TabPage, TabPin, page_from_disk, pin_from_disk};
-use crate::omnibox::url::{app_url_origin, display_host};
+use crate::omnibox::url::{app_url_origin, display_host, strip_trailing_path_slash};
 use ardia_theme::{IconTheme, RgbaColor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
@@ -77,6 +77,7 @@ pub struct TabLive {
     pub audible: bool,
     pub theme_color: Option<RgbaColor>,
     pub icon_theme: Option<IconTheme>,
+    pub favicon_navigation: Option<u64>,
     pub security: SecurityState,
     pub unread_count: u32,
     pub blocked_requests: u32,
@@ -255,7 +256,7 @@ fn url_label(url: &str) -> String {
         _ => url,
     };
     let rest = rest.strip_prefix("www.").unwrap_or(rest);
-    rest.strip_suffix('/').unwrap_or(rest).to_owned()
+    strip_trailing_path_slash(rest).to_owned()
 }
 
 impl Tab {
@@ -416,6 +417,19 @@ impl Tab {
 
     pub fn is_pinned(&self) -> bool {
         self.pin.is_some()
+    }
+
+    pub fn favicon_reported(&self) -> bool {
+        self.live.favicon_navigation.is_some()
+            && self.live.favicon_navigation == self.page.navigation_seq()
+    }
+
+    pub fn has_live_favicon(&self) -> bool {
+        self.live.engine_tab_id.is_some() || self.favicon_reported()
+    }
+
+    pub fn favicon_cleared(&self) -> bool {
+        self.favicon.is_none() && self.favicon_reported()
     }
 
     pub fn is_unloaded(&self) -> bool {
@@ -895,6 +909,13 @@ mod tests {
         assert!(!Tab::row_is_valid(
             &json!({"id": "t", "windowId": "w", "profileId": "p"})
         ));
+    }
+
+    #[test]
+    fn tab_url_label_trims_only_a_final_path_slash() {
+        assert_eq!(url_label("https://a.example/x/"), "a.example/x");
+        assert_eq!(url_label("https://a.example/x?q=/"), "a.example/x?q=/");
+        assert_eq!(url_label("https://a.example/x#/foo/"), "a.example/x#/foo/");
     }
 
     #[test]

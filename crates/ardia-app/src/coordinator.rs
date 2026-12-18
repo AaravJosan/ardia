@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -42,6 +42,7 @@ mod platform;
 mod platform;
 mod pump;
 mod quit;
+mod spare_renderer;
 mod top_app;
 mod ui_host;
 mod window_host;
@@ -142,6 +143,7 @@ pub struct AppCoordinator {
     pub(crate) store: Arc<BrowserStore>,
     backend: EngineBackend,
     pub(crate) config: CoordinatorConfig,
+    pub(crate) background_executor: OnceLock<gpui::BackgroundExecutor>,
     pub(crate) auto_clean_up: OnceLock<crate::auto_clean_up::AutoCleanUp>,
     pub(crate) web_notifier: OnceLock<Arc<dyn crate::notifications::Notifier>>,
     side: MainThread<RefCell<EngineSide>>,
@@ -152,8 +154,12 @@ pub struct AppCoordinator {
     jobs: Mutex<VecDeque<Job>>,
     pub(crate) feed: Arc<EngineFeed>,
     waker: Mutex<Option<Waker>>,
-    touched: Mutex<HashSet<WindowId>>,
+    touched: Mutex<HashMap<WindowId, bool>>,
+    spare_renderer_due: Mutex<Option<EngineProfileId>>,
+    pub(crate) launch_spare_after_present: Mutex<Option<WindowId>>,
     dirty: AtomicBool,
+    pub(crate) cli_active_tab_owed: Mutex<Option<crate::cli_active_tab::PendingActiveTab>>,
+    pub(crate) app_icon_stale: AtomicBool,
     menu_revision: AtomicU64,
     pub(crate) reconcile_runs: AtomicU64,
     pub(crate) windows_waiting_to_show: AtomicBool,
@@ -237,6 +243,7 @@ impl AppCoordinator {
             store,
             backend,
             config,
+            background_executor: OnceLock::new(),
             auto_clean_up: OnceLock::new(),
             web_notifier: OnceLock::new(),
             side: MainThread::new(RefCell::new(EngineSide {
@@ -254,8 +261,12 @@ impl AppCoordinator {
             jobs: Mutex::new(VecDeque::new()),
             feed,
             waker: Mutex::new(None),
-            touched: Mutex::new(HashSet::new()),
+            touched: Mutex::new(HashMap::new()),
+            spare_renderer_due: Mutex::new(None),
+            launch_spare_after_present: Mutex::new(None),
             dirty: AtomicBool::new(true),
+            cli_active_tab_owed: Mutex::new(None),
+            app_icon_stale: AtomicBool::new(false),
             menu_revision: AtomicU64::new(1),
             reconcile_runs: AtomicU64::new(0),
             windows_waiting_to_show: AtomicBool::new(false),

@@ -1,9 +1,11 @@
 #[path = "fast/frame.rs"]
 mod fast_frame;
+use crate::drawable::Drawable;
 use crate::metal_atlas::{AtlasReclaimer, MetalAtlas};
 use fast_frame::EncoderState;
 
 mod frame_tap;
+mod pipeline_archive;
 mod uber;
 
 #[cfg(test)]
@@ -38,10 +40,10 @@ use objc2_metal::MTLCopyAllDevices;
 use objc2_metal::{
     MTLBlendFactor, MTLBlendOperation, MTLBuffer, MTLClearColor, MTLCommandBuffer,
     MTLCommandEncoder, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice, MTLDrawable,
-    MTLGPUFamily, MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType, MTLPurgeableState,
+    MTLGPUFamily, MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType,
     MTLRenderCommandEncoder, MTLRenderPassColorAttachmentDescriptor, MTLRenderPassDescriptor,
-    MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLResource, MTLResourceOptions,
-    MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage, MTLViewport,
+    MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLResourceOptions, MTLStorageMode,
+    MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage, MTLViewport,
 };
 #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
 use objc2_metal::{MTLBlitCommandEncoder, MTLCommandBufferStatus, MTLOrigin, MTLRegion, MTLSize};
@@ -55,7 +57,9 @@ use std::{
     mem,
     mem::MaybeUninit,
     ops::Range,
-    ptr, slice,
+    ptr,
+    rc::Rc,
+    slice,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -67,12 +71,23 @@ use std::{
 const SHADERS_METALLIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shaders.metallib"));
 #[cfg(feature = "runtime_shaders")]
 const SHADERS_SOURCE_FILE: &str = include_str!(concat!(env!("OUT_DIR"), "/stitched_shaders.metal"));
+
+#[cfg(not(feature = "runtime_shaders"))]
+fn shader_source() -> &'static [u8] {
+    SHADERS_METALLIB
+}
+
+#[cfg(feature = "runtime_shaders")]
+fn shader_source() -> &'static [u8] {
+    SHADERS_SOURCE_FILE.as_bytes()
+}
+
 const INSTANCE_BUFFER_ALIGNMENT: usize = 256;
 const MAX_INSTANCE_BUFFER_SIZE: usize = 256 * 1024 * 1024;
 const GROUP_TEXTURE_STEP: usize = 64;
 const RING_SLOTS: usize = 256;
-const INITIAL_RING_SIZE: usize = 1024 * 1024;
-const PREWARM_COMMAND_BUFFERS: usize = 128;
+const INITIAL_RING_SIZE: usize = 256 * 1024;
+const PREWARM_COMMAND_BUFFERS: usize = 4;
 
 const _: () = {
     assert!(RING_SLOTS <= 256);
@@ -120,9 +135,14 @@ fn layer_color_space_name(use_display_p3: bool, deep_color: bool) -> Option<&'st
 
 #[allow(missing_docs)]
 pub fn drawable_bytes_per_pixel(format: MTLPixelFormat) -> Result<usize> {
+    drawable_layout(format).map(|(bytes, _)| bytes)
+}
+
+fn drawable_layout(format: MTLPixelFormat) -> Result<(usize, u32)> {
+    use objc2_core_video::{kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf};
     match format {
-        MTLPixelFormat::BGRA8Unorm => Ok(4),
-        MTLPixelFormat::RGBA16Float => Ok(8),
+        MTLPixelFormat::BGRA8Unorm => Ok((4, kCVPixelFormatType_32BGRA)),
+        MTLPixelFormat::RGBA16Float => Ok((8, kCVPixelFormatType_64RGBAHalf)),
         other => anyhow::bail!("unsupported drawable pixel format {other:?}"),
     }
 }
@@ -353,6 +373,48 @@ impl Drop for GpuQueueStall {
 }
 
 const TRANSACTION_SCHEDULE_WAIT: Duration = Duration::from_millis(50);
+const DEFERRED_TRANSACTION_SCHEDULE_WAIT: Duration = Duration::from_millis(2);
+const STANDARD_REFRESH_TRANSACTION_SCHEDULE_WAIT: Duration = Duration::from_millis(8);
+const TRANSACTION_SCHEDULE_WAIT_OVERRIDE: &str = "ARDIA_GPUI_TX_WAIT_MS";
+
+#[allow(missing_docs)]
+pub fn is_standard_refresh_interval(interval: f64) -> bool {
+    interval.is_finite() && interval >= 1.0 / 60.5
+}
+
+fn transaction_schedule_wait(deferred: bool, refresh_interval: f64) -> Duration {
+    static OVERRIDE: OnceLock<Option<Duration>> = OnceLock::new();
+    let wait_override = *OVERRIDE.get_or_init(|| {
+        parse_transaction_schedule_wait(
+            std::env::var(TRANSACTION_SCHEDULE_WAIT_OVERRIDE)
+                .ok()
+                .as_deref(),
+        )
+    });
+    choose_transaction_schedule_wait(deferred, refresh_interval, wait_override)
+}
+
+fn parse_transaction_schedule_wait(value: Option<&str>) -> Option<Duration> {
+    let millis = value?.trim().parse::<u64>().ok()?;
+    Some(Duration::from_millis(millis.min(1000)))
+}
+
+fn choose_transaction_schedule_wait(
+    deferred: bool,
+    refresh_interval: f64,
+    wait_override: Option<Duration>,
+) -> Duration {
+    if let Some(wait) = wait_override {
+        return wait;
+    }
+    if !deferred {
+        TRANSACTION_SCHEDULE_WAIT
+    } else if is_standard_refresh_interval(refresh_interval) {
+        STANDARD_REFRESH_TRANSACTION_SCHEDULE_WAIT
+    } else {
+        DEFERRED_TRANSACTION_SCHEDULE_WAIT
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum HandoffState {
@@ -440,10 +502,18 @@ impl Drop for DrawableLease {
 
 fn initialize<T>(cell: &OnceLock<T>, build: impl FnOnce() -> Result<T>) -> Result<&T> {
     static INITIALIZING: Mutex<()> = Mutex::new(());
+    initialize_under(&INITIALIZING, cell, build)
+}
+
+fn initialize_under<'a, T>(
+    lock: &Mutex<()>,
+    cell: &'a OnceLock<T>,
+    build: impl FnOnce() -> Result<T>,
+) -> Result<&'a T> {
     if let Some(value) = cell.get() {
         return Ok(value);
     }
-    let _guard = INITIALIZING.lock();
+    let _guard = lock.lock();
     if let Some(value) = cell.get() {
         return Ok(value);
     }
@@ -498,15 +568,13 @@ impl SharedMetal {
         let fallback_texture = device
             .newTextureWithDescriptor(&descriptor)
             .context("creating empty sprite binding")?;
-        let bgra8_pipelines = Arc::new(Pipelines::new(MTLPixelFormat::BGRA8Unorm));
-        prewarm_command_queue(&device, &library, is_unified_memory, &bgra8_pipelines);
         Ok(Self {
             fallback_texture: EmptyTexture(fallback_texture),
             device,
             library,
             is_apple_gpu,
             is_unified_memory,
-            bgra8_pipelines: OnceLock::from(bgra8_pipelines),
+            bgra8_pipelines: OnceLock::new(),
             pipelines: Mutex::new(Vec::new()),
         })
     }
@@ -531,12 +599,21 @@ impl SharedMetal {
         let pipelines = self.pipelines(format)?;
         pipelines.groups(self)?;
         pipelines.lazy(self, &pipelines.native_views, "native_view", true, false)?;
-        let mask = self.pipelines(MTLPixelFormat::R8Unorm)?;
-        mask.uber_tier(self, UberTier::Solid, false)?;
-        mask.uber_tier(self, UberTier::Shape, false)?;
-        mask.uber_tier(self, UberTier::Full, false)?;
-        mask.groups(self)?;
-        mask.lazy(self, &mask.native_views, "native_view", true, false)?;
+        self.prewarm_format(MTLPixelFormat::R8Unorm)
+    }
+
+    fn prewarm_format(&self, format: MTLPixelFormat) -> Result<()> {
+        self.prewarm_first_frame(format)?;
+        self.pipelines(format)?.groups(self)?;
+        Ok(())
+    }
+
+    fn prewarm_first_frame(&self, format: MTLPixelFormat) -> Result<()> {
+        let pipelines = self.pipelines(format)?;
+        pipelines.uber_tier(self, UberTier::Solid, false)?;
+        pipelines.uber_tier(self, UberTier::Shape, false)?;
+        pipelines.uber_tier(self, UberTier::Full, false)?;
+        pipelines.lazy(self, &pipelines.native_views, "native_view", true, false)?;
         Ok(())
     }
 }
@@ -627,16 +704,43 @@ fn prewarm_command_queue(
 
 #[allow(missing_docs)]
 pub fn prewarm() -> Result<()> {
+    prewarm_primary()?;
+    prewarm_secondary()?;
+    prewarm_deep_color()
+}
+
+#[allow(missing_docs)]
+pub fn prewarm_primary() -> Result<()> {
     let shared = SharedMetal::get()?;
-    for deep_color in [false, true] {
-        let format = drawable_pixel_format(deep_color);
-        let pipelines = shared.pipelines(format)?;
-        pipelines.uber_tier(shared, UberTier::Solid, false)?;
-        pipelines.uber_tier(shared, UberTier::Shape, false)?;
-        pipelines.uber_tier(shared, UberTier::Full, false)?;
-        shared.prewarm_optional_pipelines(format)?;
-    }
+    let format = drawable_pixel_format(false);
+    let pipelines = shared.pipelines(format)?;
+    prewarm_command_queue(
+        &shared.device,
+        &shared.library,
+        shared.is_unified_memory,
+        &pipelines,
+    );
+    shared.prewarm_first_frame(format)?;
     crate::fast::dynamic_textures::command_queue(&shared.device)?;
+    Ok(())
+}
+
+#[allow(missing_docs)]
+pub fn prewarm_secondary() -> Result<()> {
+    let shared = SharedMetal::get()?;
+    let pipelines = shared.pipelines(drawable_pixel_format(false))?;
+    pipelines.groups(shared)?;
+    shared.prewarm_format(MTLPixelFormat::R8Unorm)?;
+    pipelines.path_tiles(shared, false)?;
+    Ok(())
+}
+
+#[allow(missing_docs)]
+pub fn prewarm_deep_color() -> Result<()> {
+    let shared = SharedMetal::get()?;
+    let format = drawable_pixel_format(true);
+    shared.prewarm_format(format)?;
+    shared.pipelines(format)?.path_tiles(shared, false)?;
     Ok(())
 }
 
@@ -645,16 +749,179 @@ pub struct CompositedTarget {
     pub index: usize,
     pub origin: [f32; 2],
     pub drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
+    pub texture: Retained<ProtocolObject<dyn MTLTexture>>,
     pub lease: DrawableLease,
 }
 
 #[allow(missing_docs)]
 pub type DeferredPresentReady = Arc<dyn Fn() + Send + Sync>;
 
+type DisplayTimeHandler = dyn Fn(ptr::NonNull<ProtocolObject<dyn MTLDrawable>>);
+
+struct DisplayTimeObserver {
+    submitted: Rc<Cell<Option<usize>>>,
+    handler: RcBlock<DisplayTimeHandler>,
+}
+
+fn display_time(seconds: f64) -> Option<Duration> {
+    Duration::try_from_secs_f64(seconds)
+        .ok()
+        .filter(|time| !time.is_zero())
+}
+
+type ChromeTexture = Retained<ProtocolObject<dyn MTLTexture>>;
+
+struct ChromeImage {
+    layer: Retained<CAMetalLayer>,
+    texture: ChromeTexture,
+}
+
+impl ChromeImage {
+    fn allocate(
+        layer: &CAMetalLayer,
+        source: &ProtocolObject<dyn MTLTexture>,
+        apple_gpu: bool,
+    ) -> Option<ChromeTexture> {
+        use objc2_core_foundation::{CFDictionary, CFNumber};
+        use objc2_io_surface::{
+            IOSurfaceRef, kIOSurfaceBytesPerElement, kIOSurfaceHeight, kIOSurfacePixelFormat,
+            kIOSurfaceWidth,
+        };
+
+        let width = source.width();
+        let height = source.height();
+        let (bytes, format) = drawable_layout(source.pixelFormat()).ok()?;
+        let properties = CFDictionary::from_slices(
+            &unsafe {
+                [
+                    kIOSurfaceWidth,
+                    kIOSurfaceHeight,
+                    kIOSurfaceBytesPerElement,
+                    kIOSurfacePixelFormat,
+                ]
+            },
+            &[
+                &*CFNumber::new_isize(width as isize),
+                &*CFNumber::new_isize(height as isize),
+                &*CFNumber::new_isize(bytes as isize),
+                &*CFNumber::new_i32(format as i32),
+            ],
+        );
+        let surface = unsafe { IOSurfaceRef::new(properties.as_opaque()) }?;
+        let descriptor = MTLTextureDescriptor::new();
+        unsafe {
+            descriptor.setWidth(width);
+            descriptor.setHeight(height);
+        }
+        descriptor.setPixelFormat(source.pixelFormat());
+        descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+        descriptor.setStorageMode(if apple_gpu {
+            MTLStorageMode::Shared
+        } else {
+            MTLStorageMode::Managed
+        });
+        layer
+            .device()?
+            .newTextureWithDescriptor_iosurface_plane(&descriptor, &surface, 0)
+    }
+}
+
+enum TransactionFrame {
+    Queued(Drawable, Vec<Drawable>),
+    Chrome(SmallVec<[ChromeImage; 2]>),
+}
+
+struct ChromeSurface {
+    image: ChromeImage,
+    queue: Option<Retained<objc2::runtime::AnyObject>>,
+    spares: SmallVec<[ChromeTexture; 2]>,
+}
+
+impl Drop for ChromeSurface {
+    fn drop(&mut self) {
+        unsafe { self.image.layer.setContents(self.queue.as_deref()) };
+    }
+}
+
+#[derive(Clone, Default)]
+struct ChromeSurfaces(Rc<std::cell::RefCell<SmallVec<[ChromeSurface; 2]>>>);
+
+impl ChromeSurfaces {
+    fn restore_queues(&self) {
+        drop(self.0.take());
+    }
+
+    fn target(
+        &self,
+        layer: &CAMetalLayer,
+        source: &ProtocolObject<dyn MTLTexture>,
+        apple_gpu: bool,
+    ) -> Option<ChromeTexture> {
+        let spare = self
+            .0
+            .borrow_mut()
+            .iter_mut()
+            .find(|frame| ptr::eq(&*frame.image.layer, layer))
+            .and_then(|frame| {
+                let index = frame.spares.iter().position(|texture| {
+                    texture.width() == source.width()
+                        && texture.height() == source.height()
+                        && texture.pixelFormat() == source.pixelFormat()
+                        && texture
+                            .iosurface()
+                            .is_some_and(|surface| !surface.is_in_use())
+                })?;
+                Some(frame.spares.swap_remove(index))
+            });
+        spare.or_else(|| ChromeImage::allocate(layer, source, apple_gpu))
+    }
+
+    fn present_frame(&self, frame: TransactionFrame) {
+        let images = match frame {
+            TransactionFrame::Queued(drawable, composited) => {
+                self.restore_queues();
+                drawable.present();
+                for drawable in composited {
+                    drawable.present();
+                }
+                return;
+            }
+            TransactionFrame::Chrome(images) => images,
+        };
+        let mut previous = self.0.take();
+        let mut current = SmallVec::new();
+        for image in images {
+            let surface = image.texture.iosurface().expect("IOSurface render target");
+            let frame = match previous
+                .iter()
+                .position(|frame| ptr::eq(&*frame.image.layer, &*image.layer))
+            {
+                Some(index) => {
+                    let mut frame = previous.swap_remove(index);
+                    let old = mem::replace(&mut frame.image, image);
+                    if frame.spares.len() == 2 {
+                        frame.spares.remove(0);
+                    }
+                    frame.spares.push(old.texture);
+                    frame
+                }
+                None => ChromeSurface {
+                    queue: unsafe { image.layer.contents() },
+                    image,
+                    spares: SmallVec::new(),
+                },
+            };
+            unsafe { frame.image.layer.setContents(Some((*surface).as_ref())) };
+            current.push(frame);
+        }
+        self.0.replace(current);
+    }
+}
+
 #[allow(missing_docs)]
 pub struct DeferredPresent {
-    drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
-    composited: Vec<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+    chrome_surfaces: ChromeSurfaces,
+    frame: TransactionFrame,
     handoff: Arc<TransactionHandoff>,
     layer: Retained<CAMetalLayer>,
     layer_opaque: bool,
@@ -663,6 +930,14 @@ pub struct DeferredPresent {
 }
 
 impl DeferredPresent {
+    #[allow(missing_docs)]
+    pub fn observable_drawable(&self) -> Option<&ProtocolObject<dyn CAMetalDrawable>> {
+        match &self.frame {
+            TransactionFrame::Queued(drawable, _) => Some(drawable),
+            TransactionFrame::Chrome(_) => None,
+        }
+    }
+
     #[allow(missing_docs)]
     pub fn is_ready(&self) -> bool {
         self.handoff.is_scheduled_after_hand_off()
@@ -676,10 +951,7 @@ impl DeferredPresent {
     #[allow(missing_docs)]
     pub fn present(self) {
         set_layer_opacity(&self.layer, self.layer_opaque);
-        self.drawable.present();
-        for drawable in &self.composited {
-            drawable.present();
-        }
+        self.chrome_surfaces.present_frame(self.frame);
     }
 }
 
@@ -778,10 +1050,14 @@ pub struct MetalRenderer {
     is_apple_gpu: bool,
     pub(crate) is_unified_memory: bool,
     presents_with_transaction: bool,
+    chrome_transaction: bool,
+    chrome_surfaces: ChromeSurfaces,
     display_link_mode: DisplayLinkMode,
     opaque: bool,
     shows_native_views: bool,
     transaction_presents_handed_off: u64,
+    display_refresh_interval: f64,
+    display_time_observer: Option<DisplayTimeObserver>,
     deferred_present_ready: Option<DeferredPresentReady>,
     deferred_present: Option<DeferredPresent>,
     composited_targets: Vec<CompositedTarget>,
@@ -1146,12 +1422,16 @@ impl MetalRenderer {
             device,
             layer,
             presents_with_transaction: false,
+            chrome_transaction: false,
+            chrome_surfaces: ChromeSurfaces::default(),
             display_link_mode: DisplayLinkMode::Detached,
             is_apple_gpu,
             is_unified_memory,
             opaque,
             shows_native_views: false,
             transaction_presents_handed_off: 0,
+            display_refresh_interval: 0.,
+            display_time_observer: None,
             deferred_present_ready: None,
             deferred_present: None,
             composited_targets: Vec::new(),
@@ -1265,8 +1545,27 @@ impl MetalRenderer {
 
     pub fn set_presents_with_transaction(&mut self, presents_with_transaction: bool) {
         self.presents_with_transaction = presents_with_transaction;
-        if let Some(layer) = &self.layer {
-            layer.setPresentsWithTransaction(presents_with_transaction);
+        self.sync_transaction_mode();
+    }
+
+    #[allow(missing_docs)]
+    pub fn set_chrome_transaction(&mut self, enabled: bool) {
+        if self.chrome_transaction != enabled {
+            self.chrome_transaction = enabled;
+            self.sync_transaction_mode();
+        }
+    }
+
+    fn transaction_enabled(&self) -> bool {
+        self.presents_with_transaction || self.chrome_transaction
+    }
+
+    fn sync_transaction_mode(&self) {
+        let transaction = self.transaction_enabled();
+        if let Some(layer) = &self.layer
+            && layer.presentsWithTransaction() != transaction
+        {
+            layer.setPresentsWithTransaction(transaction);
         }
     }
 
@@ -1280,6 +1579,9 @@ impl MetalRenderer {
             self.visible_tiles.clear();
         }
         if size.width.0 == 1 && size.height.0 == 1 {
+            if clear_layers {
+                self.chrome_surfaces.restore_queues();
+            }
             self.set_purgeable_volatile();
         } else {
             self.restore_non_volatile();
@@ -1298,42 +1600,84 @@ impl MetalRenderer {
             render_pass.clear_texture();
         }
         self.atlas_cache.clear();
+        for frame in self.chrome_surfaces.0.borrow_mut().iter_mut() {
+            frame.spares.clear();
+        }
         self.core_video_texture_cache = None;
-        for texture in self
-            .group_textures
-            .iter()
-            .chain(self.group_masks.iter().flatten())
+        let untracked = self.has_untracked_work();
+        self.release_idle_instance_ring();
+        self.release_transient_targets(untracked);
+    }
+
+    fn release_transient_targets(&mut self, untracked: bool) {
+        self.fast_clip_groups.clear();
+        self.visible_tiles.clear();
+        if self.group_textures.is_empty()
+            && self.group_masks.is_empty()
+            && self.fast_layers.is_empty()
         {
-            texture.setPurgeableState(MTLPurgeableState::Volatile);
+            return;
         }
-        for &(layer, tile) in &self.visible_tiles {
-            if let Some(texture) = self.fast_layers.texture(layer, tile) {
-                texture.setPurgeableState(MTLPurgeableState::Volatile);
-            }
+        let fence = if untracked {
+            let Some(fence) = self.command_queue.commandBuffer() else {
+                return;
+            };
+            Some(fence)
+        } else {
+            None
+        };
+        let released = (
+            mem::take(&mut self.group_textures),
+            mem::take(&mut self.group_masks),
+            self.fast_layers.release_textures(),
+        );
+        let Some(fence) = fence else {
+            return;
+        };
+        let held = Cell::new(Some(released));
+        let release = RcBlock::new(
+            move |_: ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                held.take();
+            },
+        );
+        unsafe {
+            fence.addCompletedHandler(RcBlock::as_ptr(&release));
         }
+        fence.commit();
+    }
+
+    fn release_idle_instance_ring(&mut self) {
+        if !self.instance_ring.can_release() {
+            return;
+        }
+        let fence = if self.instance_ring.has_untracked() {
+            let Some(fence) = self.command_queue.commandBuffer() else {
+                return;
+            };
+            Some(fence)
+        } else {
+            None
+        };
+        let Some(buffer) = self.instance_ring.release() else {
+            return;
+        };
+        let Some(fence) = fence else {
+            return;
+        };
+        let held = Cell::new(Some(buffer));
+        let release = RcBlock::new(
+            move |_: ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                held.take();
+            },
+        );
+        unsafe {
+            fence.addCompletedHandler(RcBlock::as_ptr(&release));
+        }
+        fence.commit();
     }
 
     fn restore_non_volatile(&mut self) {
-        if !mem::take(&mut self.parked) {
-            return;
-        }
-        for texture in self
-            .group_textures
-            .iter()
-            .chain(self.group_masks.iter().flatten())
-        {
-            texture.setPurgeableState(MTLPurgeableState::NonVolatile);
-        }
-        let mut lost = false;
-        for &(layer, tile) in &self.visible_tiles {
-            if let Some(texture) = self.fast_layers.texture(layer, tile) {
-                lost |= texture.setPurgeableState(MTLPurgeableState::NonVolatile)
-                    == MTLPurgeableState::Empty;
-            }
-        }
-        if lost {
-            self.fast_layers.clear();
-        }
+        self.parked = false;
     }
 
     pub fn update_transparency(&mut self, transparent: bool) {
@@ -1352,7 +1696,7 @@ impl MetalRenderer {
         &mut self,
         scene: &Scene,
     ) -> Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
-        let composited = mem::take(&mut self.composited_targets);
+        let mut composited = mem::take(&mut self.composited_targets);
         let layer = match &self.layer {
             Some(l) => l.clone(),
             None => {
@@ -1384,14 +1728,28 @@ impl MetalRenderer {
                 drawable
             }
         };
-        let texture = drawable.texture();
+        let chrome = self.uses_chrome_surfaces();
+        let mut texture = drawable.texture();
+        if chrome {
+            texture = self
+                .chrome_surfaces
+                .target(&layer, &texture, self.is_apple_gpu)?;
+            for target in &mut composited {
+                target.texture = self.chrome_surfaces.target(
+                    &target.drawable.layer(),
+                    &target.texture,
+                    self.is_apple_gpu,
+                )?;
+            }
+        }
         let viewport_size: Size<DevicePixels> = size(
             (texture.width() as i32).into(),
             (texture.height() as i32).into(),
         );
         let format = texture.pixelFormat();
 
-        let use_shared_event = !self.presents_with_transaction && self.frame_tap.is_none();
+        let transactional = self.transaction_enabled();
+        let use_shared_event = !transactional && self.frame_tap.is_none();
         let command_buffer = match self.render_frame_inner(
             scene,
             &texture,
@@ -1416,10 +1774,25 @@ impl MetalRenderer {
         }
 
         let rendered = mem::take(&mut self.composited_rendered);
+        let mut images = SmallVec::new();
+        if chrome {
+            images.push(ChromeImage {
+                layer: layer.clone(),
+                texture,
+            });
+        }
         let (composited, group_leases): (Vec<_>, Vec<_>) = composited
             .into_iter()
             .filter(|target| rendered.contains(&target.index))
-            .map(|target| (target.drawable, target.lease))
+            .map(|target| {
+                if chrome {
+                    images.push(ChromeImage {
+                        layer: target.drawable.layer(),
+                        texture: target.texture,
+                    });
+                }
+                (target.drawable, target.lease)
+            })
             .unzip();
         if !group_leases.is_empty() {
             let group_leases = Cell::new(Some(group_leases));
@@ -1433,10 +1806,17 @@ impl MetalRenderer {
             }
             self.composited_frames += 1;
         }
-        if self.presents_with_transaction {
-            self.present_in_transaction(&command_buffer, drawable, composited, layer, layer_opaque);
+        self.observe_display_time(&drawable);
+        if transactional {
+            let frame = if chrome {
+                TransactionFrame::Chrome(images)
+            } else {
+                TransactionFrame::Queued(drawable, composited)
+            };
+            self.present_in_transaction(&command_buffer, frame, layer, layer_opaque, format);
         } else {
             set_layer_opacity(&layer, layer_opaque);
+            self.chrome_surfaces.restore_queues();
             command_buffer.presentDrawable(ProtocolObject::from_ref(&*drawable));
             for drawable in &composited {
                 command_buffer.presentDrawable(ProtocolObject::from_ref(&**drawable));
@@ -1450,19 +1830,44 @@ impl MetalRenderer {
         Some(command_buffer)
     }
 
+    #[allow(missing_docs)]
+    pub fn observable_drawable<'a>(
+        &self,
+        drawable: &'a ProtocolObject<dyn CAMetalDrawable>,
+    ) -> Option<&'a ProtocolObject<dyn CAMetalDrawable>> {
+        (!self.uses_chrome_surfaces()).then_some(drawable)
+    }
+
+    fn uses_chrome_surfaces(&self) -> bool {
+        self.chrome_transaction && self.deferred_present_ready.is_some()
+    }
+
+    fn observe_display_time(&self, drawable: &ProtocolObject<dyn CAMetalDrawable>) {
+        if let Some(observer) = &self.display_time_observer {
+            let observed = self.observable_drawable(drawable);
+            observer.submitted.set(observed.map(|d| d.drawableID()));
+            if let Some(drawable) = observed {
+                unsafe { drawable.addPresentedHandler(RcBlock::as_ptr(&observer.handler)) };
+            }
+        }
+    }
+
     fn present_in_transaction(
         &mut self,
         command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
-        drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
-        composited: Vec<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+        frame: TransactionFrame,
         layer: Retained<CAMetalLayer>,
         layer_opaque: bool,
+        format: MTLPixelFormat,
     ) {
         let handoff = Arc::new(TransactionHandoff::default());
         let ready = self.deferred_present_ready.clone();
-        let presents_itself = ready
-            .is_none()
-            .then(|| (drawable.clone(), composited.clone()));
+        let presents_itself = match &frame {
+            TransactionFrame::Queued(drawable, composited) if ready.is_none() => {
+                Some((drawable.clone(), composited.clone()))
+            }
+            _ => None,
+        };
         let scheduled = {
             let handoff = handoff.clone();
             RcBlock::new(
@@ -1487,19 +1892,23 @@ impl MetalRenderer {
             command_buffer.addScheduledHandler(RcBlock::as_ptr(&scheduled));
         }
         command_buffer.commit();
-        if handoff.wait_for_schedule(TRANSACTION_SCHEDULE_WAIT) {
-            set_layer_opacity(&layer, layer_opaque);
-            drawable.present();
-            for drawable in &composited {
-                drawable.present();
+        let wait = transaction_schedule_wait(
+            self.deferred_present_ready.is_some(),
+            self.display_refresh_interval,
+        );
+        if handoff.wait_for_schedule(wait) {
+            if self.chrome_transaction {
+                command_buffer.waitUntilScheduled();
             }
+            set_layer_opacity(&layer, layer_opaque);
+            self.chrome_surfaces.present_frame(frame);
         } else {
             self.transaction_presents_handed_off += 1;
             if self.deferred_present_ready.is_some() {
-                let format_generation = self.generation_for(drawable.texture().pixelFormat());
+                let format_generation = self.generation_for(format);
                 self.deferred_present = Some(DeferredPresent {
-                    drawable,
-                    composited,
+                    chrome_surfaces: self.chrome_surfaces.clone(),
+                    frame,
                     handoff,
                     layer,
                     layer_opaque,
@@ -1515,6 +1924,31 @@ impl MetalRenderer {
     #[allow(missing_docs)]
     pub fn transaction_presents_handed_off(&self) -> u64 {
         self.transaction_presents_handed_off
+    }
+
+    #[allow(missing_docs)]
+    pub fn set_display_refresh_interval(&mut self, interval: f64) {
+        self.display_refresh_interval = interval;
+    }
+
+    #[allow(missing_docs)]
+    pub fn set_display_time_callback(
+        &mut self,
+        callback: Arc<dyn Fn(usize, Duration) + Send + Sync>,
+    ) -> Rc<Cell<Option<usize>>> {
+        let submitted = Rc::new(Cell::new(None));
+        self.display_time_observer = Some(DisplayTimeObserver {
+            submitted: submitted.clone(),
+            handler: RcBlock::new(
+                move |drawable: ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
+                    let drawable = unsafe { drawable.as_ref() };
+                    if let Some(time) = display_time(drawable.presentedTime()) {
+                        callback(drawable.drawableID(), time);
+                    }
+                },
+            ),
+        });
+        submitted
     }
 
     #[allow(missing_docs)]
@@ -1543,6 +1977,14 @@ impl MetalRenderer {
     #[allow(missing_docs)]
     pub fn records_frames(&self) -> bool {
         self.frame_tap.is_some()
+    }
+
+    #[allow(missing_docs)]
+    pub fn supplied_drawable(&self) -> Option<&ProtocolObject<dyn CAMetalDrawable>> {
+        match &self.display_link_mode {
+            DisplayLinkMode::Attached { drawable } => drawable.as_deref(),
+            _ => None,
+        }
     }
 
     #[allow(missing_docs)]
@@ -2232,11 +2674,12 @@ impl MetalRenderer {
                     &[],
                 )?
             };
-            if let Some(target) = composited.iter().find(|target| {
-                target.index == index && target.drawable.texture().pixelFormat() == format
-            }) {
+            if let Some(target) = composited
+                .iter()
+                .find(|target| target.index == index && target.texture.pixelFormat() == format)
+            {
                 let bindings = write_instances(&content, writer, &mut self.hsla_cache)?;
-                let texture = target.drawable.texture();
+                let texture = target.texture.clone();
                 let texture_size = size(
                     DevicePixels(texture.width() as i32),
                     DevicePixels(texture.height() as i32),
@@ -2633,13 +3076,7 @@ impl MetalRenderer {
             return Ok(());
         }
 
-        state.pipeline(pipelines.lazy(
-            self.shared,
-            &pipelines.path_tiles,
-            "path_tile",
-            false,
-            state.clipped,
-        )?);
+        state.pipeline(pipelines.path_tiles(self.shared, state.clipped)?);
         state.vertex(
             PathTileInputIndex::Tiles as usize,
             *instance_bindings.path_tiles,
@@ -2850,6 +3287,7 @@ pub(crate) enum UberTier {
 
 struct Pipelines {
     format: MTLPixelFormat,
+    building: Mutex<()>,
     path_tiles: [OnceLock<Pipeline>; 2],
     solid_uber: [OnceLock<Pipeline>; 2],
     shape_uber: [OnceLock<Pipeline>; 2],
@@ -2904,6 +3342,7 @@ impl Pipelines {
     fn new(format: MTLPixelFormat) -> Self {
         Self {
             format,
+            building: Mutex::new(()),
             path_tiles: Default::default(),
             solid_uber: Default::default(),
             shape_uber: Default::default(),
@@ -2948,7 +3387,7 @@ impl Pipelines {
         if let Some(pipeline) = slot.get() {
             return Ok(pipeline);
         }
-        initialize(slot, || {
+        initialize_under(&self.building, slot, || {
             let blend = if self.format == MTLPixelFormat::R8Unorm {
                 Blend::Erase
             } else {
@@ -2967,8 +3406,12 @@ impl Pipelines {
         })
     }
 
+    fn path_tiles(&self, shared: &SharedMetal, clipped: bool) -> Result<&Pipeline> {
+        self.lazy(shared, &self.path_tiles, "path_tile", false, clipped)
+    }
+
     fn groups(&self, shared: &SharedMetal) -> Result<&GroupPipelines> {
-        initialize(&self.groups, || {
+        initialize_under(&self.building, &self.groups, || {
             GroupPipelines::new(
                 &shared.device,
                 &shared.library,
@@ -2986,7 +3429,7 @@ impl Pipelines {
         native: bool,
         clipped: bool,
     ) -> Result<&'a Pipeline> {
-        initialize(&slot[usize::from(clipped)], || {
+        initialize_under(&self.building, &slot[usize::from(clipped)], || {
             let mask = self.format == MTLPixelFormat::R8Unorm;
             let blend = if mask == native {
                 Blend::SourceOver
@@ -3087,8 +3530,7 @@ fn build_pipeline_state(
     color_attachment.setDestinationAlphaBlendFactor(destination);
     crate::fast::rounded_clip::configure_native_hole_blend(label, &color_attachment);
 
-    let pipeline = device
-        .newRenderPipelineStateWithDescriptor_error(&descriptor)
+    let pipeline = pipeline_archive::build(device, &descriptor, shader_source())
         .with_context(|| format!("creating {label} render pipeline"))?;
     THREAD_PIPELINE_BUILDS.set(THREAD_PIPELINE_BUILDS.get() + 1);
     Ok(pipeline)
@@ -3203,20 +3645,9 @@ fn alloc_ring_buffer(
     } else {
         MTLResourceOptions::StorageModeManaged
     };
-    let buffer = device
+    device
         .newBufferWithLength_options(size, options)
-        .with_context(|| format!("allocating {size}-byte instance ring buffer"))?;
-    if unified_memory {
-        let base = buffer.contents().as_ptr().cast::<u8>();
-        let mut offset = 0;
-        while offset < size {
-            unsafe {
-                ptr::write_volatile(base.add(offset), 0);
-            }
-            offset += 16_384;
-        }
-    }
-    Ok(buffer)
+        .with_context(|| format!("allocating {size}-byte instance ring buffer"))
 }
 
 struct RingCompletion {
@@ -3314,6 +3745,22 @@ impl InstanceRing {
     #[inline(always)]
     fn has_untracked(&self) -> bool {
         self.untracked_start != self.tail
+    }
+
+    fn can_release(&self) -> bool {
+        self.buffer.is_some() && !self.completion.load_masks().1
+    }
+
+    fn release(&mut self) -> Option<Retained<ProtocolObject<dyn MTLBuffer>>> {
+        let buffer = self.buffer.take()?;
+        self.ptr = ptr::null_mut();
+        self.capacity = 0;
+        self.write_offset = 0;
+        self.head = self.tail;
+        self.untracked_start = self.tail;
+        self.untracked_bytes = 0;
+        self.has_classic_in_flight = false;
+        Some(buffer)
     }
 
     #[inline(always)]
@@ -4801,6 +5248,9 @@ mod tests {
         );
         renderer.set_drawable_size(size(DevicePixels(1), DevicePixels(1)), false);
         assert!(renderer.parked);
+        assert!(renderer.instance_ring.buffer.is_none());
+        assert!(renderer.group_textures.is_empty());
+        assert!(renderer.group_masks.is_empty());
         renderer.set_drawable_size(size(DevicePixels(48), DevicePixels(8)), false);
         assert!(!renderer.parked);
         assert_eq!(
@@ -5508,7 +5958,16 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn display_time_rejects_skipped_and_invalid_frames() {
+        for value in [0., -1., f64::NAN, f64::INFINITY, f64::MAX] {
+            assert_eq!(display_time(value), None);
+        }
+        assert_eq!(display_time(42.125), Some(Duration::from_millis(42_125)));
+    }
+
     struct RecordedDrawableIvars {
+        handlers: Mutex<Vec<RcBlock<DisplayTimeHandler>>>,
         texture: Retained<ProtocolObject<dyn MTLTexture>>,
         presents: Arc<std::sync::atomic::AtomicUsize>,
     }
@@ -5538,22 +5997,20 @@ mod tests {
             }
 
             #[unsafe(method(addPresentedHandler:))]
-            fn add_presented_handler(
-                &self,
-                _handler: *mut block2::DynBlock<
-                    dyn Fn(ptr::NonNull<ProtocolObject<dyn MTLDrawable>>),
-                >,
-            ) {
+            fn add_presented_handler(&self, handler: *mut block2::DynBlock<DisplayTimeHandler>) {
+                if let Some(handler) = unsafe { RcBlock::copy(handler) } {
+                    self.ivars().handlers.lock().push(handler);
+                }
             }
 
             #[unsafe(method(presentedTime))]
             fn presented_time(&self) -> f64 {
-                0.
+                42.125
             }
 
             #[unsafe(method(drawableID))]
             fn drawable_id(&self) -> usize {
-                0
+                73
             }
         }
 
@@ -5575,15 +6032,140 @@ mod tests {
             texture: Retained<ProtocolObject<dyn MTLTexture>>,
             presents: Arc<std::sync::atomic::AtomicUsize>,
         ) -> Retained<Self> {
-            let this = Self::alloc().set_ivars(RecordedDrawableIvars { texture, presents });
+            let this = Self::alloc().set_ivars(RecordedDrawableIvars {
+                handlers: Mutex::default(),
+                texture,
+                presents,
+            });
             unsafe { objc2::msg_send![super(this), init] }
         }
 
         fn record_present(&self) {
+            let handlers = mem::take(&mut *self.ivars().handlers.lock());
+            for handler in handlers {
+                handler.call((ptr::NonNull::from(ProtocolObject::from_ref(self)),));
+            }
             self.ivars()
                 .presents
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
+    }
+
+    #[test]
+    fn consecutive_chrome_frames_share_the_last_available_drawable() -> Result<()> {
+        for deep_color in [false, true] {
+            let mut renderer =
+                MetalRenderer::new_with_deep_color(Default::default(), false, false, deep_color)?;
+            renderer.update_drawable_size(size(DevicePixels(37), DevicePixels(17)));
+            renderer.set_deferred_present_ready(Some(Arc::new(|| {})));
+            renderer.set_chrome_transaction(true);
+            let layer = renderer.layer().context("the Metal layer")?.retain();
+            let _held = (1..layer.maximumDrawableCount())
+                .map(|_| layer.nextDrawable().context("reserve a drawable"))
+                .collect::<Result<Vec<_>>>()?;
+            for _ in 0..6 {
+                objc2::rc::autoreleasepool(|_| -> Result<()> {
+                    let previous = unsafe { layer.contents() };
+                    assert!(finished(renderer.draw(&Scene::default()))?);
+                    if let Some(present) = renderer.take_deferred_present() {
+                        assert!(present.observable_drawable().is_none());
+                        present.present();
+                    }
+                    let current = unsafe { layer.contents() }.context("chrome surface")?;
+                    assert!(previous.is_none_or(|old| !ptr::eq(&*old, &*current)));
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn idle_parking_preserves_the_displayed_chrome_until_a_steady_draw() -> Result<()> {
+        let mut renderer = MetalRenderer::new(Default::default(), false, false)?;
+        let full = size(DevicePixels(32), DevicePixels(16));
+        renderer.update_drawable_size(full);
+        renderer.set_chrome_transaction(true);
+        renderer.set_deferred_present_ready(Some(Arc::new(|| {})));
+        let layer = renderer.layer().context("the Metal layer")?.retain();
+        let submitted = renderer.set_display_time_callback(Arc::new(|_, _| {}));
+        let drawable = layer.nextDrawable().context("a chrome drawable")?;
+        let surface = drawable.texture().iosurface().context("the chrome image")?;
+        let pooled: &objc2::runtime::AnyObject = (*surface).as_ref();
+        renderer.set_display_link_attached(true);
+        renderer.set_frame_drawable(Some(drawable));
+        assert!(finished(renderer.draw(&Scene::default()))?);
+        assert_eq!(submitted.take(), None);
+        if let Some(present) = renderer.take_deferred_present() {
+            assert!(present.observable_drawable().is_none());
+            present.present();
+        }
+        renderer.set_display_link_attached(false);
+        let image = unsafe { layer.contents() }.context("displayed chrome")?;
+        assert!(!ptr::eq(&*image, pooled));
+        let showing = || unsafe { layer.contents() }.is_some_and(|c| ptr::eq(&*c, &*image));
+        assert!(showing());
+        renderer.set_drawable_size(size(DevicePixels(1), DevicePixels(1)), false);
+        assert!(renderer.parked);
+        assert_eq!(layer.drawableSize(), CGSize::new(1., 1.));
+        assert!(showing(), "idle parking replaced the visible chrome");
+        renderer.set_drawable_size(full, false);
+        assert!(showing(), "unparking exposed the old queue");
+        renderer.set_chrome_transaction(false);
+        assert!(finished(renderer.draw(&Scene::default()))?);
+        assert!(submitted.take().is_some());
+        assert!(!showing());
+        Ok(())
+    }
+
+    #[test]
+    fn chrome_surfaces_clear_the_display_id_without_arming_a_handler() -> Result<()> {
+        let mut renderer = MetalRenderer::new(Default::default(), false, false)?;
+        renderer.update_drawable_size(size(DevicePixels(16), DevicePixels(16)));
+        let backing = renderer
+            .layer()
+            .unwrap()
+            .nextDrawable()
+            .context("a drawable")?;
+        let recorded = RecordedDrawable::new(backing.texture(), Default::default());
+        let drawable = ProtocolObject::<dyn CAMetalDrawable>::from_ref(&*recorded);
+        let times = Arc::new(Mutex::new(Vec::new()));
+        let submitted = renderer.set_display_time_callback({
+            let times = times.clone();
+            Arc::new(move |id, at| times.lock().push((id, at)))
+        });
+        submitted.set(Some(72));
+        renderer.set_deferred_present_ready(Some(Arc::new(|| {})));
+        renderer.set_chrome_transaction(true);
+        renderer.observe_display_time(drawable);
+        assert_eq!(submitted.get(), None);
+        assert!(recorded.ivars().handlers.lock().is_empty());
+        assert!(times.lock().is_empty());
+
+        renderer.set_chrome_transaction(false);
+        renderer.observe_display_time(drawable);
+        assert_eq!(submitted.take(), Some(73));
+        assert_eq!(recorded.ivars().handlers.lock().len(), 1);
+        drawable.present();
+        assert_eq!(*times.lock(), [(73, Duration::from_millis(42_125))]);
+        Ok(())
+    }
+
+    #[test]
+    fn chrome_keeps_the_layer_transactional_across_frame_driver_changes() -> Result<()> {
+        let mut renderer = MetalRenderer::new(Default::default(), false, false)?;
+        let layer = renderer.layer().context("the Metal layer")?.retain();
+        renderer.set_chrome_transaction(true);
+        renderer.set_presents_with_transaction(true);
+        renderer.set_presents_with_transaction(false);
+        assert!(layer.presentsWithTransaction());
+        renderer.set_chrome_transaction(false);
+        assert!(!layer.presentsWithTransaction());
+        renderer.set_presents_with_transaction(true);
+        renderer.set_chrome_transaction(true);
+        renderer.set_chrome_transaction(false);
+        assert!(layer.presentsWithTransaction());
+        Ok(())
     }
 
     #[test]
@@ -5634,6 +6216,44 @@ mod tests {
     }
 
     #[test]
+    fn transaction_waits_stay_short_when_an_owner_takes_late_presents() {
+        for hz in [30., 59.94, 60., 60.5] {
+            assert_eq!(
+                choose_transaction_schedule_wait(true, 1. / hz, None),
+                Duration::from_millis(8)
+            );
+        }
+        for interval in [0., -1., f64::NAN, f64::INFINITY, 1. / 60.51, 1. / 120.] {
+            assert_eq!(
+                choose_transaction_schedule_wait(true, interval, None),
+                Duration::from_millis(2)
+            );
+        }
+        assert_eq!(
+            choose_transaction_schedule_wait(false, 1. / 120., None),
+            Duration::from_millis(50)
+        );
+        assert_eq!(
+            choose_transaction_schedule_wait(true, 1. / 120., Some(Duration::from_millis(7))),
+            Duration::from_millis(7)
+        );
+        assert_eq!(
+            choose_transaction_schedule_wait(false, 1. / 60., Some(Duration::ZERO)),
+            Duration::ZERO
+        );
+        assert_eq!(
+            parse_transaction_schedule_wait(Some(" 4 ")),
+            Some(Duration::from_millis(4))
+        );
+        assert_eq!(
+            parse_transaction_schedule_wait(Some("99999")),
+            Some(Duration::from_millis(1000))
+        );
+        assert_eq!(parse_transaction_schedule_wait(Some("fast")), None);
+        assert_eq!(parse_transaction_schedule_wait(None), None);
+    }
+
+    #[test]
     fn a_handed_off_present_waits_for_its_owner_to_present_it() -> Result<()> {
         use std::{
             sync::atomic::{AtomicUsize, Ordering},
@@ -5648,6 +6268,16 @@ mod tests {
             .texture();
         let presents = Arc::new(AtomicUsize::new(0));
         let drawable = RecordedDrawable::new(texture, presents.clone());
+        let display_times = Arc::new(Mutex::new(Vec::new()));
+        let replaced = renderer.set_display_time_callback({
+            let display_times = display_times.clone();
+            Arc::new(move |id, _| display_times.lock().push((id, Duration::ZERO)))
+        });
+        let submitted = renderer.set_display_time_callback({
+            let display_times = display_times.clone();
+            Arc::new(move |id, time| display_times.lock().push((id, time)))
+        });
+        assert_eq!(submitted.get(), None);
         let readied = Arc::new(AtomicUsize::new(0));
         renderer.set_deferred_present_ready(Some({
             let readied = readied.clone();
@@ -5665,6 +6295,10 @@ mod tests {
             .draw(&Scene::default())
             .context("a submitted frame")?;
         assert!(started.elapsed() < Duration::from_millis(500));
+        assert_eq!(replaced.get(), None);
+        let id = submitted.take().context("the submitted drawable ID")?;
+        assert_eq!(id, 73);
+        assert_eq!(submitted.take(), None);
         assert_eq!(renderer.transaction_presents_handed_off(), 1);
         let deferred = renderer
             .take_deferred_present()
@@ -5684,7 +6318,9 @@ mod tests {
             0,
             "the scheduled handler leaves the present to the frame's owner"
         );
+        assert!(display_times.lock().is_empty());
         deferred.present();
+        assert_eq!(*display_times.lock(), [(id, Duration::from_millis(42_125))]);
         assert_eq!(presents.load(Ordering::SeqCst), 1);
         Ok(())
     }

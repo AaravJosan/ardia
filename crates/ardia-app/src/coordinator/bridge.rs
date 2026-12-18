@@ -37,6 +37,7 @@ pub struct TabSwitchTicket {
     pub tab: TabId,
     pub generation: u64,
     pub released: bool,
+    pub activation_retried: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +104,7 @@ pub(crate) struct EngineTabState {
     pub devtools_tool: Option<ardia_ui::DevToolsTool>,
     pub new_tab: bool,
     pub theme_stale: bool,
+    pub focused_link_frame: Option<String>,
     pub home: super::TabHomeState,
 }
 
@@ -274,6 +276,7 @@ pub struct Bridge {
     pub sync_init: crate::sync_engine::ui_bridge::SyncInit,
     pub shared_folders: Option<Arc<crate::shared_folders::SharedFolders>>,
     pub(crate) page_icons: HashMap<String, Option<crate::page_icons::PageIcon>>,
+    pub(crate) page_icons_revision: u64,
     pub page_icon_queue: HashMap<ProfileId, Vec<String>>,
     pub file_icons: crate::library_actions::FileIcons,
     pub page_overlays: crate::page_overlays::PageOverlayBook,
@@ -312,7 +315,9 @@ pub struct Bridge {
     pub popups: HashMap<WindowId, crate::extensions::PopupEntry>,
     pub popup_tabs: HashMap<EngineTabId, WindowId>,
     pub engine_made_unshown: HashSet<WindowId>,
+    pub engine_made: HashSet<WindowId>,
     pub engine_popups: HashSet<WindowId>,
+    pub(crate) page_first: crate::page_first::PageFirstWindows,
     pub side_panels: HashMap<WindowId, crate::extensions::SidePanelEntry>,
     pub pin_dialogs: HashSet<WindowId>,
     pub media: crate::media::MediaState,

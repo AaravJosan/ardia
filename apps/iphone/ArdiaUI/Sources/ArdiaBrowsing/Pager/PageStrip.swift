@@ -113,6 +113,7 @@ private struct SnapshotFace: View {
         image.resizable().aspectRatio(contentMode: .fill).frame(maxHeight: .infinity, alignment: .top)
       }
     }
+    .allowsHitTesting(false)
   }
 }
 #endif

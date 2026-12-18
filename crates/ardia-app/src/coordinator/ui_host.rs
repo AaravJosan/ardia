@@ -349,8 +349,8 @@ impl UiHost for AppCoordinator {
         if let Some(theme) = self.resting_icon_theme(tab, face.as_ref()) {
             return Some(theme);
         }
-        if face.is_some() {
-            return Some(IconTheme::Default);
+        if let Some(face) = face {
+            return face.icon.map(|_| IconTheme::Default);
         }
         let cached = self.bridge.lock().tab_icon_theme(&tab_id);
         cached.or(tab.live.icon_theme)
@@ -359,7 +359,7 @@ impl UiHost for AppCoordinator {
     fn toast_command(&self, command: &str) -> bool {
         if command == ardia_ui::popovers::toast::ENGINE_VIDEO_SETTINGS_ACTION {
             crate::webkit::telemetry::note_engine_mode_video_notice(true);
-            self.effect(ShellEffect::OpenSettings(Some(
+            self.effect(ShellEffect::open_settings(Some(
                 ardia_ui::settings::SettingsDestination::pane(
                     ardia_ui::settings::rows::Pane::General,
                 ),
@@ -459,6 +459,10 @@ impl UiHost for AppCoordinator {
 
     fn favicon_image(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::RenderImage>> {
         AppCoordinator::favicon_image(self, profile, url)
+    }
+
+    fn favicon_revision(&self) -> u64 {
+        AppCoordinator::favicon_revision(self)
     }
 
     fn pinned_backdrop(
@@ -657,19 +661,12 @@ impl UiHost for AppCoordinator {
     }
 
     fn app_icon_count(&self) -> usize {
+        crate::app_icon_choice::warm_previews();
         crate::app_icon_choice::VARIANTS.len()
     }
 
     fn app_icons(&self) -> Vec<ardia_ui::AppIconChoice> {
-        crate::app_icon_choice::VARIANTS
-            .iter()
-            .map(|variant| ardia_ui::AppIconChoice {
-                id: variant.id.to_owned(),
-                name: variant.name.to_owned(),
-                flat: variant.flat,
-                preview: crate::app_icon_choice::preview(variant.id),
-            })
-            .collect()
+        crate::app_icon_choice::choices()
     }
 
     fn current_app_icon(&self) -> Option<String> {
@@ -918,6 +915,10 @@ impl UiHost for AppCoordinator {
         crate::popup_host::native_popovers(self.config.background)
     }
 
+    fn prepare_native_popovers(&self) -> bool {
+        !self.config.background && crate::popup_host::with_bridge(|host| host.prepare_popovers())
+    }
+
     fn show_popover(
         &self,
         json: String,
@@ -999,12 +1000,16 @@ impl UiHost for AppCoordinator {
     }
 
     fn menu_bar_shown_over(&self, window: &gpui::Window) -> bool {
-        let me = self.weak();
-        crate::full_screen_menu_bar::shown_over(window, move || {
-            if let Some(me) = me.upgrade() {
-                me.signal.emit(ardia_ui::host_data::HostTopics::MENU_BAR);
-            }
-        })
+        crate::full_screen_menu_bar::watch(self);
+        crate::full_screen_menu_bar::shown_over(window)
+    }
+
+    fn can_exit_page_full_screen(&self, window: &gpui::Window) -> bool {
+        platform::can_exit_page_full_screen(self, window)
+    }
+
+    fn will_exit_page_full_screen(&self) {
+        platform::will_exit_page_full_screen(self);
     }
 
     fn window_corner(&self, window: &gpui::Window) -> Option<ardia_ui::WindowCorner> {
@@ -1043,6 +1048,10 @@ impl UiHost for AppCoordinator {
 
     fn media_artwork(&self, profile: &ProfileId, url: &str) -> Option<Arc<gpui::Image>> {
         AppCoordinator::media_artwork(self, profile, url)
+    }
+
+    fn any_media_pip_open(&self) -> bool {
+        !self.bridge.lock().media.book.pip_open.is_empty()
     }
 
     fn media_pip_open(&self, tab_id: &TabId) -> bool {
@@ -1408,6 +1417,11 @@ impl UiHost for AppCoordinator {
         self.agent_marks(tab_id)
     }
 
+    #[cfg(windows)]
+    fn take_keyboard_from_page(&self, window: AnyWindowHandle) {
+        crate::page_keys::take_keyboard_from_page(window);
+    }
+
     fn focus_page(&self, tab_id: TabId) -> Option<bool> {
         log::debug!("focusing the page of {tab_id}");
         if crate::webkit::page::has(&tab_id) {
@@ -1459,14 +1473,7 @@ impl UiHost for AppCoordinator {
     }
 
     fn update_command(&self, command: ardia_ui::host::UpdateCommand) {
-        use ardia_ui::host::UpdateCommand;
-        let (scratch, background) = (self.config.scratch, self.config.background);
-        crate::updater::with(scratch, background, |updater| match command {
-            UpdateCommand::SetAutomatic(on) => updater.set_automatic(on),
-            UpdateCommand::SetChannel(channel) => updater.set_channel(channel),
-            UpdateCommand::Check => updater.check_now(),
-            UpdateCommand::Install => updater.install_now(),
-        });
+        crate::updater::command(self.config.scratch, self.config.background, command);
     }
 
     fn pending_update(&self) -> Option<ardia_ui::host::PendingUpdate> {
@@ -1822,6 +1829,7 @@ impl UiHost for AppCoordinator {
 
     fn settings_pane_shown(&self, pane: Option<&'static str>) {
         crate::webui_pages::settings_shown(pane);
+        platform::settings_pane_shown(pane);
     }
 
     fn unregister_gpui_window(&self, window_id: WindowId) {

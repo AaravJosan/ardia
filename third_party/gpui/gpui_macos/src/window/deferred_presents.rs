@@ -156,8 +156,18 @@ impl<P: Pending, L: Supersedes> DeferredPresents<P, L> {
     }
 }
 
+impl DeferredPresents<DeferredPresent, native_views::Layout> {
+    pub(super) fn oldest_input(&self) -> Option<crate::PendingInput> {
+        self.carried
+            .iter()
+            .chain(self.pending.iter().map(|(_, layout)| layout))
+            .find_map(|layout| layout.deferred_input.and_then(|deferred| deferred.input))
+    }
+}
+
 pub(super) struct DeferredPresentDelivery {
     source: DispatchRetained<DispatchSource>,
+    observing_commit: bool,
 }
 
 impl DeferredPresentDelivery {
@@ -176,7 +186,10 @@ impl DeferredPresentDelivery {
             source.resume();
             source
         };
-        Self { source }
+        Self {
+            source,
+            observing_commit: false,
+        }
     }
 
     pub(super) fn ready(&self) -> DeferredPresentReady {
@@ -196,28 +209,67 @@ extern "C" fn release_delivery_context(context: *mut c_void) {
 }
 
 extern "C" fn present_ready_frame(context: *mut c_void) {
-    let window_state =
-        mem::ManuallyDrop::new(unsafe { Weak::from_raw(context as *const Mutex<MacWindowState>) });
-    if let Some(window_state) = window_state.upgrade() {
+    if let Some(window_state) = super::observed_window(context) {
+        schedule_ready(&window_state);
+    }
+}
+
+fn schedule_ready(window_state: &Rc<Mutex<MacWindowState>>) {
+    let mut lock = window_state.lock();
+    let Some(delivery) = &mut lock.deferred_present_delivery else {
+        return;
+    };
+    if delivery.observing_commit {
+        return;
+    }
+    delivery.observing_commit =
+        super::schedule_before_ca_commit(window_state, present_before_waiting);
+    if !delivery.observing_commit {
+        drop(lock);
+        super::after_window_callbacks(window_state, present_ready);
+    }
+}
+
+extern "C" fn present_before_waiting(
+    _observer: super::CFRunLoopObserverRef,
+    _activity: super::CFRunLoopActivity,
+    info: *mut c_void,
+) {
+    if let Some(window_state) = super::observed_window(info) {
+        if let Some(delivery) = &mut window_state.lock().deferred_present_delivery {
+            delivery.observing_commit = false;
+        }
         present_ready(&window_state);
     }
 }
 
 fn present_ready(window_state: &Rc<Mutex<MacWindowState>>) {
     if layout_writes::in_layout_or_display_callback() {
-        super::after_window_callbacks(window_state, present_ready);
+        super::after_window_callbacks(window_state, schedule_ready);
         return;
     }
     let mut lock = window_state.lock();
-    let Some((present, layout)) = lock.deferred_presents.take_ready() else {
+    let Some((present, mut layout)) = lock.deferred_presents.take_ready() else {
         return;
     };
-    let gesture_started = layout.gesture_started;
+    if let Some(crate::DeferredInput {
+        input: Some(input),
+        frame,
+    }) = layout.deferred_input
+        && let FrameSource::Metal(frames) = &lock.frame_source
+        && let Some(log) = &*frames.latency_log()
+        && let Some(drawable) = present.observable_drawable()
+    {
+        log.watch_input(drawable, input, frame);
+    }
+    let deferred_gesture = layout.deferred_gesture.take();
     let presented_with_transaction = lock.renderer.presents_with_transaction();
     lock.renderer.set_presents_with_transaction(true);
     drop(lock);
-    present.present();
-    native_views::apply_layout(window_state, layout);
+    super::liquid_glass::with_disabled_actions(|| {
+        present.present();
+        native_views::apply_layout(window_state, layout);
+    });
     let (metal_frames, in_gesture, wake_non_gesture) = {
         let mut lock = window_state.lock();
         let metal_frames = match &lock.frame_source {
@@ -241,8 +293,8 @@ fn present_ready(window_state: &Rc<Mutex<MacWindowState>>) {
         }
         (metal_frames, in_gesture, wake_non_gesture)
     };
-    if let (Some(metal_frames), Some(started)) = (&metal_frames, gesture_started) {
-        metal_frames.record_deferred_gesture_present(started);
+    if let (Some(metal_frames), Some(frame)) = (&metal_frames, deferred_gesture) {
+        metal_frames.record_deferred_gesture_present(frame);
     }
     if in_gesture && let Some(metal_frames) = &metal_frames {
         gesture_present::present_if_due(window_state, metal_frames);

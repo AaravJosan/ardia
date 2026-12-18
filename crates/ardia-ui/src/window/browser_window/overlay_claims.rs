@@ -18,7 +18,7 @@ pub(super) struct Sources<'a> {
     pub find_plate: Option<Rect>,
     pub site_panels: &'a SitePanelFrame,
     pub sidebar_toggle: bool,
-    pub handoff: Option<(&'a TabId, &'a HandoffCard)>,
+    pub handoffs: &'a [(TabId, HandoffCard)],
     pub alert: Option<Rect>,
 }
 
@@ -33,7 +33,7 @@ impl BrowserWindowView {
             .find_panes()
             .into_iter()
             .filter_map(|tab| {
-                let rect = if stock_shown {
+                let rect = if stock_shown && !self.mounted_viewports.contains(&tab.id) {
                     self.active_pane(page, &tab.id)
                 } else {
                     let bounds = crate::window::viewports::measured(self.gpui_window, &tab.id)?;
@@ -48,7 +48,11 @@ impl BrowserWindowView {
                 Some((tab, rect, live))
             })
             .collect();
-        fit_split_finds(page, stock_shown, &mut finds);
+        let stock_finds = finds
+            .iter()
+            .take_while(|(tab, _, _)| !self.mounted_viewports.contains(&tab.id))
+            .count();
+        fit_split_finds(page, stock_shown, &mut finds[..stock_finds]);
         finds
     }
 
@@ -82,6 +86,26 @@ impl BrowserWindowView {
         )
     }
 
+    pub(super) fn pane_handoffs(
+        &self,
+        active: &TabId,
+        active_card: Option<&HandoffCard>,
+    ) -> Vec<(TabId, HandoffCard)> {
+        let others = self
+            .shown_split_panes()
+            .into_iter()
+            .filter(|tab| tab != active)
+            .filter_map(|tab| {
+                let card = self.host.page_overlay(&tab).handoff?;
+                Some((tab, card))
+            });
+        active_card
+            .map(|card| (active.clone(), card.clone()))
+            .into_iter()
+            .chain(others)
+            .collect()
+    }
+
     pub(super) fn overlay_claims(&self, chrome: &Chrome, sources: Sources) -> Vec<StageClaim> {
         let window = self.window_id.as_str();
         let page = chrome.layout.page();
@@ -108,9 +132,9 @@ impl BrowserWindowView {
                 rect: crate::site::render::zoom_rect(chrome, page, sources.sidebar_toggle),
             });
         }
-        if let Some((tab, card)) = sources.handoff {
+        claims.extend(sources.handoffs.iter().map(|(tab, card)| {
             let key = StageKey::Handoff(tab.clone());
-            claims.push(StageClaim {
+            StageClaim {
                 rect: handoff_rect(
                     chrome.layout,
                     self.active_pane(page, tab),
@@ -118,8 +142,8 @@ impl BrowserWindowView {
                     measured_height(window, &key),
                 ),
                 key,
-            });
-        }
+            }
+        }));
         if let Some(rect) = sources.alert {
             claims.push(StageClaim {
                 key: StageKey::MeetingAlert,
