@@ -3931,8 +3931,8 @@ function checkDesktopRestart(source) {
     assert.doesNotMatch(code, /"ardia-relaunch"|ARDIA_REOPEN_(?:AFTER_HANDLE|PROGRAM)/, path);
     if (!/restart|relaunch|reopen/i.test(code) || !/Command::new|spawn\s*\(/.test(code)) continue;
     for (const fn of rustFns(maskLiterals(code))) {
-      if (/restart|relaunch|reopen/i.test(fn.name)) {
-        assert.doesNotMatch(fn.body, /Command::new|(?:spawn::|\.)spawn\s*\(/, `${path} must use the shared restart waiter`);
+      if (/restart|relaunch|reopen/i.test(fn.name) || /\bRelaunchTarget\b|\.relaunch\b/.test(fn.body)) {
+        assert.doesNotMatch(fn.body, /Command::new|(?:spawn::|\.)spawn\s*\(/, `${path}::${fn.name} must use the shared restart waiter`);
       }
     }
   }
@@ -3944,8 +3944,12 @@ test("desktop restart follows the shared target and has no private launchers", (
   assert.throws(() => checkDesktopRestart((path) => path === card
     ? read(path).replace("if gone ==", 'if cfg!(target_os = "macos") && gone ==')
     : read(path)), /every desktop/);
-  const gpu = `${app}/gpu_access.rs`;
-  assert.throws(() => checkDesktopRestart((path) => path === gpu
-    ? read(path) + '\nfn relaunch() { Command::new(program).spawn(); }'
-    : read(path)), /shared restart waiter/);
+  for (const [file, launcher] of [
+    ["gpu_access", "fn relaunch() { Command::new(program).spawn(); }"],
+    ["system_setup/macos", "fn launch(target: &RelaunchTarget) { Command::new(&target.program).spawn(); }"],
+  ]) {
+    assert.throws(() => checkDesktopRestart((path) => path === `${app}/${file}.rs`
+      ? `${read(path)}\n${launcher}`
+      : read(path)), /shared restart waiter/);
+  }
 });
