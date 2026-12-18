@@ -1,5 +1,7 @@
 pub use imp::*;
 
+use super::Swapped;
+
 #[cfg(unix)]
 mod ardia_launcher;
 #[cfg(all(target_os = "linux", test))]
@@ -186,6 +188,27 @@ mod imp {
         std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(target), entry).is_ok()
     }
 
+    pub fn replace_launcher(
+        bin: &Path,
+        name: &str,
+        existing: &[u8],
+        _existing_store: &Path,
+        target: &[u8],
+        _target_store: &Path,
+        before_publish: impl FnOnce(),
+    ) -> super::Swapped {
+        let Ok(dir) = ardia_fs::atomic::open_dir_no_follow(bin) else {
+            return super::Swapped::Failed;
+        };
+        crate::plugins::os_fs::pointer::replace_at(
+            &dir,
+            name,
+            target,
+            Some(existing),
+            before_publish,
+        )
+    }
+
     pub fn launcher_runs(entry: &Path, _target: &[u8], _store: &Path) -> bool {
         std::fs::metadata(entry).is_ok()
     }
@@ -250,7 +273,7 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use std::fs::{File, Metadata, OpenOptions};
-    use std::io::{Read, Write};
+    use std::io::Read;
     use std::os::windows::io::AsRawHandle;
     use std::path::{Path, PathBuf};
 
@@ -364,30 +387,54 @@ mod imp {
     }
 
     pub fn write_launcher(entry: &Path, target: &[u8], store: &Path) -> bool {
-        let Some(text) = entry
-            .parent()
-            .and_then(|bin| launcher_text(target, store, bin))
+        let (Some(bin), Some(name)) = (entry.parent(), entry.file_name().and_then(|s| s.to_str()))
         else {
             return false;
         };
-        let Ok(mut file) = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open_flags(NO_FOLLOW)
-            .open(entry)
-        else {
+        let Some(text) = launcher_text(target, store, bin) else {
             return false;
         };
-        if file
-            .write_all(text.as_bytes())
-            .and_then(|()| file.sync_all())
-            .is_err()
-        {
-            drop(file);
-            let _ = std::fs::remove_file(entry);
-            return false;
+        crate::plugins::beneath::Folder::open(bin)
+            .and_then(|folder| folder.write_atomic(name, text.as_bytes(), false))
+            .is_ok()
+    }
+
+    pub fn replace_launcher(
+        bin: &Path,
+        name: &str,
+        existing: &[u8],
+        existing_store: &Path,
+        target: &[u8],
+        target_store: &Path,
+        before_publish: impl FnOnce(),
+    ) -> super::Swapped {
+        use super::Swapped;
+        let (Ok(folder), Some(text), Some(expected)) = (
+            crate::plugins::beneath::Folder::open(bin),
+            launcher_text(target, target_store, bin),
+            launcher_text(existing, existing_store, bin),
+        ) else {
+            return Swapped::Failed;
+        };
+        let mut before = Some(before_publish);
+        let result = folder.write_atomic_if(name, text.as_bytes(), true, || {
+            if let Some(run) = before.take() {
+                run();
+            }
+            if folder
+                .read_bounded(name, LAUNCHER_LIMIT as usize)?
+                .as_deref()
+                != Some(expected.as_bytes())
+            {
+                return Err(std::io::ErrorKind::AlreadyExists.into());
+            }
+            Ok(())
+        });
+        match result {
+            Ok(()) => Swapped::Done,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Swapped::Changed,
+            Err(_) => Swapped::Failed,
         }
-        true
     }
 
     pub fn launcher_runs(_entry: &Path, target: &[u8], store: &Path) -> bool {
