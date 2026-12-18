@@ -24,7 +24,8 @@ public struct RootView: View {
     self.features = features
   }
 
-  private var profileTint: Color {
+  private var profileTint: Color? {
+    guard !model.spaceLook.isNeutral else { return nil }
     let dark = model.preferredDark ?? (colorScheme == .dark)
     return RGBA(SpaceInk.accent(for: model.spaceLook, dark: dark).ink).color
   }

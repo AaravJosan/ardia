@@ -61,11 +61,20 @@ private struct SettingsStack: View {
 
   var body: some View {
     NavigationStack(path: $path) {
-      SettingsHome(services: services) { model.send(.dismissSheet) }
+      SettingsHome(services: services)
+        .toolbar { doneButton }
         .navigationDestination(for: SettingsPage.self) { destination in
           SettingsPageView(page: destination, services: services, path: $path)
         }
     }
+  }
+
+  private var doneButton: some ToolbarContent {
+    ToolbarItem(placement: .confirmationAction) {
+      Button(String(localized: "Done")) { model.send(.dismissSheet) }
+        .fontWeight(.semibold)
+    }
+    .sharedBackgroundVisibility(.hidden)
   }
 }
 
@@ -139,7 +148,6 @@ struct SettingsPageView: View {
 
 struct SettingsHome: View {
   let services: any SettingsServices
-  let dismiss: () -> Void
   @Environment(\.glassClarity) private var clarity
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var query = ""
@@ -149,61 +157,43 @@ struct SettingsHome: View {
   var body: some View {
     let rows = SettingsRootRow.rows(matching: query, in: services)
     let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    VStack(spacing: 0) {
-      HStack {
-        Text("Settings")
-          .textRole(.title)
-          .fontWeight(.bold)
-          .foregroundStyle(SemanticColor.text.scheme.style)
-          .accessibilityAddTraits(.isHeader)
-        Spacer()
-        Button(String(localized: "Done"), action: dismiss)
-          .textRole(.body)
-          .fontWeight(.semibold)
-          .frame(minHeight: HitTarget.minimum)
-      }
-      .padding(.horizontal, Spacing.small * 2)
-      .padding(.top, Spacing.small)
-      .padding(.bottom, Spacing.tight)
-      ScrollView {
-        LazyVStack(spacing: 0) {
-          ForEach(rows) { row in
-            NavigationLink(value: row.page) {
-              HStack(spacing: Spacing.tight) {
-                rowLabel(row, searching: searching)
-                  .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.forward")
-                  .textRole(.caption)
-                  .fontWeight(.semibold)
-                  .foregroundStyle(SemanticColor.icon.scheme.style)
-                  .accessibilityHidden(true)
-              }
-              .multilineTextAlignment(.leading)
-              .padding(.horizontal, Spacing.small)
-              .padding(.vertical, Spacing.tight)
-              .frame(minHeight: HitTarget.control)
+    ScrollView {
+      LazyVStack(spacing: 0) {
+        ForEach(rows) { row in
+          NavigationLink(value: row.page) {
+            HStack(spacing: Spacing.tight) {
+              rowLabel(row, searching: searching)
+                .frame(maxWidth: .infinity, alignment: .leading)
+              Image(systemName: "chevron.forward")
+                .textRole(.caption)
+                .fontWeight(.semibold)
+                .foregroundStyle(SemanticColor.icon.scheme.style)
+                .accessibilityHidden(true)
             }
-            .buttonStyle(.ardiaRow)
-            .containerShape(.rect(cornerRadius: Radius.row, style: .continuous))
-            .overlay(alignment: .top) {
-              if row.id != rows.first?.id {
-                Divider()
-                  .padding(.leading, metrics.titleInset)
-                  .padding(.horizontal, Spacing.small)
-              }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, Spacing.small)
+            .padding(.vertical, Spacing.tight)
+            .frame(minHeight: HitTarget.control)
+          }
+          .buttonStyle(.ardiaRow)
+          .containerShape(.rect(cornerRadius: Radius.row, style: .continuous))
+          .overlay(alignment: .top) {
+            if row.id != rows.first?.id {
+              Divider()
+                .padding(.leading, metrics.titleInset)
+                .padding(.horizontal, Spacing.small)
             }
           }
         }
-        .padding(.horizontal, Spacing.small)
       }
-      .animation(reduceMotion ? nil : Motion.layout.animation, value: rows.map(\.id))
-      .scrollDismissesKeyboard(.interactively)
-      .overlay {
-        if rows.isEmpty { ContentUnavailableView.search(text: query) }
-      }
+      .padding(.horizontal, Spacing.small)
     }
-    .navigationTitle(String(localized: "Settings"))
-    .toolbar(.hidden, for: .navigationBar)
+    .animation(reduceMotion ? nil : Motion.layout.animation, value: rows.map(\.id))
+    .scrollDismissesKeyboard(.interactively)
+    .overlay {
+      if rows.isEmpty { ContentUnavailableView.search(text: query) }
+    }
+    .settingsChrome(String(localized: "Settings"), largeTitle: true)
     .safeAreaInset(edge: .bottom, spacing: 0) {
       searchField
         .padding(.horizontal, Spacing.page)

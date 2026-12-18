@@ -144,12 +144,14 @@ struct SettingsHeroView<Accessory: View>: View {
 struct SettingsChrome: ViewModifier {
   let title: String
   let hero: Bool
+  let largeTitle: Bool
   @State private var heroVisible = true
 
   func body(content: Content) -> some View {
     content
       .environment(\.defaultMinListRowHeight, HitTarget.control)
       .environment(\.settingsHeroVisible, hero ? $heroVisible : nil)
+      .toggleStyle(SwitchToggleStyle(tint: ColorRoles.settingsSwitchTint))
       .listSectionSpacing(Spacing.medium)
       .scrollContentBackground(.hidden)
       .background { Color(.systemGroupedBackground).ignoresSafeArea() }
@@ -159,7 +161,7 @@ struct SettingsChrome: ViewModifier {
       .contentMargins(.top, Spacing.small, for: .scrollContent)
       .scrollBounceBehavior(.basedOnSize)
       .navigationTitle(title)
-      .navigationBarTitleDisplayMode(.inline)
+      .navigationBarTitleDisplayMode(largeTitle ? .large : .inline)
       .toolbar {
         if hero {
           ToolbarItem(placement: .principal) {
@@ -176,8 +178,8 @@ struct SettingsChrome: ViewModifier {
 }
 
 extension View {
-  func settingsChrome(_ title: String, hero: Bool = false) -> some View {
-    modifier(SettingsChrome(title: title, hero: hero))
+  func settingsChrome(_ title: String, hero: Bool = false, largeTitle: Bool = false) -> some View {
+    modifier(SettingsChrome(title: title, hero: hero, largeTitle: largeTitle))
   }
 }
 
