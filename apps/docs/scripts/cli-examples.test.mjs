@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
 const apps = join(import.meta.dirname, "../..");
@@ -56,11 +57,12 @@ function scriptProblems(scripts) {
 }
 
 function* examples(text) {
+  const commandPattern = /(?:^\s*|`|<code>|&& |\$\()(ardia (?:'[^']*'|"(?:\\.|[^"\\])*"|[^'"`])*?)(?=`|<\/code>|\s+(?:&& |#)|$)/g;
   const lines = text.replace(/\\\n\s*/g, " ").replaceAll("\\`", "`").split("\n");
   for (const [index, line] of lines.entries()) {
     const card = line.match(/^\s*command:\s*("ardia .*"),?$/);
     const source = card ? JSON.parse(card[1]) : line;
-    for (const match of source.matchAll(/(?:^\s*|`|<code>|&& |\$\()(ardia [^`]*?)(?=`|<\/code>|\s+&& |$)/g)) {
+    for (const match of source.matchAll(commandPattern)) {
       const command = match[1].replace(/\)$/, "");
       const heredoc = command.match(/<<['"]?(\w+)/);
       let body;
@@ -95,11 +97,32 @@ test("published CLI examples use Command Line 0.7.0 commands, flags and script h
   assert.deepEqual([...problems, ...scriptProblems(scripts)], []);
 });
 
-test("script examples reject newer flags and unavailable helpers independently", () => {
+test("script examples reject newer flags independently", () => {
   for (const flag of ["--close", "-e"]) {
     assert.equal(checkCommand(`ardia browse script ${flag} "return 1"`).length, 1);
   }
-  assert.match(scriptProblems(["return withTab('https://example.com', p => p.title());"]).join("\n"), /withTab/);
+});
+
+test("quoted scripts keep template literals and validate helpers after them", () => {
+  const code = 'const x = `hi`; return withTab("https://example.com", p => p.title())';
+  const [example] = examples(`ardia browse script '${code}'  # check the page's title`);
+  assert.equal(example.script, code);
+  assert.match(scriptProblems([example.script]).join("\n"), /Cannot find name 'withTab'/);
+});
+
+test("the links example closes its own tab when navigation fails", async () => {
+  const { script } = [...examples(read("docs/docs/cli/browse.mdx"))].find(({ script }) => script?.includes("developer.mozilla.org"));
+  const calls = [];
+  const goto = async () => {
+    throw new Error("navigation failed");
+  };
+  const browse = async (...args) => {
+    calls.push(args);
+    if (args[1] === "new" && args[2]) await goto();
+    return { data: { tabId: "t2" } };
+  };
+  await assert.rejects(runInNewContext(`(async () => {\n${script}\n})()`, { page: { goto }, browse }), /navigation failed/);
+  assert.deepEqual(calls, [["tab", "new"], ["tab", "close", "t2"]]);
 });
 
 test("the site and the CLI quick start give the same title command", () => {

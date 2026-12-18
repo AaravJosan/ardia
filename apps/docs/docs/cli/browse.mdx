@@ -32,18 +32,19 @@ EOF
 
 `read` loads the pages in background tabs and returns a result for each URL. Add `--out report.json` before the heredoc to save the rows.
 
-To check the first five links on a documentation page without following them, open a new tab and run the DOM query inside `page.evaluate`. The `finally` block closes the tab even if the query fails.
+To check the first five links on a documentation page without following them, open a blank tab. The session selects it, so `page.goto` loads the page there. The `finally` block closes that tab even if navigation or the DOM query fails.
 
 ```bash
 ardia browse script <<'EOF'
-await browse('tab', 'new', 'https://developer.mozilla.org/en-US/docs/Web/JavaScript');
+const tab = await browse('tab', 'new');
 try {
+  await page.goto('https://developer.mozilla.org/en-US/docs/Web/JavaScript');
   return await page.evaluate(() => Array.from(document.querySelectorAll('a'))
     .filter(a => a.matches('main a[href]') && a.innerText.trim())
     .slice(0, 5)
     .map(a => ({ label: a.innerText.trim(), url: a.href })));
 } finally {
-  await browse('tab', 'close');
+  await browse('tab', 'close', tab.data.tabId);
 }
 EOF
 ```
