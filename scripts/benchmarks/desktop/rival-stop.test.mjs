@@ -70,11 +70,11 @@ test("every bench that takes perflab cancels through rival-stop", () => {
   const takers = readdirSync(root, { recursive: true })
     .filter((file) => file.endsWith(".mjs") && !file.endsWith(".test.mjs"))
     .map((file) => [file, readFileSync(new URL(file, root), "utf8")])
-    .filter(([, source]) => /\["perflab", "--take"/.test(source));
+    .filter(([, source]) => /["'`]perflab["'`],\s*["'`]--take["'`]|perflab --take/.test(source));
   for (const bench of ["desktop/energy.mjs", "desktop/xbench.mjs"]) assert.ok(takers.some(([file]) => file === bench), bench);
   for (const [, source] of takers) {
     assert.match(source, /^onCancel\(/m);
-    assert.doesNotMatch(source, /process\.on\("SIG/);
+    assert.doesNotMatch(source, /process\.(?:on|once|addListener|prependListener|prependOnceListener)\(/);
     assert.match(source, /^onCancel\(\(\) => \{\n  try \{\n    stopApps\(live\);[\s\S]*?\} finally \{[^}]*releaseLock\(\);\n  \}\n\}\);/m);
   }
 });
