@@ -123,7 +123,6 @@ struct SettingsPageView: View {
     case .siteSearches: CustomSiteSearchesPage(core: model.core)
     case .experimental: ExperimentalPage(services: services)
     case .appearance: AppearancePage(services: services)
-    case .startPage: StartPageSettingsPage()
     case .appIcon: AppIconPage(services: services)
     case .theme: ThemePage(services: services)
     case .siteSettings: SiteSettingsRootPage(services: services)

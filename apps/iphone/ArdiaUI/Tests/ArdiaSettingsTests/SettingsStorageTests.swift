@@ -57,7 +57,6 @@ import Testing
     #expect(SettingsPage.siteSettings.title == "Site Settings")
     #expect(SettingsPage(name: "notifications") == .notifications)
     #expect(SettingsPage(name: "privacy") == .privacy)
-    #expect(SettingsPage(name: "startPage") == .startPage)
     #expect(NotificationsState().kinds(SettingsOffers(sync: false)) == [.downloads])
     #expect(NotificationsState().kinds(SettingsOffers()) == [.downloads, .macTabs])
   }
@@ -99,7 +98,6 @@ import Testing
     #expect(index.matches("camera permissions").map(\.page) == [.siteSettings])
     #expect(SettingsPage.siteSettings.parents.isEmpty)
     #expect(SettingsPage.airTraffic.parents == [.general])
-    #expect(SettingsPage.startPage.parents == [.appearance])
     #expect(index.suggestions(for: "privacy filter lists").first?.page == "filterLists")
     #expect(index.suggestions(for: "trusted sites").first?.path == "Settings › Privacy")
     #expect(index.suggestions(for: "easylist").first?.path == "Settings › Privacy › Filter Lists")

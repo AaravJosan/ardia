@@ -8,7 +8,6 @@ struct AppearancePage: View {
   let services: any SettingsServices
   @Environment(AppModel.self) private var model
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-  @Environment(\.startPreferences) private var startPreferences
   @State private var clarityDraft: GlassClarity?
 
   var body: some View {
@@ -91,64 +90,14 @@ struct AppearancePage: View {
       } footer: {
         if reduceTransparency { Text("Reduce Transparency makes the bar opaque.").textRole(.tiny) }
       }
-      if startPreferences != nil || services.offers.appIcons {
+      if services.offers.appIcons {
         Section {
-          if startPreferences != nil {
-            SettingsPageLink(page: .startPage)
-          }
-          if services.offers.appIcons {
-            SettingsPageLink(page: .appIcon, appIcon: services.appIcon)
-          }
+          SettingsPageLink(page: .appIcon, appIcon: services.appIcon)
         }
       }
     }
     .animation(reduceMotion ? nil : Motion.layout.animation, value: style)
     .settingsChrome(SettingsPage.appearance.title)
-  }
-}
-
-struct StartPageSettingsPage: View {
-  @Environment(\.startPreferences) private var startPreferences
-
-  var body: some View {
-    Form {
-      if let startPreferences {
-        StartPageSections(store: startPreferences)
-      }
-    }
-    .settingsChrome(SettingsPage.startPage.title)
-  }
-}
-
-struct StartPageSections: View {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  let store: StartPreferencesStore
-
-  var body: some View {
-    Section {
-      ForEach(StartSection.allCases) { section in
-        Toggle(isOn: shown(section)) {
-          let tint = switch section {
-          case .readingList: SettingsTint.teal
-          case .bookmarks: SettingsTint.blue
-          case .history: SettingsTint.orange
-          }
-          TileLabel(title: section.title, systemImage: section.systemImage, tint: tint)
-        }
-      }
-    } header: {
-      Text("Start Page Sections")
-    } footer: {
-      Text("Sections stay hidden in Incognito and while you search.")
-        .textRole(.tiny)
-    }
-  }
-
-  private func shown(_ section: StartSection) -> Binding<Bool> {
-    Binding(
-      get: { store.preferences.shows(section) },
-      set: { shown in withAnimation(Motion.snap.animation(reduceMotion: reduceMotion)) { store.set(section, shown: shown) } }
-    )
   }
 }
 

@@ -10,7 +10,6 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
   case siteSearches
   case experimental
   case appearance
-  case startPage
   case appIcon
   case theme
   case siteSettings
@@ -40,7 +39,6 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     "siteSearches": .siteSearches,
     "experimental": .experimental,
     "appearance": .appearance,
-    "startPage": .startPage,
     "appIcon": .appIcon,
     "theme": .theme,
     "siteSettings": .siteSettings,
@@ -81,7 +79,7 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     case .filterLists, .trustedSites, .clearData, .whatsSent: [.privacy]
     case .myFilters, .filterList: [.privacy, .filterLists]
     case .licenses: [.general, .about]
-    case .appIcon, .theme, .startPage: [.appearance]
+    case .appIcon, .theme: [.appearance]
     case .searchEngine, .siteSearches: [.search]
     case .syncConnect: [.sync]
     case .syncWords: [.sync, .syncConnect]
@@ -100,7 +98,6 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     case .siteSearches: SiteSearchCopy.title
     case .experimental: String(localized: "Experimental")
     case .appearance: String(localized: "Appearance")
-    case .startPage: String(localized: "Start Page")
     case .appIcon: String(localized: "App Icon")
     case .theme: String(localized: "Theme")
     case .siteSettings: String(localized: "Site Settings")
@@ -130,7 +127,6 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     case .passwords: ("key.fill", "green")
     case .tabs: ("square.on.square.fill", "orange")
     case .appearance: ("circle.lefthalf.filled", "indigo")
-    case .startPage: ("sparkles.rectangle.stack.fill", "indigo")
     case .search: ("magnifyingglass", "blue")
     case .pictureInPicture: ("pip.fill", "green")
     case .siteSettings: ("globe", "teal")

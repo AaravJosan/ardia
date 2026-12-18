@@ -17,7 +17,6 @@ public struct SettingsSearchIndex: SettingsSearching {
       SettingsRootRow(page: .about, keywords: "version build release notes source code"),
       SettingsRootRow(page: .licenses),
       SettingsRootRow(page: .theme, keywords: "edit colors brightness direction intensity pass-through blur noise texture effects"),
-      SettingsRootRow(page: .startPage, keywords: "sections reading list bookmarks history"),
       SettingsRootRow(page: .appIcon),
       SettingsRootRow(page: .searchEngine, keywords: engines),
       SettingsRootRow(page: .siteSearches, keywords: "add custom shortcuts keywords"),

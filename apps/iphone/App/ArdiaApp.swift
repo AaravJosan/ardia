@@ -23,7 +23,6 @@ struct ArdiaApp: App {
   @State private var deck: DeckController
   @State private var library: LibraryStore
   @State private var spaces: DeckSpaceDirectory
-  @State private var startPreferences = StartPreferencesStore()
   @Environment(\.scenePhase) private var scenePhase
   private let launch: LaunchOptions
   private let systemScreen: AnyView?
@@ -150,8 +149,6 @@ struct ArdiaApp: App {
             .environment(\.pageMenuSource, live?.pageMenu)
             .environment(\.designSystemGallery, BuildFlags.isTestBuild ? .designSystemGallery : nil)
             .environment(\.spaceDirectory, spaces)
-            .environment(\.startShelf, LibraryStartShelf(source: library.source))
-            .environment(\.startPreferences, startPreferences)
             .environment(\.tabCleanup, deck.deck)
             .environment(\.tabGrouping, deck.deck)
             .environment(\.duoPageEdge, duoPageEdge)

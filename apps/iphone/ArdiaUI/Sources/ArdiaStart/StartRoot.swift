@@ -7,13 +7,9 @@ public struct StartRoot: View {
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.haptics) private var haptics
-  @Environment(\.startShelf) private var shelfSource
-  @Environment(\.startPreferences) private var injectedPreferences
   @Environment(\.spaceDirectory) private var spaceDirectory
   @Environment(\.glassClarity) private var clarity
   @State private var dropTargeted = false
-  @State private var shelf = StartShelfModel()
-  @State private var localPreferences = StartPreferencesStore()
   @State private var autoOpenedNewTab = false
 
   private var syncEnabled: Bool { model.isSyncEnabled() }
@@ -25,9 +21,6 @@ public struct StartRoot: View {
 
   private var searching: Bool { model.shell.search != nil && !model.isSearchClosing }
   private var incognito: Bool { model.isIncognito }
-  private var preferences: StartPreferencesStore { injectedPreferences ?? localPreferences }
-  private var wantedSections: [StartSection] { preferences.preferences.visibleSections(incognito: incognito, searching: false) }
-  private var shelfKey: StartShelfKey { StartShelfKey(sections: wantedSections, revision: model.tabs.revision, sheetOpen: model.shell.sheet != nil) }
   private var contentFade: Animation { reduceMotion ? Motion.fade : Motion.contentHide.animation }
 
   public var body: some View {
@@ -38,44 +31,18 @@ public struct StartRoot: View {
       )
       let insets = BarInsets(screen: screen, safeBottom: proxy.safeAreaInsets.bottom)
       let sides = insets.sideInsets(safeLeading: proxy.safeAreaInsets.leading, safeTrailing: proxy.safeAreaInsets.trailing)
-      let shelves = shelf.shown(wantedSections)
       ZStack(alignment: .bottom) {
         backdrop
-        Group {
-          if shelves.isEmpty {
-            mark
-              .frame(maxWidth: .infinity, maxHeight: .infinity)
-              .padding(.bottom, insets.barTopFromBottom)
-          } else {
-            ScrollView(.vertical) {
-              VStack(spacing: Spacing.section) {
-                mark
-                  .frame(maxWidth: .infinity)
-                  .frame(height: StartShelfLayout.markHeight(available: screen.height - insets.barTopFromBottom - proxy.safeAreaInsets.top))
-                StartShelves(
-                  sections: shelves,
-                  items: shelf.items,
-                  sideInset: max(sides.leading - proxy.safeAreaInsets.leading, Spacing.page),
-                  open: openShelfItem,
-                  seeAll: { model.send(.present(.library($0.librarySection))) }
-                )
-              }
-              .padding(.top, proxy.safeAreaInsets.top)
-              .padding(.bottom, insets.barTopFromBottom + Spacing.large)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .transition(.opacity)
-          }
-        }
-        .padding(.leading, proxy.safeAreaInsets.leading)
-        .padding(.trailing, proxy.safeAreaInsets.trailing)
-        .animation(contentFade, value: shelves)
-        .opacity(searching ? 0 : 1)
-        .scaleEffect(searching && !reduceMotion ? 0.96 : 1)
-        .animation(contentFade, value: searching)
-        .allowsHitTesting(!searching)
-        .accessibilityHidden(searching)
+        mark
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .padding(.bottom, insets.barTopFromBottom)
+          .padding(.leading, proxy.safeAreaInsets.leading)
+          .padding(.trailing, proxy.safeAreaInsets.trailing)
+          .opacity(searching ? 0 : 1)
+          .scaleEffect(searching && !reduceMotion ? 0.96 : 1)
+          .animation(contentFade, value: searching)
+          .allowsHitTesting(!searching)
+          .accessibilityHidden(searching)
         VStack(spacing: Spacing.small) {
           if !searching, availableSpaces.count > 1 {
             startSpaceDots
@@ -130,10 +97,6 @@ public struct StartRoot: View {
         .keyboardShortcut("l", modifiers: .command)
         .hidden()
         .accessibilityHidden(true)
-    }
-    .task(id: shelfKey) {
-      guard !shelfKey.sheetOpen else { return }
-      await shelf.load(from: shelfSource, sections: shelfKey.sections)
     }
   }
 
@@ -224,14 +187,6 @@ public struct StartRoot: View {
     StartAppIcon(incognito: incognito, previewName: model.appIconPreviewName) { openSearch(anchor: nil) }
       .scaleEffect(dropTargeted && !reduceMotion ? StartDrop.targetScale : 1)
       .animation(Motion.snap.animation(reduceMotion: reduceMotion), value: dropTargeted)
-  }
-
-  private func openShelfItem(_ section: StartSection, _ item: StartShelfItem) {
-    guard let url = try? model.core.validateExternalUrl(item.url, source: .typed), url.kind == .web else { return }
-    if section == .readingList, let shelfSource {
-      Task { await shelfSource.markRead(url: item.url) }
-    }
-    model.openPage(url, isPrivate: incognito)
   }
 
   private var hasTabs: Bool {
