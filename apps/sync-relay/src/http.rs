@@ -1,6 +1,8 @@
 use crate::auth::{
-    decode_verifying_key, is_device_id, is_tag, now_ms, sha256_hex, verify_request_signature,
+    EntitlementClaims, EntitlementError, decode_verifying_key, is_device_id, is_tag, now_ms,
+    sha256_hex, verify_entitlement_token, verify_request_signature, verify_request_with_key,
 };
+use crate::cache::PubKeyCache;
 use crate::config::RelayConfig;
 use crate::hub::{Hub, ServerFrame};
 use crate::rate::RateLimiter;
@@ -14,6 +16,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use ed25519_dalek::VerifyingKey;
 use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -26,18 +29,35 @@ pub struct AppState {
     pub config: RelayConfig,
     pub store: RelayStore,
     pub hub: Arc<Hub>,
+    pub pubkey_cache: Arc<PubKeyCache>,
+    pub entitlement_key: Option<VerifyingKey>,
     pub device_limiter: Arc<RateLimiter>,
     pub pair_limiter: Arc<RateLimiter>,
 }
 
 impl AppState {
     pub fn new(config: RelayConfig, store: RelayStore, hub: Arc<Hub>) -> Self {
+        Self::with_cache(config, store, hub, Arc::new(PubKeyCache::default()))
+    }
+
+    pub fn with_cache(
+        config: RelayConfig,
+        store: RelayStore,
+        hub: Arc<Hub>,
+        pubkey_cache: Arc<PubKeyCache>,
+    ) -> Self {
         let device_limiter = Arc::new(RateLimiter::per_minute(config.rate_limit_per_min));
         let pair_limiter = Arc::new(RateLimiter::per_minute(config.pair_rate_per_min));
+        let entitlement_key = config
+            .entitlement_pubkey
+            .as_deref()
+            .and_then(decode_verifying_key);
         AppState {
             config,
             store,
             hub,
+            pubkey_cache,
+            entitlement_key,
             device_limiter,
             pair_limiter,
         }
@@ -110,6 +130,40 @@ fn parse_auth_headers(headers: &HeaderMap) -> Option<AuthHeaders> {
     })
 }
 
+fn require_entitlement(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<EntitlementClaims>, Response> {
+    let Some(issuer) = &state.entitlement_key else {
+        return Ok(None);
+    };
+    let Some(token) = headers
+        .get("x-ardia-entitlement")
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.is_empty())
+    else {
+        return Err(error_json(
+            StatusCode::PAYMENT_REQUIRED,
+            "entitlement_required",
+        ));
+    };
+    match verify_entitlement_token(issuer, token, now_ms(), state.config.entitlement_grace_ms) {
+        Ok(claims) => Ok(Some(claims)),
+        Err(EntitlementError::Expired) => Err(error_json(
+            StatusCode::PAYMENT_REQUIRED,
+            "entitlement_expired",
+        )),
+        Err(EntitlementError::Missing) => Err(error_json(
+            StatusCode::PAYMENT_REQUIRED,
+            "entitlement_required",
+        )),
+        Err(EntitlementError::Invalid) => Err(error_json(
+            StatusCode::PAYMENT_REQUIRED,
+            "entitlement_invalid",
+        )),
+    }
+}
+
 async fn authenticate_device(
     state: &AppState,
     chain_tag: &str,
@@ -124,14 +178,25 @@ async fn authenticate_device(
     let Some(auth) = parse_auth_headers(headers) else {
         return Err(error_json(StatusCode::UNAUTHORIZED, "missing_auth"));
     };
-    let pub_key = state
-        .store
-        .device_public_key(chain_tag, &auth.device_id)
-        .await
-        .map_err(store_err_response)?;
+    let verifying_key = if let Some(cached) = state.pubkey_cache.get(chain_tag, &auth.device_id) {
+        cached
+    } else {
+        let pub_key = state
+            .store
+            .device_public_key(chain_tag, &auth.device_id)
+            .await
+            .map_err(store_err_response)?;
+        let Some(decoded) = decode_verifying_key(&pub_key) else {
+            return Err(error_json(StatusCode::UNAUTHORIZED, "invalid_signature"));
+        };
+        state
+            .pubkey_cache
+            .insert(chain_tag, &auth.device_id, decoded);
+        decoded
+    };
     let body_hash = sha256_hex(body);
-    if !verify_request_signature(
-        &pub_key,
+    if !verify_request_with_key(
+        &verifying_key,
         method,
         path,
         auth.timestamp_ms,
@@ -206,6 +271,9 @@ async fn bootstrap_chain(
     ) {
         return error_json(StatusCode::UNAUTHORIZED, "invalid_signature");
     }
+    if let Err(resp) = require_entitlement(&state, &headers) {
+        return resp;
+    }
     match state
         .store
         .bootstrap_chain(
@@ -218,6 +286,11 @@ async fn bootstrap_chain(
         .await
     {
         Ok(created) => {
+            if let Some(decoded) = decode_verifying_key(&req.ed25519_pub) {
+                state
+                    .pubkey_cache
+                    .insert(&chain_tag, &req.device_id, decoded);
+            }
             let status = if created {
                 StatusCode::CREATED
             } else {
@@ -291,15 +364,18 @@ async fn recover_chain(
         )
         .await
     {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(json!({
-                "ok": true,
-                "relay_url": state.config.public_url,
-                "server_time_ms": now_ms(),
-            })),
-        )
-            .into_response(),
+        Ok(()) => {
+            state.pubkey_cache.evict(&chain_tag, &req.device_id);
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "relay_url": state.config.public_url,
+                    "server_time_ms": now_ms(),
+                })),
+            )
+                .into_response()
+        }
         Err(err) => store_err_response(err),
     }
 }
@@ -350,6 +426,9 @@ async fn push_op(
             Ok(id) => id,
             Err(resp) => return resp,
         };
+    if let Err(resp) = require_entitlement(&state, &headers) {
+        return resp;
+    }
     let Some(file_id) = headers
         .get("x-ardia-file-id")
         .and_then(|v| v.to_str().ok())
@@ -564,6 +643,9 @@ async fn compact_scope(
             Ok(id) => id,
             Err(resp) => return resp,
         };
+    if let Err(resp) = require_entitlement(&state, &headers) {
+        return resp;
+    }
     let Ok(req) = serde_json::from_slice::<CompactRequest>(&body) else {
         return error_json(StatusCode::BAD_REQUEST, "invalid_json");
     };
@@ -640,6 +722,9 @@ async fn enroll_device(
         Ok(id) => id,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_entitlement(&state, &headers) {
+        return resp;
+    }
     let Ok(req) = serde_json::from_slice::<EnrollDeviceRequest>(&body) else {
         return error_json(StatusCode::BAD_REQUEST, "invalid_json");
     };
@@ -657,7 +742,10 @@ async fn enroll_device(
         )
         .await
     {
-        Ok(()) => (StatusCode::CREATED, Json(json!({ "ok": true }))).into_response(),
+        Ok(()) => {
+            state.pubkey_cache.evict(&chain_tag, &req.device_id);
+            (StatusCode::CREATED, Json(json!({ "ok": true }))).into_response()
+        }
         Err(err) => store_err_response(err),
     }
 }
@@ -677,6 +765,7 @@ async fn revoke_device(
     }
     match state.store.revoke_device(&chain_tag, &target_device).await {
         Ok(children) => {
+            state.pubkey_cache.evict(&chain_tag, &target_device);
             state.hub.disconnect_device(&chain_tag, &target_device);
             (
                 StatusCode::OK,
@@ -890,6 +979,9 @@ async fn pair_open(
         Ok(id) => id,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_entitlement(&state, &headers) {
+        return resp;
+    }
     match state
         .store
         .pair_open(
@@ -970,6 +1062,9 @@ async fn pair_confirm(
             Ok(id) => id,
             Err(resp) => return resp,
         };
+    if let Err(resp) = require_entitlement(&state, &headers) {
+        return resp;
+    }
     match state
         .store
         .pair_confirm(
@@ -982,7 +1077,10 @@ async fn pair_confirm(
         )
         .await
     {
-        Ok(()) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
+        Ok(()) => {
+            state.pubkey_cache.evict(&req.chain_tag, &req.new_device_id);
+            (StatusCode::OK, Json(json!({ "ok": true }))).into_response()
+        }
         Err(err) => store_err_response(err),
     }
 }

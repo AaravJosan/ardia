@@ -9,6 +9,8 @@ pub const DEFAULT_MAX_DEVICES: usize = 32;
 pub const DEFAULT_MAX_SCOPES: usize = 64;
 pub const DEFAULT_RATE_LIMIT_PER_MIN: u32 = 240;
 pub const DEFAULT_PAIR_RATE_PER_MIN: u32 = 20;
+pub const DEFAULT_PG_POOL_SIZE: usize = 16;
+pub const DEFAULT_ENTITLEMENT_GRACE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("invalid relay configuration: {0}")]
@@ -30,6 +32,9 @@ pub struct RelayConfig {
     pub max_scopes: usize,
     pub rate_limit_per_min: u32,
     pub pair_rate_per_min: u32,
+    pub pg_pool_size: usize,
+    pub entitlement_pubkey: Option<String>,
+    pub entitlement_grace_ms: i64,
     pub allow_memory_store: bool,
 }
 
@@ -84,6 +89,18 @@ impl RelayConfig {
             .filter(|s| !s.is_empty())
             .map(|s| s.to_ascii_lowercase());
 
+        let entitlement_pubkey = env
+            .get("RELAY_ENTITLEMENT_PUBKEY")
+            .cloned()
+            .filter(|s| !s.is_empty());
+        if let Some(pk) = &entitlement_pubkey
+            && crate::auth::decode_verifying_key(pk).is_none()
+        {
+            return Err(ConfigError(
+                "RELAY_ENTITLEMENT_PUBKEY is not a valid base64url Ed25519 public key".to_owned(),
+            ));
+        }
+
         Ok(RelayConfig {
             host,
             port,
@@ -107,6 +124,13 @@ impl RelayConfig {
                 "RELAY_PAIR_RATE_PER_MIN",
                 DEFAULT_PAIR_RATE_PER_MIN,
             )?,
+            pg_pool_size: parse_opt(env, "RELAY_PG_POOL_SIZE", DEFAULT_PG_POOL_SIZE)?,
+            entitlement_pubkey,
+            entitlement_grace_ms: parse_opt(
+                env,
+                "RELAY_ENTITLEMENT_GRACE_MS",
+                DEFAULT_ENTITLEMENT_GRACE_MS,
+            )?,
             allow_memory_store,
         })
     }
@@ -127,6 +151,9 @@ impl RelayConfig {
             max_scopes: DEFAULT_MAX_SCOPES,
             rate_limit_per_min: 10_000,
             pair_rate_per_min: 1_000,
+            pg_pool_size: DEFAULT_PG_POOL_SIZE,
+            entitlement_pubkey: None,
+            entitlement_grace_ms: DEFAULT_ENTITLEMENT_GRACE_MS,
             allow_memory_store: true,
         }
     }

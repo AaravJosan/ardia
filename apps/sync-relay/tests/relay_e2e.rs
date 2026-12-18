@@ -1,4 +1,6 @@
-use ardia_sync_relay::auth::{canonical_signing_input, now_ms, sha256_hex};
+use ardia_sync_relay::auth::{
+    EntitlementClaims, canonical_signing_input, now_ms, sha256_hex, sign_entitlement_token,
+};
 use ardia_sync_relay::config::RelayConfig;
 use ardia_sync_relay::hub::ServerFrame;
 use ardia_sync_relay::{bind_and_serve, build_state};
@@ -1030,4 +1032,172 @@ async fn chaos_ws_replace_race_goaway_tamper_replay_and_rate_limits() {
         }
     }
     assert!(hit_429);
+}
+
+#[tokio::test]
+async fn entitlement_gates_writes_keeps_reads_open_and_honors_grace_window() {
+    let issuer = SigningKey::from_bytes(&[77u8; 32]);
+    let issuer_pub = URL_SAFE_NO_PAD.encode(issuer.verifying_key().to_bytes());
+    let mut cfg = RelayConfig::for_tests("http://127.0.0.1".to_owned());
+    cfg.entitlement_pubkey = Some(issuer_pub);
+    cfg.entitlement_grace_ms = 60_000;
+    let state = build_state(cfg).await.unwrap();
+    let (addr, _handle) = bind_and_serve(state).await.unwrap();
+    let base = format!("http://{addr}");
+    let client = Client::new();
+
+    let chain = "entitlementchain2222222222";
+    let scope = "entitlementscope2222222222";
+    let dev_a = TestDevice::new("mac-paid", 81);
+    let rec = TestDevice::new("recovery-paid", 82);
+
+    let boot_path = format!("/v1/chains/{chain}/bootstrap");
+    let boot_body = serde_json::to_vec(&json!({
+        "device_id": dev_a.id,
+        "ed25519_pub": dev_a.pub_b64(),
+        "recovery_pub": rec.pub_b64(),
+    }))
+    .unwrap();
+
+    let missing = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &boot_path,
+            "",
+            boot_body.clone(),
+            &[],
+        )
+        .await;
+    assert_eq!(missing.status(), StatusCode::PAYMENT_REQUIRED);
+
+    let invalid = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &boot_path,
+            "",
+            boot_body.clone(),
+            &[("x-ardia-entitlement", "bogus.token")],
+        )
+        .await;
+    assert_eq!(invalid.status(), StatusCode::PAYMENT_REQUIRED);
+
+    let active_token = sign_entitlement_token(
+        &issuer,
+        &EntitlementClaims {
+            v: 1,
+            tier: "pro".to_owned(),
+            exp_ms: now_ms() + 300_000,
+            quota_bytes: Some(100 * 1024 * 1024),
+            max_devices: Some(32),
+        },
+    );
+    let boot_ok = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &boot_path,
+            "",
+            boot_body,
+            &[("x-ardia-entitlement", active_token.as_str())],
+        )
+        .await;
+    assert_eq!(boot_ok.status(), StatusCode::CREATED);
+
+    let push_path = format!("/v1/chains/{chain}/scopes/{scope}/ops");
+    let body1 = b"NNS1paid-op-one".to_vec();
+    let push1 = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &push_path,
+            "",
+            body1.clone(),
+            &[
+                ("x-ardia-file-id", "aaaaaaaaaaaaaaaaaaaaaaaa31"),
+                ("x-ardia-client-seq", "1"),
+                ("x-ardia-sha256", &sha256_hex(&body1)),
+                ("x-ardia-entitlement", active_token.as_str()),
+            ],
+        )
+        .await;
+    assert_eq!(push1.status(), StatusCode::CREATED);
+
+    let grace_token = sign_entitlement_token(
+        &issuer,
+        &EntitlementClaims {
+            v: 1,
+            tier: "pro".to_owned(),
+            exp_ms: now_ms() - 10_000,
+            quota_bytes: None,
+            max_devices: None,
+        },
+    );
+    let body2 = b"NNS1paid-op-grace".to_vec();
+    let push_grace = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &push_path,
+            "",
+            body2.clone(),
+            &[
+                ("x-ardia-file-id", "bbbbbbbbbbbbbbbbbbbbbbbb32"),
+                ("x-ardia-client-seq", "2"),
+                ("x-ardia-sha256", &sha256_hex(&body2)),
+                ("x-ardia-entitlement", grace_token.as_str()),
+            ],
+        )
+        .await;
+    assert_eq!(push_grace.status(), StatusCode::CREATED);
+
+    let expired_token = sign_entitlement_token(
+        &issuer,
+        &EntitlementClaims {
+            v: 1,
+            tier: "pro".to_owned(),
+            exp_ms: now_ms() - 120_000,
+            quota_bytes: None,
+            max_devices: None,
+        },
+    );
+    let body3 = b"NNS1paid-op-expired".to_vec();
+    let push_expired = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &push_path,
+            "",
+            body3.clone(),
+            &[
+                ("x-ardia-file-id", "cccccccccccccccccccccccc33"),
+                ("x-ardia-client-seq", "3"),
+                ("x-ardia-sha256", &sha256_hex(&body3)),
+                ("x-ardia-entitlement", expired_token.as_str()),
+            ],
+        )
+        .await;
+    assert_eq!(push_expired.status(), StatusCode::PAYMENT_REQUIRED);
+
+    let pull_without_entitlement = dev_a
+        .send(
+            &client,
+            &base,
+            Method::GET,
+            &push_path,
+            "since=0&limit=50",
+            Vec::new(),
+            &[],
+        )
+        .await;
+    assert_eq!(pull_without_entitlement.status(), StatusCode::OK);
+    let pulled: Value = pull_without_entitlement.json().await.unwrap();
+    assert_eq!(pulled["ops"].as_array().unwrap().len(), 2);
 }

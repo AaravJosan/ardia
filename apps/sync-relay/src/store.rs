@@ -1,13 +1,15 @@
 use crate::auth::{generate_pairing_code, hash_pairing_code, now_ms};
 use crate::blobs::BlobStore;
 use crate::config::RelayConfig;
+use crate::pg_pool::PgPool;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use tokio_postgres::Client;
+
+pub const NOTIFY_INLINE_MAX_BYTES: usize = 5 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScopeSummary {
@@ -231,9 +233,10 @@ struct MemPairingSlot {
 }
 
 pub struct PostgresBackend {
-    client: Client,
+    pool: PgPool,
     blobs: BlobStore,
     config: RelayConfig,
+    replica_id: String,
 }
 
 impl RelayStore {
@@ -249,24 +252,22 @@ impl RelayStore {
         database_url: &str,
         blobs: BlobStore,
         config: RelayConfig,
+        replica_id: String,
     ) -> Result<Self, StoreError> {
-        let (client, connection) = tokio_postgres::connect(database_url, tokio_postgres::NoTls)
+        let pool = PgPool::new(database_url.to_owned(), config.pg_pool_size);
+        let conn = pool
+            .get()
             .await
             .map_err(|e| StoreError::Internal(e.to_string()))?;
-        tokio::spawn(async move {
-            if let Err(err) = connection.await {
-                tracing::error!("postgres connection closed: {err}");
-            }
-        });
         let schema = include_str!("../migrations/001_init.sql");
-        client
-            .batch_execute(schema)
+        conn.batch_execute(schema)
             .await
             .map_err(|e| StoreError::Internal(e.to_string()))?;
         Ok(RelayStore::Postgres(Arc::new(PostgresBackend {
-            client,
+            pool,
             blobs,
             config,
+            replica_id,
         })))
     }
 
@@ -319,10 +320,18 @@ impl RelayStore {
                 Ok(true)
             }
             RelayStore::Postgres(pg) => {
-                let row = pg
-                    .client
+                let mut conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let tx = conn
+                    .transaction()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let row = tx
                     .query_opt(
-                        "SELECT d.ed25519_pub FROM chains c LEFT JOIN devices d ON d.chain_tag = c.chain_tag AND d.device_id = $2 WHERE c.chain_tag = $1",
+                        "SELECT d.ed25519_pub FROM chains c LEFT JOIN devices d ON d.chain_tag = c.chain_tag AND d.device_id = $2 WHERE c.chain_tag = $1 FOR UPDATE OF c",
                         &[&chain_tag, &device_id],
                     )
                     .await
@@ -330,23 +339,27 @@ impl RelayStore {
                 if let Some(existing) = row {
                     let existing_pub: Option<String> = existing.get(0);
                     if existing_pub.as_deref() == Some(ed25519_pub) {
+                        tx.commit()
+                            .await
+                            .map_err(|e| StoreError::Internal(e.to_string()))?;
                         return Ok(false);
                     }
                     return Err(StoreError::Conflict("chain already exists".to_owned()));
                 }
                 let quota = pg.config.quota_bytes as i64;
-                pg.client
-                    .execute(
-                        "INSERT INTO chains (chain_tag, recovery_pub, key_epoch, log_epoch, wrapped_cdk, used_bytes, quota_bytes, created_at_ms, last_active_ms) VALUES ($1, $2, 1, 1, $3, 0, $4, $5, $5)",
-                        &[&chain_tag, &recovery_pub, &wrapped_cdk, &quota, &now],
-                    )
-                    .await
-                    .map_err(|e| StoreError::Internal(e.to_string()))?;
-                pg.client
-                    .execute(
-                        "INSERT INTO devices (chain_tag, device_id, ed25519_pub, enrolled_by, wrapped_cdk, created_at_ms, last_seen_ms) VALUES ($1, $2, $3, NULL, $4, $5, $5)",
-                        &[&chain_tag, &device_id, &ed25519_pub, &wrapped_cdk, &now],
-                    )
+                tx.execute(
+                    "INSERT INTO chains (chain_tag, recovery_pub, key_epoch, log_epoch, wrapped_cdk, used_bytes, quota_bytes, created_at_ms, last_active_ms) VALUES ($1, $2, 1, 1, $3, 0, $4, $5, $5)",
+                    &[&chain_tag, &recovery_pub, &wrapped_cdk, &quota, &now],
+                )
+                .await
+                .map_err(|e| StoreError::Internal(e.to_string()))?;
+                tx.execute(
+                    "INSERT INTO devices (chain_tag, device_id, ed25519_pub, enrolled_by, wrapped_cdk, created_at_ms, last_seen_ms) VALUES ($1, $2, $3, NULL, $4, $5, $5)",
+                    &[&chain_tag, &device_id, &ed25519_pub, &wrapped_cdk, &now],
+                )
+                .await
+                .map_err(|e| StoreError::Internal(e.to_string()))?;
+                tx.commit()
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?;
                 Ok(true)
@@ -373,8 +386,12 @@ impl RelayStore {
                     .ok_or(StoreError::Unauthorized)
             }
             RelayStore::Postgres(pg) => {
-                let row = pg
-                    .client
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let row = conn
                     .query_opt(
                         "SELECT ed25519_pub FROM devices WHERE chain_tag = $1 AND device_id = $2",
                         &[&chain_tag, &device_id],
@@ -384,8 +401,7 @@ impl RelayStore {
                 match row {
                     Some(r) => Ok(r.get(0)),
                     None => {
-                        let exists = pg
-                            .client
+                        let exists = conn
                             .query_opt("SELECT 1 FROM chains WHERE chain_tag = $1", &[&chain_tag])
                             .await
                             .map_err(|e| StoreError::Internal(e.to_string()))?;
@@ -410,8 +426,12 @@ impl RelayStore {
                 .map(|c| c.recovery_pub.clone())
                 .ok_or(StoreError::ChainNotFound),
             RelayStore::Postgres(pg) => {
-                let row = pg
-                    .client
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let row = conn
                     .query_opt(
                         "SELECT recovery_pub FROM chains WHERE chain_tag = $1",
                         &[&chain_tag],
@@ -475,8 +495,12 @@ impl RelayStore {
                 })
             }
             RelayStore::Postgres(pg) => {
-                let crow = pg
-                    .client
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let crow = conn
                     .query_opt(
                         "SELECT log_epoch, key_epoch, quota_bytes, used_bytes, wrapped_cdk FROM chains WHERE chain_tag = $1",
                         &[&chain_tag],
@@ -484,8 +508,7 @@ impl RelayStore {
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?
                     .ok_or(StoreError::ChainNotFound)?;
-                let drow = pg
-                    .client
+                let drow = conn
                     .query_opt(
                         "UPDATE devices SET last_seen_ms = $3 WHERE chain_tag = $1 AND device_id = $2 RETURNING wrapped_cdk",
                         &[&chain_tag, &device_id, &now],
@@ -493,15 +516,13 @@ impl RelayStore {
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?
                     .ok_or(StoreError::Unauthorized)?;
-                let _ = pg
-                    .client
+                let _ = conn
                     .execute(
                         "UPDATE chains SET last_active_ms = $2 WHERE chain_tag = $1",
                         &[&chain_tag, &now],
                     )
                     .await;
-                let srows = pg
-                    .client
+                let srows = conn
                     .query(
                         "SELECT s.scope_tag, s.head_seq, s.floor_seq, s.snapshot_id, s.snapshot_seq, s.cutoff_hlc, ds.client_seq, ds.sha256 FROM scopes s LEFT JOIN LATERAL (SELECT client_seq, sha256 FROM device_seqs WHERE chain_tag = s.chain_tag AND scope_tag = s.scope_tag AND device_id = $2 ORDER BY client_seq DESC LIMIT 1) ds ON true WHERE s.chain_tag = $1",
                         &[&chain_tag, &device_id],
@@ -674,117 +695,145 @@ impl RelayStore {
                     None
                 };
 
-                pg.client
-                    .execute(
-                        "INSERT INTO scopes (chain_tag, scope_tag) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-                        &[&input.chain_tag, &input.scope_tag],
-                    )
-                    .await
-                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let tx_result: Result<PushResult, StoreError> = async {
+                    let mut conn = pg
+                        .pool
+                        .get()
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
+                    let tx = conn
+                        .transaction()
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
 
-                let existing = pg
-                    .client
-                    .query_opt(
-                        "SELECT sha256, server_seq, file_id FROM device_seqs WHERE chain_tag = $1 AND scope_tag = $2 AND device_id = $3 AND client_seq = $4",
-                        &[&input.chain_tag, &input.scope_tag, &input.device_id, &input.client_seq],
-                    )
-                    .await
-                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                    let crow = tx
+                        .query_opt(
+                            "SELECT used_bytes, quota_bytes FROM chains WHERE chain_tag = $1 FOR UPDATE",
+                            &[&input.chain_tag],
+                        )
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?
+                        .ok_or(StoreError::ChainNotFound)?;
 
-                if let Some(row) = existing {
-                    let existing_hash: String = row.get(0);
-                    let existing_seq: i64 = row.get(1);
-                    let existing_file: String = row.get(2);
-                    if existing_hash == input.sha256 {
-                        return Ok(PushResult {
-                            already_have: true,
-                            server_seq: existing_seq,
-                            file_id: existing_file,
-                            inline_b64: None,
-                        });
+                    let scope_exists = tx
+                        .query_opt(
+                            "SELECT 1 FROM scopes WHERE chain_tag = $1 AND scope_tag = $2",
+                            &[&input.chain_tag, &input.scope_tag],
+                        )
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
+                    if scope_exists.is_none() {
+                        let scope_count: i64 = tx
+                            .query_one(
+                                "SELECT COUNT(*) FROM scopes WHERE chain_tag = $1",
+                                &[&input.chain_tag],
+                            )
+                            .await
+                            .map_err(|e| StoreError::Internal(e.to_string()))?
+                            .get(0);
+                        if scope_count as usize >= pg.config.max_scopes {
+                            return Err(StoreError::QuotaExceeded);
+                        }
+                        tx.execute(
+                            "INSERT INTO scopes (chain_tag, scope_tag) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                            &[&input.chain_tag, &input.scope_tag],
+                        )
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
                     }
-                    let hi = pg
-                        .client
-                        .query_opt(
-                            "SELECT client_seq, sha256 FROM device_seqs WHERE chain_tag = $1 AND scope_tag = $2 AND device_id = $3 ORDER BY client_seq DESC LIMIT 1",
-                            &[&input.chain_tag, &input.scope_tag, &input.device_id],
-                        )
-                        .await
-                        .map_err(|e| StoreError::Internal(e.to_string()))?;
-                    return Err(StoreError::SeqReused {
-                        highest_seq: hi.as_ref().map_or(0, |r| r.get(0)),
-                        highest_hash: hi.map(|r| r.get(1)),
-                    });
-                }
 
-                if let Some(expected_prev) = input.expected_prev_seq {
-                    let hi = pg
-                        .client
+                    let existing = tx
                         .query_opt(
-                            "SELECT client_seq, sha256 FROM device_seqs WHERE chain_tag = $1 AND scope_tag = $2 AND device_id = $3 ORDER BY client_seq DESC LIMIT 1",
-                            &[&input.chain_tag, &input.scope_tag, &input.device_id],
+                            "SELECT sha256, server_seq, file_id FROM device_seqs WHERE chain_tag = $1 AND scope_tag = $2 AND device_id = $3 AND client_seq = $4",
+                            &[&input.chain_tag, &input.scope_tag, &input.device_id, &input.client_seq],
                         )
                         .await
                         .map_err(|e| StoreError::Internal(e.to_string()))?;
-                    let highest_seq = hi.as_ref().map_or(0, |r| r.get(0));
-                    if highest_seq != expected_prev {
+
+                    if let Some(row) = existing {
+                        let existing_hash: String = row.get(0);
+                        let existing_seq: i64 = row.get(1);
+                        let existing_file: String = row.get(2);
+                        if existing_hash == input.sha256 {
+                            tx.commit()
+                                .await
+                                .map_err(|e| StoreError::Internal(e.to_string()))?;
+                            return Ok(PushResult {
+                                already_have: true,
+                                server_seq: existing_seq,
+                                file_id: existing_file,
+                                inline_b64: None,
+                            });
+                        }
+                        let hi = tx
+                            .query_opt(
+                                "SELECT client_seq, sha256 FROM device_seqs WHERE chain_tag = $1 AND scope_tag = $2 AND device_id = $3 ORDER BY client_seq DESC LIMIT 1",
+                                &[&input.chain_tag, &input.scope_tag, &input.device_id],
+                            )
+                            .await
+                            .map_err(|e| StoreError::Internal(e.to_string()))?;
                         return Err(StoreError::SeqReused {
-                            highest_seq,
+                            highest_seq: hi.as_ref().map_or(0, |r| r.get(0)),
                             highest_hash: hi.map(|r| r.get(1)),
                         });
                     }
-                }
 
-                let srow = pg
-                    .client
-                    .query_one(
-                        "SELECT floor_seq, snapshot_id, snapshot_seq, cutoff_hlc FROM scopes WHERE chain_tag = $1 AND scope_tag = $2",
-                        &[&input.chain_tag, &input.scope_tag],
-                    )
-                    .await
-                    .map_err(|e| StoreError::Internal(e.to_string()))?;
-                let floor_seq: i64 = srow.get(0);
-                if let Some(cursor) = input.cursor_seq
-                    && cursor < floor_seq
-                {
-                    return Err(StoreError::CatchUpRequired {
-                        floor_seq,
-                        snapshot_id: srow.get(1),
-                        snapshot_seq: srow.get(2),
-                        cutoff_hlc: srow.get(3),
-                    });
-                }
+                    if let Some(expected_prev) = input.expected_prev_seq {
+                        let hi = tx
+                            .query_opt(
+                                "SELECT client_seq, sha256 FROM device_seqs WHERE chain_tag = $1 AND scope_tag = $2 AND device_id = $3 ORDER BY client_seq DESC LIMIT 1",
+                                &[&input.chain_tag, &input.scope_tag, &input.device_id],
+                            )
+                            .await
+                            .map_err(|e| StoreError::Internal(e.to_string()))?;
+                        let highest_seq = hi.as_ref().map_or(0, |r| r.get(0));
+                        if highest_seq != expected_prev {
+                            return Err(StoreError::SeqReused {
+                                highest_seq,
+                                highest_hash: hi.map(|r| r.get(1)),
+                            });
+                        }
+                    }
 
-                let crow = pg
-                    .client
-                    .query_one(
-                        "SELECT used_bytes, quota_bytes FROM chains WHERE chain_tag = $1",
-                        &[&input.chain_tag],
-                    )
-                    .await
-                    .map_err(|e| StoreError::Internal(e.to_string()))?;
-                let used: i64 = crow.get(0);
-                let quota: i64 = crow.get(1);
-                if used + size_bytes > quota {
-                    return Err(StoreError::QuotaExceeded);
-                }
+                    let srow = tx
+                        .query_one(
+                            "SELECT floor_seq, snapshot_id, snapshot_seq, cutoff_hlc FROM scopes WHERE chain_tag = $1 AND scope_tag = $2 FOR UPDATE",
+                            &[&input.chain_tag, &input.scope_tag],
+                        )
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
+                    let floor_seq: i64 = srow.get(0);
+                    if let Some(cursor) = input.cursor_seq
+                        && cursor < floor_seq
+                    {
+                        return Err(StoreError::CatchUpRequired {
+                            floor_seq,
+                            snapshot_id: srow.get(1),
+                            snapshot_seq: srow.get(2),
+                            cutoff_hlc: srow.get(3),
+                        });
+                    }
 
-                let head_row = pg
-                    .client
-                    .query_one(
-                        "UPDATE scopes SET head_seq = head_seq + 1 WHERE chain_tag = $1 AND scope_tag = $2 RETURNING head_seq",
-                        &[&input.chain_tag, &input.scope_tag],
-                    )
-                    .await
-                    .map_err(|e| StoreError::Internal(e.to_string()))?;
-                let server_seq: i64 = head_row.get(0);
-                let inline_bytes: Option<&[u8]> = if blob_key.is_none() {
-                    Some(&input.bytes)
-                } else {
-                    None
-                };
-                pg.client
-                    .execute(
+                    let used: i64 = crow.get(0);
+                    let quota: i64 = crow.get(1);
+                    if used + size_bytes > quota {
+                        return Err(StoreError::QuotaExceeded);
+                    }
+
+                    let head_row = tx
+                        .query_one(
+                            "UPDATE scopes SET head_seq = head_seq + 1 WHERE chain_tag = $1 AND scope_tag = $2 RETURNING head_seq",
+                            &[&input.chain_tag, &input.scope_tag],
+                        )
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
+                    let server_seq: i64 = head_row.get(0);
+                    let inline_bytes: Option<&[u8]> = if blob_key.is_none() {
+                        Some(&input.bytes)
+                    } else {
+                        None
+                    };
+                    tx.execute(
                         "INSERT INTO ops (chain_tag, scope_tag, server_seq, file_id, device_id, client_seq, sha256, size_bytes, key_epoch, inline_bytes, blob_key, created_at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
                         &[
                             &input.chain_tag,
@@ -803,8 +852,7 @@ impl RelayStore {
                     )
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?;
-                pg.client
-                    .execute(
+                    tx.execute(
                         "INSERT INTO device_seqs (chain_tag, scope_tag, device_id, client_seq, sha256, server_seq, file_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
                         &[
                             &input.chain_tag,
@@ -818,41 +866,60 @@ impl RelayStore {
                     )
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?;
-                let _ = pg
-                    .client
-                    .execute(
+                    tx.execute(
                         "UPDATE chains SET used_bytes = used_bytes + $2, last_active_ms = $3 WHERE chain_tag = $1",
                         &[&input.chain_tag, &size_bytes, &now],
                     )
-                    .await;
-                let ping = serde_json::json!({
-                    "c": input.chain_tag,
-                    "s": input.scope_tag,
-                    "q": server_seq,
-                    "f": input.file_id,
-                    "d": input.device_id,
-                    "cs": input.client_seq,
-                    "h": input.sha256,
-                    "sz": size_bytes,
-                    "ke": input.key_epoch,
-                })
-                .to_string();
-                let _ = pg
-                    .client
-                    .execute("SELECT pg_notify('ardia_sync_op', $1)", &[&ping])
-                    .await;
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
 
-                let inline_b64 = if blob_key.is_none() {
-                    Some(STANDARD.encode(&input.bytes))
-                } else {
-                    None
-                };
-                Ok(PushResult {
-                    already_have: false,
-                    server_seq,
-                    file_id: input.file_id,
-                    inline_b64,
-                })
+                    let inline_b64 = if blob_key.is_none() {
+                        Some(STANDARD.encode(&input.bytes))
+                    } else {
+                        None
+                    };
+                    let notify_b64 = if input.bytes.len() <= NOTIFY_INLINE_MAX_BYTES {
+                        inline_b64.as_deref()
+                    } else {
+                        None
+                    };
+                    let ping = serde_json::json!({
+                        "o": pg.replica_id,
+                        "c": input.chain_tag,
+                        "s": input.scope_tag,
+                        "q": server_seq,
+                        "f": input.file_id,
+                        "d": input.device_id,
+                        "cs": input.client_seq,
+                        "h": input.sha256,
+                        "sz": size_bytes,
+                        "ke": input.key_epoch,
+                        "b": notify_b64,
+                    })
+                    .to_string();
+                    let _ = tx
+                        .execute("SELECT pg_notify('ardia_sync_op', $1)", &[&ping])
+                        .await;
+                    tx.commit()
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
+
+                    Ok(PushResult {
+                        already_have: false,
+                        server_seq,
+                        file_id: input.file_id,
+                        inline_b64,
+                    })
+                }
+                .await;
+
+                if let Err(err) = tx_result {
+                    if let Some(key) = &blob_key {
+                        let _ = pg.blobs.delete(key).await;
+                    }
+                    return Err(err);
+                }
+                tx_result
             }
         }
     }
@@ -938,8 +1005,12 @@ impl RelayStore {
                 })
             }
             RelayStore::Postgres(pg) => {
-                let crow = pg
-                    .client
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let crow = conn
                     .query_opt(
                         "SELECT log_epoch FROM chains WHERE chain_tag = $1",
                         &[&chain_tag],
@@ -953,8 +1024,7 @@ impl RelayStore {
                 {
                     return Err(StoreError::EpochChanged { log_epoch });
                 }
-                let Some(srow) = pg
-                    .client
+                let Some(srow) = conn
                     .query_opt(
                         "SELECT head_seq, floor_seq, snapshot_id, snapshot_seq, cutoff_hlc FROM scopes WHERE chain_tag = $1 AND scope_tag = $2",
                         &[&chain_tag, &scope_tag],
@@ -984,8 +1054,7 @@ impl RelayStore {
                     });
                 }
                 let query_limit = (cap + 1) as i64;
-                let rows = pg
-                    .client
+                let rows = conn
                     .query(
                         "SELECT server_seq, file_id, device_id, client_seq, sha256, size_bytes, key_epoch, created_at_ms, inline_bytes FROM ops WHERE chain_tag = $1 AND scope_tag = $2 AND server_seq > $3 ORDER BY server_seq ASC LIMIT $4",
                         &[&chain_tag, &scope_tag, &since, &query_limit],
@@ -1064,8 +1133,12 @@ impl RelayStore {
                 }
             }
             RelayStore::Postgres(pg) => {
-                let srow = pg
-                    .client
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let srow = conn
                     .query_opt(
                         "SELECT snapshot_id FROM scopes WHERE chain_tag = $1 AND scope_tag = $2",
                         &[&chain_tag, &scope_tag],
@@ -1081,8 +1154,7 @@ impl RelayStore {
                     let key = format!("{chain_tag}/{scope_tag}/snap-{file_id}");
                     return pg.blobs.get(&key).await.map_err(|_| StoreError::NotFound);
                 }
-                let row = pg
-                    .client
+                let row = conn
                     .query_opt(
                         "SELECT inline_bytes, blob_key FROM ops WHERE chain_tag = $1 AND scope_tag = $2 AND file_id = $3 LIMIT 1",
                         &[&chain_tag, &scope_tag, &file_id],
@@ -1179,14 +1251,38 @@ impl RelayStore {
                     .put(&snap_key, input.bytes)
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?;
-                let updated = pg
-                    .client
-                    .query_opt(
-                        "UPDATE scopes SET floor_seq = $4, snapshot_id = $5, snapshot_seq = $4, cutoff_hlc = $6 WHERE chain_tag = $1 AND scope_tag = $2 AND floor_seq = $3 AND $4 > floor_seq AND $4 <= head_seq RETURNING floor_seq",
+                let tx_result: Result<(i64, Vec<String>), StoreError> = async {
+                    let mut conn = pg
+                        .pool
+                        .get()
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
+                    let tx = conn
+                        .transaction()
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
+                    let prev = tx
+                        .query_opt(
+                            "SELECT floor_seq, head_seq, snapshot_id FROM scopes WHERE chain_tag = $1 AND scope_tag = $2 FOR UPDATE",
+                            &[&input.chain_tag, &input.scope_tag],
+                        )
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?
+                        .ok_or(StoreError::NotFound)?;
+                    let cur_floor: i64 = prev.get(0);
+                    let cur_head: i64 = prev.get(1);
+                    let old_snap: Option<String> = prev.get(2);
+                    if cur_floor != input.expected_floor
+                        || input.new_floor <= cur_floor
+                        || input.new_floor > cur_head
+                    {
+                        return Err(StoreError::Conflict("compaction CAS failed".to_owned()));
+                    }
+                    tx.execute(
+                        "UPDATE scopes SET floor_seq = $3, snapshot_id = $4, snapshot_seq = $3, cutoff_hlc = $5 WHERE chain_tag = $1 AND scope_tag = $2",
                         &[
                             &input.chain_tag,
                             &input.scope_tag,
-                            &input.expected_floor,
                             &input.new_floor,
                             &input.snapshot_file_id,
                             &input.cutoff_hlc,
@@ -1194,34 +1290,64 @@ impl RelayStore {
                     )
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?;
-                if updated.is_none() {
-                    let _ = pg.blobs.delete(&snap_key).await;
-                    return Err(StoreError::Conflict("compaction CAS failed".to_owned()));
-                }
-                let deleted_rows = pg
-                    .client
-                    .query(
-                        "DELETE FROM ops WHERE chain_tag = $1 AND scope_tag = $2 AND server_seq <= $3 RETURNING size_bytes, blob_key",
-                        &[&input.chain_tag, &input.scope_tag, &input.new_floor],
-                    )
-                    .await
-                    .map_err(|e| StoreError::Internal(e.to_string()))?;
-                let mut freed = 0i64;
-                for row in deleted_rows {
-                    let sz: i64 = row.get(0);
-                    freed += sz;
-                    if let Some(bk) = row.get::<_, Option<String>>(1) {
-                        let _ = pg.blobs.delete(&bk).await;
+                    let deleted_rows = tx
+                        .query(
+                            "DELETE FROM ops WHERE chain_tag = $1 AND scope_tag = $2 AND server_seq <= $3 RETURNING size_bytes, blob_key",
+                            &[&input.chain_tag, &input.scope_tag, &input.new_floor],
+                        )
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
+                    let mut freed = 0i64;
+                    let mut old_blobs = Vec::new();
+                    if let Some(old_id) = old_snap {
+                        old_blobs.push(format!(
+                            "{}/{}/snap-{old_id}",
+                            input.chain_tag, input.scope_tag
+                        ));
                     }
-                }
-                let _ = pg
-                    .client
-                    .execute(
+                    for row in deleted_rows {
+                        freed += row.get::<_, i64>(0);
+                        if let Some(bk) = row.get::<_, Option<String>>(1) {
+                            old_blobs.push(bk);
+                        }
+                    }
+                    tx.execute(
                         "UPDATE chains SET used_bytes = GREATEST(0, used_bytes - $2 + $3), last_active_ms = $4 WHERE chain_tag = $1",
                         &[&input.chain_tag, &freed, &snap_size, &now],
                     )
-                    .await;
-                Ok(input.new_floor)
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                    let ctrl = serde_json::json!({
+                        "t": "compacted",
+                        "o": pg.replica_id,
+                        "c": input.chain_tag,
+                        "d": input.device_id,
+                        "s": input.scope_tag,
+                        "f": input.new_floor,
+                        "id": input.snapshot_file_id,
+                    })
+                    .to_string();
+                    let _ = tx
+                        .execute("SELECT pg_notify('ardia_sync_ctrl', $1)", &[&ctrl])
+                        .await;
+                    tx.commit()
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?;
+                    Ok((input.new_floor, old_blobs))
+                }
+                .await;
+                match tx_result {
+                    Ok((floor, old_blobs)) => {
+                        for key in old_blobs {
+                            let _ = pg.blobs.delete(&key).await;
+                        }
+                        Ok(floor)
+                    }
+                    Err(err) => {
+                        let _ = pg.blobs.delete(&snap_key).await;
+                        Err(err)
+                    }
+                }
             }
         }
     }
@@ -1266,8 +1392,16 @@ impl RelayStore {
                 Ok(())
             }
             RelayStore::Postgres(pg) => {
-                let rows = pg
-                    .client
+                let mut conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let tx = conn
+                    .transaction()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let rows = tx
                     .query(
                         "DELETE FROM ops WHERE chain_tag = $1 AND scope_tag = $2 AND file_id = ANY($3) RETURNING size_bytes, blob_key",
                         &[&chain_tag, &scope_tag, &file_ids],
@@ -1275,20 +1409,26 @@ impl RelayStore {
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?;
                 let mut freed = 0i64;
+                let mut to_delete = Vec::new();
                 for row in rows {
                     freed += row.get::<_, i64>(0);
                     if let Some(bk) = row.get::<_, Option<String>>(1) {
-                        let _ = pg.blobs.delete(&bk).await;
+                        to_delete.push(bk);
                     }
                 }
                 if freed > 0 {
-                    let _ = pg
-                        .client
-                        .execute(
-                            "UPDATE chains SET used_bytes = GREATEST(0, used_bytes - $2) WHERE chain_tag = $1",
-                            &[&chain_tag, &freed],
-                        )
-                        .await;
+                    tx.execute(
+                        "UPDATE chains SET used_bytes = GREATEST(0, used_bytes - $2) WHERE chain_tag = $1",
+                        &[&chain_tag, &freed],
+                    )
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                }
+                tx.commit()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                for bk in to_delete {
+                    let _ = pg.blobs.delete(&bk).await;
                 }
                 Ok(())
             }
@@ -1306,8 +1446,12 @@ impl RelayStore {
                 Ok(chain.devices.values().cloned().collect())
             }
             RelayStore::Postgres(pg) => {
-                let rows = pg
-                    .client
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let rows = conn
                     .query(
                         "SELECT device_id, ed25519_pub, enrolled_by, wrapped_cdk, created_at_ms, last_seen_ms FROM devices WHERE chain_tag = $1 ORDER BY created_at_ms ASC",
                         &[&chain_tag],
@@ -1365,23 +1509,62 @@ impl RelayStore {
                 Ok(())
             }
             RelayStore::Postgres(pg) => {
-                let count: i64 = pg
-                    .client
-                    .query_one(
-                        "SELECT COUNT(*) FROM devices WHERE chain_tag = $1",
+                let mut conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let tx = conn
+                    .transaction()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let exists = tx
+                    .query_opt(
+                        "SELECT 1 FROM chains WHERE chain_tag = $1 FOR UPDATE",
                         &[&chain_tag],
                     )
                     .await
-                    .map_err(|e| StoreError::Internal(e.to_string()))?
-                    .get(0);
-                if count as usize >= pg.config.max_devices {
-                    return Err(StoreError::QuotaExceeded);
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                if exists.is_none() {
+                    return Err(StoreError::ChainNotFound);
                 }
-                pg.client
-                    .execute(
-                        "INSERT INTO devices (chain_tag, device_id, ed25519_pub, enrolled_by, wrapped_cdk, created_at_ms, last_seen_ms) VALUES ($1, $2, $3, $4, $5, $6, $6) ON CONFLICT (chain_tag, device_id) DO UPDATE SET ed25519_pub = EXCLUDED.ed25519_pub, enrolled_by = EXCLUDED.enrolled_by, wrapped_cdk = EXCLUDED.wrapped_cdk, last_seen_ms = EXCLUDED.last_seen_ms",
-                        &[&chain_tag, &new_device_id, &ed25519_pub, &enrolled_by, &wrapped_cdk, &now],
+                let already = tx
+                    .query_opt(
+                        "SELECT 1 FROM devices WHERE chain_tag = $1 AND device_id = $2",
+                        &[&chain_tag, &new_device_id],
                     )
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                if already.is_none() {
+                    let count: i64 = tx
+                        .query_one(
+                            "SELECT COUNT(*) FROM devices WHERE chain_tag = $1",
+                            &[&chain_tag],
+                        )
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?
+                        .get(0);
+                    if count as usize >= pg.config.max_devices {
+                        return Err(StoreError::QuotaExceeded);
+                    }
+                }
+                tx.execute(
+                    "INSERT INTO devices (chain_tag, device_id, ed25519_pub, enrolled_by, wrapped_cdk, created_at_ms, last_seen_ms) VALUES ($1, $2, $3, $4, $5, $6, $6) ON CONFLICT (chain_tag, device_id) DO UPDATE SET ed25519_pub = EXCLUDED.ed25519_pub, enrolled_by = EXCLUDED.enrolled_by, wrapped_cdk = EXCLUDED.wrapped_cdk, last_seen_ms = EXCLUDED.last_seen_ms",
+                    &[&chain_tag, &new_device_id, &ed25519_pub, &enrolled_by, &wrapped_cdk, &now],
+                )
+                .await
+                .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let ctrl = serde_json::json!({
+                    "t": "key_changed",
+                    "o": pg.replica_id,
+                    "c": chain_tag,
+                    "d": new_device_id,
+                })
+                .to_string();
+                let _ = tx
+                    .execute("SELECT pg_notify('ardia_sync_ctrl', $1)", &[&ctrl])
+                    .await;
+                tx.commit()
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?;
                 Ok(())
@@ -1413,8 +1596,16 @@ impl RelayStore {
                 Ok(children)
             }
             RelayStore::Postgres(pg) => {
-                let affected = pg
-                    .client
+                let mut conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let tx = conn
+                    .transaction()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let affected = tx
                     .execute(
                         "DELETE FROM devices WHERE chain_tag = $1 AND device_id = $2",
                         &[&chain_tag, &target_device_id],
@@ -1424,12 +1615,24 @@ impl RelayStore {
                 if affected == 0 {
                     return Err(StoreError::NotFound);
                 }
-                let rows = pg
-                    .client
+                let rows = tx
                     .query(
                         "SELECT device_id FROM devices WHERE chain_tag = $1 AND enrolled_by = $2",
                         &[&chain_tag, &target_device_id],
                     )
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let ctrl = serde_json::json!({
+                    "t": "revoke",
+                    "o": pg.replica_id,
+                    "c": chain_tag,
+                    "d": target_device_id,
+                })
+                .to_string();
+                let _ = tx
+                    .execute("SELECT pg_notify('ardia_sync_ctrl', $1)", &[&ctrl])
+                    .await;
+                tx.commit()
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?;
                 Ok(rows.into_iter().map(|r| r.get(0)).collect())
@@ -1466,8 +1669,16 @@ impl RelayStore {
                 Ok(chain.key_epoch)
             }
             RelayStore::Postgres(pg) => {
-                let row = pg
-                    .client
+                let mut conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let tx = conn
+                    .transaction()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let row = tx
                     .query_opt(
                         "UPDATE chains SET key_epoch = key_epoch + 1, wrapped_cdk = COALESCE($3, wrapped_cdk) WHERE chain_tag = $1 AND key_epoch = $2 RETURNING key_epoch",
                         &[&chain_tag, &expected_key_epoch, &recovery_wrapped_cdk],
@@ -1477,16 +1688,29 @@ impl RelayStore {
                 let Some(row) = row else {
                     return Err(StoreError::Conflict("key epoch mismatch".to_owned()));
                 };
+                let new_epoch: i64 = row.get(0);
                 for (dev_id, wcdk) in device_wrapped_cdks {
-                    let _ = pg
-                        .client
-                        .execute(
-                            "UPDATE devices SET wrapped_cdk = $3 WHERE chain_tag = $1 AND device_id = $2",
-                            &[&chain_tag, &dev_id, &wcdk],
-                        )
-                        .await;
+                    tx.execute(
+                        "UPDATE devices SET wrapped_cdk = $3 WHERE chain_tag = $1 AND device_id = $2",
+                        &[&chain_tag, &dev_id, &wcdk],
+                    )
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
                 }
-                Ok(row.get(0))
+                let ctrl = serde_json::json!({
+                    "t": "key_rotated",
+                    "o": pg.replica_id,
+                    "c": chain_tag,
+                    "ke": new_epoch,
+                })
+                .to_string();
+                let _ = tx
+                    .execute("SELECT pg_notify('ardia_sync_ctrl', $1)", &[&ctrl])
+                    .await;
+                tx.commit()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                Ok(new_epoch)
             }
         }
     }
@@ -1503,8 +1727,12 @@ impl RelayStore {
                 Ok(chain.log_epoch)
             }
             RelayStore::Postgres(pg) => {
-                let row = pg
-                    .client
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let row = conn
                     .query_opt(
                         "UPDATE chains SET log_epoch = log_epoch + 1 WHERE chain_tag = $1 RETURNING log_epoch",
                         &[&chain_tag],
@@ -1563,13 +1791,17 @@ impl RelayStore {
                 })
             }
             RelayStore::Postgres(pg) => {
-                pg.client
-                    .execute(
-                        "INSERT INTO pairing_slots (slot_id, code_hash, chain_tag, opener_device_id, opener_payload, expires_at_ms) VALUES ($1, $2, $3, $4, $5, $6)",
-                        &[&slot_id, &code_hash, &chain_tag, &opener_device_id, &opener_payload, &expires_at_ms],
-                    )
+                let conn = pg
+                    .pool
+                    .get()
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?;
+                conn.execute(
+                    "INSERT INTO pairing_slots (slot_id, code_hash, chain_tag, opener_device_id, opener_payload, expires_at_ms) VALUES ($1, $2, $3, $4, $5, $6)",
+                    &[&slot_id, &code_hash, &chain_tag, &opener_device_id, &opener_payload, &expires_at_ms],
+                )
+                .await
+                .map_err(|e| StoreError::Internal(e.to_string()))?;
                 Ok(PairingOpenResult {
                     slot_id,
                     code,
@@ -1615,8 +1847,12 @@ impl RelayStore {
                 })
             }
             RelayStore::Postgres(pg) => {
-                let row = pg
-                    .client
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let row = conn
                     .query_opt(
                         "UPDATE pairing_slots SET attempts = attempts + 1, joiner_device_name = $2, joiner_ed25519_pub = $3, joiner_payload = $4 WHERE code_hash = $1 AND NOT consumed AND expires_at_ms > $5 AND attempts < max_attempts AND joiner_ed25519_pub IS NULL RETURNING slot_id, opener_payload, expires_at_ms",
                         &[&code_hash, &joiner_device_name, &joiner_ed25519_pub, &joiner_payload, &now],
@@ -1677,8 +1913,12 @@ impl RelayStore {
                 .await
             }
             RelayStore::Postgres(pg) => {
-                let row = pg
-                    .client
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let row = conn
                     .query_opt(
                         "UPDATE pairing_slots SET confirm_bundle = $4 WHERE slot_id = $1 AND chain_tag = $2 AND opener_device_id = $3 AND NOT consumed AND expires_at_ms > $5 AND joiner_ed25519_pub IS NOT NULL RETURNING joiner_ed25519_pub",
                         &[&slot_id, &chain_tag, &opener_device_id, &confirm_bundle, &now],
@@ -1754,8 +1994,12 @@ impl RelayStore {
                 })
             }
             RelayStore::Postgres(pg) => {
-                let row = pg
-                    .client
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let row = conn
                     .query_opt(
                         "SELECT chain_tag, joiner_device_name, joiner_ed25519_pub, joiner_payload, confirm_bundle, expires_at_ms, consumed FROM pairing_slots WHERE slot_id = $1",
                         &[&slot_id],
@@ -1772,8 +2016,7 @@ impl RelayStore {
                 if let Some(bundle) = confirm_bundle {
                     let chain_tag: String = row.get(0);
                     if consume_if_ready {
-                        let _ = pg
-                            .client
+                        let _ = conn
                             .execute("DELETE FROM pairing_slots WHERE slot_id = $1", &[&slot_id])
                             .await;
                     }

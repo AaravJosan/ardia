@@ -78,8 +78,9 @@ pub use folder_paths::{answer_folder_path, folder_answer_with, ordinary_default_
 use scope_sync::{note_session_writes, reseed_one};
 
 pub const CYCLE_MS: u64 = 15_000;
+pub const RELAY_IDLE_CYCLE_MS: u64 = 300_000;
 pub const AFTER_EDIT_MS: u64 = 3_000;
-pub const RELAY_AFTER_EDIT_MS: u64 = 200;
+pub const RELAY_AFTER_EDIT_MS: u64 = 50;
 pub const QUIT_WAIT: Duration = Duration::from_secs(3);
 pub const CHAIN_OUTAGE: &str = "chainOutage";
 pub const RESEED_SCOPES: &str = "reseedScopes";
@@ -120,6 +121,7 @@ struct Schedule {
     due: Option<Instant>,
     again: bool,
     force_passwords: bool,
+    reconcile: bool,
     stop: bool,
     running: bool,
 }
@@ -1246,8 +1248,50 @@ impl SyncEngine {
     pub fn schedule(&self, delay: Duration) {
         let mut schedule = self.schedule.lock();
         let due = Instant::now() + delay;
-        schedule.due = Some(schedule.due.map_or(due, |known| known.min(due)));
+        if schedule.due.is_none_or(|known| due < known) {
+            schedule.due = Some(due);
+            schedule.reconcile = false;
+        }
         self.wake.notify_all();
+    }
+
+    pub(crate) fn idle_cycle_delay(&self) -> Duration {
+        if self.active_relay_ws_connected() {
+            Duration::from_millis(RELAY_IDLE_CYCLE_MS)
+        } else {
+            Duration::from_millis(CYCLE_MS)
+        }
+    }
+
+    fn active_relay_ws_connected(&self) -> bool {
+        let (enabled, folder, device) = {
+            let doc = self.doc.lock();
+            (doc.enabled, doc.folder.clone(), doc.device_id.clone())
+        };
+        let Some(url) = enabled
+            .then_some(())
+            .and_then(|_| folder.as_deref().and_then(relay_url))
+            .map(|u| u.trim_end_matches('/').to_owned())
+        else {
+            return false;
+        };
+        let Some(device) = device else {
+            return false;
+        };
+        let Some(keys) = self.keys.keys() else {
+            return false;
+        };
+        let key = (url, keys.chain_tag().to_owned(), device);
+        self.relay_clients
+            .lock()
+            .get(&key)
+            .is_some_and(|client| client.ws_connected())
+    }
+
+    pub(crate) fn mark_relay_reconcile_due(&self) {
+        for client in self.relay_clients.lock().values() {
+            client.mark_all_scopes_dirty();
+        }
     }
 
     fn edit_delay(&self) -> Duration {

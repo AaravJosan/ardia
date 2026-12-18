@@ -36,8 +36,33 @@ internal class RelaySyncClient(
         private set
     @Volatile var keyEpoch: Long = 1L
         private set
+    private class ScopeMirror {
+        var floorSeq: Long = 0L
+        var snapshotId: String? = null
+        val files = java.util.TreeMap<Long, String>()
+
+        fun presentIds(): List<String> {
+            val out = ArrayList<String>(files.size + if (snapshotId != null) 1 else 0)
+            val snap = snapshotId
+            if (snap != null) out.add(snap)
+            for (id in files.values) {
+                if (id != snap) out.add(id)
+            }
+            return out
+        }
+
+        fun copy(): ScopeMirror {
+            val next = ScopeMirror()
+            next.floorSeq = floorSeq
+            next.snapshotId = snapshotId
+            next.files.putAll(files)
+            return next
+        }
+    }
+
     private val clientSeqs = ConcurrentHashMap<String, Long>()
     private val scopeCursors = ConcurrentHashMap<String, Long>()
+    private val scopeMirrors = ConcurrentHashMap<String, ScopeMirror>()
     private val inlineCache = ConcurrentHashMap<String, ByteArray>()
     private val cancelled = AtomicBoolean(false)
     @Volatile private var activeSocket: WebSocket? = null
@@ -100,7 +125,10 @@ internal class RelaySyncClient(
         if (status !in 200..299) throw SyncStorageUnavailable("Relay hello failed ($status).")
         val json = JSONObject(String(body))
         val newEpoch = json.optLong("log_epoch", 1L)
-        if (logEpoch != null && logEpoch != newEpoch) scopeCursors.clear()
+        if (logEpoch != null && logEpoch != newEpoch) {
+            scopeCursors.clear()
+            scopeMirrors.clear()
+        }
         logEpoch = newEpoch
         keyEpoch = json.optLong("key_epoch", 1L)
         val advertised = json.optString("relay_url", "")
@@ -148,10 +176,10 @@ internal class RelaySyncClient(
     }
 
     fun pull(scopeTag: String, skipIds: Set<String> = emptySet()): PullBatch {
-        var since = 0L
+        var since = scopeCursors[scopeTag] ?: 0L
         var epoch = logEpoch
+        var working = scopeMirrors[scopeTag]?.copy() ?: ScopeMirror()
         val items = ArrayList<PulledItem>()
-        val present = ArrayList<String>()
         val path = "/v1/chains/$chainTag/scopes/$scopeTag/ops"
         while (!cancelled.get()) {
             val query = if (epoch != null) "since=$since&epoch=$epoch&limit=200" else "since=$since&limit=200"
@@ -163,19 +191,23 @@ internal class RelaySyncClient(
                         val next = err.optLong("log_epoch", 1L)
                         logEpoch = next
                         scopeCursors.remove(scopeTag)
+                        scopeMirrors.remove(scopeTag)
                         epoch = next
                         since = 0L
+                        working = ScopeMirror()
                         items.clear()
-                        present.clear()
                         continue
                     }
                     "catch_up_required" -> {
+                        val floorSeq = err.optLong("floor_seq", since)
+                        working.floorSeq = floorSeq
+                        working.files.headMap(floorSeq, true).clear()
                         val snapId = err.nonEmptyString("snapshot_id")
-                        if (snapId != null) {
-                            present.add(snapId)
-                            if (snapId !in skipIds) items.add(PulledItem(snapId, getBlob(scopeTag, snapId)))
+                        working.snapshotId = snapId
+                        if (snapId != null && snapId !in skipIds) {
+                            items.add(PulledItem(snapId, getBlob(scopeTag, snapId)))
                         }
-                        since = err.optLong("floor_seq", since)
+                        since = floorSeq
                         continue
                     }
                 }
@@ -184,20 +216,24 @@ internal class RelaySyncClient(
             if (status !in 200..299) throw SyncStorageUnavailable("Relay pull failed ($status).")
             val json = JSONObject(String(body))
             logEpoch = json.optLong("log_epoch", 1L)
+            val floorSeq = json.optLong("floor_seq", 0L)
+            if (floorSeq > working.floorSeq) {
+                working.floorSeq = floorSeq
+                working.files.headMap(floorSeq, true).clear()
+            }
             val snapId = json.nonEmptyString("snapshot_id")
-            if (snapId != null) {
-                present.add(snapId)
-                if (snapId !in skipIds && items.none { it.fileId == snapId }) {
-                    items.add(PulledItem(snapId, getBlob(scopeTag, snapId)))
-                }
+            working.snapshotId = snapId
+            if (snapId != null && snapId !in skipIds && items.none { it.fileId == snapId }) {
+                items.add(PulledItem(snapId, getBlob(scopeTag, snapId)))
             }
             val ops = json.optJSONArray("ops")
             if (ops != null) {
                 for (i in 0 until ops.length()) {
                     val op = ops.getJSONObject(i)
                     val fid = op.getString("file_id")
-                    present.add(fid)
-                    since = maxOf(since, op.optLong("server_seq", since))
+                    val seq = op.optLong("server_seq", since)
+                    working.files[seq] = fid
+                    since = maxOf(since, seq)
                     if (fid in skipIds) continue
                     val cached = inlineCache.remove("$scopeTag/$fid")
                     val bytes = when {
@@ -209,11 +245,14 @@ internal class RelaySyncClient(
                     items.add(PulledItem(fid, bytes))
                 }
             }
-            val headSeq = json.optLong("head_seq", since)
-            scopeCursors[scopeTag] = maxOf(headSeq, since)
-            if (!json.optBoolean("has_more", false)) break
+            if (!json.optBoolean("has_more", false)) {
+                val headSeq = json.optLong("head_seq", since)
+                scopeCursors[scopeTag] = maxOf(headSeq, since)
+                scopeMirrors[scopeTag] = working
+                break
+            }
         }
-        return PullBatch(items, present)
+        return PullBatch(items, working.presentIds())
     }
 
     fun getBlob(scopeTag: String, fileId: String): ByteArray {
@@ -229,6 +268,10 @@ internal class RelaySyncClient(
         val path = "/v1/chains/$chainTag/scopes/$scopeTag/ops"
         val body = JSONObject().put("file_ids", ids).toString().toByteArray()
         val (status, _) = signedRequest("DELETE", path, "", body)
+        if (status in 200..299) {
+            val removed = ids.toHashSet()
+            scopeMirrors[scopeTag]?.files?.values?.removeAll(removed)
+        }
         if (status !in 200..299 && status != 404) {
             throw SyncStorageUnavailable("Relay remove failed ($status).")
         }

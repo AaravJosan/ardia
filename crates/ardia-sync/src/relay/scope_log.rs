@@ -5,7 +5,7 @@ use base64::engine::general_purpose::STANDARD;
 use reqwest::Method;
 use serde::Deserialize;
 
-use super::{PushReply, Relay, RelayError, classify_error, sha256_hex};
+use super::{PushReply, Relay, RelayError, ScopeMirror, classify_error, sha256_hex};
 
 pub struct PullResult {
     pub fetched: Vec<(String, Vec<u8>)>,
@@ -85,6 +85,23 @@ impl Relay {
         if matches!(pushed, Ok(_) | Err(RelayError::SeqReused { .. })) {
             self.state.lock().unresolved_uploads.remove(scope_tag);
         }
+        if let Ok(reply) = &pushed {
+            let mut st = self.state.lock();
+            if let Some(prev) = st.scope_cursors.get(scope_tag).copied() {
+                if reply.server_seq == prev + 1 {
+                    st.scope_cursors
+                        .insert(scope_tag.to_owned(), reply.server_seq);
+                    if let Some(mirror) = st.scope_mirrors.get_mut(scope_tag) {
+                        mirror.files.insert(reply.server_seq, reply.file_id.clone());
+                        mirror.ws_pending.remove(&reply.server_seq);
+                    }
+                } else if reply.server_seq > prev + 1
+                    && let Some(mirror) = st.scope_mirrors.get_mut(scope_tag)
+                {
+                    mirror.dirty = true;
+                }
+            }
+        }
         pushed.map(|reply| reply.file_id)
     }
 
@@ -127,15 +144,57 @@ impl Relay {
         Err(err)
     }
 
+    fn try_ws_fast_pull(
+        &self,
+        scope_tag: &str,
+        known_ids: &std::collections::HashSet<String>,
+    ) -> Option<PullResult> {
+        if !self.ws_connected() {
+            return None;
+        }
+        let mut st = self.state.lock();
+        let mut cursor = *st.scope_cursors.get(scope_tag)?;
+        let mirror = st.scope_mirrors.get_mut(scope_tag)?;
+        if mirror.dirty {
+            return None;
+        }
+        let mut fetched = Vec::new();
+        while let Some((&seq, _)) = mirror.ws_pending.first_key_value() {
+            if seq <= cursor {
+                mirror.ws_pending.pop_first();
+                continue;
+            }
+            if seq != cursor + 1 {
+                mirror.dirty = true;
+                return None;
+            }
+            let (seq, (file_id, bytes)) = mirror.ws_pending.pop_first()?;
+            cursor = seq;
+            mirror.files.insert(seq, file_id.clone());
+            if !known_ids.contains(&file_id) {
+                fetched.push((file_id, bytes));
+            }
+        }
+        let present = mirror.present_ids();
+        st.scope_cursors.insert(scope_tag.to_owned(), cursor);
+        Some(PullResult { fetched, present })
+    }
+
     pub fn pull_scope(
         &self,
         scope_tag: &str,
         known_ids: &std::collections::HashSet<String>,
     ) -> Result<PullResult, RelayError> {
-        let mut since = 0i64;
-        let mut epoch = self.state.lock().log_epoch;
+        if let Some(fast) = self.try_ws_fast_pull(scope_tag, known_ids) {
+            return Ok(fast);
+        }
+        let (mut since, mut epoch, mut working) = {
+            let st = self.state.lock();
+            let saved = st.scope_cursors.get(scope_tag).copied().unwrap_or(0);
+            let working = st.scope_mirrors.get(scope_tag).cloned().unwrap_or_default();
+            (saved, st.log_epoch, working)
+        };
         let mut fetched: Vec<(String, Vec<u8>)> = Vec::new();
-        let mut present: Vec<String> = Vec::new();
         let path = format!("/v1/chains/{}/scopes/{scope_tag}/ops", self.chain_tag);
 
         loop {
@@ -148,12 +207,15 @@ impl Relay {
                 let err = classify_error(resp.status, &resp.body, &resp.retry_after);
                 match err {
                     RelayError::EpochChanged { log_epoch } => {
-                        self.state.lock().log_epoch = Some(log_epoch);
-                        self.state.lock().scope_cursors.remove(scope_tag);
+                        let mut st = self.state.lock();
+                        st.log_epoch = Some(log_epoch);
+                        st.scope_cursors.remove(scope_tag);
+                        st.scope_mirrors.remove(scope_tag);
+                        drop(st);
                         epoch = Some(log_epoch);
                         since = 0;
+                        working = ScopeMirror::default();
                         fetched.clear();
-                        present.clear();
                         continue;
                     }
                     RelayError::CatchUpRequired {
@@ -161,12 +223,15 @@ impl Relay {
                         floor_seq,
                         ..
                     } => {
+                        let floor = floor_seq as i64;
+                        working.floor_seq = floor;
+                        working.files.retain(|&seq, _| seq > floor);
+                        working.snapshot_id = Some(snap_id.clone());
                         if !known_ids.contains(&snap_id) {
                             let bytes = self.get_blob(scope_tag, &snap_id)?;
-                            fetched.push((snap_id.clone(), bytes));
+                            fetched.push((snap_id, bytes));
                         }
-                        present.push(snap_id);
-                        since = floor_seq as i64;
+                        since = floor;
                         continue;
                     }
                     other => return Err(other),
@@ -175,15 +240,20 @@ impl Relay {
             let reply: PullReply =
                 serde_json::from_slice(&resp.body).map_err(|_| RelayError::Invalid)?;
             self.state.lock().log_epoch = Some(reply.log_epoch);
-            if let Some(snap_id) = reply.snapshot_id.as_ref() {
-                present.push(snap_id.clone());
-                if !known_ids.contains(snap_id) && !fetched.iter().any(|(id, _)| id == snap_id) {
-                    let bytes = self.get_blob(scope_tag, snap_id)?;
-                    fetched.push((snap_id.clone(), bytes));
-                }
+            if reply.floor_seq > working.floor_seq {
+                working.floor_seq = reply.floor_seq;
+                working.files.retain(|&seq, _| seq > reply.floor_seq);
+            }
+            working.snapshot_id = reply.snapshot_id.clone();
+            if let Some(snap_id) = reply.snapshot_id.as_ref()
+                && !known_ids.contains(snap_id)
+                && !fetched.iter().any(|(id, _)| id == snap_id)
+            {
+                let bytes = self.get_blob(scope_tag, snap_id)?;
+                fetched.push((snap_id.clone(), bytes));
             }
             for op in &reply.ops {
-                present.push(op.file_id.clone());
+                working.files.insert(op.server_seq, op.file_id.clone());
                 since = since.max(op.server_seq);
                 if known_ids.contains(&op.file_id) {
                     continue;
@@ -203,14 +273,23 @@ impl Relay {
                 fetched.push((op.file_id.clone(), bytes));
             }
             if !reply.has_more {
-                self.state
-                    .lock()
-                    .scope_cursors
-                    .insert(scope_tag.to_owned(), reply.head_seq.max(since));
-                break;
+                let final_cursor = reply.head_seq.max(since);
+                let present = working.present_ids();
+                let mut st = self.state.lock();
+                if let Some(existing) = st.scope_mirrors.get(scope_tag) {
+                    for (&seq, entry) in &existing.ws_pending {
+                        if seq > final_cursor {
+                            working.ws_pending.insert(seq, entry.clone());
+                        }
+                    }
+                }
+                working.ws_pending.retain(|&seq, _| seq > final_cursor);
+                working.dirty = false;
+                st.scope_cursors.insert(scope_tag.to_owned(), final_cursor);
+                st.scope_mirrors.insert(scope_tag.to_owned(), working);
+                return Ok(PullResult { fetched, present });
             }
         }
-        Ok(PullResult { fetched, present })
     }
 
     pub fn get_blob(&self, scope_tag: &str, file_id: &str) -> Result<Vec<u8>, RelayError> {

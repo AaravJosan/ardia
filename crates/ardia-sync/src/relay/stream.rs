@@ -93,11 +93,12 @@ pub(super) async fn wait_or_stop(
     let _ = tokio::time::timeout(duration, notified).await;
 }
 
-struct ConnectedGuard<'a>(&'a AtomicBool);
+struct ConnectedGuard<'a>(&'a Relay);
 
 impl Drop for ConnectedGuard<'_> {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+        self.0.ws_connected.store(false, Ordering::Release);
+        self.0.mark_all_scopes_dirty();
     }
 }
 
@@ -114,7 +115,7 @@ pub(super) fn run_ws_session(
         return WsOutcome::ConnectFailed;
     };
     relay.ws_connected.store(true, Ordering::Release);
-    let _connected = ConnectedGuard(&relay.ws_connected);
+    let _connected = ConnectedGuard(relay);
     let mut last_ping = Instant::now();
     while !stop.load(Ordering::Acquire) {
         match ws.read() {
@@ -123,24 +124,57 @@ pub(super) fn run_ws_session(
                     match event {
                         StreamEvent::Op {
                             scope_tag,
+                            server_seq,
                             file_id,
                             inline_b64,
                             ..
                         } => {
-                            if let Some(b64) = inline_b64
-                                && let Ok(bytes) = STANDARD.decode(&b64)
+                            let decoded = inline_b64
+                                .as_deref()
+                                .and_then(|b64| STANDARD.decode(b64).ok());
                             {
                                 let mut st = relay.state.lock();
-                                if st.inline_cache.len() < 128 {
-                                    st.inline_cache.insert((scope_tag, file_id), bytes);
+                                match decoded {
+                                    Some(bytes) => {
+                                        if st.inline_cache.len() < 128 {
+                                            st.inline_cache.insert(
+                                                (scope_tag.clone(), file_id.clone()),
+                                                bytes.clone(),
+                                            );
+                                        }
+                                        if let Some(mirror) = st.scope_mirrors.get_mut(&scope_tag) {
+                                            if mirror.ws_pending.len() < 64 {
+                                                mirror
+                                                    .ws_pending
+                                                    .insert(server_seq, (file_id, bytes));
+                                            } else {
+                                                mirror.dirty = true;
+                                            }
+                                        }
+                                    }
+                                    None => {
+                                        if let Some(mirror) = st.scope_mirrors.get_mut(&scope_tag) {
+                                            mirror.dirty = true;
+                                        }
+                                    }
                                 }
                             }
                             on_wake();
                         }
-                        StreamEvent::Compacted { .. } | StreamEvent::KeyRotated { .. } => {
+                        StreamEvent::Compacted { scope_tag, .. } => {
+                            if let Some(mirror) =
+                                relay.state.lock().scope_mirrors.get_mut(&scope_tag)
+                            {
+                                mirror.dirty = true;
+                            }
+                            on_wake();
+                        }
+                        StreamEvent::KeyRotated { .. } | StreamEvent::Hello { .. } => {
+                            relay.mark_all_scopes_dirty();
                             on_wake();
                         }
                         StreamEvent::Revoked => {
+                            relay.mark_all_scopes_dirty();
                             on_wake();
                             let _ = ws.close(None);
                             return WsOutcome::Revoked;
@@ -149,7 +183,6 @@ pub(super) fn run_ws_session(
                             let _ = ws.close(None);
                             return WsOutcome::Goaway(jitter_ms);
                         }
-                        StreamEvent::Hello { .. } => on_wake(),
                         StreamEvent::Pong { .. } => {}
                     }
                 }
@@ -163,7 +196,7 @@ pub(super) fn run_ws_session(
                 if err.kind() == std::io::ErrorKind::WouldBlock
                     || err.kind() == std::io::ErrorKind::TimedOut =>
             {
-                if last_ping.elapsed() >= Duration::from_secs(25) {
+                if last_ping.elapsed() >= Duration::from_secs(45) {
                     last_ping = Instant::now();
                     if ws
                         .send(Message::Text("{\"type\":\"ping\"}".into()))
@@ -228,6 +261,7 @@ fn connect_ws(
     let host = url.host_str().ok_or(RelayError::Invalid)?.to_owned();
     let port = url.port_or_known_default().ok_or(RelayError::Invalid)?;
     let tcp = TcpStream::connect((host.as_str(), port)).map_err(|_| RelayError::Unavailable)?;
+    let _ = tcp.set_nodelay(true);
     let _ = tcp.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = tcp.set_write_timeout(Some(Duration::from_secs(5)));
 

@@ -26,8 +26,29 @@ public final class RelaySyncClient: @unchecked Sendable {
   private var baseURL: String
   private var logEpoch: Int64?
   private var keyEpoch: Int64 = 1
+  private struct ScopeMirror {
+    var floorSeq: Int64 = 0
+    var snapshotID: String?
+    var files: [Int64: String] = [:]
+
+    func presentIDs() -> [String] {
+      var out: [String] = []
+      out.reserveCapacity(files.count + (snapshotID == nil ? 0 : 1))
+      if let snap = snapshotID {
+        out.append(snap)
+      }
+      for seq in files.keys.sorted() {
+        if let id = files[seq], id != snapshotID {
+          out.append(id)
+        }
+      }
+      return out
+    }
+  }
+
   private var clientSeqs: [String: Int64] = [:]
   private var scopeCursors: [String: Int64] = [:]
+  private var scopeMirrors: [String: ScopeMirror] = [:]
   private var inlineCache: [String: Data] = [:]
   private var streamTask: URLSessionWebSocketTask?
   private var streamStopped = false
@@ -154,7 +175,10 @@ public final class RelaySyncClient: @unchecked Sendable {
     }
     lock.withLock {
       if let ep = (json["log_epoch"] as? NSNumber)?.int64Value {
-        if let prev = logEpoch, prev != ep { scopeCursors.removeAll() }
+        if let prev = logEpoch, prev != ep {
+          scopeCursors.removeAll()
+          scopeMirrors.removeAll()
+        }
         logEpoch = ep
       }
       if let ke = (json["key_epoch"] as? NSNumber)?.int64Value { keyEpoch = ke }
@@ -208,10 +232,11 @@ public final class RelaySyncClient: @unchecked Sendable {
   }
 
   func pull(scopeTag: String, skipIDs: Set<String>, progress: @Sendable () throws -> Void) async throws -> PullResult {
-    var since: Int64 = 0
-    var epoch = lock.withLock { logEpoch }
+    let initial = lock.withLock { (scopeCursors[scopeTag] ?? 0, logEpoch, scopeMirrors[scopeTag] ?? ScopeMirror()) }
+    var since: Int64 = initial.0
+    var epoch = initial.1
+    var working = initial.2
     var items: [PulledItem] = []
-    var present: [String] = []
     let path = "/v1/chains/\(chainTag)/scopes/\(scopeTag)/ops"
 
     var restarted = false
@@ -230,21 +255,22 @@ public final class RelaySyncClient: @unchecked Sendable {
           lock.withLock {
             logEpoch = next
             scopeCursors.removeValue(forKey: scopeTag)
+            scopeMirrors.removeValue(forKey: scopeTag)
           }
           epoch = next
           since = 0
+          working = ScopeMirror()
           items.removeAll()
-          present.removeAll()
           continue
         case .catchUpRequired(let floorSeq, let snapID):
           guard floorSeq > since else { throw err }
-          if let snapID {
-            present.append(snapID)
-            if !skipIDs.contains(snapID) {
-              let bytes = try await getBlob(scopeTag: scopeTag, fileID: snapID)
-              try progress()
-              items.append(PulledItem(fileID: snapID, data: bytes))
-            }
+          working.floorSeq = floorSeq
+          working.files = working.files.filter { $0.key > floorSeq }
+          working.snapshotID = snapID
+          if let snapID, !skipIDs.contains(snapID) {
+            let bytes = try await getBlob(scopeTag: scopeTag, fileID: snapID)
+            try progress()
+            items.append(PulledItem(fileID: snapID, data: bytes))
           }
           since = floorSeq
           continue
@@ -258,21 +284,24 @@ public final class RelaySyncClient: @unchecked Sendable {
       if let ep = (json["log_epoch"] as? NSNumber)?.int64Value {
         lock.withLock { logEpoch = ep }
       }
-      if let snapID = json["snapshot_id"] as? String, !snapID.isEmpty {
-        present.append(snapID)
-        if !skipIDs.contains(snapID), !items.contains(where: { $0.fileID == snapID }) {
-          let bytes = try await getBlob(scopeTag: scopeTag, fileID: snapID)
-          try progress()
-          items.append(PulledItem(fileID: snapID, data: bytes))
-        }
+      let floorSeq = (json["floor_seq"] as? NSNumber)?.int64Value ?? 0
+      if floorSeq > working.floorSeq {
+        working.floorSeq = floorSeq
+        working.files = working.files.filter { $0.key > floorSeq }
+      }
+      let snapID = (json["snapshot_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      working.snapshotID = snapID
+      if let snapID, !skipIDs.contains(snapID), !items.contains(where: { $0.fileID == snapID }) {
+        let bytes = try await getBlob(scopeTag: scopeTag, fileID: snapID)
+        try progress()
+        items.append(PulledItem(fileID: snapID, data: bytes))
       }
       if let ops = json["ops"] as? [[String: Any]] {
         for op in ops {
           guard let fid = op["file_id"] as? String else { continue }
-          present.append(fid)
-          if let seq = (op["server_seq"] as? NSNumber)?.int64Value {
-            since = max(since, seq)
-          }
+          let seq = (op["server_seq"] as? NSNumber)?.int64Value ?? since
+          working.files[seq] = fid
+          since = max(since, seq)
           if skipIDs.contains(fid) { continue }
           let cached = lock.withLock { inlineCache.removeValue(forKey: "\(scopeTag)/\(fid)") }
           let bytes: Data
@@ -287,12 +316,17 @@ public final class RelaySyncClient: @unchecked Sendable {
           items.append(PulledItem(fileID: fid, data: bytes))
         }
       }
-      let headSeq = (json["head_seq"] as? NSNumber)?.int64Value ?? since
-      lock.withLock { scopeCursors[scopeTag] = max(headSeq, since) }
-      if !(json["has_more"] as? Bool ?? false) { break }
+      if !(json["has_more"] as? Bool ?? false) {
+        let headSeq = (json["head_seq"] as? NSNumber)?.int64Value ?? since
+        let finalMirror = working
+        lock.withLock {
+          scopeCursors[scopeTag] = max(headSeq, since)
+          scopeMirrors[scopeTag] = finalMirror
+        }
+        return PullResult(items: items, present: finalMirror.presentIDs())
+      }
       guard since > previous else { throw RelaySyncError.invalidResponse }
     }
-    return PullResult(items: items, present: present)
   }
 
   public func getBlob(scopeTag: String, fileID: String) async throws -> Data {
@@ -311,6 +345,10 @@ public final class RelaySyncClient: @unchecked Sendable {
     let (status, data, retry) = try await signedRequest(method: "DELETE", path: path, query: "", body: body)
     guard (200...299).contains(status) else {
       throw classifyError(status: status, data: data, retryAfter: retry)
+    }
+    let removed = Set(fileIDs)
+    lock.withLock {
+      scopeMirrors[scopeTag]?.files = scopeMirrors[scopeTag]?.files.filter { !removed.contains($0.value) } ?? [:]
     }
   }
 

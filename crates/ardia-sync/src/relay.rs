@@ -2,7 +2,7 @@ mod chain;
 mod scope_log;
 mod stream;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -79,6 +79,8 @@ pub enum RelayError {
     PairingExpired,
     #[error("The sync relay no longer has that item.")]
     NotFound,
+    #[error("An active Ardia Sync subscription is required to upload changes.")]
+    PaymentRequired,
 }
 
 impl From<RelayError> for TransportError {
@@ -160,14 +162,41 @@ pub enum StreamEvent {
     },
 }
 
+#[derive(Default, Clone)]
+pub(super) struct ScopeMirror {
+    pub(super) floor_seq: i64,
+    pub(super) snapshot_id: Option<String>,
+    pub(super) files: BTreeMap<i64, String>,
+    pub(super) ws_pending: BTreeMap<i64, (String, Vec<u8>)>,
+    pub(super) dirty: bool,
+}
+
+impl ScopeMirror {
+    pub(super) fn present_ids(&self) -> Vec<String> {
+        let mut out =
+            Vec::with_capacity(self.files.len() + usize::from(self.snapshot_id.is_some()));
+        if let Some(snap) = &self.snapshot_id {
+            out.push(snap.clone());
+        }
+        for id in self.files.values() {
+            if self.snapshot_id.as_deref() != Some(id.as_str()) {
+                out.push(id.clone());
+            }
+        }
+        out
+    }
+}
+
 struct CursorState {
     log_epoch: Option<i64>,
     key_epoch: i64,
     scope_cursors: HashMap<String, i64>,
+    scope_mirrors: HashMap<String, ScopeMirror>,
     client_seqs: HashMap<String, i64>,
     unresolved_uploads: HashMap<String, Upload>,
     inline_cache: HashMap<(String, String), Vec<u8>>,
     relay_url: String,
+    entitlement_token: Option<String>,
 }
 
 pub struct Relay {
@@ -220,10 +249,12 @@ impl Relay {
                 log_epoch: None,
                 key_epoch: 1,
                 scope_cursors: HashMap::new(),
+                scope_mirrors: HashMap::new(),
                 client_seqs: HashMap::new(),
                 unresolved_uploads: HashMap::new(),
                 inline_cache: HashMap::new(),
                 relay_url: base_url.trim_end_matches('/').to_owned(),
+                entitlement_token: None,
             }),
             ws_connected: AtomicBool::new(false),
         }
@@ -231,6 +262,17 @@ impl Relay {
 
     pub fn ws_connected(&self) -> bool {
         self.ws_connected.load(Ordering::Acquire)
+    }
+
+    pub fn set_entitlement_token(&self, token: Option<String>) {
+        self.state.lock().entitlement_token = token.filter(|t| !t.is_empty());
+    }
+
+    pub fn mark_all_scopes_dirty(&self) {
+        let mut st = self.state.lock();
+        for mirror in st.scope_mirrors.values_mut() {
+            mirror.dirty = true;
+        }
     }
 
     pub fn public_key_b64(&self) -> String {
@@ -265,6 +307,12 @@ impl Relay {
             serde_json::to_vec(&json!({ "file_ids": ids })).map_err(|_| RelayError::Invalid)?;
         let resp = self.signed_request(Method::DELETE, &path, "", body, &[], None)?;
         if resp.status.is_success() {
+            let mut st = self.state.lock();
+            if let Some(mirror) = st.scope_mirrors.get_mut(scope_tag) {
+                mirror
+                    .files
+                    .retain(|_, fid| !ids.iter().any(|id| id == fid));
+            }
             Ok(())
         } else {
             Err(classify_error(resp.status, &resp.body, &resp.retry_after))
@@ -479,6 +527,7 @@ impl Relay {
         let ts = now_ms();
         let sig = self.sign(method.as_str(), path, ts, &body, override_key);
         let device_id = self.device_id.clone();
+        let entitlement = self.state.lock().entitlement_token.clone();
         let extra_owned: Vec<(String, String)> = extra
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -491,6 +540,9 @@ impl Relay {
                 .header("x-ardia-device", device_id)
                 .header("x-ardia-timestamp", ts.to_string())
                 .header("x-ardia-signature", sig);
+            if let Some(token) = entitlement {
+                req = req.header("x-ardia-entitlement", token);
+            }
             for (k, v) in extra_owned {
                 req = req.header(k, v);
             }
@@ -537,6 +589,7 @@ fn classify_error(status: StatusCode, body: &[u8], retry_after: &Option<u64>) ->
     let code = val.get("error").and_then(Value::as_str).unwrap_or("");
     match (status, code) {
         (StatusCode::UNAUTHORIZED, _) => RelayError::Unauthorized,
+        (StatusCode::PAYMENT_REQUIRED, _) => RelayError::PaymentRequired,
         (StatusCode::NOT_FOUND, "chain_not_found") => RelayError::ChainMissing,
         (StatusCode::NOT_FOUND, "not_found") => RelayError::NotFound,
         (StatusCode::PAYLOAD_TOO_LARGE, _) => RelayError::QuotaExceeded,
@@ -1076,5 +1129,119 @@ mod tests {
         ));
         serving.join().unwrap();
         assert_eq!(woken.load(Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn pull_scope_advances_cursor_incrementally_and_uses_zero_http_for_ws_inline_ops() {
+        let calls = AtomicUsize::new(0);
+        let stub = StubRelay::scripted(move |seen| {
+            if !seen.is("GET", "/ops") {
+                return None;
+            }
+            let call = calls.fetch_add(1, Ordering::AcqRel);
+            Some(match call {
+                0 => Reply::Json(
+                    200,
+                    json!({
+                        "log_epoch": 1, "head_seq": 2, "floor_seq": 0, "snapshot_seq": 0,
+                        "server_time_ms": 0, "has_more": false,
+                        "ops": [
+                            {
+                                "server_seq": 1, "file_id": "aaaaaaaaaaaaaaaaaaaaaaaa11",
+                                "device_id": "other", "client_seq": 1, "sha256": "",
+                                "size_bytes": 1, "key_epoch": 1, "created_at_ms": 0,
+                                "inline_b64": "YQ==",
+                            },
+                            {
+                                "server_seq": 2, "file_id": "bbbbbbbbbbbbbbbbbbbbbbbb22",
+                                "device_id": "other", "client_seq": 2, "sha256": "",
+                                "size_bytes": 1, "key_epoch": 1, "created_at_ms": 0,
+                                "inline_b64": "Yg==",
+                            }
+                        ],
+                    }),
+                ),
+                _ => Reply::Json(
+                    200,
+                    json!({
+                        "log_epoch": 1, "head_seq": 3, "floor_seq": 0, "snapshot_seq": 0,
+                        "server_time_ms": 0, "has_more": false,
+                        "ops": [
+                            {
+                                "server_seq": 3, "file_id": "cccccccccccccccccccccccc33",
+                                "device_id": "other", "client_seq": 3, "sha256": "",
+                                "size_bytes": 1, "key_epoch": 1, "created_at_ms": 0,
+                                "inline_b64": "Yw==",
+                            }
+                        ],
+                    }),
+                ),
+            })
+        });
+        let relay = client(&stub.url);
+        let mut known = std::collections::HashSet::new();
+        let first = relay.pull_scope(SCOPE, &known).unwrap();
+        assert_eq!(first.fetched.len(), 2);
+        assert_eq!(
+            first.present,
+            ["aaaaaaaaaaaaaaaaaaaaaaaa11", "bbbbbbbbbbbbbbbbbbbbbbbb22"]
+        );
+        for (id, _) in &first.fetched {
+            known.insert(id.clone());
+        }
+
+        let second = relay.pull_scope(SCOPE, &known).unwrap();
+        assert_eq!(
+            second.fetched,
+            vec![("cccccccccccccccccccccccc33".to_owned(), b"c".to_vec())]
+        );
+        assert_eq!(
+            second.present,
+            [
+                "aaaaaaaaaaaaaaaaaaaaaaaa11",
+                "bbbbbbbbbbbbbbbbbbbbbbbb22",
+                "cccccccccccccccccccccccc33",
+            ]
+        );
+        let gets = stub.seen("GET", "/ops");
+        assert_eq!(gets.len(), 2);
+        assert!(
+            gets[0].query.contains("since=0"),
+            "first: {}",
+            gets[0].query
+        );
+        assert!(
+            gets[1].query.contains("since=2"),
+            "second: {}",
+            gets[1].query
+        );
+        for (id, _) in &second.fetched {
+            known.insert(id.clone());
+        }
+
+        relay.ws_connected.store(true, Ordering::Release);
+        {
+            let mut st = relay.state.lock();
+            st.scope_mirrors
+                .get_mut(SCOPE)
+                .unwrap()
+                .ws_pending
+                .insert(4, ("dddddddddddddddddddddddd44".to_owned(), b"d".to_vec()));
+        }
+        let fast = relay.pull_scope(SCOPE, &known).unwrap();
+        assert_eq!(
+            fast.fetched,
+            vec![("dddddddddddddddddddddddd44".to_owned(), b"d".to_vec())]
+        );
+        assert_eq!(
+            fast.present,
+            [
+                "aaaaaaaaaaaaaaaaaaaaaaaa11",
+                "bbbbbbbbbbbbbbbbbbbbbbbb22",
+                "cccccccccccccccccccccccc33",
+                "dddddddddddddddddddddddd44",
+            ]
+        );
+        assert_eq!(stub.seen("GET", "/ops").len(), 2);
     }
 }
