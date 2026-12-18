@@ -35,7 +35,7 @@ nonisolated public struct PageSummaryOutline: Equatable, Sendable {
 
   public init(_ text: String, finished: Bool, format: Format = .written) {
     switch format {
-    case .written: self.init(finished ? text : Self.wholeLines(text))
+    case .written: self.init(finished ? text : Self.streaming(text))
     case .excerpts: self.init(excerpts: text)
     }
   }
@@ -105,6 +105,35 @@ nonisolated public struct PageSummaryOutline: Equatable, Sendable {
     let lines = unrun(text)
     guard let end = lines.lastIndex(where: \.isNewline) else { return "" }
     return String(lines[..<end])
+  }
+
+  public static func streaming(_ text: String) -> String {
+    let normalized = unrun(text)
+    guard let end = normalized.lastIndex(where: \.isNewline) else {
+      return streamingTail(normalized) ?? ""
+    }
+    let completed = String(normalized[..<end])
+    let tail = String(normalized[normalized.index(after: end)...])
+    guard let live = streamingTail(tail) else { return completed }
+    return completed.isEmpty ? live : completed + "\n" + live
+  }
+
+  static func streamingTail(_ raw: String) -> String? {
+    let line = raw.trimmingCharacters(in: .whitespaces)
+    guard !line.isEmpty else { return nil }
+    if line.hasPrefix(leadMark) {
+      let body = clean(String(line.dropFirst(leadMark.count)))
+      return body.isEmpty ? nil : line
+    }
+    if let body = bulletBody(line) {
+      let fields = body.split(separator: fieldSeparator, maxSplits: 2, omittingEmptySubsequences: false)
+      guard fields.count >= 3, !clean(String(fields[2])).isEmpty else { return nil }
+      return line
+    }
+    if line.hasPrefix("-") || line.hasPrefix("•") || line.hasPrefix("*") || line == "=" || line.contains(fieldSeparator) {
+      return nil
+    }
+    return clean(line).isEmpty ? nil : line
   }
 
   static func unrun(_ text: String) -> String {

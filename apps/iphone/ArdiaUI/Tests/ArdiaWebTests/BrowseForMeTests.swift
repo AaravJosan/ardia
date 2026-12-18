@@ -70,6 +70,23 @@ import Testing
     liveFlag = true
     #expect(wired.availability() == nil)
   }
+
+  @Test func `streaming outline shows live lead and complete bullet headers immediately`() {
+    let leadPartial = PageSummaryOutline("= The article argues that", finished: false)
+    #expect(leadPartial.lead == "The article argues that")
+    #expect(leadPartial.rows.isEmpty)
+
+    let partialHeader = PageSummaryOutline("= Lead sentence.\n- bolt | Spe", finished: false)
+    #expect(partialHeader.lead == "Lead sentence.")
+    #expect(partialHeader.rows.isEmpty)
+
+    let liveBullet = PageSummaryOutline("= Lead sentence.\n- bolt | Speed | Loads in half the", finished: false)
+    #expect(liveBullet.lead == "Lead sentence.")
+    #expect(liveBullet.rows.count == 1)
+    #expect(liveBullet.rows[0].symbol == "bolt")
+    #expect(liveBullet.rows[0].label == "Speed")
+    #expect(liveBullet.rows[0].info == "Loads in half the")
+  }
 }
 
 @Suite struct PagePinchTests {

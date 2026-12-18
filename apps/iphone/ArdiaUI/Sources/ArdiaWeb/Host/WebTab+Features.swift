@@ -41,6 +41,7 @@ extension WebTab {
     summaryTask?.cancel()
     state.reader = nil
     state.summary = nil
+    state.summarySnapshot = nil
     state.loginOffer = nil
     loginArmed.documentChanged()
     state.isDesktopSite = desktopSite(for: webView?.url)

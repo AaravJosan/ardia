@@ -134,6 +134,7 @@ struct DuoBrowsing: View {
       let page = tab.state
       SummaryStage(
         phase: summary, title: page.title, host: page.barHost, isPrivate: page.isPrivate,
+        snapshot: page.summarySnapshot, look: model.spaceLook,
         share: { text in TextShare.present(text) },
         close: { withAnimation(.smooth(duration: 0.45)) { tab.closeSummary() } }
       )
