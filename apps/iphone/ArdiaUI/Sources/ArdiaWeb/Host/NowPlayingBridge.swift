@@ -7,9 +7,11 @@ import MediaPlayer
 final class NowPlayingBridge {
   private weak var session: WebSession?
   private var targets: [(MPRemoteCommand, Any)] = []
+  private var audioCategoryConfigured = false
 
   init(session: WebSession) {
     self.session = session
+    configureAudioSessionIfNeeded()
     let center = MPRemoteCommandCenter.shared()
     bind(center.playCommand, .play)
     bind(center.pauseCommand, .pause)
@@ -22,12 +24,13 @@ final class NowPlayingBridge {
     for (command, target) in targets { command.removeTarget(target) }
   }
 
-  func activateAudioSessionIfNeeded() {
+  func configureAudioSessionIfNeeded() {
+    guard !audioCategoryConfigured else { return }
     let audio = AVAudioSession.sharedInstance()
     if audio.category != .playback {
       try? audio.setCategory(.playback, mode: .default)
     }
-    try? audio.setActive(true)
+    audioCategoryConfigured = true
   }
 
   func update() {
@@ -45,7 +48,7 @@ final class NowPlayingBridge {
     }
     let isPlaying = media.state == .playing
     if isPlaying {
-      activateAudioSessionIfNeeded()
+      configureAudioSessionIfNeeded()
     }
     var values: [String: Any] = [
       MPMediaItemPropertyTitle: media.title.isEmpty ? tab.state.barHost : media.title,

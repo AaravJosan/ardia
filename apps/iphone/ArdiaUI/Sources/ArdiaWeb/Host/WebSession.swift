@@ -207,7 +207,7 @@ public final class WebSession {
     guard mediaPreferences.keepsPlaying else { return }
     if mediaTabs.contains(where: { $0.state.media?.state == .playing }) {
       if nowPlaying == nil { nowPlaying = NowPlayingBridge(session: self) }
-      nowPlaying?.activateAudioSessionIfNeeded()
+      nowPlaying?.configureAudioSessionIfNeeded()
       nowPlaying?.update()
     }
     let deadline = (Date().timeIntervalSince1970 + 1.5) * 1000

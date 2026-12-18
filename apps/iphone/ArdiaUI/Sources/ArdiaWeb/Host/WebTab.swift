@@ -291,15 +291,7 @@ public final class WebTab: NSObject {
   }
 
   public func captureLiveSnapshot() {
-    guard !isPeek, let webView, webView.bounds.width > 0, webView.bounds.height > 0 else { return }
-    let format = UIGraphicsImageRendererFormat()
-    format.opaque = true
-    let scale = webView.traitCollection.displayScale > 0 ? webView.traitCollection.displayScale : 3
-    format.scale = min(scale, CGFloat(TabSnapshotStore.pixelWidth) / webView.bounds.width)
-    let image = UIGraphicsImageRenderer(size: webView.bounds.size, format: format).image { _ in
-      webView.drawHierarchy(in: webView.bounds, afterScreenUpdates: false)
-    }
-    session?.snapshots.store(image, for: id, isPrivate: isPrivate)
+    captureSnapshot()
   }
 
   func captureSnapshot() {
@@ -311,15 +303,11 @@ public final class WebTab: NSObject {
     let id = id
     session?.snapshots.expectCapture(for: id)
     webView.takeSnapshot(with: configuration) { [weak self] image, _ in
-      guard let self else { return }
-      if let image {
-        self.session?.snapshots.store(image, for: id, isPrivate: self.isPrivate)
-      } else {
-        self.captureLiveSnapshot()
-        if self.session?.snapshots.image(for: id) == nil {
-          self.session?.snapshots.captureFailed(for: id)
-        }
+      guard let self, let image else {
+        self?.session?.snapshots.captureFailed(for: id)
+        return
       }
+      self.session?.snapshots.store(image, for: id, isPrivate: self.isPrivate)
     }
   }
 
@@ -761,6 +749,7 @@ extension WebTab: WKNavigationDelegate {
     endRefreshIfDue()
     session?.pageCommitted(self)
     session?.commitNavigation(self, navigationId: navigationCounter, transition: transition)
+    scheduleSnapshot()
   }
 
   public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
