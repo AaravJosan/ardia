@@ -423,16 +423,18 @@ struct TransactionHandoff {
     changed: Condvar,
 }
 
-impl Default for TransactionHandoff {
-    fn default() -> Self {
+impl TransactionHandoff {
+    fn new(deferred: bool) -> Self {
         Self {
-            state: Mutex::new(HandoffState::Waiting),
+            state: Mutex::new(if deferred {
+                HandoffState::HandedOff
+            } else {
+                HandoffState::Waiting
+            }),
             changed: Condvar::new(),
         }
     }
-}
 
-impl TransactionHandoff {
     fn mark_ready(&self) -> bool {
         let mut state = self.state.lock();
         if *state == HandoffState::HandedOff {
@@ -451,7 +453,7 @@ impl TransactionHandoff {
     fn wait_for_ready(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut state = self.state.lock();
-        while *state == HandoffState::Waiting && !timeout.is_zero() {
+        while *state == HandoffState::Waiting {
             if self.changed.wait_until(&mut state, deadline).timed_out() {
                 break;
             }
@@ -900,7 +902,7 @@ pub struct MetalRenderer {
     transaction_presents_handed_off: u64,
     display_refresh_interval: f64,
     display_time_observer: Option<DisplayTimeObserver>,
-    native_motion: bool,
+    defer_until_rendered: bool,
     deferred_present_ready: Option<DeferredPresentReady>,
     deferred_present: Option<DeferredPresent>,
     composited_targets: Vec<CompositedTarget>,
@@ -1273,7 +1275,7 @@ impl MetalRenderer {
             transaction_presents_handed_off: 0,
             display_refresh_interval: 0.,
             display_time_observer: None,
-            native_motion: false,
+            defer_until_rendered: false,
             deferred_present_ready: None,
             deferred_present: None,
             composited_targets: Vec::new(),
@@ -1387,23 +1389,8 @@ impl MetalRenderer {
 
     pub fn set_presents_with_transaction(&mut self, presents_with_transaction: bool) {
         self.presents_with_transaction = presents_with_transaction;
-        if !self.native_motion
-            && let Some(layer) = &self.layer
-        {
-            layer.setPresentsWithTransaction(presents_with_transaction);
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    #[allow(missing_docs)]
-    pub fn set_native_motion(&mut self, active: bool) {
-        if self.native_motion == active {
-            return;
-        }
-        self.native_motion = active;
         if let Some(layer) = &self.layer {
-            layer.setPresentsWithTransaction(active || self.presents_with_transaction);
-            layer.setDisplaySyncEnabled(!active);
+            layer.setPresentsWithTransaction(presents_with_transaction);
         }
     }
 
@@ -1567,8 +1554,7 @@ impl MetalRenderer {
         );
         let format = texture.pixelFormat();
 
-        let transactional = self.presents_with_transaction || self.native_motion;
-        let use_shared_event = !transactional && self.frame_tap.is_none();
+        let use_shared_event = !self.presents_with_transaction && self.frame_tap.is_none();
         let command_buffer = match self.render_frame_inner(
             scene,
             &texture,
@@ -1614,7 +1600,7 @@ impl MetalRenderer {
             observer.submitted.set(Some(drawable.drawableID()));
             unsafe { drawable.addPresentedHandler(RcBlock::as_ptr(&observer.handler)) };
         }
-        if transactional {
+        if self.presents_with_transaction {
             self.present_in_transaction(&command_buffer, drawable, composited, layer, layer_opaque);
         } else {
             set_layer_opacity(&layer, layer_opaque);
@@ -1639,12 +1625,12 @@ impl MetalRenderer {
         layer: Retained<CAMetalLayer>,
         layer_opaque: bool,
     ) {
-        let handoff = Arc::new(TransactionHandoff::default());
         let ready = self.deferred_present_ready.clone();
         let presents_itself = ready
             .is_none()
             .then(|| (drawable.clone(), composited.clone()));
-        let wait_for_pixels = self.native_motion && ready.is_some();
+        let wait_for_pixels = self.defer_until_rendered && ready.is_some();
+        let handoff = Arc::new(TransactionHandoff::new(wait_for_pixels));
         let on_ready = {
             let handoff = handoff.clone();
             RcBlock::new(
@@ -1673,15 +1659,12 @@ impl MetalRenderer {
             }
         }
         command_buffer.commit();
-        let wait = if wait_for_pixels {
-            Duration::ZERO
-        } else {
-            transaction_schedule_wait(
+        if !wait_for_pixels
+            && handoff.wait_for_ready(transaction_schedule_wait(
                 self.deferred_present_ready.is_some(),
                 self.display_refresh_interval,
-            )
-        };
-        if handoff.wait_for_ready(wait) {
+            ))
+        {
             set_layer_opacity(&layer, layer_opaque);
             drawable.present();
             for drawable in &composited {
@@ -1734,6 +1717,11 @@ impl MetalRenderer {
             ),
         });
         submitted
+    }
+
+    #[allow(missing_docs)]
+    pub fn set_defer_until_rendered(&mut self, defer: bool) {
+        self.defer_until_rendered = defer;
     }
 
     #[allow(missing_docs)]

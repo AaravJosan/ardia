@@ -25,9 +25,9 @@ use core_foundation::base::{CFRelease, CFTypeRef};
 use core_foundation_sys::base::{CFEqual, CFIndex, kCFAllocatorDefault};
 use core_foundation_sys::number::{CFBooleanGetValue, CFBooleanRef};
 use core_foundation_sys::runloop::{
-    CFRunLoopActivity, CFRunLoopAddObserver, CFRunLoopGetMain, CFRunLoopObserverContext,
-    CFRunLoopObserverCreate, CFRunLoopObserverRef, CFRunLoopWakeUp, kCFRunLoopBeforeWaiting,
-    kCFRunLoopCommonModes,
+    CFRunLoopActivity, CFRunLoopAddObserver, CFRunLoopGetMain, CFRunLoopObserverCallBack,
+    CFRunLoopObserverContext, CFRunLoopObserverCreate, CFRunLoopObserverRef, CFRunLoopWakeUp,
+    kCFRunLoopBeforeWaiting, kCFRunLoopCommonModes,
 };
 use core_graphics::display::CGDirectDisplayID;
 use futures::channel::oneshot;
@@ -2253,10 +2253,6 @@ impl MacWindow {
         let material_changes = needs_full_layout
             || native_view_layout.changes_shown_materials(&this)
             || this.native_window().inLiveResize();
-        let native_motion = material_changes
-            && scene.traffic_lights.is_some()
-            && presentation == first_frame::Presentation::Normal;
-        this.renderer.set_native_motion(native_motion);
         if this.in_commit_frame
             && !material_changes
             && presentation == first_frame::Presentation::Normal
@@ -2280,13 +2276,13 @@ impl MacWindow {
         let onset = presents_material_changes && this.in_frame_callback;
         let mut restart_link = false;
         if presents_material_changes {
-            let can_detach = metal_frames
-                .as_ref()
-                .is_some_and(|frames| frames.supports_gesture_present());
-            if onset && (native_motion || !can_detach) {
+            if onset
+                && !metal_frames
+                    .as_ref()
+                    .is_some_and(|frames| frames.supports_gesture_present())
+            {
                 this.renderer.set_frame_drawable(None);
                 this.frame_drawable_discarded = true;
-                this.pending_material_motion = can_detach;
                 this.unpresented_frames = this.unpresented_frames.saturating_add(1);
                 return false;
             }
@@ -2341,6 +2337,11 @@ impl MacWindow {
         native_view_layout.apply_composited(&this, scene, composited.groups);
         native_views::update_background(&mut this, scene);
         native_views::scene_drawn(&mut this, scene);
+        this.renderer.set_defer_until_rendered(
+            material_changes
+                && scene.traffic_lights.is_some()
+                && presentation == first_frame::Presentation::Normal,
+        );
         this.renderer.set_composited_targets(composited.targets);
         if !presents_material_changes {
             let drew = self.present_and_place(this, drawable, scene, native_view_layout);
@@ -6022,18 +6023,21 @@ extern "C" fn release_weak_window_state(info: *const c_void) {
     }
 }
 
+fn observed_window(info: *mut c_void) -> Option<Rc<Mutex<MacWindowState>>> {
+    if info.is_null() {
+        return None;
+    }
+    let weak =
+        mem::ManuallyDrop::new(unsafe { Weak::from_raw(info.cast::<Mutex<MacWindowState>>()) });
+    weak.upgrade()
+}
+
 extern "C" fn commit_display_before_waiting(
     _observer: CFRunLoopObserverRef,
     _activity: CFRunLoopActivity,
     info: *mut c_void,
 ) {
-    if info.is_null() {
-        return;
-    }
-    let weak = unsafe { Weak::from_raw(info.cast::<Mutex<MacWindowState>>()) };
-    let state = weak.upgrade();
-    let _ = Weak::into_raw(weak);
-    let Some(state) = state else {
+    let Some(state) = observed_window(info) else {
         return;
     };
     let action = {
@@ -6065,7 +6069,10 @@ extern "C" fn commit_display_before_waiting(
     }
 }
 
-fn schedule_commit_display(window_state: &Rc<Mutex<MacWindowState>>) {
+fn schedule_before_ca_commit(
+    window_state: &Rc<Mutex<MacWindowState>>,
+    callback: CFRunLoopObserverCallBack,
+) -> bool {
     let info = Weak::into_raw(Rc::downgrade(window_state))
         .cast::<c_void>()
         .cast_mut();
@@ -6076,13 +6083,13 @@ fn schedule_commit_display(window_state: &Rc<Mutex<MacWindowState>>) {
         release: Some(release_weak_window_state),
         copyDescription: None,
     };
-    let scheduled = unsafe {
+    unsafe {
         let observer = CFRunLoopObserverCreate(
             kCFAllocatorDefault,
             kCFRunLoopBeforeWaiting,
             0,
             BEFORE_CA_COMMIT_ORDER,
-            commit_display_before_waiting,
+            callback,
             &mut context,
         );
         if observer.is_null() {
@@ -6095,8 +6102,11 @@ fn schedule_commit_display(window_state: &Rc<Mutex<MacWindowState>>) {
             CFRunLoopWakeUp(run_loop);
             true
         }
-    };
-    if !scheduled {
+    }
+}
+
+fn schedule_commit_display(window_state: &Rc<Mutex<MacWindowState>>) {
+    if !schedule_before_ca_commit(window_state, commit_display_before_waiting) {
         after_window_callbacks(window_state, |state| {
             let mut lock = state.lock();
             if lock.commit_request.observer_failed() {

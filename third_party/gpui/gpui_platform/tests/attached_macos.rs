@@ -3306,6 +3306,7 @@ mod macos {
         let mut params = window_params(None);
         params.titlebar = Some(gpui::TitlebarOptions {
             appears_transparent: true,
+            traffic_light_position: Some(point(px(18.), px(26.))),
             ..Default::default()
         });
         let window = platform
@@ -3342,23 +3343,23 @@ mod macos {
                 gpui::red(),
             ));
             scene.finish();
-            assert!(window.draw(&scene));
+            assert!(window.draw(&scene), "draw at {x}: {}", window.debug_state());
         };
-        for x in [-62, -32, -12, 9, -12, -32] {
+        let step = |x: i32| {
             let stall = gpui_macos::stall_gpu_queue(&*window).expect("a stalled GPU queue");
             let before = window_button_origins(ns_window);
             draw(x as f32);
             assert_eq!(window_button_origins(ns_window), before);
-            assert_eq!(modes(), (true, false), "during handoff at {x}");
+            assert_eq!(modes(), (false, true), "during handoff at {x}");
             stall.release();
-            assert!(run_main_queue_until(
-                || window.debug_state()["renderer"]["deferred_presents_pending"] == 0
-            ));
-            assert_eq!(
-                modes(),
-                (true, false),
-                "after the main queue presents at {x}"
-            );
+            gpui_macos::wait_for_last_frame(&*window).expect("rendered chrome");
+            let seen = buttons_seen_at(ns_window, BEFORE_GPUI_COMMIT, || {
+                assert!(run_main_queue_until(
+                    || window.debug_state()["renderer"]["deferred_presents_pending"] == 0
+                ));
+            });
+            assert_eq!(seen[0], before, "GPU completion moved the buttons at {x}");
+            assert_eq!(modes(), (false, true), "after presentation at {x}");
             let [(close, _), _, (green, _)] = window_button_origins(ns_window);
             assert_eq!(close, f64::from(x + 18));
             let effect = shown_subview_at(content, "GPUIVisualEffectView", 120., 150.);
@@ -3374,6 +3375,9 @@ mod macos {
                 }),
                 "Metal toggle missing at {center} with panel at {x}"
             );
+        };
+        for x in [-62, -32, -12, 9, -12, -32] {
+            objc2::rc::autoreleasepool(|_| step(x));
         }
         draw(-32.);
         assert_eq!(modes(), (false, true), "steady frames resume display sync");
@@ -6972,6 +6976,7 @@ mod macos {
     }
 
     const BEFORE_WAITING: usize = 1 << 5;
+    const BEFORE_GPUI_COMMIT: isize = 999_999;
     const AFTER_CORE_ANIMATION_COMMIT: isize = 2_000_001;
 
     thread_local! {
@@ -6991,6 +6996,17 @@ mod macos {
         ns_window: *mut AnyObject,
         retile: impl FnOnce(),
     ) -> Vec<[(f64, f64); 3]> {
+        buttons_seen_at(ns_window, AFTER_CORE_ANIMATION_COMMIT, || {
+            retile();
+            run_main_queue(0.1);
+        })
+    }
+
+    fn buttons_seen_at(
+        ns_window: *mut AnyObject,
+        order: isize,
+        run: impl FnOnce(),
+    ) -> Vec<[(f64, f64); 3]> {
         COMMITTED_BUTTONS.with_borrow_mut(Vec::clear);
         WATCHED_WINDOW.set(ns_window as usize);
         let observer = unsafe {
@@ -6998,7 +7014,7 @@ mod macos {
                 ptr::null(),
                 BEFORE_WAITING,
                 1,
-                AFTER_CORE_ANIMATION_COMMIT,
+                order,
                 note_committed_buttons,
                 ptr::null_mut(),
             );
@@ -7006,8 +7022,7 @@ mod macos {
             CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
             observer
         };
-        retile();
-        run_main_queue(0.1);
+        run();
         unsafe {
             CFRunLoopObserverInvalidate(observer);
             CFRelease(observer.cast());
@@ -7016,7 +7031,7 @@ mod macos {
         let seen = COMMITTED_BUTTONS.with_borrow_mut(std::mem::take);
         assert!(
             !seen.is_empty(),
-            "the run loop committed at least once after the re-tile"
+            "the run loop reached the observer at {order}"
         );
         seen
     }
