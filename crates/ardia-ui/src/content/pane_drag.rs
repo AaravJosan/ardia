@@ -171,6 +171,12 @@ fn pointer_uncovered(drag: &PaneDrag, window: &Window) -> bool {
         .is_none_or(|layer| layer.is_hovered_at(pointer, window))
 }
 
+pub(super) fn moving(window: &Window, cx: &App) -> bool {
+    cx.try_global::<PaneDrags>()
+        .and_then(|drags| drags.drags.get(&window_key(window)))
+        .is_some_and(|drag| drag.moving)
+}
+
 pub fn current(window: &Window, cx: &App) -> Option<PaneDrag> {
     cx.try_global::<PaneDrags>()
         .and_then(|drags| drags.drags.get(&window_key(window)).cloned())

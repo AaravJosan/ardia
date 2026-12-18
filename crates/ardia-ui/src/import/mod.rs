@@ -95,6 +95,7 @@ pub struct ImportWindowView {
     pub(crate) preferred: Option<PreferredSource>,
     pub(crate) first_setup: bool,
     focus: FocusHandle,
+    scroll: gpui::ScrollHandle,
     backdrop: BackdropDriver,
     _store: StoreLink,
     _host: HostLink,
@@ -149,6 +150,7 @@ impl ImportWindowView {
             preferred: None,
             first_setup: cx.try_global::<FirstSetupOpen>().is_some_and(|open| open.0),
             focus: cx.focus_handle(),
+            scroll: gpui::ScrollHandle::new(),
             backdrop: BackdropDriver::default(),
             _store: store,
             _host: host_link,
@@ -1790,6 +1792,7 @@ impl Render for ImportWindowView {
             .place_lights(traffic_light_origin(lights::SETTINGS_CENTER), window);
         self.backdrop.apply(window, motion_clock::now());
         let p = self.look.p;
+        let canvas = window_fill(self.look.dark);
         let done = self
             .progress
             .clone()
@@ -1957,10 +1960,13 @@ impl Render for ImportWindowView {
             .on_action(cx.listener(Self::on_run_command))
             .on_action(cx.listener(Self::on_reserved))
             .on_action(cx.listener(Self::on_dismiss))
-            .bg(window_fill(self.look.dark))
+            .bg(canvas)
             .child(crate::primitives::sheets::window_scroll_body(
                 "import-body",
                 PAD_X,
+                &self.scroll,
+                canvas,
+                self.look.high_contrast,
                 body,
             ))
             .child(

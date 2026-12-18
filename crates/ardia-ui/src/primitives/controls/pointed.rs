@@ -21,7 +21,7 @@ pub fn popover_arrow_x(target: f32, width: f32, arrow_width: f32) -> f32 {
     if width <= 2.0 * inset {
         return width / 2.0;
     }
-    target.clamp(inset, width - inset)
+    target.clamp(inset, (width - inset).max(inset))
 }
 
 pub fn pointed_popover(
@@ -59,7 +59,8 @@ fn paint_pointer(bounds: Bounds<Pixels>, x: f32, up: bool, p: &Palette, window: 
     let width = crate::scale::points(panel.size.width);
     let x = panel.left() + px(popover_arrow_x(x, width, ARROW_WIDTH));
     let half = px(ARROW_WIDTH / 2.);
-    let y = if up { rim.top() } else { rim.bottom() };
+    let edge = if p.glass { panel } else { rim };
+    let y = if up { edge.top() } else { edge.bottom() };
     let tip = y + px(if up { -ARROW_HEIGHT } else { ARROW_HEIGHT });
     let points = [point(x - half, y), point(x, tip), point(x + half, y)];
     let triangle = Bounds::new(
@@ -71,15 +72,7 @@ fn paint_pointer(bounds: Bounds<Pixels>, x: f32, up: bool, p: &Palette, window: 
     } else {
         triangle
     };
-    let mask = if p.glass && window.composites_liquid_glass() {
-        let overlap = px(space::XXS);
-        let base = if up { y + overlap } else { y - overlap };
-        let reach = half * (1. + overlap / triangle.size.height);
-        [point(x - reach, base), points[1], point(x + reach, base)]
-    } else {
-        points
-    };
-    let corners = mask.map(|pt| {
+    let corners = points.map(|pt| {
         [
             (pt.x - material.left()) / material.size.width,
             (pt.y - material.top()) / material.size.height,
@@ -129,12 +122,13 @@ fn paint_pointer(bounds: Bounds<Pixels>, x: f32, up: bool, p: &Palette, window: 
             });
         }
     }
+    let rim_y = if up { rim.top() } else { rim.bottom() };
     let mut edge = PathBuilder::stroke(stroke);
     hairline::rounded_rect(
         &mut edge,
         rim,
         px(radius::card()) - stroke / 2.,
-        Some(points),
+        Some([point(x - half, rim_y), points[1], point(x + half, rim_y)]),
     );
     if let Ok(path) = edge.build() {
         let color = if p.glass {

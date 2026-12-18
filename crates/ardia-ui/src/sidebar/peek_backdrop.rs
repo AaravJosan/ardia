@@ -43,11 +43,9 @@ impl SidebarBackdrop {
         }
     }
 
-    fn sidebar_tint(mut self, glass: bool, elevation: f32) -> Self {
+    fn sidebar_tint(mut self, glass: bool) -> Self {
         if glass {
-            let tint = &mut self.treatment.base_tint;
-            let floating = crate::primitives::glass::GlassRole::Sidebar.opacity();
-            tint.a += (floating - tint.a) * elevation;
+            self.treatment.base_tint.a = crate::primitives::glass::GlassRole::Sidebar.opacity();
         }
         self
     }
@@ -172,7 +170,7 @@ pub fn floating_card(
         .child(
             div().absolute().inset_0().opacity(elevation).child(
                 SidebarBackdrop::new(backdrop_id, look, window, rect, radius)
-                    .sidebar_tint(look.glass, elevation)
+                    .sidebar_tint(look.glass)
                     .keep_active(keep_active)
                     .painted(painted),
             ),

@@ -138,6 +138,51 @@ fn peek_out(browser: &Browser, cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_new_tab_search_glass_stays_behind_the_floating_sidebar(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    for side in [SidebarSide::Left, SidebarSide::Right] {
+        let browser = open(cx, "sidebar", side);
+        browser.visual(cx).composite_mac_glass(true);
+        crate::look::note_liquid_glass_available(true);
+        cx.simulate_window_resize(
+            browser.handle.into(),
+            gpui::size(gpui::px(900.), gpui::px(700.)),
+        );
+        browser.patch(
+            cx,
+            Patch::new()
+                .set("interfaceStyle", "glass")
+                .set("pageFrame", 12),
+        );
+        browser.keys(cx, "cmd-t");
+        peek_out(&browser, cx);
+        let sidebar = browser.drawn(cx, "peek-sidebar");
+        let search = browser.drawn(cx, "command-panel");
+        assert!(
+            sidebar.intersects(&search),
+            "{side:?} {sidebar:?} {search:?}"
+        );
+        cx.in_window(browser.handle.into(), |_, window, _| {
+            let scale = window.scale_factor();
+            let bounds = search.scale(scale);
+            let scene = window.rendered_scene().flatten_groups();
+            let plate = scene
+                .liquid_glass_regions
+                .iter()
+                .find(|region| region.bounds.contains(&bounds.center()))
+                .expect("the search box has native glass");
+            let shown = plate.bounds.intersect(&plate.content_mask);
+            assert!(!shown.is_empty());
+            assert!(
+                shown.intersect(&sidebar.scale(scale)).is_empty(),
+                "{side:?} {shown:?} {sidebar:?}"
+            );
+        });
+        browser.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
+#[gpui::test]
 fn the_sidebar_blends_its_tint_without_exposing_page_content(cx: &mut TestAppContext) {
     let _clock = SteppedClock::start();
     for bar in ["sidebar", "toolbar"] {
@@ -175,10 +220,11 @@ fn the_sidebar_blends_its_tint_without_exposing_page_content(cx: &mut TestAppCon
                     "{bar} at {progress}"
                 );
                 let tint = region.layers.as_ref().unwrap().tint.unwrap().a;
+                let blended = docked + (tint - docked) * region.alpha;
                 let expected = docked + (floating - docked) * progress;
                 assert!(
-                    (tint - expected).abs() < 0.001,
-                    "{bar} {tint} at {progress}"
+                    (blended - expected).abs() < 0.001,
+                    "{bar} {blended} at {progress}"
                 );
             });
         }

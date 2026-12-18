@@ -178,15 +178,23 @@ fn the_split_drop_preview_paints_above_the_new_tab_search_box(cx: &mut TestAppCo
     let preview = hover_row_over(&browser, cx, &source, edge).expect("a split preview");
     let search = browser.drawn(cx, "ntp-bar");
     assert!(preview.intersects(&search));
+    let label = browser.drawn(cx, "pane-drop-label");
+    assert!((label.center().x - preview.center().x).abs() <= px(1.));
+    assert!((label.center().y - preview.center().y).abs() <= px(1.));
     cx.in_window(browser.handle.into(), |_, window, _| {
         let scene = window.rendered_scene().flatten_groups();
-        let order = |bounds: Bounds<Pixels>| {
+        let surface = |bounds: Bounds<Pixels>, minimum_alpha: f32| {
             let expected = bounds.scale(window.scale_factor());
             scene
                 .quads
                 .iter()
                 .filter(|quad| {
-                    (quad.bounds.left() - expected.left()).0.abs() <= 1.
+                    (minimum_alpha == 0.
+                        || quad
+                            .background
+                            .as_solid()
+                            .is_some_and(|fill| fill.a >= minimum_alpha))
+                        && (quad.bounds.left() - expected.left()).0.abs() <= 1.
                         && (quad.bounds.top() - expected.top()).0.abs() <= 1.
                         && (quad.bounds.size.width - expected.size.width).0.abs() <= 1.
                         && (quad.bounds.size.height - expected.size.height).0.abs() <= 2.
@@ -203,7 +211,9 @@ fn the_split_drop_preview_paints_above_the_new_tab_search_box(cx: &mut TestAppCo
                     panic!("missing surface at {bounds:?}, overlapping quads {nearby:?}")
                 })
         };
-        assert!(order(preview) > order(search));
+        let search_order = surface(search, 0.);
+        assert!(surface(preview, 0.) > search_order);
+        assert!(surface(label, 0.9) > search_order);
     });
     release_at(&browser, cx, edge);
     assert_eq!(panes(&browser, &source).len(), 2);
@@ -217,6 +227,10 @@ fn assert_whole_pane_preview(
 ) {
     let layout = browser.view(cx, |view| view.layout.unwrap());
     let pane = browser.drawn(cx, super::support::tab_selector("pane", tab));
+    assert!(
+        browser.bounds(cx, "split-focus-ring").is_none(),
+        "only the drop outline should be visible"
+    );
     assert_eq!(preview.left(), pane.left());
     assert_eq!(preview.right(), pane.right());
     assert_eq!(preview.top(), pane.top() - px(layout.toolbar));
@@ -283,6 +297,8 @@ fn a_toolbar_swap_highlights_the_entire_destination_card(cx: &mut TestAppContext
     assert_whole_pane_preview(&browser, cx, &right, preview);
     release_at(&browser, cx, end);
     assert_eq!(panes(&browser, &left), vec![right, left.clone()]);
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "split-focus-ring").is_some());
 }
 
 #[gpui::test]

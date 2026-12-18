@@ -449,15 +449,10 @@ fn assert_the_arrow_matches_the_panel(surfaces: &[Surface], kind: &str) {
     let (tip, base) = (ys[tip_at], ys[(tip_at + 1) % 3]);
     let edge = if above { top } else { top + height };
     let depth = crate::popovers::downloads::ARROW_HEIGHT;
-    let overlap = if kind == "glass" {
-        ardia_theme::tokens::space::XXS
-    } else {
-        0.
-    };
-    let inset_base = if above { base - edge } else { edge - base };
+    let tolerance = if kind == "glass" { 0.001 } else { 0.51 };
     assert!(
-        (inset_base - overlap).abs() <= crate::primitives::controls::POPOVER_BORDER + 0.01,
-        "the mask covers the native rim: base {base}, edge {edge}"
+        (base - edge).abs() <= tolerance,
+        "the pointer meets the panel without overlapping: base {base}, edge {edge}"
     );
     assert!(
         ((tip - edge).abs() - depth).abs() <= 0.51,

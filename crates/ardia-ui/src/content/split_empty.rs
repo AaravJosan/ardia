@@ -734,6 +734,7 @@ pub fn split_empty_state(
             .collect()
     };
     let has_rows = !list.is_empty();
+    let radius = ardia_theme::tokens::radius::card();
     div()
         .id(SharedString::from(format!("split-empty:{}", tab.id)))
         .debug_selector(|| "split-empty".into())
@@ -743,10 +744,19 @@ pub fn split_empty_state(
         .justify_center()
         .p(px(PANE_PADDING))
         .child(
-            p.command_panel("split-empty-panel", ardia_theme::tokens::radius::card())
+            p.command_panel("split-empty-panel", radius)
                 .debug_selector(|| "split-empty-panel".into())
                 .w_full()
                 .max_w(px(EMPTY_STATE_WIDTH))
+                .when(p.glass, |panel| {
+                    panel.child(crate::primitives::glass_glow::glass_glow(
+                        radius,
+                        crate::primitives::tokens::HAIRLINE,
+                        p.dark,
+                        None,
+                        Default::default(),
+                    ))
+                })
                 .py(px(PANEL_PADDING_Y))
                 .text_color(p.text)
                 .flex()

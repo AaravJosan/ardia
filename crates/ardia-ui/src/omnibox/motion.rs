@@ -251,6 +251,7 @@ pub fn live() -> bool {
 
 struct PanelMotion {
     presence: Follow,
+    field_fade_end: f32,
     list: Follow,
     rows: usize,
     rows_in: Option<(usize, Instant)>,
@@ -317,7 +318,7 @@ pub fn pose(
     c: &Chrome,
     spec: Spec,
     variant: Variant,
-    (shown, opening): (f32, bool),
+    (shown, field_fade_end): (f32, f32),
     list_height: f32,
 ) -> Pose {
     let frame = view::panel_frame(c, variant, list_height > 0.0);
@@ -351,7 +352,11 @@ pub fn pose(
     let opacity = if spec.fades {
         shown
     } else if spec.from_field {
-        if opening { 1.0 } else { (shown / 0.4).min(1.0) }
+        if field_fade_end > 0.0 {
+            (shown / field_fade_end).min(1.0)
+        } else {
+            1.0
+        }
     } else if shown > 0.0 {
         1.0
     } else {
@@ -415,12 +420,13 @@ pub(crate) fn panel_layer_with_owner(
     let now = motion_clock::now();
     let room = view::list_room(c, variant);
     let target_list = view::list_height(c, variant, panel.result.items.len()).min(room);
-    let (shown, list_height, look_list, moving, ghost) = PANELS.with(|panels| {
+    let (shown, field_fade_end, look_list, moving, ghost) = PANELS.with(|panels| {
         let mut panels = panels.borrow_mut();
         let m = panels
             .entry(c.window.id.clone())
             .or_insert_with(|| PanelMotion {
                 presence: Follow::at(0.0, now),
+                field_fade_end: 0.0,
                 list: Follow::at(target_list, now),
                 rows: panel.result.items.len(),
                 rows_in: None,
@@ -437,11 +443,15 @@ pub(crate) fn panel_layer_with_owner(
                 let current = m.presence.value(now);
                 m.presence
                     .go(1.0, spec.open, span_of(spec.open, 1.0 - current), now);
-                m.list = Follow::at(target_list, now);
+                if current <= 0.0 || m.variant != variant {
+                    m.field_fade_end = 0.0;
+                    m.list = Follow::at(target_list, now);
+                }
                 m.rows_in = None;
                 m.rows_out = None;
                 m.ghost = None;
-            } else if (m.list.target() - target_list).abs() > f32::EPSILON {
+            }
+            if (m.list.target() - target_list).abs() > f32::EPSILON {
                 m.list.go(
                     target_list,
                     spec.resize,
@@ -472,6 +482,9 @@ pub(crate) fn panel_layer_with_owner(
         } else {
             if m.was_open {
                 let current = m.presence.value(now);
+                if current >= m.field_fade_end {
+                    m.field_fade_end = current.min(0.4);
+                }
                 m.presence
                     .go(0.0, spec.close, span_of(spec.close, current), now);
                 m.was_open = false;
@@ -509,11 +522,12 @@ pub(crate) fn panel_layer_with_owner(
             rows_out,
             out_alpha,
         };
+        let field_fade_end = m.field_fade_end;
         if !open && !m.presence.moving(now) {
             panels.remove(key);
             ghost = None;
         }
-        (shown, list_height, look_list, moving, ghost)
+        (shown, field_fade_end, look_list, moving, ghost)
     });
     if moving {
         if let Some(owner) = owner.filter(|_| open && variant == Variant::Panel) {
@@ -528,7 +542,7 @@ pub(crate) fn panel_layer_with_owner(
     if !open && shown <= 0.0 {
         return None;
     }
-    let pose = pose(c, spec, variant, (shown, open), list_height);
+    let pose = pose(c, spec, variant, (shown, field_fade_end), look_list.height);
     LOOK.with(|l| {
         *l.borrow_mut() = Some(Look {
             pose,

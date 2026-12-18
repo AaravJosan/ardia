@@ -36,6 +36,22 @@ fn the_empty_split_picker_uses_one_command_glass_panel(cx: &mut TestAppContext) 
     settle(&browser, cx);
     let panel = browser.drawn(cx, "split-empty-panel");
     assert_eq!(glass_in(&browser, cx, panel).native, 1);
+    cx.in_window(browser.handle.into(), |_, window, _| {
+        let panel = panel.scale(window.scale_factor());
+        let scene = window.rendered_scene().flatten_groups();
+        let rims = scene
+            .paths
+            .iter()
+            .filter(|path| {
+                let edge = path.painted_bounds();
+                (edge.left() - panel.left()).0.abs() <= 2.
+                    && (edge.top() - panel.top()).0.abs() <= 2.
+                    && (edge.right() - panel.right()).0.abs() <= 2.
+                    && (edge.bottom() - panel.bottom()).0.abs() <= 2.
+            })
+            .count();
+        assert_eq!(rims, 1, "one highlight follows the entire picker");
+    });
 }
 
 fn pin_two_tiles(browser: &Browser, cx: &mut TestAppContext) {

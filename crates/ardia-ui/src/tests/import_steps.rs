@@ -60,6 +60,23 @@ fn scrolling_import_keeps_the_viewport_below_the_traffic_lights(cx: &mut TestApp
     let footer = visual.debug_bounds("import-start").unwrap();
     assert!(body.top() >= px(crate::primitives::sheets::WINDOW_DRAG_HEIGHT));
     assert!(body.bottom() <= footer.top());
+    let edge = |visual: &mut VisualTestContext| {
+        visual.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let viewport = body.scale(window.scale_factor());
+            window
+                .rendered_scene()
+                .groups
+                .iter()
+                .filter_map(|group| group.scroll_blur)
+                .find(|blur| blur.bounds == viewport)
+                .expect("scrolled edges stay inside the body")
+        })
+    };
+    let rest = edge(&mut visual);
+    assert_eq!(rest.top.0, 0.);
+    assert!(rest.bottom.0 > 0.);
     visual.simulate_event(ScrollEvent {
         position: body.center(),
         delta: ScrollDelta::Pixels(point(px(0.), px(-72.))),
@@ -69,6 +86,8 @@ fn scrolling_import_keeps_the_viewport_below_the_traffic_lights(cx: &mut TestApp
     assert!(visual.debug_bounds("import-source:source-0").unwrap().top() < first.top());
     assert_eq!(visual.debug_bounds("import-body"), Some(body));
     assert_eq!(visual.debug_bounds("import-start"), Some(footer));
+    let scrolled = edge(&mut visual);
+    assert!(scrolled.top.0 > 0. && scrolled.bottom.0 > 0.);
 }
 
 fn chrome() -> ImportBrowser {

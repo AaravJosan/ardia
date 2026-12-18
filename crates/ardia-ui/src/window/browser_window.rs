@@ -5870,6 +5870,14 @@ impl BrowserWindowView {
             crate::sidebar::hover_card::interrupt_now(self.window_id.as_str(), window, cx);
             crate::sidebar::strip_hover::interrupt_now(self.window_id.as_str());
         }
+        let beside_peek = layout.peek.filter(|_| !root_replaced).map(|panel| {
+            let (left, right) = if layout.trailing {
+                (0., panel.x.max(0.))
+            } else {
+                (panel.right().max(0.), layout.width)
+            };
+            Rect::new(left, 0., (right - left).max(0.), layout.height)
+        });
         let panel_priority = if self.panel.is_hero() && popup.is_some() {
             0
         } else {
@@ -6240,18 +6248,9 @@ impl BrowserWindowView {
                     ))
                     .children(content_overlay)
                 };
-                let Some(panel) = layout
-                    .peek
-                    .filter(|_| layout.float_morph > 0.0 && !root_replaced)
-                else {
+                let Some(clip) = beside_peek.filter(|_| layout.float_morph > 0.0) else {
                     return over(under.child(page_layer));
                 };
-                let (left, right) = if layout.trailing {
-                    (0., panel.x.max(0.))
-                } else {
-                    (panel.right().max(0.), layout.width)
-                };
-                let clip = Rect::new(left, 0., (right - left).max(0.), layout.height);
                 let clipped = |layer: gpui::Div| {
                     div()
                         .overflow_hidden()
@@ -6678,6 +6677,13 @@ impl BrowserWindowView {
                 |this, menu| this.child(deferred(menu).with_priority(2)),
             )
             .when_some(panel_layer, |this, layer| {
+                let layer = match beside_peek.filter(|_| self.panel.is_hero()) {
+                    Some(clip) => div()
+                        .overflow_hidden()
+                        .window_slice(clip, layout.width, layout.height, layer)
+                        .into_any_element(),
+                    None => layer,
+                };
                 this.child(deferred(layer).with_priority(panel_priority))
             })
             .when_some(menu, |this, (target, at)| {

@@ -335,12 +335,26 @@ fn the_cast_search_message_wraps_between_the_spinner_and_the_panel_inset(cx: &mu
     show(&browser, cx, Some(Popover::Cast(tab, 7)));
     let card = browser.drawn(cx, "cast-popover");
     let row = browser.drawn(cx, "cast-looking");
+    let spinner = browser.drawn(cx, "cast-looking-spinner");
     let message = browser.drawn(cx, "cast-looking-message");
+    let hint = browser.drawn(cx, "cast-looking-hint");
     let done = browser.drawn(cx, "cast-done");
-    assert!(message.left() >= card.left() + px(panel::INSET + space::M));
-    assert!(message.right() <= card.right() - px(panel::INSET) + px(0.5));
-    assert!(message.size.height >= px(2.0 * TypeSize::Small.line_height() - 1.0));
-    assert!(message.bottom() <= row.bottom() && row.bottom() < done.top());
+    assert!((message.left() - card.left() - px(panel::TEXT_COLUMN)).abs() <= px(1.));
+    assert!((spinner.center().y - message.center().y).abs() <= px(0.5));
+    assert!(spinner.right() + px(panel::ICON_GAP) <= message.left() + px(0.5));
+    assert_eq!(message.left(), hint.left());
+    for line in [message, hint] {
+        assert!(line.right() <= card.right() - px(panel::INSET) + px(0.5));
+    }
+    assert!(hint.top() >= message.bottom() + px(space::XS) - px(0.5));
+    let line = px(TypeSize::Small.line_height());
+    assert!(
+        [line, line * 2.]
+            .iter()
+            .any(|h| (hint.size.height - *h).abs() <= px(1.)),
+        "the network hint needs one or two full lines: {hint:?}"
+    );
+    assert!(hint.bottom() <= row.bottom() && row.bottom() < done.top());
 }
 
 #[gpui::test]

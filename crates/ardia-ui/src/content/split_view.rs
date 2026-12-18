@@ -25,6 +25,7 @@ use crate::primitives::pane_frame::{PaneFrame, pane_card_in_page};
 use crate::primitives::tokens::space;
 use crate::window::chrome::{Chrome, TabDrag};
 use crate::window::layout::Rect;
+use crate::window::page_overlays::{HudShape, NOTICE_HEIGHT, hud_plate};
 
 mod motion;
 #[cfg(test)]
@@ -801,6 +802,7 @@ pub type Landing = (Rect, PaneDropSide, bool);
 #[derive(IntoElement)]
 struct PaneDropTargets {
     frame: PaneFrame,
+    focus: Option<AnyElement>,
     panes: Vec<(TabId, Rect)>,
     ctx: Arc<DropContext>,
     emit: crate::msg::Emit,
@@ -1161,6 +1163,10 @@ impl RenderOnce for PaneDropTargets {
                 .absolute()
                 .size_0(),
             )
+            .children(
+                self.focus
+                    .filter(|_| shown.is_none() && !crate::content::pane_drag::moving(window, cx)),
+            )
             .when_some(shown, |this, (landing, appear)| {
                 this.child(drop_preview(self.frame, self.area, landing, appear))
             })
@@ -1173,8 +1179,6 @@ pub(super) fn drop_preview(
     (rect, side, stacked): Landing,
     appear: f32,
 ) -> impl IntoElement {
-    let short = rect.w < 160.0;
-    let labelled = rect.w >= 96.0 && rect.h >= 40.0;
     let corners = if side.fills_pane() {
         frame.corners(area, rect, 0.0)
     } else {
@@ -1207,34 +1211,36 @@ pub(super) fn drop_preview(
         .flex()
         .items_center()
         .justify_center()
-        .px(px(space::L))
-        .child(
-            div()
-                .w(px(22.))
-                .h(px(18.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon(
-                    side.glyph(stacked),
-                    16.,
-                    crate::primitives::theme_bridge::hsla(ardia_theme::tokens::SPECULAR),
-                )),
-        )
+        .child(drop_label(rect, side, stacked));
+    gpui::deferred(preview.opacity(appear)).with_priority(DROP_PREVIEW_PRIORITY)
+}
+
+fn drop_label(rect: Rect, side: PaneDropSide, stacked: bool) -> impl IntoElement {
+    let ink = crate::primitives::theme_bridge::hsla(ardia_theme::tokens::SPECULAR);
+    let labelled = rect.w >= 96.0 && rect.h >= 40.0;
+    let content = div()
+        .h(px(NOTICE_HEIGHT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(space::M))
+        .px(px(if labelled { space::L } else { space::S }))
+        .child(icon(side.glyph(stacked), 16., ink))
         .when(labelled, |this| {
             this.child(
                 crate::primitives::tokens::typography::TextRole::Label
                     .apply(div())
-                    .ml(px(space::S))
                     .min_w_0()
                     .truncate()
-                    .text_color(crate::primitives::theme_bridge::hsla(
-                        ardia_theme::tokens::SPECULAR,
-                    ))
-                    .child(side.label(short)),
+                    .text_color(ink)
+                    .child(side.label(rect.w < 160.0)),
             )
         });
-    gpui::deferred(preview.opacity(appear)).with_priority(DROP_PREVIEW_PRIORITY)
+    hud_plate(HudShape::Capsule, NOTICE_HEIGHT, true)
+        .id("pane-drop-label")
+        .debug_selector(|| "pane-drop-label".into())
+        .max_w_full()
+        .child(content)
 }
 
 pub fn card_panes(panes: Vec<(TabId, Rect)>, toolbar: f32) -> Vec<(TabId, Rect)> {
@@ -1273,20 +1279,56 @@ fn card_drop_targets(c: &Chrome, panes: Vec<(TabId, Rect)>) -> AnyElement {
             exposed[0] = exposed[0].max(sidebar.right() - page.x);
         }
     }
+    let frame = PaneFrame::new(c.layout);
+    let area = Rect::new(page.x, page.y - toolbar, page.w, page.h + toolbar);
+    let focus = panes
+        .iter()
+        .find(|(id, _)| panes.len() > 1 && c.is_active(id))
+        .map(|(_, pane)| focus_ring(c, frame, area, *pane));
     PaneDropTargets {
-        frame: PaneFrame::new(c.layout),
+        frame,
+        focus,
         panes,
         ctx: Arc::new(ctx),
         emit: c.emit.clone(),
         window_key: c.window.id.as_str().to_owned(),
         tears_off: c.window.kind != ardia_state::windows::WindowKind::Incognito,
-        area: Rect::new(page.x, page.y - toolbar, page.w, page.h + toolbar),
+        area,
         exposed,
         page,
         band: c.layout.floating_band(),
         bar: (Arc::clone(c.host), *c.p),
     }
     .into_any_element()
+}
+
+fn focus_ring(c: &Chrome, frame: PaneFrame, area: Rect, pane: Rect) -> AnyElement {
+    let ring = crate::primitives::theme_bridge::hsla(c.look.theme.power_up_hue());
+    let (ring_width, outset) = focus_ring_metrics(c.layout.frame.split_gap, frame.framed);
+    let drop = crate::sidebar::tab_strip::peek_drop(&c.window.id, c.layout);
+    let pane = Rect::new(pane.x, pane.y + drop, pane.w, pane.h - drop);
+    let ring_box = Rect::new(
+        pane.x - outset,
+        pane.y - outset,
+        pane.w + 2.0 * outset,
+        pane.h + 2.0 * outset,
+    );
+    let corners = frame.corners(area, ring_box, outset);
+    div()
+        .id("split-focus-ring")
+        .debug_selector(|| "split-focus-ring".into())
+        .absolute()
+        .left(px(ring_box.x))
+        .top(px(ring_box.y))
+        .w(px(ring_box.w))
+        .h(px(ring_box.h))
+        .rounded_tl(px(corners.top_left))
+        .rounded_tr(px(corners.top_right))
+        .rounded_bl(px(corners.bottom_left))
+        .rounded_br(px(corners.bottom_right))
+        .border(px(ring_width))
+        .border_color(ring)
+        .into_any_element()
 }
 
 pub fn focus_ring_metrics(gap: f32, framed: bool) -> (f32, f32) {
@@ -1474,14 +1516,10 @@ pub fn split_view(
     hovered: Option<&TabId>,
 ) -> AnyElement {
     let p = c.p;
-    let ring: Hsla = crate::primitives::theme_bridge::hsla(c.look.theme.power_up_hue());
     let frame = PaneFrame::new(c.layout);
     let toolbar = frame.toolbar;
     let framed = frame.framed;
-    let gap = c.layout.frame.split_gap;
-    let (ring_width, outset) = focus_ring_metrics(gap, framed);
     let rects: Vec<(TabId, Rect)> = panes.iter().map(|(t, r, _)| (t.clone(), *r)).collect();
-    let active_rect = rects.iter().find(|(t, _)| c.is_active(t)).map(|(_, r)| *r);
     let mark = p.mark;
     div()
         .id("split-view")
@@ -1530,34 +1568,6 @@ pub fn split_view(
                 .into_iter()
                 .map(|divider| divider_handle(c, split, divider, page, mark)),
         )
-        .when_some(active_rect, |this, rect| {
-            let pane = pane_card_in_page(rect, toolbar);
-            let drop = crate::sidebar::tab_strip::peek_drop(&c.window.id, c.layout);
-            let pane = Rect::new(pane.x, pane.y + drop, pane.w, pane.h - drop);
-            let ring_box = Rect::new(
-                pane.x - outset,
-                pane.y - outset,
-                pane.w + 2.0 * outset,
-                pane.h + 2.0 * outset,
-            );
-            let corners = frame.corners(page, ring_box, outset);
-            this.child(
-                div()
-                    .id("split-focus-ring")
-                    .debug_selector(|| "split-focus-ring".into())
-                    .absolute()
-                    .left(px(ring_box.x))
-                    .top(px(ring_box.y))
-                    .w(px(ring_box.w))
-                    .h(px(ring_box.h))
-                    .rounded_tl(px(corners.top_left))
-                    .rounded_tr(px(corners.top_right))
-                    .rounded_bl(px(corners.bottom_left))
-                    .rounded_br(px(corners.bottom_right))
-                    .border(px(ring_width))
-                    .border_color(ring),
-            )
-        })
         .children(crate::content::pane_handle::pane_handles(
             c, &rects, page, hovered,
         ))
