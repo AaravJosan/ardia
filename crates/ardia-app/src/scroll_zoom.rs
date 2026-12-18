@@ -404,17 +404,24 @@ pub fn arm(command_held: bool, pointer: Option<TabId>) {
     let Ok(mut wheel) = wheel().lock() else {
         return;
     };
+    arm_on(&me, &mut wheel, command_held, pointer);
+}
+
+fn arm_on(me: &AppCoordinator, wheel: &mut WheelZoom, command_held: bool, pointer: Option<TabId>) {
+    if !command_held && let Some(run) = &mut wheel.smooth_run {
+        run.command_throughout = false;
+    }
     if !command_held || !enabled() {
-        disarm_tabs(&me, &mut wheel);
+        disarm_tabs(me, wheel);
         return;
     }
-    let Some((tab, url)) = pointer_target(&me, pointer.as_ref()) else {
+    let Some((tab, url)) = pointer_target(me, pointer.as_ref()) else {
         return;
     };
     if !runs_page_script(&url) || wheel.route(&tab, Instant::now()) != Route::Unarmed {
         return;
     }
-    if push_arm(&me, &tab) {
+    if push_arm(me, &tab) {
         wheel.armed_now(tab, Instant::now());
     }
 }
@@ -589,6 +596,26 @@ mod tests {
         assert!(!wheel.zooms(smooth(false, 16)));
         assert!(!wheel.zooms(smooth(true, 32)));
         assert!(wheel.zooms(smooth(true, 33 + gap_ms())));
+    }
+
+    #[test]
+    fn releasing_and_repressing_command_between_smooth_events_stops_zooming() {
+        use std::sync::Arc;
+
+        let app = AppCoordinator::new(
+            Arc::new(crate::test_fixtures::fresh_store(
+                ardia_state::ids::IdGen::with_launch("smooth"),
+            )),
+            Arc::new(ardia_engine::MockBrowserEngine::started()),
+            crate::CoordinatorConfig::default(),
+        );
+        let mut wheel = WheelZoom::default();
+        assert!(wheel.zooms(smooth(true, 1_000)));
+        arm_on(&app, &mut wheel, false, None);
+        arm_on(&app, &mut wheel, true, None);
+        assert!(!wheel.zooms(smooth(true, 1_100)));
+        assert!(!wheel.zooms(smooth(true, 1_116)));
+        assert!(wheel.zooms(smooth(true, 1_117 + gap_ms())));
     }
 
     #[test]
