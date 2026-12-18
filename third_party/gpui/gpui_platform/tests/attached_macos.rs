@@ -3342,6 +3342,10 @@ mod macos {
                 scaled((x + 95.) * scale, 25. * scale, 16. * scale, 16. * scale),
                 gpui::red(),
             ));
+            scene.insert_primitive(solid_quad(
+                scaled((x + 232.) * scale, 90. * scale, 8. * scale, 12. * scale),
+                gpui::red(),
+            ));
             scene.finish();
             assert!(window.draw(&scene), "draw at {x}: {}", window.debug_state());
         };
@@ -3349,49 +3353,76 @@ mod macos {
         let step = |x: i32| {
             let before = window_button_origins(ns_window);
             draw(x as f32);
-            assert_eq!(window_button_origins(ns_window), before);
-            assert_eq!(modes(), (false, true), "during handoff at {x}");
+            assert_eq!(modes(), (true, true), "transaction lost during draw at {x}");
+            let deferred = || window.debug_state()["renderer"]["deferred_presents_pending"] == 1;
+            let handed_off = deferred();
+            if handed_off {
+                assert_eq!(window_button_origins(ns_window), before);
+            } else {
+                assert_eq!(window_button_origins(ns_window)[0].0, f64::from(x + 18));
+            }
             gpui_macos::wait_for_last_frame(&*window).expect("rendered chrome");
-            assert_eq!(
-                window.debug_state()["renderer"]["deferred_presents_pending"],
-                1
-            );
-            assert_eq!(window_button_origins(ns_window), before);
-            let seen = buttons_seen_at(ns_window, BEFORE_GPUI_COMMIT, || {
-                assert!(run_main_queue_until(
-                    || window.debug_state()["renderer"]["deferred_presents_pending"] == 0
-                ));
-            });
-            assert_eq!(seen[0], before, "GPU completion moved the buttons at {x}");
-            assert_eq!(modes(), (false, true), "after presentation at {x}");
+            if handed_off {
+                let seen = buttons_seen_at(ns_window, BEFORE_GPUI_COMMIT, || {
+                    assert!(run_main_queue_until(|| !deferred()));
+                });
+                assert_eq!(seen[0], before, "GPU completion moved the buttons at {x}");
+            }
+            unsafe {
+                let _: () = msg_send![class!(CATransaction), flush];
+            }
+            assert_eq!(modes(), (true, true), "transaction lost at commit at {x}");
             let [(close, _), _, (green, _)] = window_button_origins(ns_window);
             assert_eq!(close, f64::from(x + 18));
-            let effect = shown_subview_at(content, "GPUIVisualEffectView", 120., 150.);
+            let effect = shown_subview_at(content, "GPUIVisualEffectView", 20., 150.);
             let panel: Rect = unsafe { msg_send![effect, frame] };
-            assert_eq!(panel.x + panel.width, close + 222.);
+            let right = panel.x + panel.width;
+            assert_eq!(right, close + 222.);
             let frame = capture(mirror_layer_tree(root));
-            let center = (close + 85.) as usize;
-            assert!(green + 14. < center as f64 - 8.);
+            let red = |column, row| {
+                let [r, g, b, _] = frame.at(column, row);
+                r > 0.8 && g < 0.2 && b < 0.2
+            };
+            let edge = (0..800)
+                .rfind(|&column| red(column, 96) || red(column, 600 - 96))
+                .expect("Metal panel edge")
+                + 1;
             assert!(
-                [33, 600 - 33].into_iter().any(|y| {
-                    let [r, g, b, _] = frame.at(center, y);
-                    r > 0.8 && g < 0.2 && b < 0.2
-                }),
-                "Metal toggle missing at {center} with panel at {x}"
+                (edge as f64 - right).abs() <= 1.,
+                "Metal {edge}, native {right}"
             );
+            let center = close + 85.;
+            assert!(green + 14. < center - 8.);
+            if center >= 0. {
+                assert!(
+                    red(center as usize, 33) || red(center as usize, 600 - 33),
+                    "Metal toggle missing at {center} with panel at {x}"
+                );
+            }
+            run_main_queue(0.02);
+            handed_off
         };
-        let positions = [-62, -32, -12, 9, -12, -32, -55, -23, 9];
+        let positions = [-201, -132, -84, -46, -21, -32, 9, -66, -128, -201, -32, 9];
+        let mut handed_off = 0;
         for x in positions {
-            objc2::rc::autoreleasepool(|_| step(x));
+            handed_off += usize::from(objc2::rc::autoreleasepool(|_| step(x)));
         }
         let state = window.debug_state();
         let renderer = &state["renderer"];
-        assert_eq!(renderer["deferred_presents_presented"], positions.len());
+        assert!(
+            handed_off < positions.len(),
+            "every draw waited a run-loop turn"
+        );
+        assert_eq!(renderer["deferred_presents_presented"], handed_off);
         assert_eq!(renderer["layouts_held_for_present"], 0);
         assert_eq!(renderer["deferred_presents_superseded"], 0);
         draw(9.);
         gpui_macos::wait_for_last_frame(&*window).expect("rendered steady chrome");
-        assert_eq!(modes(), (false, true), "steady frames resume display sync");
+        assert_eq!(
+            modes(),
+            (false, true),
+            "steady frames resume direct presentation"
+        );
     }
 
     fn own_window_presents_material_changes_with_the_transaction() {

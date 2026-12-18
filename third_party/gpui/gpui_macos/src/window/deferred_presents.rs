@@ -266,8 +266,8 @@ fn present_ready(window_state: &Rc<Mutex<MacWindowState>>) {
     lock.renderer.set_presents_with_transaction(true);
     drop(lock);
     super::liquid_glass::with_disabled_actions(|| {
-        native_views::apply_layout(window_state, layout);
         present.present();
+        native_views::apply_layout(window_state, layout);
     });
     let (metal_frames, in_gesture, wake_non_gesture) = {
         let mut lock = window_state.lock();

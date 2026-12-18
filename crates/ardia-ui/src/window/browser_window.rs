@@ -1183,7 +1183,7 @@ impl BrowserWindowView {
                 held_counted: false,
             });
             if animated {
-                window.hold_interactive_motion();
+                crate::window::motion::begin_chrome_motion(window);
                 ardia_telemetry::counts::count("sidebar_slides");
                 if movement == DockMove::HoverToDock {
                     ardia_telemetry::counts::count("sidebar_peeks_docked");

@@ -2255,6 +2255,10 @@ impl MacWindow {
         let material_changes = needs_full_layout
             || native_view_layout.changes_shown_materials(&this)
             || this.native_window().inLiveResize();
+        let chrome_transaction = material_changes
+            && scene.traffic_lights.is_some()
+            && presentation == first_frame::Presentation::Normal;
+        this.renderer.set_chrome_transaction(chrome_transaction);
         if this.in_commit_frame
             && !material_changes
             && presentation == first_frame::Presentation::Normal
@@ -2339,14 +2343,14 @@ impl MacWindow {
         native_view_layout.apply_composited(&this, scene, composited.groups);
         native_views::update_background(&mut this, scene);
         native_views::scene_drawn(&mut this, scene);
-        this.renderer.set_defer_until_rendered(
-            material_changes
-                && scene.traffic_lights.is_some()
-                && presentation == first_frame::Presentation::Normal,
-        );
         this.renderer.set_composited_targets(composited.targets);
+        let present = || self.present_and_place(this, drawable, scene, native_view_layout);
+        let drew = if chrome_transaction {
+            liquid_glass::with_disabled_actions(present)
+        } else {
+            present()
+        };
         if !presents_material_changes {
-            let drew = self.present_and_place(this, drawable, scene, native_view_layout);
             if drew
                 && material_changes
                 && metal_frames
@@ -2357,7 +2361,6 @@ impl MacWindow {
             }
             return drew;
         }
-        let drew = self.present_and_place(this, drawable, scene, native_view_layout);
         let mut this = self.0.lock();
         if onset {
             this.frame_drawable_discarded = !drew;

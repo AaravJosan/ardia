@@ -119,7 +119,12 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
   assert.match(sync, /place_frame_lights\(origin, alpha, window\)/);
   const draw = body(`${mac}.rs`, "draw_scene");
   assert.match(draw, /set_traffic_light\([\s\S]*?scene\.traffic_lights[\s\S]*?let material_changes/);
-  assert.match(draw, /set_defer_until_rendered\(\s*material_changes\s*&&\s*scene\.traffic_lights\.is_some\(\)/);
+  assert.match(body(`${ui}/window/motion.rs`, "begin_chrome_motion"), /window\.begin_material_motion\(\);\s*window\.hold_interactive_motion\(\)/);
+  for (const path of ["window/sidebar_peek", "window/browser_window", "sidebar/tab_strip/peek"]) {
+    assert.match(maskLiterals(production(read(`${ui}/${path}.rs`))), /\bbegin_chrome_motion\(/, path);
+  }
+  assert.match(draw, /let chrome_transaction = material_changes\s*&& scene\.traffic_lights\.is_some\(\)[\s\S]*?set_chrome_transaction\(chrome_transaction\)[\s\S]*?frame_drawable::next_drawable/);
+  assert.match(draw, /let present = \|\| self\.present_and_place\([\s\S]*?if chrome_transaction \{\s*liquid_glass::with_disabled_actions\(present\)/);
   assert.doesNotMatch(draw, /native_views::apply_layout/, "a parked or skipped drawable cannot advance the native panel");
   const present = body(`${mac}.rs`, "present_and_place");
   assert.match(present, /if drew \{[\s\S]*?take_deferred_present\(\)[\s\S]*?push\(present, native_view_layout\)[\s\S]*?return true;[\s\S]*?native_views::apply_layout/);
@@ -130,9 +135,14 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
   assert.doesNotMatch(delivery("present_ready_frame"), /\bpresent_ready\(/, "GPU notifications cannot present midway through a run-loop turn");
   assert.match(delivery("schedule_ready"), /if delivery\.observing_commit[\s\S]*?schedule_before_ca_commit\(window_state, present_before_waiting\)/);
   assert.match(body(`${mac}.rs`, "schedule_before_ca_commit"), /kCFRunLoopBeforeWaiting,\s*0,\s*BEFORE_CA_COMMIT_ORDER/);
-  assert.match(delivery("present_ready"), /take_ready\(\)[\s\S]*?set_presents_with_transaction\(true\)[\s\S]*?with_disabled_actions\(\|\| \{\s*native_views::apply_layout\(window_state, layout\);\s*present\.present\(\)/);
+  assert.match(delivery("present_ready"), /take_ready\(\)[\s\S]*?set_presents_with_transaction\(true\)[\s\S]*?with_disabled_actions\(\|\| \{\s*present\.present\(\);\s*native_views::apply_layout\(window_state, layout\)/);
   const metal = "third_party/gpui/gpui_apple/src/metal_renderer.rs";
-  assert.match(body(metal, "present_in_transaction"), /TransactionHandoff::new\(wait_for_pixels\)[\s\S]*?if wait_for_pixels \{\s*command_buffer\.addCompletedHandler\([\s\S]*?command_buffer\.commit\(\);\s*if !wait_for_pixels/);
+  assert.match(body(metal, "transaction_enabled"), /self\.presents_with_transaction \|\| self\.chrome_transaction/);
+  assert.match(body(metal, "sync_transaction_mode"), /self\.transaction_enabled\(\)[\s\S]*?setPresentsWithTransaction\(transaction\)/);
+  assert.match(body(metal, "draw"), /let transactional = self\.transaction_enabled\(\)[\s\S]*?if transactional \{\s*self\.present_in_transaction\(/);
+  const submit = body(metal, "present_in_transaction");
+  assert.doesNotMatch(submit, /\b(?:addCompletedHandler|presentDrawable)\b/, "chrome cannot wait another run-loop turn for GPU completion");
+  assert.match(submit, /command_buffer\.addScheduledHandler\([\s\S]*?command_buffer\.commit\(\);[\s\S]*?if handoff\.wait_for_schedule\(wait\) \{\s*if self\.chrome_transaction \{\s*command_buffer\.waitUntilScheduled\(\);\s*\}\s*set_layer_opacity\([^;]*;\s*drawable\.present\(\);/);
   for (const path of [metal, ...rust("third_party/gpui/gpui_macos/src")]) {
     assert.doesNotMatch(maskLiterals(production(read(path))), /\bsetDisplaySyncEnabled\b/, path);
   }
