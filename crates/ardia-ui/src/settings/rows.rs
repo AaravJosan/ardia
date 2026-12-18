@@ -369,7 +369,7 @@ impl Row {
         let top = system.top_tabs.unwrap_or(default_top);
         let tiles = settings.top_apps_layout == TopAppsLayout::Tiles;
         match self.when {
-            When::Outlines | When::Minimalism if !top && !tiles => false,
+            When::Outlines | When::Minimalism | When::TopAppTiles if !top && !tiles => false,
             _ if search && !self.needs.is_empty() => true,
             When::Always
             | When::Unavailable
@@ -387,8 +387,7 @@ impl Row {
             | When::OfficialAi
             | When::GlobalShortcut
             | When::Haptics => true,
-            When::Sidebar => !top,
-            When::TopAppTiles => !top && tiles,
+            When::Sidebar | When::TopAppTiles => !top,
             When::TopTabs => top,
             When::Glass => settings.interface_style == InterfaceStyle::Glass,
             When::Outlines => settings.element_outlines,
