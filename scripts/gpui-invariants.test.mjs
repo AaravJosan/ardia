@@ -123,6 +123,8 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
   assert.doesNotMatch(draw, /native_views::apply_layout/, "a parked or skipped drawable cannot advance the native panel");
   const present = body(`${mac}.rs`, "present_and_place");
   assert.match(present, /if drew \{[\s\S]*?take_deferred_present\(\)[\s\S]*?push\(present, native_view_layout\)[\s\S]*?return true;[\s\S]*?native_views::apply_layout/);
+  assert.match(present, /FrameDrawable::Unavailable => \{[^}]*drawable_acquisition\.is_pending\(\)[^}]*retry_after_acquisition\(pending, failures\)/);
+  assert.match(body(`${mac}/commit_request.rs`, "retry_after_acquisition"), /if pending && failures < super::PRESENT_RETRIES \{\s*self\.require_next_frame\(\)/);
   const delivery = (name) => body(`${mac}/deferred_presents.rs`, name);
   assert.match(delivery("present_ready_frame"), /schedule_ready\(&window_state\)/);
   assert.doesNotMatch(delivery("present_ready_frame"), /\bpresent_ready\(/, "GPU notifications cannot present midway through a run-loop turn");

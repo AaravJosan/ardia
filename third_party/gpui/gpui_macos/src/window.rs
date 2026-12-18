@@ -836,6 +836,7 @@ pub(crate) struct MacWindowState {
     state_handle: Weak<Mutex<MacWindowState>>,
     films_while_hidden: bool,
     unpresented_frames: u32,
+    unavailable_drawables: u64,
     layouts_held_for_present: u64,
     pending_drawable_size: Option<Size<DevicePixels>>,
     zoom_drawable_size: Option<Size<DevicePixels>>,
@@ -2009,6 +2010,7 @@ impl MacWindow {
                 state_handle: Weak::new(),
                 films_while_hidden,
                 unpresented_frames: 0,
+                unavailable_drawables: 0,
                 layouts_held_for_present: 0,
                 pending_drawable_size: None,
                 zoom_drawable_size: None,
@@ -2470,6 +2472,11 @@ impl MacWindow {
                 }
             }
             frame_drawable::FrameDrawable::Unavailable => {
+                this.unavailable_drawables += 1;
+                let pending = this.drawable_acquisition.is_pending();
+                let failures = this.unpresented_frames;
+                this.commit_request
+                    .retry_after_acquisition(pending, failures);
                 log::warn!("skipped a frame: the layer had no drawable to give");
                 false
             }
@@ -3823,6 +3830,9 @@ impl PlatformWindow for MacWindow {
                 "material_change_presents": state.material_change_presents,
                 "transaction_presents_handed_off": state.renderer.transaction_presents_handed_off(),
                 "unpresented_frames": state.unpresented_frames,
+                "unavailable_drawables": state.unavailable_drawables,
+                "drawable_acquisition_pending": state.drawable_acquisition.is_pending(),
+                "presentation_required": state.commit_request.requested(),
                 "commit_request_pending": state.commit_request.is_pending(),
                 "layouts_held_for_present": state.layouts_held_for_present,
                 "deferred_presents_pending": state.deferred_presents.len(),

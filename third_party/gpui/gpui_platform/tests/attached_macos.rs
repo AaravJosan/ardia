@@ -3345,14 +3345,18 @@ mod macos {
             scene.finish();
             assert!(window.draw(&scene), "draw at {x}: {}", window.debug_state());
         };
+        let capture = layer_compositor(800, 600);
         let step = |x: i32| {
-            let stall = gpui_macos::stall_gpu_queue(&*window).expect("a stalled GPU queue");
             let before = window_button_origins(ns_window);
             draw(x as f32);
             assert_eq!(window_button_origins(ns_window), before);
             assert_eq!(modes(), (false, true), "during handoff at {x}");
-            stall.release();
             gpui_macos::wait_for_last_frame(&*window).expect("rendered chrome");
+            assert_eq!(
+                window.debug_state()["renderer"]["deferred_presents_pending"],
+                1
+            );
+            assert_eq!(window_button_origins(ns_window), before);
             let seen = buttons_seen_at(ns_window, BEFORE_GPUI_COMMIT, || {
                 assert!(run_main_queue_until(
                     || window.debug_state()["renderer"]["deferred_presents_pending"] == 0
@@ -3365,7 +3369,7 @@ mod macos {
             let effect = shown_subview_at(content, "GPUIVisualEffectView", 120., 150.);
             let panel: Rect = unsafe { msg_send![effect, frame] };
             assert_eq!(panel.x + panel.width, close + 222.);
-            let frame = composite_layer_tree(mirror_layer_tree(root), 800, 600);
+            let frame = capture(mirror_layer_tree(root));
             let center = (close + 85.) as usize;
             assert!(green + 14. < center as f64 - 8.);
             assert!(
@@ -3376,10 +3380,17 @@ mod macos {
                 "Metal toggle missing at {center} with panel at {x}"
             );
         };
-        for x in [-62, -32, -12, 9, -12, -32] {
+        let positions = [-62, -32, -12, 9, -12, -32, -55, -23, 9];
+        for x in positions {
             objc2::rc::autoreleasepool(|_| step(x));
         }
-        draw(-32.);
+        let state = window.debug_state();
+        let renderer = &state["renderer"];
+        assert_eq!(renderer["deferred_presents_presented"], positions.len());
+        assert_eq!(renderer["layouts_held_for_present"], 0);
+        assert_eq!(renderer["deferred_presents_superseded"], 0);
+        draw(9.);
+        gpui_macos::wait_for_last_frame(&*window).expect("rendered steady chrome");
         assert_eq!(modes(), (false, true), "steady frames resume display sync");
     }
 
@@ -3575,7 +3586,11 @@ mod macos {
     }
 
     fn composite_layer_tree(layer: *mut AnyObject, width: usize, height: usize) -> Composite {
-        unsafe {
+        layer_compositor(width, height)(layer)
+    }
+
+    fn layer_compositor(width: usize, height: usize) -> impl Fn(*mut AnyObject) -> Composite {
+        let (texture, queue, renderer) = unsafe {
             let device: Retained<AnyObject> =
                 Retained::from_raw(MTLCreateSystemDefaultDevice()).expect("a Metal device");
             let descriptor: *mut AnyObject = msg_send![
@@ -3599,11 +3614,16 @@ mod macos {
                 forKeys: keys.as_ptr(),
                 count: 2usize
             ];
-            let renderer: *mut AnyObject = msg_send![
+            let renderer: Retained<AnyObject> = msg_send![
                 class!(CARenderer),
                 rendererWithMTLTexture: &*texture,
                 options: options
             ];
+            CGColorSpaceRelease(space);
+            (texture, queue, renderer)
+        };
+        move |layer| unsafe {
+            let renderer = Retained::as_ptr(&renderer).cast_mut();
             let bounds = Rect {
                 x: 0.,
                 y: 0.,
@@ -3631,6 +3651,7 @@ mod macos {
             let _: () = msg_send![done, commit];
             let _: () = msg_send![done, waitUntilCompleted];
             let _: () = msg_send![renderer, setLayer: ptr::null_mut::<AnyObject>()];
+            let _: () = msg_send![class!(CATransaction), flush];
             let mut halves = vec![0u16; width * height * 4];
             #[repr(C)]
             struct Region {
@@ -3663,7 +3684,6 @@ mod macos {
                 fromRegion: region,
                 mipmapLevel: 0usize
             ];
-            CGColorSpaceRelease(space);
             Composite {
                 width,
                 height,
