@@ -2060,7 +2060,9 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
     for (desktop, layout) in DESKTOP_LAYOUTS {
         let _desktop = desktop_layout(layout);
         for (tabs, hidden) in [("sidebar", false), ("sidebar", true), ("top", true)] {
-            for (compact, scale) in [(false, 1.0), (true, 1.0), (false, 1.25)] {
+            for (compact, scale, side_panel) in
+                [(false, 1.0, false), (true, 1.0, false), (false, 1.25, true)]
+            {
                 let browser = Browser::open(cx);
                 let tab = browser.active();
                 browser.patch(
@@ -2073,13 +2075,24 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
                         .set("interfaceScale", scale)
                         .set("hideToolbarWhileScrolling", true),
                 );
+                if side_panel {
+                    browser.host.set_side_panel(
+                        browser.window.clone(),
+                        Some(crate::host_data::SidePanelView {
+                            extension_id: "a".into(),
+                            title: "Alpha".into(),
+                            icon: None,
+                            view: None,
+                        }),
+                    );
+                    browser.redraw(cx);
+                }
                 hide_sidebar(&browser, cx, hidden);
                 let case = format!(
-                    "{desktop}, {tabs} tabs, sidebar hidden {hidden}, compact {compact}, scale {scale}"
+                    "{desktop}, {tabs} tabs, sidebar hidden {hidden}, compact {compact}, scale {scale}, side panel {side_panel}"
                 );
                 assert_off_the_page(&browser, cx, &format!("{case}, toolbar shown"));
                 let cornered = browser.bounds(cx, "caption-corner").is_some();
-                let full = browser.drawn(cx, "toolbar");
                 browser.host.scroll_toolbar_down(&tab);
                 browser.redraw(cx);
                 for step in 1..=8 {
@@ -2088,8 +2101,9 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
                     assert_off_the_page(&browser, cx, &format!("{case}, collapsing {step}/8"));
                 }
                 assert!(browser.bounds(cx, "toolbar").is_none(), "{case}");
+                let strip = browser.drawn(cx, "toolbar-collapsed");
                 browser.visual(cx).simulate_mouse_move(
-                    gpui::point(full.right() - gpui::px(10.0), full.top() + gpui::px(5.0)),
+                    gpui::point(strip.right() - gpui::px(10.0), strip.top() + gpui::px(5.0)),
                     None,
                     gpui::Modifiers::none(),
                 );
@@ -2097,6 +2111,17 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
                 browser.redraw(cx);
                 assert!(with_motion(&browser.window, |motion| motion.peek), "{case}");
                 let peeking = browser.drawn(cx, "toolbar");
+                let held = with_motion(&browser.window, |motion| motion.bar)
+                    .expect("the collapsed toolbar records where it is drawn");
+                let scale = crate::scale::current();
+                let held = Bounds::new(
+                    gpui::point(gpui::px(held.x * scale), gpui::px(held.y * scale)),
+                    gpui::size(gpui::px(held.w * scale), gpui::px(held.h * scale)),
+                );
+                assert!(
+                    inside(peeking, held) && inside(held, peeking),
+                    "{case}: the peek holds over the drawn toolbar {peeking:?}, not {held:?}"
+                );
                 let page = page_rect(&browser, cx);
                 for selector in ON_THE_PAGE_NEVER {
                     if let Some(drawn) = browser.bounds(cx, selector) {
