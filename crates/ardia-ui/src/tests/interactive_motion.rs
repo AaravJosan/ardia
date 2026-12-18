@@ -36,6 +36,7 @@ fn holds_interactive_motion(browser: &Browser, cx: &mut TestAppContext) -> bool 
 
 #[gpui::test]
 fn a_profile_switch_from_the_keyboard_slides_on_interactive_frames(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
     let (browser, _, work) = with_work_profile(cx);
     end_input_hold(&browser, cx);
     browser.switch_profile(cx, &work);
