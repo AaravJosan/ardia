@@ -489,6 +489,21 @@ test("Copy URL is reserved before a page can cancel keydown on both Mac dispatch
   assert.match(preflight, /map\.command_for\(&pressed\)[\s\S]*COPY_URL_COMMAND => Some\(COPY_URL_COMMAND\)/);
 });
 
+test("every docked DevTools view keeps the element picker ahead of Copy URL", () => {
+  const mounts = new Set();
+  for (const path of rust(ui)) {
+    const code = production(read(path));
+    if (!code.includes("devtools") && !code.includes("docked.view")) continue;
+    for (const { at, calls } of divChains(blankLiterals(code))) {
+      if (!calls.some(({ name, args }) => name === "child" && /^(?:devtools|docked\.view)(?:\.clone\(\))?$/.test(args.trim()))) continue;
+      mounts.add(path);
+      assert.ok(calls.some(({ name, args }) => name === "key_context" && /\bDEVTOOLS_CONTEXT\b/.test(args)),
+        `${path}:${code.slice(0, at).split("\n").length} needs DEVTOOLS_CONTEXT on the DevTools view`);
+    }
+  }
+  for (const path of ["content/web_slot.rs", "window/viewport_devtools.rs"]) assert.ok(mounts.has(`${ui}/${path}`), path);
+});
+
 test("desktop default shortcuts and native menu actions are registered in GPUI", () => {
   const rustCatalog = read(`${state}/commands.rs`);
   const ids = new Map([...rustCatalog.matchAll(/^    (\w+) = "([^"]+)",/gm)].map(([, variant, id]) => [variant, id]));
