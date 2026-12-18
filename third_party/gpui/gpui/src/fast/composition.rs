@@ -421,6 +421,7 @@ impl<'a> ComposedScene<'a> {
         }
         scene.finish();
         scene.client_corner_radii = self.scene.client_corner_radii;
+        scene.traffic_lights = self.scene.traffic_lights;
         if let Some(elapsed) = self.scene.last_animation_elapsed {
             scene.advance_animations(elapsed);
         }
@@ -1636,6 +1637,7 @@ fn ordered_plain_scene(
     }
     ordered.finish();
     ordered.client_corner_radii = scene.client_corner_radii;
+    ordered.traffic_lights = scene.traffic_lights;
     if let Some(elapsed) = scene.last_animation_elapsed {
         ordered.advance_animations(elapsed);
     }

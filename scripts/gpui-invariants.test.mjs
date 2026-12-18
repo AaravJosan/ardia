@@ -107,6 +107,28 @@ test("macOS frames leave the display cycle to AppKit and use guarded subtree lay
   }
 });
 
+test("macOS chrome moves only with its rendered scene and ready drawable", () => {
+  const body = (path, name) => {
+    const fn = rustFns(maskLiterals(production(read(path)))).find((item) => item.name === name);
+    assert.ok(fn, name);
+    return fn.body;
+  };
+  const mac = "third_party/gpui/gpui_macos/src/window";
+  const sync = body(`${ui}/window/browser_window.rs`, "sync_platform");
+  assert.doesNotMatch(sync, /\b(?:set_traffic_light_\w+|place_lights)\s*\(/, "render cannot move AppKit buttons ahead of the scene");
+  assert.match(sync, /place_frame_lights\(origin, alpha, window\)/);
+  const draw = body(`${mac}.rs`, "draw_scene");
+  assert.match(draw, /set_traffic_light\([\s\S]*?scene\.traffic_lights[\s\S]*?let material_changes/);
+  assert.match(draw, /set_defer_until_rendered\(\s*material_changes\s*&&\s*scene\.traffic_lights\.is_some\(\)/);
+  assert.doesNotMatch(draw, /native_views::apply_layout/, "a parked or skipped drawable cannot advance the native panel");
+  const present = body(`${mac}.rs`, "present_and_place");
+  assert.match(present, /if drew \{[\s\S]*?take_deferred_present\(\)[\s\S]*?push\(present, native_view_layout\)[\s\S]*?return true;[\s\S]*?native_views::apply_layout/);
+  const ready = body(`${mac}/deferred_presents.rs`, "present_ready");
+  assert.match(ready, /take_ready\(\)[\s\S]*?present\.present\(\);\s*native_views::apply_layout\(window_state, layout\)/);
+  const metal = body("third_party/gpui/gpui_apple/src/metal_renderer.rs", "present_in_transaction");
+  assert.match(metal, /if wait_for_pixels \{\s*command_buffer\.addCompletedHandler\(/);
+});
+
 test("dialogs, empty states and page rows draw through their shared primitives", () => {
   const source = (path) => maskLiterals(production(read(`${ui}/${path}.rs`)));
   const requireCalls = (path, name, ...calls) => {

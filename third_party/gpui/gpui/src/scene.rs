@@ -203,6 +203,7 @@ pub(super) fn sort_small_by_order<T>(slice: &mut [T], key: fn(&T) -> DrawOrder) 
 #[derive(Default)]
 #[expect(missing_docs)]
 pub struct Scene {
+    pub traffic_lights: Option<(Point<Pixels>, f32)>,
     pub client_corner_radii: Corners<ScaledPixels>,
     pub(crate) paint_operations: Vec<PaintOperation>,
     pub(crate) primitive_bounds: BoundsTree<ScaledPixels>,
@@ -337,6 +338,7 @@ impl Scene {
                 }
             }
         }
+        self.traffic_lights = None;
         self.client_corner_radii = Corners::default();
         if self.fast_rounded_clip.compiled {
             self.fast_rounded_clip

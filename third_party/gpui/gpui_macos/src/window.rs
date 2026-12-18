@@ -996,6 +996,9 @@ impl MacWindowState {
         request: traffic_lights::TrafficLightRequest,
     ) {
         if let Some(position) = self.traffic_light_requests.accept(request) {
+            if let Some(alpha) = request.alpha {
+                self.traffic_light_alpha = f64::from(alpha);
+            }
             self.traffic_light_position = Some(position);
             self.move_traffic_light();
         }
@@ -1426,6 +1429,7 @@ impl MacWindowState {
             &self.instance_buffer_pool,
         );
         if self.drawable_parking.is_parked() {
+            self.deferred_presents.invalidate_geometry();
             self.composited_groups.park_drawables();
         }
     }
@@ -2228,15 +2232,6 @@ impl MacWindow {
         let mut this = self.0.lock();
         if this.keeps_drawables_parked() {
             this.unpresented_frames = 0;
-            let places_every_view = this.deferred_presents.holds_layouts();
-            let mut native_view_layout =
-                native_views::plan_layout(&this, scene, places_every_view, &[]);
-            native_view_layout.set_traffic_light(this.traffic_light_requests.for_frame());
-            let native_view_layout = this.deferred_presents.supersede_all(native_view_layout);
-            native_views::update_background(&mut this, scene);
-            native_views::scene_drawn(&mut this, scene);
-            drop(this);
-            native_views::apply_layout(&self.0, native_view_layout);
             return false;
         }
         let groups = scene.composited_groups();
@@ -2244,8 +2239,18 @@ impl MacWindow {
             this.pending_drawable_size.is_some() || this.deferred_presents.holds_layouts();
         let mut native_view_layout =
             native_views::plan_layout(&this, scene, needs_full_layout, &groups);
+        let shown = this.traffic_light_position;
+        let alpha = this.traffic_light_alpha;
+        native_view_layout.set_traffic_light(this.traffic_light_requests.for_scene(
+            scene.traffic_lights,
+            shown,
+            alpha,
+            needs_full_layout,
+        ));
+        if scene.traffic_lights.is_some() && native_view_layout.traffic_light.is_none() {
+            this.sync_sharing_indicator();
+        }
         let material_changes = needs_full_layout
-            || this.traffic_light_requests.pending().is_some()
             || native_view_layout.changes_shown_materials(&this)
             || this.native_window().inLiveResize();
         if this.in_commit_frame
@@ -2330,9 +2335,13 @@ impl MacWindow {
             return false;
         }
         native_view_layout.apply_composited(&this, scene, composited.groups);
-        native_view_layout.set_traffic_light(this.traffic_light_requests.for_frame());
         native_views::update_background(&mut this, scene);
         native_views::scene_drawn(&mut this, scene);
+        this.renderer.set_defer_until_rendered(
+            material_changes
+                && scene.traffic_lights.is_some()
+                && presentation == first_frame::Presentation::Normal,
+        );
         this.renderer.set_composited_targets(composited.targets);
         if !presents_material_changes {
             let drew = self.present_and_place(this, drawable, scene, native_view_layout);

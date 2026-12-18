@@ -413,9 +413,9 @@ fn choose_transaction_schedule_wait(
 #[derive(Clone, Copy, PartialEq)]
 enum HandoffState {
     Waiting,
-    Scheduled,
+    Ready,
     HandedOff,
-    ScheduledAfterHandOff,
+    ReadyAfterHandOff,
 }
 
 struct TransactionHandoff {
@@ -433,30 +433,30 @@ impl Default for TransactionHandoff {
 }
 
 impl TransactionHandoff {
-    fn mark_scheduled(&self) -> bool {
+    fn mark_ready(&self) -> bool {
         let mut state = self.state.lock();
         if *state == HandoffState::HandedOff {
-            *state = HandoffState::ScheduledAfterHandOff;
+            *state = HandoffState::ReadyAfterHandOff;
             return true;
         }
-        *state = HandoffState::Scheduled;
+        *state = HandoffState::Ready;
         self.changed.notify_all();
         false
     }
 
-    fn is_scheduled_after_hand_off(&self) -> bool {
-        *self.state.lock() == HandoffState::ScheduledAfterHandOff
+    fn is_ready_after_hand_off(&self) -> bool {
+        *self.state.lock() == HandoffState::ReadyAfterHandOff
     }
 
-    fn wait_for_schedule(&self, timeout: Duration) -> bool {
+    fn wait_for_ready(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut state = self.state.lock();
-        while *state == HandoffState::Waiting {
+        while *state == HandoffState::Waiting && !timeout.is_zero() {
             if self.changed.wait_until(&mut state, deadline).timed_out() {
                 break;
             }
         }
-        if *state == HandoffState::Scheduled {
+        if *state == HandoffState::Ready {
             true
         } else {
             *state = HandoffState::HandedOff;
@@ -781,7 +781,7 @@ impl DeferredPresent {
 
     #[allow(missing_docs)]
     pub fn is_ready(&self) -> bool {
-        self.handoff.is_scheduled_after_hand_off()
+        self.handoff.is_ready_after_hand_off()
     }
 
     #[allow(missing_docs)]
@@ -900,6 +900,7 @@ pub struct MetalRenderer {
     transaction_presents_handed_off: u64,
     display_refresh_interval: f64,
     display_time_observer: Option<DisplayTimeObserver>,
+    defer_until_rendered: bool,
     deferred_present_ready: Option<DeferredPresentReady>,
     deferred_present: Option<DeferredPresent>,
     composited_targets: Vec<CompositedTarget>,
@@ -1272,6 +1273,7 @@ impl MetalRenderer {
             transaction_presents_handed_off: 0,
             display_refresh_interval: 0.,
             display_time_observer: None,
+            defer_until_rendered: false,
             deferred_present_ready: None,
             deferred_present: None,
             composited_targets: Vec::new(),
@@ -1626,11 +1628,12 @@ impl MetalRenderer {
         let presents_itself = ready
             .is_none()
             .then(|| (drawable.clone(), composited.clone()));
-        let scheduled = {
+        let wait_for_pixels = self.defer_until_rendered && ready.is_some();
+        let on_ready = {
             let handoff = handoff.clone();
             RcBlock::new(
                 move |_: ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
-                    if !handoff.mark_scheduled() {
+                    if !handoff.mark_ready() {
                         return;
                     }
                     if let Some(ready) = &ready {
@@ -1647,14 +1650,22 @@ impl MetalRenderer {
             )
         };
         unsafe {
-            command_buffer.addScheduledHandler(RcBlock::as_ptr(&scheduled));
+            if wait_for_pixels {
+                command_buffer.addCompletedHandler(RcBlock::as_ptr(&on_ready));
+            } else {
+                command_buffer.addScheduledHandler(RcBlock::as_ptr(&on_ready));
+            }
         }
         command_buffer.commit();
-        let wait = transaction_schedule_wait(
-            self.deferred_present_ready.is_some(),
-            self.display_refresh_interval,
-        );
-        if handoff.wait_for_schedule(wait) {
+        let wait = if wait_for_pixels {
+            Duration::ZERO
+        } else {
+            transaction_schedule_wait(
+                self.deferred_present_ready.is_some(),
+                self.display_refresh_interval,
+            )
+        };
+        if handoff.wait_for_ready(wait) {
             set_layer_opacity(&layer, layer_opaque);
             drawable.present();
             for drawable in &composited {
@@ -1707,6 +1718,11 @@ impl MetalRenderer {
             ),
         });
         submitted
+    }
+
+    #[allow(missing_docs)]
+    pub fn set_defer_until_rendered(&mut self, defer: bool) {
+        self.defer_until_rendered = defer;
     }
 
     #[allow(missing_docs)]
