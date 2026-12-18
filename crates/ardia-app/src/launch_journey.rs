@@ -109,14 +109,14 @@ impl Journey {
         {
             return;
         }
-        self.obscured = keys
-            .iter()
-            .find(|key| {
-                state
-                    .tab(key)
-                    .is_some_and(|old| old.window_id == notes.window_id)
-            })
-            .map(|key| (key.clone(), at));
+        let Some(previous) = keys.iter().find(|key| {
+            state
+                .tab(key)
+                .is_some_and(|old| old.window_id == notes.window_id)
+        }) else {
+            return;
+        };
+        self.obscured = Some((previous.clone(), at));
         keys.insert(0, tab.as_str().to_owned());
     }
 
@@ -409,6 +409,15 @@ mod tests {
             .unwrap();
         let state = store.snapshot();
         assert_eq!(j.snapshot().keys, launch_keys(&initial));
+        for keys in [Vec::new(), vec![other.to_owned()]] {
+            let mut unrelated = Journey {
+                keys: Some(keys.clone()),
+                ..Journey::default()
+            };
+            unrelated.note_release_notes(&state, &notes, 1_130);
+            assert_eq!(unrelated.snapshot().keys, keys);
+            assert_eq!(unrelated.obscured, None);
+        }
         let foreground = TabMarks {
             request: Some(1_140),
             commit: Some(1_200),
