@@ -17,7 +17,7 @@ pub(super) fn confirm_disclosure(_engine: &ActionContext, reason: &str) -> bool 
     super::owner_check::confirm(reason)
 }
 #[cfg(target_os = "linux")]
-pub use linux_reauth::*;
+pub(super) use linux_reauth::confirm_disclosure;
 
 pub fn choose_folder(engine: &ActionContext, current: Option<String>) -> Option<String> {
     pick_folder(engine, current, super::CHOOSE_PROMPT, None)
