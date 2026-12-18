@@ -782,13 +782,11 @@ impl MockUiHost {
     }
 
     pub fn set_media_pip_open(&self, tab: &TabId, open: bool) {
-        let mut recorded = self.recorded.lock();
         if open {
-            recorded.media_pips.insert(tab.clone());
+            self.recorded.lock().media_pips.insert(tab.clone());
         } else {
-            recorded.media_pips.remove(tab);
+            self.recorded.lock().media_pips.remove(tab);
         }
-        drop(recorded);
         self.signal.emit(crate::host_data::HostTopics::PAGE);
     }
 
