@@ -474,6 +474,15 @@ impl MetalFrames {
         }
     }
 
+    pub(crate) fn continue_gesture_motion(&self) {
+        if let Some(gesture) = &self.gesture {
+            gesture
+                .presenter
+                .borrow_mut()
+                .continue_motion(host_time_seconds());
+        }
+    }
+
     pub fn enter_material_motion_mode(
         &self,
         renderer: &mut crate::renderer::Renderer,

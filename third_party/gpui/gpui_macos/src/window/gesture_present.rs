@@ -214,17 +214,27 @@ pub(super) fn schedule_tick(window_state: &Rc<Mutex<MacWindowState>>, metal_fram
     };
     let lock = window_state.lock();
     let foreground_executor = lock.foreground_executor.clone();
-    let background_executor = lock.background_executor.clone();
+    let wait = wait_for_tick(&lock.background_executor, delay);
     drop(lock);
     let window_state = Rc::downgrade(window_state);
     let timer = foreground_executor.spawn(async move {
-        background_executor.timer(delay).await;
-        layout_writes::after_callbacks().await;
+        wait.await;
         if let Some(window_state) = window_state.upgrade() {
             tick(&window_state);
         }
     });
     metal_frames.set_gesture_timer(timer);
+}
+
+fn wait_for_tick(
+    executor: &gpui::BackgroundExecutor,
+    delay: std::time::Duration,
+) -> impl Future<Output = ()> + use<> {
+    let timer = executor.scheduler_executor().scheduler().timer(delay);
+    async move {
+        timer.await;
+        layout_writes::after_callbacks().await;
+    }
 }
 
 fn tick(window_state: &Rc<Mutex<MacWindowState>>) {
@@ -260,4 +270,20 @@ fn tick(window_state: &Rc<Mutex<MacWindowState>>) {
         return;
     }
     present_if_due(window_state, &metal_frames);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::FutureExt;
+    use std::time::Duration;
+
+    #[gpui::test]
+    fn a_busy_main_turn_does_not_delay_the_next_refresh(cx: &mut gpui::TestAppContext) {
+        let refresh = Duration::from_secs_f64(1. / 120.);
+        let wait = wait_for_tick(&cx.background_executor, refresh);
+        cx.background_executor.advance_clock(refresh);
+        cx.run_until_parked();
+        assert!(wait.now_or_never().is_some());
+    }
 }

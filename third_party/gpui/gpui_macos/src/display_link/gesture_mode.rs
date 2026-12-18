@@ -182,6 +182,10 @@ impl GesturePresenter {
 
     pub fn note_material_motion(&mut self, now: f64) {
         self.last_material_motion = Some(now);
+        self.continue_motion(now);
+    }
+
+    pub(super) fn continue_motion(&mut self, now: f64) {
         if !self.active {
             return;
         }
@@ -364,6 +368,27 @@ mod tests {
         assert_eq!(presenter.tick(1.12), GestureTransition::Stay);
         assert_eq!(presenter.tick(1.131), GestureTransition::Exit);
         assert!(!presenter.is_active());
+    }
+
+    #[test]
+    fn every_interactive_frame_keeps_the_same_presenter_until_settle_ends() {
+        let mut presenter = GesturePresenter::default();
+        presenter.continue_motion(0.);
+        assert!(!presenter.is_active());
+        presenter.after_event(0.99, GesturePhase::Moving, true);
+        presenter.after_event(1.0, GesturePhase::Finished, true);
+        for step in 1..=30 {
+            let now = 1.0 + f64::from(step) * REFRESH;
+            if step > 2 {
+                presenter.observe_display(now - 2. * REFRESH + 0.003, now);
+            }
+            assert_eq!(presenter.tick(now), GestureTransition::Stay, "{step}");
+            assert!(presenter.may_present(now, REFRESH));
+            presenter.continue_motion(now);
+            presenter.presented(now, now + 0.003);
+        }
+        assert_eq!(presenter.tick(1.25 + ENDING_GRACE), GestureTransition::Exit);
+        assert!(presenter.last_material_motion.is_none());
     }
 
     #[test]
