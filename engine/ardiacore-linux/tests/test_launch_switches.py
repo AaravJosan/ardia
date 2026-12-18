@@ -539,9 +539,8 @@ class LaunchSwitchTests(unittest.TestCase):
         self.run_case('defaults')
 
     def test_desktop_memory_policy_matches_across_browser_launchers(self):
-        source = REPO / 'crates/ardia-engine/src'
-        for name in ('launch.rs', 'launch'):
-            (self.root / name).symlink_to(source / name)
+        for source in (REPO / 'crates/ardia-engine/src/launch.rs', REPO / 'crates/ardia-engine/src/launch'):
+            (self.root / source.name).symlink_to(source)
         rust = self.root / 'mac'
         subprocess.run(['rustc', '--edition=2024', '-Adead_code', '-Ccodegen-units=1', '-', '-o', rust],
                        cwd=self.root, check=True, text=True, input="""
