@@ -19,7 +19,6 @@
 // https://freedesktop.org/wiki/ClipboardManager/
 
 use std::{
-    borrow::Cow,
     cell::RefCell,
     collections::{HashMap, hash_map::Entry},
     sync::{
@@ -47,6 +46,7 @@ use x11rb::{
     wrapper::ConnectionExt as _,
 };
 
+use crate::linux::platform::clipboard_image;
 use gpui::{ClipboardItem, Image, ImageFormat, hash};
 use strum::IntoEnumIterator;
 
@@ -981,16 +981,18 @@ impl Clipboard {
         Ok(Self { inner: ctx })
     }
 
-    pub(crate) fn set_text(
+    pub(crate) fn set(
         &self,
-        message: Cow<'_, str>,
+        item: &ClipboardItem,
         selection: ClipboardKind,
         wait: WaitConfig,
     ) -> Result<()> {
-        let data = vec![ClipboardData {
-            bytes: message.into_owned().into_bytes(),
-            format: self.inner.atoms.UTF8_STRING,
-        }];
+        let data = clipboard_data(
+            item,
+            selection,
+            |format| self.image_format_atom(format),
+            self.inner.atoms.UTF8_STRING,
+        );
         self.inner.write(data, selection, wait)
     }
 
@@ -1006,21 +1008,6 @@ impl Clipboard {
             ImageFormat::Ico => self.inner.atoms.ICO__MIME,
             ImageFormat::Pnm => self.inner.atoms.PNM__MIME,
         }
-    }
-
-    #[allow(unused)]
-    pub(crate) fn set_image(
-        &self,
-        image: Image,
-        selection: ClipboardKind,
-        wait: WaitConfig,
-    ) -> Result<()> {
-        let format = self.image_format_atom(image.format);
-        let data = vec![ClipboardData {
-            bytes: image.bytes.clone(),
-            format: self.inner.atoms.PNG__MIME,
-        }];
-        self.inner.write(data, selection, wait)
     }
 
     pub(crate) fn get_any(&self, selection: ClipboardKind) -> Result<ClipboardItem> {
@@ -1283,5 +1270,82 @@ impl Error {
         Error::Unknown {
             description: message.into(),
         }
+    }
+}
+
+fn clipboard_data(
+    item: &ClipboardItem,
+    selection: ClipboardKind,
+    image_format_atom: impl Fn(ImageFormat) -> Atom,
+    text_format: Atom,
+) -> Vec<ClipboardData> {
+    let mut data = Vec::new();
+    if let ClipboardKind::Clipboard = selection
+        && let Some(image) = clipboard_image(item)
+    {
+        data.push(ClipboardData {
+            bytes: image.bytes.clone(),
+            format: image_format_atom(image.format),
+        });
+    }
+    let text = item.text();
+    if text.is_some() || data.is_empty() {
+        data.push(ClipboardData {
+            bytes: text.unwrap_or_default().into_bytes(),
+            format: text_format,
+        });
+    }
+    data
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ClipboardKind, clipboard_data};
+    use gpui::{ClipboardItem, Image, ImageFormat};
+    use x11rb::protocol::xproto::Atom;
+
+    const PNG: Atom = 10;
+    const JPEG: Atom = 11;
+    const UTF8: Atom = 20;
+
+    fn offered(item: &ClipboardItem, selection: ClipboardKind) -> Vec<(Atom, Vec<u8>)> {
+        let image_format_atom = |format| match format {
+            ImageFormat::Png => PNG,
+            _ => JPEG,
+        };
+        clipboard_data(item, selection, image_format_atom, UTF8)
+            .into_iter()
+            .map(|data| (data.format, data.bytes))
+            .collect()
+    }
+
+    #[test]
+    fn an_image_is_offered_in_its_own_format_and_text_as_text() {
+        let png = Image::from_bytes(ImageFormat::Png, vec![1, 2, 3]);
+        let jpeg = Image::from_bytes(ImageFormat::Jpeg, vec![4, 5]);
+        let text = ClipboardItem::new_string("hello".into());
+        let mixed = ClipboardItem {
+            entries: vec![png.clone().into(), "hello".to_owned().into()],
+        };
+        assert_eq!(
+            offered(&ClipboardItem::new_image(&png), ClipboardKind::Clipboard),
+            [(PNG, vec![1, 2, 3])]
+        );
+        assert_eq!(
+            offered(&ClipboardItem::new_image(&jpeg), ClipboardKind::Clipboard),
+            [(JPEG, vec![4, 5])]
+        );
+        assert_eq!(
+            offered(&mixed, ClipboardKind::Clipboard),
+            [(PNG, vec![1, 2, 3]), (UTF8, b"hello".to_vec())]
+        );
+        assert_eq!(
+            offered(&text, ClipboardKind::Clipboard),
+            [(UTF8, b"hello".to_vec())]
+        );
+        assert_eq!(
+            offered(&ClipboardItem::new_image(&png), ClipboardKind::Primary),
+            [(UTF8, Vec::new())]
+        );
     }
 }
