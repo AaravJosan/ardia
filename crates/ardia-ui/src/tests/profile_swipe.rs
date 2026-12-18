@@ -500,7 +500,10 @@ fn repeated_strip_swipes_page_from_the_profile_now_shown(cx: &mut TestAppContext
     assert_eq!(home, order[0]);
     let dx = f32::from(browser.drawn(cx, "tab-strip").size.width) / 6.0;
     for (delta, target) in [(-dx, 1), (-dx, 2), (dx, 1), (dx, 0)] {
-        swipe_over_strip(&browser, cx, delta);
+        assert_eq!(
+            swipe_over_strip(&browser, cx, delta, gpui::ScrollPhase::Ended),
+            1
+        );
         assert_eq!(profile_of(&browser), order[target]);
         browser.settle_rows(cx);
     }
