@@ -8,7 +8,7 @@ enum SummaryFoldMotion {
   static let entryTop: CGFloat = 68 * .pi / 180
   static let entryBottom: CGFloat = 76 * .pi / 180
   static let restingTop: CGFloat = 18 * .pi / 180
-  static let restingBottom: CGFloat = .pi
+  static let restingBottom: CGFloat = .pi - restingTop
   static let restingTopShade: CGFloat = 0.05
   static let restingBottomShade: CGFloat = 0.28
   static let restingCorner: CGFloat = 22

@@ -145,7 +145,7 @@ public struct BrowsingRoot: View {
       miniPlayerBeside(geometry: geometry, presentation: presentation, barPage: shown.state)
         .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: miniPlayerState(presentation: presentation))
       SaveOfferLayer(tab: tab, safeTop: safeTop)
-      SummaryLayer(tab: tab)
+      SummaryLayer(tab: tab, safeTop: safeTop)
         .zIndex(5)
       ElementZapLayer(tab: tab, geometry: geometry)
         .zIndex(5)

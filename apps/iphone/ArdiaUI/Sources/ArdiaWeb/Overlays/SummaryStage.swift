@@ -10,6 +10,7 @@ public struct SummaryStage: View {
   let isPrivate: Bool
   let snapshot: UIImage?
   let look: SpaceLook
+  let safeTop: CGFloat
   let share: (String) -> Void
   let close: () -> Void
 
@@ -18,11 +19,10 @@ public struct SummaryStage: View {
   @State private var bloomTurns = false
   @State private var isCalm = false
   @State private var pulse = false
-  @State private var pullOffset: CGFloat = 0
 
   public init(
     phase: SummaryPhase, title: String, host: String, isPrivate: Bool,
-    snapshot: UIImage? = nil, look: SpaceLook = SpaceLook(preset: .neutral),
+    snapshot: UIImage? = nil, look: SpaceLook = SpaceLook(preset: .neutral), safeTop: CGFloat = 0,
     share: @escaping (String) -> Void, close: @escaping () -> Void
   ) {
     self.phase = phase
@@ -31,6 +31,7 @@ public struct SummaryStage: View {
     self.isPrivate = isPrivate
     self.snapshot = snapshot
     self.look = look
+    self.safeTop = safeTop
     self.share = share
     self.close = close
   }
@@ -73,7 +74,6 @@ public struct SummaryStage: View {
 
   public var body: some View {
     ZStack(alignment: .bottom) {
-      backdrop
       ScrollView {
         VStack(spacing: isSettled ? Spacing.large : Spacing.section) {
           if let snapshot {
@@ -83,7 +83,7 @@ public struct SummaryStage: View {
         }
         .frame(maxWidth: 560, alignment: .leading)
         .padding(.horizontal, Spacing.large)
-        .padding(.top, isSettled ? Spacing.large : 72)
+        .padding(.top, safeTop + (isSettled ? Spacing.medium : 64))
         .padding(.bottom, 120)
         .frame(maxWidth: .infinity)
       }
@@ -96,6 +96,8 @@ public struct SummaryStage: View {
       }
       footer
     }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background { backdrop }
     .gesture(
       MagnifyGesture()
         .onEnded { value in
@@ -121,24 +123,24 @@ public struct SummaryStage: View {
   }
 
   private var backdrop: some View {
-    ZStack(alignment: .top) {
-      SpaceGradient(look: look, incognito: isPrivate, dark: dark)
-      ZStack {
-        bloom(bloomColors)
-          .rotationEffect(.degrees(bloomTurns ? 360 : 0))
-          .animation(reduceMotion ? nil : .linear(duration: 5).repeatForever(autoreverses: false), value: bloomTurns)
-        bloom(bloomColors.reversed())
-          .rotationEffect(.degrees(bloomTurns ? -360 : 0))
-          .animation(reduceMotion ? nil : .linear(duration: 8).repeatForever(autoreverses: false), value: bloomTurns)
-          .offset(x: -140, y: -160)
-          .opacity(0.32)
+    SpaceGradient(look: look, incognito: isPrivate, dark: dark)
+      .overlay(alignment: .top) {
+        ZStack {
+          bloom(bloomColors)
+            .rotationEffect(.degrees(bloomTurns ? 360 : 0))
+            .animation(reduceMotion ? nil : .linear(duration: 5).repeatForever(autoreverses: false), value: bloomTurns)
+          bloom(bloomColors.reversed())
+            .rotationEffect(.degrees(bloomTurns ? -360 : 0))
+            .animation(reduceMotion ? nil : .linear(duration: 8).repeatForever(autoreverses: false), value: bloomTurns)
+            .offset(x: -140, y: -160)
+            .opacity(0.32)
+        }
+        .frame(height: 500)
+        .opacity(isCalm ? 0.12 : (dark ? 0.8 : 0.9))
       }
-      .frame(height: 500)
-      .frame(maxWidth: .infinity)
-      .opacity(isCalm ? 0.12 : (dark ? 0.8 : 0.9))
-    }
-    .ignoresSafeArea()
-    .accessibilityHidden(true)
+      .clipped()
+      .ignoresSafeArea()
+      .accessibilityHidden(true)
   }
 
   private func bloom(_ colors: [Color]) -> some View {
