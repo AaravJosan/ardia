@@ -90,7 +90,10 @@
   TabStripModel* model = browser->GetTabStripModel();
   model->InsertWebContentsAt(model->count(), std::move(contents),
                              AddTabTypes::ADD_NONE);
-  return ardiacore::TabBridge::GetOrCreate(raw)->tab();
+  auto* bridge = ardiacore::TabBridge::GetOrCreate(raw);
+  ArdiaCoreTab* tab = bridge->tab();
+  bridge->ReplayLaunchState();
+  return tab;
 }
 
 - (ArdiaCoreTab*)openTab:(NSString*)url

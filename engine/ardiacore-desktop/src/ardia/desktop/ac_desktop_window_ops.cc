@@ -79,13 +79,18 @@ void AttachOpenedTab(Browser* browser,
                      content::WebContents* contents,
                      const std::string& key,
                      const std::string& profile_name,
-                     const DesktopWindowOpHooks& hooks) {
+                     const DesktopWindowOpHooks& hooks,
+                     bool prepared) {
   hooks.core->SetTab(key, contents);
   DesktopTabObserver* observer =
       hooks.attach_tab ? hooks.attach_tab.Run(contents, key) : nullptr;
   if (observer) {
     observer->set_profile_name(profile_name);
-    observer->NoteNavigation();
+    if (prepared) {
+      observer->ReplayLaunchState();
+    } else {
+      observer->NoteNavigation();
+    }
   }
   if (hooks.tab_attached) {
     hooks.tab_attached.Run(browser, profile_name, key);
@@ -173,7 +178,7 @@ base::Value HandleRestoreTab(bool prepared,
     }
     return NoTabReply();
   }
-  AttachOpenedTab(browser, contents, key, profile_name, hooks);
+  AttachOpenedTab(browser, contents, key, profile_name, hooks, prepared);
   return TabReply(contents);
 }
 
@@ -225,7 +230,7 @@ base::Value HandleDuplicateTab(const base::DictValue& args,
     }
     return NoTabReply();
   }
-  AttachOpenedTab(browser, raw, key, profile_name, hooks);
+  AttachOpenedTab(browser, raw, key, profile_name, hooks, false);
   return TabReply(raw);
 }
 

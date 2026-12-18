@@ -3984,3 +3984,24 @@ test("cold launch prepares before either window path and consumes before ordinar
   assert.match(native, /controller\.LoadURLWithParams\(load\)/);
   assert.match(native, /IsInRequestedPartition\([\s\S]*?return std::move\(pending\.contents\)/);
 });
+
+test("prepared tabs replay the current page after observer attachment on every desktop host", () => {
+  const core = "engine/ardiacore/src/ardia/core";
+  const mac = read(`${core}/ardiacore_window.mm`).split("adoptLaunchTab:")[1].split("- (ArdiaCoreTab*)openTab:")[0];
+  assert.match(mac, /InsertWebContentsAt\([\s\S]*?TabBridge::GetOrCreate\(raw\)[\s\S]*?ReplayLaunchState\(\)/, "replay after macOS tab strip insertion installs the delegate");
+  const replay = read(`${core}/ac_tab_bridge.mm`).split("void TabBridge::ReplayLaunchState()")[1].split("\n}")[0];
+  for (const field of ["URL", "Title", "Loading", "Favicon"]) assert.ok(replay.includes(`tabDidChange${field}:`), field);
+  assert.match(replay, /NotifyHistory\(\)/);
+  assert.match(replay, /LaunchTabFavicon\(/);
+  const desktop = "engine/ardiacore-desktop/src/ardia/desktop";
+  const ops = read(`${desktop}/ac_desktop_window_ops.cc`);
+  assert.match(ops, /hooks\.attach_tab\.Run\([\s\S]*?if \(prepared\)\s*\{\s*observer->ReplayLaunchState\(\)/);
+  assert.match(ops, /AttachOpenedTab\(browser, contents, key, profile_name, hooks, prepared\)/);
+  const send = read(`${desktop}/ac_desktop_tab_observer.cc`).split("void DesktopTabObserver::SendNavigation()")[1].split("\n}")[0];
+  for (const field of ["url", "title", "isLoading", "canGoBack", "canGoForward", "faviconUrl", "launchReplay"]) assert.ok(send.includes(`"${field}"`), field);
+  assert.match(send, /LaunchTabFavicon\(/);
+  const deliver = functionBody(production(read("crates/ardia-engine/src/desktop.rs")), "deliver_tab");
+  assert.match(deliver, /flag\("launchReplay"\)[\s\S]*?if replay\s*\|\| \(back, forward\)/);
+  assert.match(deliver, /!loading && \(replay \|\| entry.info.loading\)/);
+  assert.match(deliver, /if replay \{[\s\S]*?get\("faviconUrl"\)[\s\S]*?entry\.favicon_changed\(/);
+});

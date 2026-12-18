@@ -1364,6 +1364,53 @@ mod tests {
     }
 
     #[test]
+    fn a_finished_launch_replays_the_redirect_and_initial_false_flags() {
+        for backend in [EngineBackend::Linux, EngineBackend::Windows] {
+            let s = setup_backend(backend, true);
+            let tab = s.tab;
+            let events = s.engine.subscribe();
+            let sink = s.host.sink.lock().clone().unwrap();
+            let url = "https://redirect.test/";
+            let icon = "https://redirect.test/icon.png";
+            let payload = json!({
+                "key": key_of(&s),
+                "name": "navigation",
+                "data": {
+                    "launchReplay": true, "url": url, "committedUrl": url,
+                    "title": "Cached page", "isLoading": false,
+                    "canGoBack": false, "canGoForward": false, "faviconUrl": icon
+                }
+            });
+            sink("tab", HostPayload::Json(&payload.to_string()));
+            let seen = events.drain();
+            assert!(seen.contains(&EngineEvent::UrlChanged {
+                tab,
+                url: url.into()
+            }));
+            assert!(seen.contains(&EngineEvent::TitleChanged {
+                tab,
+                title: "Cached page".into()
+            }));
+            assert!(seen.contains(&EngineEvent::LoadingChanged {
+                tab,
+                loading: false
+            }));
+            assert!(seen.contains(&EngineEvent::NavigationStateChanged {
+                tab,
+                can_go_back: false,
+                can_go_forward: false,
+            }));
+            assert!(seen.contains(&EngineEvent::FaviconChanged {
+                tab,
+                url: Some(icon.into())
+            }));
+            let info = s.engine.tab_info(tab).unwrap();
+            assert_eq!(info.favicon_url.as_deref(), Some(icon));
+            assert_eq!(info.committed_url, url);
+        }
+    }
+
+    #[test]
     fn tabs_opened_by_an_op_join_the_window() {
         let s = setup(true);
         let events = s.engine.subscribe();
