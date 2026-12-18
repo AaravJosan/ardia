@@ -12,7 +12,7 @@ use crate::sidebar::motion_clock;
 use ardia_state::{BrowserState, Interest, ProfileId, Topics};
 use ardia_theme::layout::lights;
 use gpui::{
-    App, Context, FocusHandle, Focusable, FontWeight, IntoElement, MouseButton, ParentElement,
+    App, Context, FocusHandle, Focusable, FontWeight, IntoElement, ParentElement,
     PathPromptOptions, Render, SharedString, Styled, Window, div, prelude::*,
 };
 
@@ -1299,32 +1299,23 @@ fn profiles_body(view: &ImportWindowView) -> gpui::AnyElement {
 
 fn target_picker(view: &ImportWindowView) -> gpui::AnyElement {
     let p = view.look.p;
-    let profiles: Vec<(ProfileId, String)> = view
-        .state
-        .profile_order
-        .iter()
-        .filter_map(|id| Some((id.clone(), view.state.profile(id.as_str())?.name.clone())))
-        .collect();
-    if profiles.len() < 2 {
-        return div().into_any_element();
-    }
-    let current = view
-        .target
-        .as_ref()
-        .and_then(|target| profiles.iter().find(|(id, _)| id == target))
-        .map(|(_, name)| name.clone())
-        .unwrap_or_default();
-    let choices: Vec<PopUpChoice> = profiles
-        .iter()
-        .map(|(id, name)| {
-            PopUpChoice::raw(
-                name.clone(),
-                view.target.as_ref() == Some(id),
-                vec![command(format!("import:target:{id}"))],
+    let choices: Vec<PopUpChoice> = pop_up_menu::profile_menu_rows(&view.state)
+        .map(|row| {
+            row.choice(
+                view.target.as_ref() == Some(row.id),
+                vec![command(format!("import:target:{}", row.id))],
             )
-            .value(id.to_string())
         })
         .collect();
+    if choices.len() < 2 {
+        return div().into_any_element();
+    }
+    let current = choices
+        .iter()
+        .find(|choice| choice.checked)
+        .map(|choice| choice.title.clone())
+        .unwrap_or_default();
+    let fallback = view.target_menu.then(|| choices.clone());
     div()
         .relative()
         .flex()
@@ -1338,7 +1329,7 @@ fn target_picker(view: &ImportWindowView) -> gpui::AnyElement {
         )
         .child(
             div().debug_selector(|| "import-target".into()).child(
-                PopUp::raw("import-target", SharedString::from(current), &p)
+                PopUp::raw("import-target", current, &p)
                     .min_width(130.)
                     .on_click(pop_up_menu::opener(
                         &view.host,
@@ -1348,20 +1339,23 @@ fn target_picker(view: &ImportWindowView) -> gpui::AnyElement {
                     )),
             ),
         )
-        .when(view.target_menu, |this| {
+        .when_some(fallback, |this, choices| {
             this.child(
                 gpui::deferred(
                     popover("import-target-menu", p.glass, 180., &p)
                         .absolute()
                         .bottom(px(26.))
                         .right_0()
-                        .children(profiles.iter().map(|(id, name)| {
+                        .children(choices.into_iter().map(|choice| {
+                            let id = choice.value.expect("profile choice has an id");
                             MenuRow::raw(
                                 SharedString::from(format!("import-target:{id}")),
-                                name.clone(),
+                                choice.title,
                                 &p,
                             )
-                            .checked(view.target.as_ref() == Some(id))
+                            .check_column(true)
+                            .swatch(choice.swatch.map(crate::primitives::theme_bridge::hsla))
+                            .checked(choice.checked)
                             .on_click(view.emit.click(command(format!("import:target:{id}"))))
                         })),
                 )
@@ -1373,8 +1367,6 @@ fn target_picker(view: &ImportWindowView) -> gpui::AnyElement {
 
 pub const DONE_DELAY: Duration = ardia_theme::motion::duration::SCENE;
 pub const PAD_X: f32 = 32.0;
-pub const PAD_TOP: f32 = 46.0;
-pub const DRAG_REGION: f32 = 40.0;
 pub const CATEGORY_ROW: f32 = 44.0;
 pub const FOOTER_HEIGHT: f32 = 56.0;
 pub const DISPLAY_TITLE: f32 = 22.0;
@@ -1966,28 +1958,11 @@ impl Render for ImportWindowView {
             .on_action(cx.listener(Self::on_reserved))
             .on_action(cx.listener(Self::on_dismiss))
             .bg(window_fill(self.look.dark))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(DRAG_REGION))
-                    .on_mouse_down(MouseButton::Left, |_, window, _| {
-                        crate::sidebar::header::move_window_natively(window)
-                    }),
-            )
-            .child(
-                div()
-                    .id("import-body")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px(px(PAD_X))
-                    .pt(px(PAD_TOP))
-                    .pb(px(space::XXL))
-                    .child(body),
-            )
+            .child(crate::primitives::sheets::window_scroll_body(
+                "import-body",
+                PAD_X,
+                body,
+            ))
             .child(
                 div()
                     .h(px(FOOTER_HEIGHT))

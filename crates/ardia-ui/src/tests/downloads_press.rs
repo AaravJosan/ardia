@@ -371,6 +371,14 @@ fn assert_the_arrow_matches_the_panel(surfaces: &[Surface], kind: &str) {
         "the arrow sits outside the panel: {arrow:?} {body:?}"
     );
     let corners = arrow.1.expect("a triangle");
+    let xs = corners.map(|[u, _]| x + w * u);
+    let inset = ardia_theme::tokens::radius::card();
+    let [left, _, width, _] = body.2;
+    assert!(
+        xs.iter()
+            .all(|x| (left + inset..=left + width - inset).contains(x)),
+        "{xs:?} {body:?}"
+    );
     let ys = corners.map(|[_, v]| y + h * v);
     let tip_at = (0..3)
         .find(|&index| {

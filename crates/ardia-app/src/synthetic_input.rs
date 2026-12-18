@@ -19,6 +19,7 @@ pub use platform::{deliver_through_appkit, post_native_scrolls};
 pub const TEST_INPUT_ENV: &str = "ARDIA_TEST_INPUT";
 pub const MAX_STEPS: usize = 256;
 
+pub const IMPORT_WINDOW: &str = "import";
 pub const SETTINGS_WINDOW: &str = "settings";
 pub const ONBOARDING_WINDOW: &str = "onboarding";
 pub const RECORDING_PILL_WINDOW: &str = "recording-pill";

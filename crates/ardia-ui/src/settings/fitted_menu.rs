@@ -28,6 +28,7 @@ pub struct FittedItem {
     pub verbatim: bool,
     pub msgs: Vec<Msg>,
     pub icon: Option<Icon>,
+    pub swatch: Option<ardia_theme::RgbaColor>,
     pub separated: bool,
     pub state: ItemState,
 }
@@ -113,6 +114,8 @@ pub fn fitted_menu(
             };
             let row = row
                 .when_some(item.icon, MenuRow::icon)
+                .check_column(item.swatch.is_some())
+                .swatch(item.swatch.map(crate::primitives::theme_bridge::hsla))
                 .checked(item.checked)
                 .disabled(item.state.disabled)
                 .destructive(item.state.destructive)

@@ -478,12 +478,16 @@ fn inserted_many(before: &str, after: &str) -> bool {
 
 impl CommandPanel {
     pub fn new(cx: &mut gpui::App) -> Self {
+        Self::with_input(cx.new(|cx| {
+            TextInput::new("Search or enter address", cx)
+                .folding_pasted_lines()
+                .passing_idle_history()
+        }))
+    }
+
+    fn with_input(input: Entity<TextInput>) -> Self {
         CommandPanel {
-            input: cx.new(|cx| {
-                TextInput::new("Search or enter address", cx)
-                    .folding_pasted_lines()
-                    .passing_idle_history()
-            }),
+            input,
             result: SuggestionResult::default(),
             selected: None,
             scroll: gpui::ScrollHandle::new(),

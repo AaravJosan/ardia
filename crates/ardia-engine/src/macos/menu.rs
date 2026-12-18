@@ -43,6 +43,8 @@ pub struct CommandItem {
     pub alternate: bool,
     pub enabled: bool,
     pub checked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swatch: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -82,6 +84,22 @@ pub struct MenuBar {
     pub menus: Vec<Menu>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ProfileEntry {
+    pub id: String,
+    pub title: String,
+    pub current: bool,
+    pub swatch: u32,
+}
+
+impl ProfileEntry {
+    pub(super) fn command(&self, id: &str) -> CommandItem {
+        let mut item = command(&self.title, id).arg(&self.id);
+        item.swatch = Some(self.swatch);
+        item
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct MenuEntry {
     pub id: String,
@@ -107,7 +125,7 @@ pub struct MenuBookmarks {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuContext {
     pub app_name: String,
-    pub profiles: Vec<MenuEntry>,
+    pub profiles: Vec<ProfileEntry>,
     pub windows: Vec<MenuEntry>,
     pub recently_closed: Vec<MenuEntry>,
     pub recently_closed_groups: Vec<MenuEntry>,
@@ -146,6 +164,7 @@ fn command(title: &str, id: &str) -> CommandItem {
         alternate: false,
         enabled: true,
         checked: false,
+        swatch: None,
     }
 }
 
@@ -252,6 +271,12 @@ fn header(title: &str) -> MenuItem {
 
 fn sep() -> MenuItem {
     MenuItem::Separator
+}
+
+fn profile_entries(list: &[ProfileEntry], id: &str) -> Vec<MenuItem> {
+    list.iter()
+        .map(|entry| entry.command(id).checked(entry.current).item())
+        .collect()
 }
 
 fn entries(list: &[MenuEntry], id: &str) -> Vec<MenuItem> {
@@ -403,7 +428,7 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
                 .item(),
             hidden_submenu(
                 "New Little Ardia Window in Profile",
-                entries(&context.profiles, "newLittleArdia"),
+                profile_entries(&context.profiles, "newLittleArdia"),
                 !many_profiles,
             ),
             command(
@@ -786,7 +811,7 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
         sep(),
         submenu(
             "Move to Profile",
-            entries(&context.profiles, "moveTabToProfile"),
+            profile_entries(&context.profiles, "moveTabToProfile"),
         ),
         submenu("Move to Window", {
             let mut items = entries(&context.windows, "moveTabToWindow");
@@ -871,16 +896,11 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
         .profiles
         .iter()
         .flat_map(|entry| {
+            let mut alternate = entry.command("newWindow").key("", OPT).alternate();
+            alternate.title.push_str(" ↗");
             [
-                command(&entry.title, "switchProfile")
-                    .arg(&entry.id)
-                    .checked(entry.current)
-                    .item(),
-                command(&format!("{} \u{2197}", entry.title), "newWindow")
-                    .arg(&entry.id)
-                    .key("", OPT)
-                    .alternate()
-                    .item(),
+                entry.command("switchProfile").checked(entry.current).item(),
+                alternate.item(),
             ]
         })
         .collect();
@@ -1048,15 +1068,17 @@ mod tests {
         MenuContext {
             app_name: "Ardia".into(),
             profiles: vec![
-                MenuEntry {
+                ProfileEntry {
                     id: "p1".into(),
                     title: "Personal".into(),
                     current: true,
+                    swatch: 0x112233,
                 },
-                MenuEntry {
+                ProfileEntry {
                     id: "p2".into(),
                     title: "Work".into(),
                     current: false,
+                    swatch: 0x778899,
                 },
             ],
             windows: vec![MenuEntry {
@@ -1176,6 +1198,16 @@ mod tests {
     fn dynamic_lists_fill_their_menus() {
         let bar = dia_menu_bar(&context());
         let commands = bar.commands();
+        for profile in context().profiles {
+            let rows: Vec<_> = commands
+                .iter()
+                .filter(|c| c.arg.as_deref() == Some(&profile.id))
+                .collect();
+            assert_eq!(rows.len(), 4);
+            for row in rows {
+                assert_eq!(row.swatch, Some(profile.swatch));
+            }
+        }
         let switches: Vec<_> = commands
             .iter()
             .filter(|c| c.command == "switchProfile")

@@ -43,9 +43,11 @@ impl SidebarBackdrop {
         }
     }
 
-    fn sidebar_tint(mut self, glass: bool) -> Self {
+    fn sidebar_tint(mut self, glass: bool, elevation: f32) -> Self {
         if glass {
-            self.treatment.base_tint.a = crate::primitives::glass::GlassRole::Sidebar.opacity();
+            let tint = &mut self.treatment.base_tint;
+            let floating = crate::primitives::glass::GlassRole::Sidebar.opacity();
+            tint.a += (floating - tint.a) * elevation;
         }
         self
     }
@@ -121,10 +123,13 @@ pub(crate) fn hover_card_surface(
     let radius = ardia_theme::tokens::radius::card();
     look.p
         .sidebar_hover_panel(panel.w(px(frame.w)), radius, |shell| {
-            shell.shadow(panel_shadow(look)).child(
-                SidebarBackdrop::new("hover-card-backdrop", look, window, frame, radius)
-                    .painted(painted),
-            )
+            shell
+                .shadow(panel_shadow(look))
+                .shadow_outside_only()
+                .child(
+                    SidebarBackdrop::new("hover-card-backdrop", look, window, frame, radius)
+                        .painted(painted),
+                )
         })
         .child(body)
         .when(!look.glass, |this| this.child(panel_rim(look, radius)))
@@ -155,18 +160,22 @@ pub fn floating_card(
         painted,
         elevation,
     } = card;
-    let radius = radius * elevation.clamp(0.0, 1.0);
+    let elevation = elevation.clamp(0.0, 1.0);
+    let radius = radius * elevation;
     shell
         .place_at(rect)
         .rounded(px(radius))
         .occlude()
         .child(crate::content::web_slot::page_hole(radius))
         .shadow(raised_shadow(look, elevation))
+        .shadow_outside_only()
         .child(
-            SidebarBackdrop::new(backdrop_id, look, window, rect, radius)
-                .sidebar_tint(look.glass)
-                .keep_active(keep_active)
-                .painted(painted),
+            div().absolute().inset_0().opacity(elevation).child(
+                SidebarBackdrop::new(backdrop_id, look, window, rect, radius)
+                    .sidebar_tint(look.glass, elevation)
+                    .keep_active(keep_active)
+                    .painted(painted),
+            ),
         )
         .child(body)
         .child(raised_rim(look, radius, elevation))

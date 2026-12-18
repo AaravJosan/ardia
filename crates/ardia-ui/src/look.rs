@@ -535,6 +535,9 @@ impl Look {
         if ink != look.theme {
             let mut tinted = Look::painted(state, key, ink);
             tinted.p.surface_dark = look.p.surface_dark;
+            tinted.p.tooltip_fill = look.p.tooltip_fill;
+            tinted.p.tooltip_text = look.p.tooltip_text;
+            tinted.p.tooltip_ring = look.p.tooltip_ring;
             tinted.p.glass_panel_tint = look.p.glass_panel_tint;
             tinted.surface = Some(Rc::new(look.clone()));
             look.ink = Some(Rc::new(tinted));
@@ -785,9 +788,11 @@ mod tests {
             ink.p.surface_dark && look.p.surface_dark,
             "tooltips and popover tints opened from the sidebar keep the window's dark appearance"
         );
+        assert_eq!(ink.p.tooltip_fill, look.p.tooltip_fill);
+        assert_eq!(ink.p.tooltip_text, look.p.tooltip_text);
         assert_eq!(
             ink.p.glass_panel_tint, look.p.glass_panel_tint,
-            "liquid glass tooltips and popovers opened from the sidebar keep the window surface tint"
+            "popovers opened from the sidebar keep the window surface tint"
         );
         assert_eq!(
             ink.surface().p,

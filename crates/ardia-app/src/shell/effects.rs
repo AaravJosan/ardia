@@ -186,6 +186,12 @@ impl Shell {
             ShellEffect::SyntheticInput { window, steps } => {
                 let found = if window.as_str() == ardia_ui::little_search::WINDOW_ID {
                     self.little_search
+                } else if window.as_str() == crate::synthetic_input::IMPORT_WINDOW {
+                    cx.windows().into_iter().find(|handle| {
+                        handle
+                            .downcast::<ardia_ui::import::ImportWindowView>()
+                            .is_some()
+                    })
                 } else if window.as_str() == crate::synthetic_input::SETTINGS_WINDOW {
                     cx.windows().into_iter().find(|handle| {
                         handle

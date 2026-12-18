@@ -1008,6 +1008,15 @@ impl BrowserWindowView {
         if self.removed {
             return;
         }
+        if !Arc::ptr_eq(&self.state.windows, &next.windows)
+            && let Some(before) = self.state.window(self.window_id.as_str())
+            && let Some(after) = next.window(self.window_id.as_str())
+            && before.profile_id != after.profile_id
+            && next.profile_order.contains(&before.profile_id)
+            && next.profile_order.contains(&after.profile_id)
+        {
+            crate::primitives::haptics::space_switch_tick();
+        }
         let previous_page = self
             .state
             .active_tab(self.window_id.as_str())
@@ -1128,9 +1137,6 @@ impl BrowserWindowView {
             let from = order.iter().position(|p| *p == self.shown_profile);
             let to = order.iter().position(|p| *p == browser.profile_id);
             self.shown_profile = browser.profile_id.clone();
-            if from.is_some() && to.is_some() {
-                crate::primitives::haptics::space_switch_tick();
-            }
             crate::press_telemetry::profile_switched(&browser, self.state.profiles.len(), window);
             crate::sidebar::drag::note_profile_shown(self.window_id.as_str(), &browser.profile_id);
             let animate = !self.reduce_motion(cx);
@@ -6075,19 +6081,10 @@ impl BrowserWindowView {
             let clip = layout.sidebar_clip.unwrap_or(rect);
             let view = place_sidebar(rect);
             div()
-                .id("sidebar-clip")
+                .id(crate::sidebar::SIDEBAR_HOST)
                 .debug_selector(|| "sidebar-clip".into())
-                .place_at(clip)
                 .when(!stationary, |this| this.overflow_hidden())
-                .child(
-                    div()
-                        .absolute()
-                        .left(crate::scale::px(-clip.x))
-                        .top(crate::scale::px(-clip.y))
-                        .w(crate::scale::px(layout.width))
-                        .h(crate::scale::px(layout.height))
-                        .child(view),
-                )
+                .window_slice(clip, layout.width, layout.height, view)
                 .into_any_element()
         });
         let floating_body = layout
@@ -6242,6 +6239,28 @@ impl BrowserWindowView {
                     .children(content_overlay)
             })
             .into_any_element();
+        let stock_chrome = if let Some(panel) = layout
+            .peek
+            .filter(|_| layout.float_morph > 0.0 && !root_replaced)
+        {
+            let (left, right) = if layout.trailing {
+                (0., panel.x.max(0.))
+            } else {
+                (panel.right().max(0.), layout.width)
+            };
+            div()
+                .debug_selector(|| "docking-page-clip".into())
+                .overflow_hidden()
+                .window_slice(
+                    Rect::new(left, 0., (right - left).max(0.), layout.height),
+                    layout.width,
+                    layout.height,
+                    stock_chrome,
+                )
+                .into_any_element()
+        } else {
+            stock_chrome
+        };
         let chrome_root = if root_layered {
             let mut portal = Portal::new(crate::chrome_slots::compose(
                 SlotId::WindowRoot,

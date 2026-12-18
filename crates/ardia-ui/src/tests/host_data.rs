@@ -322,6 +322,28 @@ fn the_cast_picker_matches_the_old_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_cast_search_message_wraps_between_the_spinner_and_the_panel_inset(cx: &mut TestAppContext) {
+    use ardia_theme::layout::panel;
+    use ardia_theme::tokens::{TypeSize, space};
+    use gpui::px;
+
+    let browser = Browser::open(cx);
+    let tab = browser.active();
+    let mut panel = cast_panel(&tab, vec![]);
+    panel.header = "Cast www.youtube.com".into();
+    browser.host.set_cast_panel(tab.clone(), Some(panel));
+    show(&browser, cx, Some(Popover::Cast(tab, 7)));
+    let card = browser.drawn(cx, "cast-popover");
+    let row = browser.drawn(cx, "cast-looking");
+    let message = browser.drawn(cx, "cast-looking-message");
+    let done = browser.drawn(cx, "cast-done");
+    assert!(message.left() >= card.left() + px(panel::INSET + space::M));
+    assert!(message.right() <= card.right() - px(panel::INSET) + px(0.5));
+    assert!(message.size.height >= px(2.0 * TypeSize::Small.line_height() - 1.0));
+    assert!(message.bottom() <= row.bottom() && row.bottom() < done.top());
+}
+
+#[gpui::test]
 fn the_cast_picker_uses_the_visible_dialog_owner(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     let source = browser.new_tab(cx, "https://source.example/");

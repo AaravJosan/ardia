@@ -96,21 +96,6 @@ pub struct SplitEmptyPanes {
     pub panes: HashMap<TabId, SplitEmptyPane>,
 }
 
-pub fn empty_state_fill(dark: bool) -> Hsla {
-    if dark {
-        gpui::Rgba {
-            r: 34.0 / 255.0,
-            g: 32.0 / 255.0,
-            b: 33.0 / 255.0,
-            a: crate::primitives::tokens::opacity::NEAR_OPAQUE,
-        }
-        .into()
-    } else {
-        crate::primitives::theme_bridge::hsla(ardia_theme::tokens::SPECULAR)
-            .opacity(crate::primitives::tokens::opacity::NEAR_OPAQUE)
-    }
-}
-
 pub fn split_suggestions(state: &BrowserState, tab: &TabId) -> Vec<TabId> {
     let Some(pane) = state.tab(tab.as_str()) else {
         return Vec::new();
@@ -758,16 +743,11 @@ pub fn split_empty_state(
         .justify_center()
         .p(px(PANE_PADDING))
         .child(
-            div()
-                .id("split-empty-panel")
+            p.command_panel("split-empty-panel", ardia_theme::tokens::radius::card())
+                .debug_selector(|| "split-empty-panel".into())
                 .w_full()
                 .max_w(px(EMPTY_STATE_WIDTH))
                 .py(px(PANEL_PADDING_Y))
-                .rounded(px(ardia_theme::tokens::radius::card()))
-                .bg(empty_state_fill(p.dark))
-                .border(px(0.5))
-                .border_color(p.ntp_bar_border)
-                .shadow(crate::primitives::controls::card_shadows(p))
                 .text_color(p.text)
                 .flex()
                 .flex_col()

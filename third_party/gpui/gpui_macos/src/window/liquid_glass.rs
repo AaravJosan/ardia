@@ -1366,7 +1366,6 @@ impl PoolOps<Retained<NSView>, GlassPlacement> for GlassOps<'_> {
         }
         if previous.is_none_or(|previous| previous.alpha != placement.alpha) {
             note("alpha");
-            mutated = true;
             view.setAlphaValue(placement.alpha);
         }
         if previous.is_none_or(|previous| {
@@ -1423,7 +1422,6 @@ fn moves_only(previous: &GlassPlacement, placement: &GlassPlacement) -> bool {
         && previous.style == placement.style
         && previous.group == placement.group
         && previous.appearance == placement.appearance
-        && previous.alpha == placement.alpha
         && previous.holes == placement.holes
         && previous.backing == placement.backing
         && previous.triangle == placement.triangle
@@ -1433,7 +1431,6 @@ fn group_moves_only(previous: &GroupPlacement, placement: &GroupPlacement) -> bo
     previous.bounds[2..4] == placement.bounds[2..4]
         && previous.clip == placement.clip
         && previous.spacing == placement.spacing
-        && previous.alpha == placement.alpha
         && previous.appearance == placement.appearance
 }
 
@@ -1490,11 +1487,19 @@ impl PoolOps<GroupView, GroupPlacement> for GroupOps<'_> {
                 placement.appearance,
                 "group appearance",
             );
+        if previous.is_none_or(|previous| previous.alpha != placement.alpha) {
+            note("group alpha");
+            group.container.setAlphaValue(placement.alpha);
+        }
         let placed = is_below(self.host, &group.clip, self.gpui_view);
         if placed
             && !mutated
-            && previous.is_some_and(|previous| group_moves_only(previous, placement))
+            && let Some(previous) = previous
+            && group_moves_only(previous, placement)
         {
+            if previous.bounds == placement.bounds {
+                return;
+            }
             let target = rect([
                 placement.bounds[0] - placement.clip[0],
                 placement.bounds[1] - placement.clip[1],
@@ -1569,11 +1574,6 @@ impl PoolOps<GroupView, GroupPlacement> for GroupOps<'_> {
                     group.slot.setFrame(bounds);
                 }
             }
-        }
-        if previous.is_none_or(|previous| previous.alpha != placement.alpha) {
-            note("group alpha");
-            mutated = true;
-            group.container.setAlphaValue(placement.alpha);
         }
         if mutated {
             self.changed.push(group.clone());
@@ -3081,7 +3081,9 @@ mod tests {
         assert_eq!(units.len(), if grouped { 2 } else { 3 });
         assert!(units.iter().all(|(_, view)| view.alphaValue() == 1.));
 
+        let layouts = glass.subtree_layouts;
         let units = sync(&mut glass, 0.5);
+        assert_eq!(glass.subtree_layouts, layouts);
         let (_, single) = &units[0];
         assert_eq!(single.alphaValue(), 0.5);
         assert!(!single.isHidden());
@@ -3106,6 +3108,7 @@ mod tests {
         }
 
         let units = sync(&mut glass, 1.);
+        assert_eq!(glass.subtree_layouts, layouts);
         if grouped {
             let (_, single) = &units[0];
             let (_, clip_view) = &units[1];
@@ -3563,6 +3566,36 @@ mod tests {
         let view = fixture.glass.owned_views().next().unwrap().clone();
         assert_eq!(view.frame().origin.x, 30.);
         assert_eq!(view.frame().size.width, 50.);
+        fixture.glass.remove();
+    }
+
+    #[test]
+    fn translating_while_fading_reuses_glass_without_relayout() {
+        let mut fixture = GlassFixture::new();
+        let tiles = |x, alpha| {
+            [
+                region(1, 1, x, None),
+                region(2, 2, x + 120., Some(9)),
+                region(3, 3, x + 240., Some(9)),
+            ]
+            .map(|tile| LiquidGlassRegion { alpha, ..tile })
+        };
+        fixture.sync(&tiles(20., 1.));
+        let layouts = fixture.glass.subtree_layouts;
+        let placed = fixture.placed();
+        for (x, alpha) in [(30., 0.75), (40., 0.5), (50., 0.25)] {
+            fixture.sync(&tiles(x, alpha));
+            assert_eq!(fixture.placed(), placed);
+            assert_eq!(fixture.glass.subtree_layouts, layouts);
+            let single = fixture.glass.views.views().next().unwrap();
+            assert_eq!(single.frame().origin.x, f64::from(x) / 2.);
+            assert_eq!(single.alphaValue(), f64::from(alpha));
+            if group_class().is_some() {
+                let group = fixture.glass.groups.views().next().unwrap();
+                assert_eq!(group.container.frame().origin.x, f64::from(x + 120.) / 2.);
+                assert_eq!(group.container.alphaValue(), f64::from(alpha));
+            }
+        }
         fixture.glass.remove();
     }
 

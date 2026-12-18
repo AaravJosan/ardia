@@ -313,6 +313,14 @@ impl Palette {
     }
 }
 
+pub fn popover_arrow_x(target: f32, width: f32, arrow_width: f32) -> f32 {
+    let inset = radius::card() + arrow_width / 2.0 + ardia_theme::tokens::space::XXS;
+    if width <= 2.0 * inset {
+        return width / 2.0;
+    }
+    target.clamp(inset, (width - inset).max(inset))
+}
+
 pub fn popover(id: impl Into<ElementId>, glass: bool, width: f32, p: &Palette) -> PagePanel {
     menu_layout(glass_panel(id, glass, radius::card(), p), width, p)
 }

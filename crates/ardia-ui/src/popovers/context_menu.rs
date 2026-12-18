@@ -42,6 +42,15 @@ pub struct MenuItem {
 }
 
 impl MenuItem {
+    pub fn profile(
+        key: impl Into<SharedString>,
+        row: &crate::primitives::pop_up_menu::ProfileMenuRow<'_>,
+    ) -> Self {
+        Self::new(key, row.title.to_owned())
+            .verbatim()
+            .swatch(Some(crate::primitives::theme_bridge::hsla(row.accent)))
+    }
+
     pub fn new(key: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         MenuItem {
             key: key.into(),

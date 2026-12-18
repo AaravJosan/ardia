@@ -21,6 +21,7 @@ pub use crate::content::held_viewport::{
 use crate::msg::Msg;
 use crate::primitives::controls::EmptyDrag;
 use crate::primitives::icons::{Icon, icon};
+use crate::primitives::pane_frame::{PaneFrame, pane_card_in_page};
 use crate::primitives::tokens::space;
 use crate::window::chrome::{Chrome, TabDrag};
 use crate::window::layout::Rect;
@@ -525,6 +526,7 @@ pub const EDGE_BAND_MIN: f32 = 48.0;
 pub const EDGE_BAND_MAX: f32 = 180.0;
 pub const HELD_SLACK: f32 = 16.0;
 pub const DROP_PREVIEW_INSET: f32 = ardia_theme::tokens::space::S;
+pub(super) const DROP_PREVIEW_PRIORITY: usize = 3;
 pub const DROP_PREVIEW_RADIUS: f32 = ardia_theme::tokens::radius::PANEL;
 
 fn edge_band(length: f32) -> f32 {
@@ -594,7 +596,7 @@ pub fn drop_preview_rect(pane: Rect, side: PaneDropSide) -> Rect {
         pane.h - inset * 2.0,
     );
     match side {
-        PaneDropSide::Center | PaneDropSide::Replace => whole,
+        PaneDropSide::Center | PaneDropSide::Replace => pane,
         PaneDropSide::Top | PaneDropSide::Bottom => {
             let h = pane.h / 2.0 - inset * 1.5;
             let y = if side == PaneDropSide::Top {
@@ -798,6 +800,7 @@ pub type Landing = (Rect, PaneDropSide, bool);
 
 #[derive(IntoElement)]
 struct PaneDropTargets {
+    frame: PaneFrame,
     panes: Vec<(TabId, Rect)>,
     ctx: Arc<DropContext>,
     emit: crate::msg::Emit,
@@ -1158,16 +1161,26 @@ impl RenderOnce for PaneDropTargets {
                 .absolute()
                 .size_0(),
             )
-            .when_some(shown, |this, ((rect, side, stacked), appear)| {
-                this.child(drop_preview(rect, side, stacked).opacity(appear))
+            .when_some(shown, |this, (landing, appear)| {
+                this.child(drop_preview(self.frame, self.area, landing, appear))
             })
     }
 }
 
-pub fn drop_preview(rect: Rect, side: PaneDropSide, stacked: bool) -> gpui::Stateful<gpui::Div> {
+pub(super) fn drop_preview(
+    frame: PaneFrame,
+    area: Rect,
+    (rect, side, stacked): Landing,
+    appear: f32,
+) -> impl IntoElement {
     let short = rect.w < 160.0;
     let labelled = rect.w >= 96.0 && rect.h >= 40.0;
-    div()
+    let corners = if side.fills_pane() {
+        frame.corners(area, rect, 0.0)
+    } else {
+        gpui::Corners::all(DROP_PREVIEW_RADIUS)
+    };
+    let preview = div()
         .id("pane-drop-preview")
         .debug_selector(|| "pane-drop-preview".into())
         .absolute()
@@ -1175,7 +1188,10 @@ pub fn drop_preview(rect: Rect, side: PaneDropSide, stacked: bool) -> gpui::Stat
         .top(px(rect.y))
         .w(px(rect.w))
         .h(px(rect.h))
-        .rounded(px(DROP_PREVIEW_RADIUS))
+        .rounded_tl(px(corners.top_left))
+        .rounded_tr(px(corners.top_right))
+        .rounded_bl(px(corners.bottom_left))
+        .rounded_br(px(corners.bottom_right))
         .bg(gpui::Rgba {
             r: 18.0 / 255.0,
             g: 20.0 / 255.0,
@@ -1217,19 +1233,17 @@ pub fn drop_preview(rect: Rect, side: PaneDropSide, stacked: bool) -> gpui::Stat
                     ))
                     .child(side.label(short)),
             )
-        })
+        });
+    gpui::deferred(preview.opacity(appear)).with_priority(DROP_PREVIEW_PRIORITY)
 }
 
 pub fn card_panes(panes: Vec<(TabId, Rect)>, toolbar: f32) -> Vec<(TabId, Rect)> {
     panes
         .into_iter()
         .map(|(tab, rect)| {
-            let rect = if rect.y <= 0.5 {
-                Rect::new(rect.x, 0.0, rect.w, rect.h + rect.y + toolbar)
-            } else {
-                Rect::new(rect.x, rect.y + toolbar, rect.w, rect.h)
-            };
-            (tab, rect)
+            let mut card = pane_card_in_page(rect, toolbar);
+            card.y += toolbar;
+            (tab, card)
         })
         .collect()
 }
@@ -1260,6 +1274,7 @@ fn card_drop_targets(c: &Chrome, panes: Vec<(TabId, Rect)>) -> AnyElement {
         }
     }
     PaneDropTargets {
+        frame: PaneFrame::new(c.layout),
         panes,
         ctx: Arc::new(ctx),
         emit: c.emit.clone(),
@@ -1272,38 +1287,6 @@ fn card_drop_targets(c: &Chrome, panes: Vec<(TabId, Rect)>) -> AnyElement {
         bar: (Arc::clone(c.host), *c.p),
     }
     .into_any_element()
-}
-
-pub fn focus_ring_corners(
-    ring: Rect,
-    window: [f32; 2],
-    window_edge_radius: f32,
-    framed: bool,
-    radius: f32,
-    outset: f32,
-) -> gpui::Corners<f32> {
-    if framed {
-        let r = if radius > 0.0 { radius + outset } else { 0.0 };
-        return gpui::Corners {
-            top_left: r,
-            top_right: r,
-            bottom_left: r,
-            bottom_right: r,
-        };
-    }
-    let r = window_edge_radius.max(0.0);
-    let touches = |a: f32, b: f32| (a - b).abs() < 0.5;
-    let left = touches(ring.x, 0.0);
-    let top = touches(ring.y, 0.0);
-    let right = touches(ring.x + ring.w, window[0]);
-    let bottom = touches(ring.y + ring.h, window[1]);
-    let at = |a: bool, b: bool| if a && b { r } else { 0.0 };
-    gpui::Corners {
-        top_left: at(left, top),
-        top_right: at(right, top),
-        bottom_left: at(left, bottom),
-        bottom_right: at(right, bottom),
-    }
 }
 
 pub fn focus_ring_metrics(gap: f32, framed: bool) -> (f32, f32) {
@@ -1492,9 +1475,9 @@ pub fn split_view(
 ) -> AnyElement {
     let p = c.p;
     let ring: Hsla = crate::primitives::theme_bridge::hsla(c.look.theme.power_up_hue());
-    let toolbar = c.layout.toolbar.max(0.0);
-    let framed = c.layout.frame.inset > 0.0;
-    let window_size = [c.layout.width, c.layout.height];
+    let frame = PaneFrame::new(c.layout);
+    let toolbar = frame.toolbar;
+    let framed = frame.framed;
     let gap = c.layout.frame.split_gap;
     let (ring_width, outset) = focus_ring_metrics(gap, framed);
     let rects: Vec<(TabId, Rect)> = panes.iter().map(|(t, r, _)| (t.clone(), *r)).collect();
@@ -1548,28 +1531,16 @@ pub fn split_view(
                 .map(|divider| divider_handle(c, split, divider, page, mark)),
         )
         .when_some(active_rect, |this, rect| {
-            let pane = card_panes(vec![(TabId::new(""), rect)], toolbar)[0].1;
+            let pane = pane_card_in_page(rect, toolbar);
             let drop = crate::sidebar::tab_strip::peek_drop(&c.window.id, c.layout);
-            let pane = Rect::new(pane.x, pane.y - toolbar + drop, pane.w, pane.h - drop);
+            let pane = Rect::new(pane.x, pane.y + drop, pane.w, pane.h - drop);
             let ring_box = Rect::new(
                 pane.x - outset,
                 pane.y - outset,
                 pane.w + 2.0 * outset,
                 pane.h + 2.0 * outset,
             );
-            let corners = focus_ring_corners(
-                Rect::new(
-                    page.x + ring_box.x,
-                    page.y + ring_box.y,
-                    ring_box.w,
-                    ring_box.h,
-                ),
-                window_size,
-                c.layout.window_edge_radius,
-                framed,
-                radius,
-                outset,
-            );
+            let corners = frame.corners(page, ring_box, outset);
             this.child(
                 div()
                     .id("split-focus-ring")
@@ -1595,7 +1566,7 @@ pub fn split_view(
         .child(crate::content::pane_drag::pane_drag_layer(
             rects,
             page,
-            [c.layout.width, c.layout.height],
+            frame,
             Arc::new(DropContext::new(c.state, c.window)),
             c.emit.clone(),
             c.active
@@ -2022,7 +1993,7 @@ mod tests {
 
     #[test]
     fn the_focus_ring_is_round_all_round_in_a_frame_and_follows_the_window_without_one() {
-        let framed = focus_ring_corners(
+        let framed = crate::primitives::pane_frame::pane_corners(
             Rect::new(10.0, 10.0, 100.0, 100.0),
             [800.0, 600.0],
             16.0,
@@ -2040,7 +2011,7 @@ mod tests {
             (13.0, 13.0, 13.0, 13.0)
         );
         for r in [0.0, 16.0, 26.0] {
-            let flush = focus_ring_corners(
+            let flush = crate::primitives::pane_frame::pane_corners(
                 Rect::new(400.0, 0.0, 400.0, 600.0),
                 [800.0, 600.0],
                 r,

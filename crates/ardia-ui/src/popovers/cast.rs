@@ -180,8 +180,12 @@ fn looking(c: &Chrome) -> AnyElement {
         .child(spinner(14., p.text_secondary))
         .child(
             div()
+                .debug_selector(|| "cast-looking-message".into())
                 .flex_1()
+                .min_w_0()
+                .whitespace_normal()
                 .text_size(px(TypeSize::Small.points()))
+                .line_height(px(TypeSize::Small.line_height()))
                 .text_color(p.text_secondary)
                 .child(LOOKING_MESSAGE),
         )

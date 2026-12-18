@@ -20,8 +20,8 @@ use gpui::{PathBuilder, canvas};
 use crate::msg::{MenuTarget, Msg};
 use crate::popovers::context_menu::{MenuEntry, MenuItem, sections};
 use crate::primitives::controls::{
-    ButtonKind, IconButton, PushButton, panel_triangle_glass, popover, popover_triangle_material,
-    progress_bar, separator,
+    ButtonKind, IconButton, PushButton, panel_triangle_glass, popover, popover_arrow_x,
+    popover_triangle_material, progress_bar, separator,
 };
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::virtual_list::{self, VirtualItem, virtual_list};
@@ -548,7 +548,11 @@ pub(crate) fn button_rect_in(
         .strip_hidden()
         .then(|| crate::window::layout::strip_rect(layout.width));
     if let Some(strip) = layout.strip.or(peeked) {
-        let x = strip.x + strip.w - 8.0 - size;
+        let corner_room = crate::window::caption_buttons::strip_corner_room(
+            layout,
+            crate::window::caption_buttons::platform(),
+        );
+        let x = strip.right() - crate::sidebar::strip_layout::CONTROLS_INSET - corner_room - size;
         return Some(Rect::new(
             x,
             strip.y + strip.h / 2.0 - size / 2.0,
@@ -817,11 +821,6 @@ pub fn arrow_corners(up: bool) -> [[f32; 2]; 3] {
     [[0.0, base], [0.5, tip], [1.0, base]]
 }
 
-pub fn arrow_centre(button_centre: f32, panel_width: f32) -> f32 {
-    let inset = ardia_theme::tokens::radius::card() + ARROW_WIDTH / 2.0;
-    button_centre.min(panel_width - inset).max(inset)
-}
-
 pub fn padded_arrow_corners(up: bool) -> [[f32; 2]; 3] {
     let (width, height, pad) = (ARROW_WIDTH, ARROW_HEIGHT + ARROW_OVERLAP, ARROW_GLASS_PAD);
     arrow_corners(up).map(|[u, v]| {
@@ -918,10 +917,11 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
     let p = c.p;
     let placed = placement_for(c);
     let upward = placed.bottom.is_some();
-    let arrow_x = button_rect(c).map_or(placed.width / 2.0, |b| {
-        arrow_centre(b.x + b.w / 2.0 - placed.left, placed.width)
+    let button = button_rect(c);
+    let arrow_x = button.map_or(placed.width / 2.0, |b| {
+        popover_arrow_x(b.x + b.w / 2.0 - placed.left, placed.width, ARROW_WIDTH)
     });
-    let clearance = arrow_clearance(button_rect(c).is_some());
+    let clearance = arrow_clearance(button.is_some());
     let shift = if upward { SHIFT } else { -SHIFT } * (1.0 - appear);
     let shown = crate::pages::downloads::shown_downloads(c.state, &c.window.id);
     let (items, keys, revision) = (shown.items, shown.keys, shown.revision);
@@ -965,7 +965,7 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
         .when_some(placed.bottom, |this, bottom| {
             this.bottom(px(bottom + clearance - shift - dy))
         })
-        .when(button_rect(c).is_some(), |this| {
+        .when(button.is_some(), |this| {
             this.child(arrow(c.look.glass, p, !upward, arrow_x))
         })
         .py(px(0.))
@@ -1425,6 +1425,20 @@ mod tests {
             motion.appear(closing + std::time::Duration::from_millis(100)),
             0.0
         );
+    }
+
+    #[test]
+    fn pointers_clear_both_corners_without_moving_interior_targets() {
+        let width = 300.0;
+        let inset = ardia_theme::tokens::radius::card() + ARROW_WIDTH / 2.0;
+        for target in [14.0, 150.0, 286.0] {
+            let x = popover_arrow_x(target, width, ARROW_WIDTH);
+            assert!((inset..=width - inset).contains(&x));
+            if target == 150.0 {
+                assert_eq!(x, target);
+            }
+        }
+        assert_eq!(popover_arrow_x(0.0, 32.0, ARROW_WIDTH), 16.0);
     }
 
     #[test]
