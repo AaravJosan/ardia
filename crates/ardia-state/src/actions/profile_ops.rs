@@ -457,29 +457,28 @@ impl Tx<'_> {
         }
     }
 
-    pub(super) fn share_profile_data(
+    pub(super) fn set_profile_data(
         &mut self,
         id: &ProfileId,
-        with: &ProfileId,
+        with: Option<&ProfileId>,
     ) -> Result<(), ActionError> {
-        let source = self
-            .s
-            .profiles
-            .get(with)
-            .ok_or_else(|| ActionError::NoProfile(with.to_string()))?;
-        let data_id = source
-            .data_id
-            .clone()
-            .unwrap_or_else(|| source.id.as_str().to_owned());
-        if id == with {
+        let data_id = if let Some(source) = with {
+            let Some(owner) = self.s.profiles.get(source) else {
+                return Err(ActionError::NoProfile(source.to_string()));
+            };
+            Some(owner.data_owner().to_owned())
+        } else {
+            None
+        };
+        let profile = Arc::make_mut(&mut self.s.profiles)
+            .get_mut(id)
+            .ok_or_else(|| ActionError::NoProfile(id.to_string()))?;
+        if with == Some(id) || profile.data_id == data_id {
             return Ok(());
         }
-        let profiles = Arc::make_mut(&mut self.s.profiles);
-        let profile = profiles
-            .get_mut(id)
-            .map(Arc::make_mut)
-            .ok_or_else(|| ActionError::NoProfile(id.to_string()))?;
-        profile.data_id = Some(data_id);
+        let profile = Arc::make_mut(profile);
+        profile.unshared_from = profile.data_id.take().filter(|_| data_id.is_none());
+        profile.data_id = data_id;
         self.out.changes.note(Topics::PROFILES, false);
         push_unique(&mut self.out.changes.profiles, id);
         Ok(())

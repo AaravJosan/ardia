@@ -198,6 +198,12 @@ pub struct Profile {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
+        deserialize_with = "json::lenient"
+    )]
+    pub unshared_from: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
         serialize_with = "serialize_theme",
         deserialize_with = "lenient_theme"
     )]
@@ -276,6 +282,7 @@ impl Profile {
             switcher_dot: false,
             created_at,
             data_id: None,
+            unshared_from: None,
             theme: None,
             theme_cleared: false,
             preset_themes: Some(IndexMap::new()),
@@ -310,8 +317,15 @@ impl Profile {
         }
     }
 
+    pub fn data_owner(&self) -> &str {
+        self.data_id.as_deref().unwrap_or(self.id.as_str())
+    }
+
     pub fn engine_profile(&self) -> String {
-        let id = self.data_id.as_deref().unwrap_or(self.id.as_str());
+        Self::engine_profile_for(self.data_owner())
+    }
+
+    pub fn engine_profile_for(id: &str) -> String {
         if id == DEFAULT_PROFILE_ID {
             String::new()
         } else {

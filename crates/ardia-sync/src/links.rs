@@ -484,6 +484,7 @@ pub fn finish_linked_profile(host: &SyncHost, id: &ProfileId, details: &Value) {
     };
     if let Some(with) = details.get("shareWith").and_then(Value::as_str)
         && profile.data_id.is_none()
+        && profile.unshared_from.is_none()
         && state.profiles.contains_key(&ProfileId::new(with))
     {
         let _ = host.dispatch(Action::ShareProfileData {

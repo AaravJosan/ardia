@@ -800,6 +800,34 @@ fn the_keyboard_reaches_scrolls_to_and_picks_every_profile(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn unshare_profile_data_requires_confirmation_on_the_borrowing_profile(cx: &mut TestAppContext) {
+    let (host, _, mut v) = settings(cx, |h| {
+        add_profiles(h, &["Projects"]);
+        let s = h.store().snapshot();
+        h.dispatch(Action::ShareProfileData {
+            profile: s.profile_order[1].clone(),
+            with: s.profile_order[0].clone(),
+        });
+    });
+    let snap = || host.store().snapshot();
+    let side = snap().profile_order[1].clone();
+    assert!(v.debug_bounds("profile-unshare").is_none());
+    click(&mut v, &format!("profile-pill:{side}"));
+    host.set_confirm_answer(false);
+    click(&mut v, "profile-unshare");
+    assert_eq!(
+        snap().engine_profile(&side),
+        snap().engine_profile(&first_profile(&host))
+    );
+    host.set_confirm_answer(true);
+    click(&mut v, "profile-unshare");
+    assert_eq!(snap().engine_profile(&side), side.as_str());
+    assert!(v.debug_bounds("profile-shared-data").is_none());
+    assert!(v.debug_bounds("profile-own-data").is_some());
+    assert!(v.debug_bounds("profile-unshare").is_none());
+}
+
+#[gpui::test]
 fn profile_icon_picker_shared_top_apps_and_new_tab_url(cx: &mut TestAppContext) {
     let (host, handle, mut v) = settings(cx, |h| {
         add_profiles(h, &["Side"]);

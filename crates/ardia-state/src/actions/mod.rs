@@ -66,6 +66,7 @@ pub use changes::{ChangeSet, Topics};
 pub use group_moves::can_move_group;
 pub use pin_homes::{away_from_home, keeps_last_page, reopens_at_pinned_url, same_address};
 use top_app_mirror::WindowRestore;
+pub(crate) use top_app_mirror::circles_key;
 pub(crate) use window_ops::{HistoryPageLookup, parked_tab_snapshot_with};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -836,7 +837,10 @@ impl<'a> Tx<'a> {
                 Ok(())
             }
             Action::UpdateProfile { profile, patch } => self.update_profile(&profile, patch),
-            Action::ShareProfileData { profile, with } => self.share_profile_data(&profile, &with),
+            Action::ShareProfileData { profile, with } => {
+                self.set_profile_data(&profile, Some(&with))
+            }
+            Action::UnshareProfileData { profile } => self.set_profile_data(&profile, None),
             Action::DeleteProfile { profile } => self.delete_profile(&profile),
             Action::CreateContainer {
                 profile,

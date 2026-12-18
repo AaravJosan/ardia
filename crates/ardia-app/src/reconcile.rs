@@ -4688,6 +4688,55 @@ mod little_frame_tests {
     }
 
     #[test]
+    fn unshare_profile_data_rebinds_live_and_waking_tabs_on_every_backend() {
+        for backend in [
+            EngineBackend::Mac,
+            EngineBackend::Linux,
+            EngineBackend::Windows,
+        ] {
+            let _scope = ControlScope::isolated();
+            let (app, engine) = coordinator_with_backend(backend);
+            let state = app.store().snapshot();
+            let window = &state.window_order[0];
+            let owner = &state.profile_order[0];
+            let original = app.engine_profile(owner).unwrap();
+            let side = create_profile(&app, "Projects");
+            share_profile(&app, &side, owner);
+            switch_profile(&app, window, &side);
+            let sleeping = new_tab(&app, window, "https://asleep.example/", None);
+            let live = new_tab(&app, window, "https://live.example/", None);
+            pump_settled(&app);
+            app.mark_slept(&sleeping);
+            assert!(app.store().snapshot().tabs[&sleeping].page.is_asleep());
+            let old = app.engine_tab(&live).unwrap();
+            assert_eq!(engine_profile_of_tab(&app, &engine, &live), Some(original));
+            let action = Action::UnshareProfileData {
+                profile: side.clone(),
+            };
+            assert!(app.pages_closed_by(&action).unloaded.contains(&live));
+            app.dispatch_action(action.clone()).unwrap();
+            assert_ne!(app.engine_tab(&live), Some(old));
+            pump_settled(&app);
+            let own = app.engine_profile(&side).unwrap();
+            assert_ne!(own, original);
+            assert_eq!(app.engine_profile(owner), Some(original));
+            assert_eq!(engine_profile_of_tab(&app, &engine, &live), Some(own));
+            assert_eq!(
+                app.store().snapshot().tabs[&live].url,
+                "https://live.example/"
+            );
+            assert!(app.pages_closed_by(&action).all().is_empty());
+            assert!(app.store().snapshot().tabs[&sleeping].page.is_asleep());
+            app.dispatch_action(Action::ActivateTab {
+                tab: sleeping.clone(),
+            })
+            .unwrap();
+            pump_settled(&app);
+            assert_eq!(engine_profile_of_tab(&app, &engine, &sleeping), Some(own));
+        }
+    }
+
+    #[test]
     fn a_container_tab_keeps_its_profile_and_requests_its_storage_partition() {
         let _scope = crate::control_scope::ControlScope::isolated();
         let (app, engine) = coordinator_with_mock();

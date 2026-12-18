@@ -153,10 +153,28 @@ fn update(c: &AppCoordinator, _: u64, p: &Value) -> Result<Value, ControlError> 
         || patch.pinned_collapsed.is_some()
         || patch.share_top_apps.is_some();
     let sync_tabs = p.get("syncTabs").and_then(Value::as_bool);
-    if !touched && sync_tabs.is_none() {
+    let unshare = p.get("shareDataWith").is_some_and(Value::is_null);
+    if !touched && sync_tabs.is_none() && !unshare {
         return Err(bad(
             "profiles.update needs name, icon, pinnedCollapsed, shareTopApps or syncTabs.",
         ));
+    }
+    if unshare {
+        act(
+            c,
+            Action::UnshareProfileData {
+                profile: id.clone(),
+            },
+        )?;
+        if now(c)
+            .profiles
+            .get(&id)
+            .is_some_and(|profile| profile.data_id.is_some())
+        {
+            return Err(refused(
+                "The profile is still sharing data. Check for tabs asking to reload.",
+            ));
+        }
     }
     if touched {
         act(
@@ -377,6 +395,7 @@ pub const METHODS: &[SocketMethod] = &[
             "name": schema::text("Its name"),
             "icon": {"type": ["string", "null"], "description": "An emoji, or null for none"},
             "pinnedCollapsed": schema::bool("Fold its pinned area"),
+            "shareDataWith": {"type": "null", "description": "Pass null to stop sharing logins and reload tabs with this profile's own data"},
             "shareTopApps": schema::bool("Share Top Apps"),
             "syncTabs": schema::bool("Sync its open tabs")
         }), &["profile"])

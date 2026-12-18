@@ -1,23 +1,20 @@
 use crate::{BrowserState, ProfileId};
 
-fn data_of(state: &BrowserState, id: &ProfileId) -> Option<String> {
-    let profile = state.profiles.get(id)?;
-    Some(
-        profile
-            .data_id
-            .clone()
-            .unwrap_or_else(|| profile.id.to_string()),
-    )
-}
-
 pub fn sharing_profiles(state: &BrowserState, id: &ProfileId) -> Vec<ProfileId> {
-    let Some(data) = data_of(state, id) else {
+    let Some(profile) = state.profiles.get(id) else {
         return Vec::new();
     };
+    let owner = profile.data_owner();
     state
         .profile_order
         .iter()
-        .filter(|other| *other != id && data_of(state, other).as_deref() == Some(data.as_str()))
+        .filter(|other| {
+            *other != id
+                && state
+                    .profiles
+                    .get(*other)
+                    .is_some_and(|p| p.data_owner() == owner)
+        })
         .cloned()
         .collect()
 }

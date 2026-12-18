@@ -173,6 +173,32 @@ fn reopening_the_last_window_keeps_shared_top_apps_before_switching_spaces() {
 }
 
 #[test]
+fn unshare_profile_data_keeps_existing_top_apps_and_stops_mirroring() {
+    let (mut w, side) = with_work_profile();
+    let home = w.open();
+    let work = w.open();
+    w.act(Action::SwitchProfile {
+        window: work.clone(),
+        profile: side.clone(),
+    });
+    share_top_apps(&mut w);
+    pin_tile(&mut w, &home, "https://mail.example/");
+    assert_eq!(
+        profile_tiles(&w.state, &work, &side),
+        ["https://mail.example/"]
+    );
+    w.act(Action::UnshareProfileData {
+        profile: side.clone(),
+    });
+    pin_tile(&mut w, &home, "https://news.example/");
+    assert_eq!(
+        profile_tiles(&w.state, &work, &side),
+        ["https://mail.example/"]
+    );
+    check_invariants(&w.state);
+}
+
+#[test]
 fn profiles_sharing_top_apps_copy_tiles_to_each_other() {
     let (mut w, work_profile) = with_work_profile();
     let home = w.open();

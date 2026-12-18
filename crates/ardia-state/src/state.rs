@@ -912,13 +912,7 @@ impl BrowserState {
             );
         }
         self.profiles.get(profile).map_or_else(
-            || {
-                if profile.as_str() == crate::ids::DEFAULT_PROFILE_ID {
-                    String::new()
-                } else {
-                    profile.to_string()
-                }
-            },
+            || crate::profiles::Profile::engine_profile_for(profile.as_str()),
             |p| p.engine_profile(),
         )
     }

@@ -1225,13 +1225,8 @@ pub fn sharing_data(state: &BrowserState, profile: &ProfileId) -> Vec<ProfileId>
     let Some(owner) = state.profiles.get(&own) else {
         return Vec::new();
     };
-    let data_of = |p: &ardia_state::profiles::Profile| {
-        p.data_id
-            .clone()
-            .unwrap_or_else(|| p.id.as_str().to_owned())
-    };
-    let data = data_of(owner);
-    let mut order: Vec<ProfileId> = vec![ProfileId::new(&data)];
+    let data = owner.data_owner();
+    let mut order: Vec<ProfileId> = vec![ProfileId::new(data)];
     let mut ids: Vec<&ProfileId> = state.profiles.keys().collect();
     ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     for id in ids {
@@ -1241,7 +1236,12 @@ pub fn sharing_data(state: &BrowserState, profile: &ProfileId) -> Vec<ProfileId>
     }
     order
         .into_iter()
-        .filter(|id| state.profiles.get(id).is_some_and(|p| data_of(p) == data))
+        .filter(|id| {
+            state
+                .profiles
+                .get(id)
+                .is_some_and(|p| p.data_owner() == data)
+        })
         .collect()
 }
 

@@ -37,7 +37,8 @@ impl AppCoordinator {
             | Action::RestoreClosed { .. }
             | Action::DeleteContainer { .. }
             | Action::OpenLastWindowOrNew
-            | Action::ShareProfileData { .. } => Intent::of(&action, self),
+            | Action::ShareProfileData { .. }
+            | Action::UnshareProfileData { .. } => Intent::of(&action, self),
             _ => Intent::None,
         };
         match self.store.dispatch(action) {
@@ -239,7 +240,7 @@ impl AppCoordinator {
                 }
             }
             Intent::DeleteContainer(container) => self.delete_container_data(container),
-            Intent::ShareProfileData {
+            Intent::ChangeProfileData {
                 profile,
                 previous_key,
                 previous_folder,
@@ -351,6 +352,7 @@ impl AppCoordinator {
         match action {
             Action::SwitchProfile { profile, .. }
             | Action::ShareProfileData { profile, .. }
+            | Action::UnshareProfileData { profile }
             | Action::OpenWindow {
                 profile: Some(profile),
                 ..
@@ -423,7 +425,7 @@ enum Intent {
         shared_containers: Vec<ContainerData>,
     },
     DeleteContainer(ContainerData),
-    ShareProfileData {
+    ChangeProfileData {
         profile: ProfileId,
         previous_key: String,
         previous_folder: String,
@@ -510,7 +512,7 @@ impl Intent {
                 let state = coordinator.store.snapshot();
                 Intent::DeleteContainer(coordinator.container_data(&state, profile, container))
             }
-            Action::ShareProfileData { profile, .. } => {
+            Action::ShareProfileData { profile, .. } | Action::UnshareProfileData { profile } => {
                 let state = coordinator.store.snapshot();
                 let previous_key = state.engine_profile(profile);
                 let previous_folder = crate::reconcile::canonical_profile_folder(&state, profile);
@@ -532,7 +534,7 @@ impl Intent {
                         })
                         .map(|(_, id)| *id)
                 });
-                Intent::ShareProfileData {
+                Intent::ChangeProfileData {
                     profile: profile.clone(),
                     previous_key,
                     previous_folder,

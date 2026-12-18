@@ -481,6 +481,9 @@ pub enum Action {
         profile: ProfileId,
         patch: ProfilePatch,
     },
+    UnshareProfileData {
+        profile: ProfileId,
+    },
     ShareProfileData {
         profile: ProfileId,
         with: ProfileId,

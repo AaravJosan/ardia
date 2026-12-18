@@ -288,7 +288,20 @@ pub fn shared_data_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
         return Vec::new();
     };
     let shared = profile_circles::shared_with(&view.state, &profile);
+    let Some(found) = view.state.profiles.get(&profile) else {
+        return Vec::new();
+    };
     if shared.len() < 2 {
+        if found.unshared_from.is_some() {
+            return vec![extra_row(
+                &p,
+                "profile-own-data".to_owned(),
+                None,
+                SharedString::new_static(crate::i18n::t("Logins")),
+                Some(crate::i18n::t("This profile uses its own logins.").to_owned()),
+                None,
+            )];
+        }
         return Vec::new();
     }
     let profiles: Vec<&Arc<Profile>> = shared
@@ -300,6 +313,17 @@ pub fn shared_data_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
         .iter()
         .map(|found| hsla(ardia_theme::profile_accent(found.look())))
         .collect();
+    let unshare = found.data_id.as_ref().map(|_| {
+        div()
+            .debug_selector(|| "profile-unshare".into())
+            .child(
+                PushButton::new("profile-unshare", "Use its own logins…", &p).on_click(
+                    view.emit
+                        .click(Msg::Command("settings:unshareProfile".into())),
+                ),
+            )
+            .into_any_element()
+    });
     vec![extra_row(
         &p,
         "profile-shared-data".to_owned(),
@@ -309,7 +333,7 @@ pub fn shared_data_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
             "{profiles} share cookies, passwords, extensions, bookmarks and history. Each keeps its own tabs.",
             &[("profiles", &list_of(&names, "and"))],
         )),
-        None,
+        unshare,
     )]
 }
 

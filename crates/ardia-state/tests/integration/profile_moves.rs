@@ -659,3 +659,42 @@ fn deleting_the_only_profile_is_refused_even_when_the_order_repeats_it() {
     assert!(refused.is_err(), "the only profile can't be deleted");
     assert!(w.state.profiles.contains_key(&home));
 }
+
+#[test]
+fn unshare_profile_data_persists_without_moving_tabs_or_pins() {
+    let mut w = World::new();
+    let win = w.open();
+    let owner = w.create_profile("Work");
+    let side = w.create_profile("Projects");
+    w.act(Action::ShareProfileData {
+        profile: side.clone(),
+        with: owner.clone(),
+    });
+    let tab = w.tab_in(&win, &side, "https://project.test/");
+    w.set_pin(&tab, Some(ardia_state::model::TabPin::Row));
+    let before = w.order(&win);
+    let unshare = Action::UnshareProfileData {
+        profile: side.clone(),
+    };
+    let changes = w.act(unshare.clone()).changes;
+    assert!(
+        changes
+            .topics
+            .contains(ardia_state::actions::Topics::PROFILES)
+    );
+    assert_eq!(changes.profiles, [side.clone()]);
+    assert!(changes.persists_session());
+    assert!(w.act(unshare).changes.is_empty());
+    assert_eq!(w.order(&win), before);
+    w.act(Action::DeleteProfile { profile: owner });
+    let restored = common::reloaded(&w.state, w.now);
+    assert!(restored.profiles[&side].data_id.is_none());
+    assert_eq!(restored.engine_profile(&side), side.as_str());
+    assert_eq!(restored.tabs[&tab].profile_id, side);
+    assert_eq!(restored.tabs[&tab].url, "https://project.test/");
+    assert_eq!(
+        restored.tabs[&tab].pin,
+        Some(ardia_state::model::TabPin::Row)
+    );
+    check_invariants(&restored);
+}

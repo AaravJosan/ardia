@@ -89,9 +89,7 @@ pub fn unused_profile_color(state: &BrowserState) -> ProfileColor {
         .unwrap_or(ProfileColor::Blue)
 }
 
-pub fn data_id_of(profile: &Profile) -> &str {
-    profile.data_id.as_deref().unwrap_or(profile.id.as_str())
-}
+pub use ardia_state::profile_circles::sharing_profiles;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DataGroup {
@@ -105,7 +103,7 @@ pub fn data_groups(state: &BrowserState) -> Vec<DataGroup> {
         let Some(profile) = state.profile(id.as_str()) else {
             continue;
         };
-        let key = data_id_of(profile);
+        let key = profile.data_owner();
         match groups.iter_mut().find(|g| g.data_id == key) {
             Some(group) => group.profile_ids.push(id.clone()),
             None => groups.push(DataGroup {
@@ -115,24 +113,6 @@ pub fn data_groups(state: &BrowserState) -> Vec<DataGroup> {
         }
     }
     groups
-}
-
-pub fn sharing_profiles(state: &BrowserState, id: &ProfileId) -> Vec<ProfileId> {
-    let Some(profile) = state.profile(id.as_str()) else {
-        return Vec::new();
-    };
-    let key = data_id_of(profile);
-    state
-        .profile_order
-        .iter()
-        .filter(|other| *other != id)
-        .filter(|other| {
-            state
-                .profile(other.as_str())
-                .is_some_and(|p| data_id_of(p) == key)
-        })
-        .cloned()
-        .collect()
 }
 
 pub fn profile_names(names: &[String]) -> String {

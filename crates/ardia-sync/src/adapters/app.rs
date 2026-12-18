@@ -193,30 +193,37 @@ impl Adapter for SharedDataAdapter {
     fn extract(&mut self, cx: &ExtractContext) -> Option<Extraction> {
         let state = self.cx.view.state();
         let all = self.cx.doc.lock().profiles.clone();
-        let synced = |id: &str| {
-            state.profiles.contains_key(&ProfileId::new(id))
-                && all
-                    .get(id)
-                    .is_some_and(|l| l.enabled && l.extra.get("retire") != Some(&Value::Bool(true)))
-        };
         let mut values = IndexMap::new();
         for (id, link) in &all {
-            let owner = state
-                .profiles
-                .get(&ProfileId::new(id.as_str()))
-                .and_then(|p| p.data_id.clone());
-            let Some(owner) = owner else { continue };
-            if !synced(id)
-                || owner == *id
-                || !all.contains_key(&owner)
+            if !link.enabled || link.extra.get("retire") == Some(&Value::Bool(true)) {
+                continue;
+            }
+            let Some(profile) = state.profiles.get(&ProfileId::new(id.as_str())) else {
+                continue;
+            };
+            let key = format!("{SHARE}{}", link.sync_id);
+            let Some(owner) = profile.data_id.as_ref() else {
+                if let Some(previous) = &profile.unshared_from
+                    && let Some(owner) = all.get(previous)
+                    && cx
+                        .remote(&key)
+                        .and_then(|v| v.get("o"))
+                        .and_then(Value::as_str)
+                        == Some(owner.sync_id.as_str())
+                {
+                    values.insert(key, json!({ "o": link.sync_id }));
+                }
+                continue;
+            };
+            if owner == id
+                || !all.contains_key(owner)
                 || !state.profiles.contains_key(&ProfileId::new(owner.as_str()))
             {
                 continue;
             }
-            let key = format!("{SHARE}{}", link.sync_id);
             let removed_elsewhere = cx.known(&key) && cx.remote(&key).is_some_and(Value::is_null);
             if removed_elsewhere || !cx.known(&key) {
-                values.insert(key, json!({ "o": all[&owner].sync_id }));
+                values.insert(key, json!({ "o": all[owner].sync_id }));
             }
         }
         Some(profile_extraction(values, &self.cx, cx))

@@ -650,6 +650,31 @@ fn bookmarks_answer_like_the_old_socket() {
 }
 
 #[test]
+fn unshare_profile_data_through_profiles_update() {
+    let mut rig = Rig::new();
+    let owner = rig.result("profiles.list", json!({}))[0]["id"].clone();
+    let made = rig.result(
+        "profiles.create",
+        json!({"name": "Projects", "shareDataWith": owner}),
+    );
+    let profile = &made["id"];
+    let renamed = rig.result(
+        "profiles.update",
+        json!({"profile": profile, "name": "Research"}),
+    );
+    assert_eq!(renamed["sharesDataWith"], json!([owner]));
+    let own = rig.result(
+        "profiles.update",
+        json!({"profile": profile, "shareDataWith": null}),
+    );
+    assert_eq!(own["sharesDataWith"], json!([]));
+    assert_eq!(
+        rig.result("profiles.list", json!({}))[0]["sharesDataWith"],
+        json!([])
+    );
+}
+
+#[test]
 fn profiles_answer_like_the_old_socket() {
     let mut rig = Rig::new();
     let listed = rig.result("profiles.list", json!({}));

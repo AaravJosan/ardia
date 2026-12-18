@@ -41,11 +41,42 @@ impl SettingsWindowView {
             return;
         }
         let question = delete_profile_question_on(crate::platform::current(cx), &name);
+        self.confirm_profile_action(question, Action::DeleteProfile { profile }, window, cx);
+    }
+
+    pub(super) fn confirm_unshare_profile(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(profile) = panes::selected_profile(self) else {
+            return;
+        };
+        let Some(found) = self
+            .state
+            .profiles
+            .get(&profile)
+            .filter(|p| p.data_id.is_some())
+        else {
+            return;
+        };
+        let question = crate::host::Confirmation {
+            title: crate::i18n::tf("Use separate logins for “{name}”?", &[("name", &found.name)]),
+            message: crate::i18n::t("Tabs and pins stay here. Open pages reload and you’ll need to sign in again. Shared passwords, bookmarks, history and extensions stay with the other profiles.").to_owned(),
+            confirm: crate::i18n::t("Stop sharing").to_owned(),
+            destructive: false,
+        };
+        self.confirm_profile_action(question, Action::UnshareProfileData { profile }, window, cx);
+    }
+
+    fn confirm_profile_action(
+        &self,
+        question: crate::host::Confirmation,
+        action: Action,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let answer = self.host.confirm_attached(window, cx, question);
         let host = self.host.clone();
         cx.spawn(async move |_, _| {
             if answer.await.unwrap_or(false) {
-                host.dispatch(Action::DeleteProfile { profile });
+                host.dispatch(action);
             }
         })
         .detach();

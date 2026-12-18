@@ -641,6 +641,20 @@ fn shared_import(m: &Mac, folder: &Path) -> (ProfileId, ProfileId, String, Strin
 }
 
 #[test]
+fn unshare_profile_data_keeps_future_adds_independent() {
+    let (folder, a, b) = (tmp(), mac("unshare-a"), mac("unshare-b"));
+    let (_, side, _, ss) = shared_import(&a, folder.path());
+    a.store
+        .dispatch(Action::UnshareProfileData { profile: side })
+        .unwrap();
+    a.cycles(3);
+    join(&b, folder.path().to_str().unwrap(), &a.words());
+    let added = b.engine.add_remote_profile(&ss).unwrap();
+    assert!(b.store.snapshot().profiles[&added].data_id.is_none());
+    assert_eq!(b.store.snapshot().profile_order.len(), 2);
+}
+
+#[test]
 fn stale_share_after_reimport_does_not_lock_the_old_owner() {
     let (folder, a) = (tmp(), mac("import-a"));
     let (owner, side, ws, ss) = shared_import(&a, folder.path());

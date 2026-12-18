@@ -1852,6 +1852,7 @@ impl SettingsWindowView {
                 cx.notify();
             }
             "settings:resetShortcuts" => self.confirm_shortcut_reset(window, cx),
+            "settings:unshareProfile" => self.confirm_unshare_profile(window, cx),
             "settings:deleteProfile" => self.confirm_delete_profile(window, cx),
             other if other.starts_with("settings:hoverShortcut:") => {
                 let rest = &other["settings:hoverShortcut:".len()..];
