@@ -1,0 +1,22 @@
+id: no-kill-by-name
+language: rust
+severity: error
+message: "killall and pkill end every process with that name, and a system agent such as the Dock exits cleanly on SIGTERM, so launchd leaves it dead"
+note: "Restart a system agent with `launchctl kickstart -k gui/<uid>/<label>`, which kills and relaunches it in one step. End your own children through their Child handle or pid."
+files:
+  - crates/**/*.rs
+ignores:
+  - third_party/**
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '(^|::)Command::new$'
+  all:
+    - has:
+        field: arguments
+        has:
+          kind: string_literal
+          has:
+            kind: string_content
+            regex: '^(.*/)?(killall|pkill)$'

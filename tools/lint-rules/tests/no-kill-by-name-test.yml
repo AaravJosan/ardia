@@ -1,0 +1,10 @@
+id: no-kill-by-name
+valid:
+  - "fn f(s: &str) { std::process::Command::new(\"/bin/launchctl\").args([\"kickstart\", \"-k\", s]).status(); }"
+  - "fn f(c: &mut std::process::Child) { c.kill(); }"
+  - "fn f() { std::process::Command::new(\"kill\").arg(\"-TERM\").arg(\"42\").status(); }"
+invalid:
+  - "fn f() { std::process::Command::new(\"/usr/bin/killall\").arg(\"Dock\").spawn(); }"
+  - "fn f() { Command::new(\"killall\").arg(\"Finder\").status(); }"
+  - "fn f() { std::process::Command::new(\"pkill\").arg(\"-x\").arg(\"SystemUIServer\").status(); }"
+  - "fn f() { Command::new(\"/usr/bin/pkill\").arg(\"Dock\").spawn(); }"
