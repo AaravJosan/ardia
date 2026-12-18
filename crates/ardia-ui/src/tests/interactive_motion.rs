@@ -314,10 +314,14 @@ fn dock_slide_holds_the_native_page_width_and_glues_it_to_the_card(cx: &mut Test
                 );
                 if frame.is_some() {
                     let area = window.native_view_area().expect("rounded client frame");
-                    assert!(
-                        visible.right()
-                            <= window.pixel_snap(area.right()).scale(window.scale_factor())
+                    let card = window.debug_bounds("page").expect("drawn page card");
+                    let scale = window.scale_factor();
+                    assert_eq!(
+                        page.bounds.left().0,
+                        snap_dev(card.left().max(area.left()), scale),
+                        "the native page must track the drawn card inside the client frame"
                     );
+                    assert!(visible.right() <= window.pixel_snap(area.right()).scale(scale));
                 }
                 (page.layout_size.width.0, visible.size.width.0)
             })
