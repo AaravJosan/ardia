@@ -7,8 +7,8 @@ use crate::scale::px;
 use ardia_state::ProfileId;
 use base64::Engine as _;
 use gpui::{
-    AnyElement, FontWeight, Image, ImageFormat, IntoElement, ObjectFit, RenderImage, SharedString,
-    div, img, prelude::*,
+    AnyElement, FontWeight, ImageFormat, IntoElement, ObjectFit, RenderImage, SharedString, div,
+    img, prelude::*,
 };
 
 use crate::host::UiHost;
@@ -170,6 +170,8 @@ pub(crate) use pinned_site_icons::pinned_site_mark;
 pub use pinned_site_icons::{PinnedFace, pinned_tile_face};
 
 mod data_uri;
+mod encoded;
+pub use encoded::{ENCODED_DATA_URIS_KEPT, MAX_ENCODED_DATA_URI_BYTES, encoded_data_uri};
 mod page_icon;
 pub use page_icon::PageKind;
 use page_icon::{page_icon, shows_page_icon};
@@ -320,44 +322,6 @@ fn data_uri_raster(uri: &str) -> Option<image::RgbaImage> {
     } else {
         super::web_image::thumbnail(&bytes, DATA_URI_SIDE)
     }
-}
-
-pub const ENCODED_DATA_URIS_KEPT: usize = 256;
-pub const MAX_ENCODED_DATA_URI_BYTES: usize = 8 * 1024 * 1024;
-
-type EncodedDataUris = parking_lot::Mutex<BoundedLru<u64, Option<Arc<Image>>>>;
-
-fn encoded_data_uris() -> &'static EncodedDataUris {
-    static ENCODED: std::sync::OnceLock<EncodedDataUris> = std::sync::OnceLock::new();
-    ENCODED.get_or_init(|| {
-        parking_lot::Mutex::new(BoundedLru::with_max_bytes(
-            ENCODED_DATA_URIS_KEPT,
-            MAX_ENCODED_DATA_URI_BYTES,
-        ))
-    })
-}
-
-pub fn encoded_data_uri(uri: &str) -> Option<Arc<Image>> {
-    let key = data_uri::data_key(uri);
-    if let Some(known) = encoded_data_uris().lock().get(&key) {
-        return known.clone();
-    }
-    let encoded = encode_data_uri(uri);
-    let bytes = std::mem::size_of::<u64>()
-        + std::mem::size_of::<Option<Arc<Image>>>()
-        + encoded.as_ref().map_or(0, |image| image.bytes().len());
-    encoded_data_uris()
-        .lock()
-        .insert_sized(key, encoded.clone(), bytes);
-    encoded
-}
-
-fn encode_data_uri(uri: &str) -> Option<Arc<Image>> {
-    let raster = data_uri_raster(uri)?;
-    let mut png = std::io::Cursor::new(Vec::new());
-    raster.write_to(&mut png, image::ImageFormat::Png).ok()?;
-    let image = Image::from_bytes(ImageFormat::Png, png.into_inner());
-    Some(Arc::new(image))
 }
 
 pub const FAVICON_TONES_KEPT: usize = 4096;
@@ -936,19 +900,6 @@ mod tests {
         favicon_tones().lock().remove(&image.id);
         assert_eq!(favicon_tone(&image), Some(expected));
         assert_eq!(favicon_tones().lock().get(&image.id), Some(&Some(expected)));
-    }
-
-    #[test]
-    fn an_inline_icon_is_encoded_once_and_shared_after() {
-        let first = encoded_data_uri(DOT).expect("encoded");
-        let again = encoded_data_uri(DOT).expect("encoded again");
-        assert!(
-            Arc::ptr_eq(&first, &again),
-            "a toolbar rebuild reuses the icon it already encoded"
-        );
-        assert_eq!(first.id(), again.id());
-        assert!(encoded_data_uri("data:image/png;base64,@@@").is_none());
-        assert!(encoded_data_uri("data:image/png;base64,@@@").is_none());
     }
 
     #[test]
