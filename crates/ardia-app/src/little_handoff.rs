@@ -455,7 +455,7 @@ pub(crate) mod mac {
             Some(link) => instance(link).or_else(frontmost_app),
             None => frontmost_app(),
         };
-        let came_from = came_from.filter(|app| is_other(app));
+        let came_from = came_from.filter(is_other);
         with(|h| h.returns.opened(window, came_from));
     }
 
