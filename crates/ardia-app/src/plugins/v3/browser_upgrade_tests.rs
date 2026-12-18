@@ -5,7 +5,7 @@ use ardia_ui::plugins::disclosure::AccessToggle;
 use super::grants::{GRANTS_FILE, GRANTS_FOLDER};
 use super::manager::upgrade::{UpgradeMarker, marker_path, read_marker};
 use super::official::read_receipts;
-use super::official::tests::{archive, install_v2, migration_app, saved};
+use super::official::tests::{approve_v2, archive, install_v2, migration_app, saved};
 use super::official_update_tests::{
     CLI_URL, NOTES_URL, Shelf, installed_at, notes_archive, notes_pinned, pinned, receipt_version,
     running_version, update_shown,
@@ -26,6 +26,15 @@ fn enabled(bench: &Bench, name: &str) -> bool {
 
 fn forget_marker(bench: &Bench) {
     std::fs::remove_file(marker_path(&bench.data)).unwrap();
+}
+
+fn installed_turned_off(bench: &Bench) {
+    installed_at(bench, "1.0.0");
+    enable(&bench.manager, "cli");
+    bench
+        .manager
+        .set_grant("cli", AccessToggle::Enabled, false)
+        .unwrap();
 }
 
 fn save(app: Arc<crate::coordinator::AppCoordinator>) {
@@ -198,7 +207,7 @@ fn the_next_update_turns_an_installed_command_line_on_once_and_then_respects_off
     let mut bench = bench();
     forget_marker(&bench);
     let app = migration_app(&mut bench);
-    installed_at(&bench, "1.0.0");
+    installed_turned_off(&bench);
     app.set_control_by_user(false);
     assert!(!enabled(&bench, "cli"));
     let newer = archive("1.1.0", "");
@@ -276,7 +285,7 @@ fn the_one_time_step_waits_for_a_launch_outside_safe_mode() {
     let mut bench = bench();
     forget_marker(&bench);
     let app = migration_app(&mut bench);
-    installed_at(&bench, "1.0.0");
+    installed_turned_off(&bench);
     bench
         .manager
         .enter_safe_mode(super::safe_mode::SafeModeReason::Flag);
@@ -289,4 +298,31 @@ fn the_one_time_step_waits_for_a_launch_outside_safe_mode() {
     assert!(enabled(&bench, "cli"));
     assert!(read_marker(&bench.data).command_line_turned_on_once);
     app.retire_plugins_v3();
+}
+
+#[test]
+fn the_one_time_step_keeps_a_migration_that_needs_review_off() {
+    let bench = bench();
+    forget_marker(&bench);
+    let expanded = archive("1.0.0", r#","net":["https://api.example.com"]"#);
+    bench
+        .manager
+        .set_official_catalog(vec![pinned(&expanded, "1.0.0")]);
+    approve_v2(&bench);
+    bench
+        .manager
+        .set_official_transport(Some(Shelf::holding(&[(CLI_URL, &expanded)])));
+    bench.manager.start();
+    assert!(read_receipts(&bench.data).contains_key("cli"));
+    assert!(
+        !enabled(&bench, "cli"),
+        "wider access still waits for review"
+    );
+    assert!(!bench.manager.is_running("cli"));
+    assert!(matches!(
+        bench.manager.migrate_official_v2("cli").unwrap(),
+        super::migrate::Migration::NeedsReview(_)
+    ));
+    assert!(read_marker(&bench.data).command_line_turned_on_once);
+    bench.manager.shutdown();
 }

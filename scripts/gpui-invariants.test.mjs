@@ -619,10 +619,13 @@ function attributesBefore(text) {
   return attributes;
 }
 
+const rustFnQualifiers = String.raw`(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+(?:"[^"]*"\s+)?)?`;
+const rustFnDeclaration = new RegExp(String.raw`^\s*${rustFnQualifiers}fn\s+(\w+)`);
+
 function rustFns(code) {
   const lines = code.split("\n");
   const starts = lines.flatMap((line, at) => {
-    const named = /^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)/.exec(line);
+    const named = rustFnDeclaration.exec(line);
     return named ? [{ name: named[1], at }] : [];
   });
   return starts.map(({ name, at }, index) => {
@@ -2677,7 +2680,7 @@ function pluginUpdateTurnOffs(source) {
 function callersOf(paths, call, source = read) {
   const pattern = new RegExp(String.raw`(?<!fn\s)\b${call}\s*\(`);
   return paths.flatMap((path) => rustFns(maskLiterals(production(source(path))))
-    .filter(({ body }) => pattern.test(body.replace(new RegExp(String.raw`^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+${call}\b`), "")))
+    .filter(({ body }) => pattern.test(body.replace(new RegExp(String.raw`^\s*${rustFnQualifiers}fn\s+${call}\b`), "")))
     .map(({ name }) => `${path.replace(`${app}/`, "")}#${name}`));
 }
 
@@ -2703,6 +2706,10 @@ test("the plugin turn-off rule rejects every way an update could switch a plugin
   ];
   for (const source of offenders) assert.equal(pluginUpdateTurnOffs(source).length, 1, source);
   assert.deepEqual(pluginUpdateTurnOffs("fn uninstall_official_locked() { book.forget(name); }"), []);
+  assert.deepEqual(pluginUpdateTurnOffs("async fn h() { book.turn_off(id); }"), ["h: async fn h() { book.turn_off(id); }"]);
+  assert.deepEqual(pluginUpdateTurnOffs("pub(super) async unsafe fn i() {\n    grants.disable();\n}"), ["i: grants.disable();"]);
+  assert.deepEqual(pluginUpdateTurnOffs("pub async fn uninstall_official_locked() {\n    book.forget(name);\n    book.turn_off(id);\n}"), ["uninstall_official_locked: book.turn_off(id);"]);
+  assert.deepEqual(pluginUpdateTurnOffs("async fn uninstall_official() {\n    book.forget(name);\n}"), ["uninstall_official: book.forget(name);"]);
   assert.deepEqual(pluginUpdateTurnOffs("fn g() { book.turn_on_with_access(&manifest); }"), []);
 });
 
@@ -2723,6 +2730,7 @@ test("the plugin update caller rule sees direct calls and ignores the definition
   const sources = {
     "a.rs": "fn start() { self.update_plugins_for_browser(v); }\nfn update_plugins_for_browser() {}\n",
     "b.rs": "fn elsewhere() { manager.update_plugins_for_browser(v); }\n",
+    "c.rs": "async fn extra() { manager.update_plugins_for_browser(v); }\npub(crate) async fn update_plugins_for_browser() {}\n",
   };
-  assert.deepEqual(callersOf(Object.keys(sources), "update_plugins_for_browser", (path) => sources[path]), ["a.rs#start", "b.rs#elsewhere"]);
+  assert.deepEqual(callersOf(Object.keys(sources), "update_plugins_for_browser", (path) => sources[path]), ["a.rs#start", "b.rs#elsewhere", "c.rs#extra"]);
 });

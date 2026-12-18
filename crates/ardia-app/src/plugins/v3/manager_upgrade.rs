@@ -81,6 +81,15 @@ impl Manager {
         let Some(manifest) = self.manifest(name) else {
             return false;
         };
+        let approved = self
+            .book
+            .lock()
+            .get(name)
+            .is_some_and(|grant| !grant.approved.is_empty());
+        if !approved {
+            log::info!(target: "ardia_app::plugins::v3", "{name} stays off: it was never approved, so it waits for your review in Settings › Plugins");
+            return true;
+        }
         if !self.effective(name).is_some_and(|grant| grant.enabled) {
             let (saved, landed) = self.write_book_at(|book| book.turn_on_with_access(&manifest));
             if let Err(problem) = &saved {
