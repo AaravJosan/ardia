@@ -7,18 +7,31 @@ files:
   - crates/**/*.rs
 ignores:
   - third_party/**
+utils:
+  names-killall-or-pkill:
+    has:
+      field: arguments
+      has:
+        any:
+          - kind: string_literal
+          - kind: raw_string_literal
+        has:
+          kind: string_content
+          regex: '^(.*/)?(killall|pkill)$'
 rule:
   kind: call_expression
-  has:
-    field: function
-    regex: '(^|::)new$'
-  all:
+  matches: names-killall-or-pkill
+  any:
     - has:
-        field: arguments
-        has:
-          any:
-            - kind: string_literal
-            - kind: raw_string_literal
-          has:
-            kind: string_content
-            regex: '^(.*/)?(killall|pkill)$'
+        field: function
+        regex: '(^|::)Command::new$'
+    - all:
+        - has:
+            field: function
+            regex: '(^|::)new$'
+        - inside:
+            kind: field_expression
+            field: value
+            has:
+              field: field
+              regex: '^(arg|args|env|envs|current_dir|stdin|stdout|stderr|spawn|status|output)$'

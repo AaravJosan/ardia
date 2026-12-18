@@ -5,6 +5,9 @@ valid:
   - "fn f(c: &mut std::process::Child) { c.kill(); }"
   - "fn f() { std::process::Command::new(\"kill\").arg(\"-TERM\").arg(\"42\").status(); }"
   - "fn f() { let name = String::new(); log::info!(\"killall\"); }"
+  - "fn f() -> bool { std::path::Path::new(\"/usr/bin/killall\").exists() }"
+  - "fn f() -> std::path::PathBuf { std::path::PathBuf::from(\"/usr/bin/pkill\") }"
+  - "fn f() -> Option<String> { Some(String::from(\"killall\")) }"
 invalid:
   - "fn f() { std::process::Command::new(\"/usr/bin/killall\").arg(\"Dock\").spawn(); }"
   - "fn f() { Command::new(\"killall\").arg(\"Finder\").status(); }"
