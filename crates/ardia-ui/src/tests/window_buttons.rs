@@ -1948,6 +1948,18 @@ fn assert_off_the_page(browser: &Browser, cx: &mut TestAppContext, case: &str) {
     }
 }
 
+fn frame_decorations(window: gpui::AnyWindowHandle, cx: &mut TestAppContext, server: bool) {
+    let decorations = if server {
+        gpui::Decorations::Server
+    } else {
+        gpui::Decorations::Client {
+            tiling: gpui::Tiling::default(),
+        }
+    };
+    cx.simulate_window_decorations_change(window, decorations);
+    cx.run_until_parked();
+}
+
 fn hide_sidebar(browser: &Browser, cx: &mut TestAppContext, hidden: bool) {
     dock_sidebar_at(browser, cx, hidden, if hidden { 0.0 } else { 1.0 });
 }
@@ -2006,14 +2018,14 @@ fn linux_window_buttons_never_sit_on_the_page_on_any_desktop(cx: &mut TestAppCon
     with_a_native_page(&browser);
     for (desktop, layout) in DESKTOP_LAYOUTS {
         let _desktop = desktop_layout(layout);
-        for (style, titled) in [
+        for (style, server_frame) in [
             ("native", false),
             ("trafficLights", false),
             ("hidden", false),
             ("native", true),
         ] {
             set(&browser, cx, "windowButtons", style);
-            titled_by_desktop(browser.handle.into(), cx, titled);
+            frame_decorations(browser.handle.into(), cx, server_frame);
             for (tabs, address) in [
                 ("sidebar", "sidebar"),
                 ("sidebar", "toolbar"),
@@ -2037,7 +2049,7 @@ fn linux_window_buttons_never_sit_on_the_page_on_any_desktop(cx: &mut TestAppCon
                         {
                             dock_sidebar_at(&browser, cx, hidden, dock);
                             let case = format!(
-                                "{desktop}, {style}, desktop title bar {titled}, {tabs} tabs, \
+                                "{desktop}, {style}, server frame {server_frame}, {tabs} tabs, \
                                  address in the {address}, sidebar on the {side}, \
                                  compact {compact}, sidebar hidden {hidden} at dock {dock}"
                             );
@@ -2048,7 +2060,7 @@ fn linux_window_buttons_never_sit_on_the_page_on_any_desktop(cx: &mut TestAppCon
             }
         }
     }
-    titled_by_desktop(browser.handle.into(), cx, false);
+    frame_decorations(browser.handle.into(), cx, false);
 }
 
 #[gpui::test]
