@@ -5469,8 +5469,7 @@ impl BrowserWindowView {
                 &self.window_id,
                 &layout,
                 now,
-                window
-                    .is_window_hovered()
+                (!window.pointer_exited())
                     .then(|| crate::scale::logical_point(window.mouse_position())),
             )
         });

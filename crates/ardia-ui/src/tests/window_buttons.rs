@@ -2062,7 +2062,6 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
         for (tabs, hidden) in [("sidebar", false), ("sidebar", true), ("top", true)] {
             for (compact, scale) in [(false, 1.0), (true, 1.0), (false, 1.25)] {
                 let browser = Browser::open(cx);
-                cx.simulate_window_hover(browser.handle.into(), true);
                 let tab = browser.active();
                 browser.patch(
                     cx,
@@ -2159,7 +2158,6 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
                         position: held,
                         ..Default::default()
                     });
-                    cx.simulate_window_hover(browser.handle.into(), false);
                     browser.redraw(cx);
                     assert!(
                         with_motion(&browser.window, |motion| motion.leave_at.is_some()),
