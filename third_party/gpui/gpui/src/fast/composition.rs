@@ -420,8 +420,7 @@ impl<'a> ComposedScene<'a> {
             scene.replay_from(range.clone(), self.scene, &mut cursor)?;
         }
         scene.finish();
-        scene.client_corner_radii = self.scene.client_corner_radii;
-        scene.traffic_lights = self.scene.traffic_lights;
+        scene.copy_platform_state_from(self.scene);
         if let Some(elapsed) = self.scene.last_animation_elapsed {
             scene.advance_animations(elapsed);
         }
@@ -1636,8 +1635,7 @@ fn ordered_plain_scene(
         }
     }
     ordered.finish();
-    ordered.client_corner_radii = scene.client_corner_radii;
-    ordered.traffic_lights = scene.traffic_lights;
+    ordered.copy_platform_state_from(scene);
     if let Some(elapsed) = scene.last_animation_elapsed {
         ordered.advance_animations(elapsed);
     }

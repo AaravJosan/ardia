@@ -258,7 +258,18 @@ impl Scene {
         buffer
     }
 
+    pub(crate) fn copy_platform_state_from(&mut self, source: &Self) {
+        self.traffic_lights = source.traffic_lights;
+        self.client_corner_radii = source.client_corner_radii;
+    }
+
     pub fn clear(&mut self) {
+        self.traffic_lights = None;
+        self.client_corner_radii = Corners::default();
+        self.clear_paint();
+    }
+
+    pub(crate) fn clear_paint(&mut self) {
         self.trim_tracker.paint_operations = self
             .trim_tracker
             .paint_operations
@@ -338,8 +349,6 @@ impl Scene {
                 }
             }
         }
-        self.traffic_lights = None;
-        self.client_corner_radii = Corners::default();
         if self.fast_rounded_clip.compiled {
             self.fast_rounded_clip
                 .trees
