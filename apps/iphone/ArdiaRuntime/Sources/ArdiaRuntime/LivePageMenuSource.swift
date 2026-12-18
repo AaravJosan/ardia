@@ -6,6 +6,7 @@ import ArdiaWeb
 import Foundation
 import Observation
 import UIKit
+import WebKit
 
 @Observable
 public final class LivePageMenuSource: PageMenuSource {
@@ -72,6 +73,12 @@ public final class LivePageMenuSource: PageMenuSource {
     return (scene?.keyWindow?.traitCollection ?? scene?.traitCollection)?.userInterfaceStyle == .dark
   }
 
+  private func liveSiteTab(_ tab: CoreTab, url: String) -> WebTab? {
+    guard let current = web.existingTab(tab.id), current.isPrivate == tab.isPrivate, current.state.failure == nil,
+      let host = current.webView?.url?.host(), host == URL(string: url)?.host() else { return nil }
+    return current
+  }
+
   public var facts: PageMenuFacts? {
     guard let model, let (tab, info, url, display) = model.pageMenuContext else { return nil }
     let host = display.hostUnicode.isEmpty ? display.host : display.hostUnicode
@@ -80,6 +87,8 @@ public final class LivePageMenuSource: PageMenuSource {
     if !tab.isPrivate, let pageURL, let chosen = PageTranslation.chosenLanguage(in: pageURL) { translation.remember(chosen) }
     let language = translation.target
     let blockers = SiteBlockers(host: display.host, trustedHosts: exemptHosts)
+    let live = liveSiteTab(tab, url: url)
+    let entry = sites.entry(for: display.host, isPrivate: tab.isPrivate)
     var facts = PageMenuFacts(
       url: url,
       title: info?.title ?? tab.title,
@@ -100,8 +109,8 @@ public final class LivePageMenuSource: PageMenuSource {
       site: SiteFacts(
         host: host,
         nightShade: nightShade.isOn(for: display.host, isPrivate: tab.isPrivate, dark: isDark),
-        zoomPercent: info?.zoomPercent ?? 100,
-        desktopSite: info?.isDesktopSite ?? false,
+        zoomPercent: live?.state.zoom.percent ?? PageZoom(scale: entry.pageZoom).percent,
+        desktopSite: live?.state.isDesktopSite ?? entry.desktopSite ?? false,
         permissions: tab.isPrivate ? [] : sites.permissions(for: display.host)
       )
     )
@@ -129,10 +138,20 @@ public final class LivePageMenuSource: PageMenuSource {
     case .share: commands?.share()
     case .summarize: commands?.summarize()
     case .print: commands?.print()
-    case .setDesktopSite(let on): commands?.setDesktopSite(on)
+    case .setDesktopSite(let on):
+      guard let page = model.pageMenuContext else { return }
+      if let live = liveSiteTab(page.tab, url: page.url) {
+        live.setDesktopSite(on)
+      } else {
+        sites.update(page.display.host, isPrivate: page.tab.isPrivate) { $0.desktopSite = on ? true : nil }
+      }
     case .setZoom(let percent):
-      let current = commands?.pageInfo?.zoomPercent ?? 100
-      commands?.zoom(percent == 100 ? .reset : percent > current ? .zoomIn : .zoomOut)
+      guard let page = model.pageMenuContext, SiteFacts.standardZoomSteps.contains(percent) else { return }
+      if let live = liveSiteTab(page.tab, url: page.url) {
+        live.zoom(percent == 100 ? .reset : percent > live.state.zoom.percent ? .zoomIn : .zoomOut)
+      } else {
+        SiteZoomMemory(sites: sites).store(PageZoom(scale: Double(percent) / 100), for: page.display.host, isPrivate: page.tab.isPrivate)
+      }
     case .editAddress:
       model.send(.openSearch(SearchSession(anchor: .address, query: model.selectedTab?.url ?? "", incognito: model.selectedTab?.isPrivate ?? false)))
     case .copyLink:
