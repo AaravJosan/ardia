@@ -311,7 +311,9 @@ pub fn page_message(value: &serde_json::Value) -> Option<PageNote> {
 }
 
 pub const PAGE_SCRIPT: &str = concat!(
-    include_str!("../../../engine/ardiacore-desktop/src/ardia/desktop/renderer/favicon_links.js"),
+    include_str!(
+        "../../../../engine/ardiacore-desktop/src/ardia/desktop/renderer/favicon_links.js"
+    ),
     r#"(url => window.webkit.messageHandlers.ardia.postMessage(JSON.stringify({
       kind: "icons", data: { icons: url ? [url] : [] }
     })), true);"#

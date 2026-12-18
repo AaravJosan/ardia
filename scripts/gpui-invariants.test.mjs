@@ -791,24 +791,45 @@ test("state_download forwards Chromium's last interrupt reason to the failure al
 });
 
 const faviconLinks = "engine/ardiacore-desktop/src/ardia/desktop/renderer/favicon_links.js";
+const webkitPage = "crates/ardia-webkit/src/page/mod.rs";
+
+function webkitFallbackPage(href) {
+  const reports = [];
+  const listeners = {};
+  let changed;
+  const window = {
+    addEventListener(name, listener) { listeners[name] = listener; },
+    setTimeout(fn) { fn(); },
+    MutationObserver: class {
+      constructor(callback) { changed = callback; }
+      observe() {}
+    },
+  };
+  window.top = window;
+  const touch = href && {
+    nodeName: "LINK", rel: "apple-touch-icon", href,
+    getAttribute(name) { return this[name]; },
+  };
+  const links = touch ? [touch] : [];
+  const head = { querySelectorAll: () => links, querySelector: () => links.find((link) => link.rel === "apple-touch-icon") };
+  const location = { protocol: "https:", origin: "https://chat.example" };
+  const watch = runInNewContext(read(faviconLinks), { window, document: { head, readyState: "complete" }, location });
+  watch((url) => reports.push(url), true);
+  const mutate = (target, attributeName, value) => {
+    const oldValue = target[attributeName];
+    target[attributeName] = value;
+    changed([{ type: "attributes", target, attributeName, oldValue }]);
+  };
+  const replace = (...addedNodes) => {
+    const removedNodes = links.splice(0, links.length, ...addedNodes);
+    changed([{ type: "childList", removedNodes, addedNodes }]);
+  };
+  return { reports, listeners, touch, mutate, replace };
+}
 
 for (const touch of [null, "https://chat.example/touch.png"]) {
   test(`WebKit restores the ${touch ? "apple-touch-icon" : "/favicon.ico"} fallback on persisted pageshow`, () => {
-    const reports = [];
-    const listeners = {};
-    const window = {
-      addEventListener(name, listener) { listeners[name] = listener; },
-      MutationObserver: class { observe() {} },
-    };
-    window.top = window;
-    const link = touch && {
-      nodeName: "LINK", href: touch,
-      getAttribute: (name) => name === "rel" ? "apple-touch-icon" : touch,
-    };
-    const head = { querySelectorAll: () => link ? [link] : [], querySelector: () => link };
-    const location = { protocol: "https:", origin: "https://chat.example" };
-    const watch = runInNewContext(read(faviconLinks), { window, document: { head, readyState: "complete" }, location });
-    watch((url) => reports.push(url), true);
+    const { reports, listeners } = webkitFallbackPage(touch);
     const expected = touch ?? "https://chat.example/favicon.ico";
     listeners.pageshow({ persisted: false });
     assert.deepEqual(reports, [expected]);
@@ -816,6 +837,25 @@ for (const touch of [null, "https://chat.example/touch.png"]) {
     assert.deepEqual(reports, [expected, expected]);
   });
 }
+
+test("WebKit follows touch icon changes only while the page uses a fallback", () => {
+  const { reports, touch, mutate, replace } = webkitFallbackPage("https://chat.example/touch.png");
+  const fallback = "https://chat.example/favicon.ico";
+  const badge = "https://chat.example/unread.png";
+  assert.deepEqual(reports.splice(0), [touch.href]);
+  mutate(touch, "href", badge);
+  replace();
+  replace(touch);
+  mutate(touch, "rel", "stylesheet");
+  mutate(touch, "rel", "APPLE-TOUCH-ICON");
+  assert.deepEqual(reports.splice(0), [badge, fallback, badge, fallback, badge]);
+  const icon = { ...touch, rel: "icon", href: "https://chat.example/ordinary.png" };
+  replace(icon, touch);
+  mutate(touch, "href", "https://chat.example/other.png");
+  replace(touch);
+  mutate(touch, "href", badge);
+  assert.deepEqual(reports, [icon.href, ""]);
+});
 
 test("a loaded document reports icon removal, blank href and repeated links without a driver update", () => {
   const normal = "https://chat.example/favicon.ico";
@@ -855,7 +895,7 @@ test("a loaded document reports icon removal, blank href and repeated links with
       mac: ["crates/ardia-engine/src/page_script.rs", /r#"(\(url => post[\s\S]*?;) return "#/],
       linux: ["engine/ardiacore-linux/src/ardia/linux/renderer/ac_linux_page_agent.cc", /R"\((\(url => post[\s\S]*?;) return \)"/],
       windows: ["scripts/windows/engine/src/ardia/win/renderer/win_page_agent.cc", /R"\((\(url => globalThis\.ardiaPeekSend[\s\S]*?;)\)"/],
-      webkit: ["crates/ardia-webkit/src/page.rs", /r#"(\(url => window\.webkit[\s\S]*?;)"#/],
+      webkit: [webkitPage, /r#"(\(url => window\.webkit[\s\S]*?;)"#/],
     }[platform];
     runInNewContext(read(faviconLinks) + block(read(adapter[0]), adapter[1], platform), context);
     const flush = () => { pending(); pending = undefined; };
@@ -891,8 +931,9 @@ test("a loaded document reports icon removal, blank href and repeated links with
 test("all desktop page channels forward missing driver updates and revalidate icon bytes", () => {
   const linux = "engine/ardiacore-linux/src/ardia/linux";
   const win = "scripts/windows/engine/src/ardia/win";
-  for (const file of ["crates/ardia-engine/src/page_script.rs", "crates/ardia-webkit/src/page.rs"]) {
-    assert.ok(read(file).includes(faviconLinks), file);
+  for (const file of ["crates/ardia-engine/src/page_script.rs", webkitPage]) {
+    const include = block(read(file), /include_str!\(\s*"([^"]+favicon_links\.js)"\s*\)/, file);
+    assert.equal(posix.join(posix.dirname(file), include), faviconLinks);
   }
   for (const file of [linux + "/renderer/ac_linux_page_agent.cc", win + "/renderer/win_page_agent.cc"]) {
     assert.match(read(file), /kFaviconLinks,[\s\S]*?"faviconLinks"/);
