@@ -290,8 +290,20 @@ public final class WebTab: NSObject {
     session?.sessions.save(data, for: id)
   }
 
+  public func captureLiveSnapshot() {
+    guard !isPeek, let webView, webView.bounds.width > 0, webView.bounds.height > 0 else { return }
+    let format = UIGraphicsImageRendererFormat()
+    format.opaque = true
+    let scale = webView.traitCollection.displayScale > 0 ? webView.traitCollection.displayScale : 3
+    format.scale = min(scale, CGFloat(TabSnapshotStore.pixelWidth) / webView.bounds.width)
+    let image = UIGraphicsImageRenderer(size: webView.bounds.size, format: format).image { _ in
+      webView.drawHierarchy(in: webView.bounds, afterScreenUpdates: false)
+    }
+    session?.snapshots.store(image, for: id, isPrivate: isPrivate)
+  }
+
   func captureSnapshot() {
-    guard !isPeek, let webView, state.hasPainted, state.failure == nil, webView.bounds.width > 0 else { return }
+    guard !isPeek, let webView, webView.bounds.width > 0 else { return }
     let configuration = WKSnapshotConfiguration()
     let scale = webView.traitCollection.displayScale > 0 ? webView.traitCollection.displayScale : 3
     configuration.snapshotWidth = NSNumber(value: Double(min(webView.bounds.width, CGFloat(TabSnapshotStore.pixelWidth) / scale)))
@@ -299,11 +311,15 @@ public final class WebTab: NSObject {
     let id = id
     session?.snapshots.expectCapture(for: id)
     webView.takeSnapshot(with: configuration) { [weak self] image, _ in
-      guard let self, let image else {
-        self?.session?.snapshots.captureFailed(for: id)
-        return
+      guard let self else { return }
+      if let image {
+        self.session?.snapshots.store(image, for: id, isPrivate: self.isPrivate)
+      } else {
+        self.captureLiveSnapshot()
+        if self.session?.snapshots.image(for: id) == nil {
+          self.session?.snapshots.captureFailed(for: id)
+        }
       }
-      self.session?.snapshots.store(image, for: id, isPrivate: self.isPrivate)
     }
   }
 

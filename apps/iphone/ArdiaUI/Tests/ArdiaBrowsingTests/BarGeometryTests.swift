@@ -112,6 +112,9 @@ import Testing
 @Suite struct BarGestureTests {
   @Test(arguments: [
     (CGSize(width: 20, height: 3), true, true, BarGestureKind.pager),
+    (CGSize(width: 16, height: -12), true, true, .pager),
+    (CGSize(width: 10, height: -11), true, true, .none),
+    (CGSize(width: 8, height: -14), true, true, .deckPull),
     (CGSize(width: 4, height: -30), true, true, .deckPull),
     (CGSize(width: 2, height: 20), true, true, .none),
     (CGSize(width: 4, height: -30), false, true, .none),

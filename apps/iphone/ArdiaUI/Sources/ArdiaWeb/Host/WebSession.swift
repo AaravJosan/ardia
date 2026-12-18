@@ -508,6 +508,10 @@ extension WebSession: PageCommands {
   public func setDesktopSite(_ enabled: Bool) { selected?.setDesktopSite(enabled) }
   public func print() { selected?.printPage() }
   public func summarize() { selected?.summarize() }
+
+  public func captureLiveSnapshot(for tabID: String) {
+    existingTab(tabID)?.captureLiveSnapshot()
+  }
   public var pageHasApp: Bool { selected?.pageApp != nil }
   public func openInApp() { selected?.openInApp() }
   public func startHidingItems() { selected?.startElementZap() }

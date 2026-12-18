@@ -151,6 +151,7 @@ public struct RootView: View {
       }
       if current == .browsing || layered {
         features.browsing()
+          .allowsHitTesting(current != .deck)
           .transition(.opacity)
       }
     }
