@@ -71,21 +71,20 @@ import Testing
     #expect(wired.availability() == nil)
   }
 
-  @Test func `streaming outline shows live lead and complete bullet headers immediately`() {
-    let leadPartial = PageSummaryOutline("= The article argues that", finished: false)
-    #expect(leadPartial.lead == "The article argues that")
-    #expect(leadPartial.rows.isEmpty)
+  @Test func `streaming outline arrives paragraph by paragraph`() {
+    let partialLead = PageSummaryOutline("= The article argues that", finished: false)
+    #expect(partialLead.isEmpty)
 
-    let partialHeader = PageSummaryOutline("= Lead sentence.\n- bolt | Spe", finished: false)
-    #expect(partialHeader.lead == "Lead sentence.")
-    #expect(partialHeader.rows.isEmpty)
+    let completeLead = PageSummaryOutline("= Lead sentence.\n- bolt | Speed | Loads in", finished: false)
+    #expect(completeLead.lead == "Lead sentence.")
+    #expect(completeLead.rows.isEmpty)
 
-    let liveBullet = PageSummaryOutline("= Lead sentence.\n- bolt | Speed | Loads in half the", finished: false)
-    #expect(liveBullet.lead == "Lead sentence.")
-    #expect(liveBullet.rows.count == 1)
-    #expect(liveBullet.rows[0].symbol == "bolt")
-    #expect(liveBullet.rows[0].label == "Speed")
-    #expect(liveBullet.rows[0].info == "Loads in half the")
+    let completeRow = PageSummaryOutline("= Lead sentence.\n- bolt | Speed | Loads fast.\n- shield | Pri", finished: false)
+    #expect(completeRow.lead == "Lead sentence.")
+    #expect(completeRow.rows.count == 1)
+    #expect(completeRow.rows[0].symbol == "bolt")
+    #expect(completeRow.rows[0].label == "Speed")
+    #expect(completeRow.rows[0].info == "Loads fast.")
   }
 }
 
