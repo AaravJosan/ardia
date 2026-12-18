@@ -154,7 +154,8 @@ public struct StartRoot: View {
       #if os(iOS)
       TabView(selection: spaceBinding) {
         ForEach(spaces) { space in
-          SpaceGradient(look: preferences.preferences.backdrop.look(space: space.look), incognito: false, dark: scheme == .dark)
+          let activeLook = model.chosenLook ?? (space.id == spaceDirectory?.currentSpace?.id ? model.spaceLook : space.look)
+          SpaceGradient(look: preferences.preferences.backdrop.look(space: activeLook), incognito: false, dark: scheme == .dark)
             .ignoresSafeArea()
             .tag(space.id)
         }
@@ -220,7 +221,7 @@ public struct StartRoot: View {
   }
 
   private var mark: some View {
-    StartAppIcon(incognito: incognito) { openSearch(anchor: nil) }
+    StartAppIcon(incognito: incognito, previewName: model.appIconPreviewName) { openSearch(anchor: nil) }
       .scaleEffect(dropTargeted && !reduceMotion ? StartDrop.targetScale : 1)
       .animation(Motion.snap.animation(reduceMotion: reduceMotion), value: dropTargeted)
   }

@@ -12,6 +12,7 @@ nonisolated enum StartIconMetrics {
 
 struct StartAppIcon: View {
   let incognito: Bool
+  let previewName: String
   let open: () -> Void
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -45,7 +46,7 @@ struct StartAppIcon: View {
   @ViewBuilder
   private var artwork: some View {
     #if canImport(UIKit)
-    if let image = UIImage(named: "StartAppIcon") {
+    if let image = UIImage(named: previewName) ?? UIImage(named: "StartAppIcon") {
       Image(uiImage: image).resizable().interpolation(.high).scaledToFill()
     } else {
       StartIconMetrics.fill

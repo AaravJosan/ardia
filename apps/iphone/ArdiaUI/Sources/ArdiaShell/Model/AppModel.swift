@@ -26,6 +26,7 @@ public final class AppModel {
   public var chosenLook: SpaceLook?
   public var macLook: SpaceLook?
   public var preferredDark: Bool?
+  public var appIconPreviewName = "AppIconPreview-default"
   public var spaceLook: SpaceLook { chosenLook ?? macLook ?? syncedLook }
   public var isIncognito = false
   public private(set) var isSearchClosing = false
