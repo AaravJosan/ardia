@@ -514,6 +514,60 @@ fn presenting_the_first_window_leaves_activation_to_the_launcher(cx: &mut gpui::
 }
 
 #[gpui::test]
+fn external_settings_links_only_activate_the_window_when_requested(cx: &mut gpui::TestAppContext) {
+    use std::sync::Arc;
+
+    use ardia_engine::{LinkActivation, MockBrowserEngine};
+
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let store = Arc::new(crate::test_fixtures::fresh_store(
+        ardia_state::ids::IdGen::with_launch("settings-link"),
+    ));
+    let app = crate::AppCoordinator::new(
+        store,
+        Arc::new(MockBrowserEngine::started()),
+        crate::CoordinatorConfig::default(),
+    );
+    let mut shell = super::Shell::new(app.clone(), super::ShellMode::Standalone);
+    let settings: gpui::AnyWindowHandle = cx.add_window(|_, _| gpui::Empty).into();
+    let browser: gpui::AnyWindowHandle = cx.add_window(|_, _| gpui::Empty).into();
+    shell
+        .utility
+        .insert(super::UtilityWindowKind::Settings, settings);
+    browser
+        .update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+
+    for (activation, expected, activates) in [
+        (LinkActivation::Background, browser, false),
+        (LinkActivation::Normal, settings, true),
+    ] {
+        assert!(app.open_url_activated(
+            "ardia://settings",
+            crate::links::Batch::SINGLE,
+            activation
+        ));
+        let effect = app
+            .take_effects()
+            .into_iter()
+            .find(|effect| matches!(effect, crate::ShellEffect::OpenSettings { .. }))
+            .expect("a settings link opens Settings");
+        assert_eq!(
+            effect,
+            crate::ShellEffect::OpenSettings {
+                destination: None,
+                activate: activates
+            }
+        );
+        cx.update(|cx| {
+            shell.apply(effect, cx);
+            assert_eq!(cx.active_window(), Some(expected));
+        });
+        assert_eq!(cx.app_activations().len(), usize::from(activates));
+    }
+}
+
+#[gpui::test]
 fn the_intro_handoff_never_activates_ardia_even_once_the_intro_has_closed(
     cx: &mut gpui::TestAppContext,
 ) {

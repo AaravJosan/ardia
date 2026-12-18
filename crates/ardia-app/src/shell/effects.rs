@@ -84,11 +84,14 @@ impl Shell {
                     }
                 }
             }
-            ShellEffect::OpenSettings(destination) => {
+            ShellEffect::OpenSettings {
+                destination,
+                activate,
+            } => {
                 if let Some(destination) = destination {
                     ardia_ui::settings::request(destination, cx);
                 }
-                self.open_utility(UtilityWindowKind::Settings, cx);
+                self.show_utility(UtilityWindowKind::Settings, activate, cx);
             }
             #[cfg(not(target_os = "macos"))]
             ShellEffect::ChooseSyncFolder { id, prompt } => {

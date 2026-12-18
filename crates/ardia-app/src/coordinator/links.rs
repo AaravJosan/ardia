@@ -205,7 +205,10 @@ impl AppCoordinator {
                     batch,
                     Some(Box::new(move |me: &AppCoordinator, _| {
                         ardia_telemetry::counts::count("incoming_links_settings");
-                        me.effect(ShellEffect::OpenSettings(destination));
+                        me.effect(ShellEffect::OpenSettings {
+                            destination,
+                            activate: origin.activation != LinkActivation::Background,
+                        });
                     })),
                 );
             }

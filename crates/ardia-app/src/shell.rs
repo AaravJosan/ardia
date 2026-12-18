@@ -108,6 +108,22 @@ pub fn open_placeholder(
     title: &str,
     host: Option<ExternalWindowHandle>,
 ) -> anyhow::Result<AnyWindowHandle> {
+    let focus = window
+        .as_ref()
+        .map_or(!coordinator.config().background, |id| {
+            coordinator.should_focus_browser_window(id)
+        });
+    open_placeholder_with_focus(cx, coordinator, window, title, host, focus)
+}
+
+fn open_placeholder_with_focus(
+    cx: &mut App,
+    coordinator: &Arc<AppCoordinator>,
+    window: Option<WindowId>,
+    title: &str,
+    host: Option<ExternalWindowHandle>,
+    focus: bool,
+) -> anyhow::Result<AnyWindowHandle> {
     let bounds = host
         .is_none()
         .then(|| WindowBounds::Windowed(Bounds::centered(None, size(px(1100.), px(740.)), cx)));
@@ -117,11 +133,7 @@ pub fn open_placeholder(
             title: Some(SharedString::from(title.to_owned())),
             ..TitlebarOptions::default()
         }),
-        focus: window
-            .as_ref()
-            .map_or(!coordinator.config().background, |id| {
-                coordinator.should_focus_browser_window(id)
-            }),
+        focus,
         show: true,
         host_window: host,
         app_id: Some(ardia_ui::window::WindowClass::Main.app_id()),
