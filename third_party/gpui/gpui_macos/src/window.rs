@@ -3456,7 +3456,7 @@ impl PlatformWindow for MacWindow {
         if !drew {
             lock.frame_demand.request();
         }
-        lock.attach_display_link(&self.0);
+        lock.start_display_link(&self.0);
         drew
     }
 
