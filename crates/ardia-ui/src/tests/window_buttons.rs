@@ -1891,9 +1891,10 @@ fn page_rect(browser: &Browser, cx: &mut TestAppContext) -> Bounds<Pixels> {
     let page = browser
         .view(cx, |view| view.layout.map(|layout| layout.page()))
         .expect("the window is laid out");
+    let scale = crate::scale::current();
     Bounds::new(
-        gpui::point(gpui::px(page.x), gpui::px(page.y)),
-        gpui::size(gpui::px(page.w), gpui::px(page.h)),
+        gpui::point(gpui::px(page.x * scale), gpui::px(page.y * scale)),
+        gpui::size(gpui::px(page.w * scale), gpui::px(page.h * scale)),
     )
 }
 
@@ -2059,7 +2060,7 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
     for (desktop, layout) in DESKTOP_LAYOUTS {
         let _desktop = desktop_layout(layout);
         for (tabs, hidden) in [("sidebar", false), ("sidebar", true), ("top", true)] {
-            for compact in [false, true] {
+            for (compact, scale) in [(false, 1.0), (true, 1.0), (false, 1.25)] {
                 let browser = Browser::open(cx);
                 let tab = browser.active();
                 browser.patch(
@@ -2069,11 +2070,13 @@ fn linux_window_buttons_leave_the_page_with_an_auto_hiding_toolbar(cx: &mut Test
                         .set("addressBar", "toolbar")
                         .set("tabLayout", tabs)
                         .set("compactToolbar", compact)
+                        .set("interfaceScale", scale)
                         .set("hideToolbarWhileScrolling", true),
                 );
                 hide_sidebar(&browser, cx, hidden);
-                let case =
-                    format!("{desktop}, {tabs} tabs, sidebar hidden {hidden}, compact {compact}");
+                let case = format!(
+                    "{desktop}, {tabs} tabs, sidebar hidden {hidden}, compact {compact}, scale {scale}"
+                );
                 assert_off_the_page(&browser, cx, &format!("{case}, toolbar shown"));
                 let cornered = browser.bounds(cx, "caption-corner").is_some();
                 let full = browser.drawn(cx, "toolbar");

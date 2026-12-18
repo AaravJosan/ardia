@@ -1152,8 +1152,8 @@ pub fn corner_captions(
     if platform == Platform::Linux {
         let group =
             crate::window::layout::Rect::new(left, top, corner[0] - CORNER_INSET - left, m.height);
-        let pointer = window.mouse_position();
-        let on_captions = group.contains(f32::from(pointer.x), f32::from(pointer.y));
+        let (x, y) = crate::scale::logical_point(window.mouse_position());
+        let on_captions = group.contains(x, y);
         crate::content::auto_hide::with_motion(&c.window.id, |motion| {
             motion.hold_for_captions(on_captions, crate::sidebar::motion_clock::now())
         });
