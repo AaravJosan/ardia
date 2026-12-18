@@ -10,7 +10,6 @@ nonisolated enum RowMetrics {
   static let symbolSize = leading * SymbolSlot.pointsPerSide
   static let trailingGlyph = TextRole.supporting.referenceSize
   static let trailingSlot: CGFloat = HitTarget.minimum
-  static let sectionGap = Spacing.hairline
 }
 
 nonisolated enum SymbolSlot {
@@ -84,23 +83,6 @@ nonisolated struct SearchRowSection: Identifiable, Equatable, Sendable {
     }
     guard !nearestFirst else { return sections }
     return sections.reversed().map { SearchRowSection(group: $0.group, entries: $0.entries.reversed()) }
-  }
-}
-
-struct SearchSectionRule: View {
-  let inset: CGFloat
-  let incognito: Bool
-
-  @Environment(\.colorScheme) private var scheme
-  @Environment(\.displayScale) private var displayScale
-
-  var body: some View {
-    Rectangle()
-      .fill(SearchInk.color(SearchInk.rule, scheme: scheme, incognito: incognito))
-      .frame(height: 1 / max(displayScale, 1))
-      .padding(.horizontal, inset)
-      .padding(.vertical, RowMetrics.sectionGap)
-      .accessibilityHidden(true)
   }
 }
 

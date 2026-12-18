@@ -169,12 +169,8 @@ struct SearchCompanion: View {
     let highlighted = query.highlighted
     let incognito = query.incognito
     let sections = SearchRowSection.split(query.rows, nearestFirst: opensDownward)
-    let leadsWithRule = showsPins
     return VStack(spacing: 0) {
       ForEach(sections) { section in
-        if leadsWithRule || section.id != sections.first?.id {
-          SearchSectionRule(inset: placement.leadingInset, incognito: incognito)
-        }
         ForEach(section.entries, id: \.row.id) { entry in
           SearchRowView(
             row: entry.row,

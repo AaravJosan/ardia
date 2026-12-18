@@ -44,7 +44,7 @@ private struct LoadingLineLayer: UIViewRepresentable {
 final class LoadingLineView: UIView {
   private let plate = CALayer()
   private let glow = CAGradientLayer()
-  private let rim = CALayer()
+  private let frontMask = CAGradientLayer()
   private var motion = PageLoadingMotion()
   private var tabKey: String?
   private var generation = -1
@@ -53,14 +53,20 @@ final class LoadingLineView: UIView {
   private let timing = PageLoadingTiming.standard
   private static let advanceCurve = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
   private static let creepCurve = CAMediaTimingFunction(controlPoints: 0.1, 0.6, 0.3, 1)
-  private static let glowHeight: CGFloat = 16
+  private static let glowHeight: CGFloat = 20
   private static let glowStops: [(NSNumber, CGFloat)] = [
     (0.0, 0.0),
-    (0.35, 0.08),
-    (0.62, 0.20),
-    (0.82, 0.40),
-    (0.94, 0.60),
-    (1.0, 0.70),
+    (0.25, 0.02),
+    (0.50, 0.08),
+    (0.72, 0.20),
+    (0.88, 0.36),
+    (1.0, 0.52),
+  ]
+  private static let frontMaskStops: [(NSNumber, CGFloat)] = [
+    (0.0, 1.0),
+    (0.72, 1.0),
+    (0.88, 0.40),
+    (1.0, 0.0),
   ]
 
   var lineColor: UIColor = .tintColor {
@@ -78,8 +84,12 @@ final class LoadingLineView: UIView {
     glow.startPoint = CGPoint(x: 0.5, y: 0)
     glow.endPoint = CGPoint(x: 0.5, y: 1)
     glow.locations = Self.glowStops.map(\.0)
+    frontMask.startPoint = CGPoint(x: 0, y: 0.5)
+    frontMask.endPoint = CGPoint(x: 1, y: 0.5)
+    frontMask.locations = Self.frontMaskStops.map(\.0)
+    frontMask.colors = Self.frontMaskStops.map { UIColor.white.withAlphaComponent($0.1).cgColor }
     plate.addSublayer(glow)
-    plate.addSublayer(rim)
+    plate.mask = frontMask
     layer.addSublayer(plate)
     applyColors()
   }
@@ -93,12 +103,11 @@ final class LoadingLineView: UIView {
     CATransaction.setDisableActions(true)
     let width = bounds.width
     let height = bounds.height
-    let lineHeight = LoadingLine.thickness
-    let glowH = min(Self.glowHeight, max(height - lineHeight, 0))
+    let glowH = min(Self.glowHeight, height)
     plate.bounds = CGRect(x: 0, y: 0, width: width, height: height)
     plate.position = CGPoint(x: 0, y: height / 2)
-    glow.frame = CGRect(x: 0, y: max(height - lineHeight - glowH, 0), width: width, height: glowH)
-    rim.frame = CGRect(x: 0, y: max(height - lineHeight, 0), width: width, height: lineHeight)
+    glow.frame = CGRect(x: 0, y: max(height - glowH, 0), width: width, height: glowH)
+    frontMask.frame = plate.bounds
     CATransaction.commit()
   }
 
@@ -127,7 +136,6 @@ final class LoadingLineView: UIView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     glow.colors = Self.glowStops.map { lineColor.withAlphaComponent($0.1).cgColor }
-    rim.backgroundColor = lineColor.cgColor
     CATransaction.commit()
   }
 
