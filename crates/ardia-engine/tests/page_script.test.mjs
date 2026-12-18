@@ -2637,6 +2637,7 @@ for (const scriptPath of [defaultScriptPath, linuxScriptPath]) {
     const { Event, MouseEvent, HTMLElement } = env.sandbox;
     const target = new HTMLElement({ localName: "button" });
     env.receive("fieldProvider", "null");
+    assert.equal(env.listenerTypes(env.sandbox).filter((type) => type === "click").length, 1);
     for (let i = 0; i < 100; i++) {
       for (const type of ["focusin", "input", "focusout"]) {
         env.dispatchAlong([env.sandbox, env.document, target], new Event(type, { target, isTrusted: false }));
