@@ -707,10 +707,16 @@ fn local_lines(dir: &Path) -> String {
 #[test]
 fn a_delayed_switch_cannot_repopulate_the_log_after_a_clear_or_id_reset() {
     let _serial = SERIAL.lock();
-    for (sharing, reset_id) in [(true, true), (false, true), (true, false), (false, false)] {
+    for (sharing, reset_id, expected_uploads) in [
+        (true, true, 1),
+        (false, true, 0),
+        (true, false, 2),
+        (false, false, 0),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         sharing_doc(dir.path(), sharing);
-        start(dir.path(), Capture::new(200));
+        let poster = Capture::new(200);
+        start(dir.path(), poster.clone());
         let client = ardia_telemetry::client().unwrap();
         let switch = || {
             let pending = ardia_telemetry::DeferredCapture::try_current().unwrap();
@@ -737,7 +743,14 @@ fn a_delayed_switch_cannot_repopulate_the_log_after_a_clear_or_id_reset() {
         })
         .join()
         .unwrap();
+        assert!(client.flush_now(SETTLE));
         stop();
+        let uploads = poster
+            .names()
+            .into_iter()
+            .filter(|name| name == "profile_switched")
+            .count();
+        assert_eq!(uploads, expected_uploads);
         let local = local_lines(dir.path());
         let mut records = local
             .lines()

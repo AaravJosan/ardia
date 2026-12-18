@@ -233,7 +233,7 @@ pub fn flush() {
 
 pub fn reset_anonymous_id(client: &Client) -> String {
     let began = consent_now();
-    let _reset = client.clearing_local();
+    let _reset = client.clearing_local(true);
     let shared_throughout = still_valid(began.as_ref());
     let install_id = client.replace_install_id();
     let consent = if shared_throughout {

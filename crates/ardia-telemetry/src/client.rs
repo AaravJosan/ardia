@@ -828,6 +828,17 @@ impl Client {
         consent: Option<&Consent>,
         options: CaptureOptions,
     ) -> bool {
+        self.capture_event(event, props, consent, options, true)
+    }
+
+    fn capture_event(
+        &self,
+        event: &'static str,
+        props: &Map<String, Value>,
+        consent: Option<&Consent>,
+        options: CaptureOptions,
+        record_locally: bool,
+    ) -> bool {
         let sharing = consent::still_valid(consent);
         if !sharing && COUNT_EVENTS.contains(&event) {
             self.dropped_while_off.fetch_add(1, Ordering::Relaxed);
@@ -850,32 +861,16 @@ impl Client {
         let record = QueuedEvent {
             uuid: options.uuid.clone().unwrap_or_else(uuidv7),
             event: event.to_owned(),
-            distinct_id: install_id.clone().unwrap_or_default(),
+            distinct_id: install_id.unwrap_or_default(),
             timestamp: crate::ids::iso_timestamp(at),
             properties,
         };
-        let mut line = Map::new();
-        line.insert("at".into(), json!(at));
-        line.insert("kind".into(), json!("event"));
-        line.insert("sent".into(), json!(sharing));
-        line.insert("event".into(), json!(event));
-        line.insert("uuid".into(), json!(record.uuid));
-        line.insert(
-            "distinct_id".into(),
-            if sharing {
-                json!(install_id)
-            } else {
-                Value::Null
-            },
-        );
-        line.insert(
-            "properties".into(),
-            Value::Object(record.properties.clone()),
-        );
-        self.deliver(Msg::Local {
-            day: utc_day(at),
-            line: Value::Object(line).to_string(),
-        });
+        if record_locally && let Some(line) = crate::local::event_line(&record, at, sharing) {
+            self.deliver(Msg::Local {
+                day: utc_day(at),
+                line,
+            });
+        }
         if !sharing {
             self.dropped_while_off.fetch_add(1, Ordering::Relaxed);
             return false;
@@ -1873,6 +1868,30 @@ mod tests {
         harness_doc(
             json!({"version": 2, "sharing": sharing, "installId": "11111111-2222-4333-8444-555555555555", "decidedAt": 1, "askDoneAt": 1, "epoch": "period-a"}),
         )
+    }
+
+    #[test]
+    fn a_busy_consent_period_keeps_the_switch_local_even_if_sharing_resumes() {
+        let _scope = crate::scope::isolated();
+        let h = harness(true);
+        set_current(Some(h.client.clone()));
+        let pending = crate::scope::here(|scope| {
+            let _publishing = scope.period.write();
+            deferred::DeferredCapture::try_current().expect("local capture")
+        });
+        pending.capture("profile_switched", &Map::new(), now_ms());
+        set_current(None);
+        let mut messages = h
+            ._messages
+            .try_iter()
+            .filter(|msg| !matches!(msg, Msg::SaveChoice));
+        let Some(Msg::Local { line, .. }) = messages.next() else {
+            panic!("missing local switch");
+        };
+        let record: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(record["sent"], false);
+        assert!(record["distinct_id"].is_null());
+        assert!(messages.next().is_none());
     }
 
     fn watch_harness(started: i64, until: i64) -> Harness {

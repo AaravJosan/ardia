@@ -8,6 +8,7 @@ use super::{CaptureOptions, Client, Consent, Msg};
 #[derive(Default)]
 pub(super) struct History {
     generation: u64,
+    last_identity_reset: u64,
     clearing: usize,
 }
 
@@ -21,13 +22,16 @@ impl Drop for Reset<'_> {
 
 impl Client {
     pub fn clear_local(&self) {
-        drop(self.clearing_local());
+        drop(self.clearing_local(false));
     }
 
-    pub(crate) fn clearing_local(&self) -> impl Drop + '_ {
+    pub(crate) fn clearing_local(&self, reset_identity: bool) -> impl Drop + '_ {
         {
             let mut history = self.history.write();
             history.generation += 1;
+            if reset_identity {
+                history.last_identity_reset = history.generation;
+            }
             history.clearing += 1;
         }
         let reset = Reset(self);
@@ -57,7 +61,7 @@ impl DeferredCapture {
             Some(Self {
                 client: Arc::downgrade(client),
                 generation: history.generation,
-                consent: scope.period.try_read()?.clone(),
+                consent: crate::consent::try_consent_now(),
             })
         })
     }
@@ -67,11 +71,11 @@ impl DeferredCapture {
             return;
         };
         let history = client.history.read();
-        if history.generation != self.generation {
+        if self.generation < history.last_identity_reset {
             return;
         }
         client.scope.run(|| {
-            client.capture(
+            client.capture_event(
                 event,
                 props,
                 self.consent.as_ref(),
@@ -79,6 +83,7 @@ impl DeferredCapture {
                     at: Some(at),
                     ..Default::default()
                 },
+                self.generation == history.generation,
             );
         });
     }
