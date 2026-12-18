@@ -198,7 +198,7 @@ pub struct SettingsWindowView {
     pub(crate) menu_focus: FocusHandle,
     pub(crate) menu_scroll: gpui::ScrollHandle,
     pub(crate) menu_active: Option<usize>,
-    menu_return: Option<FocusHandle>,
+    pub(crate) menu_return: Option<FocusHandle>,
     pub(crate) system: rows::System,
     pub(crate) login: Option<crate::host::LoginItemState>,
     pub(crate) popup: Entity<fitted_menu::Popup>,
@@ -943,8 +943,8 @@ impl SettingsWindowView {
         }
         self.sync_status = self.host.sync_status();
         subpages::close_password_sheet_when_locked(self, window, cx);
-        if sync_sheets::refresh(self, cx) {
-            sync_sheets::close_menu(self, window, cx);
+        if sync_sheets::refresh(self, cx) && sync_sheets::close_menu(self, window, cx) {
+            window.focus(&self.focus, cx);
         }
         self.refresh_system();
         cx.notify();

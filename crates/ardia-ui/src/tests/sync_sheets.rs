@@ -514,12 +514,20 @@ fn escape_and_sync_changes_close_only_the_in_window_sync_menu(cx: &mut TestAppCo
     assert_eq!(sheet(cx, handle), None);
     click(cx, handle, "sync-advanced");
     assert!(shown(cx, handle, "sync-advanced-menu"));
+    handle
+        .update(cx, |view, _, cx| view.menu_return = Some(cx.focus_handle()))
+        .unwrap();
     host.set_sync_status(SyncStatus {
         loaded: true,
         ..SyncStatus::default()
     });
     cx.run_until_parked();
     assert_eq!(menu(cx), None);
+    assert!(
+        handle
+            .update(cx, |view, window, _| view.focus.is_focused(window))
+            .unwrap()
+    );
     host.set_sync_status(on(SyncState::Updated));
     cx.run_until_parked();
     assert!(!shown(cx, handle, "sync-advanced-menu"));
