@@ -66,9 +66,11 @@ impl SyncFolderWatch {
         let watcher = state.watcher.clone()?;
         let watch = self.clone();
         let engine = engine.clone();
+        let carried = crate::counted::carried();
         let spawned = std::thread::Builder::new()
             .name("ardia-sync-watch".into())
             .spawn(move || {
+                let _counting = carried.enter();
                 if watch.inner.lock().closed {
                     return;
                 }
