@@ -17,11 +17,15 @@
     };
     let previous = current();
     if (initial) {
-      const touch = head.querySelector('link[rel~="apple-touch-icon" i]');
-      const fallback = /^https?:$/.test(location.protocol) ? location.origin + "/favicon.ico" : "";
-      report(previous || (touch && usable(touch) ? touch.href : fallback));
+      const reportPageIcon = (url) => {
+        if (url) return report(url);
+        const touch = head.querySelector('link[rel~="apple-touch-icon" i]');
+        if (touch && usable(touch)) return report(touch.href);
+        report(/^https?:$/.test(location.protocol) ? location.origin + "/favicon.ico" : "");
+      };
+      reportPageIcon(previous);
       window.addEventListener("pageshow", (event) => {
-        if (event.persisted) report(current());
+        if (event.persisted) reportPageIcon(current());
       });
     }
     let pending = false;

@@ -792,6 +792,31 @@ test("state_download forwards Chromium's last interrupt reason to the failure al
 
 const faviconLinks = "engine/ardiacore-desktop/src/ardia/desktop/renderer/favicon_links.js";
 
+for (const touch of [null, "https://chat.example/touch.png"]) {
+  test(`WebKit restores the ${touch ? "apple-touch-icon" : "/favicon.ico"} fallback on persisted pageshow`, () => {
+    const reports = [];
+    const listeners = {};
+    const window = {
+      addEventListener(name, listener) { listeners[name] = listener; },
+      MutationObserver: class { observe() {} },
+    };
+    window.top = window;
+    const link = touch && {
+      nodeName: "LINK", href: touch,
+      getAttribute: (name) => name === "rel" ? "apple-touch-icon" : touch,
+    };
+    const head = { querySelectorAll: () => link ? [link] : [], querySelector: () => link };
+    const location = { protocol: "https:", origin: "https://chat.example" };
+    const watch = runInNewContext(read(faviconLinks), { window, document: { head, readyState: "complete" }, location });
+    watch((url) => reports.push(url), true);
+    const expected = touch ?? "https://chat.example/favicon.ico";
+    listeners.pageshow({ persisted: false });
+    assert.deepEqual(reports, [expected]);
+    listeners.pageshow({ persisted: true });
+    assert.deepEqual(reports, [expected, expected]);
+  });
+}
+
 test("a loaded document reports icon removal, blank href and repeated links without a driver update", () => {
   const normal = "https://chat.example/favicon.ico";
   const badge = "data:image/png;base64,AAAA";
