@@ -1807,7 +1807,7 @@ fn pages(
                 sidebar_field: c.layout.sidebar_field,
                 dark: chrome.look.dark,
                 glass: chrome.look.glass,
-                grid_shape: GridShape::of(&c.state.settings),
+                grid_shape: pinned_grid::GridShape::of(&c.state.settings),
                 new_tab_at_top: new_tab_at_top(c),
                 pinned_shown: pinned_shown(),
                 new_tab_shown: new_tab_shown(),
