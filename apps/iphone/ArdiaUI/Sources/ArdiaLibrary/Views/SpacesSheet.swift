@@ -7,6 +7,7 @@ struct SpacesSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(LibraryStore.self) private var store
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.spaceDirectory) private var spaceDirectory
   @Environment(\.glassClarity) private var clarity
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var state: SpacesState?
@@ -28,6 +29,10 @@ struct SpacesSheet: View {
       let next = await store.source.spaces()
       state = next
       page = next.pages.first { $0.id == (page ?? next.currentId) }?.id ?? next.pages.first?.id
+    }
+    .onChange(of: page) { _, next in
+      guard let next, spaceDirectory?.currentSpaceID != next else { return }
+      spaceDirectory?.selectSpace(id: next)
     }
   }
 

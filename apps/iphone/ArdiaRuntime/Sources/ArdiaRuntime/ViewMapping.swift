@@ -73,7 +73,7 @@ nonisolated enum ViewMapping {
           links: device.tabs.enumerated().map { link($1.url, title: $1.title, key: "\(device.deviceId)-\($0)") })
       }
       return SpacePage(
-        id: profile.syncId, name: profile.name, symbol: profile.icon, look: LiveDeckSource.look(for: profile.color), pinned: pinned, folders: folders,
+        id: profile.syncId, name: profile.name, symbol: profile.icon, look: LiveThemeMaker.macLook(profile) ?? LiveDeckSource.look(for: profile.color), pinned: pinned, folders: folders,
         pinnedTabs: pinnedNodes(profile.pinned.sections), bookmarks: bookmarkNodes(profile.bookmarks), devices: devices)
     }
     return SpacesState(sync: sync, pages: pages, currentId: currentSpace ?? view.profiles.first(where: \.isDefault)?.syncId)
