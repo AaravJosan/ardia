@@ -148,10 +148,21 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
   assert.match(submit, /DeferredPresent \{\s*chrome_transaction: self\.chrome_transaction,\s*chrome_surfaces: self\.chrome_surfaces\.clone\(\)/);
   assert.match(body(metal, "present"), /self\.chrome_surfaces\s*\.present_frame\(self\.chrome_transaction, self\.drawable, self\.composited\)/);
   const frame = body(metal, "present_frame");
-  assert.match(frame, /once\(drawable\)\.chain\(composited\)[\s\S]*?if chrome && let Some\(surface\) = drawable\.texture\(\)\.iosurface\(\)/);
-  assert.match(frame, /frame\.drawable = drawable;[\s\S]*?layer\.setContents\(Some\(\(\*surface\)\.as_ref\(\)\)\)[\s\S]*?current\.push\(frame\);\s*\} else \{\s*drawable\.present\(\);\s*\}\s*\}\s*self\.0\.set\(current\)/);
+  assert.match(body(metal, "image"), /if !chrome \{\s*return None;\s*\}\s*let surface = drawable\.texture\(\)\.iosurface\(\)\?/);
+  assert.match(frame, /once\(drawable\)\.chain\(composited\)[\s\S]*?if let Some\(surface\) = Self::image\(chrome, &drawable\)/);
+  assert.match(frame, /frame\.drawable = drawable;[\s\S]*?layer\.setContents\(Some\(&surface\)\)[\s\S]*?current\.push\(frame\);\s*\} else \{\s*drawable\.present\(\);\s*\}\s*\}\s*self\.0\.set\(current\)/);
   assert.doesNotMatch(frame.split("} else {")[0], /\.(?:present|presentDrawable)\(/, "the image queue can show the preceding frame during native motion");
   assert.match(body(metal, "draw"), /chrome_surfaces\.restore_queues\(\);\s*command_buffer\.presentDrawable/);
+  assert.doesNotMatch(body(metal, "set_purgeable_volatile"), /restore_queues/, "idle parking must retain the visible IOSurface");
+  assert.match(body(metal, "set_drawable_size"), /if clear_layers \{\s*self\.chrome_surfaces\.restore_queues\(\);\s*\}\s*self\.set_purgeable_volatile\(\)/);
+  assert.match(body(metal, "observable_drawable"), /Self::image\(chrome, drawable\)\.is_none\(\)\.then_some\(drawable\)/);
+  assert.match(body(metal, "draw"), /self\.observe_display_time\(&drawable\)/);
+  assert.match(body(metal, "observe_display_time"), /self\.observable_drawable\(drawable\)[\s\S]*?submitted\.set\(observed\.map\([\s\S]*?if let Some\(drawable\) = observed \{\s*unsafe \{ drawable\.addPresentedHandler/);
+  assert.match(present, /this\.renderer\.observable_drawable\(drawable\)[\s\S]*?frames\.watch_gesture_display\(drawable\)[\s\S]*?log\.watch\(drawable,/);
+  assert.match(delivery("present_ready"), /let Some\(drawable\) = present\.observable_drawable\(\)\s*\{\s*log\.watch_input\(drawable,/);
+  const link = production(read("third_party/gpui/gpui_macos/src/display_link.rs"));
+  assert.match(link, /fn begin_gesture_frame\(&self\)/);
+  assert.deepEqual(rustFns(link).filter((fn) => /\.watch_display\(/.test(fn.body)).map((fn) => fn.name), ["watch_gesture_display"]);
   for (const path of [metal, ...rust("third_party/gpui/gpui_macos/src")]) {
     assert.doesNotMatch(maskLiterals(production(read(path))), /\bsetDisplaySyncEnabled\b/, path);
   }

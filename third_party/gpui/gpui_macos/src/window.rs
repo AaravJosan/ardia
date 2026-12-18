@@ -2458,9 +2458,14 @@ impl MacWindow {
             |this: &MacWindowState,
              drawable: &ProtocolObject<dyn objc2_quartz_core::CAMetalDrawable>| {
                 if let FrameSource::Metal(frames) = &this.frame_source
-                    && let Some(log) = &*frames.latency_log()
+                    && let Some(drawable) = this.renderer.observable_drawable(drawable)
                 {
-                    log.watch(drawable, this.deferred_presents.oldest_input());
+                    if this.in_frame_callback {
+                        frames.watch_gesture_display(drawable);
+                    }
+                    if let Some(log) = &*frames.latency_log() {
+                        log.watch(drawable, this.deferred_presents.oldest_input());
+                    }
                 }
             };
         let drew = match drawable {

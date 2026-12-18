@@ -783,11 +783,29 @@ impl ChromeSurfaces {
         drop(self.0.take());
     }
 
+    fn image(
+        chrome: bool,
+        drawable: &ProtocolObject<dyn CAMetalDrawable>,
+    ) -> Option<Retained<objc2::runtime::AnyObject>> {
+        if !chrome {
+            return None;
+        }
+        let surface = drawable.texture().iosurface()?;
+        Some(Retained::from(&*surface))
+    }
+
+    fn observable_drawable(
+        chrome: bool,
+        drawable: &ProtocolObject<dyn CAMetalDrawable>,
+    ) -> Option<&ProtocolObject<dyn CAMetalDrawable>> {
+        Self::image(chrome, drawable).is_none().then_some(drawable)
+    }
+
     fn present_frame(&self, chrome: bool, drawable: Drawable, composited: Vec<Drawable>) {
         let mut previous = self.0.take();
         let mut current = SmallVec::new();
         for drawable in std::iter::once(drawable).chain(composited) {
-            if chrome && let Some(surface) = drawable.texture().iosurface() {
+            if let Some(surface) = Self::image(chrome, &drawable) {
                 let layer = drawable.layer();
                 let frame = match previous
                     .iter()
@@ -804,7 +822,7 @@ impl ChromeSurfaces {
                         drawable,
                     },
                 };
-                unsafe { frame.layer.setContents(Some((*surface).as_ref())) };
+                unsafe { frame.layer.setContents(Some(&surface)) };
                 current.push(frame);
             } else {
                 drawable.present();
@@ -829,8 +847,8 @@ pub struct DeferredPresent {
 
 impl DeferredPresent {
     #[allow(missing_docs)]
-    pub fn drawable(&self) -> &ProtocolObject<dyn CAMetalDrawable> {
-        &self.drawable
+    pub fn observable_drawable(&self) -> Option<&ProtocolObject<dyn CAMetalDrawable>> {
+        ChromeSurfaces::observable_drawable(self.chrome_transaction, &self.drawable)
     }
 
     #[allow(missing_docs)]
@@ -1475,6 +1493,9 @@ impl MetalRenderer {
             self.visible_tiles.clear();
         }
         if size.width.0 == 1 && size.height.0 == 1 {
+            if clear_layers {
+                self.chrome_surfaces.restore_queues();
+            }
             self.set_purgeable_volatile();
         } else {
             self.restore_non_volatile();
@@ -1488,7 +1509,6 @@ impl MetalRenderer {
         if self.parked || self.sprite_atlas.gpu_reads().outstanding_reads() != 0 {
             return;
         }
-        self.chrome_surfaces.restore_queues();
         self.parked = true;
         if let Some(render_pass) = &mut self.render_pass {
             render_pass.clear_texture();
@@ -1669,10 +1689,7 @@ impl MetalRenderer {
             }
             self.composited_frames += 1;
         }
-        if let Some(observer) = &self.display_time_observer {
-            observer.submitted.set(Some(drawable.drawableID()));
-            unsafe { drawable.addPresentedHandler(RcBlock::as_ptr(&observer.handler)) };
-        }
+        self.observe_display_time(&drawable);
         if transactional {
             self.present_in_transaction(&command_buffer, drawable, composited, layer, layer_opaque);
         } else {
@@ -1689,6 +1706,24 @@ impl MetalRenderer {
             self.last_command_buffer = Some(command_buffer.clone());
         }
         Some(command_buffer)
+    }
+
+    #[allow(missing_docs)]
+    pub fn observable_drawable<'a>(
+        &self,
+        drawable: &'a ProtocolObject<dyn CAMetalDrawable>,
+    ) -> Option<&'a ProtocolObject<dyn CAMetalDrawable>> {
+        ChromeSurfaces::observable_drawable(self.chrome_transaction, drawable)
+    }
+
+    fn observe_display_time(&self, drawable: &ProtocolObject<dyn CAMetalDrawable>) {
+        if let Some(observer) = &self.display_time_observer {
+            let observed = self.observable_drawable(drawable);
+            observer.submitted.set(observed.map(|d| d.drawableID()));
+            if let Some(drawable) = observed {
+                unsafe { drawable.addPresentedHandler(RcBlock::as_ptr(&observer.handler)) };
+            }
+        }
     }
 
     fn present_in_transaction(
@@ -5887,6 +5922,74 @@ mod tests {
                 .presents
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
+    }
+
+    #[test]
+    fn idle_parking_preserves_the_displayed_chrome_until_a_steady_draw() -> Result<()> {
+        let mut renderer = MetalRenderer::new(Default::default(), false, false)?;
+        let full = size(DevicePixels(32), DevicePixels(16));
+        renderer.update_drawable_size(full);
+        renderer.set_chrome_transaction(true);
+        renderer.set_deferred_present_ready(Some(Arc::new(|| {})));
+        let layer = renderer.layer().context("the Metal layer")?.retain();
+        let submitted = renderer.set_display_time_callback(Arc::new(|_, _| {}));
+        let drawable = layer.nextDrawable().context("a chrome drawable")?;
+        let surface = drawable.texture().iosurface().context("the chrome image")?;
+        let image: &objc2::runtime::AnyObject = (*surface).as_ref();
+        let showing = || unsafe { layer.contents() }.is_some_and(|c| ptr::eq(&*c, image));
+        renderer.set_display_link_attached(true);
+        renderer.set_frame_drawable(Some(drawable));
+        assert!(finished(renderer.draw(&Scene::default()))?);
+        assert_eq!(submitted.take(), None);
+        if let Some(present) = renderer.take_deferred_present() {
+            assert!(present.observable_drawable().is_none());
+            present.present();
+        }
+        renderer.set_display_link_attached(false);
+        assert!(showing());
+        renderer.set_drawable_size(size(DevicePixels(1), DevicePixels(1)), false);
+        assert!(renderer.parked);
+        assert_eq!(layer.drawableSize(), CGSize::new(1., 1.));
+        assert!(showing(), "idle parking replaced the visible chrome");
+        renderer.set_drawable_size(full, false);
+        assert!(showing(), "unparking exposed the old queue");
+        renderer.set_chrome_transaction(false);
+        assert!(finished(renderer.draw(&Scene::default()))?);
+        assert!(submitted.take().is_some());
+        assert!(!showing());
+        Ok(())
+    }
+
+    #[test]
+    fn chrome_surfaces_clear_the_display_id_without_arming_a_handler() -> Result<()> {
+        let mut renderer = MetalRenderer::new(Default::default(), false, false)?;
+        renderer.update_drawable_size(size(DevicePixels(16), DevicePixels(16)));
+        let backing = renderer
+            .layer()
+            .unwrap()
+            .nextDrawable()
+            .context("a drawable")?;
+        let recorded = RecordedDrawable::new(backing.texture(), Default::default());
+        let drawable = ProtocolObject::<dyn CAMetalDrawable>::from_ref(&*recorded);
+        let times = Arc::new(Mutex::new(Vec::new()));
+        let submitted = renderer.set_display_time_callback({
+            let times = times.clone();
+            Arc::new(move |id, at| times.lock().push((id, at)))
+        });
+        submitted.set(Some(72));
+        renderer.set_chrome_transaction(true);
+        renderer.observe_display_time(drawable);
+        assert_eq!(submitted.get(), None);
+        assert!(recorded.ivars().handlers.lock().is_empty());
+        assert!(times.lock().is_empty());
+
+        renderer.set_chrome_transaction(false);
+        renderer.observe_display_time(drawable);
+        assert_eq!(submitted.take(), Some(73));
+        assert_eq!(recorded.ivars().handlers.lock().len(), 1);
+        drawable.present();
+        assert_eq!(*times.lock(), [(73, Duration::from_millis(42_125))]);
+        Ok(())
     }
 
     #[test]

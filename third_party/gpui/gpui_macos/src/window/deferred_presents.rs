@@ -258,8 +258,9 @@ fn present_ready(window_state: &Rc<Mutex<MacWindowState>>) {
     }) = layout.deferred_input
         && let FrameSource::Metal(frames) = &lock.frame_source
         && let Some(log) = &*frames.latency_log()
+        && let Some(drawable) = present.observable_drawable()
     {
-        log.watch_input(present.drawable(), input, frame);
+        log.watch_input(drawable, input, frame);
     }
     let deferred_gesture = layout.deferred_gesture.take();
     let presented_with_transaction = lock.renderer.presents_with_transaction();
