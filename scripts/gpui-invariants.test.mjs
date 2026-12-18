@@ -790,31 +790,94 @@ test("state_download forwards Chromium's last interrupt reason to the failure al
   assert.match(convert.body, /\bfailure_reason:\s*download_failure_reason\(\s*state,\s*item\.error\.as_deref\(\)\s*,?\s*\)/);
 });
 
-test("WebKit follows a loaded document's dynamic icon links and same-URL refreshes", () => {
-  const script = block(read("crates/ardia-webkit/src/page.rs"), /const PAGE_SCRIPT: &str = r#"([\s\S]*?)"#;/, "WebKit page script");
+const faviconLinks = "engine/ardiacore-desktop/src/ardia/desktop/renderer/favicon_links.js";
+
+test("a loaded document reports icon removal, blank href and repeated links without a driver update", () => {
   const normal = "https://chat.example/favicon.ico";
   const badge = "data:image/png;base64,AAAA";
-  const link = (rel, href) => ({ nodeName: "LINK", getAttribute: () => rel, relList: { contains: (name) => name === rel }, href });
-  const icon = link("icon", normal);
-  const links = [link("apple-touch-icon", "https://chat.example/touch.png"), icon];
-  const shown = [];
-  let changed;
-  runInNewContext(script, {
-    document: { head: {}, querySelectorAll: () => links },
-    window: { webkit: { messageHandlers: { ardia: { postMessage: (msg) => shown.push(JSON.parse(msg).data.icons[0]) } } } },
-    addEventListener() {},
-    setTimeout: (send) => send(),
-    MutationObserver: class { constructor(callback) { changed = callback; } observe() {} },
+  const link = (rel, raw) => ({
+    nodeName: "LINK", rel, raw,
+    getAttribute(name) { return name === "rel" ? this.rel : this.raw; },
+    get href() { return this.raw || "https://chat.example/"; },
   });
-  for (const href of [badge, normal, normal]) {
-    icon.href = href;
-    changed([{ attributeName: "href", target: icon }]);
+  for (const platform of ["mac", "linux", "windows", "webkit"]) {
+    const icon = link("shortcut ICON", normal);
+    const touch = link("apple-touch-icon", "https://chat.example/touch.png");
+    const links = [touch, icon];
+    const reports = [];
+    let changed;
+    let pending;
+    const window = {
+      addEventListener() {},
+      webkit: { messageHandlers: { ardia: { postMessage: (json) => reports.push(JSON.parse(json).data.icons[0] ?? "") } } },
+      setTimeout(fn) { assert.equal(pending, undefined); pending = fn; },
+      MutationObserver: class {
+        constructor(callback) { changed = callback; }
+        observe(head, options) { assert.ok(options.childList && options.attributes && options.attributeFilter.includes("href")); }
+      },
+    };
+    window.top = window;
+    const head = { querySelectorAll: () => links, querySelector: () => touch };
+    const post = (kind, json) => {
+      assert.equal(kind, "faviconLinks");
+      reports.push(JSON.parse(json).url);
+    };
+    const context = {
+      window, post, document: { head, readyState: "complete" }, location: { protocol: "https:" },
+      ardiaPeekSend(json) { const { kind, data } = JSON.parse(json); post(kind, JSON.stringify(data)); },
+    };
+    const adapter = {
+      mac: ["crates/ardia-engine/src/page_script.rs", /r#"(\(url => post[\s\S]*?;) return "#/],
+      linux: ["engine/ardiacore-linux/src/ardia/linux/renderer/ac_linux_page_agent.cc", /R"\((\(url => post[\s\S]*?;) return \)"/],
+      windows: ["scripts/windows/engine/src/ardia/win/renderer/win_page_agent.cc", /R"\((\(url => globalThis\.ardiaPeekSend[\s\S]*?;)\)"/],
+      webkit: ["crates/ardia-webkit/src/page.rs", /r#"(\(url => window\.webkit[\s\S]*?;)"#/],
+    }[platform];
+    runInNewContext(read(faviconLinks) + block(read(adapter[0]), adapter[1], platform), context);
+    const flush = () => { pending(); pending = undefined; };
+    const set = (href) => {
+      icon.raw = href;
+      changed([{ type: "attributes", attributeName: "href", target: icon }]);
+      flush();
+    };
+    changed([{ type: "attributes", attributeName: "href", target: touch }]);
+    assert.equal(pending, undefined);
+    set(badge);
+    set(normal);
+    assert.deepEqual(reports.splice(0), platform === "webkit" ? [normal, badge, normal] : [badge, normal]);
+    set(normal);
+    set("");
+    set(badge);
+    links.pop();
+    changed([{ type: "childList", removedNodes: [icon], addedNodes: [] }]);
+    flush();
+    assert.deepEqual(reports.splice(0), [normal, "", badge, ""]);
+    links.push(icon);
+    changed([{ type: "childList", removedNodes: [], addedNodes: [icon] }]);
+    flush();
+    const other = link("icon", normal);
+    links.unshift(other);
+    links.pop();
+    changed([{ type: "childList", removedNodes: [icon], addedNodes: [other] }]);
+    flush();
+    assert.deepEqual(reports, [badge, normal]);
   }
-  links.push(link("icon", badge));
-  changed([{ type: "childList" }]);
-  links.pop();
-  changed([{ type: "childList" }]);
-  assert.deepEqual(shown, [normal, badge, normal, normal, badge, normal]);
+});
+
+test("all desktop page channels forward missing driver updates and revalidate icon bytes", () => {
+  const linux = "engine/ardiacore-linux/src/ardia/linux";
+  const win = "scripts/windows/engine/src/ardia/win";
+  for (const file of ["crates/ardia-engine/src/page_script.rs", "crates/ardia-webkit/src/page.rs"]) {
+    assert.ok(read(file).includes(faviconLinks), file);
+  }
+  for (const file of [linux + "/renderer/ac_linux_page_agent.cc", win + "/renderer/win_page_agent.cc"]) {
+    assert.match(read(file), /kFaviconLinks,[\s\S]*?"faviconLinks"/);
+  }
+  assert.match(read(linux + "/ac_linux_page_channel.cc"), /case LinuxPageMessageKind::kFaviconLinks:[\s\S]*?tab->Send\("favicon",/);
+  assert.match(read(win + "/page_links.cc"), /"faviconLinks" && frame->IsInPrimaryMainFrame\(\)[\s\S]*?tab->Send\("favicon",/);
+  assert.match(read("crates/ardia-engine/src/bridge_event.rs"), /"pageMessage" if event\["kind"\] == "faviconLinks"[\s\S]*?EngineEvent::FaviconChanged/);
+  for (const file of ["engine/ardiacore/src/ardia/core/ac_icon_fetch.mm", "engine/ardiacore-desktop/src/ardia/desktop/ac_desktop_profile_ops.cc"]) {
+    assert.match(read(file), /request->load_flags = net::LOAD_VALIDATE_CACHE;/);
+  }
 });
 
 test("a live favicon report can replace cached pixels even at the same URL", () => {

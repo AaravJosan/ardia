@@ -370,6 +370,28 @@ fn decode_tab_event(name: &str, tab: EngineTabId, event: &Value) -> Option<Engin
                 final_update: flag(event, "final"),
             },
         },
+        "pageMessage" if event["kind"] == "faviconLinks" => {
+            if !flag(event, "main") {
+                return None;
+            }
+            let json = event["json"].as_str()?;
+            if json.len() > 64 * 1024 {
+                return None;
+            }
+            let data: Value = serde_json::from_str(json).ok()?;
+            let url = data["url"].as_str()?;
+            if !url.is_empty()
+                && !url.starts_with("https://")
+                && !url.starts_with("http://")
+                && !url.starts_with("data:image/")
+            {
+                return None;
+            }
+            EngineEvent::FaviconChanged {
+                tab,
+                url: optional_text(&data, "url"),
+            }
+        }
         "pageMessage" => EngineEvent::PageMessage {
             tab,
             message: PageMessage {
@@ -610,6 +632,28 @@ mod tests {
             decoded(json!({"event": "windowClosed", "window": 4})),
             Some(EngineEvent::WindowClosed { window: window(4) })
         );
+    }
+
+    #[test]
+    fn favicon_link_reports_require_a_primary_frame_and_an_image_address_or_clear() {
+        let report = |main: bool, url: &str| {
+            decode_bridge_value(&json!({
+                "event": "pageMessage", "tab": 1, "kind": "faviconLinks", "main": main,
+                "json": json!({"url": url}).to_string()
+            }))
+        };
+        assert!(report(false, "").is_none());
+        assert!(report(true, "file:///private").is_none());
+        assert!(matches!(
+            report(true, ""),
+            Some(EngineEvent::FaviconChanged { url: None, .. })
+        ));
+        for icon in ["https://chat.test/icon.png", "data:image/png;base64,AAAA"] {
+            assert!(matches!(
+                report(true, icon),
+                Some(EngineEvent::FaviconChanged { url: Some(url), .. }) if url == icon
+            ));
+        }
     }
 
     #[test]

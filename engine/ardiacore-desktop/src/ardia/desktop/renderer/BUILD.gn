@@ -1,0 +1,9 @@
+assert(is_linux || is_win)
+
+source_set("renderer") {
+  favicon_links = read_file("favicon_links.js", "string")
+  header = "$target_gen_dir/favicon_links.h"
+  write_file(header,
+             "namespace ardia { inline constexpr char kFaviconLinks[] = R\"js(${favicon_links})js\"; }")
+  sources = [ header ]
+}

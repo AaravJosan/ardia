@@ -310,41 +310,12 @@ pub fn page_message(value: &serde_json::Value) -> Option<PageNote> {
     }
 }
 
-pub const PAGE_SCRIPT: &str = r#"(() => {
-  const post = (kind, data) => { try { window.webkit.messageHandlers.ardia.postMessage(JSON.stringify({ kind, data })); } catch (e) {} };
-  const icons = () => {
-    const out = [], touch = [];
-    for (const link of document.querySelectorAll("link[rel]")) {
-      const rel = (link.getAttribute("rel") || "").toLowerCase().split(/\s+/);
-      if (!link.href) continue;
-      if (rel.includes("icon")) out.push(link.href);
-      else if (rel.includes("apple-touch-icon")) touch.push(link.href);
-    }
-    if (out.length) return out.reverse();
-    if (touch.length) return touch;
-    if (!out.length && /^https?:$/.test(location.protocol)) out.push(location.origin + "/favicon.ico");
-    return out;
-  };
-  let last = null;
-  let queued = false;
-  const send = () => {
-    queued = false;
-    const list = icons();
-    const key = list.join("\n");
-    if (key === last) return;
-    last = key;
-    post("icons", { icons: list });
-  };
-  const soon = () => { if (!queued) { queued = true; setTimeout(send, 50); } };
-  send();
-  addEventListener("load", soon); addEventListener("pageshow", (event) => { if (event.persisted) { last = null; soon(); } });
-  try {
-    new MutationObserver(records => {
-      if (records.some(r => r.attributeName === "href" && r.target.nodeName === "LINK" && r.target.relList.contains("icon"))) last = null;
-      soon();
-    }).observe(document.head || document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "rel"] });
-  } catch (e) {}
-})();"#;
+pub const PAGE_SCRIPT: &str = concat!(
+    include_str!("../../../engine/ardiacore-desktop/src/ardia/desktop/renderer/favicon_links.js"),
+    r#"(url => window.webkit.messageHandlers.ardia.postMessage(JSON.stringify({
+      kind: "icons", data: { icons: url ? [url] : [] }
+    })), true);"#
+);
 
 pub const HIDE_PASSKEYS: &str = r#"(() => {
   try { delete window.PublicKeyCredential; } catch (e) {}
