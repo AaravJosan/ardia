@@ -320,9 +320,11 @@ struct PageBar: View {
   private func addressLabel<Host: View>(siteIcon: CGFloat, @ViewBuilder host: () -> Host) -> some View {
     HStack(spacing: 0) {
       if incognito {
-        IncognitoEyes(size: IncognitoEyes.Size.bar)
+        let eyeSize: CGFloat = fold == 1 ? 15 : 18
+        let eyeBox: CGFloat = fold == 1 ? 18 : 22
+        IncognitoEyes(size: eyeSize)
           .foregroundStyle(.primary)
-          .frame(width: 28, height: 28)
+          .frame(width: eyeBox, height: eyeBox)
           .padding(.trailing, BarLabel.spacing)
       }
       leadingMark(size: FaviconSize.bar, lockSize: 14.72, siteIcon: siteIcon)

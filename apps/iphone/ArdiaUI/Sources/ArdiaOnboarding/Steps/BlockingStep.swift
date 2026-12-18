@@ -72,7 +72,19 @@ struct BlockingStep: View {
         if !next {
           controller.setSetting(key, to: true)
           nudgeCount += 1
-          _ = haptics?.play(.error)
+          let title = key == .blockingAds
+            ? "Why are you trying to turn off ad blocking?"
+            : "Why would you want to be tracked?"
+          model.toasts.show(
+            Toast(
+              key: "onboarding-blocking-\(key.rawValue)",
+              title: title,
+              detail: "You can change this later in Settings.",
+              systemImage: "hand.raised.fill",
+              length: .long,
+              outcome: .warning
+            )
+          )
         }
       }
     )

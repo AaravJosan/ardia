@@ -70,6 +70,7 @@ public enum GlassTokens {
   public static let incognitoClearTint = RGBA(red: 28, green: 29, blue: 34, alpha: 0.719)
   public static let searchFieldTint = SchemeColor(light: RGBA(.black, alpha: 0.06), dark: RGBA(.white, alpha: 0.10))
   public static let searchPanelTint = Color.black.opacity(0.14)
+  public static let searchPanelCloud = SchemeColor(light: RGBA(.white, alpha: 0.44), dark: RGBA(.black, alpha: 0.34))
   public static let searchBackdropShade = Color.black.opacity(0.16)
 
   public static func glass(

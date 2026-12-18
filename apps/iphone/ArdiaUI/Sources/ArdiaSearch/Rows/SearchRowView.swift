@@ -145,6 +145,15 @@ struct SearchRowView: View, Equatable {
     }
   }
 
+  private var isHistoryRow: Bool {
+    guard typedPrefix == nil else { return false }
+    switch row.kind {
+    case .query(_, _, _, let remembered): return remembered
+    case .page: return true
+    default: return false
+    }
+  }
+
   private var content: some View {
     SearchRowLabel(
       title: titleText,
@@ -154,6 +163,7 @@ struct SearchRowView: View, Equatable {
       incognito: incognito,
       wraps: wraps,
       isAction: isBrowseForMe,
+      faded: isHistoryRow,
       leadingInset: placement.leadingInset,
       trailingInset: trailingInset,
       trailing: trailing
@@ -250,6 +260,7 @@ struct SearchRowLabel<Trailing: View>: View {
   let incognito: Bool
   let wraps: Bool
   var isAction = false
+  var faded = false
   let leadingInset: CGFloat
   let trailingInset: CGFloat
   let trailing: Trailing
@@ -263,12 +274,12 @@ struct SearchRowLabel<Trailing: View>: View {
       HStack(alignment: .firstTextBaseline, spacing: Spacing.tight) {
         title
           .textRole(isAction ? .label : .body)
-          .foregroundStyle(ink(SearchInk.primary))
+          .foregroundStyle(ink(faded ? SearchInk.secondary : SearchInk.primary))
           .lineLimit(wraps ? 3 : 1)
         if let detail {
           Text(detail)
             .textRole(.supporting)
-            .foregroundStyle(ink(SearchInk.secondary))
+            .foregroundStyle(ink(faded ? SearchInk.tertiary : SearchInk.secondary))
             .lineLimit(wraps ? 3 : 1)
         }
       }

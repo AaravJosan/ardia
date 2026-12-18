@@ -45,7 +45,7 @@ public struct RootView: View {
           .zIndex(1)
       }
       toastLayer
-        .zIndex(2)
+        .zIndex(4)
       if model.shell.isOnboarding {
         features.onboarding()
           .transition(.opacity)

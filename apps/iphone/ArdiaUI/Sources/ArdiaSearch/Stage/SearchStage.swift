@@ -139,8 +139,8 @@ struct SearchStage: View {
   }
 
   private var panelGlass: Glass {
-    guard usesSearchTint, fieldScheme == .dark else { return clarity.glass }
-    return clarity.glass.tint(GlassTokens.searchPanelTint)
+    guard usesSearchTint else { return clarity.glass }
+    return clarity.glass.tint(GlassTokens.searchPanelCloud.resolved(for: fieldScheme).color)
   }
 
   private func companion(height: CGFloat, opensDownward: Bool) -> some View {
