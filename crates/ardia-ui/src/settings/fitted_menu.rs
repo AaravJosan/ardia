@@ -313,7 +313,23 @@ fn render_surface(
 #[derive(Default)]
 pub(crate) struct Popup(Option<OpenMenu>);
 
+pub(crate) struct PopupItems {
+    pub items: Vec<NativeMenuItem>,
+    pub verbatim: bool,
+}
+
+impl From<Vec<NativeMenuItem>> for PopupItems {
+    fn from(items: Vec<NativeMenuItem>) -> Self {
+        Self {
+            items,
+            verbatim: false,
+        }
+    }
+}
+
 struct OpenMenu {
+    _focus_out: gpui::Subscription,
+    verbatim: bool,
     items: Vec<NativeMenuItem>,
     submenu: Option<usize>,
     answer: oneshot::Sender<Option<String>>,
@@ -329,12 +345,13 @@ impl Popup {
     pub(crate) fn show(
         popup: &Entity<Self>,
         host: &dyn UiHost,
-        items: Vec<NativeMenuItem>,
+        items: impl Into<PopupItems>,
         trigger: Bounds<Pixels>,
         p: Palette,
         window: &mut Window,
         cx: &mut App,
     ) -> oneshot::Receiver<Option<String>> {
+        let PopupItems { items, verbatim } = items.into();
         if host.native_menus()
             && let Some(reply) = host.show_menu(items.clone())
         {
@@ -344,18 +361,24 @@ impl Popup {
         popup.update(cx, |popup, cx| {
             let focus = cx.focus_handle();
             let previous = window.focused(cx);
-            window.focus(&focus, cx);
             popup.0 = Some(OpenMenu {
+                _focus_out: cx.on_focus_out(&focus, window, |_, _, window, cx| {
+                    cx.defer_in(window, |popup, window, cx| {
+                        popup.handle(MenuEvent::Dismiss, window, cx);
+                    });
+                }),
+                verbatim,
                 items,
                 submenu: None,
                 answer,
                 trigger,
                 p,
-                focus,
+                focus: focus.clone(),
                 previous,
                 scroll: ScrollHandle::new(),
                 active: None,
             });
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
             cx.notify();
         });
         reply
@@ -424,6 +447,7 @@ impl Render for Popup {
                 items.push(FittedItem {
                     id: "menu-back".into(),
                     label: menu.items[i].title.clone().into(),
+                    verbatim: menu.verbatim,
                     icon: Some(Icon::ChevronLeft),
                     submenu: Submenu::Back,
                     ..Default::default()
@@ -441,6 +465,7 @@ impl Render for Popup {
             items.push(FittedItem {
                 id: format!("menu-item:{}", item.id).into(),
                 label: item.title.clone().into(),
+                verbatim: menu.verbatim,
                 checked: item.checked,
                 separated: std::mem::take(&mut separated),
                 icon: item.symbol.as_deref().and_then(Icon::from_symbol),

@@ -525,7 +525,10 @@ pub(super) fn arc_button(view: &super::SettingsWindowView, profile: ProfileId) -
                             super::fitted_menu::Popup::show(
                                 &popup,
                                 host.as_ref(),
-                                arc_menu_items(&choices),
+                                super::fitted_menu::PopupItems {
+                                    items: arc_menu_items(&choices),
+                                    verbatim: !choices.is_empty(),
+                                },
                                 trigger,
                                 p,
                                 window,

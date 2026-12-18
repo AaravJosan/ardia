@@ -1250,3 +1250,23 @@ fn native_popup_profile_and_texture_keep_host_choices(cx: &mut TestAppContext) {
     v.run_until_parked();
     assert!(v.update(|w, _| w.debug_bounds("fitted-popup")).is_none());
 }
+
+#[gpui::test]
+fn fitted_popup_find_dismisses_the_menu_and_keeps_search_focused(cx: &mut TestAppContext) {
+    let (host, handle, mut v) = settings(cx, |_| {});
+    v.update(|window, _| window.activate_window());
+    draw_requested_frames(handle, &mut v);
+    open_profile_menu(&mut v, &first_profile(&host));
+    bounds(&mut v, "menu-item:rename");
+    v.simulate_keystrokes(&super::support::chord("cmd-f"));
+    v.run_until_parked();
+    assert!(handle.with_view(cx, |view, window, cx| {
+        view.search.read(cx).is_focused(window)
+    }));
+    assert!(v.update(|w, _| w.debug_bounds("fitted-popup")).is_none());
+    v.simulate_keystrokes("escape");
+    v.run_until_parked();
+    assert!(!handle.with_view(cx, |view, window, cx| {
+        view.search.read(cx).is_focused(window)
+    }));
+}
