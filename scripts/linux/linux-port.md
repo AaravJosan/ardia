@@ -2199,7 +2199,8 @@ Linux reads calendars from Evolution Data Server, which GNOME Online Accounts, G
   extracted tarball) or polkit isn't running, reauth asks for the login password instead (from #1998): a native
   window-modal dialog over the profile's last active window (`ac_linux_password_prompt.cc`) whose password goes to
   the system's `unix_chkpwd` on stdin, never on a command line and never through a renderer
-  (`ac_linux_password_check.cc`).
+  (`ac_linux_password_check.cc`). Under the GPUI app the dialog is its own top-level window instead: the profile's
+  Chromium browser windows are parked page hosts there, never the window the user sees.
   - The helper must be a root-owned executable no one else can write, in root-owned folders no one else can write,
     at `/usr/sbin`, `/sbin`, `/usr/bin` or NixOS's `/run/wrappers/bin`; without one, reauth stays unavailable.
   - The helper runs with an empty environment and is killed after 15 s.

@@ -188,7 +188,9 @@ pub(in crate::sync_engine::actions) fn confirm_disclosure(
     reason: &str,
 ) -> bool {
     crate::sync_engine::owner_check::confirm_with_evaluator(reason, |_| {
-        decide(ask_engine(context), || async_io::block_on(check_polkit()))
+        let answer = ask_engine(context);
+        log::info!("[sync] device owner check on Linux: the engine answered {answer:?}");
+        decide(answer, || async_io::block_on(check_polkit()))
     })
 }
 
