@@ -171,6 +171,16 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
   }
 });
 
+test("manual macOS fade loops release frame resources between draws", () => {
+  const fns = rustFns(maskLiterals(read("third_party/gpui/gpui_platform/tests/attached_macos.rs")));
+  const fade = fns.find((fn) => fn.name === "own_window_fades_a_material_and_its_content_as_one_layer").body;
+  const slide = fns.find((fn) => fn.name === "a_sliding_fade_never_presents_through_the_display_link").body;
+  assert.match(fade, /let fade_frames[\s\S]*?\.map\(\|step\| \{\s*objc2::rc::autoreleasepool\(\|_\| \{[\s\S]*?draw_frame\(/);
+  assert.equal(matches(fade, /(window\.draw)\(/g).length, 1, "capture and timing must share a single submission path");
+  assert.match(fade, /assert!\(\s*window\.draw\(&scene\)[\s\S]*?started\.elapsed\(\)[\s\S]*?wait_for_last_frame\([\s\S]*?run_main_queue_until\([\s\S]*?class!\(CATransaction\), flush/);
+  assert.match(slide, /while next\.get\(\) < SLIDE_STEPS \{\s*objc2::rc::autoreleasepool\(\|_\| \{\s*draw_next\(\)/);
+});
+
 test("dialogs, empty states and page rows draw through their shared primitives", () => {
   const source = (path) => maskLiterals(production(read(`${ui}/${path}.rs`)));
   const requireCalls = (path, name, ...calls) => {

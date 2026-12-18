@@ -3890,6 +3890,7 @@ mod macos {
         let under = gpui::Hsla::from(gpui::rgb(0xe68c33));
         let text = gpui::white();
         let edge = gpui::white().opacity(0.5);
+        #[derive(Clone, Copy, Debug)]
         enum Look {
             Under,
             Rest,
@@ -3933,25 +3934,35 @@ mod macos {
         };
         let layer = metal_layer(&*window);
         let composite = layer_compositor(800, 600);
+        let draw_frame = |look: Look| {
+            let scene = scene_for(look);
+            let started = std::time::Instant::now();
+            assert!(
+                window.draw(&scene),
+                "fade {look:?}: {}",
+                window.debug_state()
+            );
+            let spent = started.elapsed().as_secs_f64() * 1000.;
+            gpui_macos::wait_for_last_frame(&*window).expect("rendered fade frame");
+            assert!(run_main_queue_until(
+                || window.debug_state()["renderer"]["deferred_presents_pending"] == 0
+            ));
+            unsafe {
+                let _: () = msg_send![class!(CATransaction), flush];
+            }
+            spent
+        };
         let capture = |look: Look| {
             objc2::rc::autoreleasepool(|_| {
                 let moves_group = matches!(look, Look::Group(_)) || composited("placed") != 0;
                 let previous = layer_contents(layer);
-                let scene = scene_for(look);
-                assert!(window.draw(&scene));
-                gpui_macos::wait_for_last_frame(&*window).expect("rendered fade frame");
-                assert!(run_main_queue_until(
-                    || window.debug_state()["renderer"]["deferred_presents_pending"] == 0
-                ));
+                draw_frame(look);
                 if moves_group {
                     assert_ne!(
                         bound_surface(layer),
                         previous,
                         "stale base at group handoff"
                     );
-                    unsafe {
-                        let _: () = msg_send![class!(CATransaction), flush];
-                    }
                 } else {
                     run_main_queue(0.15);
                 }
@@ -4074,17 +4085,16 @@ mod macos {
         let fade_frames = |grouped: bool| {
             let mut times = (1..=18)
                 .map(|step| {
-                    let alpha = step as f32 / 19.;
-                    let scene = scene_for(if grouped {
-                        Look::Group(alpha)
-                    } else {
-                        Look::PerElement(alpha)
-                    });
-                    let started = std::time::Instant::now();
-                    assert!(window.draw(&scene));
-                    let spent = started.elapsed().as_secs_f64() * 1000.;
-                    run_main_queue(0.02);
-                    spent
+                    objc2::rc::autoreleasepool(|_| {
+                        let alpha = step as f32 / 19.;
+                        let spent = draw_frame(if grouped {
+                            Look::Group(alpha)
+                        } else {
+                            Look::PerElement(alpha)
+                        });
+                        run_main_queue(0.02);
+                        spent
+                    })
                 })
                 .collect::<Vec<_>>();
             times.sort_by(f64::total_cmp);
@@ -4951,8 +4961,10 @@ mod macos {
             }
         } else {
             while next.get() < SLIDE_STEPS {
-                draw_next();
-                run_main_queue(0.02);
+                objc2::rc::autoreleasepool(|_| {
+                    draw_next();
+                    run_main_queue(0.02);
+                });
             }
         }
         eprintln!(
