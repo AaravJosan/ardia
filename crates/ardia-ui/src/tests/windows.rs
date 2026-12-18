@@ -2282,3 +2282,28 @@ fn every_settings_slider_track_is_the_same_width(cx: &mut TestAppContext) {
         .expect("text size slider");
     assert_eq!(text_size.size.width, frame_track);
 }
+
+#[gpui::test]
+fn fitted_popup_onboarding_texture(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let mut o = Win::onboarding(cx, |_| {});
+    o.update(|v, _, cx| {
+        v.flow.mode = crate::onboarding::flow::SetupMode::Custom;
+        v.flow.go_to(Step::Layout, 1);
+        cx.notify();
+    });
+    o.settle();
+    o.click("onboarding-theme-texture");
+    o.click("menu-item:sand");
+    assert_eq!(
+        o.state()
+            .profile(default_profile(&o.host).as_str())
+            .unwrap()
+            .theme
+            .as_ref()
+            .unwrap()
+            .look
+            .texture,
+        ardia_theme::ThemeTexture::Sand
+    );
+}

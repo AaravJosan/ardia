@@ -571,26 +571,10 @@ impl OnboardingWindowView {
             }) as crate::theme_editor::Action
         });
         let weak = cx.weak_entity();
-        let host = self.host.clone();
         let current = editing.clone();
-        let on_texture_menu: crate::theme_editor::Action = Rc::new(move |window, cx| {
-            let Some(reply) = host.show_menu(crate::theme_editor::texture_menu_items(
-                current.look.texture,
-            )) else {
-                return;
-            };
-            let weak = weak.clone();
-            let current = current.clone();
-            window
-                .spawn(cx, async move |cx| {
-                    if let Ok(Some(id)) = reply.await
-                        && let Some(texture) = ardia_theme::ThemeTexture::from_key(&id)
-                    {
-                        let next = crate::theme_editor::with_texture(&current, texture);
-                        let _ = weak.update(cx, |this, cx| this.preview_theme(Some(next), cx));
-                    }
-                })
-                .detach();
+        let on_texture: crate::theme_editor::TexturePick = Rc::new(move |texture, _, cx| {
+            let next = crate::theme_editor::with_texture(&current, texture);
+            let _ = weak.update(cx, |this, cx| this.preview_theme(Some(next), cx));
         });
         if t < 1.0 {
             self.wants_frame = true;
@@ -607,7 +591,8 @@ impl OnboardingWindowView {
             on_change,
             on_select,
             on_reset,
-            on_texture_menu,
+            host: self.host.clone(),
+            on_texture,
             native_form: false,
         }
         .render();
