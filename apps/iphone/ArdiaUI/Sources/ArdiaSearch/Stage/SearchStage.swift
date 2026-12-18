@@ -169,8 +169,10 @@ struct SearchStage: View {
       .frame(width: width)
       .padding(.bottom, container.height - bottom + BackdropTiming.overhang)
       .clipShape(panel)
-      .clarityGlass(panelGlass, clarity: clarity, in: panel)
+      .materializedGlass(companionShown, panelGlass, in: panel, clarity: clarity)
       .padding(.bottom, -BackdropTiming.overhang)
+      .opacity(companionShown ? companionOpacity(height: container.height) : 0)
+      .scaleEffect(phase == .closing && !reduceMotion ? 0.97 : 1, anchor: .bottom)
       .frame(height: panelHeight, alignment: .bottom)
       .frame(width: container.width, height: container.height, alignment: .bottom)
   }
@@ -282,9 +284,9 @@ struct SearchStage: View {
     .contentShape(.capsule)
     .materializedGlass(!insidePanel, fieldGlass, in: .capsule, clarity: clarity)
     .background {
-      if insidePanel {
-        Capsule().fill(.fill.secondary)
-      }
+      Capsule()
+        .fill(.fill.secondary)
+        .opacity(insidePanel ? 1 : 0)
     }
     .background {
       Capsule()
@@ -433,7 +435,9 @@ struct SearchStage: View {
       companionShown = false
     }
     withAnimation(SearchMorph.fadeIn) { glyphShown = true }
-    let fold = fromDrag ? Motion.snap.animation(velocity: velocity, over: max(SearchDismiss.foldDistance - drag, 1)) : Motion.snap.animation
+    let fold = fromDrag
+      ? Motion.layout.animation(velocity: velocity, over: max(SearchDismiss.foldDistance - drag, 1))
+      : Motion.layout.animation
     unpin(animation: fold)
     withAnimation(fold) {
       phase = .closing
