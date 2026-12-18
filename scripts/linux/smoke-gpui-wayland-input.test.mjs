@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import { join } from "node:path";
-import { NEW_TAB_KEYS, PAGE_TYPING_KEYS, TYPED_TEXT, focusedSwayView, parseArgs, runSmoke, verifyWaylandChromeInput } from "./smoke-gpui.mjs";
+import { NEW_TAB_KEYS, PAGE_TYPING_KEYS, TYPED_TEXT, focusedSwayView, parseArgs, runSmoke, tryConnectUnix, verifyWaylandChromeInput } from "./smoke-gpui.mjs";
 import { test } from "node:test";
 import { WTYPE_MODIFIER_KEYS, wtypeKeycodes, makeTempDir, alive, fakeSway, fakeSwaymsg, fakeWtype, swayTree, waylandApp, waylandOptions, failingWaylandSmoke, typingDoneClock } from "./smoke-gpui-fixtures.mjs";
 
@@ -211,4 +212,37 @@ test("Ctrl+T waits for GPUI and shares one deadline across tab polls without ret
   await verifyWaylandChromeInput({ sway, keyboardReady, listTabs, exited: () => null, results: [], tools });
   assert.deepEqual(budgets, [3000, 2000, 1000]);
   assert.equal(readFileSync(join(dir, "wtype.log"), "utf8").trim().split("\n").length, 1);
+});
+
+test("only the final list_tabs request's own deadline counts as a Ctrl+T input gap", async (t) => {
+  const dir = makeTempDir(t);
+  const path = join(dir, "control.sock");
+  const server = net.createServer((socket) => socket.resume());
+  await new Promise((resolve) => server.listen(path, resolve));
+  t.after(() => server.close());
+  const client = await tryConnectUnix(path);
+  t.after(() => client.close());
+  const sway = { name: "wayland-1", runtimeDir: dir, ipc: join(dir, "sway-ipc.sock") };
+  writeFileSync(join(dir, "idle-keyboard"), "present");
+  let id = 0;
+  const check = async (allowGap, error) => {
+    let now = 0;
+    const results = [];
+    const tools = { swaymsg: fakeSwaymsg(dir), wtype: fakeWtype(dir), stageTimeoutMs: 0.5, chromeClock: () => now };
+    const listTabs = async (budget) => {
+      if (budget === undefined) return [{}];
+      assert.equal(budget, 1);
+      now += budget;
+      if (error) throw error;
+      return client.request(++id, "list_tabs", {}, budget);
+    };
+    await verifyWaylandChromeInput({ sway, keyboardReady: () => true, listTabs, exited: () => null, results, allowGap, tools });
+    return results.at(-1);
+  };
+  assert.match(await check(true), /^WARN  chrome input: .*still has 1 tab.*--allow-chrome-input-gap/);
+  await assert.rejects(check(false), /chrome input: .*still has 1 tab/);
+  for (const code of ["closed", "timeout"]) {
+    const error = Object.assign(new Error("control method list_tabs failed"), { code });
+    await assert.rejects(check(true, error), (caught) => caught === error);
+  }
 });

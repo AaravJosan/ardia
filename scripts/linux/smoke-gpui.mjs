@@ -345,6 +345,10 @@ export function checkLayout(layout, { requireUbo = false } = {}) {
 
 const controlError = (message, code) => Object.assign(new Error(message), { code });
 
+class ControlReplyTimeout extends Error {
+  code = "timeout";
+}
+
 class UnixControlClient {
   constructor(socket) {
     this.socket = socket;
@@ -398,7 +402,7 @@ class UnixControlClient {
     return new Promise((resolvePromise, rejectPromise) => {
       const timer = setTimeout(() => {
         this.waiters.delete(id);
-        rejectPromise(controlError(`control socket timed out waiting for reply to ${method}`, "timeout"));
+        rejectPromise(new ControlReplyTimeout(`control socket timed out waiting for reply to ${method}`));
       }, timeoutMs);
       this.waiters.set(id, {
         method,
@@ -1197,7 +1201,12 @@ export async function verifyWaylandChromeInput({ sway, keyboardReady, listTabs, 
     if (exit) throw new Error(`Ardia exited (code=${exit.code}) while waiting for Ctrl+T to open a tab`);
     const remaining = deadline - now();
     if (remaining <= 0) break;
-    count = (await listTabs(Math.ceil(remaining))).length;
+    try {
+      count = (await listTabs(Math.ceil(remaining))).length;
+    } catch (error) {
+      if (error instanceof ControlReplyTimeout) break;
+      throw error;
+    }
     if (count > before) break;
     await waitTick(Math.min(150, Math.max(0, deadline - now())));
   }
