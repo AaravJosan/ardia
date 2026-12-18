@@ -40,16 +40,11 @@ struct SearchCompanion: View {
         }
         .padding(.top, Spacing.tight)
       } else {
-        ViewThatFits(in: .vertical) {
-          suggestions
-            .padding(.top, SearchGeometry.phoneResultsTop)
-            .fixedSize(horizontal: false, vertical: true)
-          GeometryReader { viewport in
-            let edge = min(SearchGeometry.phoneResultsTop, max(viewport.size.height - RowMetrics.minHeight, 0))
-            scrollingSuggestions
-              .contentMargins(.top, edge, for: .scrollContent)
-              .modifier(SearchResultsEdge(height: edge))
-          }
+        GeometryReader { viewport in
+          let edge = min(SearchGeometry.phoneResultsTop, max(viewport.size.height - RowMetrics.minHeight, 0))
+          scrollingSuggestions
+            .contentMargins(.top, edge, for: .scrollContent)
+            .modifier(SearchResultsEdge(height: edge))
         }
       }
     }
@@ -91,6 +86,7 @@ struct SearchCompanion: View {
       }
       rows
     }
+    .padding(.horizontal, opensDownward ? Spacing.page : SearchGeometry.fieldGap)
   }
 
   private var scrollingSuggestions: some View {
@@ -127,7 +123,6 @@ struct SearchCompanion: View {
       }
     }
     .scrollTargetLayout()
-    .padding(.horizontal, opensDownward ? Spacing.page : SearchGeometry.fieldGap)
   }
 }
 

@@ -2,11 +2,11 @@ import ArdiaDesign
 import SwiftUI
 
 nonisolated enum RowMetrics {
-  static let minHeight: CGFloat = 51
+  static let minHeight: CGFloat = HitTarget.minimum
   static let spacing = Spacing.tight
-  static let leadingInset = Spacing.large
+  static let leadingInset = Spacing.small
   static let trailingInset = Spacing.small
-  static let verticalInset = Spacing.tight
+  static let verticalInset = Spacing.hairline
   static let corner: CGFloat = Radius.row
   static let leading = Spacing.medium
   static let symbolSize = leading * SymbolSlot.pointsPerSide

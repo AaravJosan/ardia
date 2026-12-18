@@ -156,7 +156,8 @@ struct SearchStage: View {
   }
 
   private func phonePanel(container: CGSize, field: CGRect, safeTop: CGFloat) -> some View {
-    let top = safeTop + Spacing.page
+    let available = max(container.height - safeTop - SearchGeometry.phoneTopMargin, 0)
+    let panelHeight = min(available, SearchGeometry.phoneMaxPanelHeight)
     let width = max(container.width - 2 * SearchGeometry.panelInset, 0)
     let bottom = max(field.minY - SearchGeometry.fieldGap, 0)
     let radius = field.height / 2 + SearchGeometry.fieldGap
@@ -167,7 +168,7 @@ struct SearchStage: View {
       .clipShape(panel)
       .clarityGlass(panelGlass, clarity: clarity, in: panel)
       .padding(.bottom, -BackdropTiming.overhang)
-      .frame(height: max(container.height - top, 0), alignment: .bottom)
+      .frame(height: panelHeight, alignment: .bottom)
       .frame(width: container.width, height: container.height, alignment: .bottom)
   }
 

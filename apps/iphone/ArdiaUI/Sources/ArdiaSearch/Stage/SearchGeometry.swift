@@ -13,7 +13,9 @@ nonisolated enum SearchGeometry {
   static let accessoryGlyph: CGFloat = 20 * SymbolSlot.pointsPerSide
   static let clearGap: CGFloat = Spacing.tight
   static let voiceLead: CGFloat = Spacing.small
-  static let phoneResultsTop: CGFloat = Spacing.large
+  static let phoneResultsTop: CGFloat = Spacing.medium
+  static let phoneTopMargin: CGFloat = 88
+  static let phoneMaxPanelHeight: CGFloat = 310
   static let tuckDrop: CGFloat = 36
   static let hostLeading: CGFloat = 13
   static let noAnchorWidthShare: CGFloat = 0.6

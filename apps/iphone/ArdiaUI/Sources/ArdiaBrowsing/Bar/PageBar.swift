@@ -73,7 +73,7 @@ struct PageBar: View {
     .opacity(hidden ? 0 : 1)
     .allowsHitTesting(!hidden)
     .accessibilityHidden(hidden)
-    .animation(Motion.snap.animation(reduceMotion: reduceMotion), value: presentation)
+    .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: presentation)
     .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: showsForward)
     .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: pillShift)
     .incognitoGlassScheme(incognito)
@@ -86,9 +86,8 @@ struct PageBar: View {
   }
 
   private var row: some View {
-    let slide = reduceMotion ? 0 : geometry.sideSlide * fold
-    let scale = reduceMotion ? 1 : 1 - (1 - BarGeometry.foldScale) * fold
-    let shown = fold < 0.5
+    let slide = reduceMotion ? 0 : geometry.sideSlide * 0.5 * fold
+    let scale = reduceMotion ? 1 : 1 - 0.16 * fold
     let nav = geometry.navButton(forward: showsForward)
     let plus = geometry.plusButton
     return ZStack {
@@ -101,7 +100,7 @@ struct PageBar: View {
           }
         }
         .clipShape(.capsule)
-        .materializedGlass(shown, glass, in: .capsule, clarity: clarity)
+        .materializedGlass(true, glass, in: .capsule, clarity: clarity)
         .position(x: nav.midX + slide, y: nav.midY)
       plusButton
         .frame(width: plus.width, height: geometry.control)
@@ -113,14 +112,14 @@ struct PageBar: View {
           }
         }
         .handedOff(hiddenAnchor == .barPlus)
-        .materializedGlass(shown, glass, in: .circle, handedOff: hiddenAnchor == .barPlus, clarity: clarity)
+        .materializedGlass(true, glass, in: .circle, handedOff: hiddenAnchor == .barPlus, clarity: clarity)
         .searchAnchor(.barPlus, shape: .circle, glyph: .symbol("plus"), tint: anchorTint)
         .modifier(MorphID(id: .barPlus, namespace: morph))
         .position(x: plus.midX - slide, y: plus.midY)
     }
     .frame(width: geometry.screen.width, height: geometry.screen.height)
     .scaleEffect(scale, anchor: UnitPoint(x: 0.5, y: geometry.centerY / max(geometry.screen.height, 1)))
-    .opacity(reduceMotion ? 1 - fold : 1)
+    .opacity(1 - fold)
     .allowsHitTesting(fold == 0)
     .accessibilityHidden(fold > 0)
   }
