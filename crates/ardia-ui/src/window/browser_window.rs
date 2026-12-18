@@ -6313,7 +6313,7 @@ impl BrowserWindowView {
             })
             .unwrap_or_default();
         let window_controls = if layout.peek.is_none() {
-            crate::window::caption_buttons::window_controls_beside_card(
+            crate::window::caption_fit::window_controls_beside_card(
                 &chrome,
                 control_platform,
                 maximized,
