@@ -1,7 +1,6 @@
 #[path = "macos/bundle.rs"]
 mod bundle;
 
-use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -381,7 +380,7 @@ fn show_untinted(default_dock: DefaultDock) {
 fn tinted_pixels(key: WinterIconThemeKey) -> Option<CFRetained<CGImage>> {
     const CAPACITY: usize = 8;
     type Pixels = (WinterIconThemeKey, CFRetained<CGImage>);
-    static CACHE: PerScope<VecDeque<Pixels>> = PerScope::new();
+    static CACHE: PerScope<Vec<Pixels>> = PerScope::new();
     if let Some(pixels) = CACHE.with(|cache| {
         cache
             .iter()
@@ -395,9 +394,9 @@ fn tinted_pixels(key: WinterIconThemeKey) -> Option<CFRetained<CGImage>> {
     CACHE.with(|cache| {
         cache.retain(|(cached, _)| *cached != key);
         if cache.len() == CAPACITY {
-            cache.pop_front();
+            cache.pop();
         }
-        cache.push_back((key, pixels.clone()));
+        cache.insert(0, (key, pixels.clone()));
     });
     Some(pixels)
 }
