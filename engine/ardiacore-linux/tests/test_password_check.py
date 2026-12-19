@@ -97,7 +97,7 @@ FAKE_HELPER = '''#!/bin/bash
 [ "$1" = me ] || exit 9
 [ -p /dev/stdin ] || exit 7
 IFS= read -r -d '' typed || exit 5
-if IFS= read -r -n 1 extra; then exit 6; fi
+if IFS= read -r -d '' -n 1 extra; then exit 6; fi
 [ "$typed" = "correct horse" ] && exit 0
 exit 7
 '''
