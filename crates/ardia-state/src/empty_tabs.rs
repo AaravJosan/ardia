@@ -50,6 +50,14 @@ impl<'de> Deserialize<'de> for EmptyTab {
 }
 
 impl Tab {
+    pub fn awaits_page_address(&self) -> bool {
+        self.url.is_empty() && self.live.opened_by_page
+    }
+
+    pub fn shows_new_tab(&self) -> bool {
+        crate::tabs::is_new_tab_url(&self.url) && !self.awaits_page_address()
+    }
+
     pub fn kept_empty(&self) -> bool {
         self.empty.is_kept()
     }

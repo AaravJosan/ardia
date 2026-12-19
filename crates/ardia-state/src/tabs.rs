@@ -273,14 +273,6 @@ fn url_label(url: &str) -> String {
 }
 
 impl Tab {
-    pub fn awaits_page_address(&self) -> bool {
-        self.url.is_empty() && self.live.opened_by_page
-    }
-
-    pub fn shows_new_tab(&self) -> bool {
-        is_new_tab_url(&self.url) && !self.awaits_page_address()
-    }
-
     pub fn differs_only_in_page_details(&self, other: &Tab) -> bool {
         let Tab {
             id,
@@ -412,8 +404,7 @@ impl Tab {
     }
 
     pub fn apply_snapshot(&mut self, snapshot: TabSnapshot, now: Millis) {
-        self.url = snapshot.url;
-        self.keep_empty(snapshot.empty);
+        self.set_url_keeping(snapshot.url, snapshot.empty);
         self.title = snapshot.title;
         self.favicon = snapshot.favicon;
         self.pin = snapshot.pin;
