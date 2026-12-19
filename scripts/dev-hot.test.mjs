@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -17,8 +16,8 @@ function writeTool(file, body) {
   chmodSync(file, 0o755);
 }
 
-function lockFileOf(out) {
-  return `/tmp/ardia-dev-hot-${createHash("sha256").update(realpathSync(out)).digest("hex").slice(0, 16)}.lockf`;
+function lockFileOf(target) {
+  return join(realpathSync(target), ".dev-hot.lockf");
 }
 
 function sandbox(t) {
@@ -71,7 +70,6 @@ done`,
         process.kill(pid, "SIGKILL");
       } catch {}
     }
-    rmSync(lockFileOf(out), { force: true });
     rmSync(work, { recursive: true, force: true });
   });
   return sandboxed;
@@ -112,7 +110,7 @@ test("a SIGKILLed dev-hot frees its lock at once, even while its watcher outlive
   ]);
   assert.ok(started);
   assert.doesNotMatch(next.stderr(), /another dev-hot|without releasing|remove /);
-  assert.ok(existsSync(lockFileOf(box.out)), "the lock file stays in /tmp so waiters never lock a fresh inode");
+  assert.equal(readFileSync(lockFileOf(box.target), "utf8"), `${next.child.pid}\n`, "the lock file stays in the target folder so waiters never lock a fresh inode");
   assert.deepEqual(readdirSync(box.out).sort(), ["Ardia.app"]);
 });
 
@@ -167,4 +165,27 @@ test("a symlinked target folder shares the real folder's lock", onMac, async (t)
   const refused = await box.run(alias).exited;
   assert.equal(refused.code, 1, refused.stderr);
   assert.match(refused.stderr, new RegExp(`another dev-hot \\(pid ${first.child.pid}\\) is using `));
+});
+
+test("a symlink or other non-file at the lock path is refused and never followed", onMac, async (t) => {
+  const box = sandbox(t);
+  const victim = join(box.work, "victim.txt");
+  writeFileSync(victim, "keep me\n");
+  const dangling = join(box.work, "never-created.txt");
+  const refuse = async (what) => {
+    const ended = await box.run().exited;
+    assert.equal(ended.code, 1, `${what}: ${ended.stderr}`);
+    assert.match(ended.stderr, /\.dev-hot\.lockf isn't a regular file dev-hot can lock/, what);
+    assert.equal(box.watchers().length, 0, what);
+  };
+  symlinkSync(victim, lockFileOf(box.target));
+  await refuse("a symlink to a writable file");
+  assert.equal(readFileSync(victim, "utf8"), "keep me\n");
+  rmSync(lockFileOf(box.target));
+  symlinkSync(dangling, lockFileOf(box.target));
+  await refuse("a dangling symlink");
+  assert.equal(existsSync(dangling), false);
+  rmSync(lockFileOf(box.target));
+  mkdirSync(lockFileOf(box.target));
+  await refuse("a folder");
 });

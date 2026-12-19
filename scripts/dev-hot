@@ -127,32 +127,34 @@ running_pid() {
 
 lock=""
 
-lock_file_for() {
-  local canonical
-  canonical="$(cd "$1" && pwd -P)"
-  printf '/tmp/ardia-dev-hot-%s.lockf' "$(printf '%s' "$canonical" | shasum -a 256 | cut -c1-16)"
-}
-
 take_lock() {
-  local status=0 owner
+  local status=0 owner=""
   mkdir -p "$out"
-  lock="$(lock_file_for "$out")"
-  exec 7>>"$lock" || fail "couldn't open the dev-hot lock $lock"
-  perl -MFcntl=:flock -MTime::HiRes=time -e '
-    open(my $held, ">&=", 7) or exit 1;
+  lock="$(cd "$target_dir" && pwd -P)/.dev-hot.lockf"
+  perl -MFcntl -e 'my $fh; sysopen($fh, $ARGV[0], O_RDWR | O_CREAT | O_NOFOLLOW, 0600) && -f $fh or exit 2' "$lock" ||
+    fail "$lock isn't a regular file dev-hot can lock; remove it if no dev-hot is running, then run again"
+  exec 7<>"$lock" || fail "couldn't open the dev-hot lock $lock"
+  perl -MFcntl=:DEFAULT,:flock,:mode -MTime::HiRes=time -e '
+    my ($path, $pid) = @ARGV;
+    open(my $held, "+<&=", 7) or exit 2;
+    my @opened = stat($held);
+    my @named = lstat($path);
+    exit 2 unless @opened && @named && S_ISREG($named[2]) && $opened[0] == $named[0] && $opened[1] == $named[1];
     my $deadline = time + 2;
     until (flock($held, LOCK_EX | LOCK_NB)) {
       exit 75 if time >= $deadline;
       select(undef, undef, undef, 0.02);
     }
-  ' || status=$?
+    truncate($held, 0) && defined(sysseek($held, 0, 0)) && syswrite($held, "$pid\n") or exit 2;
+  ' "$lock" "$$" || status=$?
   case "$status" in
-    0) printf '%s\n' "$$" >"$lock" ;;
+    0) ;;
     75)
-      owner="$(cat "$lock" 2>/dev/null || true)"
+      read -r owner <&7 || true
       [[ "$owner" =~ ^[0-9]+$ ]] && kill -0 "$owner" 2>/dev/null || owner=""
       fail "another dev-hot${owner:+ (pid $owner)} is using $out; quit it first"
       ;;
+    2) fail "$lock changed while dev-hot opened it; remove it if no dev-hot is running, then run again" ;;
     *) fail "couldn't take the dev-hot lock $lock (perl exit $status)" ;;
   esac
 }
