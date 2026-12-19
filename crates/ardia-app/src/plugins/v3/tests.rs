@@ -1464,11 +1464,11 @@ fn replacing_a_dock_panel_keeps_one_view_mounted(cx: &mut TestAppContext) {
 
 #[test]
 fn pdf_viewer_manifest_registers_its_page_and_entry_points() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/plugins/pdf-viewer");
-    let text = std::fs::read_to_string(dir.join("plugin.json")).unwrap();
-    let manifest = super::manifest::parse(&text).unwrap();
+    let text = include_str!("../../../../../extras/plugins/pdf-viewer/plugin.json");
+    let manifest = super::manifest::parse(text).unwrap();
     assert_eq!(manifest.id, "pdf-viewer");
-    assert!(dir.join(manifest.main.unwrap()).is_file());
+    assert_eq!(manifest.main.as_deref(), Some("src/main.ts"));
+    assert!(!include_str!("../../../../../extras/plugins/pdf-viewer/src/main.ts").is_empty());
     let page = manifest
         .slots
         .iter()
@@ -1477,7 +1477,8 @@ fn pdf_viewer_manifest_registers_its_page_and_entry_points() {
                 && slot.key.as_deref() == Some("pdf-viewer/open")
         })
         .unwrap();
-    assert!(dir.join(&page.view).is_file());
+    assert_eq!(page.view, "src/viewer.tsx");
+    assert!(!include_str!("../../../../../extras/plugins/pdf-viewer/src/viewer.tsx").is_empty());
 }
 
 fn sidechat_source() -> PathBuf {
