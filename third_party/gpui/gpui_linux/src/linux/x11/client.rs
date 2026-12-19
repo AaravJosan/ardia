@@ -1142,9 +1142,9 @@ impl X11Client {
             .or_else(|| crate::fast::composition::x11::input_window(win))
     }
 
-    fn reseed_held_keys(&self) {
+    fn forget_released_keys(&self) {
         let xcb = self.0.borrow().xcb_connection.clone();
-        self.0.borrow_mut().fast_held_keys.reseed_from(&xcb);
+        self.0.borrow_mut().fast_held_keys.keep_only_down_on(&xcb);
     }
 
     fn handle_event(&self, event: Event) -> Option<()> {
@@ -1355,7 +1355,7 @@ impl X11Client {
             Event::FocusIn(event) | Event::FocusOut(event)
                 if crate::fast::x11_focus::is_inferior(event.detail) =>
             {
-                self.reseed_held_keys();
+                self.forget_released_keys();
             }
             Event::FocusIn(event) => {
                 let Some(window) = self.get_window(event.event) else {
@@ -1366,7 +1366,7 @@ impl X11Client {
                     return Some(());
                 };
                 window.set_active(true);
-                self.reseed_held_keys();
+                self.forget_released_keys();
                 let mut state = self.0.borrow_mut();
                 state.keyboard_focused_window = Some(event.event);
                 state.note_active(event.event);
@@ -1377,7 +1377,7 @@ impl X11Client {
                 self.enable_ime();
             }
             Event::FocusOut(event) => {
-                self.reseed_held_keys();
+                self.forget_released_keys();
                 let window = self.get_window(event.event)?;
                 if event.detail == xproto::NotifyDetail::INFERIOR && window.native_views.has_views()
                 {

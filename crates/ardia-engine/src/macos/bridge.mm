@@ -3941,15 +3941,17 @@ NSEvent *gPerformingKeyEquivalent = nil;
 id MenuCommandArg(NSMenuItem *item, NSDictionary *command) {
   id arg = command[@"arg"] ?: NSNull.null;
   if (![command[@"command"] isEqual:@"quit"] || item.keyEquivalent.length == 0) return arg;
-  NSEvent *event = gPerformingKeyEquivalent ?: NSApp.currentEvent;
-  if (event.type != NSEventTypeKeyDown) return arg;
-  if (!gPerformingKeyEquivalent) {
-    const NSEventModifierFlags chord = NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption;
-    const bool sameKey =
-        [event.charactersIgnoringModifiers.lowercaseString isEqualToString:item.keyEquivalent.lowercaseString];
-    if ((event.modifierFlags & chord) == 0 && !sameKey) return arg;
-  }
-  return event.isARepeat ? @"heldShortcut" : @"shortcut";
+  NSEvent *performing = gPerformingKeyEquivalent;
+  if (performing.type == NSEventTypeKeyDown) return performing.isARepeat ? @"heldShortcut" : @"shortcut";
+  NSEvent *current = NSApp.currentEvent;
+  if (performing || current.type != NSEventTypeKeyDown) return arg;
+  const NSEventModifierFlags chord = NSEventModifierFlagCommand | NSEventModifierFlagControl |
+                                     NSEventModifierFlagOption | NSEventModifierFlagShift;
+  const bool sameKey =
+      [current.charactersIgnoringModifiers.lowercaseString isEqualToString:item.keyEquivalent.lowercaseString];
+  const bool sameModifiers = (current.modifierFlags & chord) == (item.keyEquivalentModifierMask & chord);
+  if (!sameKey || !sameModifiers) return arg;
+  return current.isARepeat ? @"heldShortcut" : @"shortcut";
 }
 
 }

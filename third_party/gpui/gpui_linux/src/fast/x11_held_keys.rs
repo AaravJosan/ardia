@@ -28,17 +28,20 @@ impl HeldKeys {
         self.down.remove(&key);
     }
 
-    pub(crate) fn reseed(&mut self, keymap: Option<[u8; 32]>) {
-        self.down = keymap.map_or_else(HashSet::new, |keymap| keys_in(&keymap));
+    pub(crate) fn keep_only_down(&mut self, keymap: Option<[u8; 32]>) {
+        match keymap {
+            Some(keymap) => self.down.retain(|key| is_down(&keymap, *key)),
+            None => self.down.clear(),
+        }
     }
 
-    pub(crate) fn reseed_from(&mut self, xcb: &XCBConnection) {
+    pub(crate) fn keep_only_down_on(&mut self, xcb: &XCBConnection) {
         let keymap = xcb
             .query_keymap()
             .ok()
             .and_then(|cookie| cookie.reply().ok())
             .map(|reply| reply.keys);
-        self.reseed(keymap);
+        self.keep_only_down(keymap);
     }
 
     pub(crate) fn is_repeat_release(
@@ -52,10 +55,8 @@ impl HeldKeys {
     }
 }
 
-fn keys_in(keymap: &[u8; 32]) -> HashSet<Keycode> {
-    (0..=u8::MAX)
-        .filter(|key| keymap[usize::from(key / 8)] & (1 << (key % 8)) != 0)
-        .collect()
+fn is_down(keymap: &[u8; 32], key: Keycode) -> bool {
+    keymap[usize::from(key / 8)] & (1 << (key % 8)) != 0
 }
 
 pub(crate) fn hold_release<E>(pending: &mut Option<E>, release: E, events: &mut Vec<E>) {
@@ -112,13 +113,18 @@ mod tests {
         assert!(!keys.pressed(36));
         let mut keymap = [0u8; 32];
         keymap[3] = 1;
-        keys.reseed(Some(keymap));
+        keymap[4] = 1 << 6;
+        keys.keep_only_down(Some(keymap));
         assert!(
             keys.pressed(24),
             "still physically down, so its next press is a repeat"
         );
         assert!(!keys.pressed(36), "released while focus was elsewhere");
-        keys.reseed(None);
+        assert!(
+            !keys.pressed(38),
+            "a key first pressed after the focus change is fresh"
+        );
+        keys.keep_only_down(None);
         assert!(!keys.pressed(24), "an unanswered query forgets every key");
     }
 
