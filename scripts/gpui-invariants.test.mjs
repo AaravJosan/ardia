@@ -3957,6 +3957,29 @@ test("desktop restart follows the shared target and has no private launchers", (
   }
 });
 
+function checkLaunchOrdering(mac, pass) {
+  const run = functionBody(mac, "run");
+  assert.match(run, /install_app_events\(true, true\)[\s\S]*?LAUNCH_EVENTS_FINISHED\.set\(true\);\s*main_queue::schedule\(boot_tick\);[\s\S]*?"NSApplicationDidFinishLaunchingNotification"[\s\S]*?&finished,[\s\S]*?engine\.launch\(/, "wake the host after AppKit has delivered the launch event");
+  const ready = functionBody(mac, "take_ready_shell");
+  assert.match(ready, /^\{\s*if self\.app\.is_some\(\) \|\| !LAUNCH_EVENTS_FINISHED\.get\(\)\s*\{\s*return None;\s*\}/, "engine readiness alone must not release the launch session");
+  assert.match(functionBody(mac, "tick"), /^\{\s*let Some\(wakes\) = self\.take_ready_shell\(\) else\s*\{\s*return;\s*\};[\s\S]*?shell::install\(/);
+  assert.doesNotMatch(ready, /sleep\(|from_millis|elapsed\(|\.await/);
+  assert.match(pass, /if let Some\(window\) = presented\s*&& self\.bridge\.lock\(\)\.prepared_launch\.is_none\(\)\s*\{\s*self\.warm_spare_renderer_for_launch\(/, "never warm a second renderer for a prepared page");
+  assert.match(pass, /lifecycle\.end_pass\(\);\s*if !primary_tabs_shown\s*\{\s*self\.discard_launch_tab\(\);/, "release any unadopted page in the first materialization pass");
+}
+
+test("cold launch waits for native URL delivery and owns at most one prepared page", () => {
+  const mac = production(read(`${app}/boot/macos.rs`));
+  const pass = functionBody(production(read(`${app}/reconcile.rs`)), "reconcile_in");
+  checkLaunchOrdering(mac, pass);
+  assert.throws(() => checkLaunchOrdering(mac.replace(" || !LAUNCH_EVENTS_FINISHED.get()", ""), pass), /engine readiness/);
+  assert.throws(() => checkLaunchOrdering(mac.replace("DidFinishLaunching", "WillFinishLaunching"), pass), /AppKit/);
+  assert.throws(() => checkLaunchOrdering(mac, pass.replace("&& self.bridge.lock().prepared_launch.is_none()", "")), /second renderer/);
+  assert.throws(() => checkLaunchOrdering(mac, pass.replace("self.discard_launch_tab();", "")), /unadopted/);
+  const sites = rust(app).flatMap((path) => matches(maskLiterals(production(read(path))), /\.(prepare_launch_tab)\s*\(/g).map(() => path));
+  assert.deepEqual(sites.sort(), [`${app}/reconcile.rs`, `${app}/reconcile/launch.rs`], "prepare only through the shared coordinator");
+});
+
 test("cold launch prepares before either window path and consumes before ordinary tab creation", () => {
   const reconcile = maskLiterals(production(read(`${app}/reconcile.rs`)));
   const direct = functionBody(reconcile, "reconcile");
