@@ -220,8 +220,8 @@
       covers only the Work as made available by the Licensor. Components
       in the third_party/ directory, the Chromium, Helium, and other
       upstream engine components listed in the NOTICE file, and any other
-      file that carries its own license notice remain under their own
-      respective licenses, and nothing in this License changes those
+      third-party file that carries its own license notice remain under
+      their own respective licenses, and nothing in this License changes those
       licenses. Where the Work is distributed as part of a combined work
       under the GNU General Public License, version 3 (see LICENSE), that
       combined work is governed by that license as the NOTICE file
