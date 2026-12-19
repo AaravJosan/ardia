@@ -4585,6 +4585,37 @@ class WindowsArchiveTest(unittest.TestCase):
             ))
             self.assertEqual(batches, [({"ardia-app", "other"}, ["--lib", "--test", "integration"], [])])
 
+    def test_focused_batches_isolate_opt_outs_from_shared_target_flags(self):
+        workspace = {
+            "ui": {"targets": [
+                {"name": "ui", "kind": ["lib"]},
+                {"name": "preview", "kind": ["bin"], "required-features": ["preview"]},
+            ]},
+            "app": {"targets": [
+                {"name": "app", "kind": ["lib"]},
+                {"name": "app", "kind": ["bin"], "test": False},
+                {"name": "cli", "kind": ["bin"]},
+            ]},
+            "mixed": {"targets": [
+                {"name": "optional", "kind": ["bin"], "required-features": ["extra"]},
+                {"name": "skip", "kind": ["bin"], "test": False},
+            ]},
+            "host": {"targets": [
+                {"name": "host", "kind": ["cdylib", "rlib"], "test": False},
+                {"name": "integration", "kind": ["test"]},
+            ]},
+        }
+        for platform in ("macos", "windows"):
+            batches = list(gpui.focused_test_batches(
+                workspace, list(workspace), [], dict.fromkeys(workspace), platform=platform, root=self.root,
+            ))
+            self.assertEqual(batches, [
+                ({"mixed"}, [], []),
+                ({"ui", "app"}, ["--lib"], []),
+                ({"ui", "app", "host"}, ["--bin", "cli", "--test", "integration"], []),
+                ({"ui", "host"}, ["--bins"], []),
+            ])
+
     def test_cargo_recreates_standalone_app_without_relinking_on_warm_test_build(self):
         manifest = self.put("Cargo.toml", (
             '[package]\nname="ardia-app"\nversion="0.1.0"\nedition="2021"\n'

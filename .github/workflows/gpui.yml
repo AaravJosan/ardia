@@ -744,6 +744,9 @@ jobs:
           fi
           for attempt in 1 2 3; do
             rc=0
+            if gitdir=$(git rev-parse --git-dir); then
+              rm -f "$gitdir/index.lock" "$gitdir/info/sparse-checkout.lock"
+            fi
             "${limit[@]}" git "${args[@]}" <<< "${MACOS_SOURCES:-$WINDOWS_SOURCES}" || rc=$?
             [[ $rc == 0 ]] && break
             echo "Sparse checkout attempt $attempt failed ($rc)"

@@ -1257,11 +1257,20 @@ test("Windows shards overlap source checkout with artifact download and join bef
     git add .
     git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -qm fixture
     git sparse-checkout set --no-cone --stdin <<< "${checkout.with["sparse-checkout"]}"
+    touch .git/index.lock .git/info/sparse-checkout.lock
   `);
   assert.equal(setup.status, 0, setup.stderr);
   assert.ok(!existsSync(join(dir, "crates/ardia-app/src/main.rs")));
-  const success = run(steps[start].run + "\n" + steps[finish].run);
+  writeFileSync(join(dir, "git"), `#!/bin/bash
+if [[ "$1" == sparse-checkout && ! -e retried ]]; then
+  touch retried .git/index.lock .git/info/sparse-checkout.lock
+  exit 142
+fi
+exec "$REAL_GIT" "$@"
+`, { mode: 0o755 });
+  const success = run('export REAL_GIT="$(command -v git)" PATH="$PWD:$PATH"\n' + steps[start].run + "\n" + steps[finish].run);
   assert.equal(success.status, 0, success.stdout + success.stderr);
+  assert.match(success.stdout, /Sparse checkout attempt 1 failed \(142\)/);
   for (const path of ["scripts/ci/gpui-plan.py", "scripts/ci/gpui-tests.py", "crates/ardia-app/src/main.rs"]) {
     assert.ok(existsSync(join(dir, path)), path);
   }

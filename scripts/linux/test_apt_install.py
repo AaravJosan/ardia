@@ -23,7 +23,7 @@ class AptInstallTests(unittest.TestCase):
 set -eu
 echo "$*" >> "$CALLS"
 case " $* " in
-  *" dpkg "*" --auto-deconfigure -i "*) exit "${DPKG_RC:-1}" ;;
+  *" dpkg "*" -i "*) exit "${DPKG_RC:-1}" ;;
   *" --with-source "*)
     if [ "${INTERRUPTED:-}" = yes ]; then echo "E: dpkg was interrupted"; exit 100; fi
     echo "Local archives"
@@ -93,10 +93,12 @@ esac
         self.assertNotIn(" update ", warm)
 
     def test_verified_archives_use_dpkg_and_check_requested_packages(self):
-        self.install("tool")
+        cold = self.install("tool")
+        self.assertIn(" install ", cold)
+        self.assertNotIn("--refuse-downgrade", cold)
         calls = self.install("tool", DPKG_RC="0", ARDIA_APT_NO_DOCS="1")
         self.assertIn("dpkg --force-unsafe-io --path-exclude=/usr/share/doc/*", calls)
-        self.assertIn(f"--auto-deconfigure -i {self.cache}/debs/lib.deb {self.cache}/debs/tool.deb", calls)
+        self.assertIn(f"--auto-deconfigure --refuse-downgrade -i {self.cache}/debs/lib.deb {self.cache}/debs/tool.deb", calls)
         self.assertNotIn("apt-get", calls)
         missing = self.install("tool", DPKG_RC="0", PACKAGE_STATUS="unpacked")
         self.assertLess(missing.index(" dpkg "), missing.index("--with-source"))

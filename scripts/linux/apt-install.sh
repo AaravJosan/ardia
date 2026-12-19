@@ -90,7 +90,7 @@ cache_matches() {
 offline_dpkg_install() {
   [ -z "${ARDIA_APT_CACHE_EXTRA:-}" ] || return 1
   local started=$SECONDS status=0 package
-  { "${package_command[@]}" dpkg "${dpkg_options[@]}" --auto-deconfigure -i "$cache/debs/"*.deb; } >"$log" 2>&1 || status=$?
+  { "${package_command[@]}" dpkg "${dpkg_options[@]}" --auto-deconfigure --refuse-downgrade -i "$cache/debs/"*.deb; } >"$log" 2>&1 || status=$?
   echo "  dpkg offline: $((SECONDS - started)) s (exit $status)"
   [ "$status" = 0 ] || return 1
   for package in "$@"; do
