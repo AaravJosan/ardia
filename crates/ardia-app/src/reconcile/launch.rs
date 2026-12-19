@@ -179,6 +179,26 @@ impl AppCoordinator {
         }
     }
 
+    pub(crate) fn attach_prepared_page(&self, window: &WindowId) {
+        if self
+            .bridge
+            .lock()
+            .prepared_launch
+            .as_ref()
+            .is_none_or(|prepared| prepared.window != *window)
+        {
+            return;
+        }
+        let state = self.store().snapshot();
+        if let Some(engine_window) = self.engine_window(window)
+            && let Some(tab) = state.active_tab(window.as_str())
+            && let Some(profile) = self.engine_profile(&tab.profile_id)
+            && let Some(engine) = self.engine()
+        {
+            self.adopt_launch_tab(&state, tab, engine_window, profile, &engine);
+        }
+    }
+
     pub(super) fn adopt_launch_tab(
         &self,
         state: &BrowserState,

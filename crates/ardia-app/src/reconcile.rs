@@ -638,6 +638,7 @@ impl AppCoordinator {
                     window,
                     ardia_platform::HostWindowHandle::from_ptr(native.as_ptr()),
                 );
+                self.attach_prepared_page(window);
                 self.hold_wanted_pages();
                 self.mark_dirty();
             }

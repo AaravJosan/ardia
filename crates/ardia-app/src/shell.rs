@@ -326,6 +326,7 @@ impl Shell {
             log::debug!("{window}'s engine window closed before it could show");
             return;
         }
+        self.coordinator.attach_prepared_page(&window);
         let background = !self.coordinator.should_focus_browser_window(&window);
         let target = OpenWindowTarget {
             window_id: window.clone(),

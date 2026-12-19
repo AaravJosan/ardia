@@ -439,7 +439,7 @@ fn launch_prepares_only_the_routed_primary_page_and_adopts_once() {
     app.start();
     assert_eq!(app.reconcile_runs(), 1);
     let primary = app.focused_window().unwrap();
-    assert_eq!(opened_windows(&app), [primary]);
+    assert_eq!(opened_windows(&app), std::slice::from_ref(&primary));
     let tab = app.active_tab().unwrap();
     assert!(app.engine_tab(&tab).is_none());
     assert!(mock.live_tabs().is_empty());
@@ -452,8 +452,10 @@ fn launch_prepares_only_the_routed_primary_page_and_adopts_once() {
         })
         .collect::<Vec<_>>();
     assert_eq!(prepared, ["https://link.example/"]);
-    app.pump();
+    app.attach_prepared_page(&primary);
     let adopted = app.engine_tab(&tab).unwrap();
+    assert!(app.bridge.lock().prepared_launch.is_none());
+    app.attach_prepared_page(&primary);
     assert_eq!(mock.live_tabs(), [adopted]);
     app.pump();
     assert_eq!(app.engine_tab(&tab), Some(adopted));
