@@ -3980,17 +3980,21 @@ test("cold launch waits for native URL delivery and owns at most one prepared pa
   assert.deepEqual(sites.sort(), [`${app}/reconcile.rs`, `${app}/reconcile/launch.rs`], "prepare only through the shared coordinator");
 });
 
-function checkFirstPageAttachment(hosted, attached) {
+function checkFirstPageAttachment(hosted, attached, install) {
+  assert.match(install, /coordinator\.note_system_dark\(system_dark\(cx\.window_appearance\(\)\)\);\s*coordinator\.show_windows_before_tabs\(\);\s*coordinator\.start\(\);/, "the launch backdrop needs the system appearance before page binding");
   assert.match(hosted, /self\.coordinator\.attach_prepared_page\(&window\);[\s\S]*?let opened = match kind[\s\S]*?ardia_ui::open_little_ardia_window\([\s\S]*?ardia_ui::open_browser_window\(/, "bind the hosted page before the first layout");
   assert.match(attached, /self\.register_app_window\([\s\S]*?self\.attach_prepared_page\(window\);\s*self\.hold_wanted_pages\(\);/, "bind the app-owned page when the native surface attaches");
 }
 
 test("the first available window surface consumes its prepared page", () => {
-  const hosted = functionBody(maskLiterals(production(read(`${app}/shell.rs`))), "open_browser_window");
+  const shell = maskLiterals(production(read(`${app}/shell.rs`)));
+  const hosted = functionBody(shell, "open_browser_window");
+  const install = functionBody(shell, "install");
   const attached = functionBody(maskLiterals(production(read(`${app}/reconcile.rs`))), "attach_app_window");
-  checkFirstPageAttachment(hosted, attached);
-  assert.throws(() => checkFirstPageAttachment(hosted.replace("attach_prepared_page", "skip"), attached), /first layout/);
-  assert.throws(() => checkFirstPageAttachment(hosted, attached.replace("attach_prepared_page", "skip")), /native surface/);
+  checkFirstPageAttachment(hosted, attached, install);
+  assert.throws(() => checkFirstPageAttachment(hosted, attached, install.replace("note_system_dark", "skip")), /launch backdrop/);
+  assert.throws(() => checkFirstPageAttachment(hosted.replace("attach_prepared_page", "skip"), attached, install), /first layout/);
+  assert.throws(() => checkFirstPageAttachment(hosted, attached.replace("attach_prepared_page", "skip"), install), /native surface/);
   const attach = functionBody(maskLiterals(production(read(`${app}/reconcile/launch.rs`))), "attach_prepared_page");
   assert.match(attach, /prepared\.window != \*window[\s\S]*?self\.adopt_launch_tab\(/);
   assert.doesNotMatch(attach, /\.open_tab\(|\.prepare_launch_tab\(|\.materialize\(|\.warm_spare_renderer/);
