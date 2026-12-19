@@ -42,6 +42,7 @@
   .christmas {
     position: static;
     align-self: flex-start;
-    margin: auto 0 0 8%;
+    font-size: clamp(9.6px, 2.4vw, 13px);
+    margin: auto 0 0;
   }
 }

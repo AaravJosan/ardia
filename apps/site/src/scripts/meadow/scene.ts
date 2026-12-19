@@ -1,4 +1,7 @@
 import { GpuClock, Scaler } from "./budget";
+import { drawIceberg, wakePosition } from "./iceberg";
+import { lakeContact, placeLake, type Lake } from "./lake";
+import { drawSkater, skatePosition } from "./skater";
 import { HolidayProp } from "./holiday";
 import { GrassBrush } from "./brush";
 import { ColorProbe, TextTones } from "./legibility";
@@ -300,6 +303,9 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   let globalDragStyled = false;
   let savedRootCursor = "";
   let savedRootUserSelect = "";
+  let lake: Lake | null = null;
+  let lakeTime = 0;
+  let ripple = { x: 0, z: 0, start: -10 };
   let holiday: HolidayProp[] = [];
   const mobs = new Mobs(reducedMotion, options.winter);
   const charge = options.creeperCharge && !reducedMotion ? new CreeperCharge(hero, () => options.onCreeperBoom?.()) : null;
@@ -1095,6 +1101,12 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     scrollLeft = window.scrollX;
   }
 
+  const applyLake = (program: Program) => {
+    if (!snow) return;
+    if (!lake) return program.vec4("uLake", 0, 0, 0, 0);
+    program.vec4("uLake", lake.x, lake.z, lake.rx, lake.rz).float("uLakeY", lake.y);
+  };
+
   const applyContacts = (program: Program) =>
     program
       .vec4s("uMobs", mobs.contacts, mobs.contactCount)
@@ -1164,7 +1176,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       look.settled = Math.abs(targetX - look.x) + Math.abs(targetY - look.y) < 0.03;
     }
 
-    eye = [look.x * 0.22, CAMERA_HEIGHT + look.y * 0.05 + scroll * 0.85, -scroll * 0.6];
+    eye = [look.x * (snow ? 0.095 : 0.22), CAMERA_HEIGHT + look.y * 0.05 + scroll * 0.85, -scroll * 0.6];
     let yaw = framing.yaw - look.x * degrees(0.75);
     let pitch = framing.pitch + look.y * degrees(0.45) - scroll * degrees(4);
     if (charge) {
@@ -1196,12 +1208,21 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     let mobParts = 0;
     if ((mobGpu || snow) && (framing !== mobFraming || cssWidth !== mobWidth)) {
       mobs.layout(framing, aspect, cssWidth, cssHeight);
+      if (snow) {
+        lake = placeLake(mobs, cssWidth, cssHeight, holiday.length > 0);
+        mobs.setLake(lake?.x ?? 0, lake?.z ?? 0, lake?.rx ?? 0, lake?.rz ?? 0);
+      }
       mobFraming = framing;
       mobWidth = cssWidth;
     }
     if (mobGpu) {
       mobs.step(reducedMotion ? 0 : dt, light.night);
       mobParts = Math.min(MOB_PART_LIMIT, mobs.fill(light.keyDir, Math.max(light.keyColor[0], light.keyColor[1], light.keyColor[2])));
+      if (lake) {
+        if (!reducedMotion) lakeTime += dt;
+        mobParts = drawSkater(mobs, mobParts, lake, lakeTime);
+        mobParts = drawIceberg(mobs, mobParts, lake, lakeTime);
+      }
       for (const prop of holiday) mobParts = prop.draw(mobs, mobParts, project, dt, reducedMotion);
     }
     let creeperParts = 0;
@@ -1306,6 +1327,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       bindTexture(gl, BLADE_SHAPE_UNIT, blades.textures[1]);
     }
     const grass = applyContacts(applyMist(applyShared(programs.grass.use(), light, skySpan)));
+    applyLake(grass);
     snow?.bind(gl, grass, reducedMotion ? 0 : now);
     grass
       .int("uWinter", options.winter ? 1 : 0)
@@ -1344,6 +1366,13 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     bindTexture(gl, 3, g.horizonTex);
     const terrain = applyMist(applyShared(programs.terrain.use(), light, skySpan));
     if (options.winter) applyContacts(terrain);
+    applyLake(terrain);
+    if (lake) {
+      const [sx, sz] = skatePosition(lakeTime);
+      const [ox, oz] = wakePosition(lakeTime);
+      terrain.vec4("uWildlife", sx, sz, ox, oz)
+        .vec4("uRipple", ripple.x, ripple.z, lakeTime - ripple.start, lakeTime);
+    }
     snow?.bind(gl, terrain, reducedMotion ? 0 : now);
     terrain
       .int("uWinter", options.winter ? 1 : 0)
@@ -1517,8 +1546,6 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     ensureSize();
     const started = performance.now();
     render(now, dt, busy);
-    const capture = (window as unknown as { __lgMeadowCapture?: (c: HTMLCanvasElement) => void }).__lgMeadowCapture;
-    if (capture) capture(canvas);
     needsRender = false;
     pacer.rendered(now, interval);
     if (terrainRead) pollTerrainRead(terrainRead);
@@ -1561,6 +1588,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       if (!heroVisible) return pause();
       const now = performance.now();
       if (!isBusy(now)) {
+        if (!windowFocused && document.hasFocus()) windowFocused = true;
         if (restsWhenIdle({ reducedMotion, windowFocused, scrollPending: scrollStale })) return pause();
         const wait = pacer.slot + AMBIENT_FRAME_MS - now - 6;
         if (wait > 0) {
@@ -1615,7 +1643,13 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
 
   const pressSnow = (x: number, y: number) => {
     if (!snow || !viewProj || !inHero(x, y)) return snow?.lift();
-    snow.press(x, y, cssWidth, cssHeight, eye, viewProj, inverseViewProjection, mobs, reducedMotion ? 0 : performance.now());
+    const contact = lake && lakeContact(lake, eye, transformPoint(inverseViewProjection, 2 * x / cssWidth - 1, 1 - 2 * y / cssHeight, -1));
+    if (contact) {
+      snow.lift();
+      if (!reducedMotion && lakeTime - ripple.start > 0.22) ripple = { ...contact, start: lakeTime };
+    } else {
+      snow.press(x, y, cssWidth, cssHeight, eye, viewProj, inverseViewProjection, mobs, reducedMotion ? 0 : performance.now());
+    }
     needsRender = true;
     wake();
   };
@@ -1906,6 +1940,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     const clearEdge = shareBottom && blockBottom - shareBottom <= SHARE_ROW_SLACK ? shareBottom - SHARE_ROW_SLACK : blockBottom;
     const firstScreen = options.contained ? heroHeight : Math.min(heroHeight, window.innerHeight - Math.max(0, heroDocTop));
     const fold = { left: -Infinity, top: firstScreen, right: Infinity, bottom: Infinity };
+    if (snow) mobFraming = null;
     holiday = [...hero.querySelectorAll<HTMLButtonElement>("[data-surprise]")].map((button) => new HolidayProp(button, untransformedBox(button)));
     mobs.setKeepOut([...boxesOf(KEEP_OUT_TITLE), ...copy, fold], column);
     const next = { clear: clearEdge / heroHeight, horizon: (firstScreen * STACKED_HORIZON_SCREEN) / heroHeight };

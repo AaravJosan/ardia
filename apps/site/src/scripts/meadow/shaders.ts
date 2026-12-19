@@ -385,7 +385,15 @@ void main() {
 }
 `;
 
-const TERRAIN_VS = `${HEADER}${COMMON}
+const LAKE = `
+uniform vec4 uLake;
+uniform float uLakeY;
+vec2 lakePoint(vec2 p) {
+  return (p - uLake.xy) / uLake.zw;
+}
+`;
+
+const TERRAIN_VS = `${HEADER}${COMMON}${LAKE}
 layout(location = 0) in vec2 aUv;
 uniform mat4 uViewProj;
 uniform sampler2D uHeightTex;
@@ -396,6 +404,9 @@ out vec3 vWorld;
 void main() {
   vec2 p = terrainWorld(aUv);
   float h = p.y < 60.0 ? meadowHeight(p) : mix(meadowHeight(p), bakedHeight(uHeightTex, aUv), uHillScale);
+  if (uWinter && uLake.z > 0.0) {
+    h = mix(uLakeY, h, smoothstep(1.07, 1.32, length(lakePoint(p))));
+  }
   vWorld = vec3(p.x, h, p.y);
   vUv = aUv;
   gl_Position = uViewProj * vec4(vWorld, 1.0);
@@ -420,7 +431,40 @@ vec2 snowTrack(vec3 world) {
 }
 `;
 
-const TERRAIN_FS = `${HEADER}${COMMON}
+const TERRAIN_FS = `${HEADER}${COMMON}${LAKE}
+uniform vec4 uWildlife;
+uniform vec4 uRipple;
+
+vec3 lakeColor(vec3 snow, vec2 p, vec3 sky, vec3 sun, float shadow) {
+  if (max(abs(p.x), abs(p.y)) > 1.14) return snow;
+  float t = uRipple.w;
+  float bank = length(p) + 0.058 * valueNoise(p * 6.0) + 0.023 * valueNoise(p * 17.0);
+  float channel = p.x + 0.076 * sin(5.2 * p.y) + 0.048 * valueNoise(p * 7.0) + 0.018 * valueNoise(p * 20.0);
+  float sea = smoothstep(0.08, 0.13, channel);
+  float chop = valueNoise(p * vec2(13.0, 48.0) + vec2(t * 0.45, -t * 0.32));
+  float cloud = valueNoise(vec2(3.0, 8.0) * p + vec2(0.08 * t, 0.0));
+  vec3 sheen = sky * uAmbient + uKeyColor * 0.22;
+  vec3 ice = mix(vec3(0.22, 0.50, 0.72), vec3(0.70, 0.90, 0.97), 0.53 + 0.18 * cloud + p.y * 0.21);
+  vec3 water = mix(vec3(0.035, 0.17, 0.29), vec3(0.16, 0.54, 0.66), 0.46 + 0.28 * chop + 0.22 * cloud);
+  vec3 surface = mix(ice, water, sea) * (0.52 * sheen + 0.41 * uAmbient + sun * 0.32);
+  surface += (0.21 + 0.11 * cloud + 0.035 * chop) * sheen;
+  float sparkle = smoothstep(0.64, 0.95, chop) * sea;
+  float wave = length((p - uWildlife.zw) * vec2(1.0, 0.74));
+  sparkle += sea * (1.0 - smoothstep(0.04, 0.35, wave)) * smoothstep(0.50, 0.98, sin(wave * 69.0 - t * 4.5 + chop * 1.8));
+  vec2 lane = (p + vec2(0.37, 0.0)) / vec2(0.38, 0.51);
+  vec2 feet = (uWildlife.xy + vec2(0.37, 0.0)) / vec2(0.38, 0.51);
+  float behind = mod(atan(lane.x + 0.00001, -lane.y) - atan(feet.x, -feet.y) + 6.283185, 6.283185);
+  float cut = abs(abs(length(lane) - 1.0) - 0.048);
+  sparkle += (1.0 - smoothstep(0.009, 0.037, cut)) * (0.10 + 0.32 * smoothstep(3.0, 6.2, behind));
+  float r = length(p - uRipple.xy);
+  float pulse = (1.0 - smoothstep(0.0, 0.15, abs(r - uRipple.z * 0.5))) * (1.0 - smoothstep(0.0, 1.6, uRipple.z));
+  sparkle += pulse * (0.4 + 0.35 * sin(86.0 * r - uRipple.z * 30.0));
+  surface += sheen * sparkle * 0.56;
+  surface *= 1.0 - 0.32 * shadow;
+  float lip = max(smoothstep(0.87, 1.0, bank), 1.0 - smoothstep(0.0, 0.044, abs(channel - 0.086)));
+  surface = mix(surface, snow * 1.2, 0.76 * lip);
+  return mix(surface, snow, smoothstep(0.985, 1.015, bank));
+}
 ${CONTACTS}
 uniform sampler2D uHeightTex;
 uniform sampler2D uMaterialTex;
@@ -515,6 +559,7 @@ void main() {
       vec3 compressed = col * mix(vec3(1.0), vec3(0.61, 0.68, 0.84), pressed);
       col = mix(col, compressed * (1.0 + slopeLight + 0.14 * lip), track.g * uTrackStrength);
     }
+    if (uLake.z > 0.0) col = lakeColor(col, lakePoint(vWorld.xz), skyLight, sun, shadow);
   }
   col = mix(atmosphere(col, vWorld), col, (wDark * 0.8 + wSage * 0.55) * (1.0 - uNight * 0.5));
   col = mix(col, mistPaint(), valleyMist(gl_FragCoord.xy) * 0.82);
@@ -613,7 +658,7 @@ BladeSite bladeSite(vec2 cellIndex, float h1, float h2) {
 }
 `;
 
-const GRASS_VS = `${HEADER}${COMMON}
+const GRASS_VS = `${HEADER}${COMMON}${LAKE}
 layout(location = 0) in vec2 aBlade;
 uniform mat4 uViewProj;
 uniform float uWind;
@@ -679,6 +724,11 @@ void main() {
   if (uWinter) {
     flower = 0.0;
     height *= 0.26 * smoothstep(0.56, 0.77, clump);
+    if (uLake.z > 0.0) {
+      float shore = smoothstep(1.07, 1.32, length(lakePoint(root)));
+      ground = mix(uLakeY - 0.02, ground, shore);
+      height *= shore;
+    }
     if (uTrackStrength > 0.0) {
       vec2 track = snowTrack(vec3(root.x, ground, root.y));
       height *= 1.0 - uTrackStrength * track.g * smoothstep(0.05, 0.38, track.r);
@@ -1115,6 +1165,9 @@ void main() {
     color = mix(base, color, 0.19);
     height *= 0.15;
     grain *= 0.2;
+  } else if (uWinter && creatureAtPixel > 0.5) {
+    color = mix(base, color, 0.38);
+    height *= 0.42;
   }
   height += grain * 0.012;
 
