@@ -2137,6 +2137,8 @@ def focused_test_batches(workspace, packages, harnesses, selectors, *, platform,
     for pkg, selected in selectors.items():
         custom = manifest_custom_harnesses(pkg, root=root) if pkg in allowed else set()
         for target in workspace[pkg]["targets"]:
+            if target.get("test") is False:
+                continue
             name, kinds = target["name"], target["kind"]
             if not focused_target(selected, name):
                 continue
@@ -2150,7 +2152,10 @@ def focused_test_batches(workspace, packages, harnesses, selectors, *, platform,
             elif set(kinds).intersection({"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}):
                 libs.add(pkg)
 
-    unified = libs | set(named) | {pkg for pkg, selected in selectors.items() if selected is None}
+    unified = libs | set(named) | {
+        pkg for pkg, selected in selectors.items()
+        if selected is None and any(target.get("test") is not False for target in workspace[pkg]["targets"])
+    }
     batches = focused_named_batches(workspace, unified, named, include_lib=bool(libs & allowed), platform=platform, root=root)
     for batch, targets in batches.items():
         expected = [pair for pair in harnesses if pair[0] in batch and ("--test", pair[1]) in targets]
