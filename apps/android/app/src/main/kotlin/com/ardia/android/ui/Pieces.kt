@@ -37,14 +37,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ardia.browser.BrowserUrl
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import androidx.compose.ui.platform.LocalDensity
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
 import com.ardia.design.Corners
 
 object Bar {
@@ -110,7 +112,8 @@ fun BarIconButton(
 object FaviconCache {
     private val memory = LruCache<String, ImageBitmap>(128)
     private val missing = HashSet<String>()
-    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<ImageBitmap?>>()
+    private val inFlight = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client by lazy { OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build() }
 
     private fun keyOf(url: String, longestSide: Int): String = if (longestSide > 0) "$url#$longestSide" else url
@@ -120,28 +123,34 @@ object FaviconCache {
     suspend fun load(url: String, longestSide: Int = 0): ImageBitmap? {
         val key = keyOf(url, longestSide)
         cached(url, longestSide)?.let { return it }
-        if (synchronized(missing) { url in missing }) return null
-        val created = CompletableDeferred<ImageBitmap?>()
-        val existing = inFlight.putIfAbsent(key, created)
-        if (existing != null) return existing.await()
-        var loaded: ImageBitmap? = null
-        try {
-            loaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                        if (!response.isSuccessful) return@use null
-                        val bytes = response.body?.bytes() ?: return@use null
-                        if (bytes.size > MOST_BYTES) return@use null
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sampledFor(bytes, longestSide))?.asImageBitmap()
+        if (synchronized(missing) { key in missing }) return null
+        val deferred = inFlight.computeIfAbsent(key) {
+            ioScope.async {
+                try {
+                    var permanentlyMissing = false
+                    val loaded = runCatching {
+                        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                            if (!response.isSuccessful) {
+                                if (response.code in 400..499) permanentlyMissing = true
+                                return@use null
+                            }
+                            val bytes = response.body?.bytes() ?: return@use null
+                            if (bytes.size > MOST_BYTES) return@use null
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sampledFor(bytes, longestSide))?.asImageBitmap()
+                        }
+                    }.getOrNull()
+                    if (loaded != null) {
+                        memory.put(key, loaded)
+                    } else if (permanentlyMissing) {
+                        synchronized(missing) { missing.add(key) }
                     }
-                }.getOrNull()
+                    loaded
+                } finally {
+                    inFlight.remove(key)
+                }
             }
-            if (loaded == null) synchronized(missing) { missing.add(url) } else memory.put(key, loaded)
-        } finally {
-            inFlight.remove(key, created)
-            created.complete(loaded)
         }
-        return loaded
+        return deferred.await()
     }
 
     private fun sampledFor(bytes: ByteArray, longestSide: Int): BitmapFactory.Options? {

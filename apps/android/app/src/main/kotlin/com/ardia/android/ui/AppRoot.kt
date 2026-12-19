@@ -1,6 +1,11 @@
 package com.ardia.android.ui
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -165,6 +170,22 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
     }
     val snackbar = remember { SnackbarHostState() }
     val dismissedCertificates = rememberDismissedCertificates()
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
+        if (spoken.isNotEmpty()) browser.submit(spoken)
+    }
+    val startVoiceSearch: () -> Unit = {
+        try {
+            voiceLauncher.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                },
+            )
+        } catch (_: ActivityNotFoundException) {
+            browser.notice("Voice search is unavailable")
+        }
+    }
     LaunchedEffect(browser) {
         withFrameNanos {}
         NativeTelemetry.reportFirstFrame()
@@ -286,7 +307,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
             }
             MiniPlayerHost(browser, miniPlayer, surface)
             PeekLayer(browser, browsing)
-            search?.let { SearchSheet(browser, it, searchProgress) }
+            search?.let { SearchSheet(browser, it, searchProgress, startVoiceSearch) }
             val tab = selected
             if (pageMenu && tab != null && surface == Surface.Browsing) PageMenuSheet(browser, tab, page)
             linkMenu?.let { LinkMenuSheet(browser, it) }

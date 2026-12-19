@@ -1,13 +1,7 @@
 package com.ardia.android.ui
 
-import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
-import android.content.Intent
-import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -98,14 +92,12 @@ import com.ardia.design.TextRole
 import com.ardia.mobile.CancelToken
 import com.ardia.mobile.RemoteSuggestions
 import com.ardia.mobile.SearchScopeInfo
+import com.ardia.mobile.InputKind
 import com.ardia.mobile.TabOrigin
 import com.ardia.mobile.SettingKey
 import com.ardia.mobile.SuggestOptions
 import com.ardia.mobile.Suggestion
-import com.ardia.mobile.UrlKind
-import com.ardia.mobile.UrlSource
 import com.ardia.mobile.ViewPinnedTile
-import com.ardia.mobile.validateExternalUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -131,7 +123,7 @@ private suspend fun remoteSuggestions(browser: Browser, query: String): RemoteSu
 }
 
 @Composable
-fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<Float, *>) {
+fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<Float, *>, onVoiceSearch: () -> Unit = {}) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -147,7 +139,7 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
         val text = withContext(Dispatchers.IO) { readClipboardQuery(context) }
         val isUrl = if (text != null) {
             withContext(Dispatchers.Default) {
-                runCatching { validateExternalUrl(text, UrlSource.TYPED).kind == UrlKind.Web }.getOrDefault(false)
+                runCatching { browser.store.omnibox.classify(text) is InputKind.Url }.getOrDefault(false)
             }
         } else false
         clipboardText = text
@@ -253,22 +245,6 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
         val active = searchScope
         val url = if (active != null && text.isNotBlank()) browser.store.omnibox.scopedSearchUrl(active, text.trim()) else null
         if (url != null) browser.go(url, TabOrigin.SEARCH) else browser.submit(text)
-    }
-    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
-        if (spoken.isNotEmpty()) submit(spoken)
-    }
-    val startVoice = {
-        try {
-            voiceLauncher.launch(
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                },
-            )
-        } catch (_: ActivityNotFoundException) {
-            browser.notice("Voice search is unavailable")
-        }
     }
     Box(
         Modifier
@@ -446,7 +422,7 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
                             field = TextFieldValue("")
                         }, width = 44.dp)
                     } else {
-                        BarIconButton(ArdiaSymbols.mic, "Voice Search", startVoice, width = 44.dp)
+                        BarIconButton(ArdiaSymbols.mic, "Voice Search", onVoiceSearch, width = 44.dp)
                     }
                 }
             }
