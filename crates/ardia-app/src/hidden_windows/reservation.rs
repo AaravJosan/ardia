@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use ardia_engine::{EngineProfileId, Rect, WindowCommand};
+use ardia_ui::sidebar::pager;
 
 use super::{
     AppCoordinator, HiddenReservation, Purpose,
@@ -27,12 +28,16 @@ impl AppCoordinator {
                 return Err("profile gone".into());
             }
             validate()?;
-            let swiping = self
-                .store()
-                .snapshot()
-                .windows
-                .keys()
-                .any(|window| ardia_ui::sidebar::pager::active(window.as_str()));
+            let swiping = self.store().snapshot().windows.keys().any(|window| {
+                let id = window.as_str();
+                admission::swipe_active(
+                    pager::settling(id),
+                    || {
+                        pager::pager_position(id, now);
+                    },
+                    || pager::active(id),
+                )
+            });
             let defer = admission::defer_creation(&mut was_swiping, swiping);
             let next = self.hidden(|book| {
                 let existing = book.usable(profile, purpose);

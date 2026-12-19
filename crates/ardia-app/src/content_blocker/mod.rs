@@ -1767,9 +1767,9 @@ mod tests {
         app.poll_parked();
         assert!(engine.calls().iter().any(|call| matches!(call,
             MockCall::Profile(id, ProfileCommand::HoldNavigationsUntilRulesetsOf { .. }) if *id == profile)));
-        let settled = start + Duration::from_secs(1);
-        app.set_clock(move || settled);
+        app.set_clock(move || start + Duration::from_millis(40));
         app.poll_parked();
+        assert!(pager::active(window.as_str()));
         let assert_held = || {
             assert!(!engine.calls().iter().any(|call| matches!(
                 call,
@@ -1782,12 +1782,12 @@ mod tests {
             )));
         };
         assert_held();
-        pager::with_pager(window.as_str(), |pager| pager.position(settled));
-        assert!(!pager::active(window.as_str()));
-        app.set_clock(move || settled + Duration::from_secs(1));
+        let settled = start + Duration::from_secs(1);
+        app.set_clock(move || settled);
         app.poll_parked();
+        assert!(!pager::active(window.as_str()));
         assert_held();
-        app.set_clock(move || settled + Duration::from_secs(2));
+        app.set_clock(move || settled + Duration::from_millis(40));
 
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {

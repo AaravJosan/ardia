@@ -15,6 +15,17 @@ pub(super) fn usable<P: Eq>(owner: (P, Purpose), wanted: (P, Purpose), closing: 
     !closing && owner == wanted
 }
 
+pub(super) fn swipe_active(
+    settling: bool,
+    sample: impl FnOnce(),
+    active: impl FnOnce() -> bool,
+) -> bool {
+    if settling {
+        sample();
+    }
+    active()
+}
+
 pub(super) fn defer_creation(was_swiping: &mut bool, swiping: bool) -> bool {
     std::mem::replace(was_swiping, swiping) || swiping
 }
@@ -171,5 +182,39 @@ fn every_five_step_admission_sequence() {
             code /= 10;
             event
         }));
+    }
+}
+
+#[cfg(any(test, kani))]
+fn check_suspended_pager(suspended: bool, held: bool, finished: bool) {
+    let cached = std::cell::Cell::new(suspended || !finished);
+    let observe = || {
+        swipe_active(
+            cached.get(),
+            || cached.set(!finished),
+            || held || cached.get(),
+        )
+    };
+    let mut creating = None;
+    let mut was_swiping = true;
+    for _ in 0..2 {
+        let defer = defer_creation(&mut was_swiping, observe());
+        let result = admit(&mut creating, 1u8, None::<u8>, defer);
+        assert!(result != Admission::Create || (finished && !held));
+    }
+    assert!(creating.is_some() == (finished && !held));
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(3)]
+fn settling_does_not_require_a_render() {
+    check_suspended_pager(kani::any(), kani::any(), kani::any());
+}
+
+#[test]
+fn a_suspended_pager_does_not_starve_cold_profiles() {
+    for flags in 0..8 {
+        check_suspended_pager(flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
     }
 }
