@@ -145,20 +145,25 @@ jobs:
         run: |
           set -euo pipefail
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
           ndk="$(sed -n 's/^ndkVersion=//p' packages/mobile-core/android/core.properties)"
-          (
+          nohup bash -c '
             set -euo pipefail
-            missing=()
-            for pkg in "platforms;android-37.0" "build-tools;37.0.0" "platforms;android-36" "ndk;$ndk"; do
-              dir="$sdk/${pkg//;//}"
-              [ -f "$dir/package.xml" ] || missing+=("$pkg")
-            done
-            if [ "${#missing[@]}" -gt 0 ]; then
-              { yes | "$manager" --licenses > /dev/null || true; }
-              "$manager" --install "${missing[@]}" > /dev/null
-            fi
-          ) >"$RUNNER_TEMP/sdk-install.log" 2>&1 &
+            sdk="$1"; ndk="$2"; log="$3"; rc_file="$4"
+            manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            rc=0
+            {
+              missing=()
+              for pkg in "platforms;android-37.0" "build-tools;37.0.0" "platforms;android-36" "ndk;$ndk"; do
+                dir="$sdk/${pkg//;//}"
+                [ -f "$dir/package.xml" ] || missing+=("$pkg")
+              done
+              if [ "${#missing[@]}" -gt 0 ]; then
+                { yes | "$manager" --licenses > /dev/null || true; }
+                "$manager" --install "${missing[@]}" > /dev/null
+              fi
+            } >"$log" 2>&1 || rc=$?
+            printf "%s\n" "$rc" > "$rc_file"
+          ' _ "$sdk" "$ndk" "$RUNNER_TEMP/sdk-install.log" "$RUNNER_TEMP/sdk-install.rc" </dev/null >/dev/null 2>&1 &
           echo "$!" > "$RUNNER_TEMP/sdk-install.pid"
       - id: prebuilt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -195,9 +200,15 @@ jobs:
         run: |
           set -euo pipefail
           pid="$(cat "$RUNNER_TEMP/sdk-install.pid")"
-          if ! wait "$pid"; then
-            cat "$RUNNER_TEMP/sdk-install.log"
-            exit 1
+          for _ in $(seq 1 300); do
+            [ -f "$RUNNER_TEMP/sdk-install.rc" ] && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          rc="$(cat "$RUNNER_TEMP/sdk-install.rc" 2>/dev/null || echo 1)"
+          if [ "$rc" != 0 ]; then
+            cat "$RUNNER_TEMP/sdk-install.log" 2>/dev/null || true
+            exit "$rc"
           fi
       - id: phonon
         name: Talk to Me's engine (Phonon, built from source or restored)

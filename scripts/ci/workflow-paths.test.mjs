@@ -3063,8 +3063,10 @@ test("Mobile core coalesces main pushes, scopes ios_native without negations, so
   assert.equal(iosRelease["timeout-minutes"], 30);
   const iosRustEnv = iosRelease.steps.find((step) => step.id === "rust-env");
   assert.equal(iosRustEnv.with.cache_prefix, "ios-release-macos-v1");
-  const iosSpmRestore = iosRelease.steps.find((step) => step.uses?.startsWith("actions/cache/restore@") && step.with.key?.startsWith("mobile-core-spm-"));
-  assert.deepEqual(iosSpmRestore.with.path.trim().split("\n"), [".ci/ardia-ui", ".ci/spm"]);
+  const iosSpmRestore = iosRelease.steps.find((step) => step.uses?.startsWith("actions/cache/restore@") && step.with.key?.startsWith("ios-release-spm-"));
+  assert.deepEqual(iosSpmRestore.with.path.trim().split("\n"), [".ci/spm"]);
+  const iosSpmSave = iosRelease.steps.find((step) => step.uses?.startsWith("actions/cache/save@") && step.with.key === "${{ steps.spm.outputs.cache-primary-key }}");
+  assert.deepEqual(iosSpmSave.with.path.trim().split("\n"), [".ci/spm"]);
   const iosArchive = iosRelease.steps.find((step) => step.run?.includes("RELEASE_SPM_CACHE_DIR="));
   assert.ok(iosArchive.run.includes('RELEASE_SPM_CACHE_DIR="$GITHUB_WORKSPACE/.ci/spm"'));
 });
