@@ -113,10 +113,14 @@ fn a_resync_leaves_a_sleeping_tabs_zoom_alone() {
         zoom: 1.5,
     });
     world.pump();
-    world.app.dispatch_quietly(Action::SleepTabs {
-        tabs: vec![tab.clone()],
-    });
+    assert_eq!(
+        world
+            .engine
+            .tab_action(page, ardia_engine::TabAction::Discard),
+        Ok(true)
+    );
     world.pump();
+    assert_eq!(world.app.engine_tab(&tab), Some(page));
     assert!(world.engine.tab_info(page).expect("the page").discarded);
     world
         .engine

@@ -78,11 +78,13 @@ impl World {
         }
     }
 
-    fn page_sets(&mut self, zoom: f64) {
-        if !same(self.engine, zoom) {
-            self.engine = zoom;
-            self.report(zoom);
+    fn page_sets(&mut self, zoom: f64) -> bool {
+        if same(self.engine, zoom) {
+            return false;
         }
+        self.engine = zoom;
+        self.report(zoom);
+        true
     }
 
     fn reconcile(&mut self) -> bool {
@@ -105,8 +107,9 @@ impl World {
                 self.reconcile();
             }
             Step::PageZoom(zoom) => {
-                self.unsent = None;
-                self.page_sets(zoom);
+                if self.page_sets(zoom) {
+                    self.unsent = None;
+                }
             }
             Step::Deliver => {
                 if let Some(zoom) = self.take_report() {
