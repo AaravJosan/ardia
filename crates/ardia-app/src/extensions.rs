@@ -1634,11 +1634,12 @@ impl AppCoordinator {
                 (owner == Some(window)).then(|| prompt.clone())
             })?
         };
+        let icon = self.install_icon(&prompt.request_id, &prompt.icon);
         Some(ardia_ui::host_data::ExtensionInstallView {
             request_id: prompt.request_id,
             name: prompt.name,
             kind: prompt.kind,
-            icon: self.install_icon(&prompt.request_id, &prompt.icon),
+            icon,
             permissions: prompt.permissions,
         })
     }
