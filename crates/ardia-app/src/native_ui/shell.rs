@@ -12,6 +12,8 @@ pub fn move_to_trash(path: &str) -> Trashed {
     platform::move_to_trash(path)
 }
 
+pub const FILE_MANAGER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub type Opening = futures::future::BoxFuture<'static, bool>;
 
 pub fn open_file_path(path: &str) -> Opening {

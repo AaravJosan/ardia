@@ -302,9 +302,11 @@ fn show_items(path: &Path, bus: impl Future<Output = zbus::Result<zbus::Connecti
             .is_ok()
     };
     async_io::block_on(futures_lite::future::or(request, async {
-        let _ =
-            crate::counted::sleep_under("show-items-timeout", std::time::Duration::from_secs(5))
-                .await;
+        let _ = crate::counted::sleep_under(
+            "show-items-timeout",
+            crate::native_ui::shell::FILE_MANAGER_TIMEOUT,
+        )
+        .await;
         false
     }))
 }
