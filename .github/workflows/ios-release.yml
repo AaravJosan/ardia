@@ -411,7 +411,7 @@ jobs:
             packages/mobile-core/ArdiaMobileFFI.xcframework
             packages/mobile-core/Sources/ArdiaMobile/ArdiaMobile.swift
             packages/mobile-core/.inputs-hash
-          key: mobile-core-xcframework-ios-mobile-v1-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/mobile/build-core.sh', 'crates/ardia-mobile/**', 'crates/ardia-mobile-store/**', 'crates/ardia-mobile-sync/**', 'crates/ardia-mobile-ux/**', 'crates/ardia-browsing-core/**', 'crates/ardia-omnibox/**', 'crates/ardia-content-rules/**', 'crates/ardia-theme/**', 'crates/ardia-sync-merge/**', 'crates/ardia-sync-protocol/**', 'crates/ardia-uniffi-bindgen/**', 'packages/core-rs/**', 'packages/core/src/tlds.ts', 'packages/core/src/bangList.json') }}
+          key: mobile-core-xcframework-ios-mobile-v1-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/lib/cargo-path.sh', 'scripts/mobile/build-core.sh', 'crates/ardia-mobile/**', 'crates/ardia-mobile-store/**', 'crates/ardia-mobile-sync/**', 'crates/ardia-mobile-ux/**', 'crates/ardia-browsing-core/**', 'crates/ardia-omnibox/**', 'crates/ardia-content-rules/**', 'crates/ardia-theme/**', 'crates/ardia-sync-merge/**', 'crates/ardia-sync-protocol/**', 'crates/ardia-uniffi-bindgen/**', 'packages/core-rs/**', 'packages/core/src/tlds.ts', 'packages/core/src/bangList.json') }}
       - id: cas-key
         env:
           PREBUILT_KEY: ${{ steps.prebuilt.outputs.cache-primary-key }}
