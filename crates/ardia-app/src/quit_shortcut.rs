@@ -5,6 +5,9 @@ use ardia_state::windows::ToastKind;
 use crate::coordinator::AppCoordinator;
 
 pub const QUIT_AGAIN_MS: i64 = 2_000;
+pub const HINT_PAINT_SLACK_MS: i64 = 250;
+pub const SECOND_PRESS_MS: i64 =
+    QUIT_AGAIN_MS + ardia_ui::popovers::toast_motion::LEAVE_MS + HINT_PAINT_SLACK_MS;
 pub const QUIT_AGAIN_HINT: &str = "Press {keys} again to quit";
 pub use ardia_ui::quit_shortcut::{HELD_SHORTCUT_PRESS, SHORTCUT_PRESS};
 
@@ -24,7 +27,7 @@ impl QuitPresses {
         if self.armed_until.take().is_some_and(|until| now <= until) {
             return QuitPress::Again;
         }
-        self.armed_until = Some(now + QUIT_AGAIN_MS);
+        self.armed_until = Some(now + SECOND_PRESS_MS);
         QuitPress::First
     }
 
@@ -60,6 +63,7 @@ impl AppCoordinator {
             .and_then(|_| crate::approval_notices::notice_window(&state))
             .zip(ardia_ui::keybindings::hint(&state, Command::Quit.id()));
         let Some((window, keys)) = hint_in else {
+            self.quit_presses.lock().disarm();
             return self.request_quit_from_user();
         };
         let press = self.quit_presses.lock().press(now);
@@ -91,11 +95,15 @@ mod tests {
     fn a_second_press_inside_the_window_quits_and_a_late_one_asks_again() {
         let mut presses = QuitPresses::default();
         assert_eq!(presses.press(1_000), QuitPress::First);
-        assert_eq!(presses.press(1_000 + QUIT_AGAIN_MS), QuitPress::Again);
+        assert_eq!(
+            presses.press(1_000 + QUIT_AGAIN_MS + ardia_ui::popovers::toast_motion::LEAVE_MS),
+            QuitPress::Again,
+            "a press while the hint fades out still counts"
+        );
 
         assert_eq!(presses.press(5_000), QuitPress::First);
-        assert_eq!(presses.press(5_001 + QUIT_AGAIN_MS), QuitPress::First);
-        assert_eq!(presses.press(5_002 + QUIT_AGAIN_MS), QuitPress::Again);
+        assert_eq!(presses.press(5_001 + SECOND_PRESS_MS), QuitPress::First);
+        assert_eq!(presses.press(5_002 + SECOND_PRESS_MS), QuitPress::Again);
     }
 
     #[test]

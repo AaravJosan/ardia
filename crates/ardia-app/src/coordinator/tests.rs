@@ -1459,10 +1459,11 @@ fn a_late_second_quit_press_hints_again_and_other_quits_still_ask() {
     let warnings = crate::close_warnings::WarningCaptureGuard::new();
     let (app, window) = warned_quit_shortcut_app();
 
+    let late = crate::quit_shortcut::SECOND_PRESS_MS + 1;
     app.quit_shortcut_pressed_at(false, 0);
-    app.quit_shortcut_pressed_at(false, QUIT_AGAIN_MS + 1);
+    app.quit_shortcut_pressed_at(false, late);
     assert!(!quits(&app));
-    let late_hint = vec![Some(2 * QUIT_AGAIN_MS + 1)];
+    let late_hint = vec![Some(late + QUIT_AGAIN_MS)];
     assert_eq!(
         quit_hints(&app, &window),
         late_hint,
@@ -1471,7 +1472,7 @@ fn a_late_second_quit_press_hints_again_and_other_quits_still_ask() {
 
     app.request_quit_from_user();
     assert!(warnings.take_reply().is_some(), "a menu quit still asks");
-    app.quit_shortcut_pressed_at(false, QUIT_AGAIN_MS + 2);
+    app.quit_shortcut_pressed_at(false, late + 1);
     assert!(
         !quits(&app),
         "a pending quit question isn't answered by the shortcut"
@@ -1541,6 +1542,33 @@ fn the_quit_shortcut_keeps_the_download_question_when_downloads_are_running() {
     app.take_effects();
     app.quit_shortcut_pressed_at(false, 0);
     assert_eq!(download_questions(&app), [(1, true)]);
+}
+
+#[test]
+fn a_declined_quit_question_leaves_no_second_press_armed() {
+    let warnings = crate::close_warnings::WarningCaptureGuard::new();
+    let (app, window) = warned_quit_shortcut_app();
+    app.quit_shortcut_pressed_at(false, 0);
+    app.follow_key_utility(Some(ardia_ui::UtilityWindowKind::Settings));
+    app.quit_shortcut_pressed_at(false, 100);
+    let declined = crate::close_warnings::WarningAnswer {
+        confirmed: false,
+        suppressed: false,
+        dismissed: false,
+    };
+    warnings
+        .take_reply()
+        .expect("asked")
+        .send(declined)
+        .unwrap();
+    app.poll_parked();
+    app.follow_key_utility(None);
+    app.quit_shortcut_pressed_at(false, 200);
+    assert!(
+        !quits(&app),
+        "the press before the question no longer counts"
+    );
+    assert_eq!(quit_hints(&app, &window).len(), 1);
 }
 
 #[test]
