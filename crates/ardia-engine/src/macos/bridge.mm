@@ -3937,14 +3937,14 @@ extern "C" bool ardia_bridge_close_foreign_window(void *window) {
 namespace {
 
 id MenuCommandArg(NSMenuItem *item, NSDictionary *command) {
+  id arg = command[@"arg"] ?: NSNull.null;
   NSEvent *event = NSApp.currentEvent;
+  if (![command[@"command"] isEqual:@"quit"] || event.type != NSEventTypeKeyDown || item.keyEquivalent.length == 0) return arg;
   const NSEventModifierFlags chord = NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption;
   const bool sameKey =
       [event.charactersIgnoringModifiers.lowercaseString isEqualToString:item.keyEquivalent.lowercaseString];
-  const bool pressedKeyEquivalent = item.keyEquivalent.length > 0 && event.type == NSEventTypeKeyDown &&
-                                    ((event.modifierFlags & chord) != 0 || sameKey);
-  if (pressedKeyEquivalent && [command[@"command"] isEqual:@"quit"]) return event.isARepeat ? @"heldShortcut" : @"shortcut";
-  return command[@"arg"] ?: NSNull.null;
+  if ((event.modifierFlags & chord) == 0 && !sameKey) return arg;
+  return event.isARepeat ? @"heldShortcut" : @"shortcut";
 }
 
 }

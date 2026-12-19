@@ -774,7 +774,11 @@ impl X11Client {
                                     events.push(last_keymap_change_event);
                                 }
 
-                                last_key_release = Some(event);
+                                crate::fast::x11_held_keys::hold_release(
+                                    &mut last_key_release,
+                                    event,
+                                    &mut events,
+                                );
                             }
                             Event::KeyPress(key_press) => {
                                 if let Some(last_keymap_change_event) =
@@ -1343,7 +1347,10 @@ impl X11Client {
                 }
             }
             Event::FocusIn(event) | Event::FocusOut(event)
-                if crate::fast::x11_focus::is_inferior(event.detail) => {}
+                if crate::fast::x11_focus::is_inferior(event.detail) =>
+            {
+                self.0.borrow_mut().fast_held_keys.forget();
+            }
             Event::FocusIn(event) => {
                 let Some(window) = self.get_window(event.event) else {
                     if let Some((window, id)) = self.native_view_owner(event.event) {
@@ -1363,6 +1370,7 @@ impl X11Client {
                 self.enable_ime();
             }
             Event::FocusOut(event) => {
+                self.0.borrow_mut().fast_held_keys.forget();
                 let window = self.get_window(event.event)?;
                 if event.detail == xproto::NotifyDetail::INFERIOR && window.native_views.has_views()
                 {
@@ -1370,7 +1378,6 @@ impl X11Client {
                 }
                 window.set_active(false);
                 let mut state = self.0.borrow_mut();
-                state.fast_held_keys.forget();
                 // Set last scroll values to `None` so that a large delta isn't created if scrolling is done outside the window (the valuator is global)
                 reset_all_pointer_device_scroll_positions(&mut state.pointer_device_states);
                 state.keyboard_focused_window = None;
@@ -1450,7 +1457,7 @@ impl X11Client {
             Event::KeyPress(event) => {
                 let window = self.get_window(event.event)?;
                 let mut state = self.0.borrow_mut();
-                let is_held = state.fast_held_keys.pressed(event.detail);
+                let is_held = state.fast_held_keys.pressed(event.detail, event.time);
 
                 let modifiers = modifiers_from_state(event.state);
                 state.modifiers = modifiers;
