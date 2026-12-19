@@ -1,7 +1,7 @@
 use super::*;
 use ardia_state::ids::IdGen;
 
-fn mac(launch: &str) -> (Arc<BrowserStore>, ardia_state::WindowId) {
+pub(crate) fn mac(launch: &str) -> (Arc<BrowserStore>, ardia_state::WindowId) {
     let store = Arc::new(crate::test_fixtures::fresh_store(IdGen::with_launch(
         launch,
     )));
@@ -18,7 +18,7 @@ fn mac(launch: &str) -> (Arc<BrowserStore>, ardia_state::WindowId) {
     (store, window)
 }
 
-fn shared_group(
+pub(crate) fn shared_group(
     store: &BrowserStore,
     window: &ardia_state::WindowId,
     links: &[(&str, &str)],
@@ -260,6 +260,3 @@ fn reconciling_a_shared_folder_keeps_an_inactive_kept_empty_tab() {
     assert!(state.groups[&group].tab_ids.contains(&kept));
     assert_eq!(links_in(&store, &group).len(), 1);
 }
-
-#[cfg(target_os = "macos")]
-mod macos;

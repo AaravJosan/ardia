@@ -62,7 +62,7 @@ pub const DROPDOWN_RIGHT: f32 = 9.0;
 pub const DROPDOWN_GAP: f32 = 9.0;
 pub const SITE_CONTROLS_GLYPH: f32 = icon_button::TOOLBAR.glyph;
 pub const SITE_CONTROLS_BOX: f32 = icon_button::L.box_size;
-pub const FOOTER_EDGE: f32 = 14.0;
+pub const FOOTER_EDGE: f32 = ardia_theme::layout::command_bar::FOOTER_EDGE;
 pub const FOOTER_ABOVE: f32 = 10.0;
 pub const FOOTER_HERO_ABOVE: f32 = 5.5;
 pub const GO_BEFORE: f32 = 8.0;
@@ -858,6 +858,26 @@ pub fn hero_bar(c: &Chrome, bar: Rect, covered: bool) -> AnyElement {
         .into_any_element()
 }
 
+fn dropped_files_land(
+    c: &Chrome,
+    panel: &CommandPanel,
+) -> Option<crate::window::file_drop::FileDrop> {
+    use crate::window::file_drop::FileDrop;
+    let installs = crate::sidebar::drag::installs_dropped_extensions(c);
+    if panel.is_hero() {
+        return panel
+            .hero_tab
+            .as_ref()
+            .map(|tab| FileDrop::new_tab_page(tab, installs));
+    }
+    match &panel.new_tab {
+        Some(ardia_state::windows::NewTabTarget::Into(tab)) => {
+            Some(FileDrop::command_bar(tab, installs))
+        }
+        _ => None,
+    }
+}
+
 pub fn command_panel(c: &Chrome, panel: &CommandPanel) -> AnyElement {
     let variant = panel.variant;
     let frame = panel_frame(c, variant, panel.list_shown());
@@ -904,6 +924,9 @@ pub fn command_panel(c: &Chrome, panel: &CommandPanel) -> AnyElement {
                 .when(pose.scale < 1.0, |this| this.scale(pose.scale))
         })
         .when_some(clip, |this, clip| this.h(px(clip.h)).overflow_hidden())
+        .when_some(dropped_files_land(c, panel).filter(|_| live), |this, to| {
+            crate::window::page_overlays::takes_tab_drops(this, c, to)
+        })
         .when(live, |this| {
             this.occlude()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1054,6 +1077,15 @@ mod tests {
             );
             assert_eq!(hero[0].blur_radius, px(2.0));
             assert!((hero[1].color.a - 0.04).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn go_and_command_bar_share_the_bottom_corner_center() {
+        for variant in [Variant::Hero, Variant::Panel, Variant::Floating] {
+            let inset = if variant.hero() { HERO_INSET } else { 0.0 };
+            let edge = HAIRLINE + inset + footer_edge(variant.hero());
+            assert_eq!(panel_radius(variant), edge + pill_height::BAR / 2.0);
         }
     }
 

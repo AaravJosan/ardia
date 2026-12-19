@@ -63,6 +63,7 @@ pub mod sync;
 pub mod sync_api;
 pub use ardia_sync_merge as sync_engine;
 pub mod sync_writes;
+pub mod tab_map;
 pub mod tab_share;
 pub mod tabs;
 pub mod telemetry_hooks;
@@ -71,6 +72,7 @@ pub mod tidy;
 pub mod tile_letters;
 pub mod unread;
 pub mod windows;
+pub mod zoom;
 
 pub use actions::{
     Action, ActionError, ChangeSet, GroupPatch, NewTab, Outcome, PageUpdate, ProfilePatch, Topics,
@@ -84,3 +86,6 @@ pub use model::Millis;
 pub use persistence::{DataDir, PersistError};
 pub use state::BrowserState;
 pub use store::{BrowserStore, Interest, Subscription, Update, UpdateStamp};
+
+#[cfg(kani)]
+mod proofs;

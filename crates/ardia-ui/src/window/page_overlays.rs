@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ardia_state::omnibox::local_file::is_local_file_url;
 use ardia_state::omnibox::url::{to_app_url, url_for_display};
 use ardia_state::{Action, BrowserState, TabId, WindowId};
 use ardia_theme::layout::panel;
@@ -35,11 +36,19 @@ use crate::window::place_at::PlaceAt;
 pub struct PageOverlay {
     pub status: Option<String>,
     pub status_at_top: bool,
-    pub crashed: bool,
+    pub gone: Option<PageGone>,
     pub unresponsive: bool,
     pub handoff: Option<HandoffCard>,
     pub agent: bool,
     pub cursor: Option<(i32, i32)>,
+}
+
+pub const RESTART_ARDIA: &str = "restartArdia";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageGone {
+    Crashed,
+    LaunchFailed { can_restart: bool },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -180,6 +189,7 @@ pub enum PaneOverlayMsg {
     },
     ShowFullHistory,
     Reload(TabId),
+    RestartArdia,
     Unresponsive {
         tab: TabId,
         exit: bool,
@@ -394,19 +404,7 @@ pub fn fit_left(want: f32, room: f32, width: f32) -> f32 {
 pub const MAX_DROPPED_TABS: usize = 50;
 
 pub fn file_url(path: &std::path::Path) -> Option<String> {
-    let text = path.to_str()?;
-    if !text.starts_with('/') || text.starts_with("//") {
-        return None;
-    }
-    let mut out = String::from("file://");
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-._~!$&'()*+,;=:@".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    Some(out)
+    ardia_state::omnibox::local_file::local_file_url_of_path(path.to_str()?)
 }
 
 pub fn dropped_urls(paths: &[std::path::PathBuf]) -> Vec<String> {
@@ -525,13 +523,13 @@ pub fn dropped_file_entries(paths: &[std::path::PathBuf]) -> Vec<DroppedEntry> {
         .iter()
         .take(MAX_DROPPED_TABS)
         .filter_map(|path| {
+            let url = file_url(path)?;
             if is_link_file(path) {
                 return read_link_file(path).map(DroppedEntry::Url);
             }
-            path.exists()
-                .then(|| file_url(path))
-                .flatten()
-                .map(DroppedEntry::File)
+            std::fs::metadata(path)
+                .is_ok_and(|meta| meta.is_file())
+                .then_some(DroppedEntry::File(url))
         })
         .collect()
 }
@@ -582,69 +580,49 @@ pub fn dropped_inputs(entries: &[DroppedEntry]) -> Vec<String> {
         .collect()
 }
 
-fn is_local_file_url(url: &str) -> bool {
-    url.get(..8)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:///"))
-        && url[8..].chars().next().is_some_and(|c| c != '/')
-}
-
 pub fn is_crx_input(input: &str) -> bool {
     is_local_file_url(input) && input.to_ascii_lowercase().ends_with(".crx")
 }
 
-fn drop_files_on_new_tab(
-    paths: &[std::path::PathBuf],
-    tab: &TabId,
-    emit: &Emit,
-    window: &mut gpui::Window,
-    cx: &mut gpui::App,
-) {
-    let paths = paths.to_vec();
-    let tab = tab.clone();
-    let emit = emit.clone();
-    window
-        .spawn(cx, async move |cx| {
-            let inputs = cx
-                .background_executor()
-                .spawn(async move { dropped_inputs(&dropped_file_entries(&paths)) })
-                .await;
-            cx.update(|window, cx| {
-                emit.send(
-                    Msg::PaneOverlay(PaneOverlayMsg::DropOnNewTab { tab, inputs }),
-                    window,
-                    cx,
-                )
-            })
-        })
-        .detach();
-}
-
-pub fn new_tab_drop_area(body: AnyElement, tab: &TabId, emit: &Emit) -> AnyElement {
-    let files_emit = emit.clone();
-    let files_tab = tab.clone();
-    let items_emit = emit.clone();
-    let items_tab = tab.clone();
-    div()
-        .size_full()
-        .on_drop(move |paths: &gpui::ExternalPaths, window, cx| {
-            drop_files_on_new_tab(paths.paths(), &files_tab, &files_emit, window, cx)
-        })
-        .on_drop(move |items: &gpui::ExternalItems, window, cx| {
-            if !items.paths().is_empty() {
-                return drop_files_on_new_tab(items.paths(), &items_tab, &items_emit, window, cx);
-            }
-            let inputs = dropped_inputs(&dropped_entries(items, true));
-            items_emit.send(
-                Msg::PaneOverlay(PaneOverlayMsg::DropOnNewTab {
-                    tab: items_tab.clone(),
-                    inputs,
-                }),
-                window,
-                cx,
-            )
-        })
+pub fn new_tab_drop_area(body: AnyElement, c: &Chrome, tab: &TabId) -> AnyElement {
+    takes_new_tab_drops(div().size_full(), c, tab)
         .child(body)
         .into_any_element()
+}
+
+pub fn takes_new_tab_drops<E: InteractiveElement>(element: E, c: &Chrome, tab: &TabId) -> E {
+    let installs = crate::sidebar::drag::installs_dropped_extensions(c);
+    takes_tab_drops(
+        element,
+        c,
+        crate::window::file_drop::FileDrop::new_tab_page(tab, installs),
+    )
+}
+
+pub fn takes_tab_drops<E: InteractiveElement>(
+    element: E,
+    c: &Chrome,
+    to: crate::window::file_drop::FileDrop,
+) -> E {
+    let items_to = to.clone();
+    let items_emit = c.emit.clone();
+    element
+        .on_drop(crate::window::file_drop::window_drop(to, c.emit))
+        .on_drop(move |items: &gpui::ExternalItems, window, cx| {
+            if !items.paths().is_empty() {
+                return crate::window::file_drop::open_dropped_files(
+                    items.paths(),
+                    items_to.clone(),
+                    &items_emit,
+                    window,
+                    cx,
+                );
+            }
+            let inputs = dropped_inputs(&dropped_entries(items, true));
+            if let Some(msg) = items_to.landing_message(inputs) {
+                items_emit.send(msg, window, cx);
+            }
+        })
 }
 
 pub fn neighbour_tab(order: &[TabId], active: Option<&TabId>, delta: i32) -> Option<TabId> {
@@ -1017,6 +995,7 @@ impl PaneOverlays {
                 return Some("showHistory");
             }
             PaneOverlayMsg::Reload(tab) => host.send(HostCommand::RecoverCrashedPage(tab)),
+            PaneOverlayMsg::RestartArdia => host.run_app_command(window.clone(), RESTART_ARDIA),
             PaneOverlayMsg::StopProgramControl => host.stop_program_control(),
             PaneOverlayMsg::DismissControlPill => {
                 self.control.dismissed(now);
@@ -1035,7 +1014,7 @@ impl PaneOverlays {
             PaneOverlayMsg::DropOnNewTab { tab, inputs } => {
                 let listed = state
                     .tab(tab.as_str())
-                    .filter(|listed| listed.url.is_empty())?;
+                    .filter(|listed| listed.shows_new_tab())?;
                 let mut urls = inputs.into_iter().filter(|input| !is_crx_input(input));
                 let first = urls.next()?;
                 host.send(HostCommand::Navigate(window.clone(), tab.clone(), first));
@@ -1114,8 +1093,8 @@ impl PaneOverlays {
                 self.status.opacity(now),
             ));
         }
-        if overlay.crashed {
-            out.push(crashed_page(c, page, tab));
+        if let Some(gone) = overlay.gone {
+            out.push(crashed_page(c, page, tab, gone));
         } else if overlay.unresponsive {
             out.push(unresponsive_dialog(c, page, tab));
         }
@@ -1257,8 +1236,39 @@ fn pane_corners(div: gpui::Div, c: &Chrome) -> gpui::Div {
     }
 }
 
-fn crashed_page(c: &Chrome, page: Rect, tab: &TabId) -> AnyElement {
+fn crashed_page(c: &Chrome, page: Rect, tab: &TabId, gone: PageGone) -> AnyElement {
     let p = c.p;
+    let (selector, title, body, retry) = match gone {
+        PageGone::LaunchFailed { can_restart } => (
+            "sad-tab-launch-failed",
+            crate::i18n::t("Ardia couldn't open this page"),
+            if can_restart {
+                crate::i18n::t("Restarting Ardia usually fixes this.")
+            } else {
+                crate::i18n::t("Quitting and reopening Ardia usually fixes this.")
+            },
+            PushButton::new("sad-tab-try-again", "Try Again", p),
+        ),
+        PageGone::Crashed => (
+            "sad-tab",
+            crate::i18n::t("This tab needs to reload"),
+            crate::i18n::t("Something went wrong with this tab. Reloading often fixes it."),
+            PushButton::new("sad-tab-reload", "Reload", p),
+        ),
+    };
+    let retry = retry.on_click(
+        c.emit
+            .click(Msg::PaneOverlay(PaneOverlayMsg::Reload(tab.clone()))),
+    );
+    let actions = if gone == (PageGone::LaunchFailed { can_restart: true }) {
+        let restart = PushButton::new("sad-tab-restart", "Restart Ardia", p)
+            .kind(ButtonKind::Primary)
+            .on_click(c.emit.click(Msg::PaneOverlay(PaneOverlayMsg::RestartArdia)));
+        let row = div().flex().flex_wrap().justify_center().gap(px(space::M));
+        row.child(retry).child(restart).into_any_element()
+    } else {
+        retry.kind(ButtonKind::Primary).into_any_element()
+    };
     pane_corners(
         div()
             .place_at(page)
@@ -1270,7 +1280,7 @@ fn crashed_page(c: &Chrome, page: Rect, tab: &TabId) -> AnyElement {
             .p(px(space::XXXL)),
         c,
     )
-    .debug_selector(|| "sad-tab".into())
+    .debug_selector(move || selector.into())
     .child(
         div()
             .w(px(44.0))
@@ -1286,7 +1296,7 @@ fn crashed_page(c: &Chrome, page: Rect, tab: &TabId) -> AnyElement {
             .apply(div())
             .mb(px(space::S))
             .text_color(p.text)
-            .child(crate::i18n::t("This tab needs to reload")),
+            .child(title),
     )
     .child(
         div()
@@ -1295,18 +1305,9 @@ fn crashed_page(c: &Chrome, page: Rect, tab: &TabId) -> AnyElement {
             .text_size(px(crate::primitives::tokens::type_size::body()))
             .text_center()
             .text_color(p.text_secondary)
-            .child(crate::i18n::t(
-                "Something went wrong with this tab. Reloading often fixes it.",
-            )),
+            .child(body),
     )
-    .child(
-        PushButton::new("sad-tab-reload", "Reload", p)
-            .kind(ButtonKind::Primary)
-            .on_click(
-                c.emit
-                    .click(Msg::PaneOverlay(PaneOverlayMsg::Reload(tab.clone()))),
-            ),
-    )
+    .child(actions)
     .into_any_element()
 }
 
@@ -2528,6 +2529,39 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_at_a_path_the_url_guard_refuses_is_never_read() {
+        let dir = scratch_dir("refused-shortcut");
+        let shortcut = dir.join("Shortcut.url");
+        std::fs::write(
+            &shortcut,
+            b"[InternetShortcut]\r\nURL=https://shortcut.test/\r\n",
+        )
+        .unwrap();
+        assert_eq!(
+            dropped_file_entries(std::slice::from_ref(&shortcut)),
+            vec![DroppedEntry::Url("https://shortcut.test/".into())],
+            "a local shortcut still opens its address"
+        );
+        let doubled_slash = format!("/{}", shortcut.display());
+        let refused = [
+            r"\\server\share\Shortcut.url",
+            r"\\?\UNC\server\share\Shortcut.url",
+            "Shortcut.url",
+        ]
+        .into_iter()
+        .chain(cfg!(unix).then_some(doubled_slash.as_str()))
+        .map(std::path::PathBuf::from);
+        for path in refused {
+            assert_eq!(
+                dropped_file_entries(std::slice::from_ref(&path)),
+                Vec::new(),
+                "{path:?} is read only after it passes the local path check"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn dropped_files_become_file_urls() {
         let paths = vec![
             std::path::PathBuf::from("/Users/me/My File#1.html"),
@@ -2655,6 +2689,25 @@ mod tests {
             placed_in: overlays.placement,
         });
         overlays
+    }
+
+    #[test]
+    fn history_loses_its_owner_once_and_never_reopens_on_return() {
+        let layout = layout_of(EffectiveLayout::Sidebar, 1.0, 0.0);
+        let owner = TabId::from("tab");
+        let other = TabId::from("other");
+        for mut path in 0..81 {
+            let mut overlays = opened_in(HistoryPlacement::of(&layout));
+            let mut open = true;
+            for _ in 0..4 {
+                let active = [None, Some(&owner), Some(&other)][path % 3];
+                path /= 3;
+                let lost = active != Some(&owner);
+                assert_eq!(overlays.close_history_of(active), open && lost);
+                open &= !lost;
+                assert_eq!(overlays.history_open(), open);
+            }
+        }
     }
 
     #[test]

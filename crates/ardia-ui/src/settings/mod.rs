@@ -12,6 +12,7 @@ pub mod indicator_previews;
 #[cfg(test)]
 mod keyword_phrase_table;
 pub mod keyword_phrases;
+mod leaving_key;
 pub(crate) mod memo;
 pub mod mini_window;
 mod navigation;
@@ -198,7 +199,7 @@ pub struct SettingsWindowView {
     pub(crate) menu_focus: FocusHandle,
     pub(crate) menu_scroll: gpui::ScrollHandle,
     pub(crate) menu_active: Option<usize>,
-    menu_return: Option<FocusHandle>,
+    pub(crate) menu_return: Option<FocusHandle>,
     pub(crate) system: rows::System,
     pub(crate) login: Option<crate::host::LoginItemState>,
     pub(crate) popup: Entity<fitted_menu::Popup>,
@@ -356,6 +357,7 @@ impl SettingsWindowView {
                 this.sync_theme_key_look(cx);
                 if !window.is_window_active() {
                     this.stop_recording(cx);
+                    this.close_menus_left_open(window, cx);
                 } else {
                     this.refresh_system();
                 }
@@ -387,6 +389,7 @@ impl SettingsWindowView {
         let host_link = HostLink::new(
             host.host_signal(),
             HostTopics::SYNC
+                | HostTopics::APP_ICONS
                 | HostTopics::PLUGINS
                 | HostTopics::PEOPLE
                 | HostTopics::UPDATES
@@ -924,6 +927,10 @@ impl SettingsWindowView {
     }
 
     fn on_host_data(&mut self, topics: HostTopics, window: &mut Window, cx: &mut Context<Self>) {
+        if topics == HostTopics::APP_ICONS {
+            cx.notify();
+            return;
+        }
         let blocker = self.host.content_blocker();
         let blocker_changed = blocker != self.last_blocker;
         self.last_blocker = blocker;
@@ -943,7 +950,9 @@ impl SettingsWindowView {
         }
         self.sync_status = self.host.sync_status();
         subpages::close_password_sheet_when_locked(self, window, cx);
-        sync_sheets::refresh(self, cx);
+        if sync_sheets::refresh(self, cx) && sync_sheets::close_menu(self, window, cx) {
+            window.focus(&self.focus, cx);
+        }
         self.refresh_system();
         cx.notify();
     }

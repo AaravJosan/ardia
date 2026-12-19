@@ -9,7 +9,7 @@ final class PopoverTestApp: NSApplication {
   lazy var anchor = AnchorWindow(
     contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
     styleMask: [.titled], backing: .buffered, defer: false)
-  lazy var selected: NSWindow? = anchor
+  var selected: NSWindow?
   override var keyWindow: NSWindow? { selected }
   var events: [String] = []
 }
@@ -100,13 +100,139 @@ struct NativePopoverProbe {
     }
   }
 
+  static func checkDownloadHistory(_ window: NSWindow) {
+    let items = (0..<240).map { (index: Int) -> DownloadItem in
+      DownloadItem(
+        id: String(index), name: "Report \(index).pdf", status: "2 MB", path: "", identity: nil,
+        progress: index == 0 ? Float(0.5) : nil, paused: false, blocked: false, done: index != 0,
+        exists: true, downloading: index == 0)
+    }
+    for count in [7, 8] {
+      let active = items.prefix(count).map { item in
+        DownloadItem(
+          id: item.id, name: item.name, status: item.status, path: "", identity: nil,
+          progress: 0.5, paused: false, blocked: false, done: false, exists: true, downloading: true)
+      }
+      let body = DownloadsBody(items: active, clearable: true, clear: "clear", all: "all")
+      let panel = DownloadsPanel(body: body, press: { _ in }, secondary: { _ in })
+      window.contentViewController = panel.makeController(glass: false)
+      window.contentView!.layoutSubtreeIfNeeded()
+      precondition(DownloadsPanel.rowsBuiltBeforeShowing <= count, "built active downloads twice")
+    }
+    let body = DownloadsBody(items: items, clearable: true, clear: "clear", all: "all")
+    var actions: [String] = []
+    let panel = DownloadsPanel(body: body, press: { actions.append($0) }, secondary: { _ in })
+    let controller = panel.makeController(glass: false)
+    window.contentViewController = controller
+    window.level = NSWindow.Level(rawValue: -1000000)
+    window.alphaValue = 0
+    window.orderBack(nil)
+    defer { window.orderOut(nil) }
+    func descendants<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+      if let match = view as? T { return [match] }
+      return view.subviews.flatMap { descendants(type, in: $0) }
+    }
+    let scroll = descendants(NSScrollView.self, in: controller.view).first!
+    let document = scroll.documentView!
+    func shownRows() -> [DownloadRow] {
+      controller.view.layoutSubtreeIfNeeded()
+      let rows = descendants(DownloadRow.self, in: document)
+      let squashed = rows.filter { $0.frame.height < $0.fittingSize.height - 0.5 }
+      precondition(squashed.isEmpty, "squashed \(squashed.count) download rows below their fitting height")
+      precondition(rows.count <= 16, "laid out \(rows.count) download rows for one screen")
+      return rows.filter { !$0.visibleRect.isEmpty }
+    }
+    var drained = false
+    DispatchQueue.main.async { drained = true }
+    while !drained { RunLoop.main.run(mode: .default, before: .distantFuture) }
+    let first = shownRows()
+    precondition(first.contains { $0.accessibilityLabel() == "Report 0.pdf, 2 MB" })
+    var updated = items
+    updated[0] = DownloadItem(
+      id: "0", name: "Report 0.pdf", status: "3 MB", path: "", identity: nil,
+      progress: 0.75, paused: false, blocked: false, done: false, exists: true, downloading: true)
+    precondition(panel.refresh(with: DownloadsBody(items: updated, clearable: true, clear: "clear", all: "all")))
+    precondition(descendants(NSProgressIndicator.self, in: document).first?.doubleValue == 0.75)
+    document.scrollToEndOfDocument(nil)
+    let last = shownRows().first { $0.accessibilityLabel() == "Report 239.pdf, 2 MB" }!
+    let point = last.convert(NSPoint(x: 30, y: last.bounds.midY), to: nil)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      window.sendEvent(NSEvent.mouseEvent(
+        with: type, location: point, modifierFlags: [], timestamp: 1,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+        clickCount: 1, pressure: 1)!)
+    }
+    precondition(actions == ["open:239"], "last row actions: \(actions)")
+    withExtendedLifetime(panel) {}
+  }
+
   static func main() {
     let app = PopoverTestApp.shared as! PopoverTestApp
     app.setActivationPolicy(.prohibited)
+    precondition(app.keyWindow == nil)
     precondition(!app.anchor.isVisible)
+    app.selected = app.anchor
+    checkDownloadHistory(AnchorWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 300, height: 458),
+      styleMask: [.borderless], backing: .buffered, defer: false))
     checkDownloadGestures(AnchorWindow(
       contentRect: NSRect(x: 0, y: 0, width: 300, height: 150),
       styleMask: [.borderless], backing: .buffered, defer: false))
+    precondition(PopoverHost.isValidAnchor([10, 20, 30, 40]))
+    precondition(!PopoverHost.isValidAnchor([]))
+    precondition(!PopoverHost.isValidAnchor([10, 20, 30]))
+    precondition(!PopoverHost.isValidAnchor([10, 20, 30, 40, 50]))
+    precondition(!PopoverHost.isValidAnchor([.nan, 20, 30, 40]))
+    precondition(!PopoverHost.isValidAnchor([10, .infinity, 30, 40]))
+    precondition(!PopoverHost.isValidAnchor([10, 20, -.infinity, 40]))
+
+    let validBounds = NSRect(x: 0, y: 0, width: 900, height: 600)
+    precondition(PopoverHost.isFiniteRect(validBounds))
+    precondition(PopoverHost.isFiniteRect(NSRect(x: -50, y: -20, width: 10, height: 10)))
+    precondition(!PopoverHost.isFiniteRect(.zero))
+    precondition(!PopoverHost.isFiniteRect(NSRect(x: 0, y: 0, width: 0, height: 10)))
+    precondition(!PopoverHost.isFiniteRect(NSRect(x: 0, y: 0, width: 10, height: 0)))
+    precondition(!PopoverHost.isFiniteRect(NSRect(x: 0, y: 0, width: -10, height: 10)))
+    precondition(!PopoverHost.isFiniteRect(NSRect(x: CGFloat.nan, y: 0, width: 10, height: 10)))
+    precondition(!PopoverHost.isFiniteRect(NSRect(x: 0, y: CGFloat.infinity, width: 10, height: 10)))
+    precondition(!PopoverHost.isFiniteRect(NSRect(x: 0, y: 0, width: CGFloat.infinity, height: 10)))
+
+    let validAnchor = [10.0, 20.0, 30.0, 30.0]
+    precondition(PopoverHost.canReposition(
+      isShown: true, hasPopoverWindow: true, anchorWindowVisible: true, hasViewWindow: true,
+      viewBounds: validBounds, anchor: validAnchor))
+    precondition(!PopoverHost.canReposition(
+      isShown: false, hasPopoverWindow: true, anchorWindowVisible: true, hasViewWindow: true,
+      viewBounds: validBounds, anchor: validAnchor))
+    precondition(!PopoverHost.canReposition(
+      isShown: true, hasPopoverWindow: false, anchorWindowVisible: true, hasViewWindow: true,
+      viewBounds: validBounds, anchor: validAnchor))
+    precondition(!PopoverHost.canReposition(
+      isShown: true, hasPopoverWindow: true, anchorWindowVisible: false, hasViewWindow: true,
+      viewBounds: validBounds, anchor: validAnchor))
+    precondition(!PopoverHost.canReposition(
+      isShown: true, hasPopoverWindow: true, anchorWindowVisible: true, hasViewWindow: false,
+      viewBounds: validBounds, anchor: validAnchor))
+    precondition(!PopoverHost.canReposition(
+      isShown: true, hasPopoverWindow: true, anchorWindowVisible: true, hasViewWindow: true,
+      viewBounds: .zero, anchor: validAnchor))
+    precondition(!PopoverHost.canReposition(
+      isShown: true, hasPopoverWindow: true, anchorWindowVisible: true, hasViewWindow: true,
+      viewBounds: NSRect(x: 0, y: 0, width: CGFloat.nan, height: 600), anchor: validAnchor))
+    precondition(!PopoverHost.canReposition(
+      isShown: true, hasPopoverWindow: true, anchorWindowVisible: true, hasViewWindow: true,
+      viewBounds: validBounds, anchor: [10, .nan, 30, 30]))
+
+    let sampleRect = NSRect(x: 100, y: 100, width: 30, height: 30)
+    precondition(PopoverHost.adjustedAnchor(sampleRect, visibleFrame: .zero) == sampleRect)
+    precondition(PopoverHost.adjustedAnchor(
+      sampleRect, visibleFrame: NSRect(x: 0, y: 0, width: -100, height: 900)) == sampleRect)
+    precondition(PopoverHost.adjustedAnchor(
+      sampleRect, visibleFrame: NSRect(x: 0, y: 0, width: CGFloat.infinity, height: 900)) == sampleRect)
+    let nanRect = NSRect(x: CGFloat.nan, y: 100, width: 30, height: 30)
+    precondition(PopoverHost.adjustedAnchor(
+      nanRect, visibleFrame: NSRect(x: 0, y: 0, width: 1440, height: 900)).origin.x.isNaN)
+
     for origin in [CGFloat(0), -1440, 1920] {
       let frame = NSRect(x: origin, y: 0, width: 1440, height: 900)
       for (x, expected) in [(22, 48), (48, 48), (540, 540), (1392, 1392), (1418, 1392)] {

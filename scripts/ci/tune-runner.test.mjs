@@ -177,6 +177,19 @@ test("tune-runner.sh detects Windows CPU fallback and skips Linux sysctls", () =
   );
 });
 
+test("only ephemeral host installs opt into the apt speedups", () => {
+  for (const workflow of ["gpui", "linux", "rust"]) {
+    const { jobs } = YAML.parse(readFileSync(join(REPO, `.github/workflows/${workflow}.yml`), "utf8"));
+    for (const [id, job] of Object.entries(jobs)) {
+      for (const step of job.steps ?? []) {
+        if (!step.run?.includes("scripts/linux/apt-install.sh")) continue;
+        assert.equal(step.env?.ARDIA_APT_EATMYDATA, id.startsWith("release-") ? undefined : "1", `${workflow} ${id}`);
+        assert.doesNotMatch(step.run, /sudo LD_PRELOAD=|export -f sudo|apt-bin\./);
+      }
+    }
+  }
+});
+
 test("GPUI Linux jobs isolate eatmydata from tests, smoke, release, and ASan", () => {
   const load = (name) => YAML.parse(readFileSync(join(REPO, ".github/workflows", name), "utf8"));
   const eatmydataValues = (job) =>
@@ -189,7 +202,6 @@ test("GPUI Linux jobs isolate eatmydata from tests, smoke, release, and ASan", (
   const tune = shards.steps.findIndex((step) => step.uses === "./.github/actions/tune-runner");
   const install = shards.steps[tune + 1];
   assert.equal(install.name, "Start Linux runtime packages");
-  assert.match(install.run, /sudo LD_PRELOAD="\$\{LD_PRELOAD%%:\*\}"/);
   assert.match(install.run, /echo "LD_PRELOAD=" >> "\$GITHUB_ENV"/);
   for (const name of ["Portable tests and harnesses", "Linux shadow knockout"]) {
     assert.ok(shards.steps.findIndex((step) => step.name === name) > tune + 1);
@@ -205,7 +217,6 @@ test("GPUI Linux jobs isolate eatmydata from tests, smoke, release, and ASan", (
     const cache = steps.findIndex((step) => step.id === "apt-cache");
     assert.ok(cache >= 0 && start > cache);
     assert.equal(steps[start - 1].uses, "./.github/actions/tune-runner");
-    assert.match(steps[start].run, /sudo LD_PRELOAD="\${LD_PRELOAD%%:\*}"/);
     assert.match(steps[start].run, /echo "LD_PRELOAD=" >> "\$GITHUB_ENV"/);
     const wait = steps.findIndex((step) => isInstall ? step.id === "install" : step.name === "Wait for runtime and display tools");
     assert.ok(wait > start);
@@ -246,4 +257,37 @@ test("tune-runner composite action resolves the script from github.workspace so 
   const action = readFileSync(join(REPO, ".github/actions/tune-runner/action.yml"), "utf8");
   assert.match(action, /working-directory: \$\{\{ github\.workspace \}\}/);
   assert.match(action, /"\$GITHUB_WORKSPACE\/scripts\/ci\/tune-runner\.sh"/);
+});
+
+test("Linux setup joins apt after Node setup and propagates package failures before sandbox and workspace steps", (t) => {
+  const { steps } = YAML.parse(readFileSync(join(REPO, ".github/actions/linux-setup/action.yml"), "utf8")).runs;
+  const start = steps.findIndex((step) => step.id === "packages");
+  const wait = steps.findIndex((step) => step.name === "Wait for Ubuntu packages");
+  const overlap = steps.slice(start + 1, wait);
+  assert.deepEqual(overlap.map((step) => step.uses.split("@")[0]), ["pnpm/action-setup", "actions/setup-node"]);
+  assert.ok(overlap.every((step) => step.if === "inputs.install_node == 'true'"));
+  assert.ok(wait < steps.findIndex((step) => step.name === "Sandbox"));
+  assert.ok(wait < steps.findIndex((step) => step.name === "Workspace"));
+  assert.equal(steps[start].env.ARDIA_APT_EATMYDATA, "1");
+  assert.match(steps[start].env.ARDIA_APT_CACHE_READ_ONLY, /steps\.apt-cache\.outputs\.cache-hit == 'true' \|\| github\.event_name == 'pull_request'/);
+  const dir = mkdtempSync(join(tmpdir(), "linux-setup-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "scripts/linux"), { recursive: true });
+  writeFileSync(join(dir, "scripts/linux/apt-install.sh"), '#!/bin/bash\necho "$@"\nexit "$APT_RC"\n', { mode: 0o755 });
+  for (const installNode of ["true", "false"]) {
+    for (const rc of [0, 42]) {
+      const output = join(dir, "output");
+      writeFileSync(output, "");
+      const env = { ...process.env, RUNNER_TEMP: dir, GITHUB_OUTPUT: output, PACKAGES: "clang curl", INSTALL_NODE: installNode, APT_RC: String(rc) };
+      const run = (script) => spawnSync("bash", ["-c", script], { cwd: dir, env, encoding: "utf8", timeout: 10000 });
+      let result = run(steps[start].run);
+      if (installNode === "true") {
+        assert.equal(result.status, 0, result.stderr);
+        env.DIR = readFileSync(output, "utf8").trim().slice("dir=".length);
+        result = run(steps[wait].run);
+      }
+      assert.equal(result.status, rc, result.stderr);
+      assert.equal(result.stdout.trim(), "clang curl");
+    }
+  }
 });
