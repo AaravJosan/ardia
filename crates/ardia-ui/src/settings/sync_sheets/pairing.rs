@@ -1,5 +1,5 @@
 use super::*;
-use crate::primitives::controls::text_field_box;
+use crate::primitives::controls::text_field;
 use crate::sync_api::{PairingSlotView, relay_url};
 
 #[derive(Default)]
@@ -268,11 +268,10 @@ pub(super) fn sheet(view: &SettingsWindowView, cx: &gpui::App) -> AnyElement {
         ))
         .when(!waiting, |this| {
             this.child(
-                text_field_box(&p, pairing.error.is_some())
+                text_field(pairing.input.as_ref(), &p, pairing.error.is_some())
                     .debug_selector(|| "sync-pairing-field".into())
                     .mt(px(space::L))
-                    .font_family(crate::look::mono_font())
-                    .child(div().flex_1().min_w_0().children(pairing.input.clone())),
+                    .font_family(crate::look::mono_font()),
             )
         })
         .children(pairing.error.as_ref().map(|error| {

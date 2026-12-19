@@ -4,10 +4,11 @@ import ArdiaShell
 import SwiftUI
 
 struct HistoryList: View {
+  let query: String
+
   @Environment(AppModel.self) private var app
   @Environment(LibraryStore.self) private var store
   @State private var visits: [HistoryVisit]?
-  @State private var query = ""
 
   var body: some View {
     Group {
@@ -15,7 +16,6 @@ struct HistoryList: View {
         if visits.isEmpty {
           if query.isEmpty {
             ContentUnavailableView("No History", systemImage: "clock", description: Text("Pages you visit here and on your Mac show up here."))
-              .preference(key: LibraryEmptyKey.self, value: true)
           } else {
             ContentUnavailableView.search(text: query)
           }
@@ -36,7 +36,6 @@ struct HistoryList: View {
         Color.clear
       }
     }
-    .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search History")
     .task(id: query) {
       if !query.isEmpty {
         do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
@@ -73,7 +72,7 @@ struct HistoryRow: View {
         }
       }
     }
-    .tint(.primary)
+    .buttonStyle(.ardiaRow)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text("\(visit.displayTitle), \(visit.host), \(time), \(visit.fromThisDevice ? String(localized: "This iPhone") : String(localized: "Another Device"))"))
     .accessibilityAddTraits(.isButton)

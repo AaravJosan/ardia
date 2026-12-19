@@ -45,14 +45,33 @@ nonisolated public struct GlassClarity: Hashable, Sendable {
     return 0
   }
 
+  func shadeOpacity(dark: Bool, reduceTransparency: Bool) -> Double {
+    guard !reduceTransparency else { return 0 }
+    let strength = 1 - abs(value - Self.standard.value) / Self.standard.value
+    return (dark ? 0.28 : 0.08) * strength
+  }
+
   public func veilColor(dark: Bool) -> Color {
     (dark ? Color.black : Color.white).opacity(veil)
   }
+
+  public func chrome(reduceTransparency: Bool) -> GlassClarity {
+    reduceTransparency ? .standard : self
+  }
+}
+
+extension EnvironmentValues {
+  @Entry public var glassClarity: GlassClarity = .standard
 }
 
 public enum GlassTokens {
   public static let barMergeSpacing: CGFloat = 12
   public static let deckHeaderSpacing: CGFloat = 8
+  public static let incognitoClearTint = RGBA(red: 28, green: 29, blue: 34, alpha: 0.719)
+  public static let searchFieldTint = SchemeColor(light: RGBA(.black, alpha: 0.06), dark: RGBA(.white, alpha: 0.10))
+  public static let searchPanelTint = Color.black.opacity(0.14)
+  public static let searchPanelCloud = SchemeColor(light: RGBA(.white, alpha: 0.44), dark: RGBA(.black, alpha: 0.34))
+  public static let searchBackdropShade = Color.black.opacity(0.16)
 
   public static func glass(
     clarity: GlassClarity = .standard,
@@ -61,8 +80,41 @@ public enum GlassTokens {
     incognito: Bool
   ) -> Glass {
     var glass = clarity.glass
-    if let tint, !incognito { glass = glass.tint(tint.color) }
+    if incognito, clarity.value > GlassClarity.standard.value {
+      glass = glass.tint(incognitoClearTint.color)
+    } else if let tint, !incognito {
+      glass = glass.tint(tint.color)
+    }
     return glass.interactive(interactive)
+  }
+}
+
+private struct ChromeGlassClarity: ViewModifier {
+  let stored: Double
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+  func body(content: Content) -> some View {
+    content.environment(\.glassClarity, GlassClarity(stored).chrome(reduceTransparency: reduceTransparency))
+  }
+}
+
+private struct ClarityVeil<S: Shape>: ViewModifier {
+  let clarity: GlassClarity
+  let isShown: Bool
+  let shape: S
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+  func body(content: Content) -> some View {
+    let dark = scheme == .dark
+    let shade = clarity.shadeOpacity(dark: dark, reduceTransparency: reduceTransparency)
+    content.background {
+      shape
+        .fill(clarity.veilColor(dark: dark))
+        .background(Color.black.opacity(shade), in: shape)
+        .opacity(isShown ? 1 : 0)
+        .allowsHitTesting(false)
+    }
   }
 }
 
@@ -70,10 +122,12 @@ private struct MaterializedGlass<S: Shape>: ViewModifier {
   let isShown: Bool
   let handedOff: Bool
   let glass: Glass
+  let clarity: GlassClarity
   let shape: S
 
   func body(content: Content) -> some View {
     content
+      .modifier(ClarityVeil(clarity: clarity, isShown: isShown && !handedOff, shape: shape))
       .glassEffect(isShown && !handedOff ? glass : .identity, in: shape)
       .transaction(value: handedOff) { $0.animation = nil }
       .animation(Motion.glassMaterialize, value: isShown)
@@ -100,8 +154,23 @@ private struct IncognitoGlassScheme: ViewModifier {
 }
 
 extension View {
-  public func materializedGlass(_ isShown: Bool, _ glass: Glass = .regular, in shape: some Shape, handedOff: Bool = false) -> some View {
-    modifier(MaterializedGlass(isShown: isShown, handedOff: handedOff, glass: glass, shape: shape))
+  public func materializedGlass(
+    _ isShown: Bool,
+    _ glass: Glass = .regular,
+    in shape: some Shape,
+    handedOff: Bool = false,
+    clarity: GlassClarity = .standard
+  ) -> some View {
+    modifier(MaterializedGlass(isShown: isShown, handedOff: handedOff, glass: glass, clarity: clarity, shape: shape))
+  }
+
+  public func clarityGlass(_ glass: Glass, clarity: GlassClarity = .standard, in shape: some Shape) -> some View {
+    modifier(ClarityVeil(clarity: clarity, isShown: true, shape: shape))
+      .glassEffect(glass, in: shape)
+  }
+
+  public func chromeGlassClarity(_ stored: Double) -> some View {
+    modifier(ChromeGlassClarity(stored: stored))
   }
 
   public func handedOff(_ handedOff: Bool) -> some View {

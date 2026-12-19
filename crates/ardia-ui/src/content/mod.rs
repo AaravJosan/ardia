@@ -2,6 +2,8 @@ pub mod auto_hide;
 pub mod developer_bar;
 pub mod drag_card;
 pub mod find_bar;
+pub mod held_viewport;
+pub mod load_color;
 pub mod load_fill;
 pub mod nav_buttons;
 pub mod pane_drag;

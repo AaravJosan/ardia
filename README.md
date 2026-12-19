@@ -91,8 +91,17 @@ Not WebKit. Not Electron. Every window is Chrome’s own, so sites, extensions a
 
 <p align="center">
   It’s 156 MB and one drag into Applications.<br>
-  Not on a Mac? Watch › Custom › Releases up top and GitHub tells you when it is.
+  Find builds for other platforms on the <a href="https://ardia.dev/downloads/">downloads page</a>.
 </p>
+
+## Install on Linux
+
+On [NixOS](nix/README.md) (x86-64), run `nix run github:ardia-browser/ardia` for Stable or
+`nix run github:ardia-browser/ardia#nightly` for Nightly.
+
+On [Arch Linux and Omarchy](https://ardia.dev/docs/linux#arch-linux) (x86-64), add Ardia's signed Stable or Nightly
+repository to get `ardia-bin` with your system updates. See the [Linux install guide](https://ardia.dev/docs/linux)
+for Debian, Ubuntu, Fedora, openSUSE, Flatpak, AppImage and the tarball.
 
 ---
 
@@ -121,9 +130,6 @@ packages/
 
 ## Run it
 
-Linux and Windows builds are paused until they run on the GPUI app (#5416); releases before that shipped a Linux
-`.deb`, `.rpm`, Flatpak, AppImage, tarball and Arch package, and a Windows installer, from the release page.
-
 The macOS app requires Xcode 26+ (for the Metal toolchain) and the Rust toolchain pinned in `rust-toolchain.toml`
 (rustup installs it on the first build). The scripts and the Linux and Windows UI need Node 24 (pinned in `.nvmrc`)
 and pnpm 12.
@@ -133,11 +139,11 @@ matching your checkout's macOS engine key (`engine/engine-key.sh --platform maco
 only) and checks it against `packages/ardiacore/prebuilt-engines.tsv`. Passkeys and saved cards need our team ID and
 won't work in a build signed by anyone else.
 
-To change the engine itself (anything under `engine/`), build it from source: Chrome's framework from our patched
-Chromium tree in `~/chromium-build` (Chromium 158.0.8127.88 with the patch series in `engine/patches`;
-`spec/engine/build.md` › "Rebuilding", then `engine/chromium/apply.sh`,
-`engine/ardiacore/apply.sh` and `autoninja -C out/Release_GN_arm64 chrome_framework`; the first build takes about 2
-hours), and build the app with `--local-engine`.
+To change the engine itself (anything under `engine/`), change it in-branch, check the patch series with
+`scripts/engine/series-zero-fuzz.py --platform all`, and let Engine CI build it (`.agents/guides/engine.md`). Pull
+requests build `mac-arm64`, `linux-x64` and `win-x64`; `scripts/engine/fetch-ci-engine.sh --pr <n> --install` adopts
+the pull request's Mac engine for your next app build. The Chromium and Helium versions are pinned in
+`engine/patches/build/env.sh`.
 
 Build and launch the app on its own data:
 
@@ -198,8 +204,7 @@ Only math and colour values are reused. No Dia images, fonts or binaries are cop
 - **Chromium runs the process.** The app runs inside Chrome's run loop (`NSApp` is Chrome's
   `BrowserCrApplication`), and each tab is a real Chrome tab whose `WebContents` view is hosted in a GPUI window.
   `crates/ardia-engine` compiles the bridge against ArdiaCore's public header, so the app and the engine ship together.
-- **Mac only until the GPUI port reaches Linux and Windows.** The legacy web UI was retired
-  in favor of GPUI. The Linux and Windows engines still build on CI. Legacy desktop releases are maintained on
+- **Desktop UI.** GPUI replaced the legacy web UI. Legacy desktop releases are maintained on
   [release/legacy-desktop](https://github.com/ardia-browser/ardia/tree/release/legacy-desktop).
 
 ## Status

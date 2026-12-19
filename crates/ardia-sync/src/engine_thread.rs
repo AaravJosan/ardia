@@ -8,7 +8,9 @@ use parking_lot::{Condvar, Mutex};
 
 use super::commits::{Live, Step};
 use super::scope_sync::note_session_writes;
-use super::{COMPUTER, Inner, QUIT_WAIT, RELAY_KEY_SUPERSEDED, Schedule, SyncEngine, Unlock};
+use super::{
+    COMPUTER, Inner, NextWake, QUIT_WAIT, RELAY_KEY_SUPERSEDED, Schedule, SyncEngine, Unlock,
+};
 
 impl SyncEngine {
     pub fn start_loop(self: &Arc<Self>) {
@@ -189,8 +191,9 @@ fn run_loop(
             schedule.due = None;
             schedule.running = true;
             let force = std::mem::take(&mut schedule.force_passwords);
-            let reconcile = std::mem::take(&mut schedule.reconcile);
-            schedule.again = false;
+            let reconcile =
+                std::mem::take(&mut schedule.due_kind) == crate::vault_parallel::DueKind::Reconcile;
+            schedule.next_wake = NextWake::None;
             (me, force, reconcile)
         };
         me.ensure_relay_stream();
@@ -199,18 +202,8 @@ fn run_loop(
         }
         me.cycle(false, job);
         let mut schedule = schedule_lock.lock();
-        schedule.running = false;
         let enabled = me.inner.try_lock().is_none_or(|i| i.doc.lock().enabled);
-        if enabled && schedule.due.is_none() && !schedule.stop {
-            let immediate = std::mem::take(&mut schedule.again);
-            let delay = if immediate {
-                Duration::ZERO
-            } else {
-                me.idle_cycle_delay()
-            };
-            schedule.reconcile = !immediate;
-            schedule.due = Some(Instant::now() + delay);
-        }
+        schedule.finish_run_with_delay(enabled, Instant::now(), Some(me.idle_cycle_delay()));
         wake.notify_all();
         drop(schedule);
         drop(me);

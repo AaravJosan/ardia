@@ -144,11 +144,10 @@ impl Relay {
         Err(err)
     }
 
-    fn try_ws_fast_pull(
-        &self,
-        scope_tag: &str,
-        known_ids: &std::collections::HashSet<String>,
-    ) -> Option<PullResult> {
+    fn try_ws_fast_pull<F>(&self, scope_tag: &str, is_known: &F) -> Option<PullResult>
+    where
+        F: Fn(&str) -> bool,
+    {
         if !self.ws_connected() {
             return None;
         }
@@ -171,7 +170,7 @@ impl Relay {
             let (seq, (file_id, bytes)) = mirror.ws_pending.pop_first()?;
             cursor = seq;
             mirror.files.insert(seq, file_id.clone());
-            if !known_ids.contains(&file_id) {
+            if !is_known(&file_id) {
                 fetched.push((file_id, bytes));
             }
         }
@@ -185,7 +184,14 @@ impl Relay {
         scope_tag: &str,
         known_ids: &std::collections::HashSet<String>,
     ) -> Result<PullResult, RelayError> {
-        if let Some(fast) = self.try_ws_fast_pull(scope_tag, known_ids) {
+        self.pull_scope_with(scope_tag, |id| known_ids.contains(id))
+    }
+
+    pub fn pull_scope_with<F>(&self, scope_tag: &str, is_known: F) -> Result<PullResult, RelayError>
+    where
+        F: Fn(&str) -> bool,
+    {
+        if let Some(fast) = self.try_ws_fast_pull(scope_tag, &is_known) {
             return Ok(fast);
         }
         let (mut since, mut epoch, mut working) = {
@@ -227,7 +233,7 @@ impl Relay {
                         working.floor_seq = floor;
                         working.files.retain(|&seq, _| seq > floor);
                         working.snapshot_id = Some(snap_id.clone());
-                        if !known_ids.contains(&snap_id) {
+                        if !is_known(&snap_id) {
                             let bytes = self.get_blob(scope_tag, &snap_id)?;
                             fetched.push((snap_id, bytes));
                         }
@@ -246,7 +252,7 @@ impl Relay {
             }
             working.snapshot_id = reply.snapshot_id.clone();
             if let Some(snap_id) = reply.snapshot_id.as_ref()
-                && !known_ids.contains(snap_id)
+                && !is_known(snap_id)
                 && !fetched.iter().any(|(id, _)| id == snap_id)
             {
                 let bytes = self.get_blob(scope_tag, snap_id)?;
@@ -255,7 +261,7 @@ impl Relay {
             for op in &reply.ops {
                 working.files.insert(op.server_seq, op.file_id.clone());
                 since = since.max(op.server_seq);
-                if known_ids.contains(&op.file_id) {
+                if is_known(&op.file_id) {
                     continue;
                 }
                 let cached = self

@@ -170,12 +170,11 @@ pub(super) fn phrase_sheet(
         .mt(px(space::S - PHRASE_COUNT_LIFT))
         .flex()
         .child(
-            div()
+            TextRole::Caption
+                .apply(div())
                 .debug_selector(|| "sync-phrase-error".into())
                 .flex_1()
                 .min_w_0()
-                .text_size(px(type_size::caption()))
-                .line_height(px(line_height::caption()))
                 .text_color(if error.is_some() {
                     p.destructive
                 } else {
@@ -290,7 +289,8 @@ pub fn remote_profile_row(view: &SettingsWindowView, profile: &RemoteProfile) ->
     );
     shown.icon = profile.icon.clone();
     let id = profile.sync_id.clone();
-    row(
+    keyed_row(
+        remote_profile_row_id(profile),
         &p,
         Some(crate::profiles::profile_badge(
             view.host.as_ref(),

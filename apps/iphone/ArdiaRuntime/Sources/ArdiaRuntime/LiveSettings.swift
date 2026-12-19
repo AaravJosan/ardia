@@ -39,6 +39,8 @@ public final class LiveSettings: SettingsServices {
   public private(set) var listRefusal: String?
   public var offers: SettingsOffers
   public var notifications = NotificationsState()
+  public let themes: (any ThemeMaker)? = LiveThemeMaker()
+  @ObservationIgnored public var macTheme: (Bool) -> SavedTheme? = { _ in nil }
 
   @ObservationIgnored private let runtime: CoreRuntime
   @ObservationIgnored private let coordinator: SyncCoordinator
@@ -86,6 +88,7 @@ public final class LiveSettings: SettingsServices {
     var next: [SettingsKey: SettingsValue] = [:]
     for (key, core) in keys { next[key] = SettingsBridge.appValue(settings.get(key: core), for: key) }
     if next != values { values = next }
+    UserDefaults.standard.set(bool(.pageSummaries), forKey: SettingsKey.pageSummaries.rawValue)
   }
 
   public func value(_ key: SettingsKey) -> SettingsValue {
@@ -106,6 +109,7 @@ public final class LiveSettings: SettingsServices {
     case .searchEngine, .searchSuggestions: runtime.configureOmnibox(client, customEngines: runtime.syncView?.search?.customEngines ?? [])
     case .blockingAds, .blockingTrackers, .blockingCookieBanners: hooks.refreshBlocking()
     case .nightShade: hooks.nightShadeChanged()
+    case .pageSummaries: UserDefaults.standard.set(bool(.pageSummaries), forKey: SettingsKey.pageSummaries.rawValue)
     default: break
     }
   }
@@ -123,12 +127,14 @@ public final class LiveSettings: SettingsServices {
     let devices = (coordinator.view?.devices ?? []).filter { !$0.isCurrent }.map { device in
       SyncDeviceRow(
         id: device.id, name: device.name, kind: Self.kind(device),
-        lastSeen: device.lastSeen.map { Date(unixMilliseconds: $0).formatted(.relative(presentation: .named)) })
+        lastSeen: device.lastSeen.map { Date(unixMilliseconds: $0).formatted(.relative(presentation: .numeric, unitsStyle: .narrow)) })
     }
     return SyncSummary(
       isEnabled: coordinator.isEnabled,
       attention: Self.attention(coordinator.health),
-      statusText: Self.status(coordinator.health, pending: coordinator.pending),
+      statusText: coordinator.isHeldByLegacyInbox && coordinator.isEnabled
+        ? String(localized: "Sync paused. Ardia will retry pending history changes from before the update.")
+        : Self.status(coordinator.health, pending: coordinator.pending),
       hasOversized: false,
       deviceName: coordinator.deviceName,
       folderName: coordinator.pairing?.folderName,
@@ -209,7 +215,13 @@ public final class LiveSettings: SettingsServices {
 
   var ruleInputs: [CoreFilterList] {
     let selected = Set(selectedLists)
-    var inputs = bundledLists.filter(selected.contains).map { CoreFilterList(id: $0, source: .bundled) }
+    var inputs = BuiltInBlockRules.inputs(
+      bundled: bundledLists,
+      selected: selected,
+      adsEnabled: bool(.blockingAds),
+      trackersEnabled: bool(.blockingTrackers),
+      cookieBannersEnabled: bool(.blockingCookieBanners)
+    )
     for entry in customLists.entries where selected.contains(entry.id) {
       if let text = customLists.ruleTexts[entry.id] { inputs.append(CoreFilterList(id: entry.id, source: .filters(text: text))) }
     }
@@ -229,7 +241,26 @@ public final class LiveSettings: SettingsServices {
     return ""
   }
 
-  public var trustedHosts: [String] { SettingsBridge.hosts(raw(.blockingExemptHosts)) }
+  public var trustedHosts: [String] {
+    access(keyPath: \.trustedHosts)
+    return SettingsBridge.hosts(raw(.blockingExemptHosts))
+  }
+
+  @discardableResult public func setTrustedHosts(_ hosts: [String]) -> Bool {
+    let ok = withMutation(keyPath: \.trustedHosts) {
+      setRaw(.blockingExemptHosts, SettingsBridge.hostsValue(hosts))
+    }
+    if ok { hooks.refreshBlocking() }
+    return ok
+  }
+
+  public var siteEntries: [String: SiteEntry] { sites.sites }
+
+  public func updateSite(_ host: String, _ change: (inout SiteEntry) -> Void) {
+    let before = sites.entry(for: host, isPrivate: false)
+    sites.update(host, isPrivate: false, change)
+    if sites.entry(for: host, isPrivate: false).nightShade != before.nightShade { hooks.nightShadeChanged() }
+  }
 
   public var sitePermissions: [SitePermissionRow] {
     var byHost: [String: Set<SitePermissionKind>] = [:]
@@ -255,10 +286,7 @@ public final class LiveSettings: SettingsServices {
   public private(set) var appIcon = AppIcon(alternateName: UIApplication.shared.alternateIconName)
 
   public var appVersion: String {
-    let info = Bundle.main.infoDictionary
-    let version = info?["CFBundleShortVersionString"] as? String ?? "0"
-    let build = info?["CFBundleVersion"] as? String ?? "0"
-    return "\(version) (\(build))"
+    AppVersionLabel.current()
   }
 
   public func checkPhrase(_ text: String) -> PhraseStatus {
@@ -328,9 +356,7 @@ public final class LiveSettings: SettingsServices {
       hooks.refreshBlocking()
       return ok
     case .untrust(let host):
-      let ok = setRaw(.blockingExemptHosts, SettingsBridge.hostsValue(trustedHosts.filter { $0 != host }))
-      hooks.refreshBlocking()
-      return ok
+      return setTrustedHosts(trustedHosts.filter { $0 != host })
     case .setPasswordsEnabled(let on):
       return vault.setEnabled(on)
     case .setOfferToSave(let on):

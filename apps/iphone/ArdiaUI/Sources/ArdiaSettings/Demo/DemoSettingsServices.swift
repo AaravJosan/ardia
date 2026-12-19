@@ -1,3 +1,4 @@
+import ArdiaShell
 import Foundation
 import Observation
 
@@ -12,6 +13,7 @@ public final class DemoSettingsServices: SettingsServices {
   public var filterLists = DemoSettingsServices.lists
   public var myFilters = ""
   public var trustedHosts: [String] = ["news.ycombinator.com", "nytimes.com"]
+  public var siteEntries: [String: SiteEntry] = [:]
   public var sitePermissions = [SitePermissionRow(host: "meet.google.com", kinds: ["camera", "microphone"]), SitePermissionRow(host: "maps.apple.com", kinds: ["location"])]
   public var engines = DemoSettingsServices.builtInEngines
   public var syncedEngine: String?
@@ -19,6 +21,8 @@ public final class DemoSettingsServices: SettingsServices {
   public var appVersion = "1.0 (100)"
   public var isBusy: Set<SettingsBusy> = []
   public var listRefusal: String?
+  public var themes: (any ThemeMaker)?
+  public var macTheme: (Bool) -> SavedTheme? = { _ in nil }
   public private(set) var commands: [SettingsCommand] = []
   private let storage: InMemorySettingsStorage
 
@@ -32,6 +36,19 @@ public final class DemoSettingsServices: SettingsServices {
 
   public func set(_ key: SettingsKey, to value: SettingsValue) {
     storage.set(key, to: value)
+  }
+
+  public func updateSite(_ host: String, _ change: (inout SiteEntry) -> Void) {
+    let key = SiteStore.normalize(host)
+    guard !key.isEmpty else { return }
+    var entry = siteEntries[key] ?? SiteEntry()
+    change(&entry)
+    siteEntries[key] = entry.isEmpty ? nil : entry
+  }
+
+  public func setTrustedHosts(_ hosts: [String]) -> Bool {
+    trustedHosts = hosts
+    return true
   }
 
   public func checkPhrase(_ text: String) -> PhraseStatus {
@@ -102,6 +119,10 @@ public final class DemoSettingsServices: SettingsServices {
     FilterListRow(id: "urlhaus", title: "Online Malicious URL Blocklist", group: "Malware Protection", isOn: true, isDefault: true, rules: 9_833, lastUpdated: "Today", source: "https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-online.txt"),
     FilterListRow(id: "adguard-annoyances", title: "AdGuard Annoyances", group: "Cookie Notices and Annoyances", isOn: false, rules: 52_007, source: "https://filters.adtidy.org/extension/ublock/filters/14.txt"),
   ]
+
+  public static func forLaunch() -> DemoSettingsServices {
+    named(SettingsDemo.argument("ArdiaSettingsDemo") ?? "default")
+  }
 
   public static func named(_ name: String) -> DemoSettingsServices {
     let services = DemoSettingsServices()

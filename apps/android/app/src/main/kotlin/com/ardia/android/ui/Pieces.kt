@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -26,8 +25,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -35,33 +37,54 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ardia.browser.BrowserUrl
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import androidx.compose.ui.platform.LocalDensity
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import com.ardia.design.Corners
 
 object Bar {
-    val height = 64.dp
-    val field = 48.dp
-    val inset = 8.dp
-    val pad = 8.dp
+    val height = 56.dp
+    val field = 42.dp
+    val inset = 6.dp
+    val pad = 6.dp
     val edge = 16.dp
     val gap = 4.dp
-    val pillHeight = 36.dp
+    val pillHeight = 34.dp
     val pillMaxWidth = 240.dp
     val pillSideInset = 14.dp
     val pillIcon = 16.dp
-    const val PILL_SCALE = 0.62f
     val touchTarget = 48.dp
     val icon = 24.dp
     val fieldIcon = 20.dp
     val topAppBar = 64.dp
 }
 
+private val incognitoEyesLidded: ImageVector by lazy {
+    ImageVector.Builder(name = "ardia.eyes", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .addPath(
+            pathData = addPathNodes(
+                "M2.8 12A4.2 6.2 0 1 1 11.2 12A4.2 6.2 0 1 1 2.8 12Z" +
+                    "M3.8 14Q7 18.6 10.2 14Q7 16.7 3.8 14Z" +
+                    "M12.8 12A4.2 6.2 0 1 1 21.2 12A4.2 6.2 0 1 1 12.8 12Z" +
+                    "M13.8 14Q17 18.6 20.2 14Q17 16.7 13.8 14Z",
+            ),
+            pathFillType = PathFillType.EvenOdd,
+            fill = SolidColor(Color.Black),
+        )
+        .build()
+}
+
 @Composable
 fun Symbol(vector: ImageVector, modifier: Modifier = Modifier, size: Dp = Bar.icon, tint: Color = LocalContentColor.current, flipped: Boolean = false) {
-    Icon(imageVector = vector, contentDescription = null, tint = tint, modifier = modifier.size(size).let { if (flipped) it.scale(-1f, 1f) else it })
+    val resolved = if (vector.name == "eyes") incognitoEyesLidded else MaterialSymbols.resolve(vector)
+    Icon(imageVector = resolved, contentDescription = null, tint = tint, modifier = modifier.size(size).let { if (flipped) it.scale(-1f, 1f) else it })
 }
 
 @Composable
@@ -89,25 +112,54 @@ fun BarIconButton(
 object FaviconCache {
     private val memory = LruCache<String, ImageBitmap>(128)
     private val missing = HashSet<String>()
+    private val inFlight = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client by lazy { OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build() }
 
-    fun cached(url: String): ImageBitmap? = memory.get(url)
+    private fun keyOf(url: String, longestSide: Int): String = if (longestSide > 0) "$url#$longestSide" else url
 
-    suspend fun load(url: String): ImageBitmap? {
-        memory.get(url)?.let { return it }
-        if (synchronized(missing) { url in missing }) return null
-        val loaded = withContext(Dispatchers.IO) {
-            runCatching {
-                client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                    if (!response.isSuccessful) return@use null
-                    val bytes = response.body?.bytes() ?: return@use null
-                    if (bytes.size > MOST_BYTES) return@use null
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    fun cached(url: String, longestSide: Int = 0): ImageBitmap? = memory.get(keyOf(url, longestSide)) ?: memory.get(url)
+
+    suspend fun load(url: String, longestSide: Int = 0): ImageBitmap? {
+        val key = keyOf(url, longestSide)
+        cached(url, longestSide)?.let { return it }
+        if (synchronized(missing) { key in missing }) return null
+        val deferred = inFlight.computeIfAbsent(key) {
+            ioScope.async {
+                try {
+                    var permanentlyMissing = false
+                    val loaded = runCatching {
+                        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                            if (!response.isSuccessful) {
+                                if (response.code in 400..499) permanentlyMissing = true
+                                return@use null
+                            }
+                            val bytes = response.body?.bytes() ?: return@use null
+                            if (bytes.size > MOST_BYTES) return@use null
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sampledFor(bytes, longestSide))?.asImageBitmap()
+                        }
+                    }.getOrNull()
+                    if (loaded != null) {
+                        memory.put(key, loaded)
+                    } else if (permanentlyMissing) {
+                        synchronized(missing) { missing.add(key) }
+                    }
+                    loaded
+                } finally {
+                    inFlight.remove(key)
                 }
-            }.getOrNull()
+            }
         }
-        if (loaded == null) synchronized(missing) { missing.add(url) } else memory.put(url, loaded)
-        return loaded
+        return deferred.await()
+    }
+
+    private fun sampledFor(bytes: ByteArray, longestSide: Int): BitmapFactory.Options? {
+        if (longestSide <= 0) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longestSide) sample *= 2
+        return BitmapFactory.Options().apply { inSampleSize = sample }
     }
 
     private const val MOST_BYTES = 512 * 1024
@@ -123,13 +175,14 @@ fun fallbackFavicon(pageUrl: String?): String? {
 @Composable
 fun Favicon(iconUrl: String?, pageUrl: String?, size: Dp = 16.dp, live: ImageBitmap? = null) {
     val source = iconUrl ?: fallbackFavicon(pageUrl)
-    var image by remember(source) { mutableStateOf(source?.let(FaviconCache::cached)) }
-    LaunchedEffect(source) {
-        if (image == null && source != null) image = FaviconCache.load(source)
+    val longestSide = with(LocalDensity.current) { size.roundToPx() * 2 }
+    var image by remember(source, longestSide) { mutableStateOf(source?.let { FaviconCache.cached(it, longestSide) }) }
+    LaunchedEffect(source, longestSide) {
+        if (image == null && source != null) image = FaviconCache.load(source, longestSide)
     }
     val shown = live ?: image
     if (shown != null) {
-        Image(bitmap = shown, contentDescription = null, modifier = Modifier.size(size).clip(RoundedCornerShape(size / 5)))
+        Image(bitmap = shown, contentDescription = null, modifier = Modifier.size(size).clip(Corners.of(size / 5)))
     } else {
         Monogram(pageUrl, size)
     }

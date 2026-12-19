@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use ardia_state::sync_api::FolderInfo;
 
-use super::vault;
+use super::host;
 
 pub fn folder_answer_with(
     chosen: Option<FolderInfo>,
@@ -63,10 +63,7 @@ fn is_drive(path: &str) -> bool {
 }
 
 pub fn ordinary_default_folder() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    vault::icloud_default_folder(&home)
+    host::ordinary_default_folder()
 }
 
 pub(super) fn writable(path: &Path) -> bool {

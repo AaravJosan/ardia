@@ -270,9 +270,13 @@ fn connect_ws(
         for cert in rustls_native_certs::load_native_certs().certs {
             let _ = root_store.add(cert);
         }
-        let cfg = rustls::ClientConfig::builder()
-            .with_root_certificates(root_store)
-            .with_no_client_auth();
+        let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|_| RelayError::Unavailable)?
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
         let server_name =
             rustls::pki_types::ServerName::try_from(host).map_err(|_| RelayError::Invalid)?;
         let conn = rustls::ClientConnection::new(Arc::new(cfg), server_name)

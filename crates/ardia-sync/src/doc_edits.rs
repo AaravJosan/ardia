@@ -9,7 +9,7 @@ use ardia_state::sync_engine::Clock;
 
 use super::commits::{self, Live, Step};
 use super::store::CommitError;
-use super::{AFTER_EDIT_MS, Inner, Scopes, SyncEngine, adapters, choices, pin_choices};
+use super::{Inner, Scopes, SyncEngine, adapters, choices, pin_choices};
 
 impl SyncEngine {
     fn doc_changed(&self) -> bool {
@@ -216,7 +216,7 @@ impl SyncEngine {
         }
         let recorded = adapters::tabs::record_open_tab_closes(&mut self.doc.lock(), closes);
         if recorded {
-            self.schedule(Duration::from_millis(AFTER_EDIT_MS));
+            self.schedule(self.edit_delay());
         }
     }
 }

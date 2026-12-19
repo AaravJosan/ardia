@@ -1,9 +1,9 @@
 use super::*;
 use crate::chrome_slots::{SlotId, compose, shown_for, shown_in};
 
-pub fn sidebar_body(c: &Chrome) -> AnyElement {
+pub fn sidebar_body(c: &Chrome, window: &Window) -> AnyElement {
     compose(SlotId::SidebarRoot, c.window.id.as_str(), None, || {
-        native_sidebar_body(c)
+        native_sidebar_body(c, window)
     })
 }
 
@@ -14,15 +14,24 @@ pub(super) fn header(c: &Chrome) -> AnyElement {
 }
 
 pub(super) fn page_requires_live_render(window: &str) -> bool {
-    [
-        SlotId::SidebarTabRow,
-        SlotId::SidebarGroupRow,
-        SlotId::SidebarTabs,
-        SlotId::SidebarPinned,
-        SlotId::ComponentButton,
-    ]
-    .into_iter()
-    .any(|slot| crate::chrome_slots::inspection::inspecting(slot) || shown_in(slot, window))
+    tile_transition::in_motion(window)
+        || pinned_grid::glide::in_motion(window)
+        || [
+            SlotId::SidebarTabRow,
+            SlotId::SidebarGroupRow,
+            SlotId::SidebarTabs,
+            SlotId::SidebarPinned,
+            SlotId::ComponentButton,
+        ]
+        .into_iter()
+        .any(|slot| crate::chrome_slots::inspection::inspecting(slot) || shown_in(slot, window))
+}
+
+pub(super) fn tiles_shown(c: &Chrome, profile: &ProfileId, empty: bool) -> bool {
+    if empty {
+        tile_transition::grid_emptied(c, profile.as_str());
+    }
+    !empty || has_pinned(c, profile)
 }
 
 pub(super) fn has_pinned(c: &Chrome, profile: &ProfileId) -> bool {
@@ -45,6 +54,7 @@ pub(super) fn tile_grid(
         Some(profile.as_str()),
         || {
             if c.sections.tiles.is_empty() {
+                tile_transition::grid_emptied(c, profile.as_str());
                 div().into_any_element()
             } else {
                 pinned_grid::pinned_grid(c, profile, &c.sections.tiles, inner, place)
@@ -82,6 +92,7 @@ pub(super) fn rows(
 
 pub(super) fn layout(
     c: &Chrome,
+    gpui_window: &Window,
     position: f32,
     index: Option<usize>,
     page_height: f32,
@@ -110,7 +121,10 @@ pub(super) fn layout(
     };
     let mut portal = Portal::new(compose(SlotId::SidebarLayout, window, None, stock))
         .named("sidebar.header", header(c))
-        .named("sidebar.pages", pages(c, position, index, page_height));
+        .named(
+            "sidebar.pages",
+            pages(c, gpui_window, position, index, page_height),
+        );
     if arc {
         portal = portal.named("sidebar.field", address_field(c));
     }
@@ -120,7 +134,7 @@ pub(super) fn layout(
     portal.into_any_element()
 }
 
-fn native_sidebar_body(c: &Chrome) -> AnyElement {
+fn native_sidebar_body(c: &Chrome, window: &Window) -> AnyElement {
     let now = crate::sidebar::motion_clock::now();
     let arc = c.layout.sidebar_field;
     let index = paging_index(c);
@@ -135,8 +149,11 @@ fn native_sidebar_body(c: &Chrome) -> AnyElement {
         0.0
     };
     let page_height = (c.layout.height - c.layout.header - field - footer_height(c)).max(0.0);
-    let frames = Frames::for_motion(pager_moving, footer_moving(&window_key, now));
-    let swipe: SwipeHandler = std::rc::Rc::new(swipe_handler(c, c.layout.sidebar_width));
+    let frames = Frames::for_motion(
+        pager_moving || tile_transition::in_motion(&window_key),
+        footer_moving(&window_key, now),
+    );
+    let swipe: SwipeHandler = std::rc::Rc::new(swipe_handler(c, c.layout.sidebar_width, index));
     let surface = c;
     let ink = c.ink();
     let c = &ink;
@@ -166,11 +183,11 @@ fn native_sidebar_body(c: &Chrome) -> AnyElement {
             if shown_in(SlotId::SidebarLayout, c.window.id.as_str())
                 || crate::chrome_slots::inspection::inspecting(SlotId::SidebarLayout)
             {
-                this.child(slots::layout(c, position, index, page_height, arc))
+                this.child(slots::layout(c, window, position, index, page_height, arc))
             } else {
                 this.child(header(c))
                     .when(arc, |this| this.child(address_field(c)))
-                    .child(pages(c, position, index, page_height))
+                    .child(pages(c, window, position, index, page_height))
                     .children(footer(c, position))
             }
         })

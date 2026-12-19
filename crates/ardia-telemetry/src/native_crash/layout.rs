@@ -31,15 +31,27 @@ fn layout_write_count(digits: &str) -> Option<i64> {
 
 const LAYOUT_EXCEPTIONS: [&str; 3] = ["layout_loop", "constraints_loop", "reentrant_layout"];
 
-const LAYOUT_DIRTY_VIEWS: [&str; 15] = [
+const LAYOUT_DIRTY_VIEWS: [&str; 27] = [
     "liquid_glass",
     "glass_group",
+    "glass_content_holder",
+    "glass_hosting",
+    "glass_group_hosting",
+    "theme_widget_hosting",
+    "scroll_pocket",
+    "web_contents",
+    "page_cover",
+    "popup_origin_strip",
+    "gesture_trail",
+    "appkit_swift",
     "visual_effect",
     "backdrop",
     "gpui_view",
     "titlebar",
     "traffic_light",
     "page_container",
+    "compositor_superview",
+    "swiftui_hosting",
     "render_widget",
     "bridged_content",
     "pip",

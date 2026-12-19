@@ -287,3 +287,7 @@ mod tests {
         assert!(SyncKeys::new(&entropy).open(&sealed, "scope", "file").is_err());
     }
 }
+
+#[cfg(kani)]
+#[path = "proofs/keys.rs"]
+mod proofs;

@@ -1,10 +1,10 @@
 #!/bin/bash
 # Builds the Android Rust core into packages/mobile-core/android/core: libardia_mobile.so per ABI and the Kotlin bindings.
-# Usage: scripts/mobile/build-android-core.sh [--force] [--check] [--abi <abi>[,<abi>]]... [--host|--host-only] [--ndk <dir>]
+# Usage: scripts/mobile/build-android-core.sh [--force] [--check] [--abi <abi>[,<abi>]]... [--profile <name>] [--host|--host-only] [--ndk <dir>]
 # ABIs: arm64-v8a, x86_64, armeabi-v7a, x86 (default: the abis line of packages/mobile-core/android/core.properties).
 # --host also builds this machine's library into core/host for JVM unit tests; --host-only builds just that.
 # --check builds nothing and fails when an output is missing or older than the Rust inputs.
-# Honors CARGO_TARGET_DIR, ANDROID_NDK_HOME, ANDROID_HOME and TMPDIR. One build at a time per checkout.
+# Honors CARGO_TARGET_DIR, ARDIA_MOBILE_PROFILE, ANDROID_NDK_HOME, ANDROID_HOME and TMPDIR. One build at a time per checkout.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
@@ -15,6 +15,7 @@ force=0
 check=0
 host=0
 host_only=0
+profile="${ARDIA_MOBILE_PROFILE:-mobile}"
 ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
 requested=()
 
@@ -26,6 +27,8 @@ while (($#)); do
     --host-only) host=1; host_only=1 ;;
     --abi) shift; requested+=("${1:?--abi needs a value}") ;;
     --abi=*) requested+=("${1#--abi=}") ;;
+    --profile) shift; profile="${1:?--profile needs a value}" ;;
+    --profile=*) profile="${1#--profile=}" ;;
     --ndk) shift; ndk="${1:?--ndk needs a directory}" ;;
     --ndk=*) ndk="${1#--ndk=}" ;;
     -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
@@ -33,6 +36,11 @@ while (($#)); do
   esac
   shift
 done
+
+case "$profile" in
+  dev) profile_dir=debug ;;
+  *) profile_dir="$profile" ;;
+esac
 
 property() {
   sed -n "s/^$1=//p" "$properties" | tail -1
@@ -67,10 +75,8 @@ clang_for() {
 
 for abi in ${abis[@]+"${abis[@]}"}; do triple_for "$abi" >/dev/null; done
 
-for bin in "${CARGO_HOME:-$HOME/.cargo}/bin" "$HOME/.cargo/bin"; do
-  [[ -d "$bin" ]] && PATH="$bin:$PATH"
-done
-export PATH
+. "$root/scripts/lib/cargo-path.sh"
+ardia_cargo_on_path cargo rustc rustup
 
 if [[ -z "$ndk" ]]; then
   sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -106,9 +112,8 @@ fi
 
 target_dir="${CARGO_TARGET_DIR:-$root/target}"
 work="${TMPDIR:-/tmp}/ardia-android-core.$$"
-host_triple="$(rustc -vV | sed -n 's/^host: //p')"
-case "$host_triple" in
-  *-apple-darwin) host_lib=libardia_mobile.dylib ;;
+case "$(uname -s)" in
+  Darwin) host_lib=libardia_mobile.dylib ;;
   *) host_lib=libardia_mobile.so ;;
 esac
 lock="$module/.core.lock"
@@ -119,21 +124,52 @@ cleanup() {
 }
 trap cleanup EXIT
 
+pidless_lock_grace=10
+
+try_acquire_lock() {
+  local script
+  script='
+    lock="$1"; pid="$2"; grace="$3"
+    if mkdir "$lock" 2>/dev/null; then
+      printf "%s\n" "$pid" > "$lock/pid" && exit 0
+      rm -rf "$lock" 2>/dev/null || true
+      exit 1
+    fi
+    holder="$(cat "$lock/pid" 2>/dev/null || true)"
+    stale=1
+    if [[ -n "$holder" ]]; then
+      ! kill -0 "$holder" 2>/dev/null && stale=0
+    else
+      modified="$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null || true)"
+      if [[ "$modified" =~ ^[0-9]+$ ]] && (( $(date +%s) - modified >= grace )); then
+        stale=0
+      fi
+    fi
+    if [[ $stale -eq 0 ]] && rm -rf "$lock" 2>/dev/null && mkdir "$lock" 2>/dev/null; then
+      printf "%s\n" "$pid" > "$lock/pid" && exit 0
+      rm -rf "$lock" 2>/dev/null || true
+    fi
+    exit 1
+  '
+  if command -v flock >/dev/null 2>&1; then
+    flock -w 10 "$lock.break" bash -c "$script" _ "$lock" "$$" "$pidless_lock_grace"
+  elif command -v lockf >/dev/null 2>&1; then
+    lockf -s -t 10 "$lock.break" bash -c "$script" _ "$lock" "$$" "$pidless_lock_grace"
+  else
+    mkdir "$lock" 2>/dev/null && printf "%s\n" "$$" > "$lock/pid"
+  fi
+}
+
 acquire_lock() {
   local waited=0 holder
-  until mkdir "$lock" 2>/dev/null; do
+  until try_acquire_lock; do
     holder="$(cat "$lock/pid" 2>/dev/null || true)"
-    if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
-      rm -rf "$lock"
-      continue
-    fi
     if ((waited % 30 == 0)); then echo "waiting for another Android core build (pid ${holder:-?})" >&2; fi
     if ((waited >= 1800)); then echo "error: gave up after 30 minutes waiting for $lock" >&2; exit 1; fi
     waited=$((waited + 1))
     sleep 1
   done
   locked=1
-  echo $$ > "$lock/pid"
 }
 
 source_hash() {
@@ -176,11 +212,27 @@ stamp_ok() {
 }
 
 kotlin_file="$out/kotlin/com/ardia/mobile/ardia_mobile.kt"
+if [[ $check -eq 1 && "${ARDIA_MOBILE_PREBUILT:-0}" == "1" ]]; then
+  stale=()
+  [[ -f "$kotlin_file" ]] || stale+=(kotlin)
+  for abi in ${abis[@]+"${abis[@]}"}; do
+    [[ -f "$out/jniLibs/$abi/libardia_mobile.so" ]] || stale+=("$abi")
+  done
+  if [[ $host -eq 1 ]]; then
+    [[ -f "$out/host/$host_lib" ]] || stale+=(host)
+  fi
+  if ((${#stale[@]})); then
+    echo "error: the prebuilt Android core is incomplete (${stale[*]-}). Run scripts/mobile/build-android-core.sh." >&2
+    exit 1
+  fi
+  echo "android core is prebuilt"
+  exit 0
+fi
 if [[ $check -eq 0 ]]; then
   acquire_lock
 fi
 wanted="$(source_hash)"
-ndk_stamp="$wanted ndk=$ndk_revision api=$min_sdk"
+ndk_stamp="$wanted ndk=$ndk_revision api=$min_sdk profile=$profile"
 
 if [[ $check -eq 1 ]]; then
   stale=()
@@ -222,7 +274,7 @@ fi
 
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 export SOURCE_DATE_EPOCH=0
-export CARGO_INCREMENTAL=0
+export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$root=/ardia --remap-path-prefix=$cargo_home=/cargo"
 mkdir -p "$work" "$out/stamps"
 cd "$root"
@@ -244,23 +296,32 @@ for abi in ${todo[@]+"${todo[@]}"}; do
     "AR_${lower}=$toolchain/bin/llvm-ar" \
     "RANLIB_${lower}=$toolchain/bin/llvm-ranlib" \
     "CFLAGS_${lower}=-ffile-prefix-map=$ndk=/ndk -ffile-prefix-map=$cargo_home=/cargo -ffile-prefix-map=$target_dir=/target -ffile-prefix-map=$root=/ardia" \
-    cargo rustc --locked --profile mobile --target "$triple" -p ardia-mobile --lib --crate-type cdylib -- \
+    cargo rustc --locked --profile "$profile" --target "$triple" -p ardia-mobile --lib --crate-type cdylib -- \
       -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-soname,libardia_mobile.so
-  built="$target_dir/$triple/mobile/libardia_mobile.so"
+  built="$target_dir/$triple/$profile_dir/libardia_mobile.so"
   mkdir -p "$out/jniLibs/$abi"
   cp "$built" "$out/jniLibs/$abi/libardia_mobile.so.tmp"
   mv "$out/jniLibs/$abi/libardia_mobile.so.tmp" "$out/jniLibs/$abi/libardia_mobile.so"
-  depfiles+=("$target_dir/$triple/mobile/libardia_mobile.d")
+  depfiles+=("$target_dir/$triple/$profile_dir/libardia_mobile.d")
   stamped+=("$abi")
   echo "$abi libardia_mobile.so $(($(wc -c < "$built") / 1048576)) MiB"
 done
 
 if [[ $build_host -eq 1 ]]; then
-  cargo rustc --locked --target "$host_triple" -p ardia-mobile --lib --crate-type cdylib
+  host_artifact="$(cargo rustc --locked -p ardia-mobile --lib --crate-type cdylib --message-format=json-render-diagnostics |
+    python3 -I -c '
+import json, os, sys
+paths = [path for event in map(json.loads, sys.stdin)
+         if event["reason"] == "compiler-artifact" and event["target"]["name"] == "ardia_mobile"
+         for path in event["filenames"] if os.path.basename(path) == sys.argv[1]]
+if len(paths) != 1:
+    sys.exit(f"error: expected one host {sys.argv[1]} from Cargo, got {paths}")
+print(paths[0])
+' "$host_lib")"
   mkdir -p "$out/host"
-  cp "$target_dir/$host_triple/debug/$host_lib" "$out/host/$host_lib.tmp"
+  cp "$host_artifact" "$out/host/$host_lib.tmp"
   mv "$out/host/$host_lib.tmp" "$out/host/$host_lib"
-  depfiles+=("$target_dir/$host_triple/debug/libardia_mobile.d")
+  depfiles+=("${host_artifact%.*}.d")
   stamped+=(host)
   echo "host $host_lib"
 fi
@@ -277,8 +338,7 @@ if [[ $build_kotlin -eq 1 ]]; then
     echo "error: the Kotlin bindings need a built library; pass --abi or --host" >&2
     exit 1
   fi
-  cargo build --locked -p ardia-uniffi-bindgen --bin uniffi-bindgen
-  "$target_dir/debug/uniffi-bindgen" generate --language kotlin --no-format \
+  cargo run --locked -p ardia-uniffi-bindgen --bin uniffi-bindgen -- generate --language kotlin --no-format \
     --config "$module/uniffi.toml" --out-dir "$work/kotlin" "$source_lib"
   [[ -f "$work/kotlin/com/ardia/mobile/ardia_mobile.kt" ]] || { echo "error: uniffi-bindgen wrote no Kotlin" >&2; exit 1; }
   rm -rf "$out/kotlin"
@@ -290,7 +350,7 @@ fi
 if ((${#depfiles[@]})); then
   record_inputs ${depfiles[@]+"${depfiles[@]}"}
   wanted="$(source_hash)"
-  ndk_stamp="$wanted ndk=$ndk_revision api=$min_sdk"
+  ndk_stamp="$wanted ndk=$ndk_revision api=$min_sdk profile=$profile"
 fi
 for name in ${stamped[@]+"${stamped[@]}"}; do
   case "$name" in

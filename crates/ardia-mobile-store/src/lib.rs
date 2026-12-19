@@ -25,22 +25,27 @@ pub mod bookmarks;
 pub mod db;
 pub mod downloads;
 pub mod error;
+pub mod hidden_elements;
 pub mod history;
 pub mod ids;
 pub mod legacy;
 pub mod navigation;
 pub mod outbox;
+pub mod reading_list;
 pub mod rows;
 pub mod schema;
 pub mod settings;
+mod store_groups;
 mod store_library;
+mod store_sites;
 mod store_tabs;
+pub mod tab_groups;
 pub mod tabs;
 mod writer;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicI64, AtomicU64};
 
 use parking_lot::{Mutex, RwLock};
 
@@ -58,12 +63,23 @@ pub const LONGEST_TAB_STATE: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum StoreEvent {
-    TabsChanged { revision: u64 },
-    HistoryChanged { change: history::HistoryChange },
+    TabsChanged {
+        revision: u64,
+        change: Option<Box<TabsOutcome>>,
+    },
+    HistoryChanged {
+        change: history::HistoryChange,
+    },
     BookmarksChanged,
-    DownloadsChanged { change: downloads::DownloadsChange },
-    SettingsChanged { keys: Vec<SettingKey> },
-    Problem { error: StoreError },
+    DownloadsChanged {
+        change: downloads::DownloadsChange,
+    },
+    SettingsChanged {
+        keys: Vec<SettingKey>,
+    },
+    Problem {
+        error: StoreError,
+    },
 }
 
 pub type Listener = Arc<dyn Fn(StoreEvent) + Send + Sync>;
@@ -125,6 +141,8 @@ pub struct TabsOutcome {
     pub opened: Option<Tab>,
     pub reopened: Vec<String>,
     pub selected_id: Option<String>,
+    pub archived_count: u64,
+    pub can_reopen: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -138,12 +156,25 @@ pub struct TabsSnapshot {
     pub spaces: TabSpaces,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct TabsDeck {
+    pub revision: u64,
+    pub order: Vec<Tab>,
+    pub selected_id: Option<String>,
+    pub can_reopen: bool,
+    pub spaces: TabSpaces,
+    pub archived_count: u64,
+}
+
 pub struct Store {
     db: Database,
     data_dir: PathBuf,
-    tabs: Mutex<TabsData>,
+    tabs: RwLock<TabsData>,
+    groups: RwLock<tab_groups::GroupsData>,
+    groups_revision: AtomicU64,
     settings: RwLock<settings::Settings>,
     revision: AtomicU64,
+    next_visit_id: AtomicI64,
     commits: Mutex<navigation::Commits>,
     listener: Listener,
 }
@@ -175,27 +206,40 @@ impl Store {
                 });
             });
         let db = Database::open(&path, quick_check, on_error)?;
-        let (open, archived, loaded) = db.read(|conn| {
+        let groups = db.read(tab_groups::load)?;
+        let (open, archived, received, max_visit_id, loaded) = db.read(|conn| {
             Ok((
                 rows::open_tabs(conn)?,
                 rows::archived_count(conn)?,
+                rows::received_receipts(conn)?,
+                history::max_id(conn)?,
                 settings::Settings::load(conn)?,
             ))
         })?;
         let now = now_ms();
         db.writer().enqueue(move |tx| {
             downloads::interrupt_running(tx, now)?;
+            tab_groups::prune_stored(tx)?;
             Ok(())
         })?;
+        let mut tabs_data = TabsData::launch(open, archived);
+        tabs_data.received_keys.extend(received);
         Ok(Self {
             db,
             data_dir: data_dir.to_path_buf(),
-            tabs: Mutex::new(TabsData::launch(open, archived)),
+            tabs: RwLock::new(tabs_data),
+            groups: RwLock::new(groups),
+            groups_revision: AtomicU64::new(1),
             settings: RwLock::new(loaded),
             revision: AtomicU64::new(1),
+            next_visit_id: AtomicI64::new(max_visit_id),
             commits: Mutex::new(navigation::Commits::default()),
             listener,
         })
+    }
+
+    pub fn with_tabs<R>(&self, f: impl FnOnce(&TabsData) -> R) -> R {
+        f(&self.tabs.read())
     }
 
     #[must_use]
