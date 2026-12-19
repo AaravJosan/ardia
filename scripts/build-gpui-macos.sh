@@ -295,7 +295,6 @@ out="${out:-$repo/target/gpui-app}"
 out="${out%/}"
 app="$out/Ardia.app"
 staging_root=""
-swap_lock="$out/.ardia-app-swap.lockf"
 framework_name="Chromium Framework.framework"
 engine_cpu="$(mac_engine_cpu "${arch:-arm64}")"
 default_framework="$HOME/chromium-build/chromium_git/chromium/src/out/Release_GN_$engine_cpu/$framework_name"
@@ -625,8 +624,15 @@ if [[ $dry -eq 0 && $dev_fast -eq 0 ]]; then
   fi
 fi
 
+swap_lock_for() {
+  local canonical="$1"
+  [[ -d "$canonical" ]] && canonical="$(cd "$canonical" && pwd -P)"
+  printf '/tmp/ardia-app-swap-%s.lockf' "$(printf '%s' "$canonical" | shasum -a 256 | cut -c1-16)"
+}
+
 swap_in_app() {
-  local status=0
+  local status=0 swap_lock
+  swap_lock="$(swap_lock_for "$out")"
   run lockf -s -k -t 60 "$swap_lock" /bin/sh -c 'rm -rf "$1" && mv "$2" "$1"' swap-in-app "$app" "$staging" || status=$?
   [[ $status -ne 75 ]] || fail "another build has been replacing $app for a minute under $swap_lock; let it finish, then run again"
   [[ $status -eq 0 ]] || fail "could not replace $app with $staging (exit $status)"

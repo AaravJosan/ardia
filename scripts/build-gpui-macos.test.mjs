@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
@@ -78,7 +79,7 @@ function realPackage(t, extra, opts = {}) {
   const target = join(work, "target");
   const debugDir = join(target, "debug");
   const binDir = join(work, "bin");
-  const out = join(work, "out");
+  const out = swapOut(t, join(work, "out"));
   mkdirSync(debugDir, { recursive: true });
   mkdirSync(binDir, { recursive: true });
   writeFileSync(join(debugDir, "ardia"), "stub-ardia");
@@ -107,10 +108,22 @@ test("Cargo sees all three resource builds and failed downloads still warn and p
   assert.ok(existsSync(join(app, "Contents/MacOS/ardia")));
 });
 
+function swapLockOf(out) {
+  return `/tmp/ardia-app-swap-${createHash("sha256").update(realpathSync(out)).digest("hex").slice(0, 16)}.lockf`;
+}
+
+function swapOut(t, out) {
+  mkdirSync(out, { recursive: true });
+  const lock = swapLockOf(out);
+  t.after(() => rmSync(lock, { force: true }));
+  return out;
+}
+
 function swapRig(t) {
   const work = mkdtempSync(join(tmpdir(), "gpui-swap-"));
   t.after(() => rmSync(work, { recursive: true, force: true }));
-  const out = join(work, "out");
+  const out = swapOut(t, join(work, "out"));
+  const lock = swapLockOf(out);
   const log = join(work, "swap.log");
   const binDir = join(work, "bin");
   mkdirSync(binDir, { recursive: true });
@@ -173,7 +186,8 @@ exec /bin/mv "$@"
     return { child, exited };
   };
   const appBinary = () => readFileSync(join(out, "Ardia.app/Contents/MacOS/ardia"), "utf8");
-  return { out, swaps, runToEnd, start, appBinary };
+  const outEntries = () => readdirSync(out).sort();
+  return { out, lock, swaps, runToEnd, start, appBinary, outEntries };
 }
 
 async function until(check, what, seconds = 40) {
@@ -193,6 +207,7 @@ test("a build SIGKILLed while it swaps the app in leaves no lock behind, so the 
   assert.ok(next.seconds < 30, `the next build waited ${next.seconds}s on a dead build's lock`);
   assert.deepEqual(rig.swaps(), ["start killed", "start next", "end next"]);
   assert.equal(rig.appBinary(), "stub-next");
+  assert.ok(existsSync(rig.lock), `the swap ran under ${rig.lock}`);
 });
 
 test("a stale .ardia-app-swap folder an older killed build left behind does not block the next build (#12194)", onMac, (t) => {
@@ -216,12 +231,41 @@ test("concurrent builds into one folder swap the app in one at a time, and all o
     assert.deepEqual(swaps.slice(i, i + 2), [`start ${name}`, `end ${name}`], `swaps overlapped: ${swaps.join(", ")}`);
   }
   assert.equal(rig.appBinary(), `stub-${swaps.at(-1).replace(/^end /, "")}`);
+  assert.deepEqual(rig.outEntries(), ["Ardia.app"]);
 });
 
-test("the dry-run plan swaps the app in under a kernel lock on the output folder, never a mkdir lock (#12194)", onMac, (t) => {
-  const plan = dryRun(t);
-  assert.match(plan, /\n\+ lockf -s -k -t 60 \S+\/\.ardia-app-swap\.lockf \/bin\/sh -c .+ swap-in-app \S+\/Ardia\.app \S+\/\.ardia-app-partial\.\w+\/Ardia\.app\n/);
-  assert.doesNotMatch(plan, /\+ (mkdir|rmdir) \S*\.ardia-app-swap\b/);
+test("the swap lock lives outside the output folder, keyed by the folder's real path, so a symlinked or relative --out shares it (#12194)", onMac, (t) => {
+  const work = mkdtempSync(join(tmpdir(), "gpui-swap-key-"));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const out = join(work, "real-out");
+  mkdirSync(out);
+  symlinkSync(out, join(work, "linked-out"));
+  const lockIn = (outArg, cwd) => {
+    const result = spawnSync("bash", [bundler, "--dry-run", "--no-framework", "--skip-build", "--out", outArg], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, CARGO_TARGET_DIR: join(work, "target") },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const swap = result.stdout.match(/\n\+ lockf -s -k -t 60 (\S+) \/bin\/sh -c .+ swap-in-app \S+\/Ardia\.app \S+\/\.ardia-app-partial\.\w+\/Ardia\.app\n/);
+    assert.ok(swap, result.stdout);
+    assert.doesNotMatch(result.stdout, /\+ (mkdir|rmdir) \S*\.ardia-app-swap\b/);
+    return swap[1];
+  };
+  const direct = lockIn(out, root);
+  assert.match(direct, /^\/tmp\/ardia-app-swap-[0-9a-f]{16}\.lockf$/);
+  assert.equal(direct, swapLockOf(out));
+  assert.equal(lockIn(join(work, "linked-out"), root), direct);
+  assert.equal(lockIn(relative(root, out), root), direct);
+  assert.equal(lockIn(`${out}/`, root), direct);
+  assert.notEqual(lockIn(join(work, "other-out"), root), direct);
+});
+
+test("a real build leaves nothing but Ardia.app in its output folder", onMac, (t) => {
+  const rig = swapRig(t);
+  const built = rig.runToEnd("only", 0);
+  assert.equal(built.status, 0, built.stderr);
+  assert.deepEqual(rig.outEntries(), ["Ardia.app"]);
 });
 
 function plistValue(app, key) {
@@ -554,7 +598,7 @@ test("real Intel packaging bundles x86_64 binaries and refuses arm64 ones", onMa
     const built = join(target, "x86_64-apple-darwin/debug");
     mkdirSync(built, { recursive: true });
     if (!compileFor(arch, built, "ardia")) return null;
-    return spawnSync("bash", [bundler, "--no-framework", "--skip-build", "--arch", "x86_64", "--out", join(work, `out-${arch}`)], {
+    return spawnSync("bash", [bundler, "--no-framework", "--skip-build", "--arch", "x86_64", "--out", swapOut(t, join(work, `out-${arch}`))], {
       cwd: root,
       encoding: "utf8",
       env: { ...process.env, CARGO_TARGET_DIR: target, PATH: `${binDir}:${process.env.PATH}` },
@@ -583,7 +627,7 @@ test("a binary that loads a library from the bundle before main() is refused bef
   const otool = (loads) =>
     writeFileSync(join(binDir, "otool"), `#!/usr/bin/env bash\ncat <<'EOF'\n${loads}          cmd LC_RPATH\n         path @executable_path/../Frameworks (offset 12)\nEOF\n`);
   const pack = () =>
-    spawnSync("bash", [bundler, "--no-framework", "--skip-build", "--out", join(work, "out")], {
+    spawnSync("bash", [bundler, "--no-framework", "--skip-build", "--out", swapOut(t, join(work, "out"))], {
       cwd: root,
       encoding: "utf8",
       env: { ...process.env, CARGO_TARGET_DIR: join(work, "target"), PATH: `${binDir}:${process.env.PATH}` },
