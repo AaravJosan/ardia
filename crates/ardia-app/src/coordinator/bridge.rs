@@ -106,6 +106,7 @@ pub(crate) struct EngineTabState {
     pub theme_stale: bool,
     pub focused_link_frame: Option<String>,
     pub home: super::TabHomeState,
+    pub document_committed: bool,
 }
 
 #[derive(Default)]
@@ -149,6 +150,10 @@ impl Bridge {
         static EMPTY: std::sync::LazyLock<TabRuntime> =
             std::sync::LazyLock::new(TabRuntime::default);
         self.tab_runtime.get(tab).unwrap_or_else(|| &EMPTY)
+    }
+
+    pub(crate) fn note_document_committed(&mut self, tab: &TabId, committed: bool) {
+        self.runtime_mut(tab).engine.document_committed = committed;
     }
 
     pub(crate) fn runtime_mut(&mut self, tab: &TabId) -> &mut TabRuntime {
