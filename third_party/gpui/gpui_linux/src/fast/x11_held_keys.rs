@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
-use x11rb::protocol::xproto::{ConnectionExt as _, Keycode, Timestamp};
+use x11rb::protocol::xproto::{Keycode, Timestamp};
 use x11rb::xcb_ffi::XCBConnection;
 
 const SYNTHETIC_RELEASE_GAP_MS: Timestamp = 20;
@@ -28,20 +28,8 @@ impl HeldKeys {
         self.down.remove(&key);
     }
 
-    pub(crate) fn keep_only_down(&mut self, keymap: Option<[u8; 32]>) {
-        match keymap {
-            Some(keymap) => self.down.retain(|key| is_down(&keymap, *key)),
-            None => self.down.clear(),
-        }
-    }
-
-    pub(crate) fn keep_only_down_on(&mut self, xcb: &XCBConnection) {
-        let keymap = xcb
-            .query_keymap()
-            .ok()
-            .and_then(|cookie| cookie.reply().ok())
-            .map(|reply| reply.keys);
-        self.keep_only_down(keymap);
+    pub(crate) fn keymap_notified(&mut self, keys_from_8: &[u8; 31]) {
+        self.down.retain(|key| is_down(keys_from_8, *key));
     }
 
     pub(crate) fn is_repeat_release(
@@ -55,8 +43,11 @@ impl HeldKeys {
     }
 }
 
-fn is_down(keymap: &[u8; 32], key: Keycode) -> bool {
-    keymap[usize::from(key / 8)] & (1 << (key % 8)) != 0
+fn is_down(keys_from_8: &[u8; 31], key: Keycode) -> bool {
+    usize::from(key / 8)
+        .checked_sub(1)
+        .and_then(|byte| keys_from_8.get(byte))
+        .is_some_and(|bits| bits & (1 << (key % 8)) != 0)
 }
 
 pub(crate) fn hold_release<E>(pending: &mut Option<E>, release: E, events: &mut Vec<E>) {
@@ -107,25 +98,26 @@ mod tests {
     }
 
     #[test]
-    fn a_focus_change_keeps_only_the_keys_the_server_says_are_down() {
+    fn the_keymap_sent_with_focus_keeps_only_keys_still_down() {
         let mut keys = HeldKeys::default();
         assert!(!keys.pressed(24));
         assert!(!keys.pressed(36));
-        let mut keymap = [0u8; 32];
-        keymap[3] = 1;
-        keymap[4] = 1 << 6;
-        keys.keep_only_down(Some(keymap));
+        let mut keymap = [0u8; 31];
+        keymap[2] = 1;
+        keys.keymap_notified(&keymap);
         assert!(
             keys.pressed(24),
-            "still physically down, so its next press is a repeat"
+            "held across a window switch, so its queued repeat is still a repeat"
         );
         assert!(!keys.pressed(36), "released while focus was elsewhere");
+        keymap[3] = 1 << 6;
+        keys.keymap_notified(&keymap);
         assert!(
             !keys.pressed(38),
-            "a key first pressed after the focus change is fresh"
+            "a key down at focus but never pressed here is fresh"
         );
-        keys.keep_only_down(None);
-        assert!(!keys.pressed(24), "an unanswered query forgets every key");
+        keys.released(24);
+        assert!(!keys.pressed(24));
     }
 
     #[test]
