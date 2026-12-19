@@ -371,9 +371,11 @@ def main():
 
     results = []
     if is_aab:
-        verified = run(["jarsigner", "-verify", "-verbose", "-certs", options.apk])
-        results.append(("the signature", "verifies" if verified.returncode == 0 else "fails", "verifies", verified.returncode == 0))
-        signers = re.findall(r"SHA-256:\s*([0-9a-fA-F:]+)", verified.stdout)
+        verified = run(["jarsigner", "-verify", "-verbose", options.apk])
+        sig_ok = verified.returncode == 0 and "jar verified." in verified.stdout and "unsigned entr" not in (verified.stdout + verified.stderr).lower()
+        results.append(("the signature", "verifies" if sig_ok else "fails", "verifies", sig_ok))
+        certs = run(["keytool", "-printcert", "-jarfile", options.apk])
+        signers = re.findall(r"SHA256:\s*([0-9a-fA-F:]+)", certs.stdout)
         signer = plain(signers[0]) if signers else ""
         results.append(("the signer", signer or "nothing", plain(options.signer), signer == plain(options.signer)))
         with zipfile.ZipFile(options.apk) as archive:
