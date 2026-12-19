@@ -330,7 +330,7 @@ mod tests {
     enum Answer {
         Selected,
         NothingSelected,
-        NoAnswer,
+        TimedOut,
     }
 
     fn orderings(of: &[Meanwhile]) -> Vec<Vec<Meanwhile>> {
@@ -362,7 +362,7 @@ mod tests {
         let runs: Vec<(Vec<Meanwhile>, Answer)> = orderings(&[Dismiss, CopyAgain, Navigate, Close])
             .into_iter()
             .flat_map(|order| {
-                [Answer::Selected, Answer::NothingSelected, Answer::NoAnswer]
+                [Answer::Selected, Answer::NothingSelected, Answer::TimedOut]
                     .map(|answer| (order.clone(), answer))
             })
             .collect();
@@ -437,7 +437,7 @@ mod tests {
             }
             let before_answers = window_toasts(&app, &window);
             match answer {
-                Answer::NoAnswer => {
+                Answer::TimedOut => {
                     for held in mock.gate().held() {
                         mock.gate().cancel(held.id);
                     }
