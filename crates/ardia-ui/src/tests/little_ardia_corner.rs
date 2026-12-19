@@ -4,7 +4,7 @@ use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, WindowH
 
 use super::little_ardia_counts::little_ardia;
 use super::support::OpenWindow;
-use crate::host::WindowCorner;
+use crate::host::{UiHost as _, WindowCorner};
 use crate::little_ardia::LittleArdiaWindowView;
 use crate::mock::MockUiHost;
 
