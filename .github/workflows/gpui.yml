@@ -616,6 +616,7 @@ jobs:
           key: apt-v1-ubuntu-24.04-x86_64-gpui-runtime-debs-${{ steps.apt-meta.outputs.hash }}-${{ steps.apt-meta.outputs.period }}
       - name: Portable tests and harnesses
         env:
+          GPUI_TESTS_DEADLINE: 900
           REFUSAL_DIALOG_SHOT: ${{ runner.temp }}/refusal-dialog.png
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           REPORT: ${{ runner.temp }}/linux-${{ matrix.shard }}.json
@@ -834,6 +835,7 @@ jobs:
           fi
       - name: Native tests
         env:
+          GPUI_TESTS_DEADLINE: 2400
           GPUI_MACOS_WARM: ${{ steps.env.outputs.main_lock_hit }}
           ALL_TESTS: ${{ needs.plan.outputs.macos_all_tests == 'true' && '--all-tests' || '' }}
           VISUAL: ${{ needs.plan.outputs.macos_visual == 'true' && '--visual' || '' }}
@@ -1471,6 +1473,7 @@ jobs:
           }
       - name: Tests and harnesses
         env:
+          GPUI_TESTS_DEADLINE: 900
           GPUI_ATTACHED_CAPTURE_DIR: ${{ runner.temp }}/gpui-attached-captures
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           REPORT: ${{ runner.temp }}/windows-${{ matrix.shard }}.json
