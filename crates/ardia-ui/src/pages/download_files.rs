@@ -63,6 +63,7 @@ pub(super) fn recheck_when_finished_changed(list: &DownloadList) {
         let mut known = cell.borrow_mut();
         let changed = *known != finished;
         if changed {
+            forget_unlisted_checks(&finished);
             *known = finished;
         }
         changed
@@ -70,6 +71,15 @@ pub(super) fn recheck_when_finished_changed(list: &DownloadList) {
     if changed {
         recheck_files();
     }
+}
+
+fn forget_unlisted_checks(finished: &[(DownloadId, String)]) {
+    let listed: std::collections::HashSet<&str> =
+        finished.iter().map(|(_, path)| path.as_str()).collect();
+    EXISTS.with(|cell| {
+        cell.borrow_mut()
+            .retain(|path, _| listed.contains(path.as_str()))
+    });
 }
 
 pub fn recheck_file(path: &str) {
@@ -304,6 +314,19 @@ mod tests {
             file: None,
             extra: Default::default(),
         }
+    }
+
+    #[test]
+    fn checks_for_downloads_that_left_the_list_are_forgotten() {
+        let kept = finished("kept.zip");
+        let gone = finished("gone.zip");
+        known_file(&kept);
+        known_file(&gone);
+        let checked = |path: &str| EXISTS.with(|cell| cell.borrow().contains_key(path));
+        assert!(checked(&gone.path));
+        recheck_when_finished_changed(&DownloadList::from_saved(vec![kept.clone()]));
+        assert!(checked(&kept.path));
+        assert!(!checked(&gone.path));
     }
 
     #[test]

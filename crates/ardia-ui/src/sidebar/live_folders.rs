@@ -2,8 +2,9 @@ use crate::primitives::controls::TabControl;
 pub mod glyphs;
 pub mod rows;
 
+use crate::primitives::favicon::BoundedLru;
 use crate::sidebar::group_list::panel::now_millis;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -146,9 +147,29 @@ pub fn live_folder_icon(c: &Chrome, folder: &Folder, open: bool) -> AnyElement {
     render_favicon(&favicon, c.look.icon_points(sidebar::ROW_FAVICON), c.p)
 }
 
-#[derive(Default)]
+pub(crate) const LIVE_STARTS_KEPT: usize = 1024;
+
 struct LiveClock {
-    first_seen: HashMap<(String, String), Instant>,
+    first_seen: BoundedLru<(String, String), Instant>,
+}
+
+impl Default for LiveClock {
+    fn default() -> Self {
+        LiveClock {
+            first_seen: BoundedLru::new(LIVE_STARTS_KEPT),
+        }
+    }
+}
+
+impl LiveClock {
+    fn first_seen(&mut self, key: (String, String)) -> Instant {
+        if let Some(start) = self.first_seen.get(&key) {
+            return *start;
+        }
+        let start = motion_clock::now();
+        self.first_seen.insert(key, start);
+        start
+    }
 }
 
 impl Global for LiveClock {}
@@ -200,11 +221,7 @@ struct CompletingRow {
 
 impl RenderOnce for CompletingRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let start = *cx
-            .default_global::<LiveClock>()
-            .first_seen
-            .entry(self.key)
-            .or_insert_with(motion_clock::now);
+        let start = cx.default_global::<LiveClock>().first_seen(self.key);
         let delay = rows::COMPLETION_WINDOW.saturating_sub(LIVE_FOLD + LIVE_FOLD_FINISH_GUARD);
         let elapsed = motion_clock::since(start);
         let fold = if elapsed <= delay {
@@ -233,11 +250,9 @@ struct PoppingIcon {
 
 impl RenderOnce for PoppingIcon {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let start = *cx
+        let start = cx
             .default_global::<LiveClock>()
-            .first_seen
-            .entry((format!("pop:{}", self.key.0), self.key.1))
-            .or_insert_with(motion_clock::now);
+            .first_seen((format!("pop:{}", self.key.0), self.key.1));
         let t = motion_clock::since(start).as_secs_f64() / ICON_POP.as_secs_f64();
         if t < 1.0 {
             window.request_animation_frame();
@@ -1355,6 +1370,18 @@ mod ui_tests {
     use super::*;
     use crate::tests::support::Browser;
     use gpui::TestAppContext;
+
+    #[test]
+    fn live_start_times_stay_bounded_and_a_row_still_shown_keeps_its_start() {
+        let mut clock = LiveClock::default();
+        let shown = ("folder".to_owned(), "shown".to_owned());
+        let start = clock.first_seen(shown.clone());
+        for i in 0..10 * LIVE_STARTS_KEPT {
+            clock.first_seen(("folder".to_owned(), format!("item-{i}")));
+            assert_eq!(clock.first_seen(shown.clone()), start);
+        }
+        assert!(clock.first_seen.len() <= LIVE_STARTS_KEPT);
+    }
 
     #[test]
     fn badge_and_completion_colours_follow_the_live_tokens() {

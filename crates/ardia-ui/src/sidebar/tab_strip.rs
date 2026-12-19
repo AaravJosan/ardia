@@ -30,7 +30,7 @@ use gpui::{
 use crate::msg::{MenuTarget, Msg};
 use crate::primitives::controls::{IconButton, tooltip};
 use crate::primitives::fade_label::fade_label;
-use crate::primitives::favicon::{Favicon, render_favicon};
+use crate::primitives::favicon::{BoundedLru, Favicon, render_favicon};
 use crate::primitives::glass::{GlassState, control_glass};
 use crate::primitives::glass_states::{
     GLASS_CONTROL_GROUP, GlassBacking, GlassStates, stateful_glass,
@@ -71,13 +71,28 @@ const KEEP_REVEALING_WINDOW: std::time::Duration = std::time::Duration::from_mil
 
 type ScrollMemo = (ScrollHandle, Option<Revealed>);
 
+pub(crate) const STRIP_WIDTHS_KEPT: usize = 512;
+
 thread_local! {
-    static MEASURED: RefCell<HashMap<(String, u32), f32>> = RefCell::new(HashMap::new());
+    static MEASURED: RefCell<BoundedLru<(String, u32), f32>> = RefCell::new(BoundedLru::new(STRIP_WIDTHS_KEPT));
     static SCROLLS: RefCell<HashMap<WindowId, ScrollMemo>> = RefCell::new(HashMap::new());
 }
 
 fn measured(text: &str, size: f32) -> Option<f32> {
-    MEASURED.with(|m| m.borrow().get(&(text.to_owned(), size.to_bits())).copied())
+    MEASURED.with(|m| {
+        m.borrow_mut()
+            .get(&(text.to_owned(), size.to_bits()))
+            .copied()
+    })
+}
+
+fn note_measured(text: String, size: f32, width: f32) {
+    MEASURED.with(|m| m.borrow_mut().insert((text, size.to_bits()), width));
+}
+
+#[cfg(test)]
+pub(crate) fn measured_widths() -> usize {
+    MEASURED.with(|m| m.borrow().len())
 }
 
 fn measure_probe(texts: Vec<(String, f32)>) -> AnyElement {
@@ -106,7 +121,7 @@ fn measure_probe(texts: Vec<(String, f32)>) -> AnyElement {
                     .shape_line(SharedString::from(text.clone()), px(*size), &[run], None)
                     .width;
                 let width = (crate::scale::points(width) * 2.0).ceil() / 2.0;
-                MEASURED.with(|m| m.borrow_mut().insert((text.clone(), size.to_bits()), width));
+                note_measured(text.clone(), *size, width);
             }
             window.request_animation_frame();
         },
@@ -3590,9 +3605,7 @@ fn strip_items(c: &Chrome, frame: &StripFrame) -> AnyElement {
                 m.layout = Some(key);
             }
             if tabs_changed && c.state.tabs.len() < had_tabs {
-                crate::sidebar::tab_badge_motion::retain_tabs(c.window.id.as_str(), |id| {
-                    c.state.tab(id.as_str()).is_some()
-                });
+                crate::window::forget::forget_closed_tabs(c.window.id.as_str(), c.state);
             }
             if !still {
                 m.settle_landed(landed_shown, now);
@@ -4369,6 +4382,16 @@ pub fn forget_window(window: &WindowId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measured_strip_widths_stay_bounded_however_many_names_were_shown() {
+        for i in 0..10 * STRIP_WIDTHS_KEPT {
+            note_measured(format!("Group {i}"), 12.0, 40.0);
+        }
+        assert!(measured_widths() <= STRIP_WIDTHS_KEPT);
+        let last = format!("Group {}", 10 * STRIP_WIDTHS_KEPT - 1);
+        assert_eq!(measured(&last, 12.0), Some(40.0));
+    }
 
     #[test]
     fn floating_tabs_use_the_shadow_edge_on_light_backgrounds() {
