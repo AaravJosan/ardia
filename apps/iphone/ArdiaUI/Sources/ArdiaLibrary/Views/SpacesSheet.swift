@@ -33,8 +33,9 @@ struct SpacesSheet: View {
     .task {
       let next = await store.source.spaces()
       state = next
-      page = next.pages.first { $0.id == (page ?? next.currentId) }?.id ?? next.pages.first?.id
-      deviceID = next.selectedDevice(id: deviceID)?.id
+      let opened = next.pages.first { $0.id == (page ?? next.currentId) } ?? next.pages.first
+      page = opened?.id
+      deviceID = (opened?.selectedDevice(id: deviceID) ?? next.selectedDevice(id: deviceID))?.id
     }
     .onChange(of: page) { _, next in
       guard let next, spaceDirectory?.currentSpaceID != next else { return }
@@ -67,7 +68,8 @@ struct SpacesSheet: View {
   }
 
   private var currentDevice: SpaceDevice? {
-    state?.selectedDevice(id: deviceID)
+    guard let state, case .on = state.sync else { return nil }
+    return state.selectedDevice(id: deviceID)
   }
 
   private var deviceSelection: Binding<String?> {
