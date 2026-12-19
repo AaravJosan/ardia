@@ -295,8 +295,7 @@ out="${out:-$repo/target/gpui-app}"
 out="${out%/}"
 app="$out/Ardia.app"
 staging_root=""
-swap_lock="$out/.ardia-app-swap"
-holding_swap=0
+swap_lock="$out/.ardia-app-swap.lockf"
 framework_name="Chromium Framework.framework"
 engine_cpu="$(mac_engine_cpu "${arch:-arm64}")"
 default_framework="$HOME/chromium-build/chromium_git/chromium/src/out/Release_GN_$engine_cpu/$framework_name"
@@ -538,9 +537,6 @@ cleanup() {
   if [[ -n "$staging_root" && -d "$staging_root" ]]; then
     rm -rf "$staging_root"
   fi
-  if [[ $holding_swap -eq 1 ]]; then
-    rmdir "$swap_lock" 2>/dev/null || true
-  fi
 }
 trap cleanup EXIT
 
@@ -629,14 +625,11 @@ if [[ $dry -eq 0 && $dev_fast -eq 0 ]]; then
   fi
 fi
 
-take_swap_lock() {
-  local tries=0
-  until mkdir "$swap_lock" 2>/dev/null; do
-    tries=$((tries + 1))
-    [[ $tries -lt 600 ]] || fail "another build has held $swap_lock for a minute; remove it if no build is running"
-    sleep 0.1
-  done
-  holding_swap=1
+swap_in_app() {
+  local status=0
+  run lockf -s -k -t 60 "$swap_lock" /bin/sh -c 'rm -rf "$1" && mv "$2" "$1"' swap-in-app "$app" "$staging" || status=$?
+  [[ $status -ne 75 ]] || fail "another build has been replacing $app for a minute under $swap_lock; let it finish, then run again"
+  [[ $status -eq 0 ]] || fail "could not replace $app with $staging (exit $status)"
 }
 
 say "assembling $app"
@@ -796,14 +789,6 @@ else
   run codesign --verify --deep --strict "$staging"
 fi
 
-if [[ $dry -eq 1 ]]; then
-  run mkdir "$swap_lock"
-else
-  take_swap_lock
-fi
-run rm -rf "$app"
-run mv "$staging" "$app"
-run rmdir "$swap_lock"
-holding_swap=0
+swap_in_app
 run rmdir "$staging_root"
 say "ready: $app"
