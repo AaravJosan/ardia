@@ -223,7 +223,9 @@ fn run(config: LaunchConfig, engine: Arc<MacEngine>, adopts: bool) -> anyhow::Re
     crate::window_frames::use_defaults_dir(config.scratch.then_some(config.data_dir.as_path()));
     let hooks = install_hosted_window_hooks(GpuiInputRoutes)?;
     platform::install_app_events(true, true)?;
+    let carried = crate::counted::carried();
     let finished = block2::RcBlock::new(move |_: std::ptr::NonNull<objc2::runtime::AnyObject>| {
+        let _counting = carried.enter();
         LAUNCH_EVENTS_FINISHED.set(true);
         main_queue::schedule(boot_tick);
     });
