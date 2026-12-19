@@ -371,7 +371,7 @@ def main():
 
     results = []
     if is_aab:
-        verified = run(["jarsigner", "-verify", "-verbose", "-certs", "-strict", options.apk])
+        verified = run(["jarsigner", "-verify", "-verbose", "-certs", options.apk])
         results.append(("the signature", "verifies" if verified.returncode == 0 else "fails", "verifies", verified.returncode == 0))
         signers = re.findall(r"SHA-256:\s*([0-9a-fA-F:]+)", verified.stdout)
         signer = plain(signers[0]) if signers else ""

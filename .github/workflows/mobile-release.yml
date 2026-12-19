@@ -47,6 +47,8 @@ jobs:
 
   android:
     if: inputs.platforms == 'both' || inputs.platforms == 'android'
+    permissions:
+      contents: write
     uses: ./.github/workflows/android-release.yml
     with:
       mode: ${{ inputs.channel == 'stable' && (inputs.dry_run && 'play-dry-run' || 'play-release') || (inputs.dry_run && 'dry-run' || 'draft') }}

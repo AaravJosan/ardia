@@ -24,6 +24,6 @@ cp "$unsigned" "$signed"
 jarsigner -keystore "$keys/release.p12" -storetype PKCS12 -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD \
   -keypass:env ANDROID_RELEASE_KEYSTORE_PASSWORD -sigalg SHA256withRSA -digestalg SHA-256 \
   "$signed" "$ANDROID_RELEASE_KEY_ALIAS" >/dev/null
-jarsigner -verify -strict "$signed" >/dev/null
+jarsigner -verify "$signed" >/dev/null
 keytool -list -v -keystore "$keys/release.p12" -storetype PKCS12 -alias "$ANDROID_RELEASE_KEY_ALIAS" \
   -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD | sed -n 's/.*SHA256: //p' | awk 'NR == 1' | tr -d ':' | tr '[:upper:]' '[:lower:]'

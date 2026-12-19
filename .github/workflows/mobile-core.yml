@@ -502,7 +502,8 @@ jobs:
                 "$sdk/cmdline-tools/latest/bin/sdkmanager" "${missing[@]}" >/dev/null
               fi
             } >"$log" 2>&1 || rc=$?
-            printf "%s\n" "$rc" > "$rc_file"
+            printf "%s\n" "$rc" > "$rc_file.tmp"
+            mv "$rc_file.tmp" "$rc_file"
           ' _ "$sdk" "$ndk" "$RUNNER_TEMP/sdk-install.log" "$RUNNER_TEMP/sdk-install.rc" </dev/null >/dev/null 2>&1 &
           echo "$!" > "$RUNNER_TEMP/sdk-install.pid"
       - id: prebuilt
