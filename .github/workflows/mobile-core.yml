@@ -228,13 +228,18 @@ jobs:
           nextest: "true"
           use_lld: "true"
       - name: Format
-        run: cargo fmt --check $MOBILE_CRATES
+        run: |
+          read -ra crates <<< "$MOBILE_CRATES"
+          cargo fmt --check "${crates[@]}"
       - name: Clippy
-        run: cargo clippy --locked --all-targets $MOBILE_CRATES -- -D warnings
+        run: |
+          read -ra crates <<< "$MOBILE_CRATES"
+          cargo clippy --locked --all-targets "${crates[@]}" -- -D warnings
       - name: Test
         run: |
-          cargo nextest run --locked $MOBILE_CRATES
-          cargo test --locked --doc $MOBILE_CRATES
+          read -ra crates <<< "$MOBILE_CRATES"
+          cargo nextest run --locked "${crates[@]}"
+          cargo test --locked --doc "${crates[@]}"
       - name: Install cargo-deny
         env:
           DENY_VERSION: 0.22.2
@@ -374,11 +379,13 @@ jobs:
           set -euo pipefail
           ncpu="$(sysctl -n hw.ncpu)"
           half=$(( (ncpu + 1) / 2 ))
+          mkdir -p "$SCRATCH/spm"
           if [ ! -d "$SCRATCH/spm/checkouts" ]; then
-            xcodebuild -resolvePackageDependencies -project apps/iphone/Ardia.xcodeproj -scheme Ardia -clonedSourcePackagesDirPath "$SCRATCH/spm"
+            xcodebuild -resolvePackageDependencies -project apps/iphone/Ardia.xcodeproj -scheme Ardia -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -clonedSourcePackagesDirPath "$SCRATCH/spm"
           fi
           rm -rf "$RUNNER_TEMP/spm-runtime"
-          cp -cR "$SCRATCH/spm" "$RUNNER_TEMP/spm-runtime" 2>/dev/null || cp -R "$SCRATCH/spm" "$RUNNER_TEMP/spm-runtime"
+          mkdir -p "$RUNNER_TEMP/spm-runtime"
+          cp -cR "$SCRATCH/spm/." "$RUNNER_TEMP/spm-runtime" 2>/dev/null || cp -R "$SCRATCH/spm/." "$RUNNER_TEMP/spm-runtime"
           sim_log="$RUNNER_TEMP/sim-tests.log"
           ui_log="$RUNNER_TEMP/ui-app.log"
           (

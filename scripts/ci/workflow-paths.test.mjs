@@ -2700,3 +2700,55 @@ test("Mobile core coalesces main pushes, scopes ios_native without negations, so
   const iosArchive = iosRelease.steps.find((step) => step.run?.includes("RELEASE_SPM_CACHE_DIR="));
   assert.ok(iosArchive.run.includes('RELEASE_SPM_CACHE_DIR="$GITHUB_WORKSPACE/.ci/spm"'));
 });
+
+test("Mobile core seeds an isolated runtime SwiftPM directory on cold and warm caches", (t) => {
+  const steps = YAML.parse(workflow("mobile-core.yml")).jobs.xcframework.steps;
+  const run = steps.find((step) => step.run?.includes("spm-runtime")).run;
+  const prepare = run.split("sim_log=")[0];
+  const dir = mkdtempSync(join(tmpdir(), "mobile spm "));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = `
+    sysctl() { echo 4; }
+    SCRATCH=.ci
+    RUNNER_TEMP=tmp
+    mkdir -p "$SCRATCH/spm-iphone" "$SCRATCH/spm-runtime"
+    xcodebuild() { test "$1" = -resolvePackageDependencies; }
+    ${prepare}
+    test -d tmp/spm-runtime
+    mkdir -p .ci/spm/checkouts
+    echo cached > .ci/spm/checkouts/fixture
+    xcodebuild() { return 42; }
+    ${prepare}
+    echo changed >> tmp/spm-runtime/checkouts/fixture
+  `;
+  const result = spawnSync("bash", ["-euc", script], { cwd: dir, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(readFileSync(join(dir, ".ci/spm/checkouts/fixture"), "utf8"), "cached\n");
+  assert.equal(readFileSync(join(dir, "tmp/spm-runtime/checkouts/fixture"), "utf8"), "cached\nchanged\n");
+});
+
+test("Android host library and depfile follow Cargo's emitted path even with a stale default artifact", (t) => {
+  const build = repoFile("scripts/mobile/build-android-core.sh");
+  assert.match(build, /cargo run --locked -p ardia-uniffi-bindgen --bin uniffi-bindgen -- generate/);
+  const host = build.slice(build.indexOf("if [[ $build_host -eq 1 ]]; then"), build.indexOf("if [[ $build_kotlin -eq 1 ]]; then"));
+  const dir = mkdtempSync(join(tmpdir(), "android host "));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const output of ["target/debug", "target/x86_64-unknown-linux-gnu/debug"]) {
+    const script = `
+      build_host=1 target_dir=target out=core host_lib=libardia_mobile.so
+      mkdir -p target/debug "${output}"
+      echo stale > "target/debug/$host_lib"
+      echo fresh > "${output}/$host_lib"
+      cargo() {
+        [[ "$*" == *--message-format=json-render-diagnostics* && "$*" != *--target* ]] || return 42
+        echo '{"reason":"compiler-artifact","target":{"name":"ardia_mobile"},"filenames":["${output}/libardia_mobile.so"]}'
+        echo '{"reason":"build-finished","success":true}'
+      }
+      ${host}
+      test "\${depfiles[0]}" = "${output}/libardia_mobile.d"
+    `;
+    const result = spawnSync("bash", ["-euo", "pipefail", "-c", script], { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(readFileSync(join(dir, "core/host/libardia_mobile.so"), "utf8"), "fresh\n");
+  }
+});
