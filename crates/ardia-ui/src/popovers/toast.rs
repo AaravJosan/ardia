@@ -1100,10 +1100,18 @@ fn toast_card(
                 )
             })
         })
-        .when_some(
-            keys.map(|keys| format!("{} {keys}", toast.message)),
-            |card, label| card.a11y_raw(Role::Status, label),
-        )
+        .when(opened.is_none(), |card| {
+            let role = if toast.kind == ToastKind::Error {
+                Role::Alert
+            } else {
+                Role::Status
+            };
+            let label = keys.map_or_else(
+                || toast.message.clone(),
+                |keys| format!("{} {keys}", toast.message),
+            );
+            card.a11y_raw(role, label)
+        })
         .when_some(opened, |card, tab| {
             let command = SharedString::from(format!("{NEW_TAB_ACTION}{tab}"));
             card.a11y_button(NEW_TAB_LABEL)

@@ -61,6 +61,42 @@ fn largest_step(values: &[f32]) -> f32 {
 }
 
 #[gpui::test]
+fn toast_announcements_reflect_the_current_message_and_urgency(cx: &mut TestAppContext) {
+    use gpui::accesskit::{Live, Role};
+
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    browser.update(cx, |_, window, _| window.activate_a11y_for_tests());
+    let now = motion_clock::now_ms();
+    let mut id = None;
+    for (mut next, role, live) in [
+        (checking("Checking…", now), Role::Status, Live::Polite),
+        (copied("Up to date", now), Role::Status, Live::Polite),
+        (
+            toast("Check failed", ToastKind::Error, None, now),
+            Role::Alert,
+            Live::Assertive,
+        ),
+    ] {
+        next.id = *id.get_or_insert(next.id);
+        let text = next.message.clone();
+        push(&browser, cx, next);
+        settle(&browser, cx, ARRIVE_MS);
+        cx.in_window(browser.handle.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let tree = window.a11y_tree_for_tests().unwrap();
+            let node = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| node.role() == role && node.label() == Some(text.as_str()))
+                .expect("toast message");
+            assert_eq!(node.1.live(), Some(live));
+        });
+    }
+}
+
+#[gpui::test]
 fn a_slow_update_check_animates_one_toast_in_place(cx: &mut TestAppContext) {
     let _clock = SteppedClock::start();
     let browser = Browser::open(cx);
