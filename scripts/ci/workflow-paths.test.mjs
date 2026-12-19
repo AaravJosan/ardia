@@ -1501,20 +1501,37 @@ test("Windows reuses only a nonempty exact verifier hit and retains the Cargo fa
   }
 });
 
-test("Windows x64 package and smoke extract both compressed binaries before assembly", () => {
+test("Windows x64 package and smoke extract both compressed binaries before assembly", (t) => {
   const { jobs } = YAML.parse(workflow("windows.yml"));
   const build = jobs["gpui-x64-build"].steps;
   const artifact = (steps) => steps.findIndex((step) => step.with?.name === "windows-x64-bins");
   const upload = artifact(build);
+  const dir = mkdtempSync(join(tmpdir(), "windows binaries "));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "win-bins"));
+  const checkZstd = (step, args) => {
+    const stub = `
+      PATH=/missing
+      choco() {
+        [[ "$*" == "install -y zstandard --no-progress" ]] || return 1
+        zstd() { echo "$*"; }
+      }
+    `;
+    const result = spawnSync("bash", ["-ec", stub + step.run], {
+      encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), args);
+  };
   assert.equal(build[upload].with.path, "${{ runner.temp }}/win-bins/*.zst");
   assert.equal(build[upload].with["compression-level"], 0);
-  assert.match(build[upload - 1].run, /zstd -T0 -1 ardia_app_host\.dll ardia-update-verify\.exe/);
+  checkZstd(build[upload - 1], "-T0 -1 ardia_app_host.dll ardia-update-verify.exe");
   for (const id of ["gpui-x64", "gpui-x64-smoke"]) {
     const { steps } = jobs[id];
     const download = artifact(steps);
     assert.equal(steps[download].with.path, "${{ runner.temp }}/win-bins");
     assert.equal(steps[download + 1].if, steps[download].if);
-    assert.match(steps[download + 1].run, /zstd -d ardia_app_host\.dll\.zst ardia-update-verify\.exe\.zst/);
+    checkZstd(steps[download + 1], "-d ardia_app_host.dll.zst ardia-update-verify.exe.zst");
     assert.ok(download + 1 < steps.findIndex((step) => step.id === "assemble"));
   }
 });
@@ -1864,7 +1881,9 @@ test("Windows builds use their Cargo profile for both cache selection and prunin
       const dll = steps[save - 1];
       assert.equal(dll.shell, "pwsh");
       assert.match(dll.if, /APP_PROFILE == 'ci-package'.*outputs.save == 'true'/);
-      assert.match(dll.run, /\\deps" -Filter "ardia_app_host\*\.dll".*Remove-Item/);
+      assert.ok(dll.run.includes('$profileDir = "target\\$env:TARGET\\$env:APP_PROFILE"'));
+      assert.match(dll.run, /if \(Test-Path -LiteralPath \$profileDir\) \{\s+Get-ChildItem -LiteralPath \$profileDir -Recurse/);
+      assert.match(dll.run, /-Filter "ardia_app_host\*\.dll" -File -ErrorAction SilentlyContinue \| Remove-Item -Force/);
     }
     assert.ok(!steps.some((step) => step.run?.includes("Add-MpPreference")));
     const build = steps.findIndex((step) => step.id === "build");

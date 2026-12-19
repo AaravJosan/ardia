@@ -479,7 +479,10 @@ jobs:
         if: env.PACKAGE_BUILD == 'true' && env.APP_PROFILE == 'ci-package' && steps.env.outputs.save == 'true'
         shell: pwsh
         run: |
-          Get-ChildItem -LiteralPath "target\$env:TARGET\$env:APP_PROFILE\deps" -Filter "ardia_app_host*.dll" -File | Remove-Item -Force
+          $profileDir = "target\$env:TARGET\$env:APP_PROFILE"
+          if (Test-Path -LiteralPath $profileDir) {
+            Get-ChildItem -LiteralPath $profileDir -Recurse -Filter "ardia_app_host*.dll" -File -ErrorAction SilentlyContinue | Remove-Item -Force
+          }
       - uses: ./.github/actions/rust-cache-save
         if: env.PACKAGE_BUILD == 'true'
         with:
