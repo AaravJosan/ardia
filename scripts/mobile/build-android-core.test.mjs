@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 const repo = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = "scripts/mobile/build-android-core.sh";
 const COPIED = [SCRIPT, "scripts/lib/cargo-path.sh", "scripts/ci/rustup.sh", "packages/mobile-core/android/core.properties", "packages/mobile-core/android/uniffi.toml"];
+const HOST_RUST_ENV = new Set(["CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "RUSTC", "RUSTC_WRAPPER", "CARGO", "HOMEBREW_PREFIX"]);
 const onUnix = { skip: process.platform === "win32" && "the Android core builds only on macOS and Linux" };
 
 const FAKE_CARGO = String.raw`#!/bin/bash
@@ -87,8 +88,9 @@ function sandbox(t, { script } = {}) {
   writeTool(join(bin, "rustup"), `#!/bin/bash\n[[ "$1" == which ]] && echo "${bin}/$2"\nexit 0\n`);
   const markers = join(work, "markers");
   const scratch = join(work, "tmp");
-  mkdirSync(markers, { recursive: true });
-  mkdirSync(scratch, { recursive: true });
+  const home = join(work, "home");
+  for (const dir of [markers, scratch, home]) mkdirSync(dir, { recursive: true });
+  const hostEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !HOST_RUST_ENV.has(name)));
   const module = join(checkout, "packages/mobile-core/android");
   const builds = [];
   const box = {
@@ -99,7 +101,8 @@ function sandbox(t, { script } = {}) {
         cwd: checkout,
         stdio: ["ignore", "pipe", "pipe"],
         env: {
-          ...process.env,
+          ...hostEnv,
+          HOME: home,
           PATH: `${bin}:${process.env.PATH}`,
           CARGO_TARGET_DIR: join(work, "target"),
           TMPDIR: scratch,
