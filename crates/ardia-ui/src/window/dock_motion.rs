@@ -26,7 +26,7 @@ impl BrowserWindowView {
         }
     }
 
-    pub(super) fn dock_holds_page(&mut self, now: Instant) -> bool {
+    pub(crate) fn dock_holds_page(&mut self, now: Instant) -> bool {
         if !self.dock.running(now)
             || self.state.effective_layout(self.window_id.as_str()) == EffectiveLayout::TopStrip
         {

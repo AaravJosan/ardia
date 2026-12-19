@@ -3786,7 +3786,7 @@
         "engine/ardiacore/src/ardia/core/ac_resize_acks.cc#DropPending",
         "crates/ardia-engine/src/bridge_event.rs#\"resizeAck\" => EngineEvent::ResizeAcked",
         "crates/ardia-app/src/resize_acks.rs#LONGEST_ACK",
-        "crates/ardia-ui/src/window/browser_window.rs#fn slowest_resize_ack("
+        "crates/ardia-ui/src/window/dock_motion.rs#fn slowest_resize_ack("
       ],
       "detected": false
     },
