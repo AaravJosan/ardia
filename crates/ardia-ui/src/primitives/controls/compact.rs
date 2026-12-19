@@ -463,6 +463,7 @@ impl super::MenuRow {
         use ardia_theme::layout::panel;
         let row = if pressable {
             Self::interactive(id, label, false, false, p)
+                .role(crate::primitives::a11y::Role::Button)
         } else {
             crate::primitives::list::ListRow::base(id, panel::row_radius())
         };

@@ -1182,22 +1182,20 @@ fn action_button(
             &c.window.id,
             &action.id,
         ))
-        .when(action.enabled, |this| {
-            this.on_click({
-                let send = c.emit.click(if action.open {
-                    Msg::CloseExtensionPopup
-                } else {
-                    Msg::Extension {
-                        tab: tab.clone(),
-                        extension: action.id.clone(),
-                    }
-                });
-                let pressed = bar.pressed;
-                move |event, window, cx| {
-                    note_press(pressed);
-                    send(event, window, cx)
+        .on_click({
+            let send = c.emit.click(if action.open {
+                Msg::CloseExtensionPopup
+            } else {
+                Msg::Extension {
+                    tab: tab.clone(),
+                    extension: action.id.clone(),
                 }
-            })
+            });
+            let pressed = bar.pressed;
+            move |event, window, cx| {
+                note_press(pressed);
+                send(event, window, cx)
+            }
         })
         .child(glyph)
         .when_some(action.badge.clone(), |this, badge| {
@@ -1218,7 +1216,6 @@ fn action_button(
         row.button_radius,
         c.p,
     )
-    .enabled(action.enabled)
     .open(action.open)
     .into_any_element()
 }
