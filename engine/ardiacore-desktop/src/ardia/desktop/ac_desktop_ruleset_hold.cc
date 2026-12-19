@@ -99,7 +99,7 @@ class HoldThrottle : public content::NavigationThrottle {
     Profile* held =
         contents ? HeldProfileOf(contents->GetBrowserContext()) : nullptr;
     if (!held ||
-        !policy::HoldsScheme(navigation_handle()->GetURL().scheme_piece())) {
+        !policy::HoldsScheme(navigation_handle()->GetURL().scheme())) {
       return PROCEED;
     }
     Holds().Defer(held, weak_factory_.GetWeakPtr(), NowMs());
