@@ -247,12 +247,37 @@ impl X11NativeSurfaceState {
         if std::mem::replace(&mut self.destroyed, true) {
             return;
         }
+        self.release_foreign_children().log_err();
         check_reply(
             || "X11 DestroyWindow for a native surface failed.",
             self.xcb.destroy_window(self.x_window),
         )
         .log_err();
         xcb_flush(&self.xcb);
+    }
+
+    fn release_foreign_children(&self) -> anyhow::Result<()> {
+        let tree = get_reply(
+            || "X11 QueryTree for a native surface failed.",
+            self.xcb.query_tree(self.x_window),
+        )?;
+        let setup = self.xcb.setup();
+        for child in tree.children {
+            if child & !setup.resource_id_mask == setup.resource_id_base {
+                continue;
+            }
+            check_reply(
+                || "X11 UnmapWindow for a native view failed.",
+                self.xcb.unmap_window(child),
+            )
+            .log_err();
+            check_reply(
+                || "X11 ReparentWindow for a native view failed.",
+                self.xcb.reparent_window(child, tree.root, 0, 0),
+            )
+            .log_err();
+        }
+        Ok(())
     }
 }
 
@@ -1513,5 +1538,70 @@ pub(crate) fn set_composition_order(
             composition.input_windows.push(id);
         }
     });
+    Ok(())
+}
+
+#[test]
+fn native_surface_teardown_preserves_only_foreign_children() -> anyhow::Result<()> {
+    use std::{
+        ffi::CString,
+        io::{BufRead, BufReader},
+        process::{Command, Stdio},
+    };
+
+    let mut xvfb = Command::new("Xvfb")
+        .args(["-displayfd", "1", "-nolisten", "tcp"])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let output = xvfb.stdout.take().unwrap();
+    let _cleanup = gpui_util::defer(move || {
+        let _ = xvfb.kill();
+        let _ = xvfb.wait();
+    });
+    let number = BufReader::new(output)
+        .lines()
+        .next()
+        .context("Xvfb display")??;
+    let display = CString::new(format!(":{number}"))?;
+    let (host, index) = XCBConnection::connect(Some(&display))?;
+    let (guest, _) = XCBConnection::connect(Some(&display))?;
+    let host = Rc::new(host);
+    host.xinput_xi_query_version(2, 0)?.reply()?;
+    let screen = &host.setup().roots[index];
+    let composition = Composition::new(&host, screen.root, screen.root_depth, screen.root_visual);
+    let surface = composition.0.borrow_mut().create_native_surface()?;
+    let parent = surface.borrow().x_window;
+    let child = |client: &XCBConnection| -> anyhow::Result<xproto::Window> {
+        let id = client.generate_id()?;
+        client
+            .create_window(
+                screen.root_depth,
+                id,
+                parent,
+                0,
+                0,
+                1,
+                1,
+                0,
+                xproto::WindowClass::INPUT_OUTPUT,
+                screen.root_visual,
+                &xproto::CreateWindowAux::new(),
+            )?
+            .check()?;
+        client.map_window(id)?.check()?;
+        Ok(id)
+    };
+    let owned = child(&host)?;
+    let foreign = child(&guest)?;
+
+    composition.destroy();
+    assert!(host.query_tree(parent)?.reply().is_err());
+    assert!(host.query_tree(owned)?.reply().is_err());
+    assert_eq!(guest.query_tree(foreign)?.reply()?.parent, screen.root);
+    assert_eq!(
+        guest.get_window_attributes(foreign)?.reply()?.map_state,
+        xproto::MapState::UNMAPPED
+    );
+    guest.destroy_window(foreign)?.check()?;
     Ok(())
 }
