@@ -235,11 +235,6 @@ mod tests {
     use super::*;
     use crate::app_icon_choice::preview;
 
-    const NATIVE_BUNDLE_ICON_512: &[u8] = include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/resources/AppIcon.appiconset/icon_512x512_1x.png"
-    ));
-
     const NATIVE_BUNDLE_ICON_1024: &[u8] = include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/resources/AppIcon.appiconset/icon_512x512_2x.png"
@@ -315,8 +310,11 @@ mod tests {
 
     #[test]
     fn app_icon_artwork_matches_native_squircle() {
-        let native = silhouette(&decode_png(NATIVE_BUNDLE_ICON_512));
-        for variant in crate::app_icon_choice::VARIANTS {
+        let native = silhouette(&shrink_premultiplied(
+            &decode_png(NATIVE_BUNDLE_ICON_1024),
+            512,
+        ));
+        for variant in crate::app_icon_choice::VARIANTS.iter() {
             let Some(bytes) = variant.artwork else {
                 continue;
             };
