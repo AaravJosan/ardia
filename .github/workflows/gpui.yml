@@ -499,6 +499,9 @@ jobs:
     env:
       GPUI_CRATES: ${{ needs.plan.outputs.linux_crates_csv }}
     steps:
+      - &job-clock
+        name: Start the test deadline clock
+        run: echo "GPUI_TESTS_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - name: Parallel checkout
         run: sudo git config --system checkout.workers 0 2>/dev/null || git config --global checkout.workers 0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -706,6 +709,7 @@ jobs:
       CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: -C link-arg=-Wl,-no_deduplicate
       GPUI_CRATES: ${{ needs.plan.outputs.macos_crates_csv }}
     steps:
+      - *job-clock
       - name: Parallel checkout
         run: sudo git config --system checkout.workers 0 2>/dev/null || git config --global checkout.workers 0
       - &macos-checkout
@@ -1409,6 +1413,7 @@ jobs:
         shell: bash
     steps:
       - *start-defender
+      - *job-clock
       - *windows-git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 6

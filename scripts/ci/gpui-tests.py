@@ -29,10 +29,15 @@ def timeout_seconds(variable, default, maximum=1200):
 
 
 class Deadline:
-    def __init__(self, seconds=None, clock=time.monotonic):
+    def __init__(self, seconds=None, clock=time.monotonic, elapsed=0):
         self.seconds = seconds
         self.clock = clock
-        self.end = None if seconds is None else clock() + seconds
+        self.end = None if seconds is None else clock() + seconds - max(0, elapsed)
+
+    def remaining(self, cap):
+        if self.end is None:
+            return cap
+        return max(0, min(cap, self.end - self.clock()))
 
     def bound(self, timeout, label):
         if self.end is None:
@@ -44,8 +49,14 @@ class Deadline:
         return min(timeout, remaining)
 
 
-def deadline_from_env(variable="GPUI_TESTS_DEADLINE"):
-    return Deadline(timeout_seconds(variable, 1, maximum=7200) if os.environ.get(variable) else None)
+def deadline_from_env(variable="GPUI_TESTS_DEADLINE", started_variable="GPUI_TESTS_JOB_STARTED", wall=time.time):
+    if not os.environ.get(variable):
+        return Deadline()
+    seconds = timeout_seconds(variable, 1, maximum=7200)
+    started = os.environ.get(started_variable, "")
+    if started and not started.isdecimal():
+        raise SystemExit(f"{started_variable} must be the job's start time in Unix seconds")
+    return Deadline(seconds, elapsed=wall() - int(started) if started else 0)
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -201,6 +212,7 @@ LIBTEST_CHUNK_CHARS = 12000
 LIBTEST_SLOW_SECONDS = 5
 LIBTEST_STARTED = re.compile(r"^test (\S+)(?: - [a-z ]+)? \.\.\. ", re.MULTILINE)
 LIBTEST_OUTCOME = re.compile(r"^test (\S+)(?: - [a-z ]+)? \.\.\. (ok|FAILED|ignored)\b", re.MULTILINE)
+LIBTEST_LATE_OUTCOME = re.compile(r"^(?:ok|FAILED|ignored)\b")
 UTF8_OUTPUT = {"encoding": "utf-8", "errors": "replace"}
 LIBTEST_LIST_SUMMARY = re.compile(r"^(\d+) tests?, \d+ benchmarks?$", re.MULTILINE)
 MACOS_ATTACHED_HARNESSES = frozenset({("gpui_platform", "attached_macos")})
@@ -952,8 +964,17 @@ def describe_process_tree(pid):
 
 
 def unfinished_tests(output):
-    finished = {name for name, _ in LIBTEST_OUTCOME.findall(output)}
-    return [name for name in dict.fromkeys(LIBTEST_STARTED.findall(output)) if name not in finished]
+    pending = []
+    for line in output.splitlines():
+        finished = LIBTEST_OUTCOME.match(line)
+        started = LIBTEST_STARTED.match(line)
+        if finished:
+            pending = [name for name in pending if name != finished.group(1)]
+        elif started:
+            pending.append(started.group(1))
+        elif pending and LIBTEST_LATE_OUTCOME.match(line):
+            pending.pop()
+    return list(dict.fromkeys(pending))
 
 
 def heartbeat_lines(running, now, interval):
@@ -2240,12 +2261,17 @@ def pipe(producer, consumer, *, cwd):
     upstream = subprocess.Popen(producer, cwd=cwd, stdout=subprocess.PIPE)
     try:
         downstream = subprocess.run(consumer, cwd=cwd, stdin=upstream.stdout, timeout=bounded(COMMAND_TIMEOUT, label))
+        upstream.stdout.close()
+        upstream.wait(timeout=TEST_DEADLINE.remaining(60))
     except subprocess.TimeoutExpired:
-        upstream.kill()
+        print(f"TIMEOUT: {label} ({upstream.pid})", flush=True)
+        print(describe_process_tree(upstream.pid), flush=True)
         raise
     finally:
         upstream.stdout.close()
-        upstream.wait(timeout=60)
+        if upstream.poll() is None:
+            upstream.kill()
+        upstream.wait(timeout=10)
     if upstream.returncode or downstream.returncode:
         raise ValueError(
             f"{producer[0]} exited {upstream.returncode} and {Path(consumer[0]).name} exited {downstream.returncode}"

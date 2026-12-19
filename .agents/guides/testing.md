@@ -306,7 +306,8 @@ test names.
 Every test process `gpui-tests.py` starts prints `==> start <label>` (the chunk's test names, or the harness)
 before it runs, and a heartbeat names each one still running every `GPUI_TESTS_HEARTBEAT` seconds (60). The
 Windows and Linux shard test steps and the macOS test step set `GPUI_TESTS_DEADLINE` well below their job's
-`timeout-minutes`, and every child wait is capped by what remains of it. A hang therefore fails the step with
+`timeout-minutes`. The budget counts from the job's first step (`GPUI_TESTS_JOB_STARTED`, set by the shared
+`job-clock` step), so setup time is included, and every child wait is capped by what remains of it. A hang therefore fails the step with
 `TIMEOUT ... hung in <test>`, the hung process tree, and the captured output, instead of a cancelled job whose
 log GitHub drops. nextest runs report slow tests by name and stop a test after five 60-second periods.
 `gpui-tests.test.py` checks that each GPUI test step keeps its deadline at least 5 minutes under the job limit.
