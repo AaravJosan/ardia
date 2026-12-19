@@ -97,12 +97,18 @@ fn peek_at(browser: &Browser, cx: &mut TestAppContext, shown: f32) -> Material {
 
 #[gpui::test]
 fn floating_sidebar_backdrop_and_rim_match_the_page_corners_on_both_sides(cx: &mut TestAppContext) {
-    for side in ["left", "right"] {
+    for (side, appearance) in [
+        ("left", "light"),
+        ("right", "light"),
+        ("left", "dark"),
+        ("right", "dark"),
+    ] {
         let browser = Browser::open(cx);
         browser.visual(cx).set_composites_visual_effects(true);
         browser.patch(
             cx,
             SettingsPatch::new()
+                .set("appearance", appearance)
                 .set("sidebarSide", side)
                 .set("pageFrame", 10),
         );
@@ -129,12 +135,9 @@ fn floating_sidebar_backdrop_and_rim_match_the_page_corners_on_both_sides(cx: &m
                 .expect("the sidebar rim");
             let expected = gpui::Corners::all(gpui::ScaledPixels(frame.radius * scale));
             assert_eq!(backdrop.corner_radii, expected, "{side} backdrop");
-            let reach = frame.radius * gpui::BorderStyle::CONTINUOUS_EXTENT * scale;
-            assert_eq!(
-                rim.corner_radii,
-                gpui::Corners::all(gpui::ScaledPixels(reach)),
-                "{side} rim"
-            );
+            assert!(!backdrop.continuous, "{side} {appearance} backdrop");
+            assert_eq!(rim.corner_radii, expected, "{side} {appearance} rim");
+            assert_eq!(rim.border_style, gpui::BorderStyle::Solid);
         });
     }
 }
