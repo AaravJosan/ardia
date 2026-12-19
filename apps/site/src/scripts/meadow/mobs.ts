@@ -903,22 +903,33 @@ export class Mobs {
     const dirX = ndcX * this.tanHalfWide;
     const dirY = up * this.pitchCos + this.pitchSin;
     const dirZ = this.pitchCos - up * this.pitchSin;
+    return this.traceGround(0, CAMERA_HEIGHT, 0, dirX, dirY, dirZ);
+  }
+
+  snowPoint(eye: Vec3, near: Vec3): Vec3 | null {
+    const [x, y, z] = eye;
+    const forward = near[2] - z;
+    if (forward <= 0 || !this.traceGround(x, y, z, (near[0] - x) / forward, (near[1] - y) / forward, 1)) return null;
+    return [this.gx, this.ground(this.gx, this.gz), this.gz];
+  }
+
+  private traceGround(ox: number, oy: number, oz: number, dirX: number, dirY: number, dirZ: number) {
     if (dirZ <= 0) return false;
     let before = 0.3;
     let t = before;
     while (t < MARCH_LIMIT) {
       t = t * MARCH_GROWTH + 0.04;
-      const z = dirZ * t;
-      if (CAMERA_HEIGHT + dirY * t <= this.ground(dirX * t, z)) {
+      const z = oz + dirZ * t;
+      if (oy + dirY * t <= this.ground(ox + dirX * t, z)) {
         let low = before;
         let high = t;
         for (let i = 0; i < 10; i++) {
           const mid = (low + high) / 2;
-          if (CAMERA_HEIGHT + dirY * mid <= this.ground(dirX * mid, dirZ * mid)) high = mid;
+          if (oy + dirY * mid <= this.ground(ox + dirX * mid, oz + dirZ * mid)) high = mid;
           else low = mid;
         }
-        this.gx = dirX * high;
-        this.gz = dirZ * high;
+        this.gx = ox + dirX * high;
+        this.gz = oz + dirZ * high;
         return true;
       }
       if (!this.terrain && dirY >= 0) return false;

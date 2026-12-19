@@ -406,6 +406,20 @@ const CONTACTS = `uniform vec4 uMobs[${MOB_CONTACTS}];
 uniform int uMobCount;
 uniform vec2 uMobShadow;`;
 
+const TRACKS = `uniform sampler2D uTracks;
+uniform mat4 uTrackView;
+uniform float uTrackCoverage;
+uniform float uTrackStrength;
+
+vec2 snowTrack(vec3 world) {
+  vec4 clip = uTrackView * vec4(world, 1.0);
+  vec2 uv = 0.5 + clip.xy / clip.w * vec2(0.5, -0.5) * uTrackCoverage;
+  vec2 track = texture(uTracks, uv).rg;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec2(0.0);
+  return track;
+}
+`;
+
 const TERRAIN_FS = `${HEADER}${COMMON}
 ${CONTACTS}
 uniform sampler2D uHeightTex;
@@ -413,6 +427,7 @@ uniform sampler2D uMaterialTex;
 uniform sampler2D uAuxTex;
 uniform sampler2D uHorizonTex;
 uniform float uGrassFar;
+${TRACKS}
 in vec2 vUv;
 in vec3 vWorld;
 layout(location = 0) out vec4 outColor;
@@ -425,7 +440,7 @@ void main() {
   float detailScale = max(footprint * 6.0, 0.8);
   vec2 q = vWorld.xz / detailScale;
   float base = fbm(q, 3);
-  gradient += vec2(fbm(q + vec2(0.35, 0.0), 3) - base, fbm(q + vec2(0.0, 0.35), 3) - base) / 0.35 * 0.3;
+  gradient += vec2(fbm(q + vec2(0.35, 0.0), 3) - base, fbm(q + vec2(0.0, 0.35), 3) - base) / 0.35 * (uWinter ? 0.11 : 0.3);
   vec3 n = normalize(vec3(-gradient.x, 1.0, -gradient.y));
 
   vec4 material = texture(uMaterialTex, vUv);
@@ -484,6 +499,22 @@ void main() {
     sun *= 1.0 - shadow;
     bounce *= mix(vec3(1.0), vec3(0.58, 0.61, 0.88), shadow);
     col = snow * (bounce + sun) * (1.0 - 0.40 * wDark - 0.12 * wSage - 0.24 * slope);
+    if (uTrackStrength > 0.0) {
+      vec2 track = snowTrack(vWorld);
+      float imprint = track.r;
+      if (imprint > 0.0) {
+        float fleck = valueNoise(vWorld.xz * 23.0) + 0.5 * valueNoise(vWorld.xz * 49.0);
+        imprint *= 1.0 + 0.10 * fleck;
+      }
+      float pressed = smoothstep(0.18, 0.78, imprint);
+      float lip = smoothstep(0.0, 0.17, imprint) * (1.0 - smoothstep(0.17, 0.42, imprint));
+      float relief = 0.20 * lip - pressed;
+      vec2 edge = vec2(dFdx(relief), dFdy(relief));
+      vec2 light = normalize(vec2(L.x, max(0.25, L.y)));
+      float slopeLight = clamp(-dot(edge, light) * 3.7, -0.36, 0.44);
+      vec3 compressed = col * mix(vec3(1.0), vec3(0.61, 0.68, 0.84), pressed);
+      col = mix(col, compressed * (1.0 + slopeLight + 0.14 * lip), track.g * uTrackStrength);
+    }
   }
   col = mix(atmosphere(col, vWorld), col, (wDark * 0.8 + wSage * 0.55) * (1.0 - uNight * 0.5));
   col = mix(col, mistPaint(), valleyMist(gl_FragCoord.xy) * 0.82);
@@ -591,6 +622,7 @@ uniform float uPixelAngle;
 uniform sampler2D uBrushTex;
 uniform sampler2D uHorizonTex;
 ${CONTACTS}
+${TRACKS}
 uniform bool uBladeTable;
 uniform highp sampler2D uBladeRoots;
 uniform highp sampler2D uBladeShapes;
@@ -647,6 +679,10 @@ void main() {
   if (uWinter) {
     flower = 0.0;
     height *= 0.26 * smoothstep(0.56, 0.77, clump);
+    if (uTrackStrength > 0.0) {
+      vec2 track = snowTrack(vec3(root.x, ground, root.y));
+      height *= 1.0 - uTrackStrength * track.g * smoothstep(0.05, 0.38, track.r);
+    }
   }
   height *= mix(1.0, 0.4, smoothstep(uGrassArea.y * 0.55, uGrassArea.y, z));
   float trample = 0.0;
@@ -1004,6 +1040,7 @@ void main() {
   vec2 pixel = gl_FragCoord.xy;
   vec2 smear = texture(uSmear, pixel / uResolution).xy;
   float regionAtPixel = texture(uFlow, pixel / uResolution).a;
+  bool onSnow = uWinter && abs(regionAtPixel - 0.5) < 0.04;
   vec2 painted = pixel - smear * uResolution * mix(0.35, 1.0, regionAtPixel);
   float creatureAtPixel = step(abs(regionAtPixel - CREATURE_REGION), 0.04);
   vec2 uv = painted / uResolution;
@@ -1074,13 +1111,18 @@ void main() {
   }
   vec2 weave = sin(pixel / uDpr * vec2(1.05, 1.15));
   float grain = weave.x * weave.y * 0.5 + valueNoise(pixel / uDpr * 0.7) * 0.5 * (1.0 - smoothstep(0.35, 0.7, 0.7 / uDpr));
+  if (onSnow) {
+    color = mix(base, color, 0.19);
+    height *= 0.15;
+    grain *= 0.2;
+  }
   height += grain * 0.012;
 
   vec3 normal = normalize(vec3(-dFdx(height) * uRelief * uDpr, -dFdy(height) * uRelief * uDpr, 1.0));
   float diffuse = dot(normal, uLight) - uLight.z;
   vec3 halfway = normalize(uLight + vec3(0.0, 0.0, 1.0));
   float spec = max(pow(max(dot(normal, halfway), 0.0), 18.0) - pow(halfway.z, 18.0), 0.0);
-  color = color * (1.0 + diffuse * 0.8) * (1.0 + grain * 0.03) + uSpecColor * spec * mix(0.1, 0.22, bestRegion);
+  color = color * (1.0 + diffuse * 0.8) * (1.0 + grain * 0.03) + uSpecColor * spec * (onSnow ? 0.018 : mix(0.1, 0.22, bestRegion));
 
   float sunDistance = length(pixel - uSunPx);
   float sunVisible = smoothstep(-0.03, 0.06, asin(uSunDir.y) - shadowHorizon(texture(uHorizonTex, terrainUv(uCamPos.xz))));

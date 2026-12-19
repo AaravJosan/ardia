@@ -25,6 +25,7 @@ import { FramePacer, restsWhenIdle } from "./pacing";
 import { type KeepOut, MOB_CONTACTS, MOB_CUBE, MOB_CUBE_VERTICES, MOB_FLOATS, MOB_PART_LIMIT, MOB_PX, Mobs } from "./mobs";
 import { PARTICLE_STRIDE, Particles } from "./particles";
 import { SHADERS } from "./shaders";
+import { SnowSurface } from "./snow-surface";
 import { WetPaint } from "./smear";
 
 export interface MeadowOptions {
@@ -220,6 +221,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   const tier = pickTier();
   if (options.winter) tier.blades = Math.round(tier.blades * 0.026);
   const brush = new GrassBrush(BRUSH_COLUMNS, BRUSH_ROWS);
+  const snow = options.winter ? new SnowSurface() : null;
   const wet = new WetPaint(SMEAR_COLUMNS, SMEAR_ROWS);
   const particles = new Particles();
   const pointer = { x: 0, y: 0, active: false, touch: false, downX: 0, downY: 0, downAt: 0, down: false, drag: null as Body | null, lastX: 0, lastY: 0 };
@@ -1192,12 +1194,12 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     bodies.moon.y = moonPoint ? moonPoint.y : -999;
     bodies.moon.up = !!moonPoint && moonSeen && light.moonElevation > BODY_UP && light.night > 0.3;
     let mobParts = 0;
+    if ((mobGpu || snow) && (framing !== mobFraming || cssWidth !== mobWidth)) {
+      mobs.layout(framing, aspect, cssWidth, cssHeight);
+      mobFraming = framing;
+      mobWidth = cssWidth;
+    }
     if (mobGpu) {
-      if (framing !== mobFraming || cssWidth !== mobWidth) {
-        mobs.layout(framing, aspect, cssWidth, cssHeight);
-        mobFraming = framing;
-        mobWidth = cssWidth;
-      }
       mobs.step(reducedMotion ? 0 : dt, light.night);
       mobParts = Math.min(MOB_PART_LIMIT, mobs.fill(light.keyDir, Math.max(light.keyColor[0], light.keyColor[1], light.keyColor[2])));
       for (const prop of holiday) mobParts = prop.draw(mobs, mobParts, project, dt, reducedMotion);
@@ -1260,7 +1262,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BRUSH_COLUMNS, BRUSH_ROWS, gl.RGBA, gl.FLOAT, brush.field);
         brushUploaded = brush.resting;
       }
-      const smearing = pointer.active && !pointer.drag;
+      const smearing = pointer.active && !pointer.drag && !snow;
       if (smearing || !wet.settled) wet.step(step, { x: pointer.x, y: pointer.y, active: smearing }, cssWidth, cssHeight, tier.phone ? 70 : 90);
       if (!wet.settled || !smearUploaded) {
         gl.bindTexture(gl.TEXTURE_2D, g.smearTex);
@@ -1303,7 +1305,9 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       bindTexture(gl, BLADE_ROOT_UNIT, blades.textures[0]);
       bindTexture(gl, BLADE_SHAPE_UNIT, blades.textures[1]);
     }
-    applyContacts(applyMist(applyShared(programs.grass.use(), light, skySpan)))
+    const grass = applyContacts(applyMist(applyShared(programs.grass.use(), light, skySpan)));
+    snow?.bind(gl, grass, reducedMotion ? 0 : now);
+    grass
       .int("uWinter", options.winter ? 1 : 0)
       .int("uBladeTable", blades ? 1 : 0)
       .int("uBladeRoots", BLADE_ROOT_UNIT)
@@ -1340,6 +1344,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     bindTexture(gl, 3, g.horizonTex);
     const terrain = applyMist(applyShared(programs.terrain.use(), light, skySpan));
     if (options.winter) applyContacts(terrain);
+    snow?.bind(gl, terrain, reducedMotion ? 0 : now);
     terrain
       .int("uWinter", options.winter ? 1 : 0)
       .mat4("uViewProj", viewProj)
@@ -1424,6 +1429,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     const lightDir = [Math.cos(lightAngle) * 0.62, Math.sin(lightAngle) * 0.62, 0.78];
     const specColor = [mix(1, 0.45, handover), mix(0.9, 0.55, handover), mix(0.72, 0.75, handover)];
     applyShared(programs.final.use(), light, skySpan)
+      .int("uWinter", snow ? 1 : 0)
       .int("uPaint", 0)
       .int("uFlow", 1)
       .int("uSmear", 2)
@@ -1592,7 +1598,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     return { x: clientX - (heroDocLeft - scrollLeft), y: clientY - (heroDocTop - scrollTop) };
   };
   const isInteractive = (target: EventTarget | null) => target instanceof Element && !!target.closest(INTERACTIVE);
-  const isCopy = (target: EventTarget | null) => target instanceof Element && !!target.closest(".hero-text");
+  const isCopy = (target: EventTarget | null) => target instanceof Element && !!target.closest(snow ? ".hero-head" : ".hero-text");
   const isBlocked = (target: EventTarget | null) => isInteractive(target) || (target instanceof Element && !!bar?.contains(target));
   const isTap = (x: number, y: number) => Math.hypot(x - pointer.downX, y - pointer.downY) < TAP_PX && performance.now() - pointer.downAt < 400;
   const findTouch = (list: TouchList, id: number) => {
@@ -1607,6 +1613,12 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   };
   const inHero = (x: number, y: number) => y >= 0 && y <= cssHeight && x >= 0 && x <= cssWidth;
 
+  const pressSnow = (x: number, y: number) => {
+    if (!snow || !viewProj || !inHero(x, y)) return snow?.lift();
+    snow.press(x, y, cssWidth, cssHeight, eye, viewProj, inverseViewProjection, mobs, reducedMotion ? 0 : performance.now());
+    needsRender = true;
+    wake();
+  };
   const onPointerDown = (event: PointerEvent) => {
     if (event.pointerType === "touch" || event.button !== 0 || isBlocked(event.target)) return;
     const { x, y } = localPoint(event.clientX, event.clientY);
@@ -1619,6 +1631,9 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     } else if (isCopy(event.target)) {
       pointer.down = false;
       return;
+    } else if (snow) {
+      snow.lift();
+      pressSnow(x, y);
     }
     markActive();
   };
@@ -1636,6 +1651,11 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       if (pendingDrag.pointerId === event.pointerId && Math.hypot(x - pointer.downX, y - pointer.downY) >= DRAG_THRESHOLD_PX) commitDrag(x, y);
       return;
     }
+    if (snow && pointer.down) {
+      if (!(event.buttons & 1)) pointer.down = false;
+      if (pointer.down && !isBlocked(event.target) && !isCopy(event.target)) pressSnow(x, y);
+      else snow.lift();
+    }
     if (inside || wasActive) markActive();
     if (!inside || isBlocked(event.target)) setCursor("");
     else if (hitBody(x, y)) setCursor("grab");
@@ -1643,6 +1663,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     else setCursor("");
   };
   const onPointerUp = (event: PointerEvent) => {
+    snow?.lift();
     if (event.pointerType === "touch") return;
     const { x, y } = localPoint(event.clientX, event.clientY);
     const dragSession = activeDrag ?? pendingDrag;
@@ -1658,6 +1679,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     markActive();
   };
   const onPointerCancel = (event: PointerEvent) => {
+    snow?.lift();
     if (event.pointerType === "touch") return;
     const dragSession = activeDrag ?? pendingDrag;
     if (dragSession && !dragSession.touch && dragSession.pointerId === event.pointerId) {
@@ -1666,6 +1688,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     pointer.down = false;
   };
   const onLostPointerCapture = (event: PointerEvent) => {
+    snow?.lift();
     const dragSession = activeDrag ?? pendingDrag;
     if (dragSession && !dragSession.touch && dragSession.pointerId === event.pointerId) {
       finishDrag(pointer.x, pointer.y, false, true);
@@ -1673,12 +1696,15 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     }
   };
   const onPointerLeave = () => {
+    snow?.lift();
     pointer.active = false;
     if (activeDrag || pendingDrag) return;
     setCursor("");
     markActive();
   };
   const onWindowBlur = () => {
+    snow?.lift();
+    delete hero.dataset.brushing;
     windowFocused = !options.restWhenUnfocused;
     pointer.active = false;
     pointer.down = false;
@@ -1687,20 +1713,26 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     markActive();
   };
   const onTouchStart = (event: TouchEvent) => {
+    snow?.lift();
     const touch = event.touches[0];
     if (!touch || event.touches.length > 1) {
+      pointer.down = false;
+      delete hero.dataset.brushing;
       if ((activeDrag ?? pendingDrag)?.touch) finishDrag(pointer.x, pointer.y, false, true);
       return;
     }
     const { x, y } = localPoint(touch.clientX, touch.clientY);
     Object.assign(pointer, { x, y, active: true, touch: true, down: true, downX: x, downY: y, downAt: performance.now() });
     markActive();
-    if (isBlocked(event.target)) return;
+    if (isBlocked(event.target) || (snow && isCopy(event.target))) {
+      pointer.down = false;
+      return;
+    }
     const body = hitBody(x, y);
     if (body) {
       event.preventDefault();
       beginPendingDrag(body, touch.identifier, true, x, y);
-    } else if (!reducedMotion && y > grassTopCss) {
+    } else if (!snow && !reducedMotion && y > grassTopCss) {
       hero.dataset.brushing = "";
     }
   };
@@ -1720,9 +1752,29 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       if (Math.hypot(x - pointer.downX, y - pointer.downY) >= DRAG_THRESHOLD_PX) commitDrag(x, y);
       return;
     }
+    if (snow && pointer.down && event.touches.length === 1) {
+      const dx = Math.abs(x - pointer.downX);
+      const dy = Math.abs(y - pointer.downY);
+      if (!hero.hasAttribute("data-brushing")) {
+        if (dx + dy < DRAG_THRESHOLD_PX) return;
+        if (dy > dx || !event.cancelable) {
+          pointer.down = false;
+          snow.lift();
+          return;
+        }
+        hero.dataset.brushing = "";
+        pressSnow(pointer.downX, pointer.downY);
+      }
+      if (event.cancelable) event.preventDefault();
+      pressSnow(x, y);
+    }
     markActive();
   };
   const onTouchEnd = (event: TouchEvent) => {
+    if (snow && pointer.down && !activeDrag && !pendingDrag && !hero.hasAttribute("data-brushing") && isTap(pointer.x, pointer.y)) {
+      pressSnow(pointer.downX, pointer.downY);
+    }
+    snow?.lift();
     delete hero.dataset.brushing;
     const dragSession = activeDrag ?? pendingDrag;
     if (dragSession?.touch) {
@@ -1741,6 +1793,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     markActive();
   };
   const onTouchCancel = () => {
+    snow?.lift();
     delete hero.dataset.brushing;
     if ((activeDrag ?? pendingDrag)?.touch) finishDrag(pointer.x, pointer.y, false, true);
     pointer.down = false;
@@ -1767,6 +1820,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   const onLost = (event: Event) => {
     event.preventDefault();
     lost = true;
+    snow?.dispose(gl);
     cancelAnimationFrame(raf);
     raf = 0;
     clearTimeout(ambientTimer);
@@ -1952,6 +2006,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       document.removeEventListener("visibilitychange", onVisibility);
       for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
       delete hero.dataset.brushing;
+      snow?.dispose(gl);
       charge?.dispose();
       tones.reset();
       releaseTargets();
