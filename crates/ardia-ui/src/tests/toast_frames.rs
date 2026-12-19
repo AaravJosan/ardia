@@ -4,7 +4,7 @@ use ardia_state::Action;
 use ardia_state::windows::{Toast, ToastKind};
 use gpui::TestAppContext;
 
-use super::support::{Browser, SteppedClock};
+use super::support::{Browser, InWindow, SteppedClock};
 use crate::UiHost;
 use crate::popovers::toast::{TOAST_MS, checking, copied, toast};
 use crate::popovers::toast_motion::{ARRIVE_DROP, ARRIVE_MS, LEAVE_MS, LEAVE_RISE};

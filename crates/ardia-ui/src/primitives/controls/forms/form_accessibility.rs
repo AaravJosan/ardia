@@ -10,6 +10,7 @@ struct Form {
 impl Render for Form {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let last = self.last.clone();
+        let seek = self.last.clone();
         let p = &self.p;
         div()
             .size_full()
@@ -35,6 +36,15 @@ impl Render for Form {
                     .mixed(true)
                     .accessibility_label("Selection")
                     .on_toggle(|_, _, _| {}),
+            )
+            .child(
+                Slider::new("seek", 0.5, p)
+                    .maximum(30.)
+                    .steps(30)
+                    .keyboard("Playback position", "0:15")
+                    .on_change(move |value, _, _| seek.set(value))
+                    .adjustable_track()
+                    .h(px(20.)),
             )
     }
 }
@@ -105,6 +115,17 @@ fn form_controls_report_real_units_state_and_available_actions(cx: &mut TestAppC
         visual.run_until_parked();
         assert_eq!(last.get(), next);
     }
+    let (seek_id, seek) = find(Role::Slider, "Playback position");
+    assert_eq!(seek.numeric_value(), Some(15.));
+    assert_eq!(seek.max_numeric_value(), Some(30.));
+    assert_eq!(seek.numeric_value_step(), Some(1.));
+    assert!(seek.supports_action(Action::Focus));
+    visual.update(|window, cx| window.perform_a11y_action_for_tests(*seek_id, Action::Focus, cx));
+    visual.run_until_parked();
+    visual.simulate_keystrokes("end");
+    assert_eq!(last.get(), 1.);
+    visual.simulate_keystrokes("left");
+    assert_eq!(last.get(), 14. / 30.);
 }
 
 #[test]
