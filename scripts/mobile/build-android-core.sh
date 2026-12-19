@@ -310,12 +310,11 @@ for abi in ${todo[@]+"${todo[@]}"}; do
 done
 
 if [[ $build_host -eq 1 ]]; then
-  host_triple="$(rustc -vV | sed -n 's/^host: //p')"
-  cargo rustc --locked --target "$host_triple" -p ardia-mobile --lib --crate-type cdylib
+  cargo rustc --locked -p ardia-mobile --lib --crate-type cdylib
   mkdir -p "$out/host"
-  cp "$target_dir/$host_triple/debug/$host_lib" "$out/host/$host_lib.tmp"
+  cp "$target_dir/debug/$host_lib" "$out/host/$host_lib.tmp"
   mv "$out/host/$host_lib.tmp" "$out/host/$host_lib"
-  depfiles+=("$target_dir/$host_triple/debug/libardia_mobile.d")
+  depfiles+=("$target_dir/debug/libardia_mobile.d")
   stamped+=(host)
   echo "host $host_lib"
 fi
