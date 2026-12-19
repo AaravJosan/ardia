@@ -1572,6 +1572,31 @@ fn a_declined_quit_question_leaves_no_second_press_armed() {
 }
 
 #[test]
+fn a_menu_quit_question_clears_an_armed_shortcut_press() {
+    let warnings = crate::close_warnings::WarningCaptureGuard::new();
+    let (app, window) = warned_quit_shortcut_app();
+    app.quit_shortcut_pressed_at(false, 0);
+    app.request_quit_from_user();
+    let declined = crate::close_warnings::WarningAnswer {
+        confirmed: false,
+        suppressed: false,
+        dismissed: false,
+    };
+    warnings
+        .take_reply()
+        .expect("asked")
+        .send(declined)
+        .unwrap();
+    app.poll_parked();
+    app.quit_shortcut_pressed_at(false, 100);
+    assert!(
+        !quits(&app),
+        "the cancelled menu quit cleared the earlier press"
+    );
+    assert_eq!(quit_hints(&app, &window).len(), 1);
+}
+
+#[test]
 fn the_quit_shortcut_in_a_utility_window_asks_in_place_of_hinting_behind_it() {
     let warnings = crate::close_warnings::WarningCaptureGuard::new();
     for kind in [
