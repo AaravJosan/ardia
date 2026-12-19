@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { DEFAULT_APP_ICON, isAppIcon, offeredAppIcons } from "../../lib/appIcons.ts";
+import { DEFAULT_APP_ICON, isAppIcon, offeredAppIcons, offeredTints, tintFollowUp, wantedDefaultIcon, type TintWish } from "../../lib/appIcons.ts";
 
 export type AppIconNative = {
   choices(): Promise<string[]>;
@@ -7,19 +7,21 @@ export type AppIconNative = {
   choose(id: string): Promise<string>;
 };
 
-export type AppIconState = { offered: string[]; current: string; loaded: boolean };
+export type AppIconState = { offered: string[]; tints: string[]; current: string; defaultIcon: string; loaded: boolean };
 
 export type AppIconEffects = { changed: (id: string) => void; failed: () => void };
 
 const knownOr = (id: string, fallback: string) => (isAppIcon(id) ? id : fallback);
 
 export function createAppIconStore(native: AppIconNative, effects: AppIconEffects) {
-  const store = create<AppIconState>()(() => ({ offered: [], current: DEFAULT_APP_ICON, loaded: false }));
+  const store = create<AppIconState>()(() => ({ offered: [], tints: [], current: DEFAULT_APP_ICON, defaultIcon: DEFAULT_APP_ICON, loaded: false }));
   let changing = 0;
   let unsettled = 0;
   let settled = 0;
   let confirmed = DEFAULT_APP_ICON;
   let turn: Promise<void> = Promise.resolve();
+  let wish: TintWish | null = null;
+  let themeChosen = false;
 
   async function load() {
     const seen = changing + settled;
@@ -29,10 +31,11 @@ export function createAppIconStore(native: AppIconNative, effects: AppIconEffect
       const [choices, current] = await Promise.all([native.choices(), native.current()]);
       if (!fresh()) return;
       confirmed = knownOr(current, DEFAULT_APP_ICON);
-      store.setState({ offered: offeredAppIcons(choices), current: confirmed, loaded: true });
+      store.setState({ offered: offeredAppIcons(choices), tints: offeredTints(choices), current: confirmed, loaded: true });
     } catch {
       if (fresh()) store.setState({ loaded: true });
     }
+    if (fresh()) followTheme();
   }
 
   async function apply(id: string, attempt: number) {
@@ -53,9 +56,7 @@ export function createAppIconStore(native: AppIconNative, effects: AppIconEffect
     }
   }
 
-  function choose(id: string): Promise<void> {
-    const { current: before, offered } = store.getState();
-    if (id === before || !offered.includes(id)) return Promise.resolve();
+  function send(id: string): Promise<void> {
     changing += 1;
     unsettled += 1;
     const attempt = changing;
@@ -64,5 +65,36 @@ export function createAppIconStore(native: AppIconNative, effects: AppIconEffect
     return turn;
   }
 
-  return { store, load, choose };
+  const defaultIcon = () => (wish ? wantedDefaultIcon(wish, store.getState().tints) : DEFAULT_APP_ICON);
+
+  function choose(id: string): Promise<void> {
+    const { current: before, offered, tints } = store.getState();
+    const target = id === DEFAULT_APP_ICON ? defaultIcon() : id;
+    if (target === before || !(offered.includes(target) || tints.includes(target))) return Promise.resolve();
+    return send(target);
+  }
+
+  function followTheme(): Promise<void> {
+    const wanted = defaultIcon();
+    if (store.getState().defaultIcon !== wanted) store.setState({ defaultIcon: wanted });
+    const { loaded, current } = store.getState();
+    if (!wish || !loaded) return Promise.resolve();
+    const next = tintFollowUp(current, wanted, themeChosen);
+    return next === null ? Promise.resolve() : send(next);
+  }
+
+  let firstLoad: Promise<void> | null = null;
+
+  function follow(next: TintWish): Promise<void> {
+    wish = next;
+    if (store.getState().loaded) return followTheme();
+    firstLoad ??= load();
+    return firstLoad;
+  }
+
+  function noteThemeChosen() {
+    themeChosen = true;
+  }
+
+  return { store, load, choose, follow, noteThemeChosen };
 }
