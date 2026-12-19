@@ -1510,6 +1510,27 @@ fn the_mac_quit_menu_item_tells_its_key_equivalent_from_a_click() {
 }
 
 #[test]
+fn the_gpui_quit_binding_reaches_the_second_press_gate() {
+    use ardia_ui::UiHost as _;
+
+    let warnings = crate::close_warnings::WarningCaptureGuard::new();
+    let (app, window) = warned_quit_shortcut_app();
+    app.run_app_command(window.clone(), "quit:shortcut");
+    app.run_app_command(window.clone(), "quit:heldShortcut");
+    assert!(warnings.take_reply().is_none() && !quits(&app));
+    assert_eq!(quit_hints(&app, &window).len(), 1);
+    app.run_app_command(window.clone(), "quit:shortcut");
+    assert!(quits(&app));
+
+    let (app, window) = warned_quit_shortcut_app();
+    app.run_app_command(window, "std:quit:");
+    assert!(
+        warnings.take_reply().is_some(),
+        "Quit from the command bar still asks"
+    );
+}
+
+#[test]
 fn the_quit_shortcut_keeps_the_download_question_when_downloads_are_running() {
     let (app, _) = quitting_app();
     app.dispatch_action(Action::UpdateSettings {

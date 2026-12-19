@@ -1161,10 +1161,8 @@ impl LittleArdiaWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if action.id.as_ref() == ardia_state::commands::Command::Quit.id() {
-            return self
-                .host
-                .press_quit_shortcut(window.last_key_down_held() == Some(true));
+        if let Some(quit) = crate::quit_shortcut::app_command_for(&action.id, window) {
+            return self.host.run_app_command(self.window_id.clone(), &quit);
         }
         self.run_command(&action.id, window, cx);
     }

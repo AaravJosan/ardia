@@ -6,8 +6,7 @@ use crate::coordinator::AppCoordinator;
 
 pub const QUIT_AGAIN_MS: i64 = 2_000;
 pub const QUIT_AGAIN_HINT: &str = "Press {keys} again to quit";
-pub const SHORTCUT_PRESS: &str = "shortcut";
-pub const HELD_SHORTCUT_PRESS: &str = "heldShortcut";
+pub use ardia_ui::quit_shortcut::{HELD_SHORTCUT_PRESS, SHORTCUT_PRESS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuitPress {

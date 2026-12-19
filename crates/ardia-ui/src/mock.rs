@@ -130,9 +130,6 @@ pub enum HostCall {
         window: WindowId,
         command: String,
     },
-    QuitShortcut {
-        held: bool,
-    },
     EnterPip(TabId),
     Pip(TabId),
     Cast(TabId),
@@ -2802,10 +2799,6 @@ impl UiHost for MockUiHost {
             window: window_id,
             command: command.to_owned(),
         });
-    }
-
-    fn press_quit_shortcut(&self, held: bool) {
-        self.record(HostCall::QuitShortcut { held });
     }
 
     fn reader_status(&self, tab_id: &TabId) -> ReaderStatus {

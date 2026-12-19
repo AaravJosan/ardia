@@ -302,20 +302,10 @@ fn the_quit_shortcut_tells_the_host_whether_its_key_is_held(cx: &mut TestAppCont
     };
     press(cx, false);
     press(cx, true);
-    let calls = browser.host.take_calls();
-    let held: Vec<bool> = calls
-        .iter()
-        .filter_map(|call| match call {
-            HostCall::QuitShortcut { held } => Some(*held),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(held, [false, true]);
-    assert!(
-        !calls
-            .iter()
-            .any(|call| matches!(call, HostCall::AppCommand { .. })),
-        "the shortcut never runs the plain Quit command, which asks with a dialog"
+    assert_eq!(
+        app_commands_sent(&browser),
+        ["quit:shortcut", "quit:heldShortcut"],
+        "the shortcut asks for a second press in place of the plain Quit, which asks with a dialog"
     );
 
     run(&browser, cx, Command::Quit.id());
