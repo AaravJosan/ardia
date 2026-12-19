@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createAppIconStore, type AppIconNative } from "./appIconRules.ts";
+import { createAppIconStore, type AppIconNative, type FollowingMemory } from "./appIconRules.ts";
 
 type Calls = { changed: string[]; failed: number };
 
@@ -18,22 +18,22 @@ function fakeNative(inUse: string, offered: string[], refuse: (id: string) => bo
   };
 }
 
-function storeFor(native: AppIconNative) {
+function storeFor(native: AppIconNative, following?: FollowingMemory) {
   const calls: Calls = { changed: [], failed: 0 };
-  const icons = createAppIconStore(native, { changed: (id) => calls.changed.push(id), failed: () => (calls.failed += 1) });
+  const icons = createAppIconStore(native, { changed: (id) => calls.changed.push(id), failed: () => (calls.failed += 1), following });
   return { ...icons, calls };
 }
 
 test("loading reads the system's choices in the Mac's order and the icon in use", async () => {
   const { store, load } = storeFor(fakeNative("ocean-flat", ["ocean-flat", "default", "sparkle", "ocean"]));
   await load();
-  assert.deepEqual(store.getState(), { offered: ["default", "ocean", "ocean-flat"], tints: [], current: "ocean-flat", defaultIcon: "default", loaded: true });
+  assert.deepEqual(store.getState(), { offered: ["default", "ocean", "ocean-flat"], tints: [], current: "ocean-flat", defaultIcon: "default", themeChoices: 0, loaded: true });
 });
 
 test("a missing or failing module leaves nothing to choose, and an unknown icon in use reads as the default", async () => {
   const broken = storeFor({ choices: async () => Promise.reject(new Error("gone")), current: async () => "default", choose: async () => "default" });
   await broken.load();
-  assert.deepEqual(broken.store.getState(), { offered: [], tints: [], current: "default", defaultIcon: "default", loaded: true });
+  assert.deepEqual(broken.store.getState(), { offered: [], tints: [], current: "default", defaultIcon: "default", themeChoices: 0, loaded: true });
   const odd = storeFor(fakeNative("sparkle", ["default", "plum"]));
   await odd.load();
   assert.equal(odd.store.getState().current, "default");
@@ -159,7 +159,7 @@ test("a refresh that fails keeps the icons and the selection already read from t
   const read = native.current;
   native.current = () => Promise.reject(new Error("gone"));
   await load();
-  assert.deepEqual(store.getState(), { offered: ["default", "plum", "ocean"], tints: [], current: "plum", defaultIcon: "default", loaded: true });
+  assert.deepEqual(store.getState(), { offered: ["default", "plum", "ocean"], tints: [], current: "plum", defaultIcon: "default", themeChoices: 0, loaded: true });
   native.current = read;
   await choose("ocean");
   assert.equal(store.getState().current, "ocean");
@@ -172,7 +172,7 @@ const plumLight = { on: true, color: "plum" as const, dark: false };
 test("loading keeps the tinted Default icons apart from the icons Settings lists, and reads a tinted icon in use as itself", async () => {
   const { store, load } = storeFor(fakeNative("tinted-green-dark", TINTED_BUILD));
   await load();
-  assert.deepEqual(store.getState(), { offered: ["default", "midnight", "plum"], tints: ["tinted-plum", "tinted-plum-dark", "tinted-green", "tinted-green-dark"], current: "tinted-green-dark", defaultIcon: "default", loaded: true });
+  assert.deepEqual(store.getState(), { offered: ["default", "midnight", "plum"], tints: ["tinted-plum", "tinted-plum-dark", "tinted-green", "tinted-green-dark"], current: "tinted-green-dark", defaultIcon: "default", themeChoices: 0, loaded: true });
 });
 
 test("after an update the plain Default icon stays until the person changes their color, light or dark, or the switch", async () => {
@@ -201,8 +201,8 @@ test("a tinted icon follows every color, light or dark change, and the switch tu
   await follow({ on: true, color: null, dark: true });
   assert.equal(native.inUse(), "default", "a neutral color shows the plain icon");
   await follow({ on: true, color: "green", dark: false });
-  assert.equal(native.inUse(), "default", "once plain, it waits for the person again");
-  assert.equal(store.getState().current, "default");
+  assert.equal(native.inUse(), "tinted-green", "a Default that followed the theme keeps following it through Neutral");
+  assert.equal(store.getState().current, "tinted-green");
 });
 
 test("a tinted icon turns plain when the switch goes off, and a color this build has no icon for leaves the plain Default", async () => {
@@ -237,4 +237,47 @@ test("choosing Default in Settings picks the tinted icon for the current color a
   await choose("tinted-green");
   assert.equal(native.inUse(), "tinted-green");
   assert.equal(store.getState().current, "tinted-green");
+});
+
+function savedFollowing(initial = false): FollowingMemory & { saved: () => boolean } {
+  let following = initial;
+  return { read: () => following, write: (next) => (following = next), saved: () => following };
+}
+
+test("following the theme is remembered across launches, so a plain Default left by Neutral tints again later", async () => {
+  const saved = savedFollowing();
+  const native = fakeNative("tinted-green", TINTED_BUILD);
+  await storeFor(native, saved).follow({ on: true, color: null, dark: false });
+  assert.equal(native.inUse(), "default");
+  assert.equal(saved.saved(), true);
+  await storeFor(native, saved).follow({ on: true, color: "green", dark: false });
+  assert.equal(native.inUse(), "tinted-green", "the next launch picks the tint back up");
+});
+
+test("an upgraded plain Default stays plain across launches until the person makes a theme choice", async () => {
+  const saved = savedFollowing();
+  const native = fakeNative("default", TINTED_BUILD);
+  await storeFor(native, saved).follow(plumLight);
+  await storeFor(native, saved).follow({ on: true, color: "green", dark: true });
+  assert.equal(native.inUse(), "default");
+  assert.equal(saved.saved(), false);
+});
+
+test("choosing another icon stops the Default from following, and choosing Default starts it again", async () => {
+  const saved = savedFollowing(true);
+  const native = fakeNative("tinted-plum", TINTED_BUILD);
+  const { follow, choose } = storeFor(native, saved);
+  await follow(plumLight);
+  await choose("midnight");
+  assert.equal(saved.saved(), false);
+  await choose("default");
+  assert.equal(native.inUse(), "tinted-plum");
+  assert.equal(saved.saved(), true);
+});
+
+test("each theme choice is counted, so the follower runs again even when the wanted icon didn't change", () => {
+  const { store, noteThemeChosen } = storeFor(fakeNative("default", TINTED_BUILD));
+  noteThemeChosen();
+  noteThemeChosen();
+  assert.equal(store.getState().themeChoices, 2);
 });

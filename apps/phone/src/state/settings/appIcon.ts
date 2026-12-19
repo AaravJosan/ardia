@@ -6,9 +6,16 @@ import { showToast } from "../toasts/store";
 import { APP_ICON_COPY, appIconPickerOffered, tintColorOf, type TintLook } from "../../lib/appIcons";
 import { createAppIconStore } from "./appIconRules";
 import { offerAppIconPage } from "./nav";
-import { setPreference, usePreferences } from "./store";
+import { launchLookNeedsSync, launchLookSourcesLoaded } from "../../lib/launchLook";
+import { useBoot } from "../app/boot";
+import { syncOffered } from "../sync/offer";
+import { useSync } from "../sync/store";
+import { useAppearanceDesign } from "./appearance";
+import { currentPreferences, setPreference, usePreferences } from "./store";
+import { useThemeDraft } from "./themeDraft";
 
 const appIcons = createAppIconStore(appIcon, {
+  following: { read: () => currentPreferences().appIconFollowsTheme, write: (following) => setPreference("appIconFollowsTheme", following) },
   changed: () => countUsage("app_icons_changed"),
   failed: () => {
     countUsage("app_icon_changes_failed");
@@ -41,15 +48,27 @@ export function noteAppIconThemeChoices() {
   });
 }
 
+function useThemeSettled(): boolean {
+  const ready = useBoot((s) => s.ready);
+  const syncLoaded = useSync((s) => s.loaded);
+  const design = useAppearanceDesign((s) => s.design);
+  const needsSync = usePreferences(({ colorChoice, schemeChoice }) => launchLookNeedsSync({ colorChoice, schemeChoice, design }));
+  const drafting = useThemeDraft((s) => s.draft !== null);
+  return !drafting && launchLookSourcesLoaded({ ready, syncOffered: syncOffered(), syncLoaded, needsSync });
+}
+
 export function useAppIconFollowsTheme(look: TintLook, dark: boolean, swatches: readonly { key: string; swatch: string }[]) {
   const on = usePreferences((p) => p.appIconTintWithTheme);
   const color = tintColorOf(look, swatches);
+  const settled = useThemeSettled();
+  const choices = useAppIcon((s) => s.themeChoices);
   useEffect(() => {
+    if (!settled) return;
     const follow = () => {
       if (AppState.currentState === "active") void appIcons.follow({ on, color, dark });
     };
     follow();
     const listener = AppState.addEventListener("change", (state) => state === "active" && follow());
     return () => listener.remove();
-  }, [on, color, dark]);
+  }, [on, color, dark, settled, choices]);
 }
