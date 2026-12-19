@@ -172,6 +172,10 @@ impl UiHost for AppCoordinator {
         }
     }
 
+    fn press_quit_shortcut(&self, held: bool) {
+        self.quit_shortcut_pressed(held);
+    }
+
     fn open_in_little_ardia(&self, url: String) {
         self.open_little_ardia_from_search(url);
     }

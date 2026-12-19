@@ -592,6 +592,10 @@ pub trait UiHost: Send + Sync + 'static {
         let _ = (window_id, command);
     }
 
+    fn press_quit_shortcut(&self, held: bool) {
+        let _ = held;
+    }
+
     fn open_in_little_ardia(&self, url: String) {
         let _ = url;
     }

@@ -3934,6 +3934,19 @@ extern "C" bool ardia_bridge_close_foreign_window(void *window) {
   return false;
 }
 
+namespace {
+
+id MenuCommandArg(NSMenuItem *item, NSDictionary *command) {
+  NSEvent *event = NSApp.currentEvent;
+  const NSEventModifierFlags chord = NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption;
+  const bool pressedKeyEquivalent =
+      item.keyEquivalent.length > 0 && event.type == NSEventTypeKeyDown && (event.modifierFlags & chord) != 0;
+  if (pressedKeyEquivalent && [command[@"command"] isEqual:@"quit"]) return event.isARepeat ? @"heldShortcut" : @"shortcut";
+  return command[@"arg"] ?: NSNull.null;
+}
+
+}
+
 @interface ABMenuTarget : NSObject <NSMenuItemValidation>
 - (void)perform:(NSMenuItem *)item;
 @end
@@ -3947,7 +3960,7 @@ extern "C" bool ardia_bridge_close_foreign_window(void *window) {
     Emit(@{@"event" : @"menuCommand", @"command" : @"closedForeignWindow", @"arg" : command[@"command"]});
     return;
   }
-  Emit(@{@"event" : @"menuCommand", @"command" : command[@"command"] ?: @"", @"arg" : command[@"arg"] ?: NSNull.null});
+  Emit(@{@"event" : @"menuCommand", @"command" : command[@"command"] ?: @"", @"arg" : MenuCommandArg(item, command)});
 }
 
 - (void)pasteAndMatchStyle:(id)sender {

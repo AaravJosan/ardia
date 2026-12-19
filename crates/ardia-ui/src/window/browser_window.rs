@@ -3953,6 +3953,11 @@ impl BrowserWindowView {
                 crate::keybindings::plugins::Stroke::new("escape")
             }
             keybindings::PAGE_ESCAPE_COMMAND => return,
+            id if id == ardia_state::commands::Command::Quit.id() => {
+                return self
+                    .host
+                    .press_quit_shortcut(window.last_key_down_held() == Some(true));
+            }
             _ => return self.run_command(&action.id, window, cx),
         };
         let now = crate::sidebar::motion_clock::now();
