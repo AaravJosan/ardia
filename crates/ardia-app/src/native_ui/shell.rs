@@ -26,8 +26,8 @@ pub fn open_file_path(path: &str) -> Opening {
     platform::open_file(path)
 }
 
-pub fn reveal_path(path: &str) -> bool {
-    futures::FutureExt::now_or_never(reveal_path_result(path)).unwrap_or(true)
+pub fn reveal_path(path: &str) {
+    drop(reveal_path_result(path));
 }
 
 pub fn reveal_path_result(path: &str) -> Opening {
