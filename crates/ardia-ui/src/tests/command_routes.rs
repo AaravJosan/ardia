@@ -295,7 +295,9 @@ fn the_quit_shortcut_tells_the_host_whether_its_key_is_held(cx: &mut TestAppCont
             prefer_character_input: false,
         });
         let quit = crate::keybindings::RunReservedCommand::new(Command::Quit.id().to_owned());
-        browser.update(cx, |_, window, cx| window.dispatch_action(Box::new(quit), cx));
+        browser.update(cx, |_, window, cx| {
+            window.dispatch_action(Box::new(quit), cx)
+        });
         cx.run_until_parked();
     };
     press(cx, false);
@@ -310,7 +312,9 @@ fn the_quit_shortcut_tells_the_host_whether_its_key_is_held(cx: &mut TestAppCont
         .collect();
     assert_eq!(held, [false, true]);
     assert!(
-        !calls.iter().any(|call| matches!(call, HostCall::AppCommand { .. })),
+        !calls
+            .iter()
+            .any(|call| matches!(call, HostCall::AppCommand { .. })),
         "the shortcut never runs the plain Quit command, which asks with a dialog"
     );
 

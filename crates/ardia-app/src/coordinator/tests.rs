@@ -1463,12 +1463,19 @@ fn a_late_second_quit_press_hints_again_and_other_quits_still_ask() {
     app.quit_shortcut_pressed_at(false, QUIT_AGAIN_MS + 1);
     assert!(!quits(&app));
     let late_hint = vec![Some(2 * QUIT_AGAIN_MS + 1)];
-    assert_eq!(quit_hints(&app, &window), late_hint, "the late press shows the hint anew");
+    assert_eq!(
+        quit_hints(&app, &window),
+        late_hint,
+        "the late press shows the hint anew"
+    );
 
     app.request_quit_from_user();
     assert!(warnings.take_reply().is_some(), "a menu quit still asks");
     app.quit_shortcut_pressed_at(false, QUIT_AGAIN_MS + 2);
-    assert!(!quits(&app), "a pending quit question isn't answered by the shortcut");
+    assert!(
+        !quits(&app),
+        "a pending quit question isn't answered by the shortcut"
+    );
     assert_eq!(quit_hints(&app, &window), late_hint);
 }
 
@@ -1490,7 +1497,8 @@ fn the_mac_quit_menu_item_tells_its_key_equivalent_from_a_click() {
     let (app, window) = warned_quit_shortcut_app();
 
     app.run_menu_command("quit", Some(SHORTCUT_PRESS)).unwrap();
-    app.run_menu_command("quit", Some(HELD_SHORTCUT_PRESS)).unwrap();
+    app.run_menu_command("quit", Some(HELD_SHORTCUT_PRESS))
+        .unwrap();
     assert!(warnings.take_reply().is_none() && !quits(&app));
     assert_eq!(quit_hints(&app, &window).len(), 1);
     app.run_menu_command("quit", Some(SHORTCUT_PRESS)).unwrap();
@@ -1520,7 +1528,10 @@ fn the_quit_shortcut_in_settings_asks_in_place_of_hinting_behind_it() {
     let (app, window) = warned_quit_shortcut_app();
     app.follow_key_utility(Some(ardia_ui::UtilityWindowKind::Settings));
     app.quit_shortcut_pressed_at(false, 0);
-    assert!(warnings.take_reply().is_some(), "Settings has no toasts, so it asks");
+    assert!(
+        warnings.take_reply().is_some(),
+        "Settings has no toasts, so it asks"
+    );
     assert!(quit_hints(&app, &window).is_empty());
 }
 
