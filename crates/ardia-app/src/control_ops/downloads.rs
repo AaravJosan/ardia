@@ -224,12 +224,16 @@ fn open(c: &AppCoordinator, _: u64, p: Value, done: Done) {
     });
 }
 
-fn reveal(c: &AppCoordinator, _: u64, p: &Value) -> Result<Value, ControlError> {
-    let d = finished_file(c, p, true)?;
-    if !crate::native_ui::reveal_path(&d.path) {
-        return Err(gone(&d, true));
-    }
-    Ok(json!({ "ok": true }))
+fn reveal(c: &AppCoordinator, _: u64, p: Value, done: Done) {
+    let d = or_done!(finished_file(c, &p, true), done);
+    let shown = crate::native_ui::shell::reveal_path_result(&d.path);
+    later(c, done, async move {
+        if shown.await {
+            Ok(json!({ "ok": true }))
+        } else {
+            Err(gone(&d, true))
+        }
+    });
 }
 
 fn remove(c: &AppCoordinator, _: u64, p: &Value) -> Result<Value, ControlError> {
@@ -384,7 +388,7 @@ pub const METHODS: &[SocketMethod] = &[
         download_params()
     },
     method! {
-        "downloads.reveal", true, Now(reveal), "{ok}",
+        "downloads.reveal", true, Later(reveal), "{ok}",
         "Show a finished download in Finder",
         download_params()
     },

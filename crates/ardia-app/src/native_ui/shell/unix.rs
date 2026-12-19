@@ -257,24 +257,33 @@ pub(super) fn open(path: &Path) -> bool {
     xdg_open(path)
 }
 
-pub fn reveal(path: &Path) -> bool {
-    if std::fs::symlink_metadata(path).is_err() {
-        return open_parent(path, xdg_open);
-    }
-    let path = path.to_path_buf();
-    crate::counted::thread_under("reveal-file", crate::counted::token(), move || {
-        if !reveal_with(&path, zbus::Connection::session(), xdg_open) {
-            log::warn!("the desktop couldn't show a file or its folder");
-        }
-    })
-    .is_ok()
+pub fn reveal(path: &Path) -> super::Opening {
+    reveal_with(path, zbus::Connection::session(), xdg_open)
 }
 
 pub(super) fn reveal_with(
     path: &Path,
-    bus: impl Future<Output = zbus::Result<zbus::Connection>>,
-    open_folder: impl FnOnce(&Path) -> bool,
-) -> bool {
+    bus: impl Future<Output = zbus::Result<zbus::Connection>> + Send + 'static,
+    open_folder: impl FnOnce(&Path) -> bool + Send + 'static,
+) -> super::Opening {
+    let path = path.to_path_buf();
+    let (answer, reply) = futures::channel::oneshot::channel();
+    if let Err(error) =
+        crate::counted::thread_under("reveal-file", crate::counted::token(), move || {
+            let shown = (std::fs::symlink_metadata(&path).is_ok() && show_items(&path, bus))
+                || open_parent(&path, open_folder);
+            if !shown {
+                log::warn!("the desktop couldn't show a file or its folder");
+            }
+            let _ = answer.send(shown);
+        })
+    {
+        log::warn!("couldn't start the reveal worker: {error}");
+    }
+    Box::pin(async move { reply.await.unwrap_or(false) })
+}
+
+fn show_items(path: &Path, bus: impl Future<Output = zbus::Result<zbus::Connection>>) -> bool {
     const FILE_MANAGER: &str = "org.freedesktop.FileManager1";
     let request = async {
         let Ok(connection) = bus.await else {
@@ -292,13 +301,12 @@ pub(super) fn reveal_with(
             .await
             .is_ok()
     };
-    let shown = async_io::block_on(futures_lite::future::or(request, async {
+    async_io::block_on(futures_lite::future::or(request, async {
         let _ =
             crate::counted::sleep_under("show-items-timeout", std::time::Duration::from_secs(5))
                 .await;
         false
-    }));
-    shown || open_parent(path, open_folder)
+    }))
 }
 
 fn open_parent(path: &Path, open_folder: impl FnOnce(&Path) -> bool) -> bool {

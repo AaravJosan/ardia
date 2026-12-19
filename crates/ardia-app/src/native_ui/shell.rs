@@ -23,8 +23,15 @@ pub fn open_file_path(path: &str) -> Opening {
 }
 
 pub fn reveal_path(path: &str) -> bool {
+    futures::FutureExt::now_or_never(reveal_path_result(path)).unwrap_or(true)
+}
+
+pub fn reveal_path_result(path: &str) -> Opening {
     let path = Path::new(path);
-    path.is_absolute() && platform::reveal(path)
+    if !path.is_absolute() {
+        return Box::pin(std::future::ready(false));
+    }
+    platform::reveal(path)
 }
 
 #[cfg(test)]
