@@ -80,6 +80,7 @@ jobs:
             packages/mobile-core
             packages/phone
             scripts/ci
+            scripts/lib
             scripts/mobile
             scripts/phonon
             third_party
