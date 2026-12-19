@@ -15,7 +15,7 @@ pub(crate) struct WheelScroll {
 pub(crate) struct WheelAxis {
     motion: Option<f32>,
     has_value120: bool,
-    use_motion: bool,
+    partial_motion: f32,
 }
 
 impl WheelAxis {
@@ -28,22 +28,37 @@ impl WheelAxis {
     }
 
     pub(crate) fn stop(&mut self) {
-        self.use_motion = false;
+        self.partial_motion = 0.0;
     }
 
     fn frame(&mut self, notch_lines: Option<f32>) -> Option<f32> {
-        let exact = std::mem::take(&mut self.has_value120);
-        let Some(motion) = self.motion.take().filter(|_| !exact) else {
+        let motion = self.motion.take();
+        if std::mem::take(&mut self.has_value120) {
+            self.stop();
+            return notch_lines;
+        }
+        let Some(motion) = motion else {
             return notch_lines;
         };
-        if notch_lines.unwrap_or_default() == 0.0 && motion != 0.0 {
-            self.use_motion = true;
+        if motion * self.partial_motion < 0.0 {
+            self.stop();
         }
-        if self.use_motion {
-            Some(motion / WHEEL_AXIS_STEP * SCROLL_LINES)
-        } else {
-            notch_lines
+        let counted_motion = notch_lines.unwrap_or_default() / SCROLL_LINES * WHEEL_AXIS_STEP;
+        if motion == counted_motion {
+            return notch_lines;
         }
+        let total = self.partial_motion + motion;
+        if counted_motion != 0.0 {
+            let completes_partial = motion.signum() == counted_motion.signum()
+                && motion.abs() < counted_motion.abs()
+                && total.abs() >= counted_motion.abs();
+            if !completes_partial {
+                self.stop();
+                return notch_lines;
+            }
+        }
+        self.partial_motion = total % WHEEL_AXIS_STEP;
+        Some(motion / WHEEL_AXIS_STEP * SCROLL_LINES)
     }
 }
 
@@ -174,17 +189,44 @@ mod tests {
 
         wheel.axis(Axis::VerticalScroll).stop();
         wheel.axis(Axis::HorizontalScroll).add_motion(5.0);
-        wheel.axis(Axis::VerticalScroll).add_motion(15.0);
+        wheel.axis(Axis::VerticalScroll).add_motion(5.0);
         assert_eq!(
             wheel.frame(Some(point(SCROLL_LINES, SCROLL_LINES))),
             Some(point(1.5, SCROLL_LINES))
         );
 
+        wheel.axis(Axis::HorizontalScroll).add_motion(5.0);
+        assert_eq!(wheel.frame(None), Some(point(1.5, 0.0)));
         wheel.stop();
-        wheel.axis(Axis::HorizontalScroll).add_motion(15.0);
+        wheel.axis(Axis::HorizontalScroll).add_motion(5.0);
         assert_eq!(
             wheel.frame(Some(point(SCROLL_LINES, 0.0))),
             Some(point(SCROLL_LINES, 0.0))
+        );
+    }
+
+    #[test]
+    fn a_whole_notch_after_partial_motion_keeps_its_count_without_axis_stop() {
+        let mut wheel = WheelScroll::default();
+        let partial = wheel_frame(&mut wheel, Some(0), None, 3.0).unwrap();
+        assert!((partial.y + 0.9).abs() < 1e-4);
+        for value in [15.0, 7.0] {
+            assert_eq!(
+                wheel_frame(&mut wheel, Some(1), None, value),
+                Some(point(0.0, -SCROLL_LINES))
+            );
+        }
+    }
+
+    #[test]
+    fn a_completed_fraction_does_not_change_the_next_notch() {
+        let mut wheel = WheelScroll::default();
+        let start = wheel_frame(&mut wheel, Some(0), None, 3.0).unwrap();
+        let end = wheel_frame(&mut wheel, Some(1), None, 7.0).unwrap();
+        assert!((start.y + end.y + SCROLL_LINES).abs() < 1e-4);
+        assert_eq!(
+            wheel_frame(&mut wheel, Some(1), None, 7.0),
+            Some(point(0.0, -SCROLL_LINES))
         );
     }
 
