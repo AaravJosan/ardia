@@ -1,9 +1,13 @@
 package com.ardia.android.ui
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.PersistableBundle
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -62,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.ElementZapController
 import com.ardia.android.browse.LinkMenu
+import com.ardia.android.browse.LinkPeek
 import com.ardia.android.reading.readingMenuRows
 import com.ardia.android.reading.rememberReadingMenuState
 import com.ardia.android.theme.MaterialType
@@ -72,13 +78,19 @@ import com.ardia.browser.PageZoom
 import com.ardia.browser.PressTarget
 import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
-import com.ardia.design.Motion
+import com.ardia.design.LocalReduceMotion
 import com.ardia.mobile.Tab
 import kotlinx.coroutines.launch
 
-fun copyLink(context: Context, url: String) {
+fun copyLink(context: Context, url: String, isPrivate: Boolean = false) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText("Link", url))
+    val clip = ClipData.newPlainText("Link", url)
+    if (isPrivate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    clipboard.setPrimaryClip(clip)
 }
 
 fun shareLink(context: Context, url: String, title: String?) {
@@ -96,10 +108,10 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val state = page?.state?.collectAsState()?.value ?: PageState(url = tab.url, title = tab.title)
     val url = state.url ?: tab.url
-    val blocking by browser.blocking.overview.collectAsState()
     val sendTargets = rememberSendToDeviceTargets(browser, tab, url)
     val readingMenu = rememberReadingMenuState(browser.reading, page)
     val dismiss: (() -> Unit) -> Unit = { then ->
@@ -112,18 +124,18 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
     var pane by remember { mutableStateOf(PageMenuPane.Main) }
     var askingTranslate by remember { mutableStateOf(false) }
     val isWeb = com.ardia.browser.BrowserUrl.isWeb(url)
-    val dark = rememberAdaptiveDark(browser, url, tab.isPrivate)
     val readingList = rememberReadingList(browser, url, state.title.ifBlank { tab.title }, tab.isPrivate)
     val (hiddenHost, hiddenCount) = rememberHiddenCount(browser, url)
     val translate = { dismiss { TranslationConsent.translate(context, page, url, tab.isPrivate) } }
     ModalBottomSheet(
         onDismissRequest = browser::closePageMenu,
         sheetState = sheet,
+        modifier = Modifier.statusBarsPadding(),
         containerColor = scheme.surfaceContainerLow,
         dragHandle = null,
     ) {
         BackHandler(enabled = pane == PageMenuPane.Site) { pane = PageMenuPane.Main }
-        AnimatedContent(targetState = pane, transitionSpec = { paneTransition(targetState == PageMenuPane.Site) }, label = "page-menu-pane") { shown ->
+        AnimatedContent(targetState = pane, transitionSpec = { paneTransition(targetState == PageMenuPane.Site, reduceMotion) }, label = "page-menu-pane") { shown ->
             if (shown == PageMenuPane.Site) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
                     PageSiteSettingsPane(browser, tab, page, state, back = { pane = PageMenuPane.Main }, dismiss = dismiss, note = feedback) { feedback = it }
@@ -188,7 +200,7 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TonalAction(ArdiaSymbols.docOnDoc, "Copy Link", Modifier.weight(1f)) {
-                        copyLink(context, url)
+                        copyLink(context, url, tab.isPrivate)
                         feedback = "Link Copied"
                     }
                     TonalAction(ArdiaSymbols.squareAndArrowUp, "Share", Modifier.weight(1f)) {
@@ -201,19 +213,6 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                 MenuGroup {
                     item { MenuRow(ArdiaSymbols.plus, if (tab.isPrivate) "New Incognito Tab" else "New Tab") { dismiss(browser::newTab) } }
                     if (!tab.isPrivate) item { MenuRow(ArdiaSymbols.eyes, "New Incognito Tab") { dismiss(browser::newIncognitoTab) } }
-                    if (blocking.isEnabled && page != null && com.ardia.browser.BrowserUrl.isWeb(url)) {
-                        item {
-                            MenuSwitchRow(ArdiaSymbols.handRaisedFill, "Content Blockers", browser.blocking.blockersEnabled(url, tab.isPrivate)) { enabled ->
-                                browser.blocking.setBlockersEnabled(url, enabled, tab.isPrivate)?.let { message ->
-                                    feedback = message
-                                    page.reload()
-                                }
-                            }
-                        }
-                    }
-                    item { MenuSwitchRow(ArdiaSymbols.laptopcomputer, "Desktop Site", state.isDesktopSite) { page?.setDesktopSite(it) } }
-                    item { ZoomRow(state.pageZoom, onOut = { page?.zoomOut() }, onIn = { page?.zoomIn() }, onReset = { page?.setPageZoom(1.0) }) }
-                    if (isWeb) item { NavRow(ArdiaSymbols.info, PageMenuWords.SITE_SETTINGS) { pane = PageMenuPane.Site } }
                     if (page != null && TranslationConsent.offered(url)) {
                         item {
                             MenuRow(ArdiaSymbols.globe, PageMenuWords.TRANSLATE) {
@@ -221,7 +220,6 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                             }
                         }
                     }
-                    if (dark.offered) item { MenuSwitchRow(ArdiaSymbols.moonFill, PageMenuWords.ADAPTIVE_DARK, dark.on, dark::set) }
                     if (readingList.offered) {
                         item {
                             MenuRow(
@@ -242,9 +240,32 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                             }
                         }
                     }
+                    if (isWeb && page != null) {
+                        item {
+                            MenuRow(ArdiaSymbols.docText, PageMenuWords.PRINT) {
+                                dismiss {
+                                    if (!printPage(context, page, url, state.title.ifBlank { tab.title })) {
+                                        browser.notice(PageMenuWords.PRINT_UNAVAILABLE)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!tab.isPrivate && isWeb && ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+                        item {
+                            MenuRow(ArdiaSymbols.plus, PageMenuWords.ADD_TO_HOME_SCREEN) {
+                                dismiss {
+                                    if (!pinPageToHomeScreen(context, page, url, state.title.ifBlank { tab.title })) {
+                                        browser.notice(PageMenuWords.SHORTCUT_UNAVAILABLE)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item { MenuRow(ArdiaSymbols.arrowUpForwardAppFill, "Open in App") { dismiss { browser.openExternally(url) } } }
                     sendToDeviceRows(browser, tab, url, state.title.ifBlank { tab.title }, sendTargets, dismiss)
                     readingMenuRows(browser.reading, page, readingMenu, dismiss)
+                    if (isWeb) item { NavRow(ArdiaSymbols.info, PageMenuWords.SITE_SETTINGS) { pane = PageMenuPane.Site } }
                 }
                 MenuGroup {
                     item { MenuRow(ArdiaSymbols.clockArrowCirclepath, "History") { dismiss { browser.openLibrary(com.ardia.android.browse.LibrarySection.History) } } }
@@ -271,10 +292,13 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
     }
 }
 
-private fun paneTransition(forward: Boolean): ContentTransform {
+private fun paneTransition(forward: Boolean, reduceMotion: Boolean): ContentTransform {
+    val enter = fadeIn(BrowserMotion.fade.spec())
+    val exit = fadeOut(BrowserMotion.fade.spec())
+    if (reduceMotion) return enter togetherWith exit
     val direction = if (forward) 1 else -1
-    return (slideInHorizontally(Motion.snappy.spec()) { it * direction } + fadeIn(Motion.snappy.spec())) togetherWith
-        (slideOutHorizontally(Motion.snappy.spec()) { -it * direction / 3 } + fadeOut(Motion.snappy.spec()))
+    return (slideInHorizontally(BrowserMotion.snap.spec()) { it * direction } + enter) togetherWith
+        (slideOutHorizontally(BrowserMotion.snap.spec()) { -it * direction / 3 } + exit)
 }
 
 @Composable
@@ -376,7 +400,8 @@ fun LinkMenuSheet(browser: Browser, menu: LinkMenu) {
         is PressTarget.Link -> target.url
         is PressTarget.Image -> target.linkUrl
     }
-    val privately = browser.tab(menu.tabId)?.isPrivate == true
+    val privately = menu.isPrivate
+    val peekable = LinkPeek.peekableLink(target, menu.inPeek)
     ModalBottomSheet(onDismissRequest = browser::dismissLinkMenu, containerColor = scheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
@@ -388,12 +413,13 @@ fun LinkMenuSheet(browser: Browser, menu: LinkMenu) {
                 overflow = TextOverflow.Ellipsis,
             )
             MenuGroup {
+                if (peekable != null) item { MenuRow(ArdiaSymbols.squareOnSquare, PeekWords.PEEK) { browser.peekLink(menu, peekable) } }
                 if (link != null) {
                     item { MenuRow(ArdiaSymbols.plus, if (privately) "Open in New Incognito Tab" else "Open in New Tab") { browser.openLink(link, privately, background = true) } }
                     if (!privately) item { MenuRow(ArdiaSymbols.eyes, "Open in Incognito Tab") { browser.openLink(link, true, background = false) } }
                     item {
                         MenuRow(ArdiaSymbols.docOnDoc, "Copy Link") {
-                            copyLink(context, link)
+                            copyLink(context, link, privately)
                             browser.dismissLinkMenu()
                         }
                     }
@@ -414,7 +440,7 @@ fun LinkMenuSheet(browser: Browser, menu: LinkMenu) {
                     }
                     item {
                         MenuRow(ArdiaSymbols.docOnDoc, "Copy Image Link") {
-                            copyLink(context, target.url)
+                            copyLink(context, target.url, privately)
                             browser.dismissLinkMenu()
                         }
                     }

@@ -2,9 +2,11 @@ use super::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageUpdate {
+    pub new_tab_home: Option<Option<crate::new_tab_home::NewTabHome>>,
     pub url: Option<String>,
     pub title: Option<String>,
     pub favicon: Option<Option<String>>,
+    pub favicon_navigation: Option<u64>,
     pub loading: Option<bool>,
     pub progress: Option<f32>,
     pub can_go_back: Option<bool>,
@@ -74,6 +76,11 @@ pub enum Action {
         profile: Option<ProfileId>,
         url: Option<String>,
         frame: Option<Frame>,
+    },
+    OpenBackgroundWindow {
+        kind: WindowKind,
+        profile: ProfileId,
+        url: String,
     },
     CloseWindow {
         window: WindowId,
