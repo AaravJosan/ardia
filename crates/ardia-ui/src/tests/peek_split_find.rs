@@ -1092,18 +1092,64 @@ fn little_ardia_history_actions_and_pinch_work_end_to_end(cx: &mut TestAppContex
     assert!(host.calls().contains(&HostCall::LittleToMain(little)));
 }
 
-fn spread_little(handle: WindowHandle<LittleArdiaWindowView>, cx: &mut TestAppContext) {
+fn spread_little(
+    handle: WindowHandle<LittleArdiaWindowView>,
+    cx: &mut TestAppContext,
+) -> Bounds<Pixels> {
     let mut v = VisualTestContext::from_window(handle.into(), cx);
     v.simulate_resize(gpui::size(px(720.), px(520.)));
     v.run_until_parked();
     let at = v.debug_bounds("little-ardia-card").expect("card").center();
-    for (phase, delta) in [
-        (TouchPhase::Started, 0.),
-        (TouchPhase::Moved, 0.4),
-        (TouchPhase::Ended, 0.),
-    ] {
+    for (phase, delta) in [(TouchPhase::Started, 0.), (TouchPhase::Moved, 0.4)] {
         assert!(!pinch_at(&mut v, at, phase, delta));
     }
+    v.update(|w, cx| w.bounds_changed(cx));
+    v.run_until_parked();
+    let card = v.debug_bounds("little-ardia-card").unwrap();
+    let origin = v.update(|w, _| w.bounds().origin);
+    assert!(!pinch_at(&mut v, at, TouchPhase::Ended, 0.));
+    Bounds::new(origin + card.origin, card.size)
+}
+
+#[gpui::test]
+fn little_pinch_grows_the_window_keeps_the_bar_inside_and_restores_on_cancel(
+    cx: &mut TestAppContext,
+) {
+    let _clock = super::support::SteppedClock::start();
+    let (host, little, handle) = open_little_ardia(cx, "https://news.example/resize", |_, _| {});
+    let mut v = VisualTestContext::from_window(handle.into(), cx);
+    v.simulate_resize(gpui::size(px(720.), px(520.)));
+    v.run_until_parked();
+    let at = v.debug_bounds("little-ardia-card").unwrap().center();
+    let initial = v.update(|w, _| w.bounds());
+    let bar = v.debug_bounds("little-ardia-bar").unwrap();
+    pinch_at(&mut v, at, TouchPhase::Started, 0.);
+    let mut previous = initial.size;
+    for delta in [0.08, 0.09, 0.1] {
+        pinch_at(&mut v, at, TouchPhase::Moved, delta);
+        let size = v.update(|w, _| w.bounds().size);
+        assert!(
+            size.width > previous.width && size.height > previous.height,
+            "{previous:?} -> {size:?}"
+        );
+        v.update(|w, cx| w.bounds_changed(cx));
+        v.run_until_parked();
+        let current = v.debug_bounds("little-ardia-bar").unwrap();
+        assert_eq!(current.origin, bar.origin);
+        assert_eq!(current.size.height, bar.size.height);
+        assert_eq!(current.size.width, size.width);
+        assert_eq!(
+            v.debug_bounds("little-ardia-card").unwrap().origin.y,
+            current.bottom()
+        );
+        previous = size;
+    }
+    pinch_at(&mut v, at, TouchPhase::Cancelled, 0.);
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_secs(2));
+    v.update(|w, _| w.refresh());
+    v.run_until_parked();
+    assert_eq!(v.update(|w, _| w.bounds()), initial);
+    assert!(!host.calls().contains(&HostCall::LittleToMain(little)));
 }
 
 #[gpui::test]
@@ -1123,7 +1169,7 @@ fn little_pinch_lands_the_covered_page_in_the_main_viewport(cx: &mut TestAppCont
     let state = browser.state();
     let tab = state.active_tab(little.as_str()).unwrap().id.clone();
     host.hold_covers();
-    spread_little(handle, cx);
+    let last = spread_little(handle, cx);
     assert_eq!(host.take_cover_asks(), vec![(tab.clone(), false)]);
     assert!(browser.state().window(little.as_str()).is_some());
     host.release_covers();
@@ -1131,10 +1177,12 @@ fn little_pinch_lands_the_covered_page_in_the_main_viewport(cx: &mut TestAppCont
     browser.redraw(cx);
     assert_eq!(browser.active(), tab);
     let start = page(cx);
-    let inset = state.settings.page_frame_inset(false, false);
-    assert!(
-        (start.w - (720. - 2. * inset) * crate::little_ardia::gestures::PINCH_LARGEST).abs() < 0.01
-    );
+    let origin = browser.visual(cx).update(|w, _| w.bounds().origin);
+    assert_eq!(start.x, (last.left() - origin.x).as_f32());
+    assert_eq!(start.y, (last.top() - origin.y).as_f32());
+    assert!(last.size.width > px(720.));
+    assert_eq!(start.w, last.size.width.as_f32());
+    assert_eq!(start.h, last.size.height.as_f32());
     assert!(start.w < target.w && start.h < target.h);
     for step in 1..=4 {
         crate::sidebar::motion_clock::advance(ardia_theme::motion::duration::LONG / 4);

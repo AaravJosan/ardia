@@ -4,7 +4,7 @@ use std::time::Instant;
 use ardia_state::{TabId, WindowId};
 use ardia_theme::motion::duration;
 use futures::future::{Either, select};
-use gpui::{App, Context, Global, Window};
+use gpui::{App, Bounds, Context, Global, Pixels, Window, point, px, size};
 
 use super::{LittleArdiaWindowView, LittlePinch};
 use crate::host::UiHost;
@@ -33,14 +33,56 @@ impl Drop for Landing {
     }
 }
 
-fn zoomed_page(width: f32, height: f32, inset: f32, zoom: f32) -> Rect {
-    let (page, _) = little_ardia_layout(width, height, inset);
-    let x = (width - page.w * zoom) / 2.0;
-    let y = height / 2.0 + (page.y - height / 2.0) * zoom;
-    Rect::new(x, y, page.w * zoom, page.h * zoom)
+fn spread_bounds(origin: Bounds<Pixels>, room: Bounds<Pixels>, zoom: f32) -> Bounds<Pixels> {
+    let axis = |start: Pixels, length: Pixels, min: Pixels, available: Pixels| {
+        let lengthened = px((length.as_f32() * zoom).round())
+            .min(available)
+            .max(length);
+        let shift = px(((lengthened - length).as_f32() / 2.).round());
+        let position = (start - shift).clamp(min, (min + available - lengthened).max(min));
+        (position, lengthened)
+    };
+    let (x, width) = axis(
+        origin.left(),
+        origin.size.width,
+        room.left(),
+        room.size.width,
+    );
+    let (y, height) = axis(
+        origin.top(),
+        origin.size.height,
+        room.top(),
+        room.size.height,
+    );
+    Bounds::new(point(x, y), size(width, height))
 }
 
 impl LittleArdiaWindowView {
+    pub(super) fn fit_spread(&mut self, zoom: f32, window: &mut Window, cx: &mut Context<Self>) {
+        if zoom <= 1.0 && self.spread_origin.is_none() {
+            return;
+        }
+        if window.is_fullscreen() {
+            self.spread_origin = None;
+            return;
+        }
+        let current = window.bounds();
+        let frame = if zoom > 1.0 && !cx.reduce_motion() {
+            let Some(display) = window.display(cx) else {
+                return;
+            };
+            let origin = *self.spread_origin.get_or_insert(current);
+            spread_bounds(origin, display.visible_bounds(), zoom)
+        } else if let Some(origin) = self.spread_origin.take() {
+            origin
+        } else {
+            return;
+        };
+        if frame != current {
+            self.host.fit_little_ardia(window, frame, cx);
+        }
+    }
+
     pub(super) fn on_pinch(
         &mut self,
         event: &gpui::PinchEvent,
@@ -100,8 +142,7 @@ impl LittleArdiaWindowView {
                 }
                 let (width, height) = logical_size(window.viewport_size());
                 let inset = state.settings.page_frame_inset(false, false);
-                let zoom = view.zoom.value(motion_clock::now());
-                let mut source = zoomed_page(width, height, inset, zoom);
+                let (mut source, _) = little_ardia_layout(width, height, inset);
                 let (x, y) = logical_point(window.bounds().origin);
                 source.x += x;
                 source.y += y;
@@ -187,4 +228,29 @@ pub(crate) fn animate(
         mix(from.h, to.h) + layout.toolbar,
     );
     window.request_animation_frame();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spread_keeps_the_center_until_it_reaches_the_usable_screen() {
+        let rect = |x, y, w, h| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
+        let screen = rect(40., 32., 1200., 800.);
+        let center = rect(240., 132., 800., 600.);
+        assert_eq!(
+            spread_bounds(center, screen, 1.2),
+            rect(160., 72., 960., 720.)
+        );
+        assert_eq!(
+            spread_bounds(rect(40., 32., 800., 600.), screen, 1.2),
+            rect(40., 32., 960., 720.)
+        );
+        assert_eq!(
+            spread_bounds(rect(440., 232., 800., 600.), screen, 1.2),
+            rect(280., 112., 960., 720.)
+        );
+        assert_eq!(spread_bounds(center, screen, 2.), screen);
+    }
 }

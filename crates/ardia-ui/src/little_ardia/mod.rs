@@ -121,6 +121,7 @@ pub struct LittleArdiaWindowView {
     address_press: crate::sidebar::header::PressToDrag,
     pinch: crate::primitives::pinch::PinchTracker,
     zoom: gestures::LittleZoom,
+    spread_origin: Option<gpui::Bounds<gpui::Pixels>>,
     swipe: gestures::LittleSwipe,
     history_swipe: crate::window::swipe_overlay::SwipeOverlay,
     history_menu: PaneOverlays,
@@ -230,6 +231,7 @@ impl LittleArdiaWindowView {
             address_press: Default::default(),
             pinch: Default::default(),
             zoom: Default::default(),
+            spread_origin: None,
             swipe: Default::default(),
             history_swipe: Default::default(),
             history_menu: Default::default(),
@@ -1270,6 +1272,7 @@ impl LittleArdiaWindowView {
         let radius = ardia_theme::layout::PageFrame::concentric(inset, window_radius).radius;
         let now = motion_clock::now();
         let zoom = self.zoom.value(now);
+        self.fit_spread(zoom, window, cx);
         let swipe_x = self.swipe.offset(now);
         if self.swipe.left(now) {
             self.leave_by_swipe();
@@ -1340,11 +1343,8 @@ impl LittleArdiaWindowView {
                 let gradients = self.backdrop.gradients();
                 gradients.opacity(gradients.opacity * swipe_alpha)
             }));
-        let headroom = LITTLE_ARDIA_BAR_HEIGHT.min(window_radius);
-        let corner = gestures::zoomed_corner(zoom, width, height, inset, radius, window_radius)
-            .unwrap_or(0.0);
-        let card_top_radius = radius.max(LITTLE_ARDIA_TOP_RADIUS).max(corner - headroom);
-        let card_bottom_radius = radius.max(corner);
+        let card_top_radius = radius.max(LITTLE_ARDIA_TOP_RADIUS);
+        let card_bottom_radius = radius;
         let base: ChromeLayout = chrome_layout(LayoutInput {
             width,
             height,
@@ -1621,7 +1621,7 @@ impl LittleArdiaWindowView {
                             .debug_selector(|| "little-ardia-zoom".into())
                             .absolute()
                             .inset_0()
-                            .when((zoom - 1.0).abs() > 1e-5, |this| this.scale(zoom))
+                            .when(zoom < 1.0, |this| this.scale(zoom))
                             .children(crate::sidebar::header::frame_drag_strips(
                                 crate::window::layout::little_ardia_frame_drag_rects(
                                     width,
