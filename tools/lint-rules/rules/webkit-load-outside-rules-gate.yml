@@ -73,7 +73,7 @@ rule:
             matches: in-gated-step
     - all:
         - kind: macro_invocation
-          regex: '\bstart_loading\s*\(|\b(loadRequest|loadFileURL_allowingReadAccessToURL|goBack|goForward|reloadFromOrigin|goToBackForwardListItem)\b|\.\s*reload\s*\(|[\[,]\s*reload\s*\]|sel!\(\s*reload\s*\)'
+          regex: '\bstart_loading\s*\(|\b(loadRequest|loadFileURL|loadFileURL_allowingReadAccessToURL|goBack|goForward|reloadFromOrigin|goToBackForwardListItem)\b|\.\s*reload\s*\(|[\[,]\s*reload\s*\]|sel!\(\s*reload\s*\)'
         - not:
             matches: in-gated-step
         - not:

@@ -1559,10 +1559,9 @@ fn show_error_page(
         s.error_title = page.title.clone();
     });
     let base = NSURL::URLWithString(&ns(failing));
-    unsafe {
-        let _: Option<Retained<AnyObject>> =
-            msg_send![web, loadHTMLString: &*ns(&page.html), baseURL: base.as_deref()];
-    }
+    let shown: Option<Retained<WKNavigation>> =
+        unsafe { msg_send![web, loadHTMLString: &*ns(&page.html), baseURL: base.as_deref()] };
+    note_sent(delegate, shown);
 }
 
 fn error_parts(error: &NSError) -> (String, i64, Option<String>) {
@@ -1744,10 +1743,9 @@ fn present_interstitial(
         s.showing_error = true;
     });
     let base = NSURL::URLWithString(&ns(url));
-    unsafe {
-        let _: Option<Retained<AnyObject>> =
-            msg_send![web, loadHTMLString: &*ns(&html), baseURL: base.as_deref()];
-    }
+    let shown: Option<Retained<WKNavigation>> =
+        unsafe { msg_send![web, loadHTMLString: &*ns(&html), baseURL: base.as_deref()] };
+    note_sent(delegate, shown);
     emit_security(delegate);
     delegate.queue_navigation();
 }
@@ -1826,10 +1824,9 @@ fn show_strict_block(delegate: &PageDelegate, web: &WKWebView, url: &str) {
     });
     let html = text::strict_block_page(url, &token);
     let base = NSURL::URLWithString(&ns(url));
-    unsafe {
-        let _: Option<Retained<AnyObject>> =
-            msg_send![web, loadHTMLString: &*ns(&html), baseURL: base.as_deref()];
-    }
+    let shown: Option<Retained<WKNavigation>> =
+        unsafe { msg_send![web, loadHTMLString: &*ns(&html), baseURL: base.as_deref()] };
+    note_sent(delegate, shown);
     crate::telemetry::note_webkit_count("blockerStrictBlocked");
     delegate.queue_navigation();
 }
@@ -1879,7 +1876,11 @@ fn leave_error(delegate: &PageDelegate) {
 }
 
 fn take_proceed(delegate: &PageDelegate) -> Option<String> {
-    let blocked = with_safety(delegate, |s| s.interstitial.clone())?;
+    let blocked = with_safety(delegate, |s| {
+        s.interstitial.clone().filter(|blocked| {
+            proceed_still_warning(s.showing_error, s.error_url.as_deref(), &blocked.url)
+        })
+    })?;
     let print = blocked
         .fingerprint
         .clone()

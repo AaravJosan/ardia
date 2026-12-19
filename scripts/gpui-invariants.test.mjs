@@ -1067,7 +1067,7 @@ function innermost(spans, index) {
   return spans.filter((span) => span.start < index && index < span.end).sort((a, b) => b.start - a.start)[0];
 }
 
-const webkitRequestCall = /(?<!\bfn\s+)\bstart_loading\s*\(|\.\s*(?:loadRequest|loadFileURL_allowingReadAccessToURL|goBack|goForward|reload|reloadFromOrigin|goToBackForwardListItem)\s*\(|msg_send!\s*\[[^\]]*?[\s,](?:goBack|goForward|reload|reloadFromOrigin|goToBackForwardListItem:|loadRequest:)\s*[\]:]/g;
+const webkitRequestCall = /(?<!\bfn\s+)\bstart_loading\s*\(|\.\s*(?:loadRequest|loadFileURL_allowingReadAccessToURL|goBack|goForward|reload|reloadFromOrigin|goToBackForwardListItem)\s*\(|msg_send!\s*\[[^\]]*?[\s,](?:(?:goBack|goForward|reload|reloadFromOrigin)\s*\]|(?:goToBackForwardListItem|loadRequest|loadFileURL)\s*:)|\bsel!\(\s*(?:goBack|goForward|reload|reloadFromOrigin|goToBackForwardListItem:|loadRequest:|loadFileURL:allowingReadAccessToURL:)\s*\)/g;
 
 test("every WebKit request, even one inside define_class!, is sent only from the content-rules gate's load or step", () => {
   const offenders = [];
@@ -1114,6 +1114,10 @@ test("every WebKit request, even one inside define_class!, is sent only from the
     "fn go_back(tab: &TabId) { with_page(tab, |page| unsafe { page.web.goBack(); }); }",
     "define_class!( impl D { #[unsafe(method(ardiaLoadUrl:))] fn load_url_later(&self, url: &NSString) { start_loading(&web, &url.to_string()); } } );",
     "fn again(web: &WKWebView) { let _: () = unsafe { msg_send![web, reload] }; }",
+    "fn request(web: &WKWebView) { let _: Option<Retained<WKNavigation>> = unsafe { msg_send![web, loadRequest: &request] }; }",
+    "fn item(web: &WKWebView) { let _: Option<Retained<WKNavigation>> = unsafe { msg_send![web, goToBackForwardListItem: &item] }; }",
+    "fn file(web: &WKWebView) { let _: Option<Retained<WKNavigation>> = unsafe { msg_send![web, loadFileURL: &target, allowingReadAccessToURL: &folder] }; }",
+    "fn later(page: &PageDelegate) { unsafe { msg_send![page, performSelector: sel!(goBack), withObject: None::<&AnyObject>, afterDelay: 0.0f64] } }",
   ]) {
     assert.ok([...sample.matchAll(webkitRequestCall)].length > 0, `the request scan must see ${sample}`);
   }

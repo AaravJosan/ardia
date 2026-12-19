@@ -18,6 +18,9 @@ struct Page {
     cleared_generation: Cell<Option<u64>>,
     restores: Cell<bool>,
     calls: RefCell<Vec<Call>>,
+    own: RefCell<OwnNavigations<u32>>,
+    next_sent: Cell<u32>,
+    in_flight: RefCell<Vec<u32>>,
 }
 
 impl Page {
@@ -36,6 +39,34 @@ impl Page {
     fn calls(&self) -> Vec<Call> {
         self.calls.borrow().clone()
     }
+
+    fn sent(&self) {
+        let id = self.next_sent.get() + 1;
+        self.next_sent.set(id);
+        self.own.borrow_mut().sent(id);
+        self.in_flight.borrow_mut().push(id);
+    }
+
+    fn provisional(&self, id: u32) -> bool {
+        let by_page = self.own.borrow_mut().started_by_page(|sent| *sent == id);
+        if by_page && self.slot.waiting() {
+            self.slot.disarm();
+        }
+        by_page
+    }
+
+    fn settle(&self) {
+        let started = std::mem::take(&mut *self.in_flight.borrow_mut());
+        for id in started {
+            assert!(!self.provisional(id), "a gate send counted as page-started");
+        }
+    }
+
+    fn page_navigates(&self, url: &str) {
+        assert!(self.provisional(0));
+        self.navigated.set(true);
+        self.calls.borrow_mut().push(Call::Load(url.to_owned()));
+    }
 }
 
 struct Live(Rc<Page>);
@@ -43,6 +74,7 @@ struct Live(Rc<Page>);
 impl StepTarget for Live {
     fn step(&self, step: Step) {
         self.0.calls.borrow_mut().push(Call::Step(step));
+        self.0.sent();
     }
 }
 
@@ -71,6 +103,7 @@ impl FirstLoadTarget for Live {
     }
     fn load(&self, url: &str) {
         self.0.calls.borrow_mut().push(Call::Load(url.to_owned()));
+        self.0.sent();
     }
 }
 
@@ -969,8 +1002,11 @@ fn queued_steps_in_any_order_send_only_the_newest_request_after_the_rules() {
         Stop,
         Type(&'static str),
         Go(Step),
+        PageNavigates,
+        Settle,
     }
     const FIRST: &str = "https://example.com/first";
+    const LINK: &str = "https://example.com/link";
     let actions = [
         Action::Rules,
         Action::Close,
@@ -979,6 +1015,8 @@ fn queued_steps_in_any_order_send_only_the_newest_request_after_the_rules() {
         Action::Go(RELOAD),
         Action::Go(Step::Back),
         Action::Go(Step::ProceedThroughError),
+        Action::PageNavigates,
+        Action::Settle,
     ];
     let mut explored = 0;
     for order in permutations(&actions) {
@@ -1022,6 +1060,18 @@ fn queued_steps_in_any_order_send_only_the_newest_request_after_the_rules() {
                     step(&page, *request, &rules, &outcomes);
                     Some(Call::Step(*request))
                 }
+                Action::PageNavigates => {
+                    if !closed {
+                        page.page_navigates(LINK);
+                        expected.push(Call::Load(LINK.into()));
+                        pending = None;
+                    }
+                    None
+                }
+                Action::Settle => {
+                    page.settle();
+                    None
+                }
             };
             if let Some(call) = request.filter(|_| !closed) {
                 queued += 1;
@@ -1033,9 +1083,13 @@ fn queued_steps_in_any_order_send_only_the_newest_request_after_the_rules() {
             }
             if !attached {
                 assert!(
-                    page.calls().is_empty(),
+                    page.calls()
+                        .iter()
+                        .all(|call| *call == Call::Load(LINK.into())),
                     "{order:?} sent a request before the rules attached"
                 );
+            } else if !closed {
+                assert!(!page.slot.waiting(), "{order:?} left a ticket armed");
             }
         }
         assert_eq!(page.calls(), expected, "{order:?}");
@@ -1045,11 +1099,69 @@ fn queued_steps_in_any_order_send_only_the_newest_request_after_the_rules() {
             .iter()
             .filter(|outcome| **outcome == FirstLoadOutcome::Loaded)
             .count();
-        assert_eq!(ran, expected.len(), "{order:?}");
-        if !closed {
-            assert_eq!(page.slot.armed.get(), 0, "{order:?} left a ticket armed");
-        }
+        let link = usize::from(expected.contains(&Call::Load(LINK.into())));
+        assert_eq!(ran + link, expected.len(), "{order:?}");
         explored += 1;
     }
-    assert_eq!(explored, 5040);
+    assert_eq!(explored, 362_880);
+}
+
+#[test]
+fn a_page_started_navigation_drops_a_waiting_back_but_the_gates_own_send_does_not() {
+    let page = Rc::new(Page::default());
+    let rules = Rc::new(Rules::default());
+    rules.attach();
+    let outcomes: Outcomes = Rc::default();
+    load(&page, "https://example.com/shown", &rules, &outcomes);
+    let waiting = Rc::new(Rules::default());
+    step(&page, Step::Back, &waiting, &outcomes);
+    page.settle();
+    assert!(page.slot.waiting());
+    page.page_navigates("https://example.com/link");
+    assert!(!page.slot.waiting());
+    waiting.attach();
+    assert_eq!(
+        page.calls(),
+        loads(&["https://example.com/shown", "https://example.com/link"])
+    );
+    assert_eq!(
+        *outcomes.borrow(),
+        vec![FirstLoadOutcome::Loaded, FirstLoadOutcome::Superseded]
+    );
+}
+
+#[test]
+fn a_restore_counts_its_own_start_once_and_the_next_unknown_start_is_the_page() {
+    let mut own = OwnNavigations::<u32>::default();
+    own.sent(1);
+    own.restoring();
+    assert!(!own.started_by_page(|sent| *sent == 1));
+    assert!(!own.started_by_page(|sent| *sent == 9));
+    assert!(own.started_by_page(|sent| *sent == 9));
+    assert!(own.started_by_page(|sent| *sent == 1));
+}
+
+#[test]
+fn own_navigations_hold_only_the_newest_sends() {
+    let mut own = OwnNavigations::<usize>::default();
+    for id in 0..=OWN_NAVIGATIONS_HELD {
+        own.sent(id);
+    }
+    assert!(own.started_by_page(|sent| *sent == 0));
+    for id in 1..=OWN_NAVIGATIONS_HELD {
+        assert!(!own.started_by_page(|sent| *sent == id), "{id}");
+    }
+}
+
+#[test]
+fn a_proceed_runs_only_while_its_warning_is_still_showing() {
+    const WARNING: &str = "https://expired.example/";
+    assert!(proceed_still_warning(true, Some(WARNING), WARNING));
+    assert!(!proceed_still_warning(false, Some(WARNING), WARNING));
+    assert!(!proceed_still_warning(
+        true,
+        Some("https://other.example/"),
+        WARNING
+    ));
+    assert!(!proceed_still_warning(true, None, WARNING));
 }

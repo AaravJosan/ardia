@@ -68,6 +68,52 @@ impl FirstLoadSlot {
     pub fn holds(&self, ticket: u64) -> bool {
         ticket != 0 && self.armed.get() == ticket
     }
+
+    pub fn waiting(&self) -> bool {
+        self.armed.get() != 0
+    }
+}
+
+pub const OWN_NAVIGATIONS_HELD: usize = 8;
+
+#[derive(Debug)]
+pub struct OwnNavigations<T> {
+    sent: Vec<T>,
+    restoring: bool,
+}
+
+impl<T> Default for OwnNavigations<T> {
+    fn default() -> Self {
+        Self {
+            sent: Vec::new(),
+            restoring: false,
+        }
+    }
+}
+
+impl<T> OwnNavigations<T> {
+    pub fn sent(&mut self, navigation: T) {
+        if self.sent.len() >= OWN_NAVIGATIONS_HELD {
+            self.sent.remove(0);
+        }
+        self.sent.push(navigation);
+    }
+
+    pub fn restoring(&mut self) {
+        self.restoring = true;
+    }
+
+    pub fn started_by_page(&mut self, ours: impl Fn(&T) -> bool) -> bool {
+        if let Some(at) = self.sent.iter().position(ours) {
+            self.sent.remove(at);
+            return false;
+        }
+        !std::mem::take(&mut self.restoring)
+    }
+}
+
+pub fn proceed_still_warning(showing: bool, error_url: Option<&str>, warning_url: &str) -> bool {
+    showing && error_url == Some(warning_url)
 }
 
 thread_local! {

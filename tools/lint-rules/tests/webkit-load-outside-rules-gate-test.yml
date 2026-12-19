@@ -23,3 +23,6 @@ invalid:
   - 'define_class!( impl PageDelegate { #[unsafe(method(ardiaBack))] fn back_now(&self) { if let Some(web) = self.web() { unsafe { web.goBack() }; } } } );'
   - 'fn back(web: &WKWebView) { let _: () = unsafe { msg_send![web, goBack] }; }'
   - 'fn again(web: &WKWebView) { let _: () = unsafe { msg_send![web, reload] }; }'
+  - 'fn file(web: &WKWebView) { let _: Option<Retained<WKNavigation>> = unsafe { msg_send![web, loadFileURL: &target, allowingReadAccessToURL: &folder] }; }'
+  - 'fn request(web: &WKWebView) { let _: Option<Retained<WKNavigation>> = unsafe { msg_send![web, loadRequest: &request] }; }'
+  - 'fn item(web: &WKWebView) { let _: Option<Retained<WKNavigation>> = unsafe { msg_send![web, goToBackForwardListItem: &item] }; }'
