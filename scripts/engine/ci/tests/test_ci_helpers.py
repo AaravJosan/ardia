@@ -1367,6 +1367,34 @@ esac
         self.assertGreater(len(out), 100)
 
 
+class TimeoutTest(unittest.TestCase):
+    def test_external_term_starts_kill_after_before_the_build_budget_expires(self):
+        import runpy
+        import signal
+        from unittest import mock
+
+        helper = CI / "bin/timeout"
+        handlers = {}
+
+        def wait(timeout=None):
+            handlers[signal.SIGTERM](signal.SIGTERM, None)
+            killpg.assert_called_once_with(popen.return_value.pid, signal.SIGTERM)
+            timer.assert_called_with(signal.ITIMER_REAL, 600)
+            handlers[signal.SIGALRM](signal.SIGALRM, None)
+            killpg.assert_called_with(popen.return_value.pid, signal.SIGKILL)
+            return -signal.SIGKILL
+
+        with mock.patch.object(sys, "argv", [str(helper), "-s", "INT", "-k", "600", "9000", "build"]), \
+                mock.patch.object(signal, "signal", handlers.__setitem__), \
+                mock.patch.object(signal, "setitimer") as timer, \
+                mock.patch.object(os, "killpg") as killpg, \
+                mock.patch.object(subprocess, "Popen") as popen:
+            popen.return_value.wait.side_effect = wait
+            with self.assertRaises(SystemExit) as exit_status:
+                runpy.run_path(str(helper))
+            self.assertEqual(exit_status.exception.code, 137)
+
+
 class TreePlatformTest(Scratch):
     def tree(self, *args):
         env = {k: v for k, v in os.environ.items() if not k.startswith("AC_")}
