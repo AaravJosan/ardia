@@ -363,6 +363,39 @@ test("a linux-arm64 plugin folder or command with an ELF built for 4K or 16K pag
   run([...args, "fetch", "cli", "macos-arm64", join(dir, "macos.tar.gz")]);
 });
 
+test("a macOS release checkout without scripts/linux still signs, verifies and fetches non-Linux artifacts, and a Linux check names the missing folder", () => {
+  const { dir, artifacts, pin } = scratch();
+  run(["--pin", pin, "--from", artifacts, "pin", "cli", "0.3.0"]);
+  const sparse = join(dir, "sparse");
+  for (const path of ["scripts/release/official-plugins.py", "apps/browser/official-plugins.json", "apps/browser/official-plugins-history.json", "apps/cli/install.sh"]) {
+    mkdirSync(dirname(join(sparse, path)), { recursive: true });
+    writeFileSync(join(sparse, path), readFileSync(join(root, path)));
+  }
+  const sparseRun = (args, ok = true) => {
+    const result = spawnSync("python3", ["-I", join(sparse, "scripts/release/official-plugins.py"), ...args], { encoding: "utf8", cwd: sparse });
+    if (ok) assert.equal(result.status, 0, result.stderr);
+    else assert.notEqual(result.status, 0, result.stdout);
+    assert.doesNotMatch(result.stderr, /Traceback|ModuleNotFoundError/);
+    return result.stdout + result.stderr;
+  };
+  assert.match(sparseRun(["--help"]), /history-check/);
+  sparseRun(["check"]);
+  sparseRun(["describe"]);
+  const signed = JSON.parse(sparseRun(["signed-pin"]));
+  assert.equal(signed.plugins[0].name, realPin.plugins[0].name);
+  sparseRun(["verify-registry", sparseRun(["registry"]).trim()]);
+  const history = JSON.parse(readFileSync(historyFile, "utf8"));
+  const macos = realPin.plugins[0].artifacts["macos-arm64"].sha256;
+  const upcoming = history.plugins[realPin.plugins[0].name].filter((entry) => entry.artifact === macos && entry.version === realPin.plugins[0].version).at(-1).release;
+  assert.match(sparseRun(["history-check", "--upcoming", upcoming]), /matches the pinned plugins/);
+  const args = ["--pin", pin, "--from", artifacts];
+  sparseRun([...args, "fetch", "cli", "macos-arm64", join(dir, "macos.tar.gz")]);
+  sparseRun([...args, "fetch", "cli", "installer", join(dir, "install.sh")]);
+  sparseRun([...args, "fixtures", join(dir, "fixtures")]);
+  assert.match(sparseRun([...args, "fetch", "cli", "linux-x64", join(dir, "linux.tar.gz")], false), /needs .*scripts\/linux\/runtime_files\.py, which this checkout lacks .*add scripts\/linux to its sparse checkout/);
+  assert.equal(existsSync(join(dir, "linux.tar.gz")), false);
+});
+
 test("pin fetches artifacts concurrently, preserves deterministic key order and SHA-256s, and retries transient HTTP errors", async () => {
   const { dir, artifacts, pin } = scratch();
   tarball(artifacts, "ardia-cli-0.3.0-linux-arm64.tar.gz", "ardia-cli-0.3.0", { "bin/ardia": "#!/bin/sh\necho arm64\n" });

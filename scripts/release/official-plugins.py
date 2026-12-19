@@ -15,8 +15,7 @@ import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts/linux"))
-import runtime_files
+LINUX_SCRIPTS = ROOT / "scripts/linux"
 PIN = ROOT / "apps/browser/official-plugins.json"
 HISTORY = ROOT / "apps/browser/official-plugins-history.json"
 FETCHED_ERA_MARKER = "packages/shell/ios/PluginCore/OfficialInstaller.swift"
@@ -368,10 +367,21 @@ def layout_problem(plugin, key, path):
     return None
 
 
+def linux_runtime_files():
+    if str(LINUX_SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(LINUX_SCRIPTS))
+    try:
+        import runtime_files
+    except ImportError as error:
+        fail(f"checking a Linux artifact's ELF page sizes needs {LINUX_SCRIPTS}/runtime_files.py, which this checkout lacks ({error}): add scripts/linux to its sparse checkout")
+    return runtime_files
+
+
 def page_size_problem(key, path):
     cpu = LINUX_CPUS.get(key)
     if cpu is None:
         return None
+    runtime_files = linux_runtime_files()
     try:
         with tarfile.open(path, "r:gz") as archive:
             problems = [f"{member.name} {problem}" for member in archive if (problem := runtime_files.packed_page_size_problem(archive, member, cpu))]
