@@ -12,16 +12,16 @@ use crate::window::motion::{DockMove, PEEK_MOVE};
 #[derive(Clone, Debug)]
 pub(super) struct DockSlide {
     duration: Duration,
-    slowest_ack: Option<Duration>,
+    resize_ack: Option<Duration>,
     held_counted: bool,
 }
 
 impl BrowserWindowView {
     pub(super) fn refresh_dock_resize_ack(&mut self, now: Instant) {
         if self.dock.running(now) {
-            let ack = self.slowest_resize_ack();
+            let ack = self.single_page_resize_ack();
             if let Some(slide) = &mut self.dock_slide {
-                slide.slowest_ack = ack;
+                slide.resize_ack = ack;
             }
         }
     }
@@ -35,7 +35,7 @@ impl BrowserWindowView {
         let Some(slide) = self.dock_slide.as_mut() else {
             return false;
         };
-        if slide.slowest_ack.is_none_or(|ack| ack <= slide.duration) {
+        if slide.resize_ack.is_none_or(|ack| ack <= slide.duration) {
             return false;
         }
         if !slide.held_counted {
@@ -45,11 +45,12 @@ impl BrowserWindowView {
         true
     }
 
-    fn slowest_resize_ack(&self) -> Option<Duration> {
-        self.visible_tabs()
-            .iter()
-            .filter_map(|tab| self.host.resize_ack_latency(&tab.id))
-            .max()
+    fn single_page_resize_ack(&self) -> Option<Duration> {
+        let tabs = self.visible_tabs();
+        let [tab] = tabs.as_slice() else {
+            return None;
+        };
+        self.host.resize_ack_latency(&tab.id)
     }
 
     pub(super) fn move_dock(
@@ -91,8 +92,8 @@ impl BrowserWindowView {
             }
         }
         self.dock_slide = self.dock.ends_at().map(|end| {
-            let slowest_ack = self.slowest_resize_ack();
-            if let Some(ack) = slowest_ack {
+            let resize_ack = self.single_page_resize_ack();
+            if let Some(ack) = resize_ack {
                 ardia_telemetry::perf::sample(
                     "sidebar_slide_page_resize_ack",
                     ack.as_secs_f64() * 1000.0,
@@ -100,7 +101,7 @@ impl BrowserWindowView {
             }
             DockSlide {
                 duration: end.saturating_duration_since(now),
-                slowest_ack,
+                resize_ack,
                 held_counted: false,
             }
         });
