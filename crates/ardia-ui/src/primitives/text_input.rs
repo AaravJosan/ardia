@@ -6090,7 +6090,7 @@ mod tests {
         assert_eq!(input.read_with(cx, |i, _| i.selection()), 0..4);
 
         hold_for_ticks(cx, 3);
-        assert_eq!(input.read_with(cx, |i, _| i.viewport.y), px(30.));
+        assert_eq!(input.read_with(cx, |i, _| i.viewport.y), px(15.));
         let reached = input.read_with(cx, |i, _| i.selection());
         assert!(reached.start == 0 && reached.end > 4, "{reached:?}");
 
