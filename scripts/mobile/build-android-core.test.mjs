@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -44,10 +43,6 @@ function writeTool(file, body) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, body);
   chmodSync(file, 0o755);
-}
-
-function lockFileOf(module) {
-  return `/tmp/ardia-android-core-${createHash("sha256").update(realpathSync(module)).digest("hex").slice(0, 16)}.lockf`;
 }
 
 async function until(what, condition, ms = 15000) {
@@ -95,7 +90,8 @@ function sandbox(t, { script } = {}) {
   const builds = [];
   const box = {
     module,
-    lock: lockFileOf(module),
+    work,
+    lock: join(module, ".core.lockf"),
     build(label, { holdAt = "" } = {}) {
       const child = spawn(join(checkout, SCRIPT), ["--host-only"], {
         cwd: checkout,
@@ -145,7 +141,6 @@ function sandbox(t, { script } = {}) {
         if (pid && alive(pid)) process.kill(pid, "SIGKILL");
       }
     }
-    rmSync(box.lock, { force: true });
     rmSync(work, { recursive: true, force: true });
   });
   return box;
@@ -189,7 +184,7 @@ for (const holdAt of ["tree", "rustc", "run"]) {
     const next = await finishes(nextBuild);
     assert.doesNotMatch(next.stderr, /waiting for another Android core build/);
     assert.match(next.stdout, /^built /m);
-    assert.ok(existsSync(box.lock), "the lock file stays in /tmp so a waiter never locks a fresh inode");
+    assert.ok(existsSync(box.lock), "the lock file stays in the checkout so a waiter never locks a fresh inode");
     assert.equal(readFileSync(box.lock, "utf8").trim(), String(nextBuild.child.pid));
   });
 }
@@ -211,6 +206,32 @@ test("a pidless .core.lock folder fresh from a killed build is ignored without a
   const result = await finishes(box.build("a"), 8000);
   assert.doesNotMatch(result.stderr, /waiting for another Android core build/);
   assert.ok(Date.now() - started < 8000);
+});
+
+test("a symlink at the lock path is refused and its target is never created or truncated (#12208)", onUnix, async (t) => {
+  const box = sandbox(t);
+  const precious = join(box.work, "precious.txt");
+  writeFileSync(precious, "keep me\n");
+  symlinkSync(precious, box.lock);
+  const refused = await box.build("a").exited;
+  assert.equal(refused.code, 1, refused.stderr);
+  assert.match(refused.stderr, /refusing the Android core build lock .*\.core\.lockf: it isn't a regular file/);
+  assert.equal(readFileSync(precious, "utf8"), "keep me\n");
+  assert.deepEqual(box.labels(), [], "nothing builds without the lock");
+
+  rmSync(box.lock);
+  const missing = join(box.work, "planted.txt");
+  symlinkSync(missing, box.lock);
+  const dangling = await box.build("b").exited;
+  assert.equal(dangling.code, 1, dangling.stderr);
+  assert.ok(!existsSync(missing), "a dangling symlink's target is never created");
+  assert.ok(lstatSync(box.lock).isSymbolicLink());
+
+  rmSync(box.lock);
+  mkdirSync(box.lock);
+  const folder = await box.build("c").exited;
+  assert.equal(folder.code, 1, folder.stderr);
+  assert.match(folder.stderr, /it isn't a regular file/);
 });
 
 test("a second build waits for a live one and runs only after it finishes (#12208)", onUnix, async (t) => {
@@ -242,5 +263,6 @@ test("every long cargo or rustup step closes the lock fd so an orphan never hold
   for (const line of script.split("\n").filter((text) => /scripts\/ci\/rustup\.sh target add|-Wl,-soname,libardia_mobile\.so|--out-dir "\$work\/kotlin"/.test(text))) {
     assert.match(line, /9<&-$/, line);
   }
-  assert.doesNotMatch(script, /\.core\.lock/);
+  assert.doesNotMatch(script, /\.core\.lock(?!f)|\/tmp\/ardia-android-core/);
+  assert.doesNotMatch(script, /(?<![<\d])>{1,2}\s*"\$lock"/, "the pid goes through the locked fd, never a reopened path");
 });

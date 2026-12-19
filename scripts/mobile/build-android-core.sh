@@ -4,7 +4,7 @@
 # ABIs: arm64-v8a, x86_64, armeabi-v7a, x86 (default: the abis line of packages/mobile-core/android/core.properties).
 # --host also builds this machine's library into core/host for JVM unit tests; --host-only builds just that.
 # --check builds nothing and fails when an output is missing or older than the Rust inputs; --print-hash prints their hash.
-# Honors CARGO_TARGET_DIR, ARDIA_MOBILE_PROFILE, ANDROID_NDK_HOME, ANDROID_HOME and TMPDIR. One build at a time per checkout, under a kernel lock in /tmp.
+# Honors CARGO_TARGET_DIR, ARDIA_MOBILE_PROFILE, ANDROID_NDK_HOME, ANDROID_HOME and TMPDIR. One build at a time per checkout, under a kernel lock on packages/mobile-core/android/.core.lockf.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
@@ -130,29 +130,41 @@ cleanup() {
 }
 trap cleanup EXIT
 
-lock_file_for() {
-  local canonical
-  canonical="$(cd "$1" && pwd -P)"
-  printf '/tmp/ardia-android-core-%s.lockf' "$(printf '%s' "$canonical" | shasum -a 256 | cut -c1-16)"
+lock="$module/.core.lockf"
+
+create_lock_file() {
+  perl -MFcntl -e '
+    sysopen(my $file, $ARGV[0], O_RDWR | O_CREAT | O_NOFOLLOW, 0644) or exit 3;
+    exit(-f $file ? 0 : 3);
+  ' "$lock"
 }
 
 hold_lock() {
-  perl -MFcntl=:flock -e '
-    open(my $held, ">&=", 9) or exit 1;
-    my $wait = $ARGV[0];
-    exit(flock($held, LOCK_EX | LOCK_NB) ? 0 : 75) if $wait == 0;
-    $SIG{ALRM} = sub { exit 75 };
-    alarm $wait;
-    flock($held, LOCK_EX) or exit($!{EINTR} ? 75 : 1);
-    alarm 0;
-  ' "$1"
+  perl -MFcntl=:DEFAULT,:flock,:mode -e '
+    my ($path, $wait, $pid) = @ARGV;
+    open(my $held, "+<&=", 9) or exit 1;
+    my @named = lstat $path;
+    my @opened = stat $held;
+    exit 3 unless @named && @opened && S_ISREG($named[2]) && S_ISREG($opened[2]);
+    exit 3 unless $named[0] == $opened[0] && $named[1] == $opened[1];
+    if ($wait == 0) {
+      flock($held, LOCK_EX | LOCK_NB) or exit 75;
+    } else {
+      $SIG{ALRM} = sub { exit 75 };
+      alarm $wait;
+      flock($held, LOCK_EX) or exit($!{EINTR} ? 75 : 1);
+      alarm 0;
+    }
+    truncate($held, 0) or exit 1;
+    sysseek($held, 0, 0) or exit 1;
+    syswrite($held, "$pid\n") or exit 1;
+  ' "$lock" "$1" "$$"
 }
 
 acquire_lock() {
-  local status=0 holder lock
-  lock="$(lock_file_for "$module")"
-  exec 9>>"$lock" || { echo "error: couldn't open the Android core build lock $lock" >&2; exit 1; }
-  hold_lock 0 || status=$?
+  local status=0 holder
+  create_lock_file && exec 9<>"$lock" || status=3
+  [[ $status -ne 0 ]] || hold_lock 0 || status=$?
   if [[ $status -eq 75 ]]; then
     holder="$(cat "$lock" 2>/dev/null || true)"
     [[ "$holder" =~ ^[0-9]+$ ]] || holder=""
@@ -161,8 +173,11 @@ acquire_lock() {
     hold_lock 1800 || status=$?
     [[ $status -ne 75 ]] || { echo "error: gave up after 30 minutes waiting for $lock" >&2; exit 1; }
   fi
+  if [[ $status -eq 3 ]]; then
+    echo "error: refusing the Android core build lock $lock: it isn't a regular file (a symlink, folder or other file type); move it aside and run again" >&2
+    exit 1
+  fi
   [[ $status -eq 0 ]] || { echo "error: couldn't take the Android core build lock $lock (perl exit $status)" >&2; exit 1; }
-  printf '%s\n' "$$" >"$lock"
 }
 
 source_hash() {
