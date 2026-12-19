@@ -78,7 +78,7 @@ fn forget_unlisted_checks(finished: &[(DownloadId, String)]) {
         finished.iter().map(|(_, path)| path.as_str()).collect();
     EXISTS.with(|cell| {
         cell.borrow_mut()
-            .retain(|path, _| listed.contains(path.as_str()))
+            .retain(|path, check| check.probing || listed.contains(path.as_str()))
     });
 }
 
@@ -316,12 +316,36 @@ mod tests {
         }
     }
 
+    fn answers(present: bool) -> Vec<(Probe, bool)> {
+        take_waiting_probes()
+            .into_iter()
+            .map(|probe| (probe, present))
+            .collect()
+    }
+
+    #[test]
+    fn an_older_probe_never_overrides_a_newer_one_after_the_file_leaves_and_returns() {
+        let file = finished("in-flight.zip");
+        let listed = || DownloadList::from_saved(vec![file.clone()]);
+        recheck_when_finished_changed(&listed());
+        known_file(&file);
+        let older = answers(false);
+        recheck_when_finished_changed(&DownloadList::from_saved(Vec::new()));
+        recheck_when_finished_changed(&listed());
+        known_file(&file);
+        settle_probes(answers(true));
+        settle_probes(older);
+        settle_probes(answers(true));
+        assert!(file_exists(&file), "the newest probe decides");
+    }
+
     #[test]
     fn checks_for_downloads_that_left_the_list_are_forgotten() {
         let kept = finished("kept.zip");
         let gone = finished("gone.zip");
         known_file(&kept);
         known_file(&gone);
+        settle_probes(answers(true));
         let checked = |path: &str| EXISTS.with(|cell| cell.borrow().contains_key(path));
         assert!(checked(&gone.path));
         recheck_when_finished_changed(&DownloadList::from_saved(vec![kept.clone()]));

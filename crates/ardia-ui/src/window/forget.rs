@@ -177,7 +177,9 @@ pub(crate) use window_state;
 
 pub(crate) fn forget_closed_tabs(window: &str, state: &ardia_state::BrowserState) {
     crate::sidebar::tab_badge_motion::retain_tabs(window, |id| state.tab(id.as_str()).is_some());
-    crate::primitives::virtual_list::forget_closed_tab_lists(|tab| state.tab(tab).is_some());
+    crate::primitives::virtual_list::forget_closed_tab_lists(window, |tab| {
+        state.tab(tab).is_some()
+    });
 }
 
 pub fn forget_window(window: &WindowId, cx: &mut App) {
