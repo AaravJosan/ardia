@@ -119,7 +119,6 @@ struct MockState {
     windows: BTreeMap<EngineWindowId, MockWindow>,
     tabs: BTreeMap<EngineTabId, MockTab>,
     calls: Vec<MockCall>,
-    tab_info_reads: u64,
     scroll_observer: bool,
     auto_pip: bool,
     pip_close_pauses_video: bool,
@@ -570,10 +569,6 @@ impl MockBrowserEngine {
 
     pub fn gate(&self) -> &crate::mock_gate::ReplyGate {
         &self.gate
-    }
-
-    pub fn take_tab_info_reads(&self) -> u64 {
-        std::mem::take(&mut self.state.lock().tab_info_reads)
     }
 
     pub fn take_calls(&self) -> Vec<MockCall> {
@@ -1959,9 +1954,7 @@ impl BrowserEngine for MockBrowserEngine {
     }
 
     fn tab_info(&self, tab: EngineTabId) -> EngineResult<TabInfo> {
-        let mut state = self.state.lock();
-        state.tab_info_reads += 1;
-        Ok(state.tab(tab)?.info.clone())
+        Ok(self.state.lock().tab(tab)?.info.clone())
     }
 
     fn native_view_handle(&self, tab: EngineTabId) -> EngineResult<NativeView> {

@@ -95,6 +95,13 @@ pub struct TabIcon {
     pub theme: Option<IconTheme>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum FirstPage {
+    #[default]
+    Pending,
+    Committed,
+}
+
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct EngineTabState {
     pub applied: Option<Applied>,
@@ -106,7 +113,7 @@ pub(crate) struct EngineTabState {
     pub theme_stale: bool,
     pub focused_link_frame: Option<String>,
     pub home: super::TabHomeState,
-    pub document_committed: bool,
+    pub first_page: FirstPage,
 }
 
 #[derive(Default)]
@@ -152,8 +159,8 @@ impl Bridge {
         self.tab_runtime.get(tab).unwrap_or_else(|| &EMPTY)
     }
 
-    pub(crate) fn note_document_committed(&mut self, tab: &TabId, committed: bool) {
-        self.runtime_mut(tab).engine.document_committed = committed;
+    pub(crate) fn note_first_page(&mut self, tab: &TabId, first_page: FirstPage) {
+        self.runtime_mut(tab).engine.first_page = first_page;
     }
 
     pub(crate) fn runtime_mut(&mut self, tab: &TabId) -> &mut TabRuntime {

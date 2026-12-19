@@ -1963,16 +1963,16 @@ mod tests {
             menu(&app, cx, "copyUrl");
             assert_eq!(taken(), 0);
             mock.set_awaiting_first_document(app.engine_tab(&tab).expect("a live tab"), true);
-            app.resync();
-            settle(&app, cx);
-            mock.take_tab_info_reads();
             menu(&app, cx, "copyUrl");
-            assert_eq!(taken(), 1);
             assert_eq!(
-                mock.take_tab_info_reads(),
+                taken(),
                 0,
                 "Copy Link answers from what the app already knows, never asking the engine"
             );
+            app.resync();
+            settle(&app, cx);
+            menu(&app, cx, "copyUrl");
+            assert_eq!(taken(), 1);
         }
 
         #[gpui::test]

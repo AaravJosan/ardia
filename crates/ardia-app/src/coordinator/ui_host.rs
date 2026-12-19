@@ -386,7 +386,7 @@ impl UiHost for AppCoordinator {
         let bridge = self.bridge.lock();
         loading
             && bridge.tabs.by_left(tab).is_some()
-            && !bridge.runtime(tab).engine.document_committed
+            && bridge.runtime(tab).engine.first_page == super::FirstPage::Pending
     }
 
     fn extension_command(&self, command: ardia_ui::host::ExtensionCommand) {

@@ -1622,7 +1622,9 @@ impl AppCoordinator {
                 let tab = self.state_tab(page);
                 self.drop_app_link_asks_of_left_document(tab.as_ref(), Some(page));
                 if let Some(tab) = tab {
-                    self.bridge.lock().note_document_committed(&tab, true);
+                    self.bridge
+                        .lock()
+                        .note_first_page(&tab, crate::coordinator::FirstPage::Committed);
                     self.clear_recorded_visit(&tab);
                     self.mark_page_theme_stale(&tab);
                     self.capture_document_committed(&tab);
@@ -3472,9 +3474,14 @@ impl AppCoordinator {
                 media_capture_source_id: _,
                 has_dev_tools: _,
             } = &info;
-            self.bridge
-                .lock()
-                .note_document_committed(&tab, !*committed_initial);
+            self.bridge.lock().note_first_page(
+                &tab,
+                if *committed_initial {
+                    crate::coordinator::FirstPage::Pending
+                } else {
+                    crate::coordinator::FirstPage::Committed
+                },
+            );
             self.note_engine_mute(engine_tab, *muted);
             if *discarded {
                 self.mark_slept(&tab);
