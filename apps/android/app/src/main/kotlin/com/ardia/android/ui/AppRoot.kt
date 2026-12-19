@@ -41,6 +41,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -170,12 +171,17 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
     }
     val snackbar = remember { SnackbarHostState() }
     val dismissedCertificates = rememberDismissedCertificates()
+    var voicePrivate by rememberSaveable { mutableStateOf(false) }
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
-        if (spoken.isNotEmpty()) browser.submit(spoken)
+        if (spoken.isNotEmpty()) {
+            browser.setIncognito(voicePrivate)
+            browser.submit(spoken)
+        }
     }
     val startVoiceSearch: () -> Unit = {
+        voicePrivate = browser.incognito.value
         try {
             voiceLauncher.launch(
                 Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
