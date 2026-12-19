@@ -1,5 +1,6 @@
 ---
 import { computerUse as cu } from "../data/computerUse";
+import { realWorldBench as run } from "../data/realWorldBench";
 import { pagePath } from "../data/site";
 
 interface Props {
@@ -8,6 +9,11 @@ interface Props {
 const { page = false } = Astro.props;
 
 const pct = (value: number, max: number) => `${((value / max) * 100).toFixed(2)}%`;
+const comparisons = [
+  { title: "Tasks passed", max: run.tasks, values: run.results.map(r => ({ value: r.passes, text: `${r.passes}/${run.tasks}` })) },
+  { title: "Average score", max: 100, values: run.results.map(r => ({ value: r.score, text: `${r.score}%` })) },
+  { title: "Billed tokens per pass", max: 200000, values: run.results.map(r => ({ value: r.tokens, text: `${r.timeouts ? "≥" : ""}${r.tokens / 1000}k` })) },
+];
 const runsText = (passes: number, runs: number) => (passes === runs ? `all ${runs} passed` : `passed ${passes} of ${runs}`);
 ---
 
@@ -22,15 +28,44 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
       <div class="cu-title">
         <h2 class="poster cu-heading" id="cu-title">Ardia CLI</h2>
         <p class="lede">
-          Use <code>ardia browse</code> to control tabs and <code>ardia computer</code> to work with Mac apps. Compare how many tokens Claude Code and Codex used across eight tasks.{" "}
+          Use <code>ardia browse</code> to control tabs and <code>ardia computer</code> to work with Mac apps. We tested Ardia CLI and Ego Lite on the same {run.tasks} live web tasks with {run.model}.{" "}
           {!page && (
             <a class="link" href={pagePath("cli")}>
               Read the CLI guide →
             </a>
           )}
         </p>
-        {!cu.complete && <p class="label status">Testing in progress · {cu.runs} of {cu.planned} runs so far</p>}
       </div>
+    </header>
+    <article class="card live" aria-labelledby="live-title">
+      <div class="live-head">
+        <h3 class="card-title" id="live-title">Real-World Bench</h3>
+        <time datetime={run.date}>December 14, 2026</time>
+      </div>
+      <div class="metrics">
+        {comparisons.map((metric) => (
+          <div>
+            <h4>{metric.title}</h4>
+            {metric.values.map((entry, i) => (
+              <div class="result">
+                <span>{run.results[i].name}</span>
+                <span class="lane" aria-hidden="true"><i style={`width:${pct(entry.value, metric.max)}`} /></span>
+                <b>{entry.text}</b>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <p class="finding">On the {run.sharedPasses} tasks both passed, Ardia used <strong>{run.shared.fewerTokens}% fewer billed tokens</strong> and took <strong>{run.shared.lowerMedianTime}% less time</strong> at the median.</p>
+      <details class="colophon">
+        <summary class="label">How we scored the live tasks</summary>
+        <p>We used the latest attempt for each task and the same grading rubric for both tools. A pass required full marks. We divided total billed tokens by the number of passes, including tokens from failed attempts. Ego Lite 2.3.1 timed out once at 20 minutes, so its token count is a lower bound. Ardia had no timeouts.</p>
+      </details>
+    </article>
+    <details class="archive" id="local-apps">
+      <summary class="label">Compare Claude Code and Codex on eight local web apps</summary>
+      <div class="archive-head">
+      {!cu.complete && <p class="label status">Testing in progress · {cu.runs} of {cu.planned} runs so far</p>}
       <ul class="key" role="list" aria-label="Chart legend">
         {
           cu.sides.map((s) => (
@@ -41,8 +76,7 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
           ))
         }
       </ul>
-    </header>
-
+      </div>
     <ul class="charts" role="list">
       {
         cu.charts.map((c) => (
@@ -159,6 +193,7 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
         </details>
       </li>
     </ul>
+    </details>
   </div>
 </section>
 
@@ -271,6 +306,77 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
     background-size: 520px;
     background-blend-mode: soft-light;
     box-shadow: 0 16px 28px -22px rgb(90 50 20 / 0.55);
+  }
+  .live {
+    padding: clamp(18px, 2.6vw, 36px);
+    gap: clamp(18px, 2vw, 28px);
+  }
+  .live-head, .metrics, .result {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .live-head time, .live details p {
+    font-size: 0.86rem;
+    color: var(--ink-2);
+  }
+  .metrics {
+    gap: clamp(24px, 3vw, 48px);
+  }
+  .metrics > div {
+    flex: 1;
+    width: 100%;
+  }
+  .metrics h4 {
+    font-size: 1.08rem;
+    margin: 0 0 14px;
+  }
+  .result {
+    display: grid;
+    grid-template-columns: 5em 1fr 4.3em;
+    font-size: 0.88rem;
+    font-variant-numeric: tabular-nums;
+    margin-top: 8px;
+  }
+  .result b {
+    text-align: right;
+  }
+  .lane, .lane i {
+    display: block;
+    height: 16px;
+    border-radius: 3px 6px 5px 2px;
+    background-color: color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+  .lane i {
+    background-color: var(--c-ardia);
+    border: 1.25px solid var(--ink);
+  }
+  .result + .result i {
+    background-color: var(--c-aside);
+  }
+  .finding {
+    color: var(--ink-2);
+    line-height: 1.45;
+  }
+  .live .colophon {
+    border-bottom: none;
+    border-color: var(--rule);
+    padding-top: 12px;
+  }
+  .archive > summary, .live summary {
+    cursor: pointer;
+    padding-block: 8px;
+  }
+  .archive {
+    margin-top: 18px;
+  }
+  .archive-head {
+    margin-block: 18px;
+  }
+  @media (max-width: 880px) {
+    .metrics { flex-direction: column; }
+    .live-head { flex-wrap: wrap; }
   }
   .card-title {
     font-family: var(--poster);
