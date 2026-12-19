@@ -114,7 +114,20 @@ object FaviconCache {
     private val missing = HashSet<String>()
     private val inFlight = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val client by lazy { OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build() }
+    @Volatile
+    private var diskCacheDir: java.io.File? = null
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .callTimeout(8, TimeUnit.SECONDS)
+            .apply {
+                diskCacheDir?.let { cache(okhttp3.Cache(it, 8L * 1024 * 1024)) }
+            }
+            .build()
+    }
+
+    fun install(context: android.content.Context) {
+        diskCacheDir = java.io.File(context.cacheDir, "favicons")
+    }
 
     private fun keyOf(url: String, longestSide: Int): String = if (longestSide > 0) "$url#$longestSide" else url
 

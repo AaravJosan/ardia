@@ -83,7 +83,7 @@ internal val presetColors = ProfileLook.Preset.entries.map { it.key }
 
 private const val MAX_THEME_STOPS = 3
 
-private val interfaceStyles = listOf("material" to "Material 3", "classic" to "Classic")
+private val interfaceStyles = listOf("material" to "Material 3", "glass" to "Glass", "classic" to "Classic")
 
 private val barTints = listOf("bar" to "Whole Bar", "plus" to "New Tab Button", "none" to "None")
 
@@ -120,8 +120,9 @@ internal data class InterfaceStyleChange(val interfaceStyle: String? = null, val
 
 internal fun androidInterfaceStyleChange(material: Boolean, interfaceStyle: String, choice: String): InterfaceStyleChange? {
     if (choice == "material") return if (material) null else InterfaceStyleChange(materialYou = true)
-    if (!material && interfaceStyle == "classic") return null
-    return InterfaceStyleChange(interfaceStyle = if (interfaceStyle == "classic") null else "classic", materialYou = if (material) false else null)
+    val target = if (choice == "glass") "glass" else "classic"
+    if (!material && interfaceStyle == target) return null
+    return InterfaceStyleChange(interfaceStyle = if (interfaceStyle == target) null else target, materialYou = if (material) false else null)
 }
 
 internal enum class GlassClarityOffer { Adjustable, Reduced, Hidden }
@@ -157,13 +158,102 @@ private fun paletteOf(theme: StoredTheme, dark: Boolean): List<Color> =
 private val rainbow = listOf(0.0, 0.17, 0.33, 0.5, 0.67, 0.83).map { LookRgb.fromHsl(it, 0.75, 0.6).color }
 
 @Composable
+internal fun AppearancePreviewCard(choice: ThemeChoice, interfaceStyle: String, clarity: Double) {
+    val dark = LocalAppDark.current
+    val synced = LocalSyncedLook.current
+    val own = remember(choice, synced, dark) { choice.themeAt(dark, synced) }
+    val look = remember(choice, own, synced) { lookOf(choice, own, synced) }
+    val scheme = MaterialTheme.colorScheme
+    val pageDark = !dark
+    val pageColor = if (pageDark) scheme.inverseSurface else Color.White
+    val ink = if (pageDark) scheme.inverseOnSurface else Color.Black
+    val swatch = look.swatchColor
+    val barDark = if (choice.barMatchesPage) pageDark else dark
+    val isGlass = !choice.material && interfaceStyle == "glass"
+    val barFill = when {
+        choice.material -> scheme.surfaceContainerHigh
+        isGlass -> androidx.compose.ui.graphics.lerp(
+            if (barDark) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.65f),
+            swatch.copy(alpha = 0.35f),
+            (1f - clarity.toFloat()).coerceIn(0f, 1f) * 0.5f,
+        )
+        else -> if (barDark) scheme.surfaceContainerHighest else scheme.surfaceContainerLow
+    }
+    val barInk = if (choice.material) scheme.onSurface else if (barDark) Color.White else Color.Black
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .settingsMargins()
+            .padding(top = 12.dp)
+            .height(176.dp)
+            .clip(Corners.card)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), Corners.card),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(pageColor)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Box(Modifier.fillMaxWidth(0.55f).height(12.dp).clip(CircleShape).background(ink.copy(alpha = 0.82f)))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(ink.copy(alpha = 0.14f)))
+            Box(Modifier.fillMaxWidth(0.84f).height(7.dp).clip(CircleShape).background(ink.copy(alpha = 0.16f)))
+            Box(Modifier.fillMaxWidth(0.92f).height(7.dp).clip(CircleShape).background(swatch.copy(alpha = 0.48f)))
+            Box(Modifier.fillMaxWidth(0.68f).height(7.dp).clip(CircleShape).background(ink.copy(alpha = 0.16f)))
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .background(if (choice.material) MaterialTheme.colorScheme.surfaceContainer else swatch)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(barFill),
+                contentAlignment = Alignment.Center,
+            ) {
+                Symbol(ArdiaSymbols.chevronLeft, size = 16.dp, tint = barInk)
+            }
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(CircleShape)
+                    .background(barFill)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Symbol(ArdiaSymbols.lockFill, size = 13.dp, tint = barInk.copy(alpha = 0.8f))
+                Text("ardia.dev", modifier = Modifier.weight(1f), style = MaterialType.bodyMedium, color = barInk, maxLines = 1)
+                Symbol(ArdiaSymbols.ellipsis, size = 14.dp, tint = barInk.copy(alpha = 0.8f))
+            }
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(barFill),
+                contentAlignment = Alignment.Center,
+            ) {
+                Symbol(ArdiaSymbols.plus, size = 16.dp, tint = barInk)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun InterfaceStyleGroup(browser: Browser, choice: ThemeChoice, interfaceStyle: String) {
-    val selected = if (choice.material) "material" else "classic"
+    val selected = when {
+        choice.material -> "material"
+        interfaceStyle == "glass" -> "glass"
+        else -> "classic"
+    }
     SettingsGroup(header = AppearanceWords.interfaceStyle) {
         custom {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).selectableGroup().semantics { contentDescription = AppearanceWords.interfaceStyle },
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp).selectableGroup().semantics { contentDescription = AppearanceWords.interfaceStyle },
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 interfaceStyles.forEach { (id, label) ->
                     InterfaceSpecimen(id, label, choice, selected == id, Modifier.weight(1f)) {
@@ -187,46 +277,77 @@ private fun InterfaceSpecimen(id: String, label: String, choice: ThemeChoice, se
     val own = remember(requested, synced, dark) { requested.themeAt(dark, synced) }
     val look = remember(requested, own, synced) { lookOf(requested, own, synced) }
     val scheme = if (requested.material) schemeFor(context, requested, dark) else classicScheme(accentOf(own, look, dark), look, dark)
-    val backdrop = if (requested.material) listOf(scheme.surface, scheme.surfaceContainerLow) else look.windowTint(dark)
+    val accent = if (requested.material) scheme.primary else look.swatchColor
     Column(
         modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = label },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.fillMaxWidth().border(2.dp, if (selected) uiScheme.primary else Color.Transparent, Corners.field).padding(4.dp)) {
-            SpecimenDeck(id == "material", scheme, backdrop)
-            if (selected) {
-                Box(Modifier.padding(4.dp).size(16.dp).clip(CircleShape).background(uiScheme.primary), contentAlignment = Alignment.Center) {
-                    Symbol(ArdiaSymbols.checkmark, size = 10.dp, tint = uiScheme.onPrimary)
-                }
-            }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .border(2.dp, if (selected) uiScheme.primary else Color.Transparent, Corners.field)
+                .padding(3.dp),
+        ) {
+            StyleThumb(id = id, scheme = scheme, swatch = accent)
         }
-        Text(label, style = if (selected) MaterialType.bodySmall.copy(fontWeight = FontWeight.SemiBold) else MaterialType.bodySmall, color = if (selected) uiScheme.onSurface else uiScheme.onSurfaceVariant)
+        Text(
+            label,
+            style = if (selected) MaterialType.bodySmall.copy(fontWeight = FontWeight.SemiBold) else MaterialType.bodySmall,
+            color = if (selected) uiScheme.onSurface else uiScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .then(
+                    if (selected) Modifier.background(uiScheme.primary) else Modifier.border(1.5.dp, uiScheme.outlineVariant, CircleShape),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Symbol(ArdiaSymbols.checkmark, size = 12.dp, tint = uiScheme.onPrimary)
+        }
     }
 }
 
 @Composable
-private fun SpecimenDeck(material: Boolean, scheme: ColorScheme, backdrop: List<Color>) {
-    Canvas(Modifier.fillMaxWidth().aspectRatio(0.82f).clip(Corners.tile)) {
-        drawRect(Brush.verticalGradient(backdrop))
-        val side = size.width * 0.1f
-        val cardWidth = (size.width - side * 3) / 2
-        val cardHeight = size.height * 0.3f
-        val corner = androidx.compose.ui.geometry.CornerRadius(if (material) side * 0.9f else side * 0.6f)
-        repeat(4) { at ->
-            val left = side + (at % 2) * (cardWidth + side)
-            val top = side + (at / 2) * (cardHeight + side * 0.8f)
-            drawRoundRect(if (material) scheme.surfaceContainerHighest else Color.White.copy(alpha = 0.85f), Offset(left, top), androidx.compose.ui.geometry.Size(cardWidth, cardHeight), corner)
+private fun StyleThumb(id: String, scheme: ColorScheme, swatch: Color) {
+    val barFill = when (id) {
+        "material" -> scheme.surfaceContainerHighest
+        "glass" -> androidx.compose.ui.graphics.lerp(swatch, Color.Black, 0.35f)
+        else -> scheme.surfaceContainerHigh
+    }
+    val pageSurface = MaterialTheme.colorScheme.inverseSurface
+    val pageInk = MaterialTheme.colorScheme.inverseOnSurface
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .height(84.dp)
+            .clip(Corners.tile)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), Corners.tile),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(pageSurface)
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(Modifier.fillMaxWidth(0.58f).height(5.dp).clip(CircleShape).background(pageInk.copy(alpha = 0.7f)))
+            Box(Modifier.fillMaxWidth(0.82f).height(5.dp).clip(CircleShape).background(swatch.copy(alpha = 0.55f)))
+            Box(Modifier.fillMaxWidth(0.65f).height(5.dp).clip(CircleShape).background(pageInk.copy(alpha = 0.25f)))
         }
-        val barHeight = size.height * 0.13f
-        val barTop = size.height - barHeight - side * 0.6f
-        drawRoundRect(
-            if (material) scheme.surfaceContainer else scheme.surfaceContainerLow.copy(alpha = 0.9f),
-            Offset(side * 0.6f, barTop),
-            androidx.compose.ui.geometry.Size(size.width - side * 1.2f, barHeight),
-            androidx.compose.ui.geometry.CornerRadius(barHeight / 2),
-        )
-        drawCircle(scheme.primary, barHeight * 0.22f, Offset(size.width - side * 0.6f - barHeight / 2, barTop + barHeight / 2))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(26.dp)
+                .background(if (id == "material") scheme.surfaceContainer else swatch)
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+        ) {
+            Box(Modifier.fillMaxWidth().height(16.dp).clip(CircleShape).background(barFill))
+        }
     }
 }
 

@@ -92,7 +92,7 @@ fun SyncCodeScanner(sync: AndroidSync, onDone: () -> Unit) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDone) {
-                        Icon(ArdiaSymbols.xmark, contentDescription = "Close", tint = Color.White)
+                        com.ardia.android.ui.Symbol(ArdiaSymbols.xmark, tint = Color.White)
                     }
                     Text("Scan the code on your Mac", style = MaterialType.titleMedium, color = Color.White)
                 }

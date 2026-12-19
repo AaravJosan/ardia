@@ -66,18 +66,18 @@ private class RootEntry(
 private fun homeRows(sync: AndroidSync?, canAskDefault: Boolean) = listOfNotNull(
     sync?.let {
         val drive = if (it.offersGoogleDrive) " Google Drive" else ""
-        RootEntry(SettingsPane.Sync, SettingsBadgeTints.sky, ArdiaSymbols.macbookAndIphone, "connect pair devices folder recovery phrase QR code$drive")
+        RootEntry(SettingsPane.Sync, SettingsBadgeTints.blue, ArdiaSymbols.macbookAndIphone, "connect pair devices folder recovery phrase QR code$drive")
     },
-    RootEntry(SettingsPane.General, SettingsBadgeTints.blue, ArdiaSymbols.gear, "open app links privacy clear data on exit share anonymous usage stats set up again" + if (canAskDefault) " default browser" else ""),
-    RootEntry(SettingsPane.Passwords, SettingsBadgeTints.green, ArdiaSymbols.lockFill, "autofill save logins biometrics fingerprint screen lock"),
-    RootEntry(SettingsPane.Tabs, SettingsBadgeTints.amber, ArdiaSymbols.squareOnSquare, "tab view grid stack archive inactive archived export open"),
-    RootEntry(SettingsPane.Appearance, SettingsBadgeTints.peach, null, "color light dark mode interface style classic material you wallpaper dynamic colors bar tint"),
+    RootEntry(SettingsPane.General, SettingsBadgeTints.blue, ArdiaSymbols.gearshapeFill, "open app links privacy clear data on exit share anonymous usage stats set up again" + if (canAskDefault) " default browser" else ""),
+    RootEntry(SettingsPane.Passwords, SettingsBadgeTints.green, ArdiaSymbols.keyFill, "autofill save logins biometrics fingerprint screen lock"),
+    RootEntry(SettingsPane.Tabs, SettingsBadgeTints.amber, ArdiaSymbols.squareFillOnSquareFill, "tab view grid stack archive inactive archived export open"),
+    RootEntry(SettingsPane.Appearance, SettingsBadgeTints.peach, ArdiaSymbols.circleLefthalfFilled, "color light dark mode interface style classic glass material you wallpaper dynamic colors bar tint"),
     RootEntry(SettingsPane.Search, SettingsBadgeTints.sky, ArdiaSymbols.magnifyingglass, "engine suggestions"),
-    RootEntry(SettingsPane.AirTraffic, SettingsBadgeTints.teal, ArdiaSymbols.paperplaneFill, "links routing rules spaces incognito external apps"),
+    RootEntry(SettingsPane.AirTraffic, SettingsBadgeTints.blue, ArdiaSymbols.airplane, "links routing rules spaces incognito external apps"),
     RootEntry(SettingsPane.PictureInPicture, SettingsBadgeTints.pink, ArdiaSymbols.pipEnter, "PiP video keep playing in the background mini player skip length"),
     RootEntry(SettingsPane.SiteSettings, SettingsBadgeTints.teal, ArdiaSymbols.globe, "content blocking adblock ads trackers cookie banners trusted sites permissions camera microphone location swipe navigate collapse bottom bar"),
     RootEntry(SettingsPane.Experimental, SettingsBadgeTints.purple, ArdiaSymbols.sparkles),
-    if (BuildConfig.DEBUG) RootEntry(SettingsPane.Debug, SettingsBadgeTints.purple, ArdiaSymbols.gear) else null,
+    if (BuildConfig.DEBUG) RootEntry(SettingsPane.Debug, SettingsBadgeTints.purple, ArdiaSymbols.gearshapeFill) else null,
 )
 
 private val wordBreak = Regex("\\s+")
@@ -150,11 +150,17 @@ internal fun SettingsHome(browser: Browser, sync: AndroidSync?, selectedCategory
                     .clip(Corners.card)
                     .background(MaterialTheme.colorScheme.surfaceBright),
             ) {
-                rows.forEach { entry ->
+                rows.forEachIndexed { index, entry ->
                     key(entry.pane) {
                         SettingsHomeRow(entry, entry.pane == selectedCategory, updateDot, sync) {
                             focus.clearFocus()
                             open(entry.pane)
+                        }
+                        if (index < rows.lastIndex) {
+                            androidx.compose.material3.HorizontalDivider(
+                                modifier = Modifier.padding(start = Spacing.page + SettingsLayout.badge + Spacing.small),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
                         }
                     }
                 }
@@ -178,7 +184,7 @@ private fun SettingsHomeRow(entry: RootEntry, selected: Boolean, updateDot: Bool
         horizontalArrangement = Arrangement.spacedBy(Spacing.small),
     ) {
         SettingsIconBadge(entry.tint, tonal = true) { ink ->
-            if (entry.vector == null) HalfFilledCircle(Bar.fieldIcon, ink) else Symbol(entry.vector, size = Bar.fieldIcon, tint = ink)
+            if (entry.vector == null) HalfFilledCircle(SettingsLayout.badgeIcon, ink) else Symbol(entry.vector, size = SettingsLayout.badgeIcon, tint = ink)
         }
         FlowRow(
             Modifier.weight(1f),

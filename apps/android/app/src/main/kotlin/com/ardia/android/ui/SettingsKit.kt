@@ -81,10 +81,10 @@ import com.ardia.design.Spacing
 internal object SettingsLayout {
     val rowInset = 16.dp
     val icon = 24.dp
-    val badge = 40.dp
-    val badgeIcon = 22.dp
+    val badge = 30.dp
+    val badgeIcon = 18.dp
     val avatar = 40.dp
-    val heroTile = 56.dp
+    val heroTile = 64.dp
     val swatch = 26.dp
     val swatchRing = 2.dp
     val swatchGap = 3.dp
@@ -257,10 +257,10 @@ internal fun SettingsGroup(
 }
 
 @Composable
-internal fun SettingsIconBadge(tint: SettingsBadgeTint, tonal: Boolean = false, content: @Composable (Color) -> Unit) {
+internal fun SettingsIconBadge(tint: SettingsBadgeTint, tonal: Boolean = true, content: @Composable (Color) -> Unit) {
     val colors = SemanticColors.current
-    val side = if (tonal) Spacing.section else SettingsLayout.badge
-    val shape = if (tonal) Corners.tile else CircleShape
+    val side = SettingsLayout.badge
+    val shape = Corners.tile
     val fill = if (tonal) lerp(colors.panel, tint.container, 0.32f) else tint.container
     val ink = if (tonal) lerp(tint.container, colors.text, 0.65f) else tint.content
     Box(Modifier.size(side).clip(shape).background(fill), contentAlignment = Alignment.Center) {
@@ -270,7 +270,22 @@ internal fun SettingsIconBadge(tint: SettingsBadgeTint, tonal: Boolean = false, 
 
 @Composable
 internal fun SettingsIconBadge(vector: ImageVector, tint: SettingsBadgeTint) {
-    SettingsIconBadge(tint) { ink -> Symbol(vector, size = SettingsLayout.badgeIcon, tint = ink) }
+    SettingsIconBadge(tint, tonal = true) { ink -> Symbol(vector, size = SettingsLayout.badgeIcon, tint = ink) }
+}
+
+@Composable
+internal fun SettingsHeroTile(vector: ImageVector, tint: SettingsBadgeTint, side: Dp = SettingsLayout.heroTile) {
+    val top = lerp(tint.container, Color.White, 0.14f)
+    val bottom = lerp(tint.container, Color.Black, 0.14f)
+    Box(
+        Modifier
+            .size(side)
+            .clip(Corners.card)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(top, bottom))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Symbol(vector, size = side * 0.5f, tint = tint.content)
+    }
 }
 
 @Composable
@@ -488,6 +503,7 @@ internal fun SettingsButtonRow(
     destructive: Boolean = false,
     enabled: Boolean = true,
     busy: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -497,6 +513,7 @@ internal fun SettingsButtonRow(
         onClick = onClick,
         enabled = enabled && !busy,
         titleColor = if (enabled) color else null,
+        leading = leading,
         trailing = if (busy) {
             { CircularProgressIndicator(Modifier.size(20.dp), color = scheme.primary, strokeWidth = 2.dp) }
         } else {
@@ -506,7 +523,12 @@ internal fun SettingsButtonRow(
 }
 
 @Composable
-internal fun SettingsHero(title: String, subtitle: String, leading: @Composable () -> Unit) {
+internal fun SettingsHero(
+    title: String,
+    subtitle: String? = null,
+    action: (@Composable () -> Unit)? = null,
+    leading: @Composable () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
@@ -515,7 +537,12 @@ internal fun SettingsHero(title: String, subtitle: String, leading: @Composable 
     ) {
         leading()
         Text(title, modifier = Modifier.semantics { heading() }, style = MaterialType.headlineSmall, color = scheme.onSurface, textAlign = TextAlign.Center)
-        Text(subtitle, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (!subtitle.isNullOrBlank()) {
+            Text(subtitle, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+        action?.let {
+            Box(Modifier.padding(top = 8.dp), contentAlignment = Alignment.Center) { it() }
+        }
     }
 }
 
