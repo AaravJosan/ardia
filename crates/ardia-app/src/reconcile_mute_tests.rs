@@ -272,13 +272,7 @@ fn muting_an_already_muted_tab_again_mutes_a_page_that_lost_its_mute_unreported(
     world.pump();
     assert_eq!(muted_calls(&world.engine, page), [true, true]);
     assert!(engine_muted(&world.engine, page));
-    act(
-        &world.app,
-        Action::SetMuted {
-            tab: tab.clone(),
-            muted: true,
-        },
-    );
+    act(&world.app, Action::SetMuted { tab, muted: true });
     world.pump();
     assert_eq!(muted_calls(&world.engine, page), [true, true, true]);
 }
