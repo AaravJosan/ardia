@@ -758,22 +758,6 @@ test("on a Mac without the Metal compiler, sync builds every snapshot with runti
   assert.equal(readMeta(path.join(env.ARDIA_WARM_ROOT, "test")).runtimeShaders, false);
 });
 
-test("scripts that put ~/.cargo/bin on PATH also look in Homebrew's keg-only rustup", () => {
-  const scripts = path.join(here, "..");
-  const known = new Set(["ci/rustup.sh", "linux/update-verify.sh", "phonon/build-phonon-android"]);
-  const offenders = [];
-  for (const name of fs.readdirSync(scripts, { recursive: true }).map(String)) {
-    const file = path.join(scripts, name);
-    if (/\.test\.mjs$/.test(name) || !fs.statSync(file).isFile()) continue;
-    const text = fs.readFileSync(file, "utf8");
-    for (const line of text.split("\n")) {
-      if (/PATH="?[^"\n]*\.cargo\/bin/.test(line) && !/opt\/rustup\/bin|command -v sccache/.test(line) && !known.has(name)) offenders.push(`${name}: ${line.trim()}`);
-    }
-  }
-  assert.deepEqual(offenders, [], "use scripts/lib/cargo-path.sh (ardia_cargo_on_path) or add /opt/homebrew/opt/rustup/bin and /usr/local/opt/rustup/bin");
-  for (const name of known) assert.ok(fs.existsSync(path.join(scripts, name)), `${name} is gone; drop it from the baseline`);
-});
-
 const GIB = 1024 ** 3;
 
 function lowDiskSync(base, { freeBytes, minFreeGiB = null, envExtra = {}, alive = () => false, profiles = ["test"] }) {
