@@ -3949,7 +3949,10 @@ id MenuCommandArg(NSMenuItem *item, NSDictionary *command) {
                                      NSEventModifierFlagOption | NSEventModifierFlagShift;
   const bool sameKey =
       [current.charactersIgnoringModifiers.lowercaseString isEqualToString:item.keyEquivalent.lowercaseString];
-  const bool sameModifiers = (current.modifierFlags & chord) == (item.keyEquivalentModifierMask & chord);
+  const bool shiftedKey = ![item.keyEquivalent isEqualToString:item.keyEquivalent.lowercaseString];
+  const NSEventModifierFlags expected =
+      (item.keyEquivalentModifierMask | (shiftedKey ? NSEventModifierFlagShift : 0)) & chord;
+  const bool sameModifiers = (current.modifierFlags & chord) == expected;
   if (!sameKey || !sameModifiers) return arg;
   return current.isARepeat ? @"heldShortcut" : @"shortcut";
 }
