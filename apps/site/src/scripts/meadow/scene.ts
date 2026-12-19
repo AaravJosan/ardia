@@ -1,4 +1,5 @@
 import { GpuClock, Scaler } from "./budget";
+import { HolidayProp } from "./holiday";
 import { GrassBrush } from "./brush";
 import { ColorProbe, TextTones } from "./legibility";
 import { DAY_MOVE_MS, easeInOutSine, SUNRISE_HOLD_MS, sunriseElapsed, sunriseProgress } from "./clock";
@@ -297,6 +298,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   let globalDragStyled = false;
   let savedRootCursor = "";
   let savedRootUserSelect = "";
+  let holiday: HolidayProp[] = [];
   const mobs = new Mobs(reducedMotion, options.winter);
   const charge = options.creeperCharge && !reducedMotion ? new CreeperCharge(hero, () => options.onCreeperBoom?.()) : null;
   let mobBatch: ProgramBatch<DeferredProgramName> | null = null;
@@ -1040,7 +1042,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     if (needsRender || paintReveal < 1 || (!mobGpu && !mobsOff) || terrainRead || day.mode === "sunrise" || day.mode === "drag" || day.mode === "settle") return true;
     if (Math.abs(cycleDelta(day.c, day.target)) > 1e-4) return true;
     if (Math.abs(tones.mist - titleMist) > 0.002) return true;
-    if (mobGpu && mobs.searching) return true;
+    if (mobGpu && (mobs.searching || holiday.some((prop) => prop.moving))) return true;
     if (reducedMotion) return !!probe && (probe.pending || probedCycle !== day.c);
     return now < activeUntil || !look.settled || !brush.settled || !wet.settled || particles.busy;
   };
@@ -1198,6 +1200,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       }
       mobs.step(reducedMotion ? 0 : dt, light.night);
       mobParts = Math.min(MOB_PART_LIMIT, mobs.fill(light.keyDir, Math.max(light.keyColor[0], light.keyColor[1], light.keyColor[2])));
+      for (const prop of holiday) mobParts = prop.draw(mobs, mobParts, project, dt, reducedMotion);
     }
     let creeperParts = 0;
     if (charge) {
@@ -1849,6 +1852,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     const clearEdge = shareBottom && blockBottom - shareBottom <= SHARE_ROW_SLACK ? shareBottom - SHARE_ROW_SLACK : blockBottom;
     const firstScreen = options.contained ? heroHeight : Math.min(heroHeight, window.innerHeight - Math.max(0, heroDocTop));
     const fold = { left: -Infinity, top: firstScreen, right: Infinity, bottom: Infinity };
+    holiday = [...hero.querySelectorAll<HTMLButtonElement>("[data-surprise]")].map((button) => new HolidayProp(button, untransformedBox(button)));
     mobs.setKeepOut([...boxesOf(KEEP_OUT_TITLE), ...copy, fold], column);
     const next = { clear: clearEdge / heroHeight, horizon: (firstScreen * STACKED_HORIZON_SCREEN) / heroHeight };
     if (Math.abs(next.clear - stack.clear) < 0.002 && Math.abs(next.horizon - stack.horizon) < 0.002) return;
@@ -1893,8 +1897,14 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   resizeObserver.observe(canvas);
   if (textBlock) resizeObserver.observe(textBlock);
   observeVisibility();
+  const onSurprise = (event: Event) => {
+    if (!(event.target instanceof Element && event.target.closest("[data-surprise]"))) return;
+    needsRender = true;
+    markActive();
+  };
   const listeners: [EventTarget, string, EventListener, AddEventListenerOptions][] = [
     [window, "scroll", onScroll, { passive: true }],
+    [hero, "click", onSurprise, { passive: true }],
     [window, "pointerdown", onPointerDown as EventListener, { passive: false }],
     [window, "pointermove", onPointerMove as EventListener, { passive: true }],
     [window, "pointerup", onPointerUp as EventListener, { passive: true }],
@@ -1917,7 +1927,11 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
 
   return {
     travelTo,
-    measureText,
+    measureText() {
+      measureText();
+      needsRender = true;
+      wake();
+    },
     dispose() {
       cancelAnimationFrame(raf);
       raf = 0;

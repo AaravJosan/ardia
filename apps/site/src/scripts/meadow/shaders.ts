@@ -196,6 +196,7 @@ vec3 encodeColor(vec3 c) {
 }
 
 const float CREATURE_REGION = 0.62;
+const float LIGHT_REGION = 0.65;
 
 vec4 encodeFlow(vec2 dir, float strokeScale, float region) {
   float angle = atan(dir.y, dir.x);
@@ -645,7 +646,7 @@ void main() {
   height = mix(height, 0.42 + 0.16 * h3, flower);
   if (uWinter) {
     flower = 0.0;
-    height *= 0.42 * smoothstep(0.42, 0.64, clump);
+    height *= 0.26 * smoothstep(0.56, 0.77, clump);
   }
   height *= mix(1.0, 0.4, smoothstep(uGrassArea.y * 0.55, uGrassArea.y, z));
   float trample = 0.0;
@@ -750,7 +751,7 @@ void main() {
   albedo = mix(albedo, ${rgb("#b4b26e")}, smoothstep(0.65, 1.0, s) * 0.3 * (1.0 - petals));
   albedo = mix(albedo, ${rgb("#0c3d2b")} * 1.6, uNight * 0.6 * (1.0 - petals));
   albedo = mix(albedo, ${rgb("#22200f")}, vBrushed * 0.6 * (1.0 - petals) * (1.0 - uNight));
-  if (uWinter) albedo = mix(vec3(0.49, 0.26, 0.15), vec3(0.97, 0.85, 0.75), smoothstep(0.4, 1.0, s));
+  if (uWinter) albedo = mix(vec3(0.58, 0.38, 0.29), vec3(0.97, 0.85, 0.75), smoothstep(0.4, 1.0, s));
   float ao = mix(0.28, 1.0, smoothstep(0.0, 0.8, s)) * (1.0 - vBrushed * 0.82 * (1.0 - s * 0.25)) * (1.0 - vShade * 0.5 * (1.0 - s * 0.5));
   float wrap = max(dot(n, L) * 0.5 + 0.5, 0.0);
   float backlight = pow(max(dot(-V, L), 0.0), 8.0);
@@ -882,7 +883,7 @@ void main() {
   col = mix(mistPaint(), col, smoothstep(0.0, 0.75, vFade));
   col = mix(col, vec3(1.25), vEmit);
   outColor = vec4(encodeColor(col), 1.0);
-  outFlow = encodeFlow(length(vStroke) > 1e-4 ? vStroke : vec2(0.0, 1.0), 0.08, CREATURE_REGION);
+  outFlow = encodeFlow(length(vStroke) > 1e-4 ? vStroke : vec2(0.0, 1.0), 0.08, uWinter && vGlow > 0.0 ? LIGHT_REGION : CREATURE_REGION);
 }
 `;
 
@@ -961,6 +962,7 @@ vec4 strokeShape(vec2 id, vec2 center, out vec2 along) {
   float size = mix(0.4, 1.0, flow.z);
   float halfLength = mix(11.0, 27.0, size) * uDpr * (0.85 + jitter.y * 0.3);
   float halfWidth = mix(3.4, 7.5, size) * uDpr * (0.85 + jitter.x * 0.3);
+  if (abs(flow.a - LIGHT_REGION) < 0.008) halfLength = halfWidth;
   return vec4(halfLength, halfWidth, flow.a, hash12(id + 7.13));
 }
 `;
