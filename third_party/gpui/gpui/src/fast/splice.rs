@@ -21,7 +21,7 @@
 //! was placed as an entity or an `AnyView`, and [`Rebuild`] what it inherited.
 
 use crate::fast::dependencies::{RenderDependencies, StateVersion};
-use crate::fast::layers::invalidate::read_an_offset;
+use crate::fast::layers::invalidate::{offset_read_changed, read_an_offset};
 use crate::fast::retained::{EnclosingRetained, OpenPaint};
 use crate::fast::retained::{
     PaintStatus, RetainedLayout, RetainedSubtree, ViewLayoutState, ViewPrepaint, ViewPrepaintState,
@@ -206,7 +206,8 @@ pub(crate) struct Splice {
     previous: usize,
     kept_states: Rc<[(StateVersion, u64)]>,
     entity_updates: u64,
-    writes_at_layout: u64,
+    layout_writes: Range<u64>,
+    offset_readers: SmallVec<[usize; 4]>,
     gaps: Vec<Gap>,
     layout: Option<Rc<RetainedLayout>>,
     held: Vec<(LayoutId, taffy::Layout)>,
@@ -221,7 +222,8 @@ impl Splice {
 pub(crate) struct SplicedPrepaint {
     previous: usize,
     index: usize,
-    writes_at_layout: u64,
+    gap_writes: [Range<u64>; 2],
+    offset_readers: SmallVec<[usize; 4]>,
     entity_updates: u64,
     gaps: Vec<Gap>,
     copied: Vec<(usize, usize)>,
@@ -379,7 +381,7 @@ impl Window {
         let records = &self.rendered_frame.retained.records;
         let record = &records[previous];
         let layout = record.layout.as_ref()?;
-        if read_an_offset(&record.dependencies)
+        if offset_read_changed(self, &record.own_dependencies)
             || layout.rem_size != self.current_rem_size()
             || layout.text_style != self.text_style()
             || cx.dependencies_changed(&record.own_dependencies, self.inside_notified_view())
@@ -415,15 +417,7 @@ impl Window {
             return None;
         }
 
-        let mut deferred_cursor = record.prepaint_range.start.deferred_draws_index;
-        for &gap in &gaps {
-            let range = &records[gap].prepaint_range;
-            if deferred_cursor != range.start.deferred_draws_index {
-                return None;
-            }
-            deferred_cursor = range.end.deferred_draws_index;
-        }
-        if deferred_cursor != record.prepaint_range.end.deferred_draws_index {
+        if self.deferred_beside_gaps_changed(previous, &gaps) {
             return None;
         }
 
@@ -470,6 +464,7 @@ impl Window {
             None
         };
 
+        let offset_readers = self.copied_offset_readers(previous, gaps.iter().copied());
         let kept_states = record.dependencies.unchanged_states();
         let entity_updates = cx.entities.access_log.update_generation();
         let writes_at_layout = cx.entities.write_generation();
@@ -491,8 +486,12 @@ impl Window {
         let mut built = mem::take(&mut self.splice_scratch.gaps);
         built.reserve(gaps.len());
         let mut unchanged = true;
-        let mut same_roots = true;
+        let mut rebuild_ancestor = false;
         for gap in gaps {
+            if self.copied_offset_changed(previous, &offset_readers) {
+                rebuild_ancestor = true;
+                break;
+            }
             let Some((gap, gap_layout)) = self.lay_out_gap(gap, cx) else {
                 self.layout_engine
                     .as_mut()
@@ -510,12 +509,12 @@ impl Window {
                 GapLayout::Unchanged => {}
                 GapLayout::Changed => unchanged = false,
                 GapLayout::NewRoot => {
-                    same_roots = false;
+                    rebuild_ancestor = true;
                     break;
                 }
             }
         }
-        if !same_roots || self.fonts_stale() {
+        if rebuild_ancestor || self.fonts_stale() {
             self.layout_engine
                 .as_mut()
                 .unwrap()
@@ -610,7 +609,8 @@ impl Window {
             previous,
             kept_states,
             entity_updates,
-            writes_at_layout,
+            layout_writes: writes_at_layout..cx.entities.write_generation(),
+            offset_readers,
             gaps: built,
             layout,
             held,
@@ -651,7 +651,7 @@ impl Window {
         }
         let records = &self.rendered_frame.retained.records;
         let record = &records[previous];
-        if read_an_offset(&record.dependencies)
+        if offset_read_changed(self, &record.own_dependencies)
             || cx.notified_dependencies_changed(
                 &record.own_dependencies,
                 self.retained_state.updates_at_frame_start,
@@ -681,20 +681,11 @@ impl Window {
         if gaps.is_empty() {
             return None;
         }
-        // As in `splice_layout`: deferred draws outside the gaps could replay
-        // a dirty view.
-        let mut deferred_cursor = record.prepaint_range.start.deferred_draws_index;
-        for &gap in &gaps {
-            let range = &records[gap].prepaint_range;
-            if deferred_cursor != range.start.deferred_draws_index {
-                return None;
-            }
-            deferred_cursor = range.end.deferred_draws_index;
-        }
-        if deferred_cursor != record.prepaint_range.end.deferred_draws_index {
+        if self.deferred_beside_gaps_changed(previous, &gaps) {
             return None;
         }
 
+        let offset_readers = self.copied_offset_readers(previous, gaps.iter().copied());
         let kept_states = record.dependencies.unchanged_states();
         let entity_updates = cx.entities.access_log.update_generation();
         let writes_at_layout = cx.entities.write_generation();
@@ -710,10 +701,52 @@ impl Window {
             previous,
             kept_states,
             entity_updates,
-            writes_at_layout,
+            layout_writes: writes_at_layout..cx.entities.write_generation(),
+            offset_readers,
             gaps,
             layout,
             held: Vec::new(),
+        })
+    }
+
+    fn copied_offset_readers(
+        &self,
+        previous: usize,
+        gaps: impl Iterator<Item = usize>,
+    ) -> SmallVec<[usize; 4]> {
+        let records = &self.rendered_frame.retained.records;
+        let record = &records[previous];
+        let mut readers = SmallVec::new();
+        if !read_an_offset(&record.dependencies) {
+            return readers;
+        }
+        if read_an_offset(&record.own_dependencies) {
+            readers.push(previous);
+        }
+        let mut gaps = gaps.peekable();
+        let mut index = previous + 1;
+        while index <= previous + record.nested {
+            let nested = &records[index];
+            if gaps.peek() == Some(&index) {
+                gaps.next();
+            } else if read_an_offset(&nested.dependencies) {
+                readers.push(index);
+            }
+            index += nested.nested + 1;
+        }
+        readers
+    }
+
+    fn copied_offset_changed(&self, previous: usize, readers: &[usize]) -> bool {
+        let records = &self.rendered_frame.retained.records;
+        readers.iter().any(|&index| {
+            let record = &records[index];
+            let dependencies = if index == previous {
+                &record.own_dependencies
+            } else {
+                &record.dependencies
+            };
+            offset_read_changed(self, dependencies)
         })
     }
 
@@ -725,7 +758,7 @@ impl Window {
     ) -> bool {
         if view_entity(&nested.id).is_some_and(|entity| self.dirty_views.contains(&entity))
             || self.retained_state.dirty_subtrees.contains(&nested.id)
-            || crate::fast::layers::invalidate::offset_read_changed(self, &nested.dependencies)
+            || offset_read_changed(self, &nested.dependencies)
             || !self.hovers_unchanged(&nested.hover_dependencies)
         {
             return true;
@@ -738,6 +771,34 @@ impl Window {
         } else {
             cx.dependencies_changed(&nested.dependencies, self.inside_notified_view())
         }
+    }
+
+    fn deferred_beside_gaps_changed(&self, previous: usize, gaps: &[usize]) -> bool {
+        let records = &self.rendered_frame.retained.records;
+        let range = &records[previous].prepaint_range;
+        let mut cursor = range.start.deferred_draws_index;
+        for &gap in gaps {
+            let gap_range = &records[gap].prepaint_range;
+            if self.deferred_draws_changed(cursor..gap_range.start.deferred_draws_index) {
+                return true;
+            }
+            cursor = gap_range.end.deferred_draws_index;
+        }
+        self.deferred_draws_changed(cursor..range.end.deferred_draws_index)
+    }
+
+    fn deferred_draws_changed(&self, draws: Range<usize>) -> bool {
+        let frame = &self.rendered_frame;
+        frame.deferred_draws[draws].iter().any(|draw| {
+            let range = &draw.prepaint_range;
+            let dispatch = range.start.dispatch_tree_index..range.end.dispatch_tree_index;
+            frame.dispatch_tree.nodes[dispatch].iter().any(|node| {
+                node.view_id
+                    .is_some_and(|view| self.dirty_views.contains(&view))
+            }) || self.deferred_draws_changed(
+                range.start.deferred_draws_index..range.end.deferred_draws_index,
+            )
+        })
     }
 
     /// The cached view last frame's record `record` stands for, to be built
@@ -923,21 +984,119 @@ impl Window {
         self.stash_gaps(splice.gaps);
     }
 
+    fn stash_unpainted_layout_gaps(&mut self, mut gaps: Vec<Gap>) {
+        gaps.retain(|gap| gap.bounds.is_none() && gap.prepainted.is_none());
+        self.stash_gaps(gaps);
+    }
+
+    pub(crate) fn keep_splice_replay_source(
+        &mut self,
+        range: &Range<PrepaintStateIndex>,
+        start: &PrepaintStateIndex,
+    ) {
+        if !self.retained_state.retryable_splice {
+            return;
+        }
+        let from = range.start.dispatch_tree_index..range.end.dispatch_tree_index;
+        let to = start.dispatch_tree_index..start.dispatch_tree_index + from.len();
+        for (source, target) in self.rendered_frame.dispatch_tree.nodes[from]
+            .iter_mut()
+            .zip(&self.next_frame.dispatch_tree.nodes[to])
+        {
+            source.key_listeners.clone_from(&target.key_listeners);
+            source.action_listeners.clone_from(&target.action_listeners);
+            source
+                .modifiers_changed_listeners
+                .clone_from(&target.modifiers_changed_listeners);
+        }
+        let to = start.tooltips_index..self.next_frame.tooltip_requests.len();
+        let from = range.start.tooltips_index..range.start.tooltips_index + to.len();
+        self.rendered_frame.tooltip_requests[from]
+            .clone_from_slice(&self.next_frame.tooltip_requests[to]);
+    }
+
     pub(crate) fn splice_prepaint(
         &mut self,
         id: &GlobalElementId,
         splice: Splice,
         cx: &mut App,
-    ) -> ViewPrepaint {
+    ) -> Option<ViewPrepaint> {
+        if splice.offset_readers.is_empty() {
+            return self.try_splice_prepaint(id, splice, cx).ok();
+        }
+        if self.copied_offset_changed(splice.previous, &splice.offset_readers) {
+            self.stash_unpainted_layout_gaps(splice.gaps);
+            return None;
+        }
+
+        let reused_any = self.next_frame.retained.reused_any;
+        let views_reused = self
+            .layout_engine
+            .as_ref()
+            .unwrap()
+            .retention
+            .stats
+            .views_reused;
+        let focus = self.next_frame.focus;
+        let bands = self.next_frame.scene.fast_popups.hitboxes.clone();
+        let keys = self.record_claimed_layout_keys();
+        let layer_start = self.retained_state.splice_layer_undo.len();
+        let retryable = mem::replace(&mut self.retained_state.retryable_splice, true);
+        let result = self.transact(|window| window.try_splice_prepaint(id, splice, cx));
+        self.retained_state.retryable_splice = retryable;
+        let keys = self.finish_recording_claimed_layout_keys(keys);
+        match result {
+            Ok(prepaint) => {
+                if !retryable {
+                    self.retained_state.splice_layer_undo.clear();
+                }
+                Some(prepaint)
+            }
+            Err(gaps) => {
+                let carries = self.retained_state.splice_layer_undo.drain(layer_start..);
+                for (id, restore) in carries.rev() {
+                    if let Some(layer) = self.fast_layers.layers.get_mut(&id) {
+                        restore(layer);
+                    }
+                }
+                self.next_frame.retained.reused_any = reused_any;
+                self.next_frame.focus = focus;
+                self.next_frame.scene.fast_popups.hitboxes = bands;
+                let dispatch = &mut self.next_frame.dispatch_tree;
+                for (index, node) in dispatch.nodes.iter().enumerate() {
+                    if let Some(focus) = node.focus_id {
+                        dispatch
+                            .focusable_node_ids
+                            .insert(focus, DispatchNodeId(index));
+                    }
+                }
+                let engine = self.layout_engine.as_mut().unwrap();
+                engine.release_kept(&keys);
+                engine.retention.stats.views_reused = views_reused;
+                self.stash_unpainted_layout_gaps(gaps);
+                None
+            }
+        }
+    }
+
+    fn try_splice_prepaint(
+        &mut self,
+        id: &GlobalElementId,
+        splice: Splice,
+        cx: &mut App,
+    ) -> Result<ViewPrepaint, Vec<Gap>> {
         let Splice {
             previous,
             kept_states,
             mut gaps,
             layout,
             entity_updates,
-            writes_at_layout,
+            layout_writes,
+            offset_readers,
             mut held,
         } = splice;
+        let writes_at_layout = layout_writes.start;
+        let writes_now = cx.entities.write_generation();
         if held.capacity() > self.splice_scratch.held.capacity() {
             held.clear();
             self.splice_scratch.held = held;
@@ -992,7 +1151,7 @@ impl Window {
             let seg_range = cursor.clone()..gap_range.start.clone();
             let segment_start = self.prepaint_index();
             let removed_states =
-                self.copy_prepaint_segment(seg_range.clone(), &gaps, &mut dispatch);
+                self.copy_prepaint_segment(seg_range.clone(), &segment_start, &gaps, &mut dispatch);
             let segment_end = self.prepaint_index();
             if segment_end == seg_range.end.shifted(&seg_range.start, &segment_start) {
                 crate::fast::layers::reuse::follow_prepaint(self, &seg_range, &segment_start);
@@ -1048,11 +1207,18 @@ impl Window {
 
             cursor = gap_range.end;
             next_record = gap.record + gap_nested + 1;
+            if self.copied_offset_changed(previous, &offset_readers) {
+                dispatch.close(&mut self.next_frame.dispatch_tree);
+                self.retained_state.subtree_stack.pop();
+                self.next_frame.retained.open.pop();
+                return Err(gaps);
+            }
         }
         let segment = gaps.len();
         let seg_range = cursor.clone()..prepaint_range.end;
         let segment_start = self.prepaint_index();
-        let removed_states = self.copy_prepaint_segment(seg_range.clone(), &gaps, &mut dispatch);
+        let removed_states =
+            self.copy_prepaint_segment(seg_range.clone(), &segment_start, &gaps, &mut dispatch);
         let segment_end = self.prepaint_index();
         if segment_end == seg_range.end.shifted(&seg_range.start, &segment_start) {
             crate::fast::layers::reuse::follow_prepaint(self, &seg_range, &segment_start);
@@ -1116,16 +1282,19 @@ impl Window {
         if !layout_keys.is_empty() || !record.layout_keys.is_empty() {
             record.layout_keys = layout_keys.into();
         }
-        record.dependencies = dependencies;
+        let prepaint_writes = writes_now..cx.entities.write_generation();
+        record.dependencies =
+            dependencies.with_own_writes(prepaint_writes.start, prepaint_writes.end);
 
-        ViewPrepaint::Spliced(SplicedPrepaint {
+        Ok(ViewPrepaint::Spliced(SplicedPrepaint {
             previous,
             index,
-            writes_at_layout,
+            gap_writes: [layout_writes, prepaint_writes],
+            offset_readers,
             entity_updates,
             gaps,
             copied,
-        })
+        }))
     }
 
     /// Copies last frame's prepaint of `range` as [`Window::reuse_prepaint`]
@@ -1134,6 +1303,7 @@ impl Window {
     fn copy_prepaint_segment(
         &mut self,
         range: Range<PrepaintStateIndex>,
+        start: &PrepaintStateIndex,
         gaps: &[Gap],
         dispatch: &mut OpenDispatchCopy,
     ) -> Vec<usize> {
@@ -1155,8 +1325,9 @@ impl Window {
             range.start.accessed_element_states_index..range.end.accessed_element_states_index,
             gaps,
         );
-        self.text_system()
-            .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
+        self.text_system().reuse_layouts(
+            range.start.line_layout_index.clone()..range.end.line_layout_index.clone(),
+        );
 
         let contains_focus = dispatch.copy(
             range.start.dispatch_tree_index..range.end.dispatch_tree_index,
@@ -1164,6 +1335,7 @@ impl Window {
             &mut self.next_frame.dispatch_tree,
             self.focus,
         );
+        self.keep_splice_replay_source(&range, start);
         if contains_focus {
             self.next_frame.focus = self.focus;
         }
@@ -1269,11 +1441,13 @@ impl Window {
         let SplicedPrepaint {
             previous,
             index,
-            writes_at_layout,
+            gap_writes: [layout_writes, prepaint_writes],
+            offset_readers,
             entity_updates,
             gaps,
             copied,
         } = spliced;
+        let writes_before = cx.entities.write_generation();
         let record = &self.rendered_frame.retained.records[*previous];
         let paint_range = record.paint_range.clone();
         let own_hovers = record.own_hovers.clone();
@@ -1344,13 +1518,13 @@ impl Window {
         let mut dependencies = if copied.is_empty() {
             previous_record
                 .dependencies
-                .written_up_to(*writes_at_layout)
+                .written_up_to(layout_writes.start)
         } else {
             let mut deps = previous_record.dependencies.clone();
             deps.replace_writes(
                 previous_record
                     .own_dependencies
-                    .written_up_to(*writes_at_layout)
+                    .written_up_to(layout_writes.start)
                     .writes,
             );
             for &(copy_index, _) in copied.iter() {
@@ -1404,7 +1578,16 @@ impl Window {
         record.paint_range = start..end;
         record.paint = PaintStatus::Painted { source: None };
         record.hover_dependencies = hover_dependencies;
-        record.dependencies = dependencies;
+        let writes_now = cx.entities.write_generation();
+        record.own_dependencies = record
+            .own_dependencies
+            .with_own_writes(layout_writes.start, layout_writes.end)
+            .with_own_writes(prepaint_writes.start, prepaint_writes.end)
+            .with_own_writes(writes_before, writes_now);
+        record.dependencies = dependencies
+            .with_own_writes(layout_writes.start, layout_writes.end)
+            .with_own_writes(prepaint_writes.start, prepaint_writes.end)
+            .with_own_writes(writes_before, writes_now);
         self.retained_state.open_paints.pop();
         self.retained_state.subtree_stack.pop();
 
@@ -1419,7 +1602,7 @@ impl Window {
         if gaps.capacity() > self.splice_scratch.gaps.capacity() {
             self.splice_scratch.gaps = mem::take(gaps);
         }
-        if !unchanged {
+        if !unchanged || self.copied_offset_changed(*previous, offset_readers) {
             self.retained_state
                 .subtrees_dirty_next_frame
                 .extend(self.retained_state.subtree_stack.iter().cloned());

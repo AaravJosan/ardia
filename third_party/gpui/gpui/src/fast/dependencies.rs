@@ -1543,6 +1543,7 @@ impl RenderDependencies {
         if other.entities.is_empty() && other.globals.is_empty() && other.states.is_empty() {
             return Self {
                 offset_reads,
+                writes: self.writes.union(&other.writes),
                 ..self.clone()
             };
         }
