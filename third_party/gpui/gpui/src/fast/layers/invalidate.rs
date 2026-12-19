@@ -635,6 +635,21 @@ impl OffsetReads {
         self.0.iter().flat_map(|reads| reads.iter())
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    pub(crate) fn combine(sets: &[&Self]) -> Self {
+        match sets {
+            [] => Self::default(),
+            [only] => (*only).clone(),
+            _ => {
+                let reads: Vec<_> = sets.iter().flat_map(|set| set.iter().cloned()).collect();
+                Self::of(&reads)
+            }
+        }
+    }
+
     /// Both sets of reads.
     pub(crate) fn union(&self, other: &Self) -> Self {
         match (&self.0, &other.0) {
@@ -647,10 +662,6 @@ impl OffsetReads {
             }
         }
     }
-}
-
-pub(crate) fn read_an_offset(dependencies: &RenderDependencies) -> bool {
-    dependencies.offset_reads.0.is_some()
 }
 
 /// Whether `dependencies` include a read of the offset that lives at
@@ -675,20 +686,27 @@ pub(crate) fn render_read_offset(dependencies: &RenderDependencies, source: &Scr
 /// is not known this frame — the list's layer is not being decided on — it
 /// is taken for a read of the offset.
 pub(crate) fn offset_read_changed(window: &Window, dependencies: &RenderDependencies) -> bool {
-    if !COMPILED {
-        return false;
-    }
-    let scrolls = &window.fast_layers.scrolls;
-    let scrolled = &scrolls.scrolled_sources;
-    dependencies.offset_reads.iter().any(|read| {
-        if let Read::AtEnd(at_end) = read.read
-            && let Some(now) = scrolls.list_ends.get(&read.version.id())
-        {
-            return *now != at_end;
+    dependencies.offset_reads.changed(window)
+}
+
+impl OffsetReads {
+    pub(crate) fn changed(&self, window: &Window) -> bool {
+        if !COMPILED {
+            return false;
         }
-        read.version.get() != read.read_at
-            || (!scrolled.is_empty() && scrolled.contains(&ScrollSource::of_state(&read.version)))
-    })
+        let scrolls = &window.fast_layers.scrolls;
+        let scrolled = &scrolls.scrolled_sources;
+        self.iter().any(|read| {
+            if let Read::AtEnd(at_end) = read.read
+                && let Some(now) = scrolls.list_ends.get(&read.version.id())
+            {
+                return *now != at_end;
+            }
+            read.version.get() != read.read_at
+                || (!scrolled.is_empty()
+                    && scrolled.contains(&ScrollSource::of_state(&read.version)))
+        })
+    }
 }
 
 /// `dependencies` without the version of the scroll state at `source`, if

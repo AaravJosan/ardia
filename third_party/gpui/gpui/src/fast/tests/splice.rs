@@ -798,6 +798,89 @@ mod copied_beside_gaps {
     }
 
     #[crate::test]
+    fn a_rebuilt_offset_reader_keeps_its_ancestor_on_the_next_frame(cx: &mut TestAppContext) {
+        let scroll = ScrollHandle::new();
+        let reader = cx.new(|_| Reader {
+            scroll: scroll.clone(),
+        });
+        let renders = Rc::new(Cell::new(0));
+        let (_, cx) = cx.add_window_view(|_, _| CountedRow {
+            row: Row {
+                views: vec![(reader.clone().into(), true)],
+            },
+            renders: renders.clone(),
+        });
+        assert!(painted(&draw(cx), 0x100));
+        let before = renders.get();
+        let changed = draw_after(cx, |_, cx| {
+            scroll.set_offset(point(px(0.), -px(7.)));
+            reader.update(cx, |_, cx| cx.notify());
+        });
+        assert!(painted(&changed, 0x107));
+        assert_eq!(renders.get(), before, "the reader was spliced");
+        cx.update(|window, cx| {
+            let root = window.rendered_frame.retained.id(0);
+            assert_eq!(window.reusable_retained(root, cx), Some(0));
+        });
+        assert_eq!(draw(cx), changed);
+        assert_eq!(renders.get(), before, "the new offset was retained");
+    }
+
+    #[crate::test]
+    fn a_deferred_cached_reader_sees_an_inline_siblings_offset_change(cx: &mut TestAppContext) {
+        struct InlineSetter {
+            setter: Entity<Setter>,
+            reader: Entity<Reader>,
+            cached: bool,
+            nested: bool,
+        }
+
+        impl Render for InlineSetter {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let style = StyleRefinement::default().size(px(24.));
+                let setter = if self.cached {
+                    self.setter.clone().cached(style.clone()).into_any_element()
+                } else {
+                    self.setter.clone().into_any_element()
+                };
+                let reader = deferred(self.reader.clone().cached(style));
+                let reader = if self.nested {
+                    deferred(reader)
+                } else {
+                    reader
+                };
+                div().flex().child(setter).child(reader)
+            }
+        }
+
+        for cached in [false, true] {
+            for nested in [false, true] {
+                let scroll = ScrollHandle::new();
+                let setter = cx.new(|_| Setter {
+                    scroll: scroll.clone(),
+                    value: 0,
+                });
+                let reader = cx.new(|_| Reader { scroll });
+                let (_, cx) = cx.add_window_view(|_, _| InlineSetter {
+                    setter: setter.clone(),
+                    reader,
+                    cached,
+                    nested,
+                });
+                assert!(painted(&draw(cx), 0x100));
+                let changed = draw_after(cx, |_, cx| {
+                    setter.update(cx, |setter, cx| {
+                        setter.value = 7;
+                        cx.notify();
+                    });
+                });
+                assert!(painted(&changed, 0x107), "cached {cached}, nested {nested}");
+                assert_eq!(changed, redraw(cx));
+            }
+        }
+    }
+
+    #[crate::test]
     fn an_offset_set_by_a_cached_descendant_reaches_a_later_cached_view(cx: &mut TestAppContext) {
         let scroll = ScrollHandle::new();
         let setter = cx.new(|_| Setter {

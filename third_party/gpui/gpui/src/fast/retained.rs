@@ -1702,7 +1702,7 @@ pub(crate) fn begin_deferred_paint(
 /// last frame, and a cached view in it would be built again on the next frame
 /// that builds the deferred draw, though nothing it reads changed.
 #[derive(Clone, Default)]
-pub(crate) struct DeferredRecords(Range<usize>);
+pub(crate) struct DeferredRecords(pub(super) Range<usize>);
 
 /// The prepaint of one deferred draw, for the records it leaves to be noted
 /// as its own. See [`DeferredRecords`].
