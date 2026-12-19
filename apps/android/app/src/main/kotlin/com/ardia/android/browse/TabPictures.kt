@@ -9,10 +9,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.ardia.browser.Page
 import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -54,10 +57,12 @@ class TabPictures(context: Context) {
         }
     }
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     fun forget(id: String) {
         memory.remove(id)
-        File(folder, "$id.webp").delete()
         revisionState.value += 1
+        ioScope.launch { File(folder, "$id.webp").delete() }
     }
 
     companion object {

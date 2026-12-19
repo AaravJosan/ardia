@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,9 @@ import com.ardia.android.browse.Browser
 import com.ardia.android.browse.selected
 import com.ardia.android.browse.Surface
 import com.ardia.android.browse.parseTone
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import com.ardia.android.reading.ReadingOverlays
 import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.android.theme.ArdiaRustTheme
@@ -149,8 +153,11 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
     val values by browser.store.settingValues.collectAsState()
     val onboarded = (values[SettingKey.FINISHED_ONBOARDING] as? SettingValue.Bool)?.v1 ?: false
     val request = page?.request?.collectAsState()?.value
-    val pageState = page?.state?.collectAsState()?.value
-    val pageTone = pageState?.let { it.themeColor ?: it.backgroundColor } ?: parseTone(selected?.themeColor)
+    val rootPageChrome by remember(page) {
+        page?.state?.map { Triple(it.themeColor ?: it.backgroundColor, it.hasBottomBar, it.trayBackground()) }?.distinctUntilChanged()
+            ?: flowOf(Triple<Int?, Boolean, Int?>(null, false, null))
+    }.collectAsState(initial = Triple<Int?, Boolean, Int?>(null, false, null))
+    val pageTone = rootPageChrome.first ?: parseTone(selected?.themeColor)
     val fullscreen = page?.fullscreen?.collectAsState()?.value
     val privateContext = when (surface) {
         Surface.Browsing -> selected?.isPrivate == true
@@ -173,13 +180,17 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
         val pageCovers = browsing && (pageMenu || fullscreen != null || request != null || peek != null)
         val overlayVisible = covered || search != null || linkMenu != null || readingCovers || pageCovers
         val miniPlayer = rememberMiniPlayer(browser, overlayVisible)
-        val activeDeck = deckTransition.active
-        val deckProgress = deckTransition.currentProgress()
-        val pageUnderStatus = when (activeDeck?.phase) {
-            DeckTransitionPhase.EnteringDeck -> deckProgress < 0.5f
-            DeckTransitionPhase.OpeningTab -> deckProgress <= 0.5f
-            DeckTransitionPhase.SettlingTab -> true
-            null -> surface == Surface.Browsing
+        val pageUnderStatus by remember(deckTransition, surface) {
+            derivedStateOf {
+                val activeDeck = deckTransition.active
+                val deckProgress = deckTransition.currentProgress()
+                when (activeDeck?.phase) {
+                    DeckTransitionPhase.EnteringDeck -> deckProgress < 0.5f
+                    DeckTransitionPhase.OpeningTab -> deckProgress <= 0.5f
+                    DeckTransitionPhase.SettlingTab -> true
+                    null -> surface == Surface.Browsing
+                }
+            }
         }
         val under = when {
             covered -> null
@@ -187,30 +198,13 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
             else -> scheme.surface
         }
         val lightIcons = under?.let { it.luminance() < 0.5f } ?: dark
-        val docked = browsing && pageState?.hasBottomBar == true
-        val trayColor = (pageState?.trayBackground() ?: pageTone)?.let { Color(it) }
+        val docked = browsing && rootPageChrome.second
+        val trayColor = (rootPageChrome.third ?: pageTone)?.let { Color(it) }
         val showTray = docked && !covered && !pageCovers && !readingCovers && search == null && linkMenu == null
-        var lastTrayColor by remember { mutableStateOf(trayColor) }
-        if (showTray) lastTrayColor = trayColor
         val reduceMotion = LocalReduceMotion.current
-        val trayAlpha by animateFloatAsState(
-            targetValue = if (showTray) 1f else 0f,
-            animationSpec = when {
-                reduceMotion -> tween(0)
-                showTray -> tween(240, easing = Emphasized)
-                else -> tween(420, easing = FastOutSlowInEasing)
-            },
-            label = "trayInk",
-        )
-        val activeTrayColor = if (showTray) trayColor else lastTrayColor
         val readerVisible = browsing && reader != null && reader?.pageId == page?.id
         if (!readerVisible) {
-            val navigationBackground = when {
-                activeTrayColor == null || trayAlpha == 0f -> under
-                showTray -> activeTrayColor
-                else -> lerp(under ?: scheme.surface, activeTrayColor, trayAlpha)
-            }
-            SystemBarInk(lightIcons, navigationBackground?.let { it.luminance() < 0.5f } ?: lightIcons)
+            RootSystemBarInk(under, scheme.surface, lightIcons, trayColor, showTray, reduceMotion)
         }
         Box(
             Modifier
@@ -223,7 +217,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
                 val leavingTab = selected
                 if (leavingTab != null && browser.visibleTabs(incognito).any { it.id == leavingTab.id }) {
                     val pageFrame = DeckRect(0f, 0f, rootSize.width.toFloat(), rootSize.height.toFloat())
-                    val grid = (values[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true && !materialYouOn(values)
+                    val grid = (values[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true
                     val (cardFrame, cardCornerDp, cardElevationDp) = if (grid) {
                         val g = TabGridGeometry.of(with(density) { rootSize.width.toDp().value }, with(density) { rootSize.height.toDp().value })
                         val tileW = with(density) { g.columnWidth.dp.toPx() }
@@ -347,6 +341,35 @@ internal fun BrowserOverlay(visible: Boolean, content: @Composable () -> Unit) {
                 },
         ) { content() }
     }
+}
+
+@Composable
+private fun RootSystemBarInk(
+    under: Color?,
+    fallbackSurface: Color,
+    lightIcons: Boolean,
+    trayColor: Color?,
+    showTray: Boolean,
+    reduceMotion: Boolean,
+) {
+    var lastTrayColor by remember { mutableStateOf(trayColor) }
+    if (showTray) lastTrayColor = trayColor
+    val trayAlpha by animateFloatAsState(
+        targetValue = if (showTray) 1f else 0f,
+        animationSpec = when {
+            reduceMotion -> tween(0)
+            showTray -> tween(240, easing = Emphasized)
+            else -> tween(420, easing = FastOutSlowInEasing)
+        },
+        label = "trayInk",
+    )
+    val activeTrayColor = if (showTray) trayColor else lastTrayColor
+    val navigationBackground = when {
+        activeTrayColor == null || trayAlpha == 0f -> under
+        showTray -> activeTrayColor
+        else -> lerp(under ?: fallbackSurface, activeTrayColor, trayAlpha)
+    }
+    SystemBarInk(lightIcons, navigationBackground?.let { it.luminance() < 0.5f } ?: lightIcons)
 }
 
 @Composable

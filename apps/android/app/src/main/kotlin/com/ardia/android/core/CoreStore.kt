@@ -35,6 +35,7 @@ import com.ardia.mobile.Space
 import com.ardia.mobile.StorageCode
 import com.ardia.mobile.SuggestOptions
 import com.ardia.mobile.SuggestResult
+import com.ardia.mobile.Tab
 import com.ardia.mobile.TabAction
 import com.ardia.mobile.TabGroup
 import com.ardia.mobile.TabGroups
@@ -100,7 +101,7 @@ class CoreStore internal constructor(
     fun start() {
         configureSearch()
         if (listening != null) return
-        listening = scope.launch(Dispatchers.Main, CoroutineStart.UNDISPATCHED) {
+        listening = scope.launch(Dispatchers.IO) {
             val events = core.events()
             while (true) {
                 val event = runCatching { events.next() }.getOrNull() ?: break
@@ -158,10 +159,23 @@ class CoreStore internal constructor(
         readingState.value += 1
     }
 
+    @Volatile
+    private var deckOrderCache: Pair<ULong, List<Tab>>? = null
+
+    fun deckOrderFor(snapshot: TabsSnapshot): List<Tab> {
+        val cached = deckOrderCache
+        if (cached != null && cached.first == snapshot.revision) return cached.second
+        val ordered = runCatching { tabs.deckOrder() }.getOrDefault(snapshot.open)
+        deckOrderCache = snapshot.revision to ordered
+        return ordered
+    }
+
     fun apply(action: TabAction): TabsChange? = try {
         val (change, next) = tabsCache.apply(action, System.currentTimeMillis())
         publishSnapshot(next)
-        groupState.value = readGroups()
+        if (action !is TabAction.Select && action !is TabAction.Update) {
+            scope.launch(Dispatchers.IO) { groupState.value = readGroups() }
+        }
         change
     } catch (error: CoreException) {
         Log.w(TAG, "tabs.apply failed: $error")
