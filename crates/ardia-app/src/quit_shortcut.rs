@@ -28,6 +28,10 @@ impl QuitPresses {
         self.armed_until = Some(now + QUIT_AGAIN_MS);
         QuitPress::First
     }
+
+    pub fn disarm(&mut self) {
+        self.armed_until = None;
+    }
 }
 
 pub fn quit_again_toast(keys: &str, now: i64) -> ardia_state::windows::Toast {
@@ -50,6 +54,7 @@ impl AppCoordinator {
         let hint_in = crate::close_warnings::quit_warning(&state)
             .filter(|_| {
                 !self.is_shutting_down()
+                    && !self.settings_is_key()
                     && self.downloads_in_progress() == 0
                     && self.quit_attempt.lock().is_none()
             })
@@ -58,17 +63,22 @@ impl AppCoordinator {
         let Some((window, keys)) = hint_in else {
             return self.request_quit_from_user();
         };
-        match self.quit_presses.lock().press(now) {
+        let press = self.quit_presses.lock().press(now);
+        match press {
             QuitPress::Again => {
                 ardia_telemetry::counts::count("quit_shortcut_second_presses");
                 self.request_quit();
             }
             QuitPress::First => {
-                ardia_telemetry::counts::count("quit_shortcut_hints_shown");
-                self.dispatch_quietly(Action::PushToast {
+                let shown = self.dispatch_quietly(Action::PushToast {
                     window,
                     toast: quit_again_toast(&keys, now),
                 });
+                if shown.is_none() {
+                    self.quit_presses.lock().disarm();
+                    return self.request_quit_from_user();
+                }
+                ardia_telemetry::counts::count("quit_shortcut_hints_shown");
             }
         }
     }
@@ -90,11 +100,13 @@ mod tests {
     }
 
     #[test]
-    fn a_quit_press_after_a_confirmed_one_starts_over() {
+    fn a_quit_press_after_a_confirmed_or_disarmed_one_starts_over() {
         let mut presses = QuitPresses::default();
         assert_eq!(presses.press(0), QuitPress::First);
         assert_eq!(presses.press(10), QuitPress::Again);
         assert_eq!(presses.press(20), QuitPress::First);
+        presses.disarm();
+        assert_eq!(presses.press(30), QuitPress::First);
     }
 
     #[test]

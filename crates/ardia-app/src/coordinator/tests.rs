@@ -1502,6 +1502,29 @@ fn the_mac_quit_menu_item_tells_its_key_equivalent_from_a_click() {
 }
 
 #[test]
+fn the_quit_shortcut_keeps_the_download_question_when_downloads_are_running() {
+    let (app, _) = quitting_app();
+    app.dispatch_action(Action::UpdateSettings {
+        patch: SettingsPatch::new().set("warnBeforeQuitting", true),
+        from_sync: false,
+    })
+    .unwrap();
+    app.take_effects();
+    app.quit_shortcut_pressed_at(false, 0);
+    assert_eq!(download_questions(&app), [(1, true)]);
+}
+
+#[test]
+fn the_quit_shortcut_in_settings_asks_in_place_of_hinting_behind_it() {
+    let warnings = crate::close_warnings::WarningCaptureGuard::new();
+    let (app, window) = warned_quit_shortcut_app();
+    app.follow_key_utility(Some(ardia_ui::UtilityWindowKind::Settings));
+    app.quit_shortcut_pressed_at(false, 0);
+    assert!(warnings.take_reply().is_some(), "Settings has no toasts, so it asks");
+    assert!(quit_hints(&app, &window).is_empty());
+}
+
+#[test]
 fn answering_an_ordinary_quit_warning_after_a_joined_system_quit_ended_frees_subsequent_quits() {
     let warnings = crate::close_warnings::WarningCaptureGuard::new();
     let (app, mock) = plain_app();
