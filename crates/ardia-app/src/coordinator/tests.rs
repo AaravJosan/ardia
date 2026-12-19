@@ -1417,17 +1417,18 @@ fn warned_quit_shortcut_app() -> (Arc<AppCoordinator>, WindowId) {
     (app, window)
 }
 
-fn quit_hints(app: &AppCoordinator, window: &WindowId) -> Vec<String> {
+fn quit_hints(app: &AppCoordinator, window: &WindowId) -> Vec<Option<i64>> {
     let keys = ardia_ui::keybindings::hint(&app.store().snapshot(), "std:quit:").expect("keys");
     let hint = format!("Press {keys} again to quit");
     app.store()
         .snapshot()
         .window(window.as_str())
         .expect("window")
+        .chrome
         .toasts
         .iter()
-        .map(|toast| toast.message.clone())
-        .filter(|message| *message == hint)
+        .filter(|toast| toast.message == hint)
+        .map(|toast| toast.expires_at)
         .collect()
 }
 
@@ -1461,13 +1462,14 @@ fn a_late_second_quit_press_hints_again_and_other_quits_still_ask() {
     app.quit_shortcut_pressed_at(false, 0);
     app.quit_shortcut_pressed_at(false, QUIT_AGAIN_MS + 1);
     assert!(!quits(&app));
-    assert_eq!(quit_hints(&app, &window).len(), 2);
+    let late_hint = vec![Some(2 * QUIT_AGAIN_MS + 1)];
+    assert_eq!(quit_hints(&app, &window), late_hint, "the late press shows the hint anew");
 
     app.request_quit_from_user();
     assert!(warnings.take_reply().is_some(), "a menu quit still asks");
     app.quit_shortcut_pressed_at(false, QUIT_AGAIN_MS + 2);
     assert!(!quits(&app), "a pending quit question isn't answered by the shortcut");
-    assert_eq!(quit_hints(&app, &window).len(), 2);
+    assert_eq!(quit_hints(&app, &window), late_hint);
 }
 
 #[test]
