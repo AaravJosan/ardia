@@ -1,25 +1,61 @@
 use std::collections::HashSet;
 
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
+use x11rb::protocol::xproto::{ConnectionExt as _, Keycode, Timestamp};
 use x11rb::xcb_ffi::XCBConnection;
+
+const SYNTHETIC_RELEASE_GAP_MS: Timestamp = 20;
 
 #[derive(Default)]
 pub(crate) struct HeldKeys {
-    down: HashSet<u8>,
+    down: HashSet<Keycode>,
+    repeats_send_releases: bool,
 }
 
 impl HeldKeys {
-    pub(crate) fn pressed(&mut self, key: u8) -> bool {
+    pub(crate) fn new(xcb: &XCBConnection) -> Self {
+        Self {
+            down: HashSet::new(),
+            repeats_send_releases: !ask_for_repeats_without_releases(xcb),
+        }
+    }
+
+    pub(crate) fn pressed(&mut self, key: Keycode) -> bool {
         !self.down.insert(key)
     }
 
-    pub(crate) fn released(&mut self, key: u8) {
+    pub(crate) fn released(&mut self, key: Keycode) {
         self.down.remove(&key);
     }
 
-    pub(crate) fn forget(&mut self) {
-        self.down.clear();
+    pub(crate) fn reseed(&mut self, keymap: Option<[u8; 32]>) {
+        self.down = keymap.map_or_else(HashSet::new, |keymap| keys_in(&keymap));
     }
+
+    pub(crate) fn reseed_from(&mut self, xcb: &XCBConnection) {
+        let keymap = xcb
+            .query_keymap()
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .map(|reply| reply.keys);
+        self.reseed(keymap);
+    }
+
+    pub(crate) fn is_repeat_release(
+        &self,
+        release: (Keycode, Timestamp),
+        press: (Keycode, Timestamp),
+    ) -> bool {
+        self.repeats_send_releases
+            && release.0 == press.0
+            && press.1.saturating_sub(release.1) <= SYNTHETIC_RELEASE_GAP_MS
+    }
+}
+
+fn keys_in(keymap: &[u8; 32]) -> HashSet<Keycode> {
+    (0..=u8::MAX)
+        .filter(|key| keymap[usize::from(key / 8)] & (1 << (key % 8)) != 0)
+        .collect()
 }
 
 pub(crate) fn hold_release<E>(pending: &mut Option<E>, release: E, events: &mut Vec<E>) {
@@ -28,7 +64,7 @@ pub(crate) fn hold_release<E>(pending: &mut Option<E>, release: E, events: &mut 
     }
 }
 
-pub(crate) fn report_repeats_without_releases(xcb: &XCBConnection) {
+fn ask_for_repeats_without_releases(xcb: &XCBConnection) -> bool {
     let detectable = xkb::PerClientFlag::DETECTABLE_AUTO_REPEAT;
     let answer = xcb
         .xkb_per_client_flags(
@@ -42,9 +78,15 @@ pub(crate) fn report_repeats_without_releases(xcb: &XCBConnection) {
         .map_err(anyhow::Error::from)
         .and_then(|cookie| cookie.reply().map_err(anyhow::Error::from));
     match answer {
-        Ok(reply) if reply.value.contains(detectable) => {}
-        Ok(_) => log::info!("the X server keeps sending a release before each key repeat"),
-        Err(problem) => log::warn!("asking X11 for detectable key repeat failed: {problem}"),
+        Ok(reply) if reply.value.contains(detectable) => true,
+        Ok(_) => {
+            log::info!("the X server keeps sending a release before each key repeat");
+            false
+        }
+        Err(problem) => {
+            log::warn!("asking X11 for detectable key repeat failed: {problem}");
+            false
+        }
     }
 }
 
@@ -64,6 +106,33 @@ mod tests {
     }
 
     #[test]
+    fn a_focus_change_keeps_only_the_keys_the_server_says_are_down() {
+        let mut keys = HeldKeys::default();
+        assert!(!keys.pressed(24));
+        assert!(!keys.pressed(36));
+        let mut keymap = [0u8; 32];
+        keymap[3] = 1;
+        keys.reseed(Some(keymap));
+        assert!(
+            keys.pressed(24),
+            "still physically down, so its next press is a repeat"
+        );
+        assert!(!keys.pressed(36), "released while focus was elsewhere");
+        keys.reseed(None);
+        assert!(!keys.pressed(24), "an unanswered query forgets every key");
+    }
+
+    #[test]
+    fn only_a_server_that_sends_repeat_releases_has_its_quick_releases_dropped() {
+        let mut keys = HeldKeys::default();
+        assert!(!keys.is_repeat_release((24, 100), (24, 110)));
+        keys.repeats_send_releases = true;
+        assert!(keys.is_repeat_release((24, 100), (24, 110)));
+        assert!(!keys.is_repeat_release((24, 100), (24, 121)));
+        assert!(!keys.is_repeat_release((24, 100), (25, 101)));
+    }
+
+    #[test]
     fn a_release_waiting_for_its_repeat_check_is_kept_when_another_release_follows() {
         let mut pending = None;
         let mut events = Vec::new();
@@ -71,13 +140,5 @@ mod tests {
         hold_release(&mut pending, "shift up", &mut events);
         assert_eq!(events, ["q up"]);
         assert_eq!(pending, Some("shift up"));
-    }
-
-    #[test]
-    fn losing_focus_forgets_keys_whose_release_went_elsewhere() {
-        let mut keys = HeldKeys::default();
-        assert!(!keys.pressed(24));
-        keys.forget();
-        assert!(!keys.pressed(24));
     }
 }

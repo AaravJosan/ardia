@@ -1176,6 +1176,13 @@ fn little_ardia_runs_the_shortcuts_a_linux_page_hands_it_and_ignores_new_tab(
     assert!(host.calls().iter().any(
         |call| matches!(call, crate::mock::HostCall::CloseWindow(closed) if closed == &window)
     ));
+    run(cx, ardia_state::commands::Command::Quit.id());
+    assert!(
+        host.calls()
+            .iter()
+            .any(|call| matches!(call, crate::mock::HostCall::QuitShortcut { held: false })),
+        "Ctrl+Shift+Q asks for a second press in Little Ardia too"
+    );
 }
 
 #[gpui::test]
