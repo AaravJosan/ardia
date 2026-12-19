@@ -15,11 +15,15 @@ pub(super) fn usable<P: Eq>(owner: (P, Purpose), wanted: (P, Purpose), closing: 
     !closing && owner == wanted
 }
 
+pub(super) fn defer_creation(was_swiping: &mut bool, swiping: bool) -> bool {
+    std::mem::replace(was_swiping, swiping) || swiping
+}
+
 pub(super) fn admit<P: Copy, W>(
     creating: &mut Option<P>,
     profile: P,
     existing: Option<W>,
-    swiping: bool,
+    defer: bool,
 ) -> Admission<W> {
     if creating.is_some() {
         return Admission::Wait;
@@ -27,7 +31,7 @@ pub(super) fn admit<P: Copy, W>(
     if let Some(window) = existing {
         return Admission::Reuse(window);
     }
-    if swiping {
+    if defer {
         return Admission::Wait;
     }
     *creating = Some(profile);
@@ -45,6 +49,7 @@ fn check(events: [u8; 5]) {
     let mut creating_blocker = false;
     let mut loaded = true;
     let mut swiping = false;
+    let mut was_swiping = false;
     let mut ready = false;
     let mut released = false;
     for event in events {
@@ -79,14 +84,15 @@ fn check(events: [u8; 5]) {
                 };
                 let available = usable((false, Purpose::Blocker), (other, purpose), !loaded);
                 let before = creating;
+                let settling = was_swiping;
                 match admit(
                     &mut creating,
                     other,
                     (ready && available).then_some(()),
-                    swiping,
+                    defer_creation(&mut was_swiping, swiping),
                 ) {
                     Admission::Wait => {
-                        assert!(before.is_some() || swiping);
+                        assert!(before.is_some() || swiping || settling);
                         assert!(creating == before);
                     }
                     Admission::Reuse(()) => {
@@ -94,7 +100,7 @@ fn check(events: [u8; 5]) {
                         assert!(before.is_none());
                     }
                     Admission::Create => {
-                        assert!(!swiping && before.is_none());
+                        assert!(!swiping && !settling && before.is_none());
                         assert!(creating == Some(other));
                         creating_blocker = purpose == Purpose::Blocker;
                     }
@@ -124,13 +130,31 @@ fn only_the_owner_can_resume_after_settling() {
         closing,
     );
     let mut creating = None;
-    let during = admit(&mut creating, request, reusable.then_some(owner), true);
+    let mut was_swiping = false;
+    let during = admit(
+        &mut creating,
+        request,
+        reusable.then_some(owner),
+        defer_creation(&mut was_swiping, true),
+    );
     assert!(creating.is_none());
     if request == owner && !closing {
         assert!(during == Admission::Reuse(request));
     } else {
         assert!(during == Admission::Wait);
-        let resumed = admit(&mut creating, request, None::<u64>, false);
+        let settling = admit(
+            &mut creating,
+            request,
+            None::<u64>,
+            defer_creation(&mut was_swiping, false),
+        );
+        assert!(settling == Admission::Wait && creating.is_none());
+        let resumed = admit(
+            &mut creating,
+            request,
+            None::<u64>,
+            defer_creation(&mut was_swiping, false),
+        );
         assert!(resumed == Admission::Create && creating == Some(request));
         assert!(admit(&mut creating, owner, Some(owner), false) == Admission::Wait);
     }

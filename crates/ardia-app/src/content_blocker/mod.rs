@@ -1770,18 +1770,24 @@ mod tests {
         let settled = start + Duration::from_secs(1);
         app.set_clock(move || settled);
         app.poll_parked();
-        assert!(!engine.calls().iter().any(|call| matches!(
-            call,
-            MockCall::Window(_, ardia_engine::WindowCommand::SetInternal { on: true })
-                | MockCall::Profile(
-                    _,
-                    ProfileCommand::ReleaseNavigationHoldReady
-                        | ProfileCommand::ReleaseNavigationHold { .. }
-                )
-        )));
+        let assert_held = || {
+            assert!(!engine.calls().iter().any(|call| matches!(
+                call,
+                MockCall::Window(_, ardia_engine::WindowCommand::SetInternal { on: true })
+                    | MockCall::Profile(
+                        _,
+                        ProfileCommand::ReleaseNavigationHoldReady
+                            | ProfileCommand::ReleaseNavigationHold { .. }
+                    )
+            )));
+        };
+        assert_held();
         pager::with_pager(window.as_str(), |pager| pager.position(settled));
         assert!(!pager::active(window.as_str()));
         app.set_clock(move || settled + Duration::from_secs(1));
+        app.poll_parked();
+        assert_held();
+        app.set_clock(move || settled + Duration::from_secs(2));
 
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {

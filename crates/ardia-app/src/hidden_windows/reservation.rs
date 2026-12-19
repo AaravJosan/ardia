@@ -17,6 +17,7 @@ impl AppCoordinator {
         validate: impl Fn() -> Result<(), String>,
     ) -> Result<HiddenReservation, String> {
         let clock = self.clock();
+        let mut was_swiping = false;
         loop {
             let now = clock.now();
             if now >= deadline {
@@ -32,9 +33,10 @@ impl AppCoordinator {
                 .windows
                 .keys()
                 .any(|window| ardia_ui::sidebar::pager::active(window.as_str()));
+            let defer = admission::defer_creation(&mut was_swiping, swiping);
             let next = self.hidden(|book| {
                 let existing = book.usable(profile, purpose);
-                let next = admission::admit(&mut book.creating, profile, existing, swiping);
+                let next = admission::admit(&mut book.creating, profile, existing, defer);
                 if let Admission::Reuse(window) = next {
                     book.reserve(window);
                 }
