@@ -56,14 +56,18 @@ mod tidy_ops;
 mod tile_folders;
 mod top_app_mirror;
 mod window_ops;
+mod window_placement;
 
 use crate::omnibox::url::same_page;
 pub use action::{Action, GroupPatch, GroupPlace, NewTab, PageUpdate, ProfileLane, ProfilePatch};
 use changes::push_unique;
 pub(crate) use changes::settle_cast_popovers;
-pub use changes::{ChangeSet, Topics};
+pub use changes::{ChangeSet, DownloadChange, Topics};
 pub use group_moves::can_move_group;
-pub use pin_homes::{away_from_home, keeps_last_page, reopens_at_pinned_url, same_address};
+pub use pin_homes::{
+    away_from_home, keeps_last_page, left_home, left_pinned_page, reopens_at_pinned_url,
+    same_address,
+};
 use top_app_mirror::WindowRestore;
 pub(crate) use window_ops::{HistoryPageLookup, parked_tab_snapshot_with};
 
@@ -98,6 +102,7 @@ pub struct Outcome {
     pub split: Option<SplitId>,
     pub profile: Option<ProfileId>,
     pub closed_windows: Vec<WindowId>,
+    pub replacement_tabs: Vec<TabId>,
     pub bookmark: Option<BookmarkId>,
     pub ended_downloads: Vec<Download>,
     pub counts: Vec<(&'static str, u64)>,
@@ -476,6 +481,16 @@ impl<'a> Tx<'a> {
         }
     }
 
+    fn open_window(
+        &mut self,
+        kind: WindowKind,
+        profile: Option<ProfileId>,
+        url: Option<String>,
+        frame: Option<Frame>,
+    ) -> Result<WindowId, ActionError> {
+        self.open_window_with_focus(kind, profile, url, frame, true)
+    }
+
     fn run(&mut self, action: Action) -> Result<(), ActionError> {
         match action {
             Action::OpenWindow {
@@ -484,6 +499,9 @@ impl<'a> Tx<'a> {
                 url,
                 frame,
             } => self.open_window(kind, profile, url, frame).map(|_| ()),
+            Action::OpenBackgroundWindow { kind, profile, url } => self
+                .open_window_with_focus(kind, Some(profile), Some(url), None, false)
+                .map(|_| ()),
             Action::CloseWindow { window } => {
                 self.require_window(&window)?;
                 let kept = self.close_window(&window, true);
@@ -652,7 +670,7 @@ impl<'a> Tx<'a> {
                 .map(|_| ()),
             Action::SetSiteMuted { tab, muted } => self.set_site_muted(&tab, muted),
             Action::SetZoom { tab, zoom } => {
-                if !(zoom.is_finite() && (0.25..=5.0).contains(&zoom)) {
+                if !crate::zoom::in_range(zoom) {
                     return Err(ActionError::Invalid("zoom must be between 25% and 500%"));
                 }
                 self.edit_tab(&tab, Topics::TABS, false, |t| t.zoom = zoom)
@@ -877,7 +895,12 @@ impl<'a> Tx<'a> {
                 .edit_tab(&tab, Topics::LIVE, true, |t| t.live.find = find)
                 .map(|_| ()),
             Action::SetPopover { window, popover } => self
-                .edit_window(&window, Topics::CHROME, |w| w.chrome.popover = popover)
+                .edit_window(&window, Topics::CHROME, |w| {
+                    if popover.is_some() && w.chrome.popover != popover {
+                        w.chrome.popover_generation = w.chrome.popover_generation.wrapping_add(1);
+                    }
+                    w.chrome.popover = popover;
+                })
                 .map(|_| ()),
             Action::SetCommandBar { window, state } => self
                 .edit_window(&window, Topics::CHROME, |w| w.chrome.command_bar = state)
@@ -1098,7 +1121,7 @@ impl BrowserState {
         plain: bool,
     ) -> Outcome {
         let next = self;
-        if crate::auto_clean_up::settle_changes(next, prev, now, plain) {
+        if crate::auto_clean_up::settle_changes(next, prev, now) {
             out.changes.note(Topics::CLOSED, false);
         }
         if let Some(groups) = crate::shown_tabs::settle_shown_tabs(next, prev) {
@@ -1112,6 +1135,11 @@ impl BrowserState {
         if let Some(settled) = peek::settle_stranded_peeks(next) {
             out.changes.note_settled(next, &settled);
             *next = settled;
+        }
+        for window in &out.changes.windows {
+            if changes::settle_selection(next, window) {
+                out.changes.topics = out.changes.topics | Topics::CHROME;
+            }
         }
         if changes::settle_cast_popovers(
             prev,

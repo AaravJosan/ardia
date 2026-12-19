@@ -257,7 +257,7 @@ pub fn normalize_brand_color(raw: &str) -> Result<Option<String>, String> {
     }
     let digits = trimmed.strip_prefix('#').unwrap_or(trimmed);
     if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("Enter a hex colour like #D97757.".into());
+        return Err("Enter a hex color like #D97757.".into());
     }
     match digits.len() {
         3 => {
@@ -271,7 +271,7 @@ pub fn normalize_brand_color(raw: &str) -> Result<Option<String>, String> {
             Ok(Some(out))
         }
         6 => Ok(Some(format!("#{}", digits.to_ascii_uppercase()))),
-        _ => Err("Enter a hex colour like #D97757.".into()),
+        _ => Err("Enter a hex color like #D97757.".into()),
     }
 }
 
@@ -353,7 +353,12 @@ pub fn engine_by_id(engines: &[SearchEngine], id: &str) -> SearchEngine {
         .find(|e| e.id == id)
         .or_else(|| engines.first())
         .cloned()
-        .unwrap_or_else(|| built_in_engines().remove(0))
+        .unwrap_or_else(|| {
+            built_in_engines()
+                .into_iter()
+                .next()
+                .expect("built-in engine")
+        })
 }
 
 impl SearchEngine {
