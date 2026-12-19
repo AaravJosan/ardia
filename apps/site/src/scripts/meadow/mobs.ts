@@ -533,10 +533,11 @@ export class Mobs {
   private gx = 0;
   private gz = 0;
 
-  constructor(private readonly reduced: boolean) {
+  constructor(private readonly reduced: boolean, sheepOnly = false) {
     let day = 0;
     let night = 0;
-    this.mobs = ROSTER.map(([kind, narrow], index) => {
+    const roster = sheepOnly ? ROSTER.filter(([kind]) => kind === SHEEP) : ROSTER;
+    this.mobs = roster.map(([kind, narrow], index) => {
       const order = kind.night ? night++ : day++;
       return new Mob(kind, narrow, 0x9e3779b9 ^ Math.imul(index + 1, 2654435761), order, reduced);
     });
