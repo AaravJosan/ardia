@@ -690,7 +690,7 @@ test("the LaunchAgent PATH keeps the installing shell's cargo and Homebrew's keg
   const bare = { ...env, PATH: "/usr/bin:/bin" };
   assert.deepEqual(cargoDirs(bare).slice(0, 1), [rustup]);
   const repaired = withCargoPath(bare);
-  assert.equal(repaired.PATH, `${rustup}:/usr/bin:/bin`);
+  assert.equal(repaired.PATH, `/usr/bin:/bin:${rustup}`);
   assert.equal(spawnSync("cargo", [], { env: repaired, encoding: "utf8" }).stdout.trim(), "rustup-cargo");
   assert.equal(withCargoPath(env), env, "a PATH that already finds cargo is left alone");
 });

@@ -66,13 +66,22 @@ function run(script, args, env, cwd = repo) {
 test("ardia_cargo_on_path adds Homebrew's keg-only rustup for each tool PATH lacks, and leaves a PATH that has them alone", () => {
   const { env, rust } = sandbox("helper");
   const probe = (wanted, extra = {}) => spawnSync("/bin/bash", ["-c", '. "$1"; shift; ardia_cargo_on_path "$@"; printf %s "$PATH"', "bash", lib, ...wanted], { env: { ...env, ...extra }, encoding: "utf8" }).stdout;
-  assert.equal(probe([]), `${rust}:${env.PATH}`);
-  assert.equal(probe(["rustup"]), `${rust}:${env.PATH}`);
-  assert.equal(probe(["cargo", "rustc", "rustup"]), `${rust}:${env.PATH}`, "one folder is added once");
+  assert.equal(probe([]), `${env.PATH}:${rust}`);
+  assert.equal(probe(["rustup"]), `${env.PATH}:${rust}`);
+  assert.equal(probe(["cargo", "rustc", "rustup"]), `${env.PATH}:${rust}`, "one folder is added once");
   const own = fakeRust(path.join(path.dirname(env.PATH), "own-bin"));
   assert.equal(probe(["cargo", "rustup"], { PATH: `${own}:${env.PATH}` }), `${own}:${env.PATH}`);
   const dirs = spawnSync("/bin/bash", ["-c", '. "$1" && rust_tool_dirs rustc', "bash", lib], { env, encoding: "utf8" }).stdout.trim().split("\n");
   assert.equal(dirs[0], rust);
+});
+
+test("a cargo already on PATH keeps winning when only rustup comes from a fallback folder", () => {
+  const { env, rust } = sandbox("mixed", { rustIn: "cargo-home" });
+  const custom = path.join(path.dirname(env.PATH), "custom-bin");
+  fs.mkdirSync(custom, { recursive: true });
+  fs.writeFileSync(path.join(custom, "cargo"), "#!/bin/bash\necho custom-cargo\n", { mode: 0o755 });
+  const result = spawnSync("/bin/bash", ["-c", '. "$1" && ardia_cargo_on_path cargo rustup && command -v cargo rustup', "bash", lib], { env: { ...env, PATH: `${custom}:${env.PATH}` }, encoding: "utf8" });
+  assert.deepEqual(result.stdout.trim().split("\n"), [path.join(custom, "cargo"), path.join(rust, "rustup")]);
 });
 
 test("ardia_cargo_on_path takes cargo from a custom CARGO_HOME before Homebrew", () => {

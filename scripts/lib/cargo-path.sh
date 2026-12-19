@@ -24,7 +24,7 @@ ardia_cargo_on_path() {
     command -v "$tool" >/dev/null 2>&1 && continue
     dir=$(rust_tool_dirs "$tool") || dir=""
     dir=${dir%%$'\n'*}
-    [[ -z "$dir" ]] || export PATH="$dir:$PATH"
+    [[ -z "$dir" ]] || export PATH="$PATH:$dir"
   done
   return 0
 }
