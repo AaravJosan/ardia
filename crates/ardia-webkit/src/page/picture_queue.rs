@@ -6,7 +6,7 @@ use ardia_state::TabId;
 use parking_lot::Mutex;
 
 use super::Pictured;
-use crate::counted::{self, Carried};
+use crate::counted;
 
 pub const PICTURES_WAITING: usize = 4;
 
@@ -18,11 +18,10 @@ struct Waiting<J> {
     tab: TabId,
     job: J,
     done: Pictured,
-    carried: Carried,
 }
 
 struct Line<J> {
-    waiting: VecDeque<Waiting<J>>,
+    waiting: VecDeque<counted::Counted<Waiting<J>>>,
     encoding: Option<TabId>,
     encoding_revoked: bool,
     draining: bool,
@@ -35,10 +34,9 @@ pub struct PictureQueue<J> {
     room: usize,
 }
 
-fn unanswered<J>(dropped: impl IntoIterator<Item = Waiting<J>>) {
+fn unanswered<J>(dropped: impl IntoIterator<Item = counted::Counted<Waiting<J>>>) {
     for waiting in dropped {
-        let _counting = waiting.carried.enter();
-        (waiting.done)(None);
+        waiting.run(|waiting| (waiting.done)(None));
     }
 }
 
@@ -61,7 +59,11 @@ impl<J: Send + 'static> PictureQueue<J> {
         let mut dropped = Vec::new();
         let start = {
             let mut line = self.line.lock();
-            if let Some(at) = line.waiting.iter().position(|waiting| waiting.tab == tab) {
+            if let Some(at) = line
+                .waiting
+                .iter()
+                .position(|waiting| waiting.get().tab == tab)
+            {
                 dropped.extend(line.waiting.remove(at));
             }
             if line.encoding.as_ref() == Some(&tab) {
@@ -70,12 +72,8 @@ impl<J: Send + 'static> PictureQueue<J> {
             while line.waiting.len() >= self.room {
                 dropped.extend(line.waiting.pop_front());
             }
-            line.waiting.push_back(Waiting {
-                tab,
-                job,
-                done,
-                carried: counted::carried(),
-            });
+            line.waiting
+                .push_back(counted::Counted::new(Waiting { tab, job, done }));
             !std::mem::replace(&mut line.draining, true)
         };
         unanswered(dropped);
@@ -95,7 +93,7 @@ impl<J: Send + 'static> PictureQueue<J> {
             }
             let (dropped, kept): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut line.waiting)
                 .into_iter()
-                .partition(|waiting| &waiting.tab == tab);
+                .partition(|waiting| &waiting.get().tab == tab);
             line.waiting = kept;
             dropped
         };
@@ -113,28 +111,23 @@ impl<J: Send + 'static> PictureQueue<J> {
     }
 
     fn drain(&self) {
-        while let Some(Waiting {
-            tab,
-            job,
-            done,
-            carried,
-        }) = self.next()
-        {
-            let _counting = carried.enter();
-            let bytes = catch_unwind(AssertUnwindSafe(|| (self.encode)(job)))
-                .ok()
-                .flatten();
-            let revoked = self.finish(&tab);
-            done(bytes.filter(|_| !revoked));
+        while let Some(next) = self.next() {
+            next.run(|Waiting { tab, job, done }| {
+                let bytes = catch_unwind(AssertUnwindSafe(|| (self.encode)(job)))
+                    .ok()
+                    .flatten();
+                let revoked = self.finish(&tab);
+                done(bytes.filter(|_| !revoked));
+            });
         }
     }
 
-    fn next(&self) -> Option<Waiting<J>> {
+    fn next(&self) -> Option<counted::Counted<Waiting<J>>> {
         let mut line = self.line.lock();
         let next = line.waiting.pop_front();
         match &next {
             Some(waiting) => {
-                line.encoding = Some(waiting.tab.clone());
+                line.encoding = Some(waiting.get().tab.clone());
                 line.encoding_revoked = false;
             }
             None => line.draining = false,
