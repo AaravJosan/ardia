@@ -880,6 +880,21 @@ test("the gesture clock rule rejects the wall-clock wrappers it targets", () => 
   assert.doesNotMatch(production(wrapper.replace("Instant::now()", "now")), wallClock);
 });
 
+const ownedElementState = /\.with_(?:optional_)?element_state\s*(?:::<[\s\S]*?>)?\s*\(/;
+
+test("GPUI draws borrow element state in place instead of moving it out and back", () => {
+  const offenders = rust("third_party/gpui/gpui/src").filter((path) => ownedElementState.test(production(read(path))));
+  assert.deepEqual(offenders, [], "use Window::with_element_state_mut or with_optional_state_mut so drawing keeps the state in its box");
+});
+
+test("the element state rule rejects owned calls and allows borrowed ones", () => {
+  const owned = "fn a(w: &mut Window) {\n    w.with_element_state::<Entity<Cache>, _>(id, |s, _| ((), s.unwrap()));\n    w.with_optional_element_state(id, |s, _| ((), s));\n}\n";
+  assert.match(production(owned), ownedElementState);
+  assert.match(production(owned.replace("with_element_state::<Entity<Cache>, _>", "with_element_state_mut")), ownedElementState);
+  const borrowed = "fn a(w: &mut Window) {\n    w.with_element_state_mut::<Entity<Cache>, _>(id, |s, _| ());\n    w.with_optional_state_mut(id, |s, _| ());\n}\n#[cfg(test)]\nmod tests {\n    fn t(w: &mut Window) { w.with_element_state(id, |s, _| ((), s.unwrap())); }\n}\n";
+  assert.doesNotMatch(production(borrowed), ownedElementState);
+});
+
 const toastTimersHome = `${ui}/popovers/toast.rs`;
 const holdsToastStack = /\btoast_stack\s*:\s*(?:crate::popovers::toast::)?ToastStack\b/;
 const usesToastTimers = /\btoast_timers\s*:\s*(?:crate::popovers::toast::)?ToastTimers\b/;
