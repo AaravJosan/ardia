@@ -1092,6 +1092,104 @@ fn little_ardia_history_actions_and_pinch_work_end_to_end(cx: &mut TestAppContex
     assert!(host.calls().contains(&HostCall::LittleToMain(little)));
 }
 
+fn spread_little(handle: WindowHandle<LittleArdiaWindowView>, cx: &mut TestAppContext) {
+    let mut v = VisualTestContext::from_window(handle.into(), cx);
+    v.simulate_resize(gpui::size(px(720.), px(520.)));
+    v.run_until_parked();
+    let at = v.debug_bounds("little-ardia-card").expect("card").center();
+    for (phase, delta) in [
+        (TouchPhase::Started, 0.),
+        (TouchPhase::Moved, 0.4),
+        (TouchPhase::Ended, 0.),
+    ] {
+        assert!(!pinch_at(&mut v, at, phase, delta));
+    }
+}
+
+#[gpui::test]
+fn little_pinch_lands_the_covered_page_in_the_main_viewport(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let (host, little, handle) = open_little_ardia(cx, "https://news.example/spread", |_, _| {});
+    let main = host
+        .open_window(WindowKind::Main, Some("https://main.example"))
+        .unwrap();
+    let browser = Browser::show(cx, host.clone(), main);
+    browser
+        .visual(cx)
+        .simulate_resize(gpui::size(px(1400.), px(900.)));
+    browser.redraw(cx);
+    let page = |cx: &mut TestAppContext| browser.view(cx, |v| v.layout.unwrap().page());
+    let target = page(cx);
+    let state = browser.state();
+    let tab = state.active_tab(little.as_str()).unwrap().id.clone();
+    host.hold_covers();
+    spread_little(handle, cx);
+    assert_eq!(host.take_cover_asks(), vec![(tab.clone(), false)]);
+    assert!(browser.state().window(little.as_str()).is_some());
+    host.release_covers();
+    cx.run_until_parked();
+    browser.redraw(cx);
+    assert_eq!(browser.active(), tab);
+    let start = page(cx);
+    let inset = state.settings.page_frame_inset(false, false);
+    assert!(
+        (start.w - (720. - 2. * inset) * crate::little_ardia::gestures::PINCH_LARGEST).abs() < 0.01
+    );
+    assert!(start.w < target.w && start.h < target.h);
+    for step in 1..=4 {
+        crate::sidebar::motion_clock::advance(ardia_theme::motion::duration::LONG / 4);
+        browser.redraw(cx);
+        let current = page(cx);
+        let progress = crate::onboarding::intro_window::handoff_curve(step as f32 / 4.);
+        for (from, to, actual) in [
+            (start.x, target.x, current.x),
+            (start.y, target.y, current.y),
+            (start.w, target.w, current.w),
+            (start.h, target.h, current.h),
+        ] {
+            assert!(
+                (actual - (from + (to - from) * progress)).abs() < 0.02,
+                "{step} {start:?} {current:?} {target:?}"
+            );
+        }
+        if step < 4 {
+            assert!(host.uncovered().is_empty());
+        }
+    }
+    assert_eq!(page(cx), target);
+    assert_eq!(host.uncovered(), vec![(tab, 1)]);
+}
+
+#[gpui::test]
+fn little_pinch_does_not_wait_for_a_stalled_cover_or_leak_a_late_one(cx: &mut TestAppContext) {
+    let (host, little, handle) = open_little_ardia(cx, "https://news.example/slow", |_, _| {});
+    let tab = host
+        .store()
+        .snapshot()
+        .active_tab(little.as_str())
+        .unwrap()
+        .id
+        .clone();
+    host.hold_covers();
+    spread_little(handle, cx);
+    cx.executor()
+        .advance_clock(ardia_theme::motion::duration::FAST);
+    cx.run_until_parked();
+    assert!(host.calls().contains(&HostCall::LittleToMain(little)));
+    host.release_covers();
+    cx.run_until_parked();
+    assert_eq!(host.uncovered(), vec![(tab, 1)]);
+}
+
+#[gpui::test]
+fn little_pinch_skips_page_capture_with_reduced_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (host, little, handle) = open_little_ardia(cx, "https://news.example/still", |_, _| {});
+    spread_little(handle, cx);
+    assert!(host.calls().contains(&HostCall::LittleToMain(little)));
+    assert!(host.take_cover_asks().is_empty());
+}
+
 #[gpui::test]
 fn empty_split_panes_suggest_tabs_measure_rows_and_close_on_escape(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx);
@@ -1249,17 +1347,14 @@ fn replace_notes_and_little_pinch_thresholds_match_spec() {
         reduce: false,
         leaving: &mut leaving,
         zoom: &mut zoom,
+        promote: false,
         now: std::time::Instant::now(),
     };
     crate::primitives::pinch::pinch_step(&mut motion, TouchPhase::Started, 0.0);
     crate::primitives::pinch::pinch_step(&mut motion, TouchPhase::Ended, 0.1);
-    assert!(
-        !host
-            .calls()
-            .contains(&HostCall::LittleToMain(little.clone()))
-    );
+    assert!(!motion.promote);
     crate::primitives::pinch::pinch_step(&mut motion, TouchPhase::Ended, 0.35);
-    assert!(host.calls().contains(&HostCall::LittleToMain(little)));
+    assert!(motion.promote);
 }
 
 #[gpui::test]

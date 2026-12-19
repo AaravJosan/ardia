@@ -34,6 +34,7 @@ pub use keep_on_top::{KEEP_ON_TOP_COMMAND, KeepOnTopButton, keep_on_top_button};
 mod extensions;
 pub mod find;
 pub mod gestures;
+pub(crate) mod handoff;
 pub mod keep_on_top;
 mod page_focus;
 mod panel;
@@ -1034,23 +1035,6 @@ impl LittleArdiaWindowView {
         cx.notify();
     }
 
-    fn on_pinch(&mut self, event: &gpui::PinchEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !window.is_fullscreen() {
-            cx.stop_propagation();
-        }
-        let mut motion = LittlePinch {
-            host: Arc::clone(&self.host),
-            window: self.window_id.clone(),
-            full_screen: window.is_fullscreen(),
-            reduce: cx.reduce_motion(),
-            leaving: &mut self.leaving,
-            zoom: &mut self.zoom,
-            now: motion_clock::now(),
-        };
-        self.pinch.step(event, &mut motion);
-        cx.notify();
-    }
-
     fn on_navigate_back(
         &mut self,
         event: &gpui::MouseDownEvent,
@@ -1935,6 +1919,7 @@ pub struct LittlePinch<'a> {
     pub reduce: bool,
     pub leaving: &'a mut bool,
     pub zoom: &'a mut gestures::LittleZoom,
+    pub(crate) promote: bool,
     pub now: Instant,
 }
 
@@ -1961,8 +1946,7 @@ impl crate::primitives::pinch::PinchMotion for LittlePinch<'_> {
 
     fn open(&mut self) {
         ardia_telemetry::counts::count("little_ardia_pinch_opens");
-        self.host.open_little_ardia_in_main(self.window.clone());
-        self.zoom.settle(self.now);
+        self.promote = true;
     }
 
     fn close(&mut self) {
