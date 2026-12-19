@@ -29,8 +29,8 @@ use objc2_web_kit::{
 };
 
 use super::first_load::{
-    FirstLoad, FirstLoadOutcome, FirstLoadSlot, FirstLoadTarget, SavedHistory, begin_first_load,
-    begin_navigation, begin_worker_load,
+    FirstLoad, FirstLoadOutcome, FirstLoadSlot, FirstLoadTarget, SavedHistory, Step, StepTarget,
+    begin_first_load, begin_navigation, begin_step, begin_worker_load,
 };
 use super::{
     Disposition, Evaluated, FIND_MAX_COUNT, FRAUD_WARNINGS, HIDE_PASSKEYS, PAGE_SCRIPT, PageNote,
@@ -63,6 +63,7 @@ mod commands;
 mod configuration;
 mod delegate;
 mod fullscreen;
+mod gate;
 mod lifecycle;
 mod navigation;
 #[cfg(test)]
@@ -74,6 +75,7 @@ pub use commands::*;
 pub use configuration::*;
 use delegate::PageDelegate;
 pub use fullscreen::*;
+use gate::*;
 pub use lifecycle::*;
 pub use navigation::*;
 pub use webview::*;
@@ -387,7 +389,7 @@ impl PageDelegate {
             .map(|s| s.to_string())
             .unwrap_or_default();
         let scheme = url.scheme().map(|s| s.to_string()).unwrap_or_default();
-        if page_action(self, _web, action, &text) {
+        if page_action(self, action, &text) {
             return WKNavigationActionPolicy::Cancel;
         }
         let target = unsafe { action.targetFrame() };

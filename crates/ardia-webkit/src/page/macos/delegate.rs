@@ -367,9 +367,7 @@ crate::context_menu::mac::present(
 
             #[unsafe(method(ardiaLoadUrl:))]
             fn load_url_later(&self, url: &NSString) {
-                if let Some(web) = self.web() {
-                    start_loading(&web, &url.to_string());
-                }
+                queue_delegate_load(self, url.to_string());
             }
 
             #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]

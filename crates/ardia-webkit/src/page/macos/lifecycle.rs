@@ -192,9 +192,9 @@ pub(super) fn queue_navigation(tab: TabId, web: &Retained<WKWebView>, ticket: u6
     );
 }
 
-struct OpeningPage {
-    tab: TabId,
-    web: Retained<WKWebView>,
+pub(super) struct OpeningPage {
+    pub(super) tab: TabId,
+    pub(super) web: Retained<WKWebView>,
 }
 
 impl FirstLoadTarget for OpeningPage {

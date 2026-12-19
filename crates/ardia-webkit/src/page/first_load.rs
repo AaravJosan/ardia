@@ -32,6 +32,19 @@ pub trait FirstLoadTarget {
     fn load(&self, url: &str);
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Back,
+    Forward,
+    Reload { from_origin: bool },
+    LeaveError,
+    ProceedThroughError,
+}
+
+pub trait StepTarget: FirstLoadTarget {
+    fn step(&self, step: Step);
+}
+
 #[derive(Debug, Default)]
 pub struct FirstLoadSlot {
     armed: Cell<u64>,
@@ -98,6 +111,18 @@ pub fn finish_navigation(
     ticket: u64,
     url: &str,
 ) -> FirstLoadOutcome {
+    finish_armed(target, ticket, |target| target.load(url))
+}
+
+pub fn finish_step(target: &impl StepTarget, ticket: u64, step: Step) -> FirstLoadOutcome {
+    finish_armed(target, ticket, |target| target.step(step))
+}
+
+fn finish_armed<T: FirstLoadTarget>(
+    target: &T,
+    ticket: u64,
+    send: impl FnOnce(&T),
+) -> FirstLoadOutcome {
     if !target.owned() {
         return FirstLoadOutcome::Closed;
     }
@@ -105,7 +130,7 @@ pub fn finish_navigation(
         return FirstLoadOutcome::Superseded;
     }
     target.disarm();
-    target.load(url);
+    send(target);
     FirstLoadOutcome::Loaded
 }
 
@@ -130,6 +155,18 @@ pub fn begin_navigation<T: FirstLoadTarget>(
 ) {
     behind_gate(resolve, gate, report, move |target| {
         finish_navigation(target, ticket, &url)
+    });
+}
+
+pub fn begin_step<T: StepTarget>(
+    ticket: u64,
+    step: Step,
+    resolve: impl FnOnce() -> Option<T> + 'static,
+    gate: impl FnOnce(Box<dyn FnOnce()>),
+    report: impl FnOnce(FirstLoadOutcome) + 'static,
+) {
+    behind_gate(resolve, gate, report, move |target| {
+        finish_step(target, ticket, step)
     });
 }
 
@@ -198,6 +235,14 @@ mod proofs {
 
         fn note(&self, effect: u8) {
             self.effects.set(self.effects.get() | effect);
+        }
+    }
+
+    impl StepTarget for Model {
+        fn step(&self, _step: Step) {
+            assert!(self.did(DISARMED));
+            assert!(!self.did(LOADED));
+            self.note(LOADED);
         }
     }
 
@@ -293,6 +338,42 @@ mod proofs {
             assert_eq!(outcome, FirstLoadOutcome::Closed);
         }
         let again = finish_navigation(&model, 1, "");
+        if model.owned {
+            assert_eq!(again, FirstLoadOutcome::Superseded);
+        }
+    }
+
+    #[kani::proof]
+    fn a_queued_step_runs_once_only_for_an_owned_armed_page() {
+        let model = Model {
+            owned: kani::any(),
+            armed: kani::any(),
+            idle: kani::any(),
+            saved: Saved::Cleared,
+            effects: Cell::new(0),
+        };
+        let step = match kani::any::<u8>() % 5 {
+            0 => Step::Back,
+            1 => Step::Forward,
+            2 => Step::Reload {
+                from_origin: kani::any(),
+            },
+            3 => Step::LeaveError,
+            _ => Step::ProceedThroughError,
+        };
+        let outcome = finish_step(&model, 1, step);
+        let live = model.owned && model.armed;
+        assert_eq!(model.did(LOADED), live);
+        assert_eq!(model.did(DISARMED), live);
+        assert!(!model.did(RESTORED));
+        assert_eq!(outcome == FirstLoadOutcome::Loaded, live);
+        if !model.owned {
+            assert_eq!(outcome, FirstLoadOutcome::Closed);
+        }
+        if model.owned && !model.armed {
+            assert_eq!(outcome, FirstLoadOutcome::Superseded);
+        }
+        let again = finish_step(&model, 1, step);
         if model.owned {
             assert_eq!(again, FirstLoadOutcome::Superseded);
         }

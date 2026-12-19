@@ -7,6 +7,7 @@ use super::*;
 enum Call {
     Restore(Vec<u8>),
     Load(String),
+    Step(Step),
 }
 
 #[derive(Default)]
@@ -38,6 +39,12 @@ impl Page {
 }
 
 struct Live(Rc<Page>);
+
+impl StepTarget for Live {
+    fn step(&self, step: Step) {
+        self.0.calls.borrow_mut().push(Call::Step(step));
+    }
+}
 
 impl FirstLoadTarget for Live {
     fn owned(&self) -> bool {
@@ -841,4 +848,208 @@ fn permutations<T: Copy>(items: &[T]) -> Vec<Vec<T>> {
         }
     }
     all
+}
+
+fn step(page: &Rc<Page>, step: Step, rules: &Rc<Rules>, outcomes: &Outcomes) {
+    if page.closed.get() {
+        return;
+    }
+    let ticket = page.slot.arm();
+    let weak = Rc::downgrade(page);
+    let gate = rules.clone();
+    let seen = outcomes.clone();
+    begin_step(
+        ticket,
+        step,
+        move || weak.upgrade().map(Live),
+        move |run| gate.when_ready(run),
+        move |outcome| seen.borrow_mut().push(outcome),
+    );
+}
+
+const RELOAD: Step = Step::Reload { from_origin: false };
+
+#[test]
+fn a_reload_waits_for_the_content_rules_before_sending_its_request() {
+    let page = Rc::new(Page::default());
+    page.navigate("https://example.com/shown");
+    let rules = Rc::new(Rules::default());
+    let outcomes: Outcomes = Rc::default();
+    step(&page, RELOAD, &rules, &outcomes);
+    assert_eq!(page.calls(), loads(&["https://example.com/shown"]));
+    assert!(outcomes.borrow().is_empty());
+    rules.attach();
+    assert_eq!(
+        page.calls(),
+        vec![
+            Call::Load("https://example.com/shown".into()),
+            Call::Step(RELOAD)
+        ]
+    );
+    assert_eq!(*outcomes.borrow(), vec![FirstLoadOutcome::Loaded]);
+}
+
+#[test]
+fn every_history_and_error_page_step_runs_at_once_when_the_rules_are_attached() {
+    for request in [
+        Step::Back,
+        Step::Forward,
+        Step::Reload { from_origin: true },
+        RELOAD,
+        Step::LeaveError,
+        Step::ProceedThroughError,
+    ] {
+        let page = Rc::new(Page::default());
+        let rules = Rc::new(Rules::default());
+        rules.attach();
+        let outcomes: Outcomes = Rc::default();
+        step(&page, request, &rules, &outcomes);
+        assert_eq!(page.calls(), vec![Call::Step(request)], "{request:?}");
+        assert_eq!(*outcomes.borrow(), vec![FirstLoadOutcome::Loaded]);
+    }
+}
+
+#[test]
+fn a_typed_url_after_a_waiting_back_wins_and_the_back_never_runs() {
+    let page = Rc::new(Page::default());
+    let rules = Rc::new(Rules::default());
+    let outcomes: Outcomes = Rc::default();
+    step(&page, Step::Back, &rules, &outcomes);
+    load(&page, "https://example.com/typed", &rules, &outcomes);
+    rules.attach();
+    assert_eq!(page.calls(), loads(&["https://example.com/typed"]));
+    assert_eq!(
+        *outcomes.borrow(),
+        vec![FirstLoadOutcome::Superseded, FirstLoadOutcome::Loaded]
+    );
+}
+
+#[test]
+fn stopping_drops_a_waiting_proceed() {
+    let page = Rc::new(Page::default());
+    let rules = Rc::new(Rules::default());
+    let outcomes: Outcomes = Rc::default();
+    step(&page, Step::ProceedThroughError, &rules, &outcomes);
+    page.slot.disarm();
+    rules.attach();
+    assert!(page.calls().is_empty());
+    assert_eq!(*outcomes.borrow(), vec![FirstLoadOutcome::Superseded]);
+}
+
+#[test]
+fn closing_the_page_drops_a_waiting_reload() {
+    let page = Rc::new(Page::default());
+    page.navigate("https://example.com/shown");
+    let rules = Rc::new(Rules::default());
+    let outcomes: Outcomes = Rc::default();
+    step(&page, RELOAD, &rules, &outcomes);
+    page.closed.set(true);
+    rules.attach();
+    assert_eq!(page.calls(), loads(&["https://example.com/shown"]));
+    assert_eq!(*outcomes.borrow(), vec![FirstLoadOutcome::Closed]);
+}
+
+#[test]
+fn a_dropped_page_never_runs_a_waiting_step() {
+    let page = Rc::new(Page::default());
+    let rules = Rc::new(Rules::default());
+    let outcomes: Outcomes = Rc::default();
+    step(&page, Step::LeaveError, &rules, &outcomes);
+    drop(page);
+    rules.attach();
+    assert_eq!(*outcomes.borrow(), vec![FirstLoadOutcome::Closed]);
+}
+
+#[test]
+fn queued_steps_in_any_order_send_only_the_newest_request_after_the_rules() {
+    #[derive(Clone, Copy, Debug)]
+    enum Action {
+        Rules,
+        Close,
+        Stop,
+        Type(&'static str),
+        Go(Step),
+    }
+    const FIRST: &str = "https://example.com/first";
+    let actions = [
+        Action::Rules,
+        Action::Close,
+        Action::Stop,
+        Action::Type("https://example.com/typed"),
+        Action::Go(RELOAD),
+        Action::Go(Step::Back),
+        Action::Go(Step::ProceedThroughError),
+    ];
+    let mut explored = 0;
+    for order in permutations(&actions) {
+        let page = Rc::new(Page::default());
+        let rules = Rc::new(Rules::default());
+        let outcomes: Outcomes = Rc::default();
+        open_waiting(&page, FIRST, &rules, &outcomes);
+        let mut queued = 1;
+        let mut expected: Vec<Call> = Vec::new();
+        let mut pending = Some(Call::Load(FIRST.into()));
+        let mut attached = false;
+        let mut closed = false;
+        for action in &order {
+            let request = match action {
+                Action::Rules => {
+                    rules.attach();
+                    if !closed && let Some(call) = pending.take() {
+                        expected.push(call);
+                    }
+                    pending = None;
+                    attached = true;
+                    None
+                }
+                Action::Close => {
+                    page.closed.set(true);
+                    closed = true;
+                    None
+                }
+                Action::Stop => {
+                    if !closed {
+                        page.slot.disarm();
+                        pending = None;
+                    }
+                    None
+                }
+                Action::Type(url) => {
+                    load(&page, url, &rules, &outcomes);
+                    Some(Call::Load((*url).into()))
+                }
+                Action::Go(request) => {
+                    step(&page, *request, &rules, &outcomes);
+                    Some(Call::Step(*request))
+                }
+            };
+            if let Some(call) = request.filter(|_| !closed) {
+                queued += 1;
+                if attached {
+                    expected.push(call);
+                } else {
+                    pending = Some(call);
+                }
+            }
+            if !attached {
+                assert!(
+                    page.calls().is_empty(),
+                    "{order:?} sent a request before the rules attached"
+                );
+            }
+        }
+        assert_eq!(page.calls(), expected, "{order:?}");
+        assert_eq!(outcomes.borrow().len(), queued, "{order:?}");
+        let ran = outcomes
+            .borrow()
+            .iter()
+            .filter(|outcome| **outcome == FirstLoadOutcome::Loaded)
+            .count();
+        assert_eq!(ran, expected.len(), "{order:?}");
+        if !closed {
+            assert_eq!(page.slot.armed.get(), 0, "{order:?} left a ticket armed");
+        }
+        explored += 1;
+    }
+    assert_eq!(explored, 5040);
 }
