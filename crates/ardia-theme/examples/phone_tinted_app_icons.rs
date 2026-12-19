@@ -10,6 +10,10 @@ const IOS_SIDE: u32 = 1024;
 const PICTURE_SIDE: u32 = 240;
 const ADAPTIVE_SIDE: u32 = 432;
 const ADAPTIVE_MARK_SIDE: u32 = 260;
+const IPHONE_CATALOGS: [&str; 2] = [
+    "apps/phone/ios/App/Assets.xcassets",
+    "apps/iphone/App/Assets.xcassets",
+];
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -86,28 +90,30 @@ fn write_choice(root: &Path, color: ProfileColor, dark: bool) {
         imageops::FilterType::Lanczos3,
     );
 
-    let catalog = root.join("apps/phone/ios/App/Assets.xcassets");
-    write_png(
-        &catalog.join(format!("AppIcon-{id}.appiconset/icon.png")),
-        &square,
-        true,
-    );
-    write_text(
-        &catalog.join(format!("AppIcon-{id}.appiconset/Contents.json")),
-        r#"{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}"#,
-    );
-    let preview = format!("AppIconPreview-{id}");
-    write_png(
-        &catalog.join(format!("{preview}.imageset/{preview}.png")),
-        &picture,
-        true,
-    );
-    write_text(
-        &catalog.join(format!("{preview}.imageset/Contents.json")),
-        &format!(
-            r#"{{"images":[{{"filename":"{preview}.png","idiom":"universal"}}],"info":{{"author":"xcode","version":1}}}}"#
-        ),
-    );
+    for catalog in IPHONE_CATALOGS {
+        let catalog = root.join(catalog);
+        write_png(
+            &catalog.join(format!("AppIcon-{id}.appiconset/icon.png")),
+            &square,
+            true,
+        );
+        write_text(
+            &catalog.join(format!("AppIcon-{id}.appiconset/Contents.json")),
+            r#"{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}"#,
+        );
+        let preview = format!("AppIconPreview-{id}");
+        write_png(
+            &catalog.join(format!("{preview}.imageset/{preview}.png")),
+            &picture,
+            true,
+        );
+        write_text(
+            &catalog.join(format!("{preview}.imageset/Contents.json")),
+            &format!(
+                r#"{{"images":[{{"filename":"{preview}.png","idiom":"universal"}}],"info":{{"author":"xcode","version":1}}}}"#
+            ),
+        );
+    }
     write_png(
         &root.join(format!("apps/phone/assets/appIcons/{id}.png")),
         &picture,
