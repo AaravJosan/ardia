@@ -29,7 +29,9 @@ impl HeldKeys {
     }
 
     pub(crate) fn keymap_notified(&mut self, keys_from_8: &[u8; 31]) {
-        self.down.retain(|key| is_down(keys_from_8, *key));
+        self.down = (8..=Keycode::MAX)
+            .filter(|key| is_down(keys_from_8, *key))
+            .collect();
     }
 
     pub(crate) fn is_repeat_release(
@@ -98,26 +100,25 @@ mod tests {
     }
 
     #[test]
-    fn the_keymap_sent_with_focus_keeps_only_keys_still_down() {
+    fn the_keymap_sent_with_focus_says_which_keys_are_held() {
         let mut keys = HeldKeys::default();
         assert!(!keys.pressed(24));
         assert!(!keys.pressed(36));
         let mut keymap = [0u8; 31];
         keymap[2] = 1;
+        keymap[3] = 1 << 6;
         keys.keymap_notified(&keymap);
         assert!(
             keys.pressed(24),
             "held across a window switch, so its queued repeat is still a repeat"
         );
         assert!(!keys.pressed(36), "released while focus was elsewhere");
-        keymap[3] = 1 << 6;
-        keys.keymap_notified(&keymap);
         assert!(
-            !keys.pressed(38),
-            "a key down at focus but never pressed here is fresh"
+            keys.pressed(38),
+            "held down in the page before focus came back, so this press is its repeat"
         );
-        keys.released(24);
-        assert!(!keys.pressed(24));
+        keys.released(38);
+        assert!(!keys.pressed(38), "a press after its release is fresh");
     }
 
     #[test]
