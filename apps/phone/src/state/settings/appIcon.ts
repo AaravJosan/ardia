@@ -16,6 +16,7 @@ import { useThemeDraft } from "./themeDraft";
 
 const appIcons = createAppIconStore(appIcon, {
   following: { read: () => currentPreferences().appIconFollowsTheme, write: (following) => setPreference("appIconFollowsTheme", following) },
+  waitsForTheme: () => useThemeDraft.getState().draft !== null,
   changed: () => countUsage("app_icons_changed"),
   failed: () => {
     countUsage("app_icon_changes_failed");

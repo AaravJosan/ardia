@@ -18,9 +18,9 @@ function fakeNative(inUse: string, offered: string[], refuse: (id: string) => bo
   };
 }
 
-function storeFor(native: AppIconNative, following?: FollowingMemory) {
+function storeFor(native: AppIconNative, following?: FollowingMemory, waitsForTheme?: () => boolean) {
   const calls: Calls = { changed: [], failed: 0 };
-  const icons = createAppIconStore(native, { changed: (id) => calls.changed.push(id), failed: () => (calls.failed += 1), following });
+  const icons = createAppIconStore(native, { changed: (id) => calls.changed.push(id), failed: () => (calls.failed += 1), following, waitsForTheme });
   return { ...icons, calls };
 }
 
@@ -280,4 +280,25 @@ test("each theme choice is counted, so the follower runs again even when the wan
   noteThemeChosen();
   noteThemeChosen();
   assert.equal(store.getState().themeChoices, 2);
+});
+
+test("a refused change to another icon keeps the Default following the theme", async () => {
+  const saved = savedFollowing(true);
+  const native = fakeNative("default", TINTED_BUILD, (id) => id === "midnight");
+  const { store, follow, choose } = storeFor(native, saved);
+  await follow(plumLight);
+  await choose("midnight");
+  assert.equal(store.getState().current, "tinted-plum");
+  assert.equal(saved.saved(), true, "following stays on when the system refuses the other icon");
+});
+
+test("nothing follows the theme while a theme edit is open, the first load included", async () => {
+  let drafting = true;
+  const native = fakeNative("tinted-plum", TINTED_BUILD);
+  const { follow } = storeFor(native, savedFollowing(true), () => drafting);
+  await follow({ on: true, color: "green", dark: false });
+  assert.equal(native.inUse(), "tinted-plum", "an open draft holds the icon");
+  drafting = false;
+  await follow({ on: true, color: "green", dark: false });
+  assert.equal(native.inUse(), "tinted-green");
 });

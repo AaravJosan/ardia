@@ -11,7 +11,7 @@ export type AppIconState = { offered: string[]; tints: string[]; current: string
 
 export type FollowingMemory = { read(): boolean; write(following: boolean): void };
 
-export type AppIconEffects = { changed: (id: string) => void; failed: () => void; following?: FollowingMemory };
+export type AppIconEffects = { changed: (id: string) => void; failed: () => void; following?: FollowingMemory; waitsForTheme?: () => boolean };
 
 function memoryFollowing(): FollowingMemory {
   let following = false;
@@ -48,11 +48,12 @@ export function createAppIconStore(native: AppIconNative, effects: AppIconEffect
     if (fresh()) followTheme();
   }
 
-  async function apply(id: string, attempt: number) {
+  async function apply(id: string, attempt: number, follows: boolean | null) {
     try {
       confirmed = knownOr(await native.choose(id), id);
       unsettled -= 1;
       settled += 1;
+      if (follows !== null) remember(follows);
       if (attempt === changing) store.setState({ current: confirmed });
       effects.changed(confirmed);
     } catch {
@@ -66,12 +67,12 @@ export function createAppIconStore(native: AppIconNative, effects: AppIconEffect
     }
   }
 
-  function send(id: string): Promise<void> {
+  function send(id: string, follows: boolean | null = null): Promise<void> {
     changing += 1;
     unsettled += 1;
     const attempt = changing;
     store.setState({ current: id });
-    turn = turn.then(() => apply(id, attempt));
+    turn = turn.then(() => apply(id, attempt, follows));
     return turn;
   }
 
@@ -81,15 +82,14 @@ export function createAppIconStore(native: AppIconNative, effects: AppIconEffect
     const { current: before, offered, tints } = store.getState();
     const target = id === DEFAULT_APP_ICON ? defaultIcon() : id;
     if (target === before || !(offered.includes(target) || tints.includes(target))) return Promise.resolve();
-    remember(id === DEFAULT_APP_ICON || isTintedAppIcon(target));
-    return send(target);
+    return send(target, id === DEFAULT_APP_ICON || isTintedAppIcon(target));
   }
 
   function followTheme(): Promise<void> {
     const wanted = defaultIcon();
     if (store.getState().defaultIcon !== wanted) store.setState({ defaultIcon: wanted });
     const { loaded, current } = store.getState();
-    if (!wish || !loaded) return Promise.resolve();
+    if (!wish || !loaded || effects.waitsForTheme?.()) return Promise.resolve();
     if (isTintedAppIcon(current)) remember(true);
     const next = tintFollowUp(current, wanted, following.read());
     return next === null ? Promise.resolve() : send(next);
