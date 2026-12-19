@@ -2712,9 +2712,7 @@ impl AppCoordinator {
                     .is_some_and(|info| !info.closed && !info.discarded);
             let applied = page.applied.get_or_insert_default();
             if fresh {
-                applied.zoom = state.settings.page_zoom();
-                applied.muted = ardia_state::mute::EngineMute::FRESH_PAGE;
-                applied.pinned = false;
+                *applied = Applied::for_fresh_page(state.settings.page_zoom(), *applied);
             }
             if woke {
                 applied.asleep = false;
