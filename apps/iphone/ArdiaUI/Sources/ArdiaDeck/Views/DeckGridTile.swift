@@ -29,7 +29,7 @@ struct DeckGridTile: View {
       HStack(spacing: DeckHeaderLayout.iconSpacing) {
         Favicon(image: nil, pageURL: tab.url, size: DeckHeaderLayout.icon)
         Text(tab.isPrivate ? DeckCopy.incognito : tab.displayTitle)
-          .font(.footnote.weight(.medium))
+          .fixedFont(.deckCardHeader)
           .lineLimit(1)
       }
       .frame(height: DeckGridLayout.headerRow, alignment: .bottom)
@@ -42,7 +42,7 @@ struct DeckGridTile: View {
           .clipShape(shape)
           .overlay(
             shape.strokeBorder(
-              isSelected ? AnyShapeStyle(accent) : AnyShapeStyle(Color.primary.opacity(0.08)),
+              isSelected ? AnyShapeStyle(accent) : AnyShapeStyle(SemanticColor.text.color.opacity(0.08)),
               lineWidth: isSelected ? DeckGridLayout.selectedEdge : 0.5
             )
           )
@@ -99,9 +99,9 @@ struct DeckGridTile: View {
     } label: {
       Image(systemName: "xmark")
         .font(.system(size: DeckGridLayout.closeGlyph, weight: .medium))
-        .foregroundStyle(.primary)
+        .foregroundStyle(SemanticColor.text.scheme.style)
         .frame(width: DeckGridLayout.closePlate, height: DeckGridLayout.closePlate)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .clarityGlass(.regular.interactive(), in: .circle)
         .frame(width: HitTarget.minimum, height: HitTarget.minimum)
         .contentShape(.rect)
     }
@@ -143,11 +143,12 @@ struct DeckGridTile: View {
         swipe = dx
         onSwipeClose(dx, velocity)
       } else {
-        withAnimation(Motion.handoff.animation(velocity: Double(velocity), over: Double(-dx))) { swipe = 0 }
+        let release = reduceMotion ? Motion.fade : Motion.snap.animation(velocity: Double(velocity), over: Double(-dx))
+        withAnimation(release) { swipe = 0 }
       }
     case .cancelled:
       app.haptics.end(&threshold, committed: false)
-      withAnimation(Motion.handoff.animation) { swipe = 0 }
+      withAnimation(Motion.snap.animation(reduceMotion: reduceMotion)) { swipe = 0 }
     }
   }
 }

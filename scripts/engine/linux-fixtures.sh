@@ -26,32 +26,190 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root" || exit 1
 export PYTHONDONTWRITEBYTECODE=1
 
-mine() {
-  awk -v shard="$shard" -v shards="$shards" '(NR - 1) % shards == shard - 1'
-}
-
-discover_desktop() {
+discover_shard_tasks() {
   python3 -I -c '
 import ast, pathlib, sys
-root = pathlib.Path(sys.argv[1])
-for path in sorted(root.glob("test_*.py")):
+
+shard = int(sys.argv[1])
+shards = int(sys.argv[2])
+group_order = {"chromium": 0, "patches": 1, "desktop": 2, "node": 3, "module": 4}
+weights = {
+    "ardiacore-linux-import-1": 42,
+    "ardiacore-linux-import-2": 41,
+    "ardiacore-desktop-test_shared_ops-SharedDesktopOpsTests-test_window_tab_and_engine_ops_compile_and_pass_against_stubs": 39,
+    "ardiacore-desktop-test_shared_ops-SharedDesktopOpsTests-test_desktop_tab_observer_media_session_with_sanitizers": 22,
+    "chromium-ardia-test_cli_media_lean-CliMediaLeanTests-test_screenshot_fast_paths_compile_and_pass_under_sanitizers": 40,
+    "chromium-ardia-test_cli_media_lean-CliMediaLeanTests-test_lean_mode_leases_respect_tab_and_frame_policy_under_sanitizers": 15,
+    "chromium-ardia-test_cli_media_lean-CliMediaLeanTests-test_page_script_report_waits_for_commit_and_clears_on_release": 4,
+    "chromium-ardia-test_cli_media_lean-CliMediaLeanTests-test_popup_lands_where_viz_copies_it_under_clip_and_max_edge": 2,
+    "chromium-ardia-test_cli_agentic_track_b-CliAgenticTrackBTests-test_screenshot_som_ref_crop_and_hash_under_sanitizers": 41,
+    "chromium-ardia-test_cli_agentic_track_b-CliAgenticTrackBTests-test_atomic_act_settle_observe_under_sanitizers": 24,
+    "chromium-ardia-test_cli_agentic_track_b-CliAgenticTrackBTests-test_page_delta_and_ref_store_under_sanitizers": 11,
+    "chromium-ardia-test_cli_agentic_track_b-CliAgenticTrackBTests-test_network_ring_and_page_signals_under_sanitizers": 12,
+    "chromium-ardia-test_cli_fastpaths-CliFastpathsTests-test_page_reads_hit_probes_clicks_and_settles_take_their_fast_paths": 81,
+    "chromium-ardia-test_cli_fastpaths-CliFastpathsTests-test_token_commands_dispatch_the_canonical_bytes_they_were_validated_as": 4,
+    "chromium-ardia-test_cli_fastpaths-CliFastpathsTests-test_cdp_session_drops_events_without_copying_them_and_holds_a_queued_byte_budget": 8,
+    "patches-build-test_linux_engine-FetcherTests": 14,
+    "patches-build-test_linux_engine-PublisherTests": 9,
+    "patches-build-test_linux_engine-RuntimeSelectionTests": 2,
+    "patches-build-test_linux_engine-MacDispatchTests": 2,
+    "patches-build-test_linux_engine-UploadTests": 2,
+    "patches-build-test_linux_engine-CpuTests": 2,
+    "ardiacore-linux-test_page_host_join": 49,
+    "ardiacore-linux-test_document_close": 36,
+    "ardiacore-linux-test_page_state": 35,
+    "ardiacore-linux-test_hand_off": 46,
+    "ardiacore-linux-test_utility_close-UtilityCloseTests-test_request_targets_renderer_but_ack_and_reject_cannot_cross_windows": 40,
+    "ardiacore-linux-test_utility_close-UtilityCloseTests-test_private_window_close_requests_only_come_from_the_window_or_its_opener": 39,
+    "ardiacore-linux-test_documents": 40,
+    "ardiacore-linux-test_sync": 50,
+    "ardiacore-linux-test_dialogs": 24,
+    "ardiacore-linux-test_media_policy": 14,
+    "chromium-ardia-test_cli_track_c-CliTrackCTests-test_mojo_snapshot_and_hit_probe_parity_and_fallback": 26,
+    "chromium-ardia-test_cli_track_c-CliTrackCTests-test_agent_tab_interceptors_policy_and_host": 2,
+    "chromium-ardia-test_cli_track_c-CliTrackCTests-test_mac_close_uses_the_browser_dialog_until_the_user_answers": 2,
+    "ardiacore-linux-test_live": 27,
+    "ardiacore-linux-test_launch_switches": 7,
+    "ardiacore-linux-test_downloads": 15,
+    "ardiacore-linux-test_calendar": 10,
+    "ardiacore-linux-test_tab_glue": 12,
+    "ardiacore-desktop-test_desktop_layer-StandaloneHeaderTests": 13,
+    "patches-build-test_platform_tooling": 8,
+    "ardiacore-linux-test_page_messages": 29,
+    "chromium-ardia-test_cookies_import": 8,
+    "chromium-ardia-test_site_storage": 14,
+    "ardiacore-linux-test_config_core": 12,
+    "chromium-ardia-test_container_partitions": 3,
+    "chromium-ardia-test_passwords_logins": 4,
+    "chromium-ardia-test_secret_reply": 6,
+    "chromium-ardia-test_reauth_linux": 5,
+    "chromium-ardia-test_passwords_replace": 9,
+    "patches-build-test_browser_lifetime": 2,
+    "ardiacore-linux-test_site_controls": 18,
+    "ardiacore-linux-test_tab_sleep": 8,
+    "chromium-ardia-test_passkey_defaults": 3,
+    "patches-build-test_linux_distro_packages": 4,
+    "ardiacore-linux-test_document_validation": 7,
+    "ardiacore-linux-test_page_commands": 14,
+    "chromium-ardia-test_linux_port": 2,
+    "ardiacore-desktop-test_desktop_layer-WebUIProcessPolicyTests": 5,
+    "ardiacore-desktop-test_desktop_layer-DesktopProfileOpsTests": 14,
+}
+shared_builds = {
+    "ardiacore-linux-test_document_close",
+    "ardiacore-linux-test_hand_off",
+    "ardiacore-linux-test_page_host_join",
+    "ardiacore-linux-test_page_state",
+}
+imports = {"ardiacore-linux-test_import", "ardiacore-linux-test_import_followups", "ardiacore-linux-test_import_zen"}
+
+split_classes = {"patches-build-test_linux_engine"}
+split_methods = shared_builds | imports | {
+    "ardiacore-linux-test_documents",
+    "ardiacore-linux-test_utility_close",
+    "ardiacore-linux-test_sync",
+    "chromium-ardia-test_cli_track_c",
+    "ardiacore-desktop-test_shared_ops",
+    "chromium-ardia-test_cli_media_lean",
+    "chromium-ardia-test_cli_agentic_track_b",
+    "chromium-ardia-test_cli_fastpaths",
+}
+
+def targets(kind, name, path):
+    if kind != "desktop" and name not in split_classes | split_methods:
+        return [path.name if kind in ("chromium", "patches") else path.stem]
     tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-    classes = [
-        node.name
-        for node in tree.body
-        if isinstance(node, ast.ClassDef)
-        and any(
+    result = []
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef) or not any(
             (isinstance(base, ast.Attribute) and base.attr == "TestCase")
-            or (isinstance(base, ast.Name) and base.id == "TestCase")
+            or (isinstance(base, ast.Name) and base.id in ("TestCase", "ImportFixture"))
             for base in node.bases
-        )
-    ]
-    if classes:
-        for name in classes:
-            print(f"{path.stem}.{name}")
+        ):
+            continue
+        target = f"{path.stem}.{node.name}"
+        if name in split_methods:
+            methods = [
+                f"{target}.{method.name}" for method in node.body
+                if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)) and method.name.startswith("test")
+            ]
+            result.extend(methods or [target])
+        else:
+            result.append(target)
+    return result or [path.stem]
+
+tasks = []
+import_methods = []
+for kind, prefix, directory in [
+    ("chromium", "chromium-ardia", "engine/chromium/src/chrome/browser/ardia/tests"),
+    ("patches", "patches-build", "engine/patches/build/tests"),
+    ("desktop", "ardiacore-desktop", "engine/ardiacore-desktop/tests"),
+    ("module", "ardiacore-linux", "engine/ardiacore-linux/tests"),
+]:
+    for path in sorted(pathlib.Path(directory).glob("test_*.py")):
+        name = f"{prefix}-{path.stem}"
+        methods = targets(kind, name, path)
+        if name in imports:
+            import_methods.extend(methods)
+            continue
+        if name in shared_builds:
+            tasks.append((kind, name, methods))
+            continue
+        for target in methods:
+            label = path.stem if target == path.name else target.replace(".", "-")
+            label = f"{prefix}-{label}"
+            if name in split_methods and name in weights:
+                weights[label] = weights[name] / len(methods)
+            tasks.append((kind, label, target))
+
+for i in range(min(2, len(import_methods))):
+    tasks.append(("module", f"ardiacore-linux-import-{i + 1}", import_methods[i::2]))
+
+def needs_toolchain(task):
+    return task[1] == "ardiacore-linux-test_live" or task[1].startswith("ardiacore-linux-test_sync-")
+
+bootstrap = pathlib.Path("engine/ardiacore-linux/tests/bootstrap.test.mjs")
+node_task = ("node", "ardiacore-linux-bootstrap", str(bootstrap)) if bootstrap.is_file() else None
+
+loads = [0] * shards
+buckets = [[] for _ in range(shards)]
+remaining = []
+
+if shards > 1:
+    pinned = [task for task in tasks if needs_toolchain(task)]
+    remaining = [task for task in tasks if not needs_toolchain(task)]
+    if pinned:
+        has_sync = any(task[2].split(".")[0] == "test_sync" for task in pinned)
+        loads[shards - 1] += 4 * (20 if has_sync else 15)
+        for task in pinned:
+            buckets[shards - 1].append(task)
+            loads[shards - 1] += weights.get(task[1], 2)
+else:
+    remaining = list(tasks)
+
+remaining.sort(key=lambda task: (-weights.get(task[1], 2), group_order[task[0]], task[1]))
+for task in remaining:
+    idx = min(range(shards), key=lambda i: (loads[i], i))
+    buckets[idx].append(task)
+    loads[idx] += weights.get(task[1], 2)
+
+if node_task is not None:
+    buckets[0].append(node_task)
+
+chosen = sorted(
+    buckets[shard - 1],
+    key=lambda task: (-weights.get(task[1], 2), group_order[task[0]], task[1]),
+)
+for kind, name, target in chosen:
+    if not isinstance(target, list):
+        print(f"{kind} {name} {target}")
+    elif sys.argv[3] == "1":
+        for method in target:
+            label = method.replace(".", "-")
+            print(f"{kind} ardiacore-linux-{label} {method}")
     else:
-        print(path.stem)
-' "$1"
+        print(kind, name, *target)
+' "$1" "$2" "$list_only"
 }
 
 if [ -n "$only" ]; then
@@ -111,52 +269,22 @@ if [ -n "$only" ]; then
   exit 0
 fi
 
-chromium_modules=""
-if [ -d engine/chromium/src/chrome/browser/ardia/tests ]; then
-  chromium_modules=$(cd engine/chromium/src/chrome/browser/ardia/tests && find . -maxdepth 1 -name 'test_*.py' -exec basename {} \; | sort | mine)
-fi
-patches_modules=""
-if [ -d engine/patches/build/tests ]; then
-  patches_modules=$(cd engine/patches/build/tests && find . -maxdepth 1 -name 'test_*.py' -exec basename {} \; | sort | mine)
-fi
-desktop_targets=""
-if [ -d engine/ardiacore-desktop/tests ]; then
-  desktop_targets=$(discover_desktop engine/ardiacore-desktop/tests | mine)
-fi
-modules=""
-if [ -d engine/ardiacore-linux/tests ]; then
-  modules=$(cd engine/ardiacore-linux/tests && find . -maxdepth 1 -name 'test_*.py' -exec basename {} .py \; | sort | mine)
-fi
-tasks() {
-  local module target
-  for module in $chromium_modules; do
-    printf 'chromium chromium-ardia-%s %s\n' "${module%.py}" "$module"
-  done
-  for module in $patches_modules; do
-    printf 'patches patches-build-%s %s\n' "${module%.py}" "$module"
-  done
-  for target in $desktop_targets; do
-    printf 'desktop ardiacore-desktop-%s %s\n' "${target//./-}" "$target"
-  done
-  if [ "$shard" -eq 1 ] && [ -f engine/ardiacore-linux/tests/bootstrap.test.mjs ]; then
-    printf 'node ardiacore-linux-bootstrap engine/ardiacore-linux/tests/bootstrap.test.mjs\n'
-  fi
-  for module in $modules; do
-    printf 'module ardiacore-linux-%s %s\n' "$module" "$module"
-  done
-}
-
+task_list=$(discover_shard_tasks "$shard" "$shards") || exit 1
 if [ "$list_only" = 1 ]; then
-  tasks
+  [ -z "$task_list" ] || printf '%s\n' "$task_list"
   exit 0
 fi
+
+chromium_modules=$(awk '$1 == "chromium" { print $3 }' <<<"$task_list")
+patches_modules=$(awk '$1 == "patches" { print $3 }' <<<"$task_list")
+desktop_targets=$(awk '$1 == "desktop" { print $3 }' <<<"$task_list")
+modules=$(awk '$1 == "module" { print $3 }' <<<"$task_list")
 
 [ -n "$logs" ] || logs=$(mktemp -d)
 mkdir -p "$logs"
 logs=$(cd "$logs" && pwd)
 failed=()
 started=$(date +%s)
-task_list=$(tasks)
 results=""
 if [ -n "$task_list" ]; then
   # shellcheck disable=SC2016
@@ -164,22 +292,27 @@ if [ -n "$task_list" ]; then
     logs=$1 kind=$2 name=$3 target=$4
     begun=$(date +%s)
     case "$kind" in
-      chromium) timeout 900 python3 -m unittest discover -s engine/chromium/src/chrome/browser/ardia/tests -p "$target" ;;
-      patches) timeout 900 python3 -m unittest discover -s engine/patches/build/tests -p "$target" ;;
+      chromium|patches)
+        dir=engine/patches/build/tests
+        if [ "$kind" = chromium ]; then dir=engine/chromium/src/chrome/browser/ardia/tests; fi
+        case "$target" in
+          *.py) timeout 900 python3 -m unittest discover -s "$dir" -p "$target" ;;
+          *) PYTHONPATH="$dir${PYTHONPATH:+:$PYTHONPATH}" timeout 900 python3 -m unittest "$target" ;;
+        esac ;;
       desktop) cd engine/ardiacore-desktop/tests && timeout 900 python3 -m unittest "$target" ;;
       node) timeout 900 node --test "$target" ;;
-      module) cd engine/ardiacore-linux/tests && timeout 600 python3 -m unittest "$target" ;;
+      module)
+        shift 3
+        cd engine/ardiacore-linux/tests && timeout 600 python3 -m unittest "$@" ;;
     esac >"$logs/$name.log" 2>&1
     status=$?
     echo "$status $kind $name $(( $(date +%s) - begun )) $(date +%s)"' sh "$logs")
 fi
 
-for name in $(awk '{ print $2 }' <<<"$task_list"); do
-  if ! awk -v name="$name" '$3 == name { found = 1 } END { exit !found }' <<<"$results"; then
-    echo "FAIL  $name reported no result, so it never ran or its runner died ($logs/$name.log)"
-    failed+=("$name")
-  fi
-done
+while read -r name; do
+  echo "FAIL  $name reported no result, so it never ran or its runner died ($logs/$name.log)"
+  failed+=("$name")
+done < <(awk 'NR == FNR { reported[$3] = 1; next } NF && !($2 in reported) { print $2 }' <(echo "$results") <(echo "$task_list"))
 
 while read -r status kind name seconds _; do
   [ -n "$status" ] || continue

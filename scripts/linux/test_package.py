@@ -307,6 +307,7 @@ class LinuxGpuiPackageTests(unittest.TestCase):
                 package.package(engine, app_lib, root / 'ardia.tar.xz', version='0.3.0', fast=True, flatpak_repo=root / 'flatpak-repo')
             self.assertEqual(export.call_args.args[1:], (root / 'flatpak-repo', '0.3.0'))
             self.assertEqual(export.call_args.kwargs['cpu'], 'x64')
+            self.assertTrue(export.call_args.kwargs['fast'])
             bundle.assert_not_called()
             with self.assertRaisesRegex(ValueError, 'needs --version'):
                 package.package(engine, app_lib, root / 'other.tar.xz', flatpak_repo=root / 'other-repo')
@@ -321,7 +322,12 @@ class LinuxGpuiPackageTests(unittest.TestCase):
             self.assertTrue((staged / 'lib/ardia/ardia').is_file())
             self.assertEqual((staged / 'lib/ardia/VERSION').read_text(), '0.3.0\n')
             destination = root / 'Ardia-0.3.0-linux-x64.tar.xz'
-            package.pack_staged(staged, destination, version='0.3.0', fast=True)
+            package.pack_staged(staged, destination, version='0.3.0', fast=True, ready_dir=root)
+            self.assertTrue((root / '.ready-tar.xz').exists())
+            with mock.patch.object(linux_formats, 'build_rpm', side_effect=ValueError('failed rpm')):
+                with self.assertRaisesRegex(ValueError, 'failed rpm'):
+                    package.pack_staged(staged, version='0.3.0', rpm=root / 'test.rpm', ready_dir=root)
+            self.assertFalse((root / '.ready-rpm').exists())
             self.assertTrue(destination.is_file())
             with tarfile.open(destination, 'r:xz') as archive:
                 names = set(archive.getnames())

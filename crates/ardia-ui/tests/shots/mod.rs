@@ -1,6 +1,7 @@
 mod command_bar;
 mod containers;
 mod copy_url;
+mod design_review;
 mod drag_and_drop;
 mod edge_reveal;
 mod favicons;
@@ -10,6 +11,7 @@ mod input;
 mod link_drop;
 mod little_ardia;
 mod media_pill;
+mod overlay_stage;
 mod plugin_tabs;
 mod plugins;
 mod settings;
@@ -279,6 +281,7 @@ pub fn main() {
         return;
     }
     let films: &[(&str, fn())] = &[
+        ("design-review", design_review::shoot),
         (
             "favicon-contrast",
             favicons::shoot_favicon_contrast_on_dark_and_tinted_sidebars,
@@ -287,6 +290,7 @@ pub fn main() {
             "sidebar-link-drop",
             link_drop::shoot_a_link_dropped_on_the_sidebar,
         ),
+        ("chrome-file-drop", link_drop::film_files_dropped_on_chrome),
         ("sidebar-text-size", sidebar_text::film_sidebar_text_sizes),
         (
             "little-ardia-app-link",
@@ -338,6 +342,7 @@ pub fn main() {
             copy_url::film_the_copy_url_hint_arriving,
         ),
         ("tab-speakers", tab_status::shoot_tab_speakers),
+        ("nested-fold", tab_motion::film_nested_fold),
         (
             "share-native-picker",
             site_controls::shoot_the_share_sheet_with_and_without_the_native_picker,
@@ -345,6 +350,10 @@ pub fn main() {
         (
             "settings-auto-hide",
             settings::shoot_the_auto_hide_tabs_row_in_settings,
+        ),
+        (
+            "settings-open-links-in-apps",
+            settings::shoot_the_open_links_in_apps_row_in_settings,
         ),
         (
             "settings-save-passwords",
@@ -513,6 +522,16 @@ pub fn main() {
         (
             "classic-strip-peek",
             edge_reveal::film_the_classic_strip_peeking_from_the_top_edge,
+        ),
+        ("overlay-top", overlay_stage::shoot_the_top_corner_overlays),
+        ("overlay-centre", overlay_stage::shoot_the_centred_overlays),
+        (
+            "overlay-film",
+            overlay_stage::film_overlays_arriving_and_leaving,
+        ),
+        (
+            "overlay-split-film",
+            overlay_stage::film_handoffs_in_both_split_panes,
         ),
         (
             "middle-click-autoscroll-settings",

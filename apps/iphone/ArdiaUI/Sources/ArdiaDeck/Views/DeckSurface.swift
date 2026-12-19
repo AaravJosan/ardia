@@ -110,12 +110,9 @@ struct DeckSurface: View {
     deck.press(nil)
     let scroll = CGFloat(deck.scroll.value)
     let tabs = deck.tabs
-    for index in stride(from: tabs.count - 1, through: 0, by: -1) {
-      let relative = CGFloat(index) - scroll
-      if geometry.closeHit(relative, isLast: index == tabs.count - 1, at: location), index == deck.focusedIndex {
-        actions.close(tabs[index])
-        return
-      }
+    if let index = geometry.closeIndex(at: location, count: tabs.count, scroll: scroll) {
+      actions.close(tabs[index])
+      return
     }
     guard let index = geometry.cardIndex(at: location, count: tabs.count, scroll: scroll) else { return }
     actions.open(tabs[index], geometry.cardFrame(CGFloat(index) - scroll))
@@ -166,13 +163,14 @@ private struct DeckSurfaceBackdrop: View {
   }
 
   var body: some View {
+    let activeLook = deck.snapshot.currentSpace?.look ?? app.spaceLook
     ZStack {
-      DeckBackdrop(look: app.spaceLook, incognito: false)
+      DeckBackdrop(look: activeLook, incognito: false)
       if let neighbour = Self.neighbourIndex(deck: deck, shift: shift) {
         DeckBackdrop(look: deck.snapshot.spaces[neighbour].look, incognito: false)
           .opacity(SpacePaging.revealed(shift: shift, width: geometry.width))
       }
-      DeckBackdrop(look: app.spaceLook, incognito: true)
+      DeckBackdrop(look: activeLook, incognito: true)
         .opacity(incognito ? 1 : 0)
     }
   }
