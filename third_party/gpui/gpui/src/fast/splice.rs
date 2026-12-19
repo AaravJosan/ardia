@@ -394,7 +394,7 @@ impl Window {
         let mut index = previous + 1;
         while index <= previous + record.nested {
             let nested = &records[index];
-            if self.nested_record_needs_rebuild(nested, false, cx) {
+            if self.nested_record_needs_rebuild(nested, nested.cached, cx) {
                 if nested.rebuild.is_none()
                     || nested.layout.is_none()
                     || !matches!(nested.paint, PaintStatus::Painted { .. })

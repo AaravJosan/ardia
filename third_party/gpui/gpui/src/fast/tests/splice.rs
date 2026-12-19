@@ -1394,7 +1394,10 @@ mod around_cached_parts {
     }
 
     fn notify_part(root: &Entity<Root>, index: usize, cx: &mut VisualTestContext) {
-        let part = root.read_with(cx, |root, _| root.parts[index].clone());
+        let (part, renders) = root.read_with(cx, |root, _| {
+            (root.parts[index].clone(), root.renders.clone())
+        });
+        let before = renders.get();
         for value in 1..=3 {
             part.update(cx, |part, cx| {
                 part.value = 0x200 + value;
@@ -1405,20 +1408,20 @@ mod around_cached_parts {
                 drawn.contains(&Some(Hsla::from(rgb(0x200 + value)))),
                 "the part shows {value}"
             );
+            assert_eq!(
+                renders.get(),
+                before,
+                "root redraw after part {index} showed {value}"
+            );
         }
     }
 
     #[crate::test]
     fn the_parts_writes_while_drawn_are_part_of_drawing_the_root(cx: &mut TestAppContext) {
-        let (root, renders, cx) = open(cx, &[0x100, 0x200], None, true);
-        let before = renders.get();
+        let (root, _, cx) = open(cx, &[0x100, 0x200], None, true);
+        let before = root.read_with(cx, |root, _| root.parts_drawn);
         notify_part(&root, 1, cx);
-        assert_eq!(
-            renders.get(),
-            before,
-            "the root is drawn from last frame around the part"
-        );
-        assert!(root.read_with(cx, |root, _| root.parts_drawn) > 3);
+        assert_eq!(root.read_with(cx, |root, _| root.parts_drawn), before + 3);
     }
 
     #[crate::test]
