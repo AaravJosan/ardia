@@ -1,16 +1,6 @@
-import pathlib
 import re
 import unittest
-
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-REPO = ROOT.parents[1]
-LINUX = ROOT / 'src/ardia/linux'
-DESKTOP = REPO / 'engine/ardiacore-desktop/src/ardia/desktop'
-
-
-def body(source, signature):
-    start = source.index(signature)
-    return source[start:source.index('\n  }\n', start)]
+from support import LINUX, DESKTOP, inline_body as body
 
 
 def top_body(source, signature):
@@ -54,10 +44,9 @@ class AppExtensionViewTests(unittest.TestCase):
                 hook = re.split(r'\n    (?:hooks\.|return hooks;)', hooks[start:], maxsplit=1)[0]
                 self.assertLess(hook.index(f'ardia::{helper}('),
                                 hook.index('host->NoteExtensionViewBrowser(host->BrowserOf(contents))'))
-        shown = body(self.host, 'Browser* ShownBrowserIn(')
-        self.assertLess(shown.index('extension_view_browsers_.find(window_handle)'),
-                        shown.index('for (const auto& [browser, hosted] : hosted_)'))
-        self.assertIn('acted->second->GetProfile() == profile', shown)
+        finish = body(self.host, 'void FinishOpenExtensionView(')
+        self.assertIn('BrowserOf(FindTab(source))', finish)
+        self.assertIn('kind == AppExtensionViewKind::kPopup', finish)
         closed = body(self.host, 'void OnBrowserClosed(')
         self.assertIn('extension_view_browsers_', closed)
         self.assertIn('extension_view_browsers_.erase(window_handle)', body(self.host, 'void DetachWindow('))

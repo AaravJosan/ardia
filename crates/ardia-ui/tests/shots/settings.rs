@@ -61,6 +61,38 @@ pub(super) fn shoot_the_auto_hide_tabs_row_in_settings() {
     }
 }
 
+fn reveal_setting(shot: &mut Shot, id: &str) {
+    shot.cx
+        .update_window(shot.handle, |root, _, cx| {
+            root.downcast::<ardia_ui::settings::SettingsWindowView>()
+                .expect("the settings view")
+                .update(cx, |view, cx| view.reveal(id, cx));
+        })
+        .expect("the window is open");
+    shot.settle();
+}
+
+pub(super) fn shoot_the_open_links_in_apps_row_in_settings() {
+    for dark in [false, true] {
+        let mut shot = Shot::settings(
+            Pane::Tabs,
+            SettingsPatch::new().set("appearance", if dark { "dark" } else { "light" }),
+            |_| {},
+        );
+        reveal_setting(&mut shot, "tabs.openLinksInApps");
+        let (top, height) = reveal(&mut shot, "setting:tabs.openLinksInApps");
+        shot.save(
+            if dark {
+                "settings-open-links-in-apps-dark"
+            } else {
+                "settings-open-links-in-apps-light"
+            },
+            top.saturating_sub(120),
+            height + 240,
+        );
+    }
+}
+
 pub(super) fn shoot_the_import_window_for_a_browser_without_data() {
     let listed = |id: &str, name: &str| ardia_ui::host_data::ImportBrowser {
         id: id.into(),
@@ -145,17 +177,7 @@ pub(super) fn shoot_the_save_passwords_note_in_settings() {
                 );
             },
         );
-        shot.cx
-            .update_window(shot.handle, |root, _, cx| {
-                let view = root
-                    .downcast::<ardia_ui::settings::SettingsWindowView>()
-                    .expect("the settings view");
-                view.update(cx, |view, cx| {
-                    view.reveal("profiles.offerToSavePasswords", cx)
-                });
-            })
-            .expect("the window is open");
-        shot.settle();
+        reveal_setting(&mut shot, "profiles.offerToSavePasswords");
         shot.save(&format!("settings-save-passwords-{appearance}"), 0, 2000);
     }
 }
