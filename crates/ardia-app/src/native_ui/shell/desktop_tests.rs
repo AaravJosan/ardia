@@ -40,6 +40,15 @@ mod unix {
     use super::super::{Trashed, os};
     use futures::executor::block_on;
 
+    fn folder_opener(exit: &str) -> Option<std::process::Child> {
+        Some(
+            std::process::Command::new("/bin/sh")
+                .args(["-c", exit])
+                .spawn()
+                .unwrap(),
+        )
+    }
+
     #[test]
     fn a_file_manager_can_select_one_item_without_any_command_line_helper() {
         use oo7::zbus;
@@ -72,7 +81,7 @@ mod unix {
         let dir = tempfile::tempdir().expect("dir");
         let item = dir.path().join("a #1, café 50%.txt");
         std::fs::write(&item, "x").expect("item");
-        let shown = os::reveal_with(&item, connect().build(), |_| false);
+        let shown = os::reveal_with(&item, connect().build(), |_| None);
         assert!(block_on(shown));
         let (uris, startup_id) = rx.try_recv().expect("ShowItems");
         let folder = super::super::freedesktop::file_uri(dir.path().as_os_str().as_encoded_bytes());
@@ -82,7 +91,7 @@ mod unix {
         );
         assert!(startup_id.is_empty());
 
-        drop(os::reveal_with(&item, connect().build(), |_| false));
+        drop(os::reveal_with(&item, connect().build(), |_| None));
         let detached = rx
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("ShowItems without a waiter");
@@ -90,11 +99,12 @@ mod unix {
 
         let refused = dir.path().join("refused");
         std::fs::write(&refused, "x").expect("item");
-        let shown = os::reveal_with(&refused, connect().build(), |_| false);
+        let shown = os::reveal_with(&refused, connect().build(), |_| None);
         assert!(!block_on(shown));
         let expected = dir.path().to_owned();
         let fallback = os::reveal_with(&refused, connect().build(), move |folder| {
-            folder == expected
+            assert_eq!(folder, expected);
+            folder_opener("exit 0")
         });
         assert!(block_on(fallback));
     }
@@ -104,14 +114,17 @@ mod unix {
         let dir = tempfile::tempdir().expect("dir");
         let item = dir.path().join("file.txt");
         std::fs::write(&item, "x").expect("item");
-        for opened in [false, true] {
+        for (exit, opened) in [("exit 4", false), ("exit 0", true)] {
             let offline = std::future::ready(Err(oo7::zbus::Error::Failure("offline".into())));
             let expected = dir.path().to_owned();
-            let shown = os::reveal_with(&item, offline, move |folder| folder == expected && opened);
+            let shown = os::reveal_with(&item, offline, move |folder| {
+                assert_eq!(folder, expected);
+                folder_opener(exit)
+            });
             assert_eq!(block_on(shown), opened);
         }
         let offline = std::future::ready(Err(oo7::zbus::Error::Failure("offline".into())));
-        let shown = os::reveal_with(&item.join("missing"), offline, |_| true);
+        let shown = os::reveal_with(&item.join("missing"), offline, |_| folder_opener("exit 0"));
         assert!(!block_on(shown));
     }
 

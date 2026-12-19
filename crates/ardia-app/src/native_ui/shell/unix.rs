@@ -1,6 +1,6 @@
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use oo7::zbus;
 
@@ -230,23 +230,14 @@ pub(super) fn trash_with(
     }
 }
 
-fn xdg_open(path: &Path) -> bool {
+fn xdg_open(path: &Path) -> Option<Child> {
     let Some(opener) = tool("xdg-open") else {
         log::info!("xdg-open isn't installed, so a file couldn't be opened");
-        return false;
+        return None;
     };
-    let mut command = quiet(&opener);
-    command.arg(path);
-    match crate::spawn::spawn(&mut command) {
-        Ok(child) => {
-            super::helpers::reap_later("open-file", child);
-            true
-        }
-        Err(problem) => {
-            log::warn!("couldn't open a file: {problem}");
-            false
-        }
-    }
+    crate::spawn::spawn(quiet(&opener).arg(path))
+        .inspect_err(|problem| log::warn!("couldn't open a file: {problem}"))
+        .ok()
 }
 
 pub fn open_file(path: &Path) -> super::Opening {
@@ -254,7 +245,11 @@ pub fn open_file(path: &Path) -> super::Opening {
 }
 
 pub(super) fn open(path: &Path) -> bool {
-    xdg_open(path)
+    let Some(child) = xdg_open(path) else {
+        return false;
+    };
+    super::helpers::reap_later("open-file", child);
+    true
 }
 
 pub fn reveal(path: &Path) -> super::Opening {
@@ -264,7 +259,7 @@ pub fn reveal(path: &Path) -> super::Opening {
 pub(super) fn reveal_with(
     path: &Path,
     bus: impl Future<Output = zbus::Result<zbus::Connection>> + Send + 'static,
-    open_folder: impl FnOnce(&Path) -> bool + Send + 'static,
+    open_folder: impl FnOnce(&Path) -> Option<Child> + Send + 'static,
 ) -> super::Opening {
     let path = path.to_path_buf();
     let (answer, reply) = futures::channel::oneshot::channel();
@@ -280,7 +275,17 @@ pub(super) fn reveal_with(
     {
         log::warn!("couldn't start the reveal worker: {error}");
     }
-    Box::pin(async move { reply.await.unwrap_or(false) })
+    Box::pin(futures_lite::future::or(
+        async move { reply.await.unwrap_or(false) },
+        async {
+            let _ = crate::counted::sleep_under(
+                "reveal-timeout",
+                crate::native_ui::shell::REVEAL_TIMEOUT,
+            )
+            .await;
+            false
+        },
+    ))
 }
 
 fn show_items(path: &Path, bus: impl Future<Output = zbus::Result<zbus::Connection>>) -> bool {
@@ -311,8 +316,9 @@ fn show_items(path: &Path, bus: impl Future<Output = zbus::Result<zbus::Connecti
     }))
 }
 
-fn open_parent(path: &Path, open_folder: impl FnOnce(&Path) -> bool) -> bool {
+fn open_parent(path: &Path, open_folder: impl FnOnce(&Path) -> Option<Child>) -> bool {
     path.parent()
         .filter(|folder| folder.is_dir())
-        .is_some_and(open_folder)
+        .and_then(open_folder)
+        .is_some_and(|mut child| child.wait().is_ok_and(|status| status.success()))
 }

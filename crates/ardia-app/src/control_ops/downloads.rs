@@ -352,7 +352,7 @@ fn download_params() -> Value {
 }
 
 const REVEAL_WAIT: std::time::Duration =
-    crate::native_ui::shell::FILE_MANAGER_TIMEOUT.saturating_add(std::time::Duration::from_secs(5));
+    crate::native_ui::shell::REVEAL_TIMEOUT.saturating_add(std::time::Duration::from_secs(1));
 
 pub const METHODS: &[SocketMethod] = &[
     method! {
@@ -441,7 +441,7 @@ mod tests {
         assert!(
             method
                 .wait
-                .is_some_and(|wait| wait > crate::native_ui::shell::FILE_MANAGER_TIMEOUT)
+                .is_some_and(|wait| wait > crate::native_ui::shell::REVEAL_TIMEOUT)
         );
     }
 
