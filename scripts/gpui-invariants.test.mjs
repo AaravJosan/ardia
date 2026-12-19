@@ -1131,8 +1131,14 @@ test("a page-started or adopted-popup WebKit navigation waits for the content-ru
   assert.ok(decide, "decide_navigation is missing");
   const bypass = decide.match(pageDecisionBypass);
   assert.ok(!bypass, `decide_navigation allows a main-frame navigation before the content rules attach: ${bypass?.[0]}`);
-  assert.match(decide, /\bif\s+sent_by_browser\s*\{\s*settle\s*\(\s*FirstLoadOutcome::Loaded\s*\)\s*;?\s*\}\s*else\s*\{\s*queue_page_decision\s*\(\s*delegate\s*,\s*settle\s*\)/,
-    "hold every main-frame decision the browser did not send itself with queue_page_decision");
+  assert.match(decide, /\bparks_until_adopted\s*\(\s*&url\s*,\s*bound\s*\)[^]*?\bheld_decisions\b/,
+    "park an unadopted popup's web navigation with parks_until_adopted until adoption binds it");
+  assert.match(decide, /\blet\s+allow_now\s*=\s*!\s*waits_for_rules\s*\(\s*&url\s*\)\s*\|\|\s*sent_by_browser\s*\(\s*delegate\s*,\s*&url\s*\)\s*;/,
+    "only about: URLs and requests the browser sent itself may skip the content-rules gate");
+  assert.match(decide, /\bif\s+allow_now\s*\{\s*settle\s*\(\s*FirstLoadOutcome::Loaded\s*\)\s*;?\s*\}\s*else\s*\{\s*queue_page_decision\s*\(\s*delegate\s*,\s*settle\s*\)/,
+    "hold every other main-frame decision with queue_page_decision");
+  const aboutCheck = decide.match(/\bstarts_with\s*\(|to_ascii_lowercase/);
+  assert.ok(!aboutCheck, `decide_navigation must route about: URLs only through waits_for_rules: ${aboutCheck?.[0]}`);
   const settle = functionBody(navigation, "settle_page_decision");
   assert.ok(settle, "settle_page_decision is missing");
   assert.match(settle, /\(\s*FirstLoadOutcome::Loaded\s*,\s*Some\s*\(\s*web\s*\)\s*\)\s*=[^;]*else\s*\{\s*return\s+answer\s*\.\s*give\s*\(\s*WKNavigationActionPolicy::Cancel\s*\)/,

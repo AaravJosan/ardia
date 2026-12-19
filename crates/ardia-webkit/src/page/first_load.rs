@@ -129,6 +129,14 @@ fn next_ticket() -> u64 {
     })
 }
 
+pub fn waits_for_rules(url: &str) -> bool {
+    !url.to_ascii_lowercase().starts_with("about:")
+}
+
+pub fn parks_until_adopted(url: &str, bound: bool) -> bool {
+    !bound && waits_for_rules(url)
+}
+
 pub fn same_request(sent: &str, asked: &str) -> bool {
     sent.trim_end_matches('/') == asked.trim_end_matches('/')
 }

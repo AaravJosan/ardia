@@ -16,6 +16,8 @@ type Log<T> = Rc<RefCell<Vec<T>>>;
 struct Tab {
     slot: FirstLoadSlot,
     closed: Cell<bool>,
+    unadopted: Cell<bool>,
+    parked: RefCell<Vec<String>>,
     own: RefCell<OwnNavigations<String>>,
     sent: Log<String>,
 }
@@ -24,7 +26,7 @@ struct Deciding(Rc<Tab>);
 
 impl PageNavigationTarget for Deciding {
     fn owned(&self) -> bool {
-        !self.0.closed.get()
+        !self.0.closed.get() && !self.0.unadopted.get()
     }
 
     fn take_held(&self, ticket: u64) -> Option<PageHold> {
@@ -133,12 +135,36 @@ impl World {
         self.tab().slot.disarm();
     }
 
+    fn popup() -> Self {
+        let world = Self::new();
+        world.tab().unadopted.set(true);
+        world
+    }
+
+    fn adopt(&self) {
+        let tab = self.tab();
+        tab.unadopted.set(false);
+        let parked = std::mem::take(&mut *tab.parked.borrow_mut());
+        for url in parked {
+            self.page_navigates(&url);
+        }
+    }
+
+    fn parked(&self) -> Vec<String> {
+        self.tab().parked.borrow().clone()
+    }
+
     fn page_navigates(&self, url: &str) {
         let tab = self.tab();
-        let browser = !tab
-            .own
-            .borrow_mut()
-            .started_by_page(|sent| same_request(sent, url));
+        if parks_until_adopted(url, !tab.unadopted.get()) {
+            tab.parked.borrow_mut().push(url.to_owned());
+            return;
+        }
+        let browser = !waits_for_rules(url)
+            || !tab
+                .own
+                .borrow_mut()
+                .started_by_page(|sent| same_request(sent, url));
         let seen = self.answers.clone();
         let rules = self.rules.clone();
         let name = url.to_owned();
@@ -336,6 +362,75 @@ fn the_browsers_own_request_skips_the_second_wait_but_the_page_still_waits() {
     );
     world.rules.attach();
     assert_eq!(world.answers()[1], (TYPED.to_owned(), Policy::Allow));
+}
+
+const BLANK: &str = "about:blank";
+
+#[test]
+fn about_blank_on_a_live_unadopted_popup_is_allowed_at_once_while_the_rules_compile() {
+    let world = World::popup();
+    world.page_navigates(BLANK);
+    assert_eq!(world.answers(), said(&[(BLANK, Policy::Allow)]));
+    assert!(!world.holding());
+    world.rules.attach();
+    world.adopt();
+    assert_eq!(world.answers(), said(&[(BLANK, Policy::Allow)]));
+}
+
+#[test]
+fn about_blank_on_a_live_unadopted_popup_is_allowed_at_once_when_the_rules_are_attached() {
+    let world = World::popup();
+    world.rules.attach();
+    world.page_navigates(BLANK);
+    assert_eq!(world.answers(), said(&[(BLANK, Policy::Allow)]));
+}
+
+#[test]
+fn about_blank_on_an_unadopted_popup_dropped_before_the_rules_is_answered_once() {
+    let world = World::popup();
+    world.page_navigates(BLANK);
+    world.free();
+    world.rules.attach();
+    assert_eq!(world.answers(), said(&[(BLANK, Policy::Allow)]));
+}
+
+#[test]
+fn a_web_navigation_on_an_unadopted_popup_parks_then_waits_for_the_rules_after_adoption() {
+    let world = World::popup();
+    world.page_navigates(LINK);
+    assert_eq!(world.parked(), vec![LINK.to_owned()]);
+    world.rules.cap();
+    assert!(
+        world.answers().is_empty(),
+        "a parked decision answered before adoption"
+    );
+    world.adopt();
+    assert!(
+        world.answers().is_empty(),
+        "an adopted decision skipped the rules"
+    );
+    world.rules.attach();
+    assert_eq!(world.answers(), said(&[(LINK, Policy::Allow)]));
+}
+
+#[test]
+fn only_about_urls_skip_the_rules_and_only_unbound_web_urls_park() {
+    for url in [BLANK, "about:srcdoc", "ABOUT:blank"] {
+        assert!(!waits_for_rules(url), "{url}");
+        assert!(!parks_until_adopted(url, false), "{url}");
+    }
+    for url in [
+        LINK,
+        "http://example.com/",
+        "data:text/html,x",
+        "blob:https://example.com/id",
+        "file:///tmp/a.html",
+        "https://example.com/about:blank",
+    ] {
+        assert!(waits_for_rules(url), "{url}");
+        assert!(parks_until_adopted(url, false), "{url}");
+        assert!(!parks_until_adopted(url, true), "{url}");
+    }
 }
 
 #[test]

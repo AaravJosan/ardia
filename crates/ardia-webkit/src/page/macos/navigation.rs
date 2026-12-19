@@ -168,9 +168,9 @@ pub(super) fn decide_navigation(
     preferences: &WKWebpagePreferences,
     handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy, NonNull<WKWebpagePreferences>)>,
 ) {
-    if delegate.ivars().tab.borrow().is_none()
-        && let Some(url) = main_frame_url(action)
-        && !url.to_ascii_lowercase().starts_with("about:")
+    let bound = delegate.ivars().tab.borrow().is_some();
+    if let Some(url) = main_frame_url(action)
+        && parks_until_adopted(&url, bound)
     {
         delegate
             .ivars()
@@ -210,7 +210,7 @@ pub(super) fn decide_navigation(
     if crate::site_gate::gate_origin(&profile, &url, current.as_deref()).is_some() {
         delegate.ivars().site_data_navigation.take();
     }
-    let sent_by_browser = sent_by_browser(delegate, &url);
+    let allow_now = !waits_for_rules(&url) || sent_by_browser(delegate, &url);
     let settle = settle_page_decision(
         PageDecision {
             web: Weak::from_retained(&web.retain()),
@@ -222,7 +222,7 @@ pub(super) fn decide_navigation(
         },
         answer,
     );
-    if sent_by_browser {
+    if allow_now {
         settle(FirstLoadOutcome::Loaded);
     } else {
         queue_page_decision(delegate, settle);
