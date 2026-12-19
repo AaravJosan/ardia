@@ -204,3 +204,17 @@ fn a_default_preview_rendered_before_a_restyle_is_dropped() {
     assert!(RESTYLED.cached(("default", 0)).is_none());
     assert!(RESTYLED.cached((VARIANTS[1].id, 0)).is_some());
 }
+
+#[test]
+fn a_default_preview_cannot_land_after_a_restyle_that_raced_its_store() {
+    static RACED: Previews = Previews::new(tiny_preview);
+    let epoch = RACED.default_epoch().expect("epoch");
+    RACED.clear_default();
+    let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, vec![2]));
+    assert!(!RACED.store(("default", 0), epoch, Arc::clone(&image)));
+    assert!(RACED.cached(("default", 0)).is_none());
+    assert!(RACED.store((VARIANTS[1].id, 0), epoch, image));
+    let fresh = RACED.default_epoch().expect("epoch");
+    let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, vec![3]));
+    assert!(RACED.store(("default", 0), fresh, image));
+}

@@ -153,10 +153,14 @@ struct PreviewQueue {
     running: bool,
 }
 
+struct PreviewImages {
+    by_key: BTreeMap<PreviewKey, Arc<gpui::Image>>,
+    default_epoch: u64,
+}
+
 struct Previews {
-    images: Mutex<BTreeMap<PreviewKey, Arc<gpui::Image>>>,
+    images: Mutex<PreviewImages>,
     queue: Mutex<PreviewQueue>,
-    default_epoch: AtomicU64,
     render: Render,
 }
 
@@ -172,19 +176,36 @@ fn key_of(variant: &'static Variant) -> PreviewKey {
 impl Previews {
     const fn new(render: Render) -> Self {
         Previews {
-            images: Mutex::new(BTreeMap::new()),
+            images: Mutex::new(PreviewImages {
+                by_key: BTreeMap::new(),
+                default_epoch: 0,
+            }),
             queue: Mutex::new(PreviewQueue {
                 wanted: Vec::new(),
                 ready: Vec::new(),
                 running: false,
             }),
-            default_epoch: AtomicU64::new(0),
             render,
         }
     }
 
     fn cached(&self, key: PreviewKey) -> Option<Arc<gpui::Image>> {
-        self.images.lock().ok()?.get(&key).cloned()
+        self.images.lock().ok()?.by_key.get(&key).cloned()
+    }
+
+    fn default_epoch(&self) -> Option<u64> {
+        Some(self.images.lock().ok()?.default_epoch)
+    }
+
+    fn store(&self, key: PreviewKey, epoch: u64, image: Arc<gpui::Image>) -> bool {
+        let Ok(mut images) = self.images.lock() else {
+            return false;
+        };
+        if key.0 == "default" && images.default_epoch != epoch {
+            return false;
+        }
+        images.by_key.entry(key).or_insert(image);
+        true
     }
 
     fn choices(&'static self, ready: Ready) -> Vec<ardia_ui::AppIconChoice> {
@@ -212,9 +233,9 @@ impl Previews {
     }
 
     fn clear_default(&self) {
-        self.default_epoch.fetch_add(1, Ordering::AcqRel);
         if let Ok(mut images) = self.images.lock() {
-            images.retain(|(id, _), _| *id != "default");
+            images.default_epoch = images.default_epoch.wrapping_add(1);
+            images.by_key.retain(|(id, _), _| *id != "default");
         }
     }
 
@@ -261,13 +282,11 @@ impl Previews {
                 if self.cached(key).is_some() {
                     continue;
                 }
-                let epoch = self.default_epoch.load(Ordering::Acquire);
+                let Some(epoch) = self.default_epoch() else {
+                    continue;
+                };
                 let image = (self.render)(variant, bits);
-                let current = variant.artwork.is_some()
-                    || self.default_epoch.load(Ordering::Acquire) == epoch;
-                if current && let Ok(mut images) = self.images.lock() {
-                    images.entry(key).or_insert(image);
-                }
+                self.store(key, epoch, image);
             }
         }
     }

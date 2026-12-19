@@ -150,45 +150,76 @@ type DecodedLogo = (u64, Option<CFRetained<CGImage>>);
 static DECODED_LOGOS: crate::control_scope::PerScope<Vec<DecodedLogo>> =
     crate::control_scope::PerScope::new();
 
-fn decoded_logo(icon: &gpui::Image) -> PreparedImage<CFRetained<CGImage>> {
-    DECODED_LOGOS.with(|logos| {
-        logos
-            .iter()
-            .find(|(id, _)| *id == icon.id())
-            .map_or(PreparedImage::Pending, |(_, pixels)| {
-                PreparedImage::known(pixels.clone())
-            })
-    })
+pub struct MenuArt(Vec<DecodedLogo>);
+
+thread_local! {
+    static MENU_ART: RefCell<Vec<DecodedLogo>> = const { RefCell::new(Vec::new()) };
 }
 
-fn undecoded_logos(items: &[NativeMenuItem], found: &mut Vec<Arc<gpui::Image>>) {
+pub fn with_menu_art<R>(art: Option<MenuArt>, build: impl FnOnce() -> R) -> R {
+    let Some(MenuArt(logos)) = art else {
+        return build();
+    };
+    let outer = MENU_ART.with(|held| held.replace(logos));
+    let built = build();
+    MENU_ART.with(|held| *held.borrow_mut() = outer);
+    built
+}
+
+fn find_logo(logos: &[DecodedLogo], icon: &gpui::Image) -> Option<DecodedLogo> {
+    logos.iter().find(|(id, _)| *id == icon.id()).cloned()
+}
+
+fn decoded_logo(icon: &gpui::Image) -> PreparedImage<CFRetained<CGImage>> {
+    MENU_ART
+        .with(|held| find_logo(&held.borrow(), icon))
+        .or_else(|| DECODED_LOGOS.with(|logos| find_logo(logos, icon)))
+        .map_or(PreparedImage::Pending, |(_, pixels)| {
+            PreparedImage::known(pixels)
+        })
+}
+
+fn menu_logos(items: &[NativeMenuItem], found: &mut Vec<Arc<gpui::Image>>) {
     for item in items {
         if let Some(icon) = &item.image
-            && matches!(decoded_logo(icon), PreparedImage::Pending)
+            && found.iter().all(|seen| seen.id() != icon.id())
         {
             found.push(Arc::clone(icon));
         }
-        undecoded_logos(&item.children, found);
+        menu_logos(&item.children, found);
     }
 }
 
-fn decode_logos(icons: Vec<Arc<gpui::Image>>) {
-    for icon in icons {
-        let pixels = image::load_from_memory(icon.bytes())
-            .ok()
-            .and_then(|decoded| premultiplied_image(decoded.into_rgba8()));
-        DECODED_LOGOS.with(|logos| {
-            logos.retain(|(id, _)| *id != icon.id());
-            logos.truncate(DECODED_LOGOS_KEPT - 1);
-            logos.insert(0, (icon.id(), pixels));
-        });
-    }
+fn decode_logos(icons: Vec<Arc<gpui::Image>>) -> MenuArt {
+    let batch = icons
+        .iter()
+        .map(
+            |icon| match DECODED_LOGOS.with(|logos| find_logo(logos, icon)) {
+                Some(known) => known,
+                None => {
+                    let pixels = image::load_from_memory(icon.bytes())
+                        .ok()
+                        .and_then(|decoded| premultiplied_image(decoded.into_rgba8()));
+                    DECODED_LOGOS.with(|logos| {
+                        logos.retain(|(id, _)| *id != icon.id());
+                        logos.truncate(DECODED_LOGOS_KEPT - 1);
+                        logos.insert(0, (icon.id(), pixels.clone()));
+                    });
+                    (icon.id(), pixels)
+                }
+            },
+        )
+        .collect();
+    MenuArt(batch)
 }
 
-pub fn prepare_menu_art(items: &[NativeMenuItem]) -> Option<Box<dyn FnOnce() + Send>> {
+pub fn prepare_menu_art(items: &[NativeMenuItem]) -> Option<Box<dyn FnOnce() -> MenuArt + Send>> {
     let mut icons = Vec::new();
-    undecoded_logos(items, &mut icons);
-    (!icons.is_empty()).then(|| Box::new(move || decode_logos(icons)) as Box<dyn FnOnce() + Send>)
+    menu_logos(items, &mut icons);
+    icons
+        .iter()
+        .any(|icon| matches!(decoded_logo(icon), PreparedImage::Pending))
+        .then(|| Box::new(move || decode_logos(icons)) as Box<dyn FnOnce() -> MenuArt + Send>)
 }
 
 fn menu_image(item: &NativeMenuItem) -> Option<Retained<NSImage>> {
@@ -227,12 +258,32 @@ fn logo_item() -> NativeMenuItem {
 fn the_menu_fits_a_logo_without_stretching_it() {
     let item = logo_item();
     let decode = prepare_menu_art(std::slice::from_ref(&item));
-    std::thread::spawn(decode.expect("a cold logo needs decoding"))
+    let art = std::thread::spawn(decode.expect("a cold logo needs decoding"))
         .join()
         .expect("decoded");
-    assert!(prepare_menu_art(std::slice::from_ref(&item)).is_none());
-    let image = menu_image(&item).expect("menu image");
+    let image = with_menu_art(Some(art), || menu_image(&item)).expect("menu image");
     assert_eq!(image.size(), NSSize::new(16., 8.));
+}
+
+#[test]
+fn a_menu_with_more_logos_than_the_cache_keeps_every_prepared_logo() {
+    let items: Vec<NativeMenuItem> = (0..DECODED_LOGOS_KEPT + 8)
+        .map(|index| {
+            let mut item = NativeMenuItem::new(&format!("extension:{index}"), "Logo", "puzzlepiece.extension");
+            item.image = ardia_ui::primitives::favicon::encoded_data_uri(&format!(
+                "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='16'><rect width='32' height='16' fill='%23{index:06x}'/></svg>"
+            ));
+            item
+        })
+        .collect();
+    let decode = prepare_menu_art(&items).expect("cold logos need decoding");
+    let art = std::thread::spawn(decode).join().expect("decoded");
+    with_menu_art(Some(art), || {
+        for item in &items {
+            let image = menu_image(item).expect("menu image");
+            assert_eq!(image.size(), NSSize::new(16., 8.), "{}", item.id);
+        }
+    });
 }
 
 #[test]

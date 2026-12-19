@@ -42,16 +42,19 @@ impl AppCoordinator {
             )
         });
         self.spawn_under(crate::counted::token(), async move {
-            if let Some(art) = art {
-                let _ = art.await;
-            }
-            crate::popup_host::popup_menu(
-                &items,
-                bounds,
-                Box::new(move |chosen| {
-                    let _ = answer.send(chosen);
-                }),
-            );
+            let art = match art {
+                Some(art) => art.await.ok(),
+                None => None,
+            };
+            crate::native_ui::platform::with_menu_art(art, || {
+                crate::popup_host::popup_menu(
+                    &items,
+                    bounds,
+                    Box::new(move |chosen| {
+                        let _ = answer.send(chosen);
+                    }),
+                );
+            });
         });
         reply
     }

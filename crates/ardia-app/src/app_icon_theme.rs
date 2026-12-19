@@ -124,10 +124,6 @@ pub(crate) fn active_theme_bits() -> u64 {
     with_active_theme(|slot| slot.load(Ordering::Acquire))
 }
 
-fn active_theme_key() -> Option<WinterIconThemeKey> {
-    unpack_theme(active_theme_bits())
-}
-
 pub(crate) fn theme_override_for(
     saved: &'static str,
     theme: Option<&str>,
@@ -147,7 +143,7 @@ pub(crate) fn active_theme_override() -> Option<WinterIconThemeKey> {
         crate::app_icon_choice::current(),
         platform_icon_theme().as_deref(),
         platform_bundle_icon_name().as_deref(),
-        active_theme_key(),
+        unpack_theme(active_theme_bits()),
     )
 }
 
@@ -402,7 +398,7 @@ mod tests {
     }
 
     fn shown_hue() -> Option<(u8, u8, u8)> {
-        active_theme_key().map(|key| (key.r, key.g, key.b))
+        unpack_theme(active_theme_bits()).map(|key| (key.r, key.g, key.b))
     }
 
     fn hue_of(color: ardia_theme::ProfileColor) -> Option<(u8, u8, u8)> {
