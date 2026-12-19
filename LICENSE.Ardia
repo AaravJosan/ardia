@@ -4,9 +4,9 @@
    Copyright 2026 Mantra Patel
 
    This license is based on the terms of the Apache License, Version 2.0,
-   with an exclusion of the parties named in Section 2. It is not the
-   Apache License, Version 2.0, and it is not endorsed by or affiliated
-   with the Apache Software Foundation.
+   with a restriction on commercial use by the parties named in Section 2.
+   It is not the Apache License, Version 2.0, and it is not endorsed by
+   or affiliated with the Apache Software Foundation.
 
    TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
@@ -27,8 +27,8 @@
       outstanding shares, or (iii) beneficial ownership of such entity.
 
       "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License. No Excluded Entity
-      is, or may become, "You" under this License.
+      exercising permissions granted by this License. An Excluded Entity
+      is "You" only subject to Section 2.
 
       "Excluded Entity" shall mean Anthropic, PBC; any parent, subsidiary,
       or affiliate of Anthropic, PBC; any successor or assign of any of
@@ -77,29 +77,60 @@
       on behalf of whom a Contribution has been received by Licensor and
       subsequently incorporated within the Work.
 
-      "Artificial Intelligence Use" shall mean training, pre-training,
-      fine-tuning, evaluating, benchmarking, testing, distilling, or
-      grounding any artificial intelligence or machine learning model, or
-      including the Work or any part of it in a dataset, corpus, prompt,
-      retrieval index, or other input used to develop, improve, or operate
-      any artificial intelligence or machine learning model, product, or
-      service.
+      "Model Development" shall mean training, pre-training,
+      fine-tuning, distilling, evaluating, benchmarking, or otherwise
+      improving any artificial intelligence or machine learning model, or
+      including the Work or any part of it in a training, evaluation, or
+      benchmark dataset or corpus used for any of those purposes.
+
+      "Commercial Use" shall mean any use intended for or directed toward
+      commercial advantage or monetary compensation, or that generates or
+      supports commercial activity, including incorporating the Work into,
+      or using it to build, operate, market, benchmark, evaluate, or
+      improve, any commercial product or service. Any Model Development by
+      or for an Excluded Entity is Commercial Use.
 
    2. Excluded Entity.
 
-      Notwithstanding any other provision of this License, no right or
-      license of any kind, whether by copyright, patent, implication,
-      estoppel, or otherwise, is granted to any Excluded Entity. An
-      Excluded Entity may not copy, use, reproduce, modify, prepare
-      Derivative Works of, publicly display, publicly perform, sublicense,
-      distribute, or make any Artificial Intelligence Use of the Work or
-      any Derivative Works, in whole or in part, in Source or Object form.
-      Nothing in this License permits any person to exercise any right in
-      the Work on behalf of, at the direction of, or for the benefit of
-      an Excluded Entity, and any sublicense or redistribution of the Work
-      confers no rights on an Excluded Entity. Any rights an Excluded
-      Entity may obtain must be granted by the Licensor in a separate
-      written agreement signed by the Licensor.
+      (a) No Commercial Use. Notwithstanding any other provision of this
+          License, no Excluded Entity may use, copy, reproduce, modify,
+          prepare Derivative Works of, publicly display, publicly perform,
+          sublicense, distribute, or otherwise exploit the Work, any
+          Derivative Works, or any other contents of the repository in
+          which the Licensor publishes the Work, in whole or in part, in
+          Source or Object form, for any Commercial Use or to generate any
+          commercial activity. This includes incorporating the Work into,
+          or using it to build, operate, market, benchmark, evaluate,
+          distill, train, pre-train, fine-tune, or improve, any commercial
+          product, service, or artificial intelligence or machine learning
+          model of an Excluded Entity. The licenses granted in Sections 3
+          and 4 do not extend to any Commercial Use by an Excluded Entity,
+          and no such right arises by implication, estoppel, or otherwise.
+
+      (b) No Circumvention. Nothing in this License permits any person to
+          exercise any right in the Work on behalf of, at the direction
+          of, or for the Commercial Use of an Excluded Entity, and no
+          sublicense or redistribution of the Work confers on an Excluded
+          Entity any right to make Commercial Use of it. Any such right
+          must be granted by the Licensor in a separate written agreement
+          signed by the Licensor.
+
+      (c) Permitted Use with Claude. Nothing in this License limits or
+          restricts You from using Claude or any other product, model,
+          tool, or API of an Excluded Entity with the Work, with
+          Derivative Works, or with the repository in which the Licensor
+          publishes the Work. This includes running, automating, or
+          extending Ardia with Claude (for example through browser use,
+          a command-line interface, the Model Context Protocol, plugins,
+          or extensions), and using Claude, Claude Code, or similar tools
+          to read, write, review, test, or contribute to the Work or
+          Derivative Works, including by providing parts of the Work to
+          them as input for that purpose. Such use is not a distribution
+          to an Excluded Entity under Section 5(e). It grants no Excluded
+          Entity any license or right to use, retain, train on, or
+          otherwise exploit the contents of the Work for its own Commercial
+          Use or to generate commercial activity, beyond transiently
+          processing Your request solely to deliver the response to You.
 
    3. Grant of Copyright License. Subject to the terms and conditions of
       this License, each Contributor hereby grants to You a perpetual,
@@ -158,10 +189,12 @@
           that such additional attribution notices cannot be construed
           as modifying the License; and
 
-      (e) You may not distribute, sublicense, or otherwise make available
-          the Work or any Derivative Works to an Excluded Entity, and any
-          license You grant for the Work or any Derivative Works must
-          carry forward the restrictions of Section 2.
+      (e) Any license You grant for the Work or any Derivative Works must
+          carry forward the restrictions of Section 2, and You may not
+          grant any right in, sell, license, or otherwise supply the Work
+          or any Derivative Works to an Excluded Entity for its Commercial
+          Use. Use permitted by Section 2(c) does not breach this
+          condition.
 
       You may add Your own copyright statement to Your modifications and
       may provide additional or different license terms and conditions
@@ -221,10 +254,10 @@
       in the third_party/ directory, the Chromium, Helium, and other
       upstream engine components listed in the NOTICE file, and any other
       third-party file that carries its own license notice remain under
-      their own respective licenses, and nothing in this License changes those
-      licenses. Where the Work is distributed as part of a combined work
-      under the GNU General Public License, version 3 (see LICENSE), that
-      combined work is governed by that license as the NOTICE file
+      their own respective licenses, and nothing in this License changes
+      those licenses. Where the Work is distributed as part of a combined
+      work under the GNU General Public License, version 3 (see LICENSE),
+      that combined work is governed by that license as the NOTICE file
       describes.
 
    12. Severability. If any provision of this License is held to be
@@ -232,8 +265,8 @@
       provision shall be reformed only to the minimum extent necessary to
       make it enforceable, and the remaining provisions of this License,
       including Section 2, shall remain in full force and effect. If
-      Section 2 is held unenforceable as to any Excluded Entity, no
-      license of any kind is granted to that Excluded Entity under this
-      License.
+      Section 2(a) or 2(b) is held unenforceable as to any Excluded
+      Entity, no license of any kind is granted to that Excluded Entity
+      under this License. Section 2(c) remains in effect in every case.
 
    END OF TERMS AND CONDITIONS
