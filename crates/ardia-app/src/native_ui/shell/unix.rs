@@ -2,6 +2,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use oo7::zbus;
+
 use super::Trashed;
 
 const TOOL_FOLDERS: [&str; 4] = [
@@ -255,47 +257,52 @@ pub(super) fn open(path: &Path) -> bool {
     xdg_open(path)
 }
 
-fn show_items(path: &Path) -> bool {
-    let Some(sender) = tool("dbus-send") else {
-        return false;
-    };
-    let mut command = quiet(&sender);
-    command
-        .arg("--session")
-        .arg("--print-reply")
-        .arg("--dest=org.freedesktop.FileManager1")
-        .arg("--type=method_call")
-        .arg("/org/freedesktop/FileManager1")
-        .arg("org.freedesktop.FileManager1.ShowItems")
-        .arg(format!(
-            "array:string:{}",
-            super::freedesktop::file_uri(path.as_os_str().as_bytes())
-        ))
-        .arg("string:");
-    crate::spawn::spawn(&mut command)
-        .and_then(|mut child| child.wait())
-        .is_ok_and(|status| status.success())
-}
-
 pub fn reveal(path: &Path) -> bool {
-    reveal_with(path, |name| tool(name).is_some())
-}
-
-pub(super) fn reveal_with(path: &Path, installed: impl Fn(&str) -> bool) -> bool {
-    if !installed("dbus-send") && !installed("xdg-open") {
-        log::info!("neither dbus-send nor xdg-open is installed, so a file couldn't be shown");
-        return false;
-    }
     if std::fs::symlink_metadata(path).is_err() {
-        return path.parent().is_some_and(xdg_open);
+        return open_parent(path, xdg_open);
     }
     let path = path.to_path_buf();
-    let started = crate::counted::thread_under("reveal-file", crate::counted::token(), move || {
-        if !show_items(&path)
-            && let Some(folder) = path.parent()
-        {
-            xdg_open(folder);
+    crate::counted::thread_under("reveal-file", crate::counted::token(), move || {
+        if !reveal_with(&path, zbus::Connection::session(), xdg_open) {
+            log::warn!("the desktop couldn't show a file or its folder");
         }
-    });
-    started.is_ok()
+    })
+    .is_ok()
+}
+
+pub(super) fn reveal_with(
+    path: &Path,
+    bus: impl Future<Output = zbus::Result<zbus::Connection>>,
+    open_folder: impl FnOnce(&Path) -> bool,
+) -> bool {
+    const FILE_MANAGER: &str = "org.freedesktop.FileManager1";
+    let request = async {
+        let Ok(connection) = bus.await else {
+            return false;
+        };
+        let uri = super::freedesktop::file_uri(path.as_os_str().as_bytes());
+        connection
+            .call_method(
+                Some(FILE_MANAGER),
+                "/org/freedesktop/FileManager1",
+                Some(FILE_MANAGER),
+                "ShowItems",
+                &(vec![uri], ""),
+            )
+            .await
+            .is_ok()
+    };
+    let shown = async_io::block_on(futures_lite::future::or(request, async {
+        let _ =
+            crate::counted::sleep_under("show-items-timeout", std::time::Duration::from_secs(5))
+                .await;
+        false
+    }));
+    shown || open_parent(path, open_folder)
+}
+
+fn open_parent(path: &Path, open_folder: impl FnOnce(&Path) -> bool) -> bool {
+    path.parent()
+        .filter(|folder| folder.is_dir())
+        .is_some_and(open_folder)
 }
