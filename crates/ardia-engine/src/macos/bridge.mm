@@ -3936,18 +3936,40 @@ extern "C" bool ardia_bridge_close_foreign_window(void *window) {
 
 namespace {
 
+NSEvent *gPerformingKeyEquivalent = nil;
+
 id MenuCommandArg(NSMenuItem *item, NSDictionary *command) {
   id arg = command[@"arg"] ?: NSNull.null;
-  NSEvent *event = NSApp.currentEvent;
-  if (![command[@"command"] isEqual:@"quit"] || event.type != NSEventTypeKeyDown || item.keyEquivalent.length == 0) return arg;
-  const NSEventModifierFlags chord = NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption;
-  const bool sameKey =
-      [event.charactersIgnoringModifiers.lowercaseString isEqualToString:item.keyEquivalent.lowercaseString];
-  if ((event.modifierFlags & chord) == 0 && !sameKey) return arg;
+  if (![command[@"command"] isEqual:@"quit"] || item.keyEquivalent.length == 0) return arg;
+  NSEvent *event = gPerformingKeyEquivalent ?: NSApp.currentEvent;
+  if (event.type != NSEventTypeKeyDown) return arg;
+  if (!gPerformingKeyEquivalent) {
+    const NSEventModifierFlags chord = NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption;
+    const bool sameKey =
+        [event.charactersIgnoringModifiers.lowercaseString isEqualToString:item.keyEquivalent.lowercaseString];
+    if ((event.modifierFlags & chord) == 0 && !sameKey) return arg;
+  }
   return event.isARepeat ? @"heldShortcut" : @"shortcut";
 }
 
 }
+
+@interface ABMainMenu : NSMenu
+@end
+
+@implementation ABMainMenu
+
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+  NSEvent *outer = gPerformingKeyEquivalent;
+  gPerformingKeyEquivalent = event;
+  @try {
+    return [super performKeyEquivalent:event];
+  } @finally {
+    gPerformingKeyEquivalent = outer;
+  }
+}
+
+@end
 
 @interface ABMenuTarget : NSObject <NSMenuItemValidation>
 - (void)perform:(NSMenuItem *)item;
@@ -4075,7 +4097,7 @@ const void *const kMenuSpecs = &kMenuSpecs;
 
 NSMenu *BuildMenuBar(NSDictionary *spec, MenuRoles &roles, NSMenu *existing = nil) {
   NSArray *previous = objc_getAssociatedObject(existing, kMenuSpecs);
-  NSMenu *bar = previous ? existing : [[NSMenu alloc] initWithTitle:@"Main Menu"];
+  NSMenu *bar = previous ? existing : [[ABMainMenu alloc] initWithTitle:@"Main Menu"];
   NSMutableArray<NSDictionary *> *specs = [NSMutableArray array];
   NSMutableArray<NSMenu *> *menus = [NSMutableArray array];
   NSMutableIndexSet *reused = [NSMutableIndexSet indexSet];

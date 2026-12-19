@@ -1523,16 +1523,22 @@ fn the_quit_shortcut_keeps_the_download_question_when_downloads_are_running() {
 }
 
 #[test]
-fn the_quit_shortcut_in_settings_asks_in_place_of_hinting_behind_it() {
+fn the_quit_shortcut_in_a_utility_window_asks_in_place_of_hinting_behind_it() {
     let warnings = crate::close_warnings::WarningCaptureGuard::new();
-    let (app, window) = warned_quit_shortcut_app();
-    app.follow_key_utility(Some(ardia_ui::UtilityWindowKind::Settings));
-    app.quit_shortcut_pressed_at(false, 0);
-    assert!(
-        warnings.take_reply().is_some(),
-        "Settings has no toasts, so it asks"
-    );
-    assert!(quit_hints(&app, &window).is_empty());
+    for kind in [
+        ardia_ui::UtilityWindowKind::Settings,
+        ardia_ui::UtilityWindowKind::Import,
+        ardia_ui::UtilityWindowKind::PluginInspector,
+    ] {
+        let (app, window) = warned_quit_shortcut_app();
+        app.follow_key_utility(Some(kind));
+        app.quit_shortcut_pressed_at(false, 0);
+        assert!(
+            warnings.take_reply().is_some(),
+            "{kind:?} shows no toasts, so it asks"
+        );
+        assert!(quit_hints(&app, &window).is_empty());
+    }
 }
 
 #[test]

@@ -54,7 +54,7 @@ impl AppCoordinator {
         let hint_in = crate::close_warnings::quit_warning(&state)
             .filter(|_| {
                 !self.is_shutting_down()
-                    && !self.settings_is_key()
+                    && !self.utility_is_key()
                     && self.downloads_in_progress() == 0
                     && self.quit_attempt.lock().is_none()
             })
