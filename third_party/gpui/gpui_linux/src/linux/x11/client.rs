@@ -2401,7 +2401,7 @@ impl X11ClientState {
                     .ok()
                     .and_then(|cookie| cookie.reply().ok())
                     .and_then(|geom| {
-                        let root = self.xcb_connection.setup().roots[self.x_screen_index].root;
+                        let root = self.xcb_connection.setup().roots[self.x_root_index].root;
                         let coords = self
                             .xcb_connection
                             .translate_coordinates(
