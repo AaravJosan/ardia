@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use ardia_theme::ProfileColor;
 use ardia_theme::winter_icon::WinterIconPalette;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::codecs::webp::WebPEncoder;
 use image::{ColorType, DynamicImage, ImageEncoder, RgbaImage, imageops};
 
 const IOS_SIDE: u32 = 1024;
@@ -57,6 +58,20 @@ fn write_png(path: &Path, image: &RgbaImage, opaque: bool) {
             .expect("png encodes");
     }
     fs::write(path, out).expect("the png is writable");
+}
+
+fn write_webp(path: &Path, image: &RgbaImage) {
+    fs::create_dir_all(path.parent().expect("a folder")).expect("the folder is writable");
+    let mut out = Vec::new();
+    WebPEncoder::new_lossless(&mut out)
+        .write_image(
+            image.as_raw(),
+            image.width(),
+            image.height(),
+            ColorType::Rgba8.into(),
+        )
+        .expect("webp encodes");
+    fs::write(path, out).expect("the webp is writable");
 }
 
 fn write_text(path: &Path, text: &str) {
@@ -123,12 +138,11 @@ fn write_choice(root: &Path, color: ProfileColor, dark: bool) {
     let launcher = root.join("packages/phone/android/res-launcher");
     let plate = rasterize(&palette.render_plate_svg(ADAPTIVE_SIDE), ADAPTIVE_SIDE);
     assert_opaque(&plate, &id);
-    write_png(
+    write_webp(
         &launcher.join(format!(
-            "drawable-xxxhdpi/ic_launcher_{resource}_background.png"
+            "drawable-xxxhdpi/ic_launcher_{resource}_background.webp"
         )),
         &plate,
-        true,
     );
     let marks = rasterize(
         &palette.render_marks_svg(ADAPTIVE_MARK_SIDE),
@@ -137,12 +151,11 @@ fn write_choice(root: &Path, color: ProfileColor, dark: bool) {
     let mut foreground = RgbaImage::new(ADAPTIVE_SIDE, ADAPTIVE_SIDE);
     let inset = i64::from((ADAPTIVE_SIDE - ADAPTIVE_MARK_SIDE) / 2);
     imageops::overlay(&mut foreground, &marks, inset, inset);
-    write_png(
+    write_webp(
         &launcher.join(format!(
-            "drawable-xxxhdpi/ic_launcher_{resource}_foreground.png"
+            "drawable-xxxhdpi/ic_launcher_{resource}_foreground.webp"
         )),
         &foreground,
-        false,
     );
     write_text(
         &launcher.join(format!("mipmap-anydpi-v26/ic_launcher_{resource}.xml")),

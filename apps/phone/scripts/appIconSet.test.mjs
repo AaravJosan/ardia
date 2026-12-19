@@ -111,3 +111,12 @@ test("the phone tints the Default icon with every colored preset the Mac tints i
   const pictures = read("apps/phone/src/components/ui/AppIconPicture.tsx");
   for (const id of TINTED_APP_ICON_IDS) assert.ok(pictures.includes(`"${id}": require("../../../assets/appIcons/${id}.png")`), id);
 });
+
+test("shared launcher bitmaps are WebP, the only bitmaps the native Android app copies from res-launcher", () => {
+  const shared = "packages/phone/android/res-launcher";
+  const copied = read("apps/android/app/build.gradle.kts").match(/"drawable-xxxhdpi\/ic_launcher_\*\.(\w+)"/)[1];
+  assert.equal(copied, "webp");
+  for (const folder of readdirSync(join(root, shared)).filter((name) => name.startsWith("drawable-"))) {
+    for (const file of readdirSync(join(root, shared, folder))) assert.ok(file.endsWith(`.${copied}`), `${folder}/${file}`);
+  }
+});
