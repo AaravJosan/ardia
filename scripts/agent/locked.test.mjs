@@ -458,6 +458,8 @@ test("an old lock dir with no holder record that has files in it is never remove
   const result = spawnSync(locked, ["perflab", "--wait", "0", "--", "echo", "GOT-IT"], { env, encoding: "utf8", timeout: 20_000 });
   assert.equal(result.status, 75, result.stderr);
   assert.doesNotMatch(result.stdout, /GOT-IT/);
+  assert.match(result.stderr, /no holder record and has files in it; if nothing is building, the owner can remove it/);
+  assert.doesNotMatch(result.stderr, /the next caller removes it/);
   assert.equal(readFileSync(join(dir, "owner"), "utf8"), "someone\n");
 });
 
@@ -507,10 +509,31 @@ test("a cargo slot blocked by a stale empty lock dir shows up in --who and is ta
   recordlessDir(root, "cargo-build-1", 120);
   const who = spawnSync(locked, ["cargo", "--who"], { env: slotEnv, encoding: "utf8", timeout: 20_000 });
   assert.equal(who.status, 0, who.stderr);
-  assert.match(who.stdout, /cargo-build-1 .* blocked by .*ac-cargo-build-1\.lock, which has no holder record/);
+  assert.match(who.stdout, /cargo-build-1 .* blocked since .* by .*ac-cargo-build-1\.lock, which has no holder record; the next caller removes it once it is 60s old/);
   assert.doesNotMatch(who.stdout, /cargo-build-1 .* free/);
   const build = spawnSync(locked, ["cargo", "--wait", "0", "--", "bash", "-c", 'echo "$AC_LOCKED_CARGO_SLOT"'], { env: slotEnv, encoding: "utf8", timeout: 20_000 });
   assert.equal(build.status, 0, build.stderr);
   assert.equal(build.stdout.trim(), "cargo-build-1");
   assert.match(spawnSync(locked, ["cargo", "--who"], { env: slotEnv, encoding: "utf8", timeout: 20_000 }).stdout, /cargo-build-1 .* free/);
+  writeFileSync(join(recordlessDir(root, "cargo-build-1", 120), "owner"), "someone\n");
+  const full = spawnSync(locked, ["cargo", "--who"], { env: slotEnv, encoding: "utf8", timeout: 20_000 });
+  assert.match(full.stdout, /cargo-build-1 .* which has no holder record and has files in it; if nothing is building, the owner can remove it/);
+  assert.doesNotMatch(full.stdout, /the next caller removes it/);
+});
+
+test("a holder's cleanup leaves alone the lock dir and record of a caller that took over after it", { skip: !canLock && "needs lockf or flock" }, async (t) => {
+  const lock = lockRoot(t);
+  const { root } = lock;
+  const release = await holdLock(lock, "perflab");
+  const dir = join(root, "ac-perflab.lock");
+  const holderFile = join(root, "ac-perflab.holder");
+  await until(() => existsSync(holderFile) && /^keeper /m.test(readFileSync(holderFile, "utf8")), 10_000, "the holder to record itself");
+  rmSync(holderFile);
+  rmSync(dir, { recursive: true });
+  mkdirSync(dir);
+  const successor = `pid ${process.pid} since 00:00:00 in /: successor\nkeeper ${process.pid} ${process.pid} ${process.ppid}\n`;
+  writeFileSync(holderFile, successor);
+  assert.equal(await release(), 0);
+  assert.equal(existsSync(dir), true, "the successor's lock dir is kept");
+  assert.equal(readFileSync(holderFile, "utf8"), successor, "the successor's record is kept");
 });
