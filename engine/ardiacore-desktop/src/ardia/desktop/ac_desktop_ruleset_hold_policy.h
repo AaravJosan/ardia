@@ -120,6 +120,14 @@ class Book {
     return ended;
   }
 
+  std::optional<int64_t> RemainingMs(const Key& key, int64_t now_ms) const {
+    auto found = holds_.find(key);
+    if (found == holds_.end()) {
+      return std::nullopt;
+    }
+    return std::max<int64_t>(0, kDeadlineMs - (now_ms - found->second.began_ms));
+  }
+
   std::vector<Key> Overdue(int64_t now_ms) const {
     std::vector<Key> overdue;
     for (const auto& [key, entry] : holds_) {

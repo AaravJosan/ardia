@@ -1474,7 +1474,7 @@ class RulesetHoldTests(unittest.TestCase):
         self.assertEqual(built.returncode, 0, built.stderr)
         ran = subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
         self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-        self.assertRegex(ran.stdout, r'^7 tests, \d+ checks, 0 failures$')
+        self.assertRegex(ran.stdout, r'^8 tests, \d+ checks, 0 failures$')
 
     @unittest.skipUnless(shutil.which(os.environ.get('CXX', 'c++')), 'no C++ compiler')
     def test_the_hold_state_machine_walks_every_reachable_sequence(self):
@@ -1538,7 +1538,15 @@ class RulesetHoldTests(unittest.TestCase):
         guard = glue[glue.index('class HoldGuard : public ProfileObserver {'):]
         guard = guard[:guard.index('\n};\n')]
         self.assertIn('observation_.Observe(profile);', guard)
-        self.assertIn('deadline_.Start(FROM_HERE, base::Milliseconds(policy::kDeadlineMs),', guard)
+        self.assertIn('Arm(policy::kDeadlineMs);', guard)
+        self.assertIn('deadline_.Start(FROM_HERE, base::Milliseconds(delay_ms),', guard)
+        passed = glue[glue.index('void HoldGuard::DeadlinePassed() {'):]
+        passed = passed[:passed.index('\n}\n')]
+        self.assertIn('Holds().RemainingMs(profile_, NowMs())', passed)
+        self.assertRegex(passed, r'if \(left && \*left > 0\) \{\s*Arm\(\*left\);\s*return;')
+        self.assertTrue(passed.rstrip().endswith('EndOverdueHolds();'))
+        begin = glue[glue.index('bool HoldDesktopNavigationsForRulesets('):]
+        self.assertRegex(begin, r'const int64_t began_ms = NowMs\(\);\s*return Holds\(\)\.Begin\(original, extension_id, began_ms,')
         gone = guard[guard.index('void OnProfileWillBeDestroyed('):]
         self.assertLess(gone.index('observation_.Reset();'), gone.index('EndHold(profile_, policy::Ending::kProfileGone'))
         self.assertIn('deadline_.Stop();', gone)

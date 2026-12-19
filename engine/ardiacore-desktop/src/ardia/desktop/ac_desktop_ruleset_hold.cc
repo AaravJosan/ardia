@@ -1,5 +1,6 @@
 #include "ardia/desktop/ac_desktop_ruleset_hold.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -38,14 +39,12 @@ namespace policy = ardia::desktop_ruleset_hold;
 class HoldThrottle;
 
 void EndHold(Profile* profile, policy::Ending ending, const std::string& why);
-void EndOverdueHolds();
 
 class HoldGuard : public ProfileObserver {
  public:
   explicit HoldGuard(Profile* profile) : profile_(profile) {
     observation_.Observe(profile);
-    deadline_.Start(FROM_HERE, base::Milliseconds(policy::kDeadlineMs),
-                    base::BindOnce(&EndOverdueHolds));
+    Arm(policy::kDeadlineMs);
   }
 
   void OnProfileWillBeDestroyed(Profile* profile) override {
@@ -55,9 +54,18 @@ class HoldGuard : public ProfileObserver {
   }
 
  private:
+  void Arm(int64_t delay_ms) {
+    deadline_.Start(FROM_HERE, base::Milliseconds(delay_ms),
+                    base::BindOnce(&HoldGuard::DeadlinePassed,
+                                   weak_factory_.GetWeakPtr()));
+  }
+
+  void DeadlinePassed();
+
   raw_ptr<Profile> profile_;
   base::OneShotTimer deadline_;
   base::ScopedObservation<Profile, ProfileObserver> observation_{this};
+  base::WeakPtrFactory<HoldGuard> weak_factory_{this};
 };
 
 using HoldBook = policy::Book<Profile*,
@@ -120,6 +128,15 @@ void EndOverdueHolds() {
   for (Profile* overdue : Holds().Overdue(NowMs())) {
     EndHold(overdue, policy::Ending::kTimedOut, "timed out");
   }
+}
+
+void HoldGuard::DeadlinePassed() {
+  const std::optional<int64_t> left = Holds().RemainingMs(profile_, NowMs());
+  if (left && *left > 0) {
+    Arm(*left);
+    return;
+  }
+  EndOverdueHolds();
 }
 
 void EndHold(Profile* profile, policy::Ending ending, const std::string& why) {
@@ -199,7 +216,8 @@ bool HoldDesktopNavigationsForRulesets(Profile* profile,
       rules->ruleset_manager()->GetMatcherForExtension(extension_id)) {
     return false;
   }
-  return Holds().Begin(original, extension_id, NowMs(),
+  const int64_t began_ms = NowMs();
+  return Holds().Begin(original, extension_id, began_ms,
                        std::make_unique<HoldGuard>(original));
 }
 

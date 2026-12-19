@@ -73,6 +73,41 @@ void DeadlineIsTenSeconds() {
   EXPECT(book.Overdue(14000) == std::vector<int>{2});
 }
 
+int64_t RunDeadlineTimer(Book& book, int key, int64_t armed_at, std::vector<int64_t> wakes_early_by) {
+  int64_t now = armed_at + hold::kDeadlineMs;
+  for (size_t fired = 0;; ++fired) {
+    if (fired < wakes_early_by.size()) now -= wakes_early_by.at(fired);
+    const std::optional<int64_t> left = book.RemainingMs(key, now);
+    if (left && *left > 0) {
+      now += *left;
+      continue;
+    }
+    for (int overdue : book.Overdue(now)) book.End(overdue, Ending::kTimedOut, now);
+    return now;
+  }
+}
+
+void AnEarlyDeadlineWakeRearmsInsteadOfStranding() {
+  ++tests;
+  Book book;
+  EXPECT(!book.RemainingMs(4, 0).has_value());
+  EXPECT(book.Begin(4, std::string(kBlocker), 501, std::make_unique<Guard>()));
+  EXPECT(book.RemainingMs(4, 501) == hold::kDeadlineMs);
+  EXPECT(book.RemainingMs(4, 10500) == 1);
+  EXPECT(book.RemainingMs(4, 10501) == 0);
+  EXPECT(book.RemainingMs(4, 40000) == 0);
+  EXPECT(book.Overdue(10500).empty());
+  EXPECT(RunDeadlineTimer(book, 4, 500, {}) == 10501);
+  EXPECT(book.empty());
+  for (int64_t early : {1, 7, 2500, 9999}) {
+    Book jittered;
+    EXPECT(jittered.Begin(5, std::string(kBlocker), 1000, std::make_unique<Guard>()));
+    EXPECT(RunDeadlineTimer(jittered, 5, 1000, {early, early}) == 1000 + hold::kDeadlineMs);
+    EXPECT(jittered.empty());
+  }
+  EXPECT(g_guards_alive == 0);
+}
+
 void BeginDeferAndReadyResumeEveryWaiterOnce() {
   ++tests;
   {
@@ -192,6 +227,7 @@ void CheckInvariants(const Book& book, const Model& model, int64_t now) {
   for (int key : overdue) EXPECT(model.began.contains(key) && now - model.began.at(key) >= hold::kDeadlineMs);
   for (const auto& [key, at] : model.began) {
     EXPECT((now - at >= hold::kDeadlineMs) == (std::find(overdue.begin(), overdue.end(), key) != overdue.end()));
+    EXPECT((book.RemainingMs(key, now) == 0) == (now - at >= hold::kDeadlineMs));
   }
   EXPECT(model.begins - static_cast<int>(model.began.size()) >= 0);
 }
@@ -265,6 +301,7 @@ void EveryReachableSequenceKeepsTheInvariants() {
 int main() {
   SchemesMatchTheMacHold();
   DeadlineIsTenSeconds();
+  AnEarlyDeadlineWakeRearmsInsteadOfStranding();
   BeginDeferAndReadyResumeEveryWaiterOnce();
   GiveUpResumesButProfileGoneDropsWaiters();
   FirstWaitIsZeroWhenNothingWaited();
