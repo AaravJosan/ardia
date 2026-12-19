@@ -12,6 +12,7 @@
 
 #include "ardia/core/ac_hooks.h"
 #include "ardia/core/ac_launch_switches.h"
+#include "ardia/desktop/ac_desktop_host_core.h"
 #include "ardia/desktop/ac_desktop_memory_policy.h"
 #include "chrome/browser/ardia/ac_cli_console_ring.h"
 #include "chrome/browser/ardia/ac_cli_lean_mode.h"
@@ -831,6 +832,7 @@ void RelaunchIntoWebUIProfile() {
 void InstallWinAgentHooks() {
   ardia::InstallCliTabInterceptors();
   ardia::InstallCliVisibleTabs();
+  ardia::desktop::SkipAutomationTabsInTabRestore();
   g_ardia_will_create_subresource_url_loader_factory =
       &ardia::MaybeProxyLeanURLLoaderFactory;
   static auto* previous_prompt = g_ardia_create_permission_prompt;

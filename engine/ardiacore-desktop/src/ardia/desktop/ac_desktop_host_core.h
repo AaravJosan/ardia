@@ -197,6 +197,8 @@ class DesktopHostCore {
   base::WeakPtrFactory<DesktopHostCore> weak_factory_{this};
 };
 
+void SkipAutomationTabsInTabRestore();
+
 }
 
 #endif
