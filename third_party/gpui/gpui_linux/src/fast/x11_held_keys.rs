@@ -1,28 +1,24 @@
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::xcb_ffi::XCBConnection;
 
-const LONGEST_REPEAT_GAP_MS: u32 = 1_200;
-
 #[derive(Default)]
 pub(crate) struct HeldKeys {
-    last_press: HashMap<u8, u32>,
+    down: HashSet<u8>,
 }
 
 impl HeldKeys {
-    pub(crate) fn pressed(&mut self, key: u8, at: u32) -> bool {
-        self.last_press
-            .insert(key, at)
-            .is_some_and(|before| at.wrapping_sub(before) <= LONGEST_REPEAT_GAP_MS)
+    pub(crate) fn pressed(&mut self, key: u8) -> bool {
+        !self.down.insert(key)
     }
 
     pub(crate) fn released(&mut self, key: u8) {
-        self.last_press.remove(&key);
+        self.down.remove(&key);
     }
 
     pub(crate) fn forget(&mut self) {
-        self.last_press.clear();
+        self.down.clear();
     }
 }
 
@@ -57,30 +53,14 @@ mod tests {
     use super::{HeldKeys, hold_release};
 
     #[test]
-    fn a_press_without_a_release_between_is_a_repeat() {
+    fn a_press_without_a_release_between_is_a_repeat_however_slow_the_repeat() {
         let mut keys = HeldKeys::default();
-        assert!(!keys.pressed(24, 1_000));
-        assert!(keys.pressed(24, 1_660));
-        assert!(keys.pressed(24, 1_700));
-        assert!(!keys.pressed(25, 1_710), "another key is its own press");
+        assert!(!keys.pressed(24));
+        assert!(keys.pressed(24), "a first repeat after any delay");
+        assert!(keys.pressed(24));
+        assert!(!keys.pressed(25), "another key is its own press");
         keys.released(24);
-        assert!(!keys.pressed(24, 1_800), "a press after a release is fresh");
-    }
-
-    #[test]
-    fn a_key_whose_release_went_to_another_window_is_fresh_once_its_repeats_would_have_stopped() {
-        let mut keys = HeldKeys::default();
-        assert!(!keys.pressed(36, 0));
-        assert!(!keys.pressed(36, 5_000));
-        assert!(keys.pressed(36, 5_000 + super::LONGEST_REPEAT_GAP_MS));
-        assert!(
-            !keys.pressed(36, u32::MAX),
-            "server time wrapping around is a long gap"
-        );
-        assert!(
-            keys.pressed(36, 10),
-            "and repeats across the wrap still count"
-        );
+        assert!(!keys.pressed(24), "a press after a release is fresh");
     }
 
     #[test]
@@ -96,8 +76,8 @@ mod tests {
     #[test]
     fn losing_focus_forgets_keys_whose_release_went_elsewhere() {
         let mut keys = HeldKeys::default();
-        assert!(!keys.pressed(24, 0));
+        assert!(!keys.pressed(24));
         keys.forget();
-        assert!(!keys.pressed(24, 10));
+        assert!(!keys.pressed(24));
     }
 }

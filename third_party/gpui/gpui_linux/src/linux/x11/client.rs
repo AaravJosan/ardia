@@ -1457,7 +1457,7 @@ impl X11Client {
             Event::KeyPress(event) => {
                 let window = self.get_window(event.event)?;
                 let mut state = self.0.borrow_mut();
-                let is_held = state.fast_held_keys.pressed(event.detail, event.time);
+                let is_held = state.fast_held_keys.pressed(event.detail);
 
                 let modifiers = modifiers_from_state(event.state);
                 state.modifiers = modifiers;
