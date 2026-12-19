@@ -29,11 +29,29 @@ export function coldProfilesSeed(origin, count, tabsPerProfile, settings = {}) {
   return session;
 }
 
-export function lapPlan(count) {
+export function coldProfileIndex(id, count) {
+  if (id === "default") return 0;
+  const k = /^profile-([1-9][0-9]*)$/.exec(id ?? "")?.[1];
+  return k && +k < count ? +k : NaN;
+}
+
+export async function runLaps(count, swipe) {
   if (!Number.isSafeInteger(count) || count < 2) throw new Error("a profile swipe lap needs at least 2 profiles");
-  const cold = Array.from({ length: count - 1 }, (_, k) => ({ from: k, to: k + 1, forward: true }));
-  const warm = Array.from({ length: count - 1 }, (_, k) => ({ from: count - 1 - k, to: count - 2 - k, forward: false }));
-  return { cold, warm };
+  const laps = { cold: [], warm: [] };
+  let on = 0;
+  const step = async (lap, to) => {
+    const from = on;
+    const forward = to > from;
+    const s = await swipe({ from, to, forward }, lap);
+    const reported = Number.isInteger(s.on) && s.on >= 0 && s.on < count ? s.on : null;
+    const landed = !!s.landed && (reported === null || reported === to);
+    on = reported ?? (landed ? to : from);
+    laps[lap].push({ ...s, from, to, forward, landed, ...(landed ? {} : { ms: NaN }) });
+    return landed;
+  };
+  while (on < count - 1 && (await step("cold", on + 1)));
+  while (on > 0 && (await step("warm", on - 1)));
+  return { ...laps, endedOn: on };
 }
 
 export function percentiles(xs) {

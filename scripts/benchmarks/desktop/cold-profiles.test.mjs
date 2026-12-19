@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { COLD_PROFILE_COUNT, COLD_PROFILE_ROW_NAMES, COLD_PROFILES_PHASE, coldProfileCount, coldActiveMarker, coldProfileId, coldProfileRows, coldProfilesProblems, coldProfilesSeed, lapPlan, NEXT_FRAMES_EXPRESSION, pagePainted, percentiles, swipeLatency } from "./cold-profiles.mjs";
+import { COLD_PROFILE_COUNT, COLD_PROFILE_ROW_NAMES, COLD_PROFILES_PHASE, coldProfileCount, coldActiveMarker, coldProfileId, coldProfileRows, coldProfileIndex, coldProfilesProblems, coldProfilesSeed, NEXT_FRAMES_EXPRESSION, pagePainted, percentiles, runLaps, swipeLatency } from "./cold-profiles.mjs";
 import { GPUI_PHASES, gpuiPhaseProblems } from "./gpui-driver.mjs";
 import { summary } from "./native-summary.mjs";
 
@@ -59,18 +59,80 @@ test("the seed gives every profile its own tabs, with the first one active and n
   assert.throws(() => coldProfilesSeed(ORIGIN, 1, 3), /at least 2 profiles/);
 });
 
-test("the cold lap lands on every unopened profile once and the warm lap walks back to Personal", () => {
-  const { cold, warm } = lapPlan(4);
-  assert.deepEqual(cold.map((s) => [s.from, s.to, s.forward]), [[0, 1, true], [1, 2, true], [2, 3, true]]);
-  assert.deepEqual(warm.map((s) => [s.from, s.to, s.forward]), [[3, 2, false], [2, 1, false], [1, 0, false]]);
-  for (let count = 2; count <= 9; count++) {
-    const plan = lapPlan(count);
-    assert.deepEqual(new Set(plan.cold.map((s) => s.to)), new Set(Array.from({ length: count - 1 }, (_, k) => k + 1)));
-    assert.equal(plan.warm.at(-1).to, 0);
-    assert.ok([...plan.cold, ...plan.warm].every((s) => Math.abs(s.to - s.from) === 1));
-    assert.equal(plan.warm[0].from, plan.cold.at(-1).to);
+function sidebar(count, outcomes) {
+  let on = 0;
+  let n = 0;
+  const seen = [];
+  const swipe = async (step) => {
+    seen.push({ ...step, actual: on });
+    const outcome = outcomes[n++] ?? "hit";
+    if (outcome === "hit") on = step.to;
+    if (outcome === "backward") on = Math.max(0, Math.min(count - 1, on - (step.to - step.from)));
+    return { ms: outcome === "hit" ? 100 + n : NaN, landed: outcome === "hit", on };
+  };
+  return { swipe, seen, on: () => on };
+}
+
+test("the cold lap lands on every unopened profile once and the warm lap walks back to Personal", async () => {
+  const s = sidebar(4, []);
+  const laps = await runLaps(4, s.swipe);
+  assert.deepEqual(laps.cold.map((x) => [x.from, x.to, x.forward, x.landed]), [[0, 1, true, true], [1, 2, true, true], [2, 3, true, true]]);
+  assert.deepEqual(laps.warm.map((x) => [x.from, x.to, x.forward, x.landed]), [[3, 2, false, true], [2, 1, false, true], [1, 0, false, true]]);
+  assert.equal(laps.endedOn, 0);
+  await assert.rejects(runLaps(1, s.swipe), /at least 2 profiles/);
+});
+
+test("a missed second cold swipe of five ends the cold lap and the warm lap walks back from where it really is", async () => {
+  const s = sidebar(5, ["hit", "miss"]);
+  const laps = await runLaps(5, s.swipe);
+  assert.deepEqual(laps.cold.map((x) => [x.from, x.to, x.landed]), [[0, 1, true], [1, 2, false]]);
+  assert.deepEqual(laps.warm.map((x) => [x.from, x.to, x.landed]), [[1, 0, true]]);
+  assert.ok(Number.isNaN(laps.cold[1].ms));
+  assert.ok(![...laps.cold, ...laps.warm].some((x) => x.from === x.to));
+  assert.equal(laps.endedOn, 0);
+});
+
+test("a swipe reported as landed on the wrong profile is a miss and the next lap starts from the real profile", async () => {
+  const laps = await runLaps(5, async (step) => ({ ms: 50, landed: true, on: step.to === 3 ? 1 : step.to }));
+  assert.deepEqual(laps.cold.map((x) => [x.from, x.to, x.landed]), [[0, 1, true], [1, 2, true], [2, 3, false]]);
+  assert.ok(Number.isNaN(laps.cold[2].ms));
+  assert.deepEqual(laps.warm.map((x) => [x.from, x.to, x.landed]), [[1, 0, true]]);
+});
+
+test("whatever swipes miss or go the wrong way, no lap ever times a no-op or a swipe from a profile it isn't on", async () => {
+  const kinds = ["hit", "miss", "backward"];
+  for (let count = 2; count <= 6; count++) {
+    const attempts = 2 * (count - 1);
+    for (let code = 0; code < kinds.length ** attempts; code++) {
+      const outcomes = Array.from({ length: attempts }, (_, k) => kinds[Math.floor(code / kinds.length ** k) % kinds.length]);
+      const s = sidebar(count, outcomes);
+      const laps = await runLaps(count, s.swipe);
+      const steps = [...laps.cold, ...laps.warm];
+      assert.equal(steps.length, s.seen.length);
+      for (const [k, x] of steps.entries()) {
+        assert.equal(x.from, s.seen[k].actual, `${count} ${outcomes}: swipe ${k} planned from ${x.from}, the sidebar was on ${s.seen[k].actual}`);
+        assert.equal(Math.abs(x.to - x.from), 1);
+        assert.ok(x.to >= 0 && x.to < count);
+        if (!x.landed) assert.ok(Number.isNaN(x.ms));
+      }
+      for (const lap of [laps.cold, laps.warm]) assert.ok(lap.slice(0, -1).every((x) => x.landed), `${count} ${outcomes}: a lap went on after a miss`);
+      assert.ok(laps.cold.every((x) => x.forward) && laps.warm.every((x) => !x.forward));
+      assert.equal(laps.endedOn, s.on());
+      if (laps.warm.at(-1)?.landed !== false) assert.equal(laps.endedOn, 0);
+    }
   }
-  assert.throws(() => lapPlan(1), /at least 2 profiles/);
+});
+
+test("profile ids map back to their place in the lap and nothing else does", () => {
+  assert.equal(coldProfileIndex("default", 5), 0);
+  assert.equal(coldProfileIndex("profile-4", 5), 4);
+  for (const id of ["profile-5", "profile-0", "profile-01", "work", null, undefined]) assert.ok(Number.isNaN(coldProfileIndex(id, 5)), String(id));
+});
+
+test("native-bench drives its laps through runLaps, never a fixed plan", () => {
+  const source = readFileSync(join(here, "native-bench.mjs"), "utf8");
+  assert.match(source, /await runLaps\(r\.profiles, /);
+  assert.doesNotMatch(source, /lapPlan/);
 });
 
 test("percentiles pick nearest-rank values and skip swipes that never painted", () => {

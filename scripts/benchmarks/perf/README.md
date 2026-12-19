@@ -766,8 +766,9 @@ window has shown; the warm lap swipes back to Personal. A swipe is a native phas
 the control socket, and it is timed from just before that input to the landed profile's active page: its first
 contentful paint when the page loaded (its first frame in a hidden instance, which reports no paint), its
 `visibilitychange` and two frames when it was kept (two frames asked of the page once the swipe lands, in a hidden
-instance, which sends no `visibilitychange`). A swipe that doesn't
-land on the next profile is counted, not timed. Each side's swipes are pooled over its runs into p50, p90 and the
+instance, which sends no `visibilitychange`). A swipe that doesn't land on the next profile is counted, not timed, and ends
+its lap; the warm lap starts from the profile the window is really on, so a miss never shifts later swipes onto the
+wrong profiles. Each side's swipes are pooled over its runs into p50, p90 and the
 slowest per lap. `--setting K=V` and `--control-setting K=V` work here as in `profiles`, so one app can be measured
 against itself with, say, `loadProfilesWhenOpened` changed.
 

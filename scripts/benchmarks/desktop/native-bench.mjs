@@ -54,7 +54,8 @@
 //                                          opened at launch; a cold lap swipes the sidebar forward through every profile
 //                                          (each swipe lands on one never shown), then a warm lap swipes back to Personal.
 //                                          Each swipe is timed to the landed profile's active page painting (cold) or
-//                                          being shown again (warm), pooled into p50/p90/slowest per lap (alone, with its
+//                                          being shown again (warm), pooled into p50/p90/slowest per lap. A missed swipe
+//                                          ends its lap; the warm lap starts from the profile really shown (alone, with its
 //                                          own seed). --launch-settle seconds after Personal paints before the first swipe
 //                               windows    8 new windows per run, alone
 //                               throttle   hidden animating tabs' rAF and timer rates
@@ -199,7 +200,7 @@ import { waitForUboEngine } from "./ubo-cache.mjs";
 import { launchedTree, listenerPid, quitTargets, signalIfSame, stopTree, survivors } from "./processes.mjs";
 import { componentsMismatch, componentsState, jointProblems, templateProblems, templateSizes, waitForStartupComponents } from "./template-state.mjs";
 import { parseSettings, profileSeed } from "./profile-seed.mjs";
-import { COLD_PROFILE_TABS, COLD_PROFILES_PHASE, NEXT_FRAMES_EXPRESSION, coldProfileCount, SWIPE_FORWARD_DX, SWIPE_PAINT_TIMEOUT_MS, SWIPE_SETTLE_MS, coldActiveMarker, coldProfileId, coldProfilesProblems, coldProfilesSeed, lapPlan, pagePainted, percentiles, swipeLatency } from "./cold-profiles.mjs";
+import { COLD_PROFILE_TABS, COLD_PROFILES_PHASE, NEXT_FRAMES_EXPRESSION, coldProfileCount, SWIPE_FORWARD_DX, SWIPE_PAINT_TIMEOUT_MS, SWIPE_SETTLE_MS, coldActiveMarker, coldProfileId, coldProfileIndex, coldProfilesProblems, coldProfilesSeed, pagePainted, percentiles, runLaps, swipeLatency } from "./cold-profiles.mjs";
 import { closeSample, countWindows, swipeStats } from "./vitals/invariants.mjs";
 import { frameTable, framesLibrary, framesRun } from "./frames-phase.mjs";
 import { LOADING_FIXTURE, summary } from "./native-summary.mjs";
@@ -1215,34 +1216,34 @@ async function timedSwipe(app, step, dx) {
   const kept = await app.cdp.find(marker);
   const at = Date.now();
   await gpuiOps.swipeSidebar(app.ctl, step.forward ? dx : -dx);
-  if (!(await landedOn(app, coldProfileId(step.to), 3000))) return { from: step.from, to: step.to, ms: NaN, loaded: null, via: null, landed: false };
+  if (!(await landedOn(app, coldProfileId(step.to), 3000)))
+    return { from: step.from, to: step.to, ms: NaN, loaded: null, via: null, landed: false, on: coldProfileIndex(await gpuiOps.windowProfile(app.ctl), +opt["profile-count"]) };
   if (kept) {
     const framed = await nextFrames(app, kept);
     const page = await app.cdp.state(kept);
-    if (page) return { from: step.from, to: step.to, ...swipeLatency(page, at, framed), landed: true };
+    if (page) return { from: step.from, to: step.to, ...swipeLatency(page, at, framed), landed: true, on: step.to };
   }
   const page = await app.pageState(marker, SWIPE_PAINT_TIMEOUT_MS, (s) => Number.isFinite(swipeLatency(s, at).ms));
-  return { from: step.from, to: step.to, ...swipeLatency(page, at), landed: true };
+  return { from: step.from, to: step.to, ...swipeLatency(page, at), landed: true, on: step.to };
 }
 
 async function coldProfilesRun(side, i) {
   const app = new Instance(side, freshDir(side, `coldprofiles-${i}`));
-  const plan = lapPlan(+opt["profile-count"]);
   const r = { profiles: +opt["profile-count"], tabs: +opt["profile-tabs"], dx: SWIPE_FORWARD_DX, cold: [], warm: [], load: 0 };
   try {
     await app.launch();
     if (!(await app.pageState(coldActiveMarker(0), 30_000, pagePainted))) throw new Error("the Personal page didn't paint");
     await sleep(+opt["launch-settle"] * 1000);
-    for (const [lap, steps] of [["cold", plan.cold], ["warm", plan.warm]])
-      for (const step of steps) {
-        let swipe = await timedSwipe(app, step, r.dx);
-        if (!swipe.landed && lap === "cold" && step.from === 0) {
-          r.dx = -r.dx;
-          swipe = await timedSwipe(app, step, r.dx);
-        }
-        r[lap].push(swipe);
-        await sleep(SWIPE_SETTLE_MS);
+    const laps = await runLaps(r.profiles, async (step, lap) => {
+      let swipe = await timedSwipe(app, step, r.dx);
+      if (!swipe.landed && swipe.on === 0 && lap === "cold" && step.from === 0) {
+        r.dx = -r.dx;
+        swipe = await timedSwipe(app, step, r.dx);
       }
+      await sleep(SWIPE_SETTLE_MS);
+      return swipe;
+    });
+    Object.assign(r, laps);
     r.load = Math.round(loadavg()[0] * 10) / 10;
   } finally {
     await app.done();
