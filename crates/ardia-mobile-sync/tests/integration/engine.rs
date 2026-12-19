@@ -689,8 +689,15 @@ fn two_phones_writing_at_once_converge() {
     );
     for view in [&left, &right] {
         for device in &view.profiles[0].device_tabs {
-            let seen = view.devices.iter().find(|d| d.id == device.device_id).and_then(|d| d.last_seen);
-            assert!(device.last_seen.is_some(), "open tabs carry when their device was last seen");
+            let seen = view
+                .devices
+                .iter()
+                .find(|d| d.id == device.device_id)
+                .and_then(|d| d.last_seen);
+            assert!(
+                device.last_seen.is_some(),
+                "open tabs carry when their device was last seen"
+            );
             assert_eq!(device.last_seen, seen, "and it matches the device list");
         }
     }
