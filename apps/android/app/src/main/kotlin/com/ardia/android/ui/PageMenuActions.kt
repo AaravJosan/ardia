@@ -79,8 +79,8 @@ fun printPage(context: Context, page: Page?, url: String, title: String): Boolea
     val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return false
     val jobName = title.trim().ifEmpty { BrowserUrl.rawHost(url) ?: url }
     return runCatching {
-        manager.print(jobName, web.createPrintDocumentAdapter(jobName), PrintAttributes.Builder().build())
-    }.isSuccess
+        manager.print(jobName, web.createPrintDocumentAdapter(jobName), PrintAttributes.Builder().build()) != null
+    }.getOrDefault(false)
 }
 
 fun pinPageToHomeScreen(context: Context, page: Page?, url: String, title: String): Boolean {

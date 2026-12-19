@@ -421,6 +421,7 @@ fun BrowsingBar(
         state.progress,
         state.canGoBack,
         state.canGoForward,
+        state.security,
         tab.isPrivate,
         line.size,
     ) {

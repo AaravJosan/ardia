@@ -46,6 +46,7 @@ import com.ardia.mobile.coreVersion
 import com.ardia.mobile.setLogger
 import com.ardia.mobile.kit.LogcatCoreLogger
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 class CoreStore internal constructor(
     val core: Core,
@@ -101,8 +102,8 @@ class CoreStore internal constructor(
     fun start() {
         configureSearch()
         if (listening != null) return
+        val events = core.events()
         listening = scope.launch(Dispatchers.IO) {
-            val events = core.events()
             while (true) {
                 val event = runCatching { events.next() }.getOrNull() ?: break
                 when (event) {
@@ -128,10 +129,17 @@ class CoreStore internal constructor(
 
     fun currentTabsSnapshot(): TabsSnapshot = tabsCache.current()
 
+    private val groupGeneration = AtomicLong(0L)
+
+    private fun publishGroups(generation: Long, groups: List<TabGroup>) {
+        if (groupGeneration.get() == generation) groupState.value = groups
+    }
+
     fun refreshTabs() {
         publishSnapshot(tabsCache.current())
         spaceState.value = tabs.spaces()
-        groupState.value = readGroups()
+        val gen = groupGeneration.incrementAndGet()
+        publishGroups(gen, readGroups())
     }
 
     private fun readGroups(): List<TabGroup> = runCatching { tabGroups.list() }.getOrDefault(emptyList())
@@ -145,7 +153,8 @@ class CoreStore internal constructor(
             Log.w(TAG, "tab groups change failed: $error")
             null
         }
-        groupState.value = readGroups()
+        val gen = groupGeneration.incrementAndGet()
+        publishGroups(gen, readGroups())
         return result
     }
 
@@ -174,7 +183,8 @@ class CoreStore internal constructor(
         val (change, next) = tabsCache.apply(action, System.currentTimeMillis())
         publishSnapshot(next)
         if (action !is TabAction.Select && action !is TabAction.Update) {
-            scope.launch(Dispatchers.IO) { groupState.value = readGroups() }
+            val gen = groupGeneration.incrementAndGet()
+            scope.launch(Dispatchers.IO) { publishGroups(gen, readGroups()) }
         }
         change
     } catch (error: CoreException) {
@@ -190,8 +200,13 @@ class CoreStore internal constructor(
 
     private fun readSettings(): Map<SettingKey, SettingValue> {
         val all = settings.all()
-        explicitState.value = all.filter { it.isExplicit }.map { it.key }.toSet()
-        return all.associate { it.key to it.value }
+        val explicit = all.filter { it.isExplicit }.map { it.key }.toSet()
+        explicitState.value = explicit
+        val mapped = all.associate { it.key to it.value }.toMutableMap()
+        if (SettingKey.AUTO_ARCHIVE_INTERVAL !in explicit) {
+            mapped[SettingKey.AUTO_ARCHIVE_INTERVAL] = SettingValue.Text("never")
+        }
+        return mapped
     }
 
     fun isExplicit(key: SettingKey): Boolean = key in explicitState.value

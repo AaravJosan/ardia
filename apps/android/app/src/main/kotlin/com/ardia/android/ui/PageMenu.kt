@@ -255,8 +255,9 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                         item {
                             MenuRow(ArdiaSymbols.plus, PageMenuWords.ADD_TO_HOME_SCREEN) {
                                 dismiss {
-                                    val pinned = pinPageToHomeScreen(context, page, url, state.title.ifBlank { tab.title })
-                                    browser.notice(if (pinned) PageMenuWords.SHORTCUT_ADDED else PageMenuWords.SHORTCUT_UNAVAILABLE)
+                                    if (!pinPageToHomeScreen(context, page, url, state.title.ifBlank { tab.title })) {
+                                        browser.notice(PageMenuWords.SHORTCUT_UNAVAILABLE)
+                                    }
                                 }
                             }
                         }

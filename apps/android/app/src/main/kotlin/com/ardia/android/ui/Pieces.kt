@@ -113,16 +113,20 @@ object FaviconCache {
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<ImageBitmap?>>()
     private val client by lazy { OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build() }
 
-    fun cached(url: String): ImageBitmap? = memory.get(url)
+    private fun keyOf(url: String, longestSide: Int): String = if (longestSide > 0) "$url#$longestSide" else url
+
+    fun cached(url: String, longestSide: Int = 0): ImageBitmap? = memory.get(keyOf(url, longestSide)) ?: memory.get(url)
 
     suspend fun load(url: String, longestSide: Int = 0): ImageBitmap? {
-        memory.get(url)?.let { return it }
+        val key = keyOf(url, longestSide)
+        cached(url, longestSide)?.let { return it }
         if (synchronized(missing) { url in missing }) return null
         val created = CompletableDeferred<ImageBitmap?>()
-        val existing = inFlight.putIfAbsent(url, created)
+        val existing = inFlight.putIfAbsent(key, created)
         if (existing != null) return existing.await()
-        val loaded = try {
-            withContext(Dispatchers.IO) {
+        var loaded: ImageBitmap? = null
+        try {
+            loaded = withContext(Dispatchers.IO) {
                 runCatching {
                     client.newCall(Request.Builder().url(url).build()).execute().use { response ->
                         if (!response.isSuccessful) return@use null
@@ -132,11 +136,11 @@ object FaviconCache {
                     }
                 }.getOrNull()
             }
+            if (loaded == null) synchronized(missing) { missing.add(url) } else memory.put(key, loaded)
         } finally {
-            inFlight.remove(url, created)
+            inFlight.remove(key, created)
+            created.complete(loaded)
         }
-        if (loaded == null) synchronized(missing) { missing.add(url) } else memory.put(url, loaded)
-        created.complete(loaded)
         return loaded
     }
 
@@ -163,7 +167,7 @@ fun fallbackFavicon(pageUrl: String?): String? {
 fun Favicon(iconUrl: String?, pageUrl: String?, size: Dp = 16.dp, live: ImageBitmap? = null) {
     val source = iconUrl ?: fallbackFavicon(pageUrl)
     val longestSide = with(LocalDensity.current) { size.roundToPx() * 2 }
-    var image by remember(source) { mutableStateOf(source?.let(FaviconCache::cached)) }
+    var image by remember(source, longestSide) { mutableStateOf(source?.let { FaviconCache.cached(it, longestSide) }) }
     LaunchedEffect(source, longestSide) {
         if (image == null && source != null) image = FaviconCache.load(source, longestSide)
     }

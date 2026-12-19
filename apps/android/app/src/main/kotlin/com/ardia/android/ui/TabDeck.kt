@@ -55,6 +55,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -522,11 +523,27 @@ private fun TabGrid(
         state.scrollBy(placed.offset.y - (viewport - with(density) { g.rowHeight.dp.toPx() }) / 2f)
     }
     val surfaceColor = MaterialTheme.colorScheme.surface
+    val flatBackdrop = LocalMaterialDesign.current || incognito
+    val fade = with(density) { TabGridGeometry.TOP_FADE.dp.toPx() }
+    val gridModifier = if (flatBackdrop) {
+        Modifier.fillMaxSize()
+    } else {
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithCache {
+                val mask = Brush.verticalGradient(0f to Color.Transparent, (fade / size.height).coerceIn(0f, 1f) to Color.Black)
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(mask, blendMode = BlendMode.DstIn)
+                }
+            }
+    }
     Box(Modifier.fillMaxSize().padding(top = top)) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(g.columns),
             state = state,
-            modifier = Modifier.fillMaxSize(),
+            modifier = gridModifier,
             contentPadding = PaddingValues(start = TabGridGeometry.SIDE.dp, end = TabGridGeometry.SIDE.dp, top = TabGridGeometry.TOP_PADDING.dp, bottom = bottom),
             horizontalArrangement = Arrangement.spacedBy(TabGridGeometry.SPACING.dp),
             verticalArrangement = Arrangement.spacedBy(TabGridGeometry.ROW_SPACING.dp),
@@ -561,13 +578,15 @@ private fun TabGrid(
                 }
             }
         }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(TabGridGeometry.TOP_FADE.dp)
-                .align(Alignment.TopCenter)
-                .background(remember(surfaceColor) { Brush.verticalGradient(listOf(surfaceColor, Color.Transparent)) }),
-        )
+        if (flatBackdrop) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(TabGridGeometry.TOP_FADE.dp)
+                    .align(Alignment.TopCenter)
+                    .background(remember(surfaceColor) { Brush.verticalGradient(listOf(surfaceColor, Color.Transparent)) }),
+            )
+        }
     }
 }
 

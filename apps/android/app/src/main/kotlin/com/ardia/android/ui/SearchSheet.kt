@@ -230,12 +230,10 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
                     runCatching {
                         browser.store.omnibox.suggestWarm(query, options(browser, selected?.id, selected?.url, preventInline, noRemote))
                     }.getOrNull()
-                }
-                if (local != null) {
-                    warmedFor = query
-                    rows = local.items
-                    showCompletion(query, local.completion)
-                }
+                } ?: browser.store.suggest(query, options(browser, selected?.id, selected?.url, preventInline, noRemote), token)
+                warmedFor = query
+                rows = local.items
+                showCompletion(query, local.completion)
             }
             if (!incognito) {
                 delay(40)

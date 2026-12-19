@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 class TabPictures(context: Context) {
     private val folder = File(context.filesDir, "pictures").apply { mkdirs() }
@@ -39,7 +41,12 @@ class TabPictures(context: Context) {
         }
     }
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val generations = ConcurrentHashMap<String, Long>()
+    private val nextGeneration = AtomicLong(0L)
+
     suspend fun save(id: String, bitmap: Bitmap): String? {
+        generations[id] = nextGeneration.incrementAndGet()
         memory.put(id, bitmap.asImageBitmap())
         revisionState.value += 1
         return withContext(Dispatchers.IO) {
@@ -57,12 +64,14 @@ class TabPictures(context: Context) {
         }
     }
 
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     fun forget(id: String) {
+        val gen = nextGeneration.incrementAndGet()
+        generations[id] = gen
         memory.remove(id)
         revisionState.value += 1
-        ioScope.launch { File(folder, "$id.webp").delete() }
+        ioScope.launch {
+            if (generations[id] == gen) File(folder, "$id.webp").delete()
+        }
     }
 
     companion object {
