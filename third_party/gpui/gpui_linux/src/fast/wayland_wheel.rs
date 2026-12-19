@@ -7,42 +7,67 @@ const WHEEL_AXIS_STEP: f32 = 10.0;
 
 #[derive(Default)]
 pub(crate) struct WheelScroll {
-    motion: Option<Point<f32>>,
+    horizontal: WheelAxis,
+    vertical: WheelAxis,
+}
+
+#[derive(Default)]
+pub(crate) struct WheelAxis {
+    motion: Option<f32>,
     has_value120: bool,
     use_motion: bool,
 }
 
-impl WheelScroll {
-    pub(crate) fn axis(&mut self, axis: Axis, delta: f32) {
-        let motion = self.motion.get_or_insert(point(0.0, 0.0));
-        match axis {
-            Axis::VerticalScroll => motion.y += delta,
-            Axis::HorizontalScroll => motion.x += delta,
-            _ => unreachable!(),
-        }
+impl WheelAxis {
+    pub(crate) fn add_motion(&mut self, delta: f32) {
+        *self.motion.get_or_insert(0.0) += delta;
     }
 
     pub(crate) fn mark_value120(&mut self) {
         self.has_value120 = true;
     }
 
-    pub(crate) fn frame(&mut self, notch_lines: Option<Point<f32>>) -> Option<Point<f32>> {
+    pub(crate) fn stop(&mut self) {
+        self.use_motion = false;
+    }
+
+    fn frame(&mut self, notch_lines: Option<f32>) -> Option<f32> {
         let exact = std::mem::take(&mut self.has_value120);
         let Some(motion) = self.motion.take().filter(|_| !exact) else {
             return notch_lines;
         };
-        let counted = notch_lines.is_some_and(|lines| lines.x != 0.0 || lines.y != 0.0);
-        if !counted && (motion.x != 0.0 || motion.y != 0.0) {
+        if notch_lines.unwrap_or_default() == 0.0 && motion != 0.0 {
             self.use_motion = true;
         }
         if self.use_motion {
-            Some(point(
-                motion.x / WHEEL_AXIS_STEP * SCROLL_LINES,
-                motion.y / WHEEL_AXIS_STEP * SCROLL_LINES,
-            ))
+            Some(motion / WHEEL_AXIS_STEP * SCROLL_LINES)
         } else {
             notch_lines
         }
+    }
+}
+
+impl WheelScroll {
+    pub(crate) fn axis(&mut self, axis: Axis) -> &mut WheelAxis {
+        match axis {
+            Axis::VerticalScroll => &mut self.vertical,
+            Axis::HorizontalScroll => &mut self.horizontal,
+            _ => unreachable!(),
+        }
+    }
+
+    pub(crate) fn stop(&mut self) {
+        self.horizontal.stop();
+        self.vertical.stop();
+    }
+
+    pub(crate) fn frame(&mut self, notch_lines: Option<Point<f32>>) -> Option<Point<f32>> {
+        let x = self.horizontal.frame(notch_lines.map(|lines| lines.x));
+        let y = self.vertical.frame(notch_lines.map(|lines| lines.y));
+        if x.is_none() && y.is_none() {
+            return None;
+        }
+        Some(point(x.unwrap_or_default(), y.unwrap_or_default()))
     }
 }
 
@@ -65,10 +90,10 @@ mod tests {
         }
         if let Some(value120) = value120 {
             lines = Some(point(0.0, -(value120 as f32) / 120.0 * SCROLL_LINES));
-            wheel.mark_value120();
+            wheel.axis(Axis::VerticalScroll).mark_value120();
         }
         if value != 0.0 {
-            wheel.axis(Axis::VerticalScroll, -(value as f32));
+            wheel.axis(Axis::VerticalScroll).add_motion(-(value as f32));
         }
         wheel.frame(lines)
     }
@@ -111,6 +136,59 @@ mod tests {
     }
 
     #[test]
+    fn a_count_on_one_axis_does_not_hide_motion_on_the_other() {
+        let mut wheel = WheelScroll::default();
+        wheel.axis(Axis::VerticalScroll).add_motion(-10.0);
+        wheel.axis(Axis::HorizontalScroll).add_motion(-3.0);
+        let lines = wheel.frame(Some(point(0.0, -SCROLL_LINES))).unwrap();
+        assert!((lines.x + 0.9).abs() < 1e-4);
+        assert_eq!(lines.y, -SCROLL_LINES);
+
+        wheel.axis(Axis::VerticalScroll).add_motion(-15.0);
+        wheel.axis(Axis::HorizontalScroll).add_motion(-7.0);
+        let lines = wheel
+            .frame(Some(point(-SCROLL_LINES, -SCROLL_LINES)))
+            .unwrap();
+        assert!((lines.x + 2.1).abs() < 1e-4);
+        assert_eq!(lines.y, -SCROLL_LINES);
+    }
+
+    #[test]
+    fn exact_values_only_override_their_own_axis() {
+        let mut wheel = WheelScroll::default();
+        wheel.axis(Axis::HorizontalScroll).mark_value120();
+        wheel.axis(Axis::HorizontalScroll).add_motion(7.5);
+        wheel.axis(Axis::VerticalScroll).add_motion(5.0);
+        assert_eq!(
+            wheel.frame(Some(point(SCROLL_LINES / 2.0, 0.0))),
+            Some(point(SCROLL_LINES / 2.0, SCROLL_LINES / 2.0))
+        );
+    }
+
+    #[test]
+    fn a_stopped_axis_returns_to_counts_without_interrupting_the_other() {
+        let mut wheel = WheelScroll::default();
+        wheel.axis(Axis::HorizontalScroll).add_motion(5.0);
+        wheel.axis(Axis::VerticalScroll).add_motion(5.0);
+        assert_eq!(wheel.frame(None), Some(point(1.5, 1.5)));
+
+        wheel.axis(Axis::VerticalScroll).stop();
+        wheel.axis(Axis::HorizontalScroll).add_motion(5.0);
+        wheel.axis(Axis::VerticalScroll).add_motion(15.0);
+        assert_eq!(
+            wheel.frame(Some(point(SCROLL_LINES, SCROLL_LINES))),
+            Some(point(1.5, SCROLL_LINES))
+        );
+
+        wheel.stop();
+        wheel.axis(Axis::HorizontalScroll).add_motion(15.0);
+        assert_eq!(
+            wheel.frame(Some(point(SCROLL_LINES, 0.0))),
+            Some(point(SCROLL_LINES, 0.0))
+        );
+    }
+
+    #[test]
     fn whole_notches_keep_their_count() {
         let mut wheel = WheelScroll::default();
         for _ in 0..3 {
@@ -124,8 +202,8 @@ mod tests {
     #[test]
     fn exact_notches_override_motion_only_for_their_frame() {
         let mut wheel = WheelScroll::default();
-        wheel.axis(Axis::HorizontalScroll, 6.0);
-        wheel.axis(Axis::HorizontalScroll, 4.0);
+        wheel.axis(Axis::HorizontalScroll).add_motion(6.0);
+        wheel.axis(Axis::HorizontalScroll).add_motion(4.0);
         assert_eq!(wheel.frame(None), Some(point(SCROLL_LINES, 0.0)));
         assert_eq!(
             wheel_frame(&mut wheel, None, Some(60), 7.5),
