@@ -4231,7 +4231,7 @@ impl Dispatch<XdgDialogV1, ()> for WaylandClientStatePtr {
 
 fn main_loop_turn_around(mut dispatch: impl FnMut() + 'static) -> Box<dyn FnMut()> {
     Box::new(move || {
-        let _turn = gpui::main_loop::hosted_turn();
+        let _turn = gpui::main_loop::main_loop_turn();
         dispatch();
     })
 }

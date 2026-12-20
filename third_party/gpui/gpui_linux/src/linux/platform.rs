@@ -489,7 +489,7 @@ impl LinuxPlatform {
         let Some(attached) = self.attached.as_ref() else {
             return;
         };
-        let _turn = gpui::main_loop::hosted_turn();
+        let _turn = gpui::main_loop::main_loop_turn();
         match attached.event_loop.try_borrow_mut() {
             Ok(mut event_loop) => {
                 let Some(event_loop) = event_loop.as_mut() else {

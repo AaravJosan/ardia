@@ -120,20 +120,10 @@ thread_local! {
     static ATTACHED_PLATFORM: RefCell<Weak<WindowsPlatformInner>> = const { RefCell::new(Weak::new()) };
 }
 
-pub(crate) fn attached_turn() -> Option<gpui::main_loop::HostedTurn> {
-    ATTACHED_PLATFORM
-        .with(|attached| {
-            attached
-                .try_borrow()
-                .is_ok_and(|attached| attached.strong_count() > 0)
-        })
-        .then(gpui::main_loop::hosted_turn)
-}
-
 pub fn pre_translate_message(msg: &MSG) -> bool {
     let inner = ATTACHED_PLATFORM.with(|attached| attached.borrow().upgrade());
     inner.is_some_and(|inner| {
-        let _turn = gpui::main_loop::hosted_turn();
+        let _turn = gpui::main_loop::main_loop_turn();
         inner.pre_translate(msg)
     })
 }
@@ -686,15 +676,13 @@ impl Platform for WindowsPlatform {
         let mut msg = MSG::default();
         crate::fast::app_borrow::drain(&self.inner);
         unsafe {
-            gpui::main_loop::main_loop_waiting();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                gpui::main_loop::main_loop_woke();
+                let _turn = gpui::main_loop::main_loop_turn();
                 if !self.inner.translate_accelerator(&msg) {
                     _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
                 crate::fast::app_borrow::drain(&self.inner);
-                gpui::main_loop::main_loop_waiting();
             }
         }
 
@@ -2232,7 +2220,7 @@ unsafe extern "system" fn window_procedure(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    let _turn = attached_turn();
+    let _turn = gpui::main_loop::main_loop_turn();
     if msg == WM_NCCREATE {
         let params = unsafe { &*(lparam.0 as *const CREATESTRUCTW) };
         let creation_context = params.lpCreateParams as *mut PlatformWindowCreateContext;
