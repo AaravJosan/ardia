@@ -1,23 +1,5 @@
-use crate::mailbox::{Effect, Footprint, Mailbox, Sequenced, fresh};
+use crate::mailbox::{Effect, Footprint, Sequenced, fresh};
 use crate::recovery::{Artifact, DiskView, LegacySource, MigrationStep, Plan, plan};
-use std::hash::{BuildHasherDefault, Hasher};
-
-#[derive(Default)]
-struct PlainHasher(u64);
-
-impl Hasher for PlainHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.0 = self.0.wrapping_mul(31).wrapping_add(u64::from(*byte));
-        }
-    }
-}
-
-type Plain = BuildHasherDefault<PlainHasher>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Op {
@@ -61,19 +43,6 @@ struct Model {
 
 fn mix(a: u64, b: u64) -> u64 {
     a.wrapping_mul(31).wrapping_add(b)
-}
-
-fn any_op() -> Op {
-    let key: u8 = kani::any_where(|k: &u8| *k < 2);
-    let value: u8 = kani::any_where(|v: &u8| *v < 4);
-    match kani::any_where(|tag: &u8| *tag < 6) {
-        0 => Op::Upsert(key, value),
-        1 => Op::Remove(key),
-        2 => Op::Move(key),
-        3 => Op::Window(value),
-        4 => Op::Group,
-        _ => Op::Full(value),
-    }
 }
 
 impl Model {
@@ -125,46 +94,6 @@ const START: Model = Model {
     window: 5,
     applied: 0,
 };
-
-#[kani::proof]
-#[kani::unwind(5)]
-#[kani::solver(cadical)]
-fn coalesced_batches_match_every_raw_prefix() {
-    let mut raw = START;
-    let mut batched = START;
-    let mut mailbox: Mailbox<Op, Plain> = Mailbox::with_hasher(0, 2, Plain::default());
-    let mut committed = 0u64;
-    for step in 0..3u64 {
-        let op = any_op();
-        if let Ok(seq) = mailbox.push(op) {
-            raw.apply(op, seq);
-        }
-        assert!(mailbox.held() <= 2 + 1);
-        assert!(mailbox.slots() <= 2 * 2 + 2 + 1);
-        if kani::any() || step == 2 {
-            let batch = mailbox.drain();
-            let mut last = committed;
-            for entry in &batch {
-                assert!(entry.seq > last);
-                assert!(entry.origin <= entry.seq);
-                last = entry.seq;
-            }
-            if step < 2 && kani::any() {
-                mailbox.restore(batch);
-                assert!(mailbox.held() <= 2 + 1);
-                continue;
-            }
-            batched.apply_batch(&batch);
-            mailbox.settle();
-            committed = last;
-            assert_eq!(batched.rows, raw.rows);
-            assert_eq!(batched.window, raw.window);
-            let replay = batched;
-            batched.apply_batch(&batch);
-            assert_eq!(batched, replay);
-        }
-    }
-}
 
 #[kani::proof]
 #[kani::unwind(5)]

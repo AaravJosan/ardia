@@ -38,12 +38,15 @@ Run the Kani harnesses one at a time (`--harness proofs::<name>`). Together they
 
 The Kani harnesses in `src/proofs.rs` cover the following:
 
-- `coalesced_batches_match_every_raw_prefix`: three arbitrary deltas over two rows, a window list and whole-table edits, at mailbox capacity 2. Drains happen at arbitrary points, and failed writes are restored at arbitrary points. After every commit the coalesced state equals the raw prefix, sequence numbers strictly increase, replaying a batch changes nothing, and queued plus in-flight entries stay within `capacity + 1`.
 - `stale_sequences_never_overwrite`: a delta at or below `applied_seq` is a no-op.
 - `interrupted_migration_recovers_the_original_session`: a crash before any migration step, a corrupt published database, and a corrupt primary JSON each still recover the original session.
 - `recovery_never_starts_empty_while_a_copy_is_readable`: the store never starts empty while any copy is readable or any corrupt or quarantined database exists. It quarantines a database only when a JSON copy will rebuild the store.
 
-CBMC cannot finish the layout and hydration invariants over symbolic `Vec`s, so `tests/layout_exhaustive.rs` checks them by exhaustive enumeration instead, on every `cargo test`:
+CBMC cannot finish the mailbox, layout and hydration invariants over the `HashMap` and symbolic `Vec`s involved, so exhaustive tests check them on every `cargo test` instead:
+
+- `tests/mailbox_exhaustive.rs` runs every sequence of four model deltas over two rows, a window list and whole-table edits, at mailbox capacity 2. Each sequence runs under every schedule of no drain, a committed drain or a failed write after each step (771,147 runs). After every commit the coalesced state equals the raw prefix, sequence numbers strictly increase, replaying a batch changes nothing, and queued plus in-flight entries stay within `capacity + 1`.
+
+`tests/layout_exhaustive.rs` covers the rest:
 
 - Group moves, tab moves and tab removal run over every layout of two windows, two possibly nested or cyclic groups and three tabs, with every active tab (589,824 layouts). They assert the same properties the removed harnesses did. Every moved tab is listed exactly once, in the destination window. A same-window group move changes nothing, and descendants travel with their parent. No window keeps a removed tab, or a tab that moved away, as active. Missing windows, groups and tabs are refused without changes.
 - Tier selection runs over every boot window, focus, order, active tab and Space, and every three-tab topology with tied positions (2,654,208 cases). The tiers merge back into the full ordered load.
