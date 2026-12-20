@@ -9,16 +9,8 @@ use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 use gpui_apple::display_link::is_bound_to_retiring_link;
 use objc2::{Message, rc::Retained};
 use objc2_quartz_core::CAMetalLayer;
-use parking_lot::Mutex;
-use std::{
-    panic::AssertUnwindSafe,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
-    time::Duration,
-};
+use parking_lot::{Condvar, Mutex};
+use std::{cell::Cell, panic::AssertUnwindSafe, sync::Arc, time::Instant};
 
 pub(super) use gpui_apple::drawable::Drawable;
 
@@ -43,18 +35,12 @@ fn with_unlocked<S, L, R>(
     acquire(prepared)
 }
 
+use super::drawable_budget::{Slot, frame_drawable_wait};
 #[cfg(test)]
-use super::drawable_budget::FRAME_DRAWABLE_WAIT;
-pub(super) use super::drawable_budget::IMMEDIATE_DRAWABLE_WAIT;
-use super::drawable_budget::frame_drawable_wait;
-
-#[derive(Clone, Default)]
-pub(super) struct Acquisition {
-    pending: Arc<AtomicBool>,
-}
+use std::time::Duration;
 
 struct LayerRequest(Retained<CAMetalLayer>);
-struct Acquired(Option<Drawable>);
+pub(super) struct Acquired(Option<Drawable>);
 
 unsafe impl Send for LayerRequest {}
 unsafe impl Send for Acquired {}
@@ -65,49 +51,129 @@ impl LayerRequest {
     }
 }
 
-struct ClearsPending(Arc<AtomicBool>);
+type Mailbox<T> = Arc<(Mutex<Slot<Option<T>>>, Condvar)>;
 
-impl Drop for ClearsPending {
+pub(super) struct Acquisition<T = Acquired> {
+    mailbox: Mailbox<T>,
+    prefetched: Cell<Option<(Retained<CAMetalLayer>, Request<T>)>>,
+}
+
+impl<T> Default for Acquisition<T> {
+    fn default() -> Self {
+        Self {
+            mailbox: Default::default(),
+            prefetched: Cell::new(None),
+        }
+    }
+}
+
+pub(super) struct Request<T = Acquired>(Option<Mailbox<T>>);
+
+impl<T> Drop for Request<T> {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+        if let Some(mailbox) = self.0.take() {
+            let unused = mailbox.0.lock().finish();
+            drop(unused);
+        }
+    }
+}
+
+impl<T> Request<T> {
+    fn receive(mut self, deadline: Instant) -> Option<T> {
+        let mailbox = self.0.take().unwrap();
+        let mut slot = mailbox.0.lock();
+        while matches!(*slot, Slot::Pending) && Instant::now() < deadline {
+            mailbox.1.wait_until(&mut slot, deadline);
+        }
+        slot.finish().flatten()
+    }
+}
+
+impl Request {
+    pub(super) fn drawable(self, deadline: Instant) -> Option<Drawable> {
+        self.receive(deadline)?.0
+    }
+}
+
+impl<T: Send + 'static> Acquisition<T> {
+    pub(super) fn is_pending(&self) -> bool {
+        matches!(*self.mailbox.0.lock(), Slot::Pending | Slot::Abandoned)
+    }
+
+    fn start(&self, acquire: impl FnOnce() -> T + Send + 'static) -> Option<Request<T>> {
+        if !self.mailbox.0.lock().start() {
+            return None;
+        }
+        let mailbox = self.mailbox.clone();
+        let request = Request(Some(mailbox.clone()));
+        let queue = DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(
+            DispatchQoS::UserInteractive,
+        ));
+        queue.exec_async(move || {
+            let result = std::panic::catch_unwind(AssertUnwindSafe(acquire)).ok();
+            let unused = mailbox.0.lock().complete(result);
+            mailbox.1.notify_one();
+            drop(unused);
+        });
+        Some(request)
+    }
+
+    #[cfg(test)]
+    fn run(&self, wait: Duration, acquire: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+        self.start(acquire)?.receive(Instant::now() + wait)
     }
 }
 
 impl Acquisition {
-    pub(super) fn is_pending(&self) -> bool {
-        self.pending.load(Ordering::Acquire)
+    pub(super) fn cancel_prefetch(&self) {
+        self.prefetched.take();
     }
 
+    pub(super) fn prefetch(&self, layer: &CAMetalLayer) {
+        self.cancel_prefetch();
+        if let Some(request) = self.request(layer) {
+            self.prefetched.set(Some((layer.retain(), request)));
+        }
+    }
+
+    pub(super) fn request(&self, layer: &CAMetalLayer) -> Option<Request> {
+        if let Some((source, request)) = self.prefetched.take()
+            && std::ptr::eq(&*source, layer)
+        {
+            return Some(request);
+        }
+        let layer = LayerRequest(layer.retain());
+        self.start(move || layer.acquire())
+    }
+
+    #[cfg(test)]
     pub(super) fn acquire(
         &self,
         layer: Retained<CAMetalLayer>,
         wait: Duration,
     ) -> Option<Drawable> {
-        let request = LayerRequest(layer);
-        self.run(wait, move || request.acquire())?.0
+        self.request(&layer)?.drawable(Instant::now() + wait)
     }
+}
 
-    fn run<T: Send + 'static>(
-        &self,
-        wait: Duration,
-        acquire: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<T> {
-        if self.pending.swap(true, Ordering::AcqRel) {
-            return None;
-        }
-        let pending = ClearsPending(self.pending.clone());
-        let (sender, receiver) = mpsc::sync_channel(1);
-        let queue = DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(
-            DispatchQoS::UserInteractive,
-        ));
-        queue.exec_async(move || {
-            let result = std::panic::catch_unwind(AssertUnwindSafe(acquire));
-            drop(pending);
-            if let Ok(result) = result {
-                let _ = sender.send(result);
-            }
-        });
-        receiver.recv_timeout(wait).ok()
+pub(super) fn prefetch(state: &MacWindowState, groups: &[gpui::CompositedGroup]) {
+    state.drawable_acquisition.cancel_prefetch();
+    state.composited_groups.cancel_prefetch();
+    if state.drawable_parking.is_parked() || state.renderer.records_frames() {
+        return;
+    }
+    if state.native_window().inLiveResize()
+        && !state.renderer.is_display_link_attached()
+        && state.deferred_presents.len() < MAX_DEFERRED_DRAWABLES
+        && let Some(layer) = state.renderer.layer()
+        && !is_bound_to_retiring_link(layer)
+    {
+        state.drawable_acquisition.prefetch(layer);
+    }
+    if !groups.is_empty()
+        && let Some(main) = state.renderer.layer()
+    {
+        state.composited_groups.prefetch(groups, main);
     }
 }
 
@@ -126,58 +192,59 @@ pub(super) fn immediate(
             if is_bound_to_retiring_link(layer) {
                 return None;
             }
-            Some((state.drawable_acquisition.clone(), layer.retain()))
+            let acquisition = &state.drawable_acquisition;
+            let live = state.native_window().inLiveResize();
+            if !live {
+                acquisition.cancel_prefetch();
+            }
+            let deadline = Instant::now() + frame_drawable_wait(live, true);
+            let request = acquisition.request(layer)?;
+            if live && acquisition.is_pending() {
+                acquisition.prefetched.set(Some((layer.retain(), request)));
+                return None;
+            }
+            Some((request, deadline))
         },
-        |(acquisition, layer)| acquisition.acquire(layer, IMMEDIATE_DRAWABLE_WAIT),
+        |(request, deadline)| request.drawable(deadline),
     )
 }
 
 const MAX_DEFERRED_DRAWABLES: usize = 3;
 
-enum DrawableNeed {
-    Supplied,
-    Unavailable,
-    Acquire(Acquisition, Retained<CAMetalLayer>, Duration),
-}
-
 pub(super) fn next_drawable(window_state: &Mutex<MacWindowState>) -> FrameDrawable {
-    let need = {
+    let (request, deadline) = {
         let state = window_state.lock();
+        let wait = frame_drawable_wait(
+            state.native_window().inLiveResize(),
+            state.request_frame_callback.is_some()
+                || state.in_frame_callback
+                || state.in_commit_frame,
+        );
+        let deadline = Instant::now() + wait;
+        state.composited_groups.deadline.set(Some(deadline));
         if state.renderer.is_display_link_attached() {
-            DrawableNeed::Supplied
-        } else if state.drawable_acquisition.is_pending()
-            || state.deferred_presents.len() >= MAX_DEFERRED_DRAWABLES
+            state.drawable_acquisition.cancel_prefetch();
+            return FrameDrawable::Supplied;
+        }
+        if state.deferred_presents.len() >= MAX_DEFERRED_DRAWABLES
             || (state.in_frame_callback && !state.deferred_presents.is_empty())
         {
-            DrawableNeed::Unavailable
-        } else {
-            match state.renderer.layer() {
-                Some(layer) if is_bound_to_retiring_link(layer) => DrawableNeed::Unavailable,
-                Some(layer) => DrawableNeed::Acquire(
-                    state.drawable_acquisition.clone(),
-                    layer.retain(),
-                    frame_drawable_wait(
-                        state.native_window().inLiveResize(),
-                        state.request_frame_callback.is_some()
-                            || state.in_frame_callback
-                            || state.in_commit_frame,
-                    ),
-                ),
-                None => DrawableNeed::Supplied,
-            }
+            state.drawable_acquisition.cancel_prefetch();
+            return FrameDrawable::Unavailable;
         }
+        let Some(layer) = state.renderer.layer() else {
+            state.drawable_acquisition.cancel_prefetch();
+            return FrameDrawable::Supplied;
+        };
+        if is_bound_to_retiring_link(layer) {
+            state.drawable_acquisition.cancel_prefetch();
+            return FrameDrawable::Unavailable;
+        }
+        (state.drawable_acquisition.request(layer), deadline)
     };
-    resolve(need)
-}
-
-fn resolve(need: DrawableNeed) -> FrameDrawable {
-    match need {
-        DrawableNeed::Supplied => FrameDrawable::Supplied,
-        DrawableNeed::Unavailable => FrameDrawable::Unavailable,
-        DrawableNeed::Acquire(acquisition, layer, wait) => match acquisition.acquire(layer, wait) {
-            Some(drawable) => FrameDrawable::Acquired(drawable),
-            None => FrameDrawable::Unavailable,
-        },
+    match request.and_then(|request| request.drawable(deadline)) {
+        Some(drawable) => FrameDrawable::Acquired(drawable),
+        None => FrameDrawable::Unavailable,
     }
 }
 
@@ -194,7 +261,9 @@ pub(super) fn draw_into(renderer: &mut Renderer, drawable: Drawable, scene: &gpu
 
 #[cfg(test)]
 mod tests {
+    use super::super::drawable_budget::FRAME_DRAWABLE_WAIT;
     use super::*;
+    use std::sync::mpsc;
 
     #[test]
     fn a_stalled_layer_returns_unavailable_while_the_worker_is_still_waiting() {
@@ -223,13 +292,9 @@ mod tests {
         let held = STALL.lock();
         let acquisition = Acquisition::default();
         let started = std::time::Instant::now();
-        let frame = resolve(DrawableNeed::Acquire(
-            acquisition.clone(),
-            layer,
-            FRAME_DRAWABLE_WAIT,
-        ));
+        let frame = acquisition.acquire(layer, FRAME_DRAWABLE_WAIT);
         let elapsed = started.elapsed();
-        assert!(matches!(frame, FrameDrawable::Unavailable));
+        assert!(frame.is_none());
         assert!(
             acquisition.is_pending(),
             "waited for the layer: {elapsed:?}"
@@ -240,11 +305,34 @@ mod tests {
     }
 
     #[test]
-    fn only_frames_with_a_retry_driver_outside_live_resize_use_the_short_wait() {
-        assert_eq!(frame_drawable_wait(false, true), Duration::from_millis(4));
-        assert!(frame_drawable_wait(false, true) < Duration::from_secs_f64(1.0 / 120.0));
-        assert_eq!(frame_drawable_wait(true, true), IMMEDIATE_DRAWABLE_WAIT);
-        assert_eq!(frame_drawable_wait(false, false), IMMEDIATE_DRAWABLE_WAIT);
+    fn live_resize_only_polls_and_all_other_waits_fit_the_frame_budget() {
+        assert_eq!(frame_drawable_wait(true, true), Duration::ZERO);
+        for resize in [false, true] {
+            for driver in [false, true] {
+                assert!(frame_drawable_wait(resize, driver) <= Duration::from_micros(1500));
+            }
+        }
+    }
+
+    #[test]
+    fn a_stalled_first_request_cannot_prevent_a_sibling_from_finishing() {
+        let first = Acquisition::default();
+        let sibling = Acquisition::default();
+        let (release, gate) = mpsc::channel();
+        let waiting = first
+            .start(move || {
+                gate.recv().unwrap();
+                1
+            })
+            .unwrap();
+        let ready = sibling.start(|| 2).unwrap();
+        assert_eq!(
+            ready.receive(Instant::now() + Duration::from_secs(5)),
+            Some(2)
+        );
+        assert_eq!(waiting.receive(Instant::now()), None);
+        release_worker(&first, release);
+        assert_eq!(first.run(Duration::from_secs(5), || 3), Some(3));
     }
 
     #[test]
@@ -257,24 +345,37 @@ mod tests {
         assert_ne!(receiver.recv().unwrap(), caller);
     }
 
-    fn pending_acquisition(acquisition: &Acquisition) -> (mpsc::Sender<()>, mpsc::Receiver<()>) {
+    fn pending_acquisition(acquisition: &Acquisition<i32>) -> mpsc::Sender<()> {
         let (release, wait) = mpsc::channel();
-        let (late, dropped) = mpsc::channel::<()>();
         let result = acquisition.run(Duration::ZERO, move || {
             wait.recv().unwrap();
-            late
+            1
         });
         assert!(result.is_none());
-        (release, dropped)
+        release
+    }
+
+    fn release_worker(acquisition: &Acquisition<i32>, release: mpsc::Sender<()>) {
+        release.send(()).unwrap();
+        let mut slot = acquisition.mailbox.0.lock();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !matches!(*slot, Slot::Idle) {
+            assert!(
+                !acquisition
+                    .mailbox
+                    .1
+                    .wait_until(&mut slot, deadline)
+                    .timed_out()
+            );
+        }
     }
 
     #[test]
     fn a_missed_deadline_does_not_queue_more_acquisitions_or_reuse_a_late_drawable() {
         let acquisition = Acquisition::default();
-        let (release, dropped) = pending_acquisition(&acquisition);
+        let release = pending_acquisition(&acquisition);
         assert!(acquisition.run(Duration::from_secs(5), || 1).is_none());
-        release.send(()).unwrap();
-        assert!(dropped.recv().is_err());
+        release_worker(&acquisition, release);
         assert_eq!(acquisition.run(Duration::from_secs(5), || 2), Some(2));
     }
 
@@ -292,13 +393,12 @@ mod tests {
         }
         assert!(commit.request());
         assert!(commit.take_for_layer(acquisition.is_pending()));
-        let (release, dropped) = pending_acquisition(&acquisition);
+        let release = pending_acquisition(&acquisition);
         commit.retry_after_acquisition(acquisition.is_pending(), 0);
         for _ in 0..PRESENT_RETRIES + 3 {
             assert!(!commit.take_for_layer(acquisition.is_pending()));
         }
-        release.send(()).unwrap();
-        assert!(dropped.recv().is_err());
+        release_worker(&acquisition, release);
         assert!(commit.take_for_layer(acquisition.is_pending()));
         assert_eq!(draw(6), Some(6));
         assert!(!commit.take_for_layer(false));
@@ -312,7 +412,7 @@ mod tests {
         use super::super::{PRESENT_RETRIES, commit_request::CommitRequest};
 
         let acquisition = Acquisition::default();
-        let (release, dropped) = pending_acquisition(&acquisition);
+        let release = pending_acquisition(&acquisition);
 
         let mut commit = CommitRequest::default();
         commit.require_next_frame();
@@ -332,8 +432,7 @@ mod tests {
         for _ in 0..PRESENT_RETRIES + 3 {
             assert!(!tick());
         }
-        release.send(()).unwrap();
-        assert!(dropped.recv().is_err());
+        release_worker(&acquisition, release);
         assert!(tick(), "the first free tick must present without new input");
         assert!(!tick(), "the restore is satisfied once");
         assert_eq!(failures, 0);
