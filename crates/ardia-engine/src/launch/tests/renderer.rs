@@ -7,8 +7,7 @@ const SHARED_RENDERER_SWITCHES: &[&str] = &[
     "--disable-site-isolation-trials",
 ];
 
-const SHARED_RENDERER_FEATURES: &[&str] =
-    &["ProcessPerSiteUpToMainFrameThreshold", "DisableProcessReuse"];
+const SHARED_RENDERER_FEATURES: &[&str] = &["ProcessPerSiteUpToMainFrameThreshold"];
 
 fn shares_renderers(args: &[String]) -> bool {
     args.iter().any(|arg| {
@@ -57,7 +56,9 @@ fn an_explicit_process_policy_still_reaches_chromium() {
         let args = launch.to_args();
         let added: Vec<&String> = args
             .iter()
-            .filter(|arg| arg.starts_with("--process-per-") || arg.starts_with("--renderer-process-limit"))
+            .filter(|arg| {
+                arg.starts_with("--process-per-") || arg.starts_with("--renderer-process-limit")
+            })
             .collect();
         assert_eq!(added, vec![policy], "{args:?}");
     }
