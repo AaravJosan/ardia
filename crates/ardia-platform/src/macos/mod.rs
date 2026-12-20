@@ -8,13 +8,16 @@ pub(crate) const fn capabilities() -> HostCapabilities {
     HostCapabilities::for_os(OsKind::Mac)
 }
 
-pub(crate) fn set_thread_role(role: crate::scheduling::ThreadRole) -> bool {
+pub(crate) fn set_thread_role(role: crate::scheduling::ThreadRole) -> std::io::Result<()> {
     use crate::scheduling::ThreadRole;
     let qos = match role {
         ThreadRole::Interactive => libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE,
         ThreadRole::Utility => libc::qos_class_t::QOS_CLASS_UTILITY,
     };
-    unsafe { libc::pthread_set_qos_class_self_np(qos, 0) == 0 }
+    match unsafe { libc::pthread_set_qos_class_self_np(qos, 0) } {
+        0 => Ok(()),
+        code => Err(std::io::Error::from_raw_os_error(code)),
+    }
 }
 
 #[cfg(test)]

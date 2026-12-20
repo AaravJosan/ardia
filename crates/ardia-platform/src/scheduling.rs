@@ -6,6 +6,10 @@ pub enum ThreadRole {
 
 impl ThreadRole {
     pub fn apply(self) -> bool {
+        self.try_apply().is_ok()
+    }
+
+    pub fn try_apply(self) -> std::io::Result<()> {
         crate::native::set_thread_role(self)
     }
 }
