@@ -203,6 +203,7 @@ pub(super) fn immediate(
                 acquisition.prefetched.set(Some((layer.retain(), request)));
                 return None;
             }
+            state.composited_groups.set_deadline(deadline, false);
             Some((request, deadline))
         },
         |(request, deadline)| request.drawable(deadline),
@@ -221,7 +222,12 @@ pub(super) fn next_drawable(window_state: &Mutex<MacWindowState>) -> FrameDrawab
                 || state.in_commit_frame,
         );
         let deadline = Instant::now() + wait;
-        state.composited_groups.deadline.set(Some(deadline));
+        let continuing_gesture = state.in_frame_callback
+            && state.renderer.is_display_link_attached()
+            && matches!(&state.frame_source, super::FrameSource::Metal(frames) if !frames.is_attached());
+        state
+            .composited_groups
+            .set_deadline(deadline, continuing_gesture);
         if state.renderer.is_display_link_attached() {
             state.drawable_acquisition.cancel_prefetch();
             return FrameDrawable::Supplied;

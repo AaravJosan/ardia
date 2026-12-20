@@ -583,7 +583,7 @@ impl ShownSurfaces {
 #[derive(Default)]
 pub(super) struct CompositedHost {
     pub(super) surfaces: ShownSurfaces,
-    pub(super) deadline: Cell<Option<Instant>>,
+    deadline: Cell<Option<Instant>>,
     layers: Vec<CompositedLayer>,
     preparations: u64,
     shown: u64,
@@ -591,6 +591,12 @@ pub(super) struct CompositedHost {
 }
 
 impl CompositedHost {
+    pub(super) fn set_deadline(&self, deadline: Instant, continuing_gesture: bool) {
+        let previous = self.deadline.get().filter(|_| continuing_gesture);
+        self.deadline
+            .set(Some(previous.map_or(deadline, |first| first.min(deadline))));
+    }
+
     pub(super) fn is_idle(&self) -> bool {
         self.layers.is_empty()
     }
@@ -849,6 +855,18 @@ pub(super) fn prepare(
 mod tests {
     use super::*;
     use gpui::{point, size};
+
+    #[test]
+    fn a_gesture_callback_cannot_restart_the_main_drawable_budget() {
+        let host = CompositedHost::default();
+        let first = Instant::now() + FRAME_DRAWABLE_WAIT;
+        let next = first + FRAME_DRAWABLE_WAIT;
+        host.set_deadline(first, false);
+        host.set_deadline(next, true);
+        assert_eq!(host.deadline.get(), Some(first));
+        host.set_deadline(next, false);
+        assert_eq!(host.deadline.get(), Some(next));
+    }
 
     fn scaled(x: f32, y: f32, width: f32, height: f32) -> Bounds<ScaledPixels> {
         Bounds {

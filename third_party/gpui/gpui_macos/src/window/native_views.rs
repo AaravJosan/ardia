@@ -1492,7 +1492,7 @@ pub(super) fn with_backdrop(
 
 fn apply_frame_layout(window_state: &Rc<Mutex<MacWindowState>>, mut layout: Layout) {
     with_backdrop(window_state, |backdrop, host, looks_key| {
-        if layout.materials.is_none() {
+        if layout.materials.is_none() || layout.backdrop_holes.is_empty() {
             backdrop.set_holes(host, std::mem::take(&mut layout.backdrop_holes), looks_key);
         } else if backdrop.holes_changed(&layout.backdrop_holes) {
             backdrop.set_holes(host, layout.backdrop_holes.clone(), looks_key);
