@@ -121,11 +121,17 @@ object FaviconCache {
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile
     private var diskCacheDir: java.io.File? = null
+    @Volatile
+    private var httpCache: okhttp3.Cache? = null
     private val client by lazy {
         OkHttpClient.Builder()
             .callTimeout(8, TimeUnit.SECONDS)
             .apply {
-                diskCacheDir?.let { cache(okhttp3.Cache(it, 8L * 1024 * 1024)) }
+                diskCacheDir?.let { dir ->
+                    val disk = okhttp3.Cache(dir, 8L * 1024 * 1024)
+                    httpCache = disk
+                    cache(disk)
+                }
             }
             .build()
     }
@@ -137,6 +143,19 @@ object FaviconCache {
 
     fun install(context: android.content.Context) {
         diskCacheDir = java.io.File(context.cacheDir, "favicons")
+    }
+
+    suspend fun clear() {
+        trimImages(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        synchronized(missing) { missing.clear() }
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val active = httpCache
+            if (active != null) {
+                runCatching { active.evictAll() }
+            } else {
+                runCatching { diskCacheDir?.listFiles()?.forEach { it.deleteRecursively() } }
+            }
+        }
     }
 
     private fun keyOf(url: String, longestSide: Int): String = if (longestSide > 0) "$url#$longestSide" else url

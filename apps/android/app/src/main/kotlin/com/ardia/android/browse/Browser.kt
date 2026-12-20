@@ -769,6 +769,7 @@ class Browser(
             if (cache) add(WebsiteDataKind.Cache)
         }
         if (kinds.isNotEmpty()) runCatching { engine.clearWebsiteData(kinds) }
+        if (cache) runCatching { com.ardia.android.ui.FaviconCache.clear() }
     }
 
     suspend fun clearOnLeaving() {

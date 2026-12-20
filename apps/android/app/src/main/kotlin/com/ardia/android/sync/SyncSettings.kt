@@ -421,7 +421,7 @@ private fun SyncPhraseEntry(sync: AndroidSync, onDone: () -> Unit) {
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,
                         autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Ascii,
+                        keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done,
                     ),
                 )
