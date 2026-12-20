@@ -2274,7 +2274,7 @@ fn hidden_top_strip_peek_starts_the_tabs_after_the_buttons_it_draws(cx: &mut Tes
     use crate::sidebar::motion_clock;
     use gpui::WindowButton as B;
     let lead: &[B] = &[B::Close, B::Minimize, B::Maximize];
-    let cases: [(Platform, Option<(&[B], &[B])>); 4] = [
+    let cases: [(Platform, Option<ButtonSides>); 4] = [
         (Platform::Mac, None),
         (Platform::Windows, None),
         (Platform::Linux, None),

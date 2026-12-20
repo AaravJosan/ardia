@@ -4823,7 +4823,8 @@ mod tests {
             }
             slots
         };
-        let desktops: [Option<(&[B], &[B])>; 5] = [
+        type Sides = (&'static [B], &'static [B]);
+        let desktops: [Option<Sides>; 5] = [
             None,
             Some((&[], &[B::Minimize, B::Maximize, B::Close])),
             Some((&[B::Close, B::Minimize, B::Maximize], &[])),
