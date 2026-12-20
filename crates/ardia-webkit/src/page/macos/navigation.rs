@@ -1,4 +1,9 @@
+use super::super::is_middle_button;
 use super::*;
+
+pub(super) fn middle_pressed(action: &WKNavigationAction) -> bool {
+    is_middle_button(unsafe { action.buttonNumber() })
+}
 
 impl PageDelegate {
     pub(super) fn open_window(
@@ -13,7 +18,7 @@ impl PageDelegate {
         let chosen = disposition(
             flags.contains(NSEventModifierFlags::Command),
             flags.contains(NSEventModifierFlags::Shift),
-            unsafe { action.buttonNumber() } == 2,
+            middle_pressed(action),
             sized,
         );
         let url = unsafe { action.request() }
@@ -64,7 +69,7 @@ impl PageDelegate {
         let chosen = disposition(
             flags.contains(NSEventModifierFlags::Command),
             flags.contains(NSEventModifierFlags::Shift),
-            unsafe { action.buttonNumber() } == 2,
+            middle_pressed(action),
             sized,
         );
         let url = unsafe { action.request() }
