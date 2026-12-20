@@ -6,9 +6,6 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-mod carry;
-pub use carry::{Carry, carry_plan, held_by};
-
 string_enum!(GroupColor {
     Grey = "grey",
     Blue = "blue",

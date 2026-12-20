@@ -1,4 +1,5 @@
 use super::*;
+use crate::group_carry::{Carry, carry_plan, held_by};
 
 impl Tx<'_> {
     pub(super) fn groups_held_by(&self, tabs: &[TabId]) -> Vec<Arc<TabGroup>> {
@@ -6,7 +7,7 @@ impl Tx<'_> {
         self.s
             .groups
             .values()
-            .filter(|g| !g.pinned && groups::held_by(&g.tab_ids, &moving))
+            .filter(|g| !g.pinned && held_by(&g.tab_ids, &moving))
             .cloned()
             .collect()
     }
@@ -38,7 +39,7 @@ impl Tx<'_> {
                 .unwrap_or_default();
             carried
                 .iter()
-                .map(|g| groups::held_by(&g.tab_ids, &arrived))
+                .map(|g| held_by(&g.tab_ids, &arrived))
                 .collect()
         };
         let parents: Vec<Option<usize>> = carried
@@ -51,8 +52,8 @@ impl Tx<'_> {
             .collect();
         let mut blocks: Vec<Vec<TabId>> = Vec::new();
         let mut landed: Vec<TabGroup> = Vec::new();
-        for (group, plan) in carried.iter().zip(groups::carry_plan(&covered, &parents)) {
-            let groups::Carry::Lands { parent } = plan else {
+        for (group, plan) in carried.iter().zip(carry_plan(&covered, &parents)) {
+            let Carry::Lands { parent } = plan else {
                 continue;
             };
             let mut moved = (**group).clone();
