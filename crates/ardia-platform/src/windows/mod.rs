@@ -8,6 +8,19 @@ pub(crate) const fn capabilities() -> HostCapabilities {
     HostCapabilities::for_os(OsKind::Windows)
 }
 
+pub(crate) fn set_thread_role(role: crate::scheduling::ThreadRole) -> bool {
+    use crate::scheduling::ThreadRole;
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+        THREAD_PRIORITY_BELOW_NORMAL,
+    };
+    let priority = match role {
+        ThreadRole::Interactive => THREAD_PRIORITY_ABOVE_NORMAL,
+        ThreadRole::Utility => THREAD_PRIORITY_BELOW_NORMAL,
+    };
+    unsafe { SetThreadPriority(GetCurrentThread(), priority) != 0 }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{HostCapabilities, NativePlatformCapabilities, OsKind, conformance};

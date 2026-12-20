@@ -178,7 +178,7 @@ impl<R, I> UpdateWorker<R, I> {
         I: Send + 'static,
     {
         self.start_session_with(failure, run, |job| {
-            crate::counted::thread_under(thread, crate::counted::token(), job)
+            crate::counted::utility_under(thread, crate::counted::token(), job)
         })
     }
 
