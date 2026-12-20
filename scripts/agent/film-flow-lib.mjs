@@ -291,8 +291,8 @@ export const SCENARIOS = Object.freeze({
       { type: "wait", ms: 2500, label: "settle-filter-lists" },
     ],
     keyframes: [
-      { label: "opened", atSec: 24.6 },
-      { label: "settled", atSec: 26.2 },
+      { label: "opened", atSec: 0.4 },
+      { label: "settled", atSec: 2.2 },
     ],
   },
   "settings-strip-modes": {
