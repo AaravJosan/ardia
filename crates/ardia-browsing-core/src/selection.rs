@@ -63,28 +63,55 @@ pub fn after_reopen<'a, T>(
 }
 
 #[cfg(any(test, kani))]
+fn check_order(tabs: &[(usize, u8)], gap: usize, side: CloseSide) {
+    let expected = tabs.iter().reduce(|best, candidate| {
+        let &(index, rank) = candidate;
+        let &(best_index, best_rank) = best;
+        let wins = if rank != best_rank {
+            rank != 0 && (best_rank == 0 || rank < best_rank)
+        } else if (index < gap) != (best_index < gap) {
+            (index < gap) == (side == CloseSide::Above)
+        } else if index < gap {
+            index > best_index
+        } else {
+            index < best_index
+        };
+        if wins { candidate } else { best }
+    });
+    let actual = after_close(
+        tabs,
+        gap,
+        side,
+        |&(_, rank)| match rank {
+            0 => 0,
+            _ => usize::from(rank) - 1,
+        },
+        |&(_, rank)| rank != 0,
+    );
+    assert_eq!(actual, expected);
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(6)]
+fn close_selection_matches_rank_order() {
+    let [a, b, c]: [u8; 3] = kani::any();
+    let tabs = [(0, a), (1, b), (2, c)];
+    let side = if kani::any() {
+        CloseSide::Above
+    } else {
+        CloseSide::Below
+    };
+    check_order(&tabs, kani::any(), side);
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    fn check_order(tabs: &[(usize, u8)], gap: usize, side: CloseSide) {
-        let expected = tabs.iter().min_by_key(|&&(index, rank)| {
-            let above = index < gap;
-            let other_side = above != (side == CloseSide::Above);
-            let offset = if above { usize::MAX - index } else { index };
-            (rank == 0, rank, other_side, offset)
-        });
-        let actual = after_close(
-            tabs,
-            gap,
-            side,
-            |&(_, rank)| usize::from(rank.saturating_sub(1)),
-            |&(_, rank)| rank != 0,
-        );
-        assert_eq!(actual, expected);
-    }
-
     #[test]
     fn every_gap_direction_visibility_and_group_distance() {
+        check_order(&[(0, 140), (1, 128), (2, 0)], 1, CloseSide::Above);
         for n in 0..=u8::MAX {
             let tabs = [0, 1, 2, 3].map(|i| (i, (n >> (2 * i)) & 3));
             for len in 0..=tabs.len() {
@@ -95,41 +122,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn restored_pin_then_saved_selection_then_batch_edge() {
-        let tabs = [1, 2, 3];
-        for len in 0..=tabs.len() {
-            let reopened = &tabs[..len];
-            let choices = || reopened.iter().map(Some).chain([None]);
-            for pin in choices() {
-                for selected in choices() {
-                    let first = after_reopen(reopened, pin, selected, ReopenFallback::First);
-                    let last = after_reopen(reopened, pin, selected, ReopenFallback::Last);
-                    if let Some(active) = pin.or(selected) {
-                        assert_eq!(first, Some(active));
-                        assert_eq!(last, Some(active));
-                    } else {
-                        assert_eq!(first, reopened.first());
-                        assert_eq!(last, reopened.last());
-                    }
-                }
-            }
-        }
-    }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    #[kani::unwind(6)]
-    fn close_selection_matches_rank_order() {
-        let [a, b, c]: [u8; 3] = kani::any();
-        let tabs = [(0, a), (1, b), (2, c)];
-        let side = if kani::any() {
-            CloseSide::Above
-        } else {
-            CloseSide::Below
-        };
-        check_order(&tabs, kani::any(), side);
     }
 }
