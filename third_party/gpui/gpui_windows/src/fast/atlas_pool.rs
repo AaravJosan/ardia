@@ -386,12 +386,7 @@ pub(crate) fn acquire_texture(
         AtlasTextureKind::Polychrome => &mut cache.polychrome,
         AtlasTextureKind::Subpixel => &mut cache.subpixel,
     };
-    if let Some((ix, _)) = pool
-        .iter()
-        .enumerate()
-        .filter(|(_, entry)| entry.size.width >= size.width && entry.size.height >= size.height)
-        .min_by_key(|(_, entry)| entry.byte_size)
-    {
+    if let Some(ix) = pool.iter().position(|entry| entry.size == size) {
         let entry = pool.swap_remove(ix);
         return Some((entry.size, entry.texture, entry.view));
     }
@@ -776,21 +771,27 @@ mod tests {
             .clone()
     }
 
+    fn texture_dimensions(atlas: &DirectXAtlas, tile: &AtlasTile) -> (u32, u32) {
+        let mut desc = windows::Win32::Graphics::Direct3D11::D3D11_TEXTURE2D_DESC::default();
+        unsafe { d3d_texture(atlas, tile).GetDesc(&mut desc) };
+        (desc.Width, desc.Height)
+    }
+
     #[test]
-    fn pool_selects_smallest_fit_and_reuses_d3d_texture() {
+    fn pool_reuses_only_textures_of_the_exact_size() {
         let (device, context) = warp();
         let atlas = DirectXAtlas::new(&device, &context);
 
         let tile_1200x600 = insert_polychrome(&atlas, 1, 1200, 600);
         let tile_700x700 = insert_polychrome(&atlas, 2, 700, 700);
-        let tile_900x900 = insert_polychrome(&atlas, 3, 900, 900);
+        let tile_600x600 = insert_polychrome(&atlas, 3, 600, 600);
 
         let tex_1200x600 = d3d_texture(&atlas, &tile_1200x600);
         let tex_700x700 = d3d_texture(&atlas, &tile_700x700);
-        let tex_900x900 = d3d_texture(&atlas, &tile_900x900);
+        let tex_600x600 = d3d_texture(&atlas, &tile_600x600);
         assert_ne!(tex_1200x600, tex_700x700);
-        assert_ne!(tex_700x700, tex_900x900);
-        assert_ne!(tex_1200x600, tex_900x900);
+        assert_ne!(tex_700x700, tex_600x600);
+        assert_ne!(tex_1200x600, tex_600x600);
 
         atlas.remove(&image_key(1));
         atlas.remove(&image_key(2));
@@ -801,28 +802,27 @@ mod tests {
             assert_eq!(lock.backend.fast_pool.cache.lock().freed_bytes, 0);
         }
 
-        let reused_small = insert_polychrome(&atlas, 4, 600, 600);
-        assert_eq!(d3d_texture(&atlas, &reused_small), tex_700x700);
+        let reused = insert_polychrome(&atlas, 4, 600, 600);
+        assert_eq!(d3d_texture(&atlas, &reused), tex_600x600);
+        assert_eq!(texture_dimensions(&atlas, &reused), (600, 600));
 
-        let reused_square = insert_polychrome(&atlas, 5, 800, 800);
-        assert_eq!(d3d_texture(&atlas, &reused_square), tex_900x900);
-
-        let fresh_square = insert_polychrome(&atlas, 6, 800, 800);
-        let tex_fresh = d3d_texture(&atlas, &fresh_square);
+        let fresh = insert_polychrome(&atlas, 5, 650, 650);
+        let tex_fresh = d3d_texture(&atlas, &fresh);
         assert_ne!(tex_fresh, tex_1200x600);
         assert_ne!(tex_fresh, tex_700x700);
-        assert_ne!(tex_fresh, tex_900x900);
+        assert_eq!(texture_dimensions(&atlas, &fresh), (650, 650));
+
+        let reused = insert_polychrome(&atlas, 6, 700, 700);
+        assert_eq!(d3d_texture(&atlas, &reused), tex_700x700);
+        let lock = atlas.0.lock();
+        let cache = lock.backend.fast_pool.cache.lock();
+        assert_eq!(cache.polychrome.len(), 1);
         assert_eq!(
-            atlas
-                .0
-                .lock()
-                .backend
-                .fast_pool
-                .cache
-                .lock()
-                .polychrome
-                .len(),
-            1
+            cache.polychrome[0].size,
+            Size {
+                width: DevicePixels(1200),
+                height: DevicePixels(600),
+            }
         );
     }
 
@@ -1045,7 +1045,7 @@ mod tests {
         backend.remove(small);
         assert_eq!(
             backend.fast_pool.retained_bytes(),
-            (600 * 600 * 9, (256 * 256 + 640 * 640) * 4)
+            (600 * 600 * 9 + 256 * 256 * 4, (256 * 256 + 640 * 640) * 4)
         );
         Ok(())
     }
