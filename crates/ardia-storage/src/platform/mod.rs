@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::path::Path;
 
 #[cfg(target_vendor = "apple")]
@@ -24,7 +24,7 @@ pub enum Priority {
 
 #[cfg(unix)]
 pub fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    File::open(dir).and_then(|file| file.sync_all())
+    std::fs::File::open(dir).and_then(|file| file.sync_all())
 }
 
 #[cfg(not(unix))]

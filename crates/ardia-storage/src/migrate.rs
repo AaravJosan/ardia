@@ -159,7 +159,7 @@ fn probe_database(path: &Path) -> Result<(Artifact, Option<Store>)> {
     if !path.exists() {
         return Ok((Artifact::Absent, None));
     }
-    match Store::open(path) {
+    match Store::open_existing(path) {
         Ok(store) => Ok((Artifact::Valid, Some(store))),
         Err(error) if schema::corrupt(&error) => Ok((Artifact::Corrupt, None)),
         Err(error) => Err(error),
@@ -259,7 +259,7 @@ fn migrate(
     let database = dir.join(DATABASE);
     rename(&staging, &database)?;
     sync_dir(dir)?;
-    Store::open(&database)
+    Store::open_existing(&database)
 }
 
 fn fresh(dir: &Path) -> Result<Store> {
@@ -273,7 +273,7 @@ fn fresh(dir: &Path) -> Result<Store> {
     let database = dir.join(DATABASE);
     rename(&staging, &database)?;
     sync_dir(dir)?;
-    Store::open(&database)
+    Store::open_existing(&database)
 }
 
 fn discard_sidecars(path: &Path) -> Result<()> {

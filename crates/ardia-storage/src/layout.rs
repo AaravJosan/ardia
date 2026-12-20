@@ -8,6 +8,7 @@ pub struct WindowList<T> {
 pub struct GroupList<T> {
     pub id: T,
     pub window: Option<T>,
+    pub parent: Option<T>,
     pub members: Vec<T>,
 }
 
@@ -70,6 +71,25 @@ impl<T: Clone + PartialEq> Layout<T> {
         Moved::Applied
     }
 
+    pub fn family(&self, root: &T) -> Vec<T> {
+        let mut family = vec![root.clone()];
+        let mut grew = true;
+        while grew {
+            grew = false;
+            for group in &self.groups {
+                let child_of_family = group
+                    .parent
+                    .as_ref()
+                    .is_some_and(|parent| family.contains(parent));
+                if child_of_family && !family.contains(&group.id) {
+                    family.push(group.id.clone());
+                    grew = true;
+                }
+            }
+        }
+        family
+    }
+
     pub fn move_group(&mut self, group: &T, dest: &T) -> Moved {
         if !self.has_window(dest) {
             return Moved::MissingWindow;
@@ -82,6 +102,7 @@ impl<T: Clone + PartialEq> Layout<T> {
         else {
             return Moved::MissingGroup;
         };
+        let family = self.family(group);
         for window in &mut self.windows {
             window.tabs.retain(|t| !members.contains(t));
         }
@@ -93,8 +114,13 @@ impl<T: Clone + PartialEq> Layout<T> {
             }
         }
         for other in &mut self.groups {
-            if &other.id == group {
+            if family.contains(&other.id) {
                 other.window = Some(dest.clone());
+                if &other.id == group {
+                    other.parent = None;
+                } else {
+                    other.members.retain(|t| members.contains(t));
+                }
             } else {
                 other.members.retain(|t| !members.contains(t));
             }

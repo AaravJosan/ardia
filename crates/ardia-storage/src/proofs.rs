@@ -203,11 +203,13 @@ fn any_layout() -> Layout<u8> {
         GroupList {
             id: 20,
             window: Some(if kani::any() { 10 } else { 11 }),
+            parent: if kani::any() { Some(21) } else { None },
             members: any_list(3),
         },
         GroupList {
             id: 21,
             window: Some(if kani::any() { 10 } else { 11 }),
+            parent: if kani::any() { Some(20) } else { None },
             members: any_list(3),
         },
     ];
@@ -239,6 +241,7 @@ fn moving_a_group_keeps_every_tab() {
     let before = layout.clone();
     let group = if kani::any() { 20 } else { 21 };
     let dest = if kani::any() { 10 } else { 11 };
+    let family = before.family(&group);
     assert_eq!(layout.move_group(&group, &dest), Moved::Applied);
     let members = before
         .groups
@@ -246,8 +249,34 @@ fn moving_a_group_keeps_every_tab() {
         .find(|g| g.id == group)
         .map(|g| g.members.clone())
         .unwrap_or_default();
-    let moved = layout.groups.iter().find(|g| g.id == group);
-    assert!(moved.is_some_and(|g| g.members == members && g.window == Some(dest)));
+    for (was, now) in before.groups.iter().zip(&layout.groups) {
+        assert_eq!(was.id, now.id);
+        if now.id == group {
+            assert_eq!(now.members, members);
+            assert_eq!(now.window, Some(dest));
+            assert_eq!(now.parent, None);
+        } else if family.contains(&now.id) {
+            let kept: Vec<u8> = was
+                .members
+                .iter()
+                .copied()
+                .filter(|t| members.contains(t))
+                .collect();
+            assert_eq!(now.members, kept);
+            assert_eq!(now.window, Some(dest));
+            assert_eq!(now.parent, was.parent);
+        } else {
+            let kept: Vec<u8> = was
+                .members
+                .iter()
+                .copied()
+                .filter(|t| !members.contains(t))
+                .collect();
+            assert_eq!(now.members, kept);
+            assert_eq!(now.window, was.window);
+            assert_eq!(now.parent, was.parent);
+        }
+    }
     for tab in 0..3u8 {
         let was_listed = listed(&before, tab) > 0;
         if members.contains(&tab) {
@@ -268,7 +297,7 @@ fn moving_a_group_keeps_every_tab() {
                 layout
                     .groups
                     .iter()
-                    .all(|g| g.id == group || !g.members.contains(&tab))
+                    .all(|g| !g.members.contains(&tab) || g.window == Some(dest))
             );
         } else {
             assert_eq!(listed(&layout, tab), listed(&before, tab));

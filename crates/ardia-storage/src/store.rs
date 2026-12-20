@@ -72,6 +72,19 @@ impl Store {
         })
     }
 
+    pub fn open_existing(path: &Path) -> Result<Store> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let mut conn = Connection::open_with_flags(path, flags)?;
+        schema::initialized(&conn)?;
+        schema::configure(&conn)?;
+        schema::migrate(&mut conn)?;
+        schema::verify(&conn)?;
+        Ok(Store {
+            conn,
+            path: path.to_path_buf(),
+        })
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -131,14 +144,16 @@ impl Store {
     }
 
     pub fn load_full(&self) -> Result<Snapshot> {
+        let tx = self.conn.unchecked_transaction()?;
         let mut snapshot = Snapshot {
-            slots: load_slots(&self.conn)?,
-            meta: load_meta(&self.conn, "SELECT key, body FROM meta")?,
+            slots: load_slots(&tx)?,
+            meta: load_meta(&tx, "SELECT key, body FROM meta")?,
             rows: Default::default(),
         };
         for table in Table::ALL {
-            *snapshot.table_mut(table) = load_rows(&self.conn, table, &Tier::All)?;
+            *snapshot.table_mut(table) = load_rows(&tx, table, &Tier::All)?;
         }
+        tx.commit()?;
         Ok(snapshot)
     }
 

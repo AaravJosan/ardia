@@ -346,3 +346,102 @@ fn every_connection_runs_wal_normal_with_foreign_keys() {
     assert_eq!(pragmas.synchronous, "1");
     assert_eq!(pragmas.foreign_keys, "1");
 }
+
+#[test]
+fn an_empty_or_foreign_database_file_recovers_from_json() {
+    let doc = session(&Shape {
+        windows: 2,
+        profiles: 1,
+        tabs: 12,
+        groups: 2,
+    });
+    for shape in ["zero-bytes", "foreign-sqlite"] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        write_legacy(dir.path(), &doc);
+        drop(open_session_store(dir.path()).expect("migrate"));
+        let database = dir.path().join(DATABASE);
+        fs::remove_file(&database).expect("remove");
+        match shape {
+            "zero-bytes" => {
+                fs::write(&database, b"").expect("truncate");
+            }
+            _ => {
+                let foreign = rusqlite::Connection::open(&database).expect("foreign");
+                foreign
+                    .execute_batch(
+                        "CREATE TABLE notes (body TEXT); INSERT INTO notes VALUES ('x');",
+                    )
+                    .expect("foreign schema");
+            }
+        }
+        let opened = open_session_store(dir.path()).expect("recover");
+        assert!(opened.report.quarantined.is_some(), "{shape}");
+        assert_eq!(
+            opened.report.source,
+            Source::Migrated {
+                from: LegacySource::Primary
+            },
+            "{shape}"
+        );
+        assert_eq!(
+            opened.store.load_full().expect("full").to_document(),
+            doc,
+            "{shape}"
+        );
+    }
+}
+
+#[test]
+fn load_full_never_mixes_two_commits() {
+    let doc = session(&Shape {
+        windows: 2,
+        profiles: 1,
+        tabs: 40,
+        groups: 4,
+    });
+    let dir = tempfile::tempdir().expect("tempdir");
+    let reader = common::store_with(dir.path(), &doc);
+    let path = dir.path().join(DATABASE);
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer_stop = std::sync::Arc::clone(&stop);
+    let writer = std::thread::spawn(move || {
+        let mut writer = Store::open(&path).expect("writer");
+        let mut mailbox: Mailbox<Delta> = Mailbox::new(writer.applied_seq().expect("seq"), 4);
+        let mut round = 0usize;
+        while !writer_stop.load(std::sync::atomic::Ordering::Relaxed) {
+            mailbox
+                .push(Delta::MoveGroupToWindow {
+                    group: format!("g-{}", round % 4),
+                    window: format!("w-{}", round % 2),
+                })
+                .expect("push");
+            writer.apply_batch(&mailbox.drain()).expect("apply");
+            round += 1;
+        }
+        round
+    });
+    for _ in 0..400 {
+        let state = reader.load_full().expect("load");
+        for group in state.table(Table::Groups) {
+            for member in group.tab_ids() {
+                let homes: Vec<&str> = state
+                    .table(Table::Windows)
+                    .iter()
+                    .filter(|w| w.tab_ids().contains(&member))
+                    .map(|w| w.key.as_str())
+                    .collect();
+                assert_eq!(homes.len(), 1, "{member} listed in {homes:?}");
+                assert_eq!(
+                    Some(homes[0]),
+                    group.window_id(),
+                    "{member} of {}",
+                    group.key
+                );
+            }
+        }
+        group_membership_is_consistent(&state);
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let rounds = writer.join().expect("writer");
+    assert!(rounds > 0);
+}

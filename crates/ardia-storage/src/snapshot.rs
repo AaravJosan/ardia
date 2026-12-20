@@ -141,6 +141,16 @@ impl Row {
         }
     }
 
+    pub fn parent_id(&self) -> Option<&str> {
+        self.body.get("parentId").and_then(Value::as_str)
+    }
+
+    pub fn clear_parent_id(&mut self) {
+        if let Value::Object(fields) = &mut self.body {
+            fields.shift_remove("parentId");
+        }
+    }
+
     pub fn set_window_id(&mut self, window: &str) {
         if let Value::Object(fields) = &mut self.body {
             fields.insert("windowId".to_owned(), Value::String(window.to_owned()));

@@ -104,6 +104,45 @@ pub fn migrate(conn: &mut Connection) -> Result<i64> {
     Ok(SCHEMA_VERSION)
 }
 
+const REQUIRED_TABLES: [&str; 9] = [
+    "schema_version",
+    "slots",
+    "meta",
+    "profiles",
+    "windows",
+    "tabs",
+    "groups",
+    "splits",
+    "writer",
+];
+
+pub fn initialized(conn: &Connection) -> Result<()> {
+    let names: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")?
+        .query_map([], |row| row.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    let missing: Vec<&str> = REQUIRED_TABLES
+        .iter()
+        .copied()
+        .filter(|table| !names.iter().any(|name| name == table))
+        .collect();
+    if !missing.is_empty() {
+        return Err(StorageError::Integrity(format!(
+            "existing database is missing {}",
+            missing.join(", ")
+        )));
+    }
+    let writer: i64 = conn.query_row("SELECT COUNT(*) FROM writer WHERE id = 1", [], |row| {
+        row.get(0)
+    })?;
+    if writer != 1 {
+        return Err(StorageError::Integrity(
+            "existing database has no writer row".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn verify(conn: &Connection) -> Result<()> {
     let mut stmt = conn.prepare("PRAGMA quick_check")?;
     let problems: Vec<String> = stmt

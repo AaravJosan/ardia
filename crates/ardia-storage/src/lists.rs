@@ -47,6 +47,7 @@ impl Lists {
                 .map(|g| GroupList {
                     id: g.key.clone(),
                     window: g.window_id().map(str::to_owned),
+                    parent: g.parent_id().map(str::to_owned),
                     members: g.tab_ids(),
                 })
                 .collect(),
@@ -83,6 +84,10 @@ impl Lists {
                 && row.window_id() != Some(window.as_str())
             {
                 row.set_window_id(window);
+                changed = true;
+            }
+            if list.parent.is_none() && row.parent_id().is_some() {
+                row.clear_parent_id();
                 changed = true;
             }
             if changed {

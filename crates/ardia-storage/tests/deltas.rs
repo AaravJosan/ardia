@@ -400,3 +400,91 @@ fn superseded_entries_never_grow_the_mailbox_past_its_bound() {
         }
     }
 }
+
+fn fixture_store(dir: &std::path::Path) -> Store {
+    let bytes = std::fs::read(common::fixture("session-v12.json")).expect("fixture");
+    let doc = object(serde_json::from_slice(&bytes).expect("json"));
+    let mut store = common::store_with(dir, &doc);
+    let mut mailbox: Mailbox<Delta> = Mailbox::new(store.applied_seq().expect("seq"), 8);
+    mailbox
+        .push(Delta::UpdateWindow(Record::new(
+            "w-second",
+            json!({"id": "w-second", "kind": "main", "profileId": "default", "tabIds": []}),
+        )))
+        .expect("push");
+    store.apply_batch(&mailbox.drain()).expect("second window");
+    store
+}
+
+fn move_group(store: &mut Store, group: &str, window: &str) {
+    let mut mailbox: Mailbox<Delta> = Mailbox::new(store.applied_seq().expect("seq"), 8);
+    mailbox
+        .push(Delta::MoveGroupToWindow {
+            group: group.into(),
+            window: window.into(),
+        })
+        .expect("push");
+    assert_eq!(
+        store.apply_batch(&mailbox.drain()).expect("move").refused,
+        0
+    );
+}
+
+fn group<'a>(snapshot: &'a Snapshot, id: &str) -> &'a ardia_storage::Row {
+    snapshot
+        .table(Table::Groups)
+        .iter()
+        .find(|g| g.key == id)
+        .expect("group")
+}
+
+#[test]
+fn moving_a_parent_group_carries_its_nested_groups() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = fixture_store(dir.path());
+    let before = store.load_full().expect("before");
+    let root = "g-mwb3icp3gkxs-2l";
+    let children: Vec<String> = before
+        .table(Table::Groups)
+        .iter()
+        .filter(|g| g.parent_id() == Some(root))
+        .map(|g| g.key.clone())
+        .collect();
+    assert_eq!(children.len(), 6);
+    move_group(&mut store, root, "w-second");
+    let after = store.load_full().expect("after");
+    assert_eq!(group(&after, root).window_id(), Some("w-second"));
+    for child in &children {
+        let was = group(&before, child);
+        let now = group(&after, child);
+        assert_eq!(now.window_id(), Some("w-second"), "{child}");
+        assert_eq!(now.parent_id(), Some(root), "{child}");
+        assert_eq!(now.tab_ids(), was.tab_ids(), "{child} kept its tabs");
+    }
+    let second = after
+        .table(Table::Windows)
+        .iter()
+        .find(|w| w.key == "w-second")
+        .expect("window");
+    assert_eq!(second.tab_ids(), group(&before, root).tab_ids());
+}
+
+#[test]
+fn moving_a_nested_group_alone_detaches_it_from_its_parent() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = fixture_store(dir.path());
+    let before = store.load_full().expect("before");
+    let root = "g-mwb3icp3gkxs-2l";
+    let child = "g-mwb3icp3gkxs-3b";
+    let moved = group(&before, child).tab_ids();
+    move_group(&mut store, child, "w-second");
+    let after = store.load_full().expect("after");
+    let now = group(&after, child);
+    assert_eq!(now.window_id(), Some("w-second"));
+    assert_eq!(now.parent_id(), None);
+    assert!(now.body.get("parentId").is_none());
+    assert_eq!(now.tab_ids(), moved);
+    let parent = group(&after, root);
+    assert_eq!(parent.window_id(), group(&before, root).window_id());
+    assert!(moved.iter().all(|t| !parent.tab_ids().contains(t)));
+}
