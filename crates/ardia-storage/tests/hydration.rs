@@ -1,8 +1,16 @@
 mod common;
 
-use ardia_storage::{Snapshot, Store, Table};
+use ardia_storage::mailbox::Mailbox;
+use ardia_storage::{Delta, Snapshot, Store, Table};
 use common::{Shape, fixture, object, session, store_with};
 use serde_json::{Map, Value, json};
+
+fn tiers(store: &Store) -> (ardia_storage::BootSlice, Snapshot) {
+    let mut hydration = store.hydrate().expect("hydrate");
+    let boot = hydration.load_active_window_fast().expect("boot");
+    let deferred = hydration.load_deferred_tabs().expect("deferred");
+    (boot, deferred)
+}
 
 fn roundtrip(doc: &Map<String, Value>) {
     let snapshot = Snapshot::from_document(doc);
@@ -16,8 +24,7 @@ fn roundtrip(doc: &Map<String, Value>) {
         exported.keys().eq(doc.keys()),
         "top-level key order survives"
     );
-    let boot = store.load_active_window_fast().expect("boot");
-    let deferred = store.load_deferred_tabs(&boot.target).expect("deferred");
+    let (boot, deferred) = tiers(&store);
     assert_eq!(
         Snapshot::merge(boot.snapshot, deferred),
         full,
@@ -166,15 +173,25 @@ fn every_small_topology_hydrates_to_the_full_load() {
                                     .expect("import");
                                 let full = store.load_full().expect("full");
                                 assert_eq!(full.to_document(), doc);
-                                let boot = store.load_active_window_fast().expect("boot");
+                                let (boot, deferred) = tiers(&store);
+                                for row in boot.snapshot.table(Table::Windows) {
+                                    assert!(boot.target.eager_window(&row.key), "{doc:?}");
+                                }
+                                for row in deferred.table(Table::Windows) {
+                                    assert!(!boot.target.eager_window(&row.key), "{doc:?}");
+                                }
+                                for row in boot.snapshot.table(Table::Profiles) {
+                                    assert!(boot.target.eager_profile(&row.key), "{doc:?}");
+                                }
+                                for row in deferred.table(Table::Profiles) {
+                                    assert!(!boot.target.eager_profile(&row.key), "{doc:?}");
+                                }
                                 for row in boot.snapshot.table(Table::Tabs) {
                                     assert!(
                                         eager_tab(&boot.target, row),
                                         "eager tab outside the boot space: {doc:?}"
                                     );
                                 }
-                                let deferred =
-                                    store.load_deferred_tabs(&boot.target).expect("deferred");
                                 for row in deferred.table(Table::Tabs) {
                                     assert!(
                                         !eager_tab(&boot.target, row),
@@ -216,7 +233,7 @@ fn boot_slice_holds_only_the_active_space() {
     });
     let dir = tempfile::tempdir().expect("tempdir");
     let store = store_with(dir.path(), &doc);
-    let boot = store.load_active_window_fast().expect("boot");
+    let (boot, _) = tiers(&store);
     assert_eq!(boot.target.window.as_deref(), Some("w-0"));
     assert_eq!(boot.target.profile.as_deref(), Some("p-0"));
     let eager = boot.snapshot.table(Table::Tabs);
@@ -230,4 +247,49 @@ fn boot_slice_holds_only_the_active_space() {
     assert!(!boot.snapshot.meta.contains_key("closedTabs"));
     assert_eq!(boot.snapshot.table(Table::Windows).len(), 1);
     assert_eq!(boot.snapshot.table(Table::Profiles).len(), 1);
+}
+
+fn move_tab(store: &mut Store, id: &str, window: &str) {
+    let mut mailbox: Mailbox<Delta> = Mailbox::new(store.applied_seq().expect("seq"), 4);
+    mailbox
+        .push(Delta::MoveTab {
+            id: id.into(),
+            window: window.into(),
+            index: 0,
+        })
+        .expect("push");
+    let report = store.apply_batch(&mailbox.drain()).expect("apply");
+    assert_eq!(report.applied, 1);
+}
+
+#[test]
+fn a_write_between_the_tiers_never_loses_or_duplicates_a_tab() {
+    let doc = session(&Shape {
+        windows: 2,
+        profiles: 1,
+        tabs: 8,
+        groups: 0,
+    });
+    for (tab, into) in [("tab-1", "w-0"), ("tab-0", "w-1")] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let reader = store_with(dir.path(), &doc);
+        let before = reader.load_full().expect("full");
+        let mut writer = Store::open(&dir.path().join("session.db")).expect("writer");
+        let mut hydration = reader.hydrate().expect("hydrate");
+        let boot = hydration.load_active_window_fast().expect("boot");
+        assert_eq!(boot.target.window.as_deref(), Some("w-0"));
+        move_tab(&mut writer, tab, into);
+        let deferred = hydration.load_deferred_tabs().expect("deferred");
+        let merged = Snapshot::merge(boot.snapshot, deferred);
+        assert_eq!(merged, before, "moving {tab} into {into} mid-hydration");
+        let keys: Vec<&str> = merged
+            .table(Table::Tabs)
+            .iter()
+            .map(|t| t.key.as_str())
+            .collect();
+        assert_eq!(keys.len(), 8);
+        assert_eq!(keys.iter().filter(|k| **k == tab).count(), 1);
+        let after = reader.load_full().expect("after");
+        assert_ne!(after, before, "the write landed once hydration ended");
+    }
 }

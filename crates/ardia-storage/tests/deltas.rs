@@ -366,3 +366,37 @@ fn backpressure_asks_for_a_checkpoint_and_the_checkpoint_clears_it() {
     assert!(!mailbox.starved());
     assert_eq!(mailbox.drain().len(), 1);
 }
+
+#[test]
+fn superseded_entries_never_grow_the_mailbox_past_its_bound() {
+    for capacity in [1usize, 4, 64] {
+        let mut mailbox: Mailbox<Delta> = Mailbox::new(0, capacity);
+        for n in 0..10_000 {
+            let id = format!("t{}", n % capacity);
+            mailbox
+                .push(Delta::UpsertTab(Record::new(
+                    &id,
+                    json!({"id": id, "n": n}),
+                )))
+                .expect("a superseding upsert always fits");
+            assert!(
+                mailbox.slots() <= 2 * capacity + 17,
+                "capacity {capacity}: {} slots after {n} sends",
+                mailbox.slots()
+            );
+        }
+        let batch = mailbox.drain();
+        assert_eq!(batch.len(), capacity);
+        assert!(batch.windows(2).all(|w| w[0].seq < w[1].seq));
+        for entry in &batch {
+            match &entry.delta {
+                Delta::UpsertTab(record) => {
+                    let index = record.id[1..].parse::<usize>().expect("index");
+                    let last = (9_999 - index) / capacity * capacity + index;
+                    assert_eq!(record.body["n"], json!(last));
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+    }
+}

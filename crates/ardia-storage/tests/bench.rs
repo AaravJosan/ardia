@@ -187,10 +187,11 @@ fn bench_session_writes_and_boot() {
         let mut opens = Vec::with_capacity(rounds);
         for _ in 0..rounds {
             let start = Instant::now();
-            let boot = store.load_active_window_fast().expect("boot");
+            let mut hydration = store.hydrate().expect("hydrate");
+            let boot = hydration.load_active_window_fast().expect("boot");
             fast.push(start.elapsed());
             let start = Instant::now();
-            let rest = store.load_deferred_tabs(&boot.target).expect("deferred");
+            let rest = hydration.load_deferred_tabs().expect("deferred");
             deferred.push(start.elapsed());
             let start = Instant::now();
             let all = store.load_full().expect("full");

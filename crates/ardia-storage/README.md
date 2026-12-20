@@ -10,7 +10,7 @@ SQLite session store meant to replace the whole-document `session.json` rewrite.
 
 ## Tiered boot
 
-`load_active_window_fast` reads the boot meta keys (`version`, `focusedWindowId`, `windowOrder`, `profileOrder`, `lastProfileId`, `settings`, `settingsMeta`). It then picks the focused window, falling back to the first live entry of `windowOrder` and then to the first window. It loads that window, its active Space's profile, and that Space's tabs, groups and splits, plus the active tab even when that tab lives elsewhere. `load_deferred_tabs` returns the exact complement. Both queries use `IS` so that rows with no `windowId` or `profileId` land in exactly one tier. `Snapshot::merge(boot, deferred) == load_full()` is asserted for every small topology in `tests/hydration.rs`.
+`Store::hydrate()` opens one read transaction, so both tiers come from the same WAL snapshot even while another connection commits. On that `Hydration`, `load_active_window_fast` reads the boot meta keys (`version`, `focusedWindowId`, `windowOrder`, `profileOrder`, `lastProfileId`, `settings`, `settingsMeta`). It then picks the focused window, falling back to the first live entry of `windowOrder` and then to the first window. It loads that window, its active Space's profile, and that Space's tabs, groups and splits, plus the active tab even when that tab lives elsewhere. `load_deferred_tabs` returns the exact complement. Both queries use `IS` so that rows with no `windowId` or `profileId` land in exactly one tier. `Snapshot::merge(boot, deferred) == load_full()` is asserted for every small topology in `tests/hydration.rs`. The same file moves a tab across the tier boundary on a second connection between the two calls, and checks that it is still loaded exactly once.
 
 ## Writer
 
@@ -18,7 +18,7 @@ SQLite session store meant to replace the whole-document `session.json` rewrite.
 
 - Every delta gets a sequence number. `writer.applied_seq` is committed in the same transaction as the deltas, so a replayed or older delta is skipped.
 - Each delta declares what it overwrites and what it reads (`mailbox::Footprint`). A newer whole-row write drops an earlier pending one only when nothing in between read that row or its class. The newer delta also inherits the dropped one's creation position, so applying a coalesced batch gives the same database as applying every delta one at a time.
-- A burst is applied as one transaction. The mailbox is bounded. When it is full, `send` returns `SendError::Full` and `stats().needs_checkpoint` is set until the caller sends `FullCheckpoint`, which supersedes everything still pending.
+- A burst is applied as one transaction. The mailbox is bounded: once dropped entries outnumber live ones, the backing vector is compacted, so it never holds more than `2 * capacity + 17` slots. When it is full, `send` returns `SendError::Full` and `stats().needs_checkpoint` is set until the caller sends `FullCheckpoint`, which supersedes everything still pending.
 - `flush` waits for every sent delta. `shutdown` and `Drop` drain the mailbox, checkpoint the WAL and join the thread.
 
 ## Search

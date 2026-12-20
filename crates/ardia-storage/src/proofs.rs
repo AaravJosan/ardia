@@ -133,13 +133,14 @@ const START: Model = Model {
 fn coalesced_batches_match_every_raw_prefix() {
     let mut raw = START;
     let mut batched = START;
-    let mut mailbox: Mailbox<Op, Plain> = Mailbox::with_hasher(0, 8, Plain::default());
+    let mut mailbox: Mailbox<Op, Plain> = Mailbox::with_hasher(0, 2, Plain::default());
     let mut last_seq = 0u64;
     for step in 0..4u64 {
         let op = any_op();
-        raw.apply(op, step + 1);
-        let seq = mailbox.push(op);
-        assert!(seq.is_ok());
+        if let Ok(seq) = mailbox.push(op) {
+            raw.apply(op, seq);
+        }
+        assert!(mailbox.slots() <= 2 * 2 + 2 + 1);
         if kani::any() || step == 3 {
             let batch = mailbox.drain();
             for entry in &batch {

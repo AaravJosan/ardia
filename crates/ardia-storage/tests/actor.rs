@@ -80,7 +80,7 @@ fn flush_waits_for_every_sent_delta() {
     let stats = actor.stats();
     assert_eq!(stats.pending, 0);
     assert_eq!(stats.applied_seq, last);
-    if cfg!(any(target_vendor = "apple", target_os = "linux", windows)) {
+    if cfg!(any(unix, windows)) {
         assert_eq!(stats.priority, Some(Priority::Utility));
     }
     drop(actor);

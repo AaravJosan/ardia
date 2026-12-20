@@ -73,6 +73,8 @@ pub struct Full {
     pub pending: usize,
 }
 
+const COMPACT_FLOOR: usize = 16;
+
 #[derive(Clone, Copy)]
 struct Droppable {
     index: usize,
@@ -122,6 +124,10 @@ impl<D: Footprint, S: BuildHasher> Mailbox<D, S> {
 
     pub fn starved(&self) -> bool {
         self.starved
+    }
+
+    pub fn slots(&self) -> usize {
+        self.pending.len()
     }
 
     pub fn push(&mut self, delta: D) -> Result<u64, Full> {
@@ -189,6 +195,7 @@ impl<D: Footprint, S: BuildHasher> Mailbox<D, S> {
         droppable: bool,
         mark: Option<D::Resource>,
     ) -> u64 {
+        self.compact_if_sparse();
         self.last_seq += 1;
         let seq = self.last_seq;
         let index = self.pending.len();
@@ -207,6 +214,30 @@ impl<D: Footprint, S: BuildHasher> Mailbox<D, S> {
             self.droppable.insert(resource, Droppable { index, epoch });
         }
         seq
+    }
+
+    fn compact_if_sparse(&mut self) {
+        let vacated = self.pending.len() - self.live;
+        if vacated <= self.live.max(self.capacity.min(COMPACT_FLOOR)) {
+            return;
+        }
+        let mut moved_to = Vec::with_capacity(self.pending.len());
+        let mut next = 0usize;
+        for entry in &self.pending {
+            moved_to.push(next);
+            if entry.is_some() {
+                next += 1;
+            }
+        }
+        let pending = &self.pending;
+        self.droppable.retain(|_, slot| {
+            let live = pending.get(slot.index).is_some_and(Option::is_some);
+            if let (true, Some(to)) = (live, moved_to.get(slot.index)) {
+                slot.index = *to;
+            }
+            live
+        });
+        self.pending.retain(Option::is_some);
     }
 
     fn clear_all(&mut self) {

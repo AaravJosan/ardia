@@ -142,38 +142,14 @@ impl Store {
         Ok(snapshot)
     }
 
-    pub fn load_active_window_fast(&self) -> Result<BootSlice> {
-        let meta = load_meta(
-            &self.conn,
-            &format!("SELECT key, body FROM meta WHERE key IN {BOOT_META_SQL}"),
+    pub fn hydrate(&self) -> Result<Hydration<'_>> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.query_row(
+            "SELECT applied_seq FROM writer WHERE id = 1",
+            [],
+            |_| Ok(()),
         )?;
-        let target = boot_target(&self.conn, &meta)?;
-        let mut snapshot = Snapshot {
-            slots: load_slots(&self.conn)?,
-            meta,
-            rows: Default::default(),
-        };
-        let tier = Tier::Eager(&target);
-        for table in Table::ALL {
-            *snapshot.table_mut(table) = load_rows(&self.conn, table, &tier)?;
-        }
-        Ok(BootSlice { target, snapshot })
-    }
-
-    pub fn load_deferred_tabs(&self, target: &BootTarget<String>) -> Result<Snapshot> {
-        let mut snapshot = Snapshot {
-            slots: Vec::new(),
-            meta: load_meta(
-                &self.conn,
-                &format!("SELECT key, body FROM meta WHERE key NOT IN {BOOT_META_SQL}"),
-            )?,
-            rows: Default::default(),
-        };
-        let tier = Tier::Deferred(target);
-        for table in Table::ALL {
-            *snapshot.table_mut(table) = load_rows(&self.conn, table, &tier)?;
-        }
-        Ok(snapshot)
+        Ok(Hydration { tx, target: None })
     }
 
     pub fn apply_batch(&mut self, batch: &[Sequenced<Delta>]) -> Result<ApplyReport> {
@@ -205,6 +181,59 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(report)
+    }
+}
+
+pub struct Hydration<'a> {
+    tx: Transaction<'a>,
+    target: Option<BootTarget<String>>,
+}
+
+impl Hydration<'_> {
+    pub fn load_active_window_fast(&mut self) -> Result<BootSlice> {
+        let meta = load_meta(
+            &self.tx,
+            &format!("SELECT key, body FROM meta WHERE key IN {BOOT_META_SQL}"),
+        )?;
+        let target = boot_target(&self.tx, &meta)?;
+        let mut snapshot = Snapshot {
+            slots: load_slots(&self.tx)?,
+            meta,
+            rows: Default::default(),
+        };
+        let tier = Tier::Eager(&target);
+        for table in Table::ALL {
+            *snapshot.table_mut(table) = load_rows(&self.tx, table, &tier)?;
+        }
+        self.target = Some(target.clone());
+        Ok(BootSlice { target, snapshot })
+    }
+
+    pub fn load_deferred_tabs(self) -> Result<Snapshot> {
+        let target = match self.target {
+            Some(target) => target,
+            None => {
+                let meta = load_meta(
+                    &self.tx,
+                    &format!("SELECT key, body FROM meta WHERE key IN {BOOT_META_SQL}"),
+                )?;
+                boot_target(&self.tx, &meta)?
+            }
+        };
+        let mut snapshot = Snapshot {
+            slots: Vec::new(),
+            meta: load_meta(
+                &self.tx,
+                &format!("SELECT key, body FROM meta WHERE key NOT IN {BOOT_META_SQL}"),
+            )?,
+            rows: Default::default(),
+        };
+        let tier = Tier::Deferred(&target);
+        for table in Table::ALL {
+            *snapshot.table_mut(table) = load_rows(&self.tx, table, &tier)?;
+        }
+        self.tx.commit()?;
+        Ok(snapshot)
     }
 }
 
