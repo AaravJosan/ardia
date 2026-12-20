@@ -39,7 +39,6 @@ TARGETS = (
     ('win', 'arm64', 'arm64'),
 )
 
-SCANNED = ('.github', 'scripts', 'engine', 'apps/browser', 'packages/ardiacore', 'tools')
 ARGS_WRITERS = {
     'engine/patches/build/02-gn-args.sh': 'source "$(dirname "$0")/gn_defines.sh"',
     'scripts/windows/engine/02-gn-args.sh': 'source "$(dirname "$0")/gn_defines.sh"',
@@ -101,18 +100,15 @@ class SpeedCriticalGnArgsTest(unittest.TestCase):
                 self.assertNotIn(name, values, name)
 
     def test_args_gn_comes_only_from_gn_defines(self):
-        listed = subprocess.run(['git', '-C', str(REPO), 'ls-files', '-z', '--', *SCANNED], text=True,
-                                capture_output=True, check=True).stdout.split('\0')
+        listed = subprocess.run(['git', '-C', str(REPO), 'grep', '-lz', '-I', '-e', 'args.gn', '-e', '--args'],
+                                text=True, capture_output=True, check=True).stdout.split('\0')
         writers = set()
         for path in listed:
             if not path or '/tests/' in path or path.endswith(('.md', '.patch')) or 'test' in pathlib.PurePath(path).name:
                 continue
-            file = REPO / path
             try:
-                text = file.read_text()
+                text = (REPO / path).read_text()
             except (UnicodeDecodeError, OSError):
-                continue
-            if 'args.gn' not in text and '--args' not in text:
                 continue
             for line in text.splitlines():
                 if 'args.gn' in line or ' gen ' in line:
