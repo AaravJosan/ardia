@@ -555,7 +555,7 @@ fn apply_one(tx: &Transaction<'_>, delta: &Delta, origin: u64) -> Result<Moved> 
             let mut lists = Lists::load(tx, &[])?;
             lists.layout.remove_tab(id);
             lists.save(tx)?;
-            detach_from_splits(tx, id)?;
+            detach_from_splits(tx, std::slice::from_ref(id), None)?;
             Ok(Moved::Applied)
         }
         Delta::MoveTab { id, window, index } => {
@@ -563,15 +563,25 @@ fn apply_one(tx: &Transaction<'_>, delta: &Delta, origin: u64) -> Result<Moved> 
             let moved = lists.layout.move_tab(id, window, *index);
             if moved == Moved::Applied {
                 lists.save(tx)?;
+                detach_from_splits(tx, std::slice::from_ref(id), Some(window))?;
             }
             Ok(moved)
         }
         Delta::MoveGroupToWindow { group, window } => {
             let members = group_members(tx, group)?;
             let mut lists = Lists::load(tx, &members)?;
+            let home = lists
+                .layout
+                .groups
+                .iter()
+                .find(|g| &g.id == group)
+                .and_then(|g| g.window.clone());
             let moved = lists.layout.move_group(group, window);
             if moved == Moved::Applied {
                 lists.save(tx)?;
+                if home.as_deref() != Some(window.as_str()) {
+                    detach_from_splits(tx, &members, Some(window))?;
+                }
             }
             Ok(moved)
         }

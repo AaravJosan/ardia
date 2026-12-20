@@ -682,3 +682,71 @@ fn removing_a_stacked_tab_collapses_its_stack() {
         body["slots"]
     );
 }
+
+fn two_window_split_store(dir: &std::path::Path) -> Store {
+    let doc = object(json!({
+        "windows": [
+            {"id": "w1", "profileId": "p", "tabIds": ["a", "b", "c"]},
+            {"id": "w2", "profileId": "p", "tabIds": []}
+        ],
+        "tabs": [
+            {"id": "a", "windowId": "w1", "profileId": "p"},
+            {"id": "b", "windowId": "w1", "profileId": "p"},
+            {"id": "c", "windowId": "w1", "profileId": "p"}
+        ],
+        "groups": [{"id": "g", "windowId": "w1", "profileId": "p", "tabIds": ["b", "c"]}],
+        "splits": [{"id": "s", "windowId": "w1", "orientation": "horizontal",
+                    "slots": [{"size": 0.25, "tabId": "a"}, {"size": 0.25, "tabId": "b"}, {"size": 0.5, "tabId": "c"}]}]
+    }));
+    common::store_with(dir, &doc)
+}
+
+#[test]
+fn moving_a_tab_to_another_window_leaves_its_split() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = two_window_split_store(dir.path());
+    apply(
+        &mut store,
+        Delta::MoveTab {
+            id: "b".into(),
+            window: "w1".into(),
+            index: 0,
+        },
+    );
+    let same = split_body(&store).expect("split");
+    assert_eq!(
+        same["slots"].as_array().map(Vec::len),
+        Some(3),
+        "a move inside the split's window keeps the pane"
+    );
+    apply(
+        &mut store,
+        Delta::MoveTab {
+            id: "a".into(),
+            window: "w2".into(),
+            index: 0,
+        },
+    );
+    let body = split_body(&store).expect("split keeps b and c");
+    assert_eq!(
+        body["slots"],
+        json!([{"size": 0.333_333_333_333_333_3, "tabId": "b"}, {"size": 0.666_666_666_666_666_6, "tabId": "c"}])
+    );
+}
+
+#[test]
+fn moving_a_group_to_another_window_takes_its_tabs_out_of_the_split() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = two_window_split_store(dir.path());
+    move_group(&mut store, "g", "w1");
+    assert!(
+        split_body(&store).is_some(),
+        "a same-window move changes nothing"
+    );
+    move_group(&mut store, "g", "w2");
+    assert_eq!(
+        split_body(&store),
+        None,
+        "only a is left, so the split dissolves"
+    );
+}

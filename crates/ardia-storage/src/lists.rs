@@ -123,18 +123,35 @@ impl Lists {
     }
 }
 
-pub(crate) fn detach_from_splits(tx: &Transaction<'_>, tab: &str) -> Result<()> {
+pub(crate) fn detach_from_splits(
+    tx: &Transaction<'_>,
+    tabs: &[String],
+    keep_window: Option<&str>,
+) -> Result<()> {
     for mut row in load_rows(tx, Table::Splits, &Tier::All)? {
-        match without_tab(&row.body, tab) {
-            PaneEdit::Untouched => {}
-            PaneEdit::Kept(body) => {
-                row.body = body;
-                put_row(tx, Table::Splits, &row, false)?;
+        if keep_window.is_some() && row.window_id() == keep_window {
+            continue;
+        }
+        let mut touched = false;
+        let mut dissolved = false;
+        for tab in tabs {
+            match without_tab(&row.body, tab) {
+                PaneEdit::Untouched => {}
+                PaneEdit::Kept(body) => {
+                    row.body = body;
+                    touched = true;
+                }
+                PaneEdit::Dissolved => {
+                    dissolved = true;
+                    break;
+                }
             }
-            PaneEdit::Dissolved => {
-                tx.prepare_cached("DELETE FROM splits WHERE key = ?1")?
-                    .execute([&row.key])?;
-            }
+        }
+        if dissolved {
+            tx.prepare_cached("DELETE FROM splits WHERE key = ?1")?
+                .execute([&row.key])?;
+        } else if touched {
+            put_row(tx, Table::Splits, &row, false)?;
         }
     }
     Ok(())

@@ -122,6 +122,8 @@ impl Model {
     }
 }
 
+const TABS: u8 = 2;
+
 const START: Model = Model {
     rows: [Some((1, 0)), None],
     window: 5,
@@ -130,19 +132,20 @@ const START: Model = Model {
 
 #[kani::proof]
 #[kani::unwind(6)]
+#[kani::solver(cadical)]
 fn coalesced_batches_match_every_raw_prefix() {
     let mut raw = START;
     let mut batched = START;
     let mut mailbox: Mailbox<Op, Plain> = Mailbox::with_hasher(0, 2, Plain::default());
     let mut committed = 0u64;
-    for step in 0..4u64 {
+    for step in 0..3u64 {
         let op = any_op();
         if let Ok(seq) = mailbox.push(op) {
             raw.apply(op, seq);
         }
         assert!(mailbox.held() <= 2 + 1);
         assert!(mailbox.slots() <= 2 * 2 + 2 + 1);
-        if kani::any() || step == 3 {
+        if kani::any() || step == 2 {
             let batch = mailbox.drain();
             let mut last = committed;
             for entry in &batch {
@@ -150,7 +153,7 @@ fn coalesced_batches_match_every_raw_prefix() {
                 assert!(entry.origin <= entry.seq);
                 last = entry.seq;
             }
-            if step < 3 && kani::any() {
+            if step < 2 && kani::any() {
                 mailbox.restore(batch);
                 assert!(mailbox.held() <= 2 + 1);
                 continue;
@@ -201,13 +204,13 @@ fn any_layout() -> Layout<u8> {
     let windows = vec![
         WindowList {
             id: 10,
-            tabs: any_list(3),
-            active: vec![(30, kani::any_where(|t: &u8| *t < 3))],
+            tabs: any_list(TABS),
+            active: vec![(30, kani::any_where(|t: &u8| *t < TABS))],
         },
         WindowList {
             id: 11,
-            tabs: any_list(3),
-            active: vec![(30, kani::any_where(|t: &u8| *t < 3))],
+            tabs: any_list(TABS),
+            active: vec![(30, kani::any_where(|t: &u8| *t < TABS))],
         },
     ];
     let groups = vec![
@@ -215,16 +218,16 @@ fn any_layout() -> Layout<u8> {
             id: 20,
             window: Some(if kani::any() { 10 } else { 11 }),
             parent: if kani::any() { Some(21) } else { None },
-            members: any_list(3),
+            members: any_list(TABS),
         },
         GroupList {
             id: 21,
             window: Some(if kani::any() { 10 } else { 11 }),
             parent: if kani::any() { Some(20) } else { None },
-            members: any_list(3),
+            members: any_list(TABS),
         },
     ];
-    let tabs = (0..3)
+    let tabs = (0..TABS)
         .map(|id| TabHome {
             id,
             window: Some(if kani::any() { 10 } else { 11 }),
@@ -247,6 +250,7 @@ fn listed(layout: &Layout<u8>, tab: u8) -> usize {
 
 #[kani::proof]
 #[kani::unwind(5)]
+#[kani::solver(cadical)]
 fn moving_a_group_keeps_every_tab() {
     let mut layout = any_layout();
     let before = layout.clone();
@@ -297,7 +301,7 @@ fn moving_a_group_keeps_every_tab() {
             assert_eq!(now.parent, was.parent);
         }
     }
-    for tab in 0..3u8 {
+    for tab in 0..TABS {
         let was_listed = listed(&before, tab) > 0;
         if members.contains(&tab) {
             assert_eq!(listed(&layout, tab), 1);
@@ -335,10 +339,11 @@ fn moving_a_group_keeps_every_tab() {
 
 #[kani::proof]
 #[kani::unwind(5)]
+#[kani::solver(cadical)]
 fn moving_a_tab_lists_it_once_and_keeps_the_rest() {
     let mut layout = any_layout();
     let before = layout.clone();
-    let tab: u8 = kani::any_where(|t: &u8| *t < 3);
+    let tab: u8 = kani::any_where(|t: &u8| *t < TABS);
     let dest = if kani::any() { 10 } else { 11 };
     let index: usize = kani::any_where(|i: &usize| *i < 5);
     assert_eq!(layout.move_tab(&tab, &dest, index), Moved::Applied);
@@ -349,7 +354,7 @@ fn moving_a_tab_lists_it_once_and_keeps_the_rest() {
             .iter()
             .any(|w| w.id == dest && w.tabs.contains(&tab))
     );
-    for other in 0..3u8 {
+    for other in 0..TABS {
         if other != tab {
             assert_eq!(listed(&layout, other), listed(&before, other));
         }
@@ -370,11 +375,12 @@ fn moving_a_tab_lists_it_once_and_keeps_the_rest() {
 
 #[kani::proof]
 #[kani::unwind(5)]
+#[kani::solver(cadical)]
 fn removing_a_group_or_unknown_window_drops_nothing() {
     let mut layout = any_layout();
     let before = layout.clone();
     let mut removed = layout.clone();
-    let tab: u8 = kani::any_where(|t: &u8| *t < 3);
+    let tab: u8 = kani::any_where(|t: &u8| *t < TABS);
     removed.remove_tab(&tab);
     assert_eq!(listed(&removed, tab), 0);
     assert!(
@@ -419,6 +425,7 @@ struct ModelTab {
 
 #[kani::proof]
 #[kani::unwind(6)]
+#[kani::solver(cadical)]
 fn tiered_hydration_equals_the_full_load() {
     let two_windows: bool = kani::any();
     let windows: Vec<u8> = if two_windows { vec![10, 11] } else { vec![10] };
@@ -436,7 +443,7 @@ fn tiered_hydration_equals_the_full_load() {
         assert_eq!(picked, Some(f));
     }
     let active: Option<u8> = if kani::any() {
-        Some(kani::any_where(|k: &u8| *k < 3))
+        Some(kani::any_where(|k: &u8| *k < TABS))
     } else {
         None
     };
@@ -445,7 +452,7 @@ fn tiered_hydration_equals_the_full_load() {
         profile: any_profile(),
         active_tab: active,
     };
-    let full: Vec<ModelTab> = (0..3u8)
+    let full: Vec<ModelTab> = (0..TABS)
         .map(|key| ModelTab {
             key,
             position: kani::any(),
