@@ -90,13 +90,27 @@ impl PressureSlicePolicy {
         processed_in_slice: usize,
         limit: usize,
     ) -> bool {
+        Self::can_continue_with_budget(
+            Self::slice_budget_ms(pressure),
+            elapsed_ms,
+            processed_in_slice,
+            limit,
+        )
+    }
+
+    pub const fn can_continue_with_budget(
+        slice_budget_ms: u64,
+        elapsed_ms: u64,
+        processed_in_slice: usize,
+        limit: usize,
+    ) -> bool {
         if processed_in_slice >= limit || processed_in_slice >= MAX_PENDING_SLICE_BATCH {
             return false;
         }
         if processed_in_slice == 0 {
             return true;
         }
-        elapsed_ms < Self::slice_budget_ms(pressure)
+        elapsed_ms < slice_budget_ms
     }
 
     pub const fn active_working_set_protected(

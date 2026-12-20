@@ -1927,15 +1927,16 @@ impl AppCoordinator {
         self.schedule_memory_trim();
     }
 
-    fn sweep_unused_if_due(&self, now: Millis) {
-        let state = self.store().snapshot();
-        let wanted = unused_after_ms(&state.settings).is_some();
-        if self.bridge.lock().lifecycle.unused_sweep_due(wanted, now) {
-            self.sleep_unused_tabs(now);
-        }
+    pub(crate) fn sleep_unused_tabs(&self, now: Millis) -> Vec<TabId> {
+        self.sleep_unused_tabs_budgeted(now, SLEEPS_PER_TICK)
     }
 
-    pub(crate) fn sleep_unused_tabs(&self, now: Millis) -> Vec<TabId> {
+    pub(super) fn sleep_unused_tabs_with_slice(
+        &self,
+        now: Millis,
+        budget: usize,
+        slice_budget_ms: u64,
+    ) -> Vec<TabId> {
         let state = self.store().snapshot();
         let Some(planned) = unused_after_ms(&state.settings) else {
             return Vec::new();
@@ -1956,24 +1957,25 @@ impl AppCoordinator {
         let awake = self.awake_engine_tabs(&state);
         let facts = self.unused_facts_batch(&state, &awake, &shown, now);
         let plan = unused_tabs_to_sleep(&facts, now, planned);
-        let pressure = {
+        {
             let mut bridge = self.bridge.lock();
             for (tab, veto) in &plan.vetoed {
                 bridge.lifecycle.note_veto(tab, *veto, consent.as_ref());
             }
-            bridge.lifecycle.last_pressure
-        };
+        }
         let mut slept = Vec::new();
         let slice_started = Instant::now();
         let mut processed = 0usize;
-        for tab in plan.sleep.into_iter().take(SLEEPS_PER_TICK) {
+        let mut yielded_slice = false;
+        for tab in plan.sleep.into_iter().take(budget) {
             let elapsed_ms = u64::try_from(slice_started.elapsed().as_millis()).unwrap_or(u64::MAX);
-            if !pressure_budget::PressureSlicePolicy::can_continue_slice(
-                pressure,
+            if !pressure_budget::PressureSlicePolicy::can_continue_with_budget(
+                slice_budget_ms,
                 elapsed_ms,
                 processed,
-                SLEEPS_PER_TICK,
+                budget,
             ) {
+                yielded_slice = true;
                 break;
             }
             let fresh = self.store().snapshot();
@@ -2060,6 +2062,9 @@ impl AppCoordinator {
                 tabs: slept.clone(),
             });
             self.schedule_memory_trim();
+        }
+        if yielded_slice {
+            self.schedule_unused_sweep_continuation(now, budget.saturating_sub(processed), consent);
         }
         slept
     }
@@ -5276,6 +5281,56 @@ pub(crate) mod tests {
             "dropping TrimPendingGuard on shutdown or timer drop must clear pending"
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn deferred_memory_trim_preserves_pending_ownership_until_replacement_runs() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let world = World::new(1);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&calls);
+        world
+            .engine
+            .set_service_handler("ac_memory_trim", move |_, _| {
+                count.fetch_add(1, Ordering::SeqCst);
+                Ok(json!({ "ok": true }))
+            });
+        {
+            let mut bridge = world.app.bridge.lock();
+            bridge.lifecycle.memory_trim.pending = true;
+            bridge.lifecycle.last_ui_interaction = Some(Instant::now());
+        }
+        world
+            .app
+            .run_memory_trim_with_guard(Some(TrimPendingGuard(world.app.weak())));
+        assert!(
+            world.app.bridge.lock().lifecycle.memory_trim.pending,
+            "deferring a scheduled trim must transfer TrimPendingGuard ownership instead of clearing pending"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn unused_sweep_schedules_yielded_continuation_when_slice_budget_exhausts() {
+        let world = World::new(3);
+        let now = ardia_state::store::now_ms() + 16 * 60 * MINUTE_MS;
+        for (index, tab) in world.hidden.iter().enumerate() {
+            world.seen(tab, now - (5 - index as Millis) * 60 * MINUTE_MS);
+        }
+        world.unused_after("1h");
+        let first = world
+            .app
+            .sleep_unused_tabs_with_slice(now, SLEEPS_PER_TICK, 0);
+        assert_eq!(first.len(), 1);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !world.hidden.iter().all(|tab| world.asleep(tab)) && Instant::now() < deadline {
+            world.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            world.hidden.iter().all(|tab| world.asleep(tab)),
+            "yielded unused-tab slice must resume and finish sleeping remaining eligible tabs"
+        );
     }
 
     #[test]
