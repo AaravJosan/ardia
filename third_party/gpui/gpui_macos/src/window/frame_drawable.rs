@@ -135,6 +135,15 @@ impl Acquisition {
         }
     }
 
+    fn frame_request(&self, layer: &CAMetalLayer, poll: bool) -> Option<Request> {
+        let request = self.request(layer)?;
+        if poll && self.is_pending() {
+            self.prefetched.set(Some((layer.retain(), request)));
+            return None;
+        }
+        Some(request)
+    }
+
     pub(super) fn request(&self, layer: &CAMetalLayer) -> Option<Request> {
         if let Some((source, request)) = self.prefetched.take()
             && std::ptr::eq(&*source, layer)
@@ -156,8 +165,8 @@ impl Acquisition {
 }
 
 pub(super) fn prefetch(state: &MacWindowState, groups: &[gpui::CompositedGroup]) {
-    state.drawable_acquisition.cancel_prefetch();
-    if state.drawable_parking.is_parked() || state.renderer.records_frames() {
+    if state.drawable_parking.is_parked() {
+        state.drawable_acquisition.cancel_prefetch();
         state.composited_groups.cancel_prefetch();
         return;
     }
@@ -168,8 +177,11 @@ pub(super) fn prefetch(state: &MacWindowState, groups: &[gpui::CompositedGroup])
         && !is_bound_to_retiring_link(layer)
     {
         state.drawable_acquisition.prefetch(layer);
+    } else {
+        state.drawable_acquisition.cancel_prefetch();
     }
     if !groups.is_empty()
+        && !state.renderer.records_frames()
         && let Some(main) = state.renderer.layer()
     {
         state.composited_groups.prefetch(groups, main);
@@ -182,7 +194,7 @@ pub(super) fn immediate(
     window_state: &Mutex<MacWindowState>,
     prepare: impl FnOnce(&mut MacWindowState) -> bool,
 ) -> Option<Drawable> {
-    with_unlocked(
+    let (drawable, resize) = with_unlocked(
         window_state,
         |state| {
             state.request_frame_callback.as_ref()?;
@@ -199,16 +211,38 @@ pub(super) fn immediate(
                 acquisition.cancel_prefetch();
             }
             let deadline = Instant::now() + frame_drawable_wait(live, true);
-            let request = acquisition.request(layer)?;
-            if live && acquisition.is_pending() {
-                acquisition.prefetched.set(Some((layer.retain(), request)));
-                return None;
-            }
+            let request = acquisition.frame_request(layer, live);
+            let resize =
+                !live && state.pending_drawable_size.is_some() && state.commit_request.requested();
             state.composited_groups.set_deadline(deadline, false);
-            Some((request, deadline))
+            Some((request, deadline, resize))
         },
-        |(request, deadline)| request.drawable(deadline),
-    )
+        |(request, deadline, resize)| Some((request.and_then(|r| r.drawable(deadline)), resize)),
+    )?;
+    if resize && drawable.is_none() {
+        notify_deferred_resize(window_state);
+    }
+    drawable
+}
+
+fn notify_deferred_resize(window_state: &Mutex<MacWindowState>) {
+    let mut state = window_state.lock();
+    if state.in_frame_callback || state.in_commit_frame {
+        return;
+    }
+    let Some(mut callback) = state.request_frame_callback.take() else {
+        return;
+    };
+    state.in_frame_callback = true;
+    drop(state);
+    callback(gpui::RequestFrameOptions {
+        signal_source: gpui::FrameRequestSource::NativeCallback,
+        require_presentation: true,
+        ..Default::default()
+    });
+    let mut state = window_state.lock();
+    state.in_frame_callback = false;
+    state.request_frame_callback = Some(callback);
 }
 
 const MAX_DEFERRED_DRAWABLES: usize = 3;
@@ -224,7 +258,6 @@ pub(super) fn next_drawable(window_state: &Mutex<MacWindowState>) -> FrameDrawab
         );
         let deadline = Instant::now() + wait;
         let continuing_gesture = state.in_frame_callback
-            && state.renderer.is_display_link_attached()
             && matches!(&state.frame_source, super::FrameSource::Metal(frames) if !frames.is_attached());
         state
             .composited_groups
@@ -232,6 +265,9 @@ pub(super) fn next_drawable(window_state: &Mutex<MacWindowState>) -> FrameDrawab
         if state.renderer.is_display_link_attached() {
             state.drawable_acquisition.cancel_prefetch();
             return FrameDrawable::Supplied;
+        }
+        if continuing_gesture {
+            return FrameDrawable::Unavailable;
         }
         if state.deferred_presents.len() >= MAX_DEFERRED_DRAWABLES
             || (state.in_frame_callback && !state.deferred_presents.is_empty())
@@ -247,7 +283,12 @@ pub(super) fn next_drawable(window_state: &Mutex<MacWindowState>) -> FrameDrawab
             state.drawable_acquisition.cancel_prefetch();
             return FrameDrawable::Unavailable;
         }
-        (state.drawable_acquisition.request(layer), deadline)
+        (
+            state
+                .drawable_acquisition
+                .frame_request(layer, wait.is_zero()),
+            deadline,
+        )
     };
     match request.and_then(|request| request.drawable(deadline)) {
         Some(drawable) => FrameDrawable::Acquired(drawable),
@@ -319,6 +360,26 @@ mod tests {
                 assert!(frame_drawable_wait(resize, driver) <= Duration::from_micros(1500));
             }
         }
+    }
+
+    #[test]
+    fn live_resize_polls_one_ticket_until_the_worker_returns() {
+        let layer = CAMetalLayer::new();
+        let acquisition = Acquisition::default();
+        let mailbox = &acquisition.mailbox;
+        assert!(mailbox.0.lock().start());
+        acquisition
+            .prefetched
+            .set(Some((layer.clone(), Request(Some(mailbox.clone())))));
+        for _ in 0..8 {
+            acquisition.prefetch(&layer);
+            assert!(acquisition.frame_request(&layer, true).is_none());
+            assert!(matches!(*mailbox.0.lock(), Slot::Pending));
+        }
+        assert!(mailbox.0.lock().complete(Some(Acquired(None))).is_none());
+        let request = acquisition.frame_request(&layer, true).unwrap();
+        assert!(request.receive(Instant::now()).is_some());
+        assert!(matches!(*mailbox.0.lock(), Slot::Idle));
     }
 
     #[test]
