@@ -488,3 +488,61 @@ fn moving_a_nested_group_alone_detaches_it_from_its_parent() {
     assert_eq!(parent.window_id(), group(&before, root).window_id());
     assert!(moved.iter().all(|t| !parent.tab_ids().contains(t)));
 }
+
+#[test]
+fn failed_batches_count_against_the_mailbox_bound() {
+    let capacity = 4;
+    let mut mailbox: Mailbox<Delta> = Mailbox::new(0, capacity);
+    let mut accepted = 0usize;
+    for round in 0..50 {
+        let batch = mailbox.drain();
+        for n in 0..capacity * 3 {
+            if mailbox
+                .push(Delta::RemoveTab {
+                    id: format!("t{round}-{n}"),
+                })
+                .is_ok()
+            {
+                accepted += 1;
+            }
+            assert!(
+                mailbox.held() <= capacity,
+                "round {round}: {} queued plus in flight",
+                mailbox.held()
+            );
+        }
+        mailbox.restore(batch);
+        assert!(
+            mailbox.len() <= capacity,
+            "round {round}: {} queued after a failed write",
+            mailbox.len()
+        );
+        assert_eq!(mailbox.in_flight(), 0);
+    }
+    assert_eq!(accepted, capacity);
+    let batch = mailbox.drain();
+    assert_eq!(batch.len(), capacity);
+    mailbox.settle();
+    assert_eq!(mailbox.held(), 0);
+}
+
+#[test]
+fn a_checkpoint_sent_during_a_failed_write_supersedes_it() {
+    let mut mailbox: Mailbox<Delta> = Mailbox::new(0, 2);
+    mailbox
+        .push(Delta::RemoveTab { id: "a".into() })
+        .expect("push");
+    mailbox
+        .push(Delta::RemoveTab { id: "b".into() })
+        .expect("push");
+    let batch = mailbox.drain();
+    assert!(mailbox.push(Delta::RemoveTab { id: "c".into() }).is_err());
+    mailbox
+        .push(Delta::FullCheckpoint(Box::new(Snapshot::empty())))
+        .expect("a checkpoint always fits");
+    mailbox.restore(batch);
+    let retry = mailbox.drain();
+    assert_eq!(retry.len(), 1);
+    assert!(matches!(retry[0].delta, Delta::FullCheckpoint(_)));
+    assert_eq!(retry[0].seq, 3);
+}

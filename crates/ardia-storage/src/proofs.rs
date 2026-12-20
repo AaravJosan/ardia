@@ -134,21 +134,30 @@ fn coalesced_batches_match_every_raw_prefix() {
     let mut raw = START;
     let mut batched = START;
     let mut mailbox: Mailbox<Op, Plain> = Mailbox::with_hasher(0, 2, Plain::default());
-    let mut last_seq = 0u64;
+    let mut committed = 0u64;
     for step in 0..4u64 {
         let op = any_op();
         if let Ok(seq) = mailbox.push(op) {
             raw.apply(op, seq);
         }
+        assert!(mailbox.held() <= 2 + 1);
         assert!(mailbox.slots() <= 2 * 2 + 2 + 1);
         if kani::any() || step == 3 {
             let batch = mailbox.drain();
+            let mut last = committed;
             for entry in &batch {
-                assert!(entry.seq > last_seq);
+                assert!(entry.seq > last);
                 assert!(entry.origin <= entry.seq);
-                last_seq = entry.seq;
+                last = entry.seq;
+            }
+            if step < 3 && kani::any() {
+                mailbox.restore(batch);
+                assert!(mailbox.held() <= 2 + 1);
+                continue;
             }
             batched.apply_batch(&batch);
+            mailbox.settle();
+            committed = last;
             assert_eq!(batched.rows, raw.rows);
             assert_eq!(batched.window, raw.window);
             let replay = batched;

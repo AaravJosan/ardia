@@ -110,7 +110,7 @@ impl StorageActor {
         ActorStats {
             applied_seq: inbox.applied,
             last_seq: inbox.mailbox.last_seq(),
-            pending: inbox.mailbox.len(),
+            pending: inbox.mailbox.held(),
             batches: inbox.batches,
             failures: inbox.failures,
             priority: inbox.priority,
@@ -191,6 +191,7 @@ fn run(shared: &Shared, mut store: Store) -> Result<()> {
         match store.apply_batch(&batch) {
             Ok(report) => {
                 let mut inbox = shared.inbox.lock();
+                inbox.mailbox.settle();
                 inbox.applied = report.applied_seq;
                 inbox.failures = 0;
                 inbox.batches += 1;

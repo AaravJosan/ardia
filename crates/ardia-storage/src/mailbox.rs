@@ -89,6 +89,8 @@ pub struct Mailbox<D: Footprint, S = RandomState> {
     last_seq: u64,
     capacity: usize,
     starved: bool,
+    in_flight: usize,
+    checkpoint_after_drain: bool,
 }
 
 impl<D: Footprint> Mailbox<D, RandomState> {
@@ -107,6 +109,8 @@ impl<D: Footprint, S: BuildHasher> Mailbox<D, S> {
             last_seq: after_seq,
             capacity: capacity.max(1),
             starved: false,
+            in_flight: 0,
+            checkpoint_after_drain: false,
         }
     }
 
@@ -130,20 +134,31 @@ impl<D: Footprint, S: BuildHasher> Mailbox<D, S> {
         self.pending.len()
     }
 
+    pub fn in_flight(&self) -> usize {
+        self.in_flight
+    }
+
+    pub fn held(&self) -> usize {
+        self.live + self.in_flight
+    }
+
     pub fn push(&mut self, delta: D) -> Result<u64, Full> {
         let effect = delta.effect();
         if effect.everything {
             self.clear_all();
             self.starved = false;
+            self.checkpoint_after_drain = self.in_flight > 0;
             return Ok(self.append(delta, None, false, None));
         }
         let superseded = effect
             .overwrites
             .as_ref()
             .and_then(|resource| self.take_droppable(resource));
-        if superseded.is_none() && self.live >= self.capacity {
+        if superseded.is_none() && self.held() >= self.capacity {
             self.starved = true;
-            return Err(Full { pending: self.live });
+            return Err(Full {
+                pending: self.held(),
+            });
         }
         if let Some(resource) = &effect.reads {
             self.droppable.remove(resource);
@@ -164,12 +179,23 @@ impl<D: Footprint, S: BuildHasher> Mailbox<D, S> {
     pub fn drain(&mut self) -> Vec<Sequenced<D>> {
         let batch: Vec<Sequenced<D>> = self.pending.drain(..).flatten().collect();
         self.live = 0;
+        self.in_flight = batch.len();
+        self.checkpoint_after_drain = false;
         self.droppable.clear();
         self.bump_all();
         batch
     }
 
+    pub fn settle(&mut self) {
+        self.in_flight = 0;
+        self.checkpoint_after_drain = false;
+    }
+
     pub fn restore(&mut self, mut batch: Vec<Sequenced<D>>) {
+        if self.checkpoint_after_drain {
+            batch.clear();
+        }
+        self.settle();
         batch.extend(self.pending.drain(..).flatten());
         self.live = batch.len();
         self.pending = batch.into_iter().map(Some).collect();
