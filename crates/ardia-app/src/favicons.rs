@@ -307,10 +307,16 @@ impl IconCache {
         Some(image)
     }
 
-    pub fn trim_cold(&mut self, active_urls: &HashSet<&str>) -> usize {
+    pub fn trim_cold(
+        &mut self,
+        active_urls: &HashSet<&str>,
+        keep_page_icon: impl Fn(&str) -> bool,
+    ) -> usize {
         let mut evicted = Vec::new();
         self.ready.retain(|key, ready| {
-            if active_urls.contains(key.as_ref()) {
+            if active_urls.contains(key.as_ref())
+                || key.strip_prefix("page|").is_some_and(&keep_page_icon)
+            {
                 return true;
             }
             for &color in &ready.colors {
@@ -1684,5 +1690,41 @@ pub(crate) mod tests {
                 black_box(white_glyph_image(&icons[i]).unwrap());
             }),
         );
+    }
+
+    #[test]
+    fn trim_cold_preserves_retained_page_icon_templates_and_evicts_stale_ones() {
+        let now = Instant::now();
+        let svg = b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='#000'/></svg>";
+        let active_entry = prepare(svg).expect("template favicon");
+        let cold_entry = prepare(svg).expect("template favicon");
+        let literal_entry = prepare(svg).expect("template favicon");
+
+        let mut cache = IconCache::default();
+        let kept_page_key = "default|https://active.example/";
+        let cold_page_key = "default|https://cold.example/";
+        let kept_inked_key = format!("page|{kept_page_key}");
+        let cold_inked_key = format!("page|{cold_page_key}");
+        let literal_url = "https://active.example/favicon.svg";
+
+        cache.settle(&kept_inked_key, Some(active_entry), now);
+        cache.settle(&cold_inked_key, Some(cold_entry), now);
+        cache.settle(literal_url, Some(literal_entry), now);
+
+        let color = [20, 40, 200, 255];
+        assert!(cache.inked(&kept_inked_key, color).is_some());
+        assert!(cache.inked(&cold_inked_key, color).is_some());
+
+        let active_urls: HashSet<&str> = HashSet::from([literal_url]);
+        let retained_page_icons: HashSet<&str> = HashSet::from([kept_page_key]);
+        cache.trim_cold(&active_urls, |page_key| {
+            retained_page_icons.contains(page_key)
+        });
+
+        assert!(cache.get(literal_url).is_some());
+        assert!(cache.get(&kept_inked_key).is_some());
+        assert!(cache.inked(&kept_inked_key, color).is_some());
+        assert!(cache.get(&cold_inked_key).is_none());
+        assert!(cache.inked(&cold_inked_key, color).is_none());
     }
 }

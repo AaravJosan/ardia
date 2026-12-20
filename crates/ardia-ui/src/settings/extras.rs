@@ -1740,13 +1740,13 @@ pub fn password_app_needs_pairing() -> bool {
 }
 
 #[path = "extras/pairing_probe.rs"]
-mod pairing_probe;
+pub(super) mod pairing_probe;
 
 pub fn pairing_rows(view: &SettingsWindowView, extension_id: &str) -> Vec<AnyElement> {
     use crate::platform_copy::{PLATFORM, Platform};
     let p = view.look.p;
     if !ONE_PASSWORD_EXTENSIONS.contains(&extension_id)
-        || !pairing_probe::cached_password_app_needs_pairing(password_app_needs_pairing)
+        || !pairing_probe::cached_password_app_needs_pairing()
     {
         return Vec::new();
     }

@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::sync::Weak;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use ardia_state::model::Millis;
@@ -316,12 +316,23 @@ impl AppCoordinator {
 
     pub(crate) fn trim_cold_caches(&self, aggressive: bool) {
         let state = self.store().snapshot();
-        let active_urls: std::collections::HashSet<&str> = state
+        let active_profiles: HashSet<&ardia_state::ProfileId> = state
+            .windows
+            .values()
+            .map(|window| &window.profile_id)
+            .collect();
+        let active_urls: HashSet<&str> = state
             .windows
             .values()
             .filter_map(|window| window.active_tab())
             .filter_map(|tab_id| state.tab(tab_id.as_str()))
             .filter_map(|tab| tab.favicon.as_deref())
+            .collect();
+        let active_page_keys: HashSet<Arc<str>> = state
+            .tabs
+            .values()
+            .filter(|tab| active_profiles.contains(&tab.profile_id) && !tab.url.is_empty())
+            .map(|tab| crate::page_icons::page_icon_key(&tab.profile_id, tab.url.as_str()))
             .collect();
         let keep_backdrops = if aggressive {
             crate::backdrop::MAX_BACKDROPS / 4
@@ -329,8 +340,25 @@ impl AppCoordinator {
             crate::backdrop::MAX_BACKDROPS / 2
         };
         let mut bridge = self.bridge.lock();
-        bridge.icons.trim_cold(&active_urls);
-        bridge.backdrops.trim_cold(keep_backdrops);
+        let mut page_icons_evicted = false;
+        bridge.page_icons.retain(|key, _| {
+            let keep = active_page_keys.contains(key);
+            if !keep {
+                page_icons_evicted = true;
+            }
+            keep
+        });
+        if page_icons_evicted {
+            bridge.page_icons_revision = bridge.page_icons_revision.wrapping_add(1);
+        }
+        let crate::coordinator::Bridge {
+            icons,
+            page_icons,
+            backdrops,
+            ..
+        } = &mut *bridge;
+        icons.trim_cold(&active_urls, |page_key| page_icons.contains_key(page_key));
+        backdrops.trim_cold(keep_backdrops);
     }
 
     pub(super) fn run_memory_trim(&self) {
