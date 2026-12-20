@@ -4,12 +4,12 @@ mod save;
 mod sessions;
 mod visible_page;
 
-use crate::platform::capture as platform;
+use crate::platform::capture::PAGES;
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use ardia_engine::CaptureFrame;
+use ardia_engine::{BrowserEngine, CaptureFrame, CapturedImage, Reply};
 use ardia_state::windows::ToastKind;
 use ardia_state::{Action, TabId, WindowId};
 use ardia_ui::host_data::HostTopics;
@@ -33,8 +33,41 @@ pub const COPIED_SYMBOL: &str = "camera.viewfinder";
 pub const FAILED_SYMBOL: &str = "exclamationmark.triangle";
 const SETTLED_SCROLL: Duration = Duration::from_millis(150);
 
+pub(crate) trait PageCapture: Sync {
+    fn takes_frames(&self) -> bool;
+    fn begin_copy(
+        &self,
+        engine: &dyn BrowserEngine,
+        tab: ardia_engine::EngineTabId,
+        job: u64,
+    ) -> bool;
+    fn copy_is_live(&self, engine: &dyn BrowserEngine, job: u64) -> bool;
+    fn copy_image(
+        &self,
+        app: &AppCoordinator,
+        png: Vec<u8>,
+        points: (f64, f64),
+        job: u64,
+    ) -> Reply<CapturedImage>;
+    fn forward_current_scroll(&self, app: &AppCoordinator, tab: &TabId);
+}
+
 pub fn captures_page(url: &str) -> bool {
-    platform::SUPPORTED && !url.is_empty() && !ardia_ui::pages::is_internal(url)
+    !url.is_empty() && !ardia_ui::pages::is_internal(url)
+}
+
+pub fn captures_frames(url: &str) -> bool {
+    PAGES.takes_frames() && captures_page(url)
+}
+
+pub fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    if png.get(..8)? != SIGNATURE || png.get(12..16)? != b"IHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes(png.get(16..20)?.try_into().ok()?);
+    let height = u32::from_be_bytes(png.get(20..24)?.try_into().ok()?);
+    (width > 0 && height > 0).then_some((width, height))
 }
 
 fn picture_of(frame: CaptureFrame) -> Option<sessions::Taken> {
@@ -55,7 +88,7 @@ impl AppCoordinator {
         let Some(listed) = state.tab(tab.as_str()) else {
             return false;
         };
-        if !captures_page(&listed.url)
+        if !captures_frames(&listed.url)
             || self.engine_tab(tab).is_none()
             || self.bridge.lock().capture.pages.is_running(tab)
         {
@@ -211,7 +244,7 @@ impl AppCoordinator {
         let Some(tab) = self.bridge.lock().capture.tab_of(window) else {
             return;
         };
-        platform::forward_current_scroll(self, &tab);
+        PAGES.forward_current_scroll(self, &tab);
         let settle = self.bridge.lock().capture.note_scroll(window);
         self.take_capture_frame(window);
         let window = window.clone();
@@ -260,6 +293,42 @@ impl AppCoordinator {
 #[cfg(test)]
 mod tests {
     use ardia_state::WindowId;
+
+    #[test]
+    fn png_sizes_come_from_the_header_and_anything_else_is_refused() {
+        let mut png = Vec::new();
+        image::ImageEncoder::write_image(
+            image::codecs::png::PngEncoder::new(&mut png),
+            &[0u8; 3 * 2 * 4],
+            3,
+            2,
+            image::ExtendedColorType::Rgba8,
+        )
+        .expect("encoded");
+        assert_eq!(super::png_size(&png), Some((3, 2)));
+        assert_eq!(super::png_size(&png[..20]), None);
+        assert_eq!(super::png_size(b"GIF89a"), None);
+        let mut zero = png.clone();
+        zero[16..20].copy_from_slice(&0u32.to_be_bytes());
+        assert_eq!(super::png_size(&zero), None);
+        let mut renamed = png;
+        renamed[12..16].copy_from_slice(b"IDAT");
+        assert_eq!(super::png_size(&renamed), None);
+    }
+
+    #[test]
+    fn every_page_capture_needs_a_web_page_and_frames_need_the_adapter() {
+        for url in ["", "ardia://settings"] {
+            assert!(!super::captures_page(url));
+            assert!(!super::captures_frames(url));
+        }
+        let web = "https://example.com/";
+        assert!(super::captures_page(web));
+        assert_eq!(
+            super::captures_frames(web),
+            super::PageCapture::takes_frames(&super::PAGES)
+        );
+    }
 
     use crate::tab_lifecycle::tests::World;
 
