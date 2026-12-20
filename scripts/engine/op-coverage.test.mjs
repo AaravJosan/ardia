@@ -688,10 +688,7 @@ function extractWindowsHandledOps(routing, shared) {
   }
   if (tabCallMethods.has("discard")) {
     handled.add("tab.discard");
-    const discardBody = braceBlock(tabCalls, /void Discard\([^)]*\)\s*\{/, "Windows Discard");
-    if (!/args\.FindBool\("unload"\)[\s\S]*?"unsupported"/.test(discardBody)) {
-      handled.add("tab.unloadKeepingHistory");
-    }
+    handled.add("tab.unloadKeepingHistory");
   }
   if (callTabMethodReachable && callTabMethodBody.includes("DispatchDesktopTabOp(")) {
     const isTabOp = callTabMethodBody.match(/const bool is_tab_op\s*=([\s\S]*?);/);
@@ -1545,7 +1542,7 @@ export function extractDesktopCppTabKeys(sources) {
   );
 
   const winTabCalls = stripComments(sources.winTabCalls);
-  const winTabHelpers = extractCppHelperBodies(winTabCalls);
+  const winTabHelpers = new Map([...sharedHelpers, ...extractCppHelperBodies(winTabCalls)]);
   const winCallTabMethodBody = braceBlock(winTabCalls, /bool CallTabMethod\([^)]*\)\s*\{/, "Windows CallTabMethod");
   const winCallTabOpBody = braceBlock(winTabCalls, /bool CallTabOp\([^)]*\)\s*\{/, "Windows CallTabOp");
   const winBuildHooksBody = braceBlock(winTabCalls, /BuildTabCallHooks\([^)]*\)\s*\{/, "Windows BuildTabCallHooks");
@@ -2023,8 +2020,7 @@ export function validateDesktopTabOpSchema({
     for (const hookName of cppMeta.argsHooks) {
       if (cppTabKeys.winHooks.has(hookName)) {
         const winKeys = cppTabKeys.winHooks.get(hookName);
-        const expectedReq = wireMethod === "discard" ? requiredStrict : requiredForShared;
-        assertCppKeysMatch(`Windows tab_calls.cc hooks.${hookName} ("${wireMethod}")`, winKeys, allowed, expectedReq);
+        assertCppKeysMatch(`Windows tab_calls.cc hooks.${hookName} ("${wireMethod}")`, winKeys, allowed, requiredForShared);
       }
     }
   }
@@ -2364,13 +2360,20 @@ test("desktop-tab-ops schema checker catches C++, Linux, Windows, and macOS brid
   );
 
   const mutatedWinHook = sources.winTabCalls.replace(
-    'args.FindBool("unload")',
-    'args.FindBool("keepHistory")',
+    'args.FindDouble("seconds")',
+    'args.FindDouble("offsetSeconds")',
   );
   assert.notEqual(mutatedWinHook, sources.winTabCalls);
   assert.throws(
     () => validateDesktopTabOpSchema(buildValidationContext({ winTabCalls: mutatedWinHook })),
-    /Windows tab_calls\.cc hooks\.discard \("discard"\) reads payload keys not declared in spec\/engine\/desktop-tab-ops\.json: keepHistory/,
+    /Windows tab_calls\.cc hooks\.media_command \("mediaCommand"\) reads payload keys not declared in spec\/engine\/desktop-tab-ops\.json: offsetSeconds/,
+  );
+
+  const mutatedWinNativeView = sources.winTabCalls.replace("ardia::desktop::WantsDesktopPageView(args)", "true");
+  assert.notEqual(mutatedWinNativeView, sources.winTabCalls);
+  assert.throws(
+    () => validateDesktopTabOpSchema(buildValidationContext({ winTabCalls: mutatedWinNativeView })),
+    /Windows DispatchDesktopTabOp\("nativeView"\) via hooks\.native_view does not read required payload keys declared in spec\/engine\/desktop-tab-ops\.json: which/,
   );
 
   const mutatedMacBridge = sources.macBridge.replace('Num(a, @"factor")', 'Num(a, @"zoom")');
@@ -2477,8 +2480,8 @@ test("desktop-tab-ops schema checker catches C++, Linux, Windows, and macOS brid
   );
 
   const mutatedWinExtViewKey = sources.winHost.replace(
-    'args.contains("which") ? ardia::desktop::OptionalIntArg(args, "which")',
-    'args.contains("slot") ? ardia::desktop::OptionalIntArg(args, "slot")',
+    "ardia::desktop::WantsDesktopPageView(args)",
+    'args.FindInt("slot") == 0',
   );
   assert.notEqual(mutatedWinExtViewKey, sources.winHost);
   assert.throws(

@@ -20,8 +20,11 @@ class SharedDesktopOpsWiringTests(unittest.TestCase):
             engine_op.index('ardia::desktop::DispatchDesktopEngineOp('),
             engine_op.index('reply.SendError("unsupported")'),
         )
-        engine_hooks = body(self.host, 'ardia::desktop::DesktopEngineOpHooks EngineOpHooks(')
-        self.assertIn('g_ardia_pip_close_pauses_video = pauses;', engine_hooks)
+        self.assertIn('ardia::desktop::DefaultDesktopEngineOpHooks()', engine_op)
+        self.assertNotIn('EngineOpHooks() {', self.host)
+        shared_ops = (DESKTOP / 'ac_desktop_engine_ops.cc').read_text()
+        defaults = shared_ops[shared_ops.index('DesktopEngineOpHooks DefaultDesktopEngineOpHooks() {'):]
+        self.assertIn('g_ardia_pip_close_pauses_video = pauses;', defaults)
         window_hooks = body(self.host, 'ardia::desktop::DesktopWindowOpHooks WindowOpHooks(')
         for expected in (
             'hooks.core = &core_;',

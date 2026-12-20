@@ -11,6 +11,7 @@
 #include "ardia/core/ac_content_hooks.h"
 #include "ardia/core/ac_hooks.h"
 #include "ardia/desktop/ac_desktop_engine_api.h"
+#include "ardia/desktop/ac_desktop_search_engines.h"
 #include "ardia/desktop/ac_desktop_tab_observer.h"
 #include "base/base64.h"
 #include "base/containers/span.h"
@@ -396,7 +397,20 @@ std::optional<base::Value> DispatchDesktopEngineOp(
                                    args.FindBool("accepted").value_or(false));
     return base::Value(OkDict());
   }
+  if (op == "setDefaultSearchEngine") {
+    const std::optional<std::string> error = SetDesktopDefaultSearchEngine(
+        StringArg(args, "name"), StringArg(args, "keyword"),
+        StringArg(args, "url"));
+    return base::Value(error ? ErrorDict(*error) : OkDict());
+  }
   return std::nullopt;
+}
+
+DesktopEngineOpHooks DefaultDesktopEngineOpHooks() {
+  DesktopEngineOpHooks hooks;
+  hooks.set_pip_close_pauses_video = base::BindRepeating(
+      [](bool pauses) { g_ardia_pip_close_pauses_video = pauses; });
+  return hooks;
 }
 
 }

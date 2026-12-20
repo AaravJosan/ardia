@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+import pathlib
+import re
+import shutil
+import subprocess
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+WIN = HERE / 'src/ardia/win'
+DESKTOP = REPO / 'engine/ardiacore-desktop/src/ardia/desktop'
+LINUX_HOST = REPO / 'engine/ardiacore-linux/src/ardia/linux/ac_linux_app_host.cc'
+RULE = REPO / 'tools/lint-rules/rules/desktop-host-reimplements-shared-op.yml'
+
+LINUX_ONLY_ENGINE_OPS = {
+    'askBeforeTerminating': 'Windows has no quit confirmation gate yet (#6646); it is a prompt op',
+    'answerTerminate': 'answers the askBeforeTerminating prompt, so it lands with that gate (#6646)',
+}
+LINUX_ONLY_TAB_HOOKS = {
+    'focus': 'Windows answers tab.call focus in Host::CallTab, where GiveKeyboard owns the HWND focus dance',
+    'notify_zoom_without_change': 'Linux re-sends zoomChanged when a zoom step lands on the same level',
+}
+BANNED_IN_HOSTS = ('ui::ScopedClipboardWriter', 'ui::Clipboard::GetForCurrentThread',
+                   'TemplateURLServiceFactory::GetForProfile')
+
+
+def strip_comments(text):
+    return re.sub(r'//[^\n]*|/\*.*?\*/', '', text, flags=re.S)
+
+
+def body(text, signature):
+    match = re.search(signature, text)
+    if not match:
+        raise AssertionError(f'cannot find {signature}')
+    start = text.index('{', match.end() - 1)
+    depth = 0
+    for at in range(start, len(text)):
+        if text[at] == '{':
+            depth += 1
+        elif text[at] == '}':
+            depth -= 1
+            if depth == 0:
+                return text[start + 1:at]
+    raise AssertionError(f'unbalanced body for {signature}')
+
+
+def compared(text, var):
+    return set(re.findall(rf'\b{var}\s*==\s*"([A-Za-z0-9_]+)"', text))
+
+
+def assigned_hooks(text):
+    return set(re.findall(r'\bhooks\.([a-z0-9_]+)\s*=', text))
+
+
+class DesktopHostParityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.linux = strip_comments(LINUX_HOST.read_text())
+        cls.win_host = strip_comments((WIN / 'host.cc').read_text())
+        cls.win_tabs = strip_comments((WIN / 'tab_calls.cc').read_text())
+        cls.win_profile_ops = strip_comments((WIN / 'profile_ops.cc').read_text())
+        tab_calls = strip_comments((DESKTOP / 'ac_desktop_tab_calls.cc').read_text())
+        cls.shared = {
+            'window': compared(body(strip_comments((DESKTOP / 'ac_desktop_window_ops.cc').read_text()),
+                                    r'std::optional<base::Value> DispatchDesktopWindowOp\('), 'op'),
+            'engine': compared(body(strip_comments((DESKTOP / 'ac_desktop_engine_ops.cc').read_text()),
+                                    r'std::optional<base::Value> DispatchDesktopEngineOp\('), 'op'),
+            'tab': compared(body(tab_calls, r'bool DispatchDesktopTabOp\('), 'op'),
+        }
+        cls.host_core = strip_comments((DESKTOP / 'ac_desktop_host_core.cc').read_text())
+
+    def linux_dispatch(self, kind):
+        return body(self.linux, rf'void Dispatch{kind}Op\(')
+
+    def win_dispatch(self, kind):
+        return body(self.win_host, rf'void Host::Dispatch{kind}Op\(')
+
+    def test_both_hosts_fall_through_to_every_shared_dispatcher(self):
+        for host, window, engine, refusal in (
+            ('linux', self.linux_dispatch('Window'), self.linux_dispatch('Engine'), 'reply.SendError("unsupported")'),
+            ('windows', self.win_dispatch('Window'), self.win_dispatch('Engine'), 'Error("unsupported")'),
+        ):
+            with self.subTest(host=host):
+                self.assertLess(window.index('ardia::desktop::DispatchDesktopWindowOp('), window.index(refusal))
+                self.assertLess(engine.index('ardia::desktop::DispatchDesktopEngineOp('), engine.index(refusal))
+                self.assertIn('ardia::desktop::DefaultDesktopEngineOpHooks()', engine)
+        self.assertIn('ardia::desktop::DispatchDesktopTabOp(', self.linux_dispatch('Tab'))
+        self.assertIn('CallTabOp(', self.win_dispatch('Tab'))
+        self.assertIn('ardia::desktop::DispatchDesktopTabOp(', body(self.win_tabs, r'bool CallTabOp\('))
+        self.assertIn('ardia::desktop::DispatchDesktopProfileOp(', body(self.linux, r'void DispatchProfileOp\('))
+        self.assertIn('ardia::desktop::DispatchDesktopProfileOp(', body(self.win_profile_ops, r'void RunProfileOp\('))
+
+    def test_no_host_reimplements_an_op_the_shared_handler_owns(self):
+        shared = set().union(*self.shared.values())
+        for host, source, prefix in (('linux', self.linux, ''), ('windows', self.win_host, 'Host::')):
+            for kind in ('Window', 'Engine', 'Tab'):
+                with self.subTest(host=host, kind=kind):
+                    local = compared(body(source, rf'void {prefix}Dispatch{kind}Op\('), 'op')
+                    self.assertEqual(sorted(local & shared), [])
+        for name, source in (('ac_linux_app_host.cc', self.linux), ('host.cc', self.win_host),
+                             ('tab_calls.cc', self.win_tabs)):
+            for banned in BANNED_IN_HOSTS:
+                with self.subTest(file=name, banned=banned):
+                    self.assertNotIn(banned, source)
+
+    def test_hosts_keep_the_same_local_ops_apart_from_documented_gaps(self):
+        self.assertEqual(compared(self.linux_dispatch('Window'), 'op'), compared(self.win_dispatch('Window'), 'op'))
+        linux_engine = compared(self.linux_dispatch('Engine'), 'op')
+        win_engine = compared(self.win_dispatch('Engine'), 'op')
+        self.assertEqual(sorted(win_engine - linux_engine), [])
+        self.assertEqual(sorted(linux_engine - win_engine), sorted(LINUX_ONLY_ENGINE_OPS))
+        for op, reason in LINUX_ONLY_ENGINE_OPS.items():
+            self.assertNotIn(op, self.shared['engine'], f'{op} moved into the shared handler; drop its gap entry')
+            self.assertGreaterEqual(len(reason), 20)
+
+    def test_windows_wires_every_hook_linux_wires(self):
+        linux_window = assigned_hooks(body(self.linux, r'DesktopWindowOpHooks WindowOpHooks\(\)'))
+        win_window = assigned_hooks(body(self.win_host, r'DesktopWindowOpHooks Host::WindowOpHooks\(\)'))
+        self.assertEqual(sorted(linux_window - win_window), [])
+        linux_tabs = assigned_hooks(body(self.linux, r'DesktopTabCallHooks TabCallHooks\(\)'))
+        win_tabs = assigned_hooks(body(self.win_tabs, r'DesktopTabCallHooks BuildTabCallHooks\('))
+        self.assertEqual(sorted(linux_tabs - win_tabs), sorted(LINUX_ONLY_TAB_HOOKS))
+        self.assertIn('native_view', win_tabs)
+        self.assertNotIn('discard', linux_tabs | win_tabs)
+
+    def test_both_hosts_own_the_extension_install_prompt_for_their_lifetime(self):
+        for host, start, stop in (
+            ('linux', body(self.linux, r'bool StartLibrary\('), self.linux),
+            ('windows', body(self.win_host, r'void Host::Start\(\)'), body(self.win_host, r'void Host::Stop\(\)')),
+        ):
+            with self.subTest(host=host):
+                self.assertIn('ardia::desktop::InstallDesktopExtensionInstallPrompt(', start)
+                self.assertIn('Emit("bridge", std::move(event));', start)
+                self.assertIn('ardia::desktop::UninstallDesktopExtensionInstallPrompt();', stop)
+
+    def test_containers_are_advertised_once_and_reach_windows_tab_creation(self):
+        self.assertIn('result.Set("tabContainers", true);', body(self.host_core, r'DesktopHostCore::BuildHostInfo\('))
+        for host, info in (('linux', self.linux), ('windows', body(self.win_host, r'base::DictValue Host::Info\(\)'))):
+            with self.subTest(host=host):
+                self.assertNotIn('"tabContainers"', info)
+        self.assertIn('BuildHostInfo(', body(self.win_host, r'base::DictValue Host::Info\(\)'))
+        create = body(self.win_host, r'void Host::CreateTab\(')
+        self.assertIn('Text(args, "container")', create)
+        self.assertIn('InPartition(existing, container)', create)
+        in_profile = body(self.win_host, r'void Host::CreateTabInProfile\(')
+        self.assertIn('core_.OpenNewTab(\n      browser, key, url, container,', in_profile)
+
+    def test_the_lint_rule_names_exactly_the_shared_ops(self):
+        rule = RULE.read_text()
+        listed = re.search(r'NAME:\s*\n\s*regex: \^"\(([^)]*)\)"\$', rule)
+        self.assertIsNotNone(listed, 'the rule must constrain NAME to the shared op list')
+        self.assertEqual(sorted(listed.group(1).split('|')), sorted(set().union(*self.shared.values())))
+        for banned in BANNED_IN_HOSTS:
+            self.assertIn(banned, rule)
+
+    @unittest.skipUnless(shutil.which('ast-grep'), 'ast-grep is not installed')
+    def test_the_lint_rule_finds_nothing_in_either_host(self):
+        scan = subprocess.run(
+            ['ast-grep', 'scan', '--filter', 'desktop-host-reimplements-shared-op',
+             'engine/ardiacore-linux/src', 'scripts/windows/engine/src'],
+            cwd=REPO, capture_output=True, text=True, timeout=120)
+        self.assertEqual(scan.returncode, 0, scan.stdout + scan.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()

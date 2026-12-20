@@ -33,6 +33,8 @@ void UninstallDesktopExtensionInstallPrompt();
 void ResolveDesktopExtensionInstall(const std::string& request_id,
                                     bool accepted);
 
+DesktopEngineOpHooks DefaultDesktopEngineOpHooks();
+
 std::optional<base::Value> DispatchDesktopEngineOp(
     std::string_view op,
     const base::DictValue& args,
