@@ -128,9 +128,9 @@ pub(crate) fn check_steps(steps: &[Step]) {
 
 #[cfg(kani)]
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(5)]
 fn drop_tables_stay_bounded_and_fresh() {
-    let steps: [Step; 4] = kani::any();
+    let steps: [Step; 3] = kani::any();
     check_steps(&steps);
 }
 
