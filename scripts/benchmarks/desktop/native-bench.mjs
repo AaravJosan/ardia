@@ -226,6 +226,7 @@ const { values: opt } = parseArgs({
     "energy-idle": { type: "string", default: "60" },
     "energy-video": { type: "string", default: "30" },
     idle: { type: "string", default: "60" },
+    "idle-one-tab": { type: "boolean" },
     "launch-settle": { type: "string", default: "30" },
     "close-settle": { type: "string", default: "30" },
     "template-cache": { type: "string" },
@@ -242,6 +243,7 @@ const { values: opt } = parseArgs({
     "control-env": { type: "string", multiple: true, default: [] },
     seed: { type: "string" },
     "seed-tabs": { type: "string", default: "200" },
+    "seed-plugin-journal": { type: "boolean" },
     "profile-count": { type: "string", default: "4" },
     "profile-visits": { type: "string" },
     "profile-tabs": { type: "string", default: String(COLD_PROFILE_TABS) },
@@ -249,6 +251,7 @@ const { values: opt } = parseArgs({
     "control-setting": { type: "string", multiple: true, default: [] },
     "fresh-copy": { type: "boolean" },
     "trace-startup": { type: "string" },
+    "sample-startup": { type: "boolean" },
     "page-port": { type: "string", default: "9476" },
     "journey-n": { type: "string", default: "10" },
     "frames-n": { type: "string", default: "8" },
@@ -543,7 +546,7 @@ class Instance {
     this.track();
     if (!this.tracked.has(this.pid)) throw new Error(`pid ${this.pid} isn't running ${realpathSync(this.app)}`);
   }
-  async launch() {
+  async launch(onPid) {
     const exe = join(realpathSync(this.app), "Contents/MacOS", execFileSync("defaults", ["read", join(this.app, "Contents/Info.plist"), "CFBundleExecutable"], { encoding: "utf8" }).trim());
     const main = `^${exe.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`;
     if (spawnSync("pgrep", ["-f", main]).status === 0) throw new Error("a bench instance is still running");
@@ -566,6 +569,7 @@ class Instance {
     }
     if (!this.pid) throw new Error("the app didn't start");
     live.add(this);
+    onPid?.(this.pid);
     const w = acperf("waitwindow", String(this.pid), "60");
     this.windowAt = w.code === 0 ? +w.out : NaN;
     if (this.gpui) {
@@ -707,6 +711,20 @@ function writeBigSeed(side) {
     if (t.pinnedUrl) t.pinnedUrl = t.url;
   }
   for (const [name, value] of Object.entries(files)) writeFileSync(join(dir, name), JSON.stringify(value));
+  if (opt["seed-plugin-journal"]) {
+    const plugins = join(dir, "PluginsV3");
+    mkdirSync(plugins, { recursive: true });
+    const entries = Array.from({ length: 10_000 }, (_, i) => JSON.stringify({
+      seq: i + 1, atMs: 1_700_000_000_000 + i, type: "changed",
+      payload: {
+        topics: ["tabs"], changedTabs: [session.tabs[i % session.tabs.length].id], removedTabs: [], changedWindows: [],
+        groupsChanged: false, splitsChanged: false, profilesChanged: false, settingsChanged: false,
+        historyChanged: false, bookmarksChanged: false, downloadsChanged: false, closedChanged: false,
+      },
+    }));
+    writeFileSync(join(plugins, "event-journal.jsonl"), entries.join("\n") + "\n");
+    side.results.meta.pluginJournalEntries = entries.length;
+  }
   log(`seeded the big session (${side.label}): ${session.tabs.length} tabs, ${files["history.json"].history.default.length} history entries`);
 }
 
@@ -841,8 +859,18 @@ async function launchRun(side, i) {
   if (opt["trace-startup"]) {
     app.env.push(`ARDIA_INSTANCE=chromiumSwitches=--trace-startup=${opt["trace-startup"]} --trace-startup-file=${traceFile} --trace-startup-duration=4 --trace-startup-format=json`);
   }
+  const sampleFile = join(side.dir, "traces", `launch-${i}.txt`);
+  let sampled;
+  if (opt["sample-startup"]) mkdirSync(dirname(sampleFile), { recursive: true });
   try {
-    await app.launch();
+    await app.launch((pid) => {
+      if (!opt["sample-startup"]) return;
+      sampled = new Promise((resolve) => {
+        const child = spawn("sample", [String(pid), "2", "1", "-mayDie", "-file", sampleFile], { stdio: "ignore" });
+        child.once("error", () => resolve(false));
+        child.once("close", (code) => resolve(code === 0));
+      });
+    });
     const page = await app.pageState("id=seed", 30_000, (s) => s.fcp);
     const contentMarks = () => {
       const marks = app.marks();
@@ -861,6 +889,10 @@ async function launchRun(side, i) {
       load: Math.round(loadavg()[0] * 10) / 10,
     };
     if (opt.seed) r.pageTargets = (await app.cdp.targets()).length;
+    if (sampled) {
+      if (!(await sampled)) throw new Error(`unable to sample ${side.label} startup`);
+      r.sample = sampleFile;
+    }
     if (opt["trace-startup"]) {
       const trace = await app.waitFile("startup-trace.json", 15_000, (v) => Array.isArray(v.traceEvents));
       if (trace) {
@@ -1407,6 +1439,11 @@ async function sessionRun(side, i, parts) {
     const seed = has("memory") ? await app.cdp.find("id=seed") : null;
     if (has("idle") || has("memory")) await sleep(+opt["launch-settle"] * 1000);
     if (has("idle")) r.idle.tabs1 = await idleWindow(app, secs);
+    if (opt["idle-one-tab"]) {
+      log(`${side.tag}session ${i}:`, JSON.stringify({ idle: r.idle }));
+      side.results.session.push(r);
+      return;
+    }
     if (has("memory")) r.memory.tabs1 = footprint(usage(app.pid)), r.heap.tabs1 = await jsHeap(app);
     await openTabs(app, 1, 10);
     if (has("memory")) {
@@ -1653,8 +1690,11 @@ const only = new Set(opt.only.split(",").map((p) => p.trim()).filter(Boolean));
 for (const p of only) if (!PHASES.includes(p)) fail(`--only: no phase "${p}"; phases: ${PHASES.join(", ")}`);
 if (only.has("frames") || only.has("framecounts")) opt.seed ??= "big";
 if (opt.seed && opt.seed !== "big") fail(`--seed: only "big" exists, got "${opt.seed}"`);
+if (opt["idle-one-tab"] && (!only.has("idle") || ![...only].every((p) => p === "idle" || p === "launch"))) fail("--idle-one-tab requires --only idle or --only launch,idle");
+if (opt["seed-plugin-journal"] && opt.seed !== "big") fail("--seed-plugin-journal requires --seed big");
 if (opt["fresh-copy"] && ![...only].every((p) => p === "launch" || p === "prepare")) fail("--fresh-copy works with --only launch");
 if (opt["trace-startup"] && ![...only].every((p) => p === "launch")) fail("--trace-startup works with --only launch");
+if (opt["sample-startup"] && ![...only].every((p) => p === "launch")) fail("--sample-startup works with --only launch");
 if (opt.seed && ![...only].every((p) => p === "launch" || p === "prepare" || JOURNEY_PHASES.includes(p) || FRAME_PHASES.includes(p))) fail("--seed big works with --only launch, newtabkey, navigate, frames and framecounts (the other phases measure a one-tab session)");
 for (const e of opt.env) if (!/^[A-Za-z_]\w*=/.test(e)) fail(`--env wants K=V, got "${e}"`);
 if (!(+opt.hold >= 0)) fail(`--hold wants seconds, got "${opt.hold}"`);
