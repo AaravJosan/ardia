@@ -1043,18 +1043,39 @@ class DiscoveryTest(unittest.TestCase):
     def test_cargo_profile_flags_apply_package_overrides_only_at_test_opt_zero(self):
         with patch.dict(gpui.os.environ, {"CARGO_PROFILE_TEST_OPT_LEVEL": "0", "GPUI_TEST_EXTRA_CONFIG": ""}, clear=False):
             flags = gpui.cargo_profile_flags()
+            focused = gpui.cargo_profile_flags(focused_macos=True)
         defaults = [
             "--config", "profile.test.package.gpui.opt-level=1",
             "--config", "profile.test.package.ardia-state.opt-level=2",
             "--config", "profile.test.package.ardia-sync.opt-level=2",
             "--config", "profile.test.package.ardia-sync-merge.opt-level=2",
         ]
+        focused_defaults = ["--config", "profile.test.package.gpui.opt-level=1"]
         self.assertEqual(flags, defaults)
+        self.assertEqual(focused, focused_defaults)
         extra = "profile.test.package.ardia-ui.opt-level=1"
         with patch.dict(gpui.os.environ, {"CARGO_PROFILE_TEST_OPT_LEVEL": "0", "GPUI_TEST_EXTRA_CONFIG": extra}):
             self.assertEqual(gpui.cargo_profile_flags(), [*defaults, "--config", extra])
+            self.assertEqual(gpui.cargo_profile_flags(focused_macos=True), [*focused_defaults, "--config", extra])
         with patch.dict(gpui.os.environ, {"CARGO_PROFILE_TEST_OPT_LEVEL": "1"}, clear=False):
             self.assertEqual(gpui.cargo_profile_flags(), [])
+            self.assertEqual(gpui.cargo_profile_flags(focused_macos=True), [])
+
+    def test_focused_macos_build_drops_stateright_opt_level_and_all_tests_keeps_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "macos.json"
+            seen = []
+
+            def record_build(*args, **kwargs):
+                seen.append(kwargs.get("focused_macos", False))
+                return {}, []
+
+            with patch.object(gpui, "build_all_tests", side_effect=record_build), \
+                    patch.object(gpui, "list_libtests", return_value=[]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                gpui.run_macos(["ardia-ui"], out, all_tests=False)
+                gpui.run_macos(["ardia-ui"], out, all_tests=True)
+            self.assertEqual(seen, [True, False])
 
     def test_brace_scan_skips_rust_literals_and_comments_without_swallowing_lifetimes(self):
         for fragment in (
@@ -6600,5 +6621,133 @@ class WindowsArchiveTest(unittest.TestCase):
         self.assertFalse(gpui.selects_platform(planner.cfg_platforms("not(popover_shim)"), "macos"))
 
 
+def iter_test_ids(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from iter_test_ids(item)
+        else:
+            yield f"{item.__class__.__name__}.{item._testMethodName}"
+
+
+def run_worker():
+    protocol = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
+    with open(os.devnull, "wb") as sink:
+        os.dup2(sink.fileno(), 1)
+        os.dup2(sink.fileno(), 2)
+    module = sys.modules[__name__]
+    for raw in sys.stdin:
+        test_id = raw.strip()
+        if not test_id:
+            continue
+        suite = unittest.defaultTestLoader.loadTestsFromName(test_id, module)
+        result = unittest.TestResult()
+        suite.run(result)
+        if result.errors or result.failures:
+            status = "error" if result.errors else "fail"
+            detail = "\n".join(trace for _, trace in (*result.errors, *result.failures))
+        elif result.skipped:
+            status, detail = "skipped", result.skipped[0][1]
+        else:
+            status, detail = "ok", ""
+        protocol.write(json.dumps({"id": test_id, "status": status, "detail": detail}) + "\n")
+        protocol.flush()
+
+
+def run_parallel():
+    from concurrent.futures import ThreadPoolExecutor
+    import queue
+    import time
+
+    started = time.monotonic()
+    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
+    class_rank = {"WindowsArchiveTest": 0, "RunnerTest": 1, "DiscoveryTest": 2, "ScopeTest": 3}
+    test_ids = sorted(iter_test_ids(suite), key=lambda name: (class_rank.get(name.split(".", 1)[0], 4), name))
+    workers = min(os.cpu_count() or 1, 8, len(test_ids))
+    if workers <= 1:
+        unittest.main()
+        return
+    work = queue.SimpleQueue()
+    for test_id in test_ids:
+        work.put(test_id)
+    results = {}
+    lock = threading.Lock()
+
+    def run_pool_worker():
+        proc = subprocess.Popen(
+            [sys.executable, "-IB", __file__, "--worker"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+        )
+        try:
+            while True:
+                try:
+                    test_id = work.get_nowait()
+                except queue.Empty:
+                    break
+                proc.stdin.write(test_id + "\n")
+                proc.stdin.flush()
+                line = proc.stdout.readline()
+                if not line:
+                    with lock:
+                        results[test_id] = ("error", f"worker exited unexpectedly while running {test_id}")
+                    break
+                payload = json.loads(line)
+                with lock:
+                    results[payload["id"]] = (payload["status"], payload["detail"])
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            proc.stdout.close()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(run_pool_worker) for _ in range(workers)]
+        for future in futures:
+            future.result()
+
+    elapsed = time.monotonic() - started
+    failures = []
+    errors = []
+    skipped = 0
+    for test_id in test_ids:
+        status, detail = results.get(test_id, ("error", f"missing result for {test_id}"))
+        if status == "fail":
+            failures.append((test_id, detail))
+        elif status == "error":
+            errors.append((test_id, detail))
+        elif status == "skipped":
+            skipped += 1
+    for label, items in (("ERROR", errors), ("FAIL", failures)):
+        for test_id, detail in items:
+            sys.stderr.write(f"\n{'=' * 70}\n{label}: {test_id}\n{'-' * 70}\n{detail}\n")
+    sys.stderr.write(f"\n{'-' * 70}\nRan {len(test_ids)} tests in {elapsed:.3f}s ({workers} workers)\n\n")
+    if failures or errors:
+        parts = []
+        if failures:
+            parts.append(f"failures={len(failures)}")
+        if errors:
+            parts.append(f"errors={len(errors)}")
+        if skipped:
+            parts.append(f"skipped={skipped}")
+        sys.stderr.write(f"FAILED ({', '.join(parts)})\n")
+        sys.exit(1)
+    suffix = f" (skipped={skipped})" if skipped else ""
+    sys.stderr.write(f"OK{suffix}\n")
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--worker"]:
+        run_worker()
+    elif len(sys.argv) == 1 and os.environ.get("GPUI_TESTS_SERIAL") != "1":
+        run_parallel()
+    else:
+        unittest.main()
