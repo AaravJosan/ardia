@@ -5175,6 +5175,8 @@ function checkProfiledLaunches(source) {
   for (const path of ["third_party/gpui/gpui_windows/src/platform.rs", "third_party/gpui/gpui_windows/src/window.rs"]) {
     assert.match(body(path, "window_procedure"), /\battached_turn\s*\(/, `${path}::window_procedure must be a main-loop turn when attached`);
   }
+  assert.match(production(source("third_party/gpui/gpui_linux/src/linux/wayland/client.rs")), /\.set_display_dispatch\(Some\(main_loop_turn_around\(/, "the host's direct Wayland display dispatch must be a main-loop turn");
+  assert.match(body("third_party/gpui/gpui_linux/src/linux/wayland/client.rs", "main_loop_turn_around"), /main_loop::hosted_turn\s*\(/, "main_loop_turn_around must take a hosted turn");
   assert.match(body("third_party/gpui/gpui_windows/src/platform.rs", "pre_translate_message"), /main_loop::hosted_turn\s*\(/, "a key the attached Windows app handles before DispatchMessage must still be a main-loop turn");
 }
 
@@ -5182,5 +5184,8 @@ test("every desktop launch starts profiling and attached loops report their turn
   checkProfiledLaunches(read);
   assert.throws(() => checkProfiledLaunches((path) => path === `${app}/hosted_desktop/mod.rs`
     ? read(path).replace(/crate::profiling::start\(&config\.data_dir\);/, "")
+    : read(path)), assert.AssertionError);
+  assert.throws(() => checkProfiledLaunches((path) => path === "third_party/gpui/gpui_linux/src/linux/wayland/client.rs"
+    ? read(path).replace("set_display_dispatch(Some(main_loop_turn_around(", "set_display_dispatch(Some(Box::new(")
     : read(path)), assert.AssertionError);
 });
