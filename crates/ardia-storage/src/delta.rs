@@ -115,6 +115,11 @@ impl Class {
 }
 
 const LISTS: &[usize] = &[Class::Window.index(), Class::Group.index()];
+const REMOVAL: &[usize] = &[
+    Class::Window.index(),
+    Class::Group.index(),
+    Class::Split.index(),
+];
 const MEMBERSHIP: &[usize] = &[
     Class::Tab.index(),
     Class::Window.index(),
@@ -136,7 +141,7 @@ impl Footprint for Delta {
         let key = |class: Class, id: &str| (class, id.to_owned());
         match self {
             Delta::UpsertTab(record) => Effect::upsert(key(Class::Tab, &record.id)),
-            Delta::RemoveTab { id } => Effect::remove(key(Class::Tab, id), LISTS),
+            Delta::RemoveTab { id } => Effect::remove(key(Class::Tab, id), REMOVAL),
             Delta::MoveTab { id, .. } => Effect::edit(Some(key(Class::Tab, id)), LISTS),
             Delta::UpsertGroup(record) => Effect::upsert(key(Class::Group, &record.id)),
             Delta::MoveGroupToWindow { .. } => Effect::edit(None, MEMBERSHIP),

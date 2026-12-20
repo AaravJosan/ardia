@@ -1,7 +1,7 @@
 use crate::delta::{Delta, MetaKey, Record};
 use crate::error::{Result, StorageError};
 use crate::layout::Moved;
-use crate::lists::{Lists, group_members};
+use crate::lists::{Lists, detach_from_splits, group_members};
 use crate::mailbox::{Sequenced, fresh};
 use crate::schema;
 use crate::snapshot::{Row, Shape, Slot, SlotKind, Snapshot, Table, created_position};
@@ -318,9 +318,8 @@ fn predicate(table: Table, tier: &Tier<'_>) -> &'static str {
         Table::Tabs => {
             "((?1 IS NOT NULL AND window_id IS ?1 AND profile_id IS ?2) OR (?1 IS NOT NULL AND key IS ?3))"
         }
-        Table::Groups | Table::Splits => {
-            "(?1 IS NOT NULL AND window_id IS ?1 AND profile_id IS ?2)"
-        }
+        Table::Groups => "(?1 IS NOT NULL AND window_id IS ?1 AND profile_id IS ?2)",
+        Table::Splits => "(?1 IS NOT NULL AND window_id IS ?1)",
     };
     match (tier, table) {
         (Tier::All, _) => "",
@@ -330,9 +329,10 @@ fn predicate(table: Table, tier: &Tier<'_>) -> &'static str {
         (Tier::Deferred(_), Table::Tabs) => {
             "(NOT ((?1 IS NOT NULL AND window_id IS ?1 AND profile_id IS ?2) OR (?1 IS NOT NULL AND key IS ?3)))"
         }
-        (Tier::Deferred(_), Table::Groups | Table::Splits) => {
+        (Tier::Deferred(_), Table::Groups) => {
             "(NOT (?1 IS NOT NULL AND window_id IS ?1 AND profile_id IS ?2))"
         }
+        (Tier::Deferred(_), Table::Splits) => "(NOT (?1 IS NOT NULL AND window_id IS ?1))",
     }
 }
 
@@ -555,6 +555,7 @@ fn apply_one(tx: &Transaction<'_>, delta: &Delta, origin: u64) -> Result<Moved> 
             let mut lists = Lists::load(tx, &[])?;
             lists.layout.remove_tab(id);
             lists.save(tx)?;
+            detach_from_splits(tx, id)?;
             Ok(Moved::Applied)
         }
         Delta::MoveTab { id, window, index } => {

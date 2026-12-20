@@ -186,6 +186,14 @@ fn every_small_topology_hydrates_to_the_full_load() {
                                 for row in deferred.table(Table::Profiles) {
                                     assert!(!boot.target.eager_profile(&row.key), "{doc:?}");
                                 }
+                                for row in boot.snapshot.table(Table::Splits) {
+                                    let window = row.window_id().map(str::to_owned);
+                                    assert!(boot.target.eager_split(window.as_ref()), "{doc:?}");
+                                }
+                                for row in deferred.table(Table::Splits) {
+                                    let window = row.window_id().map(str::to_owned);
+                                    assert!(!boot.target.eager_split(window.as_ref()), "{doc:?}");
+                                }
                                 for row in boot.snapshot.table(Table::Tabs) {
                                     assert!(
                                         eager_tab(&boot.target, row),
@@ -292,4 +300,44 @@ fn a_write_between_the_tiers_never_loses_or_duplicates_a_tab() {
         let after = reader.load_full().expect("after");
         assert_ne!(after, before, "the write landed once hydration ended");
     }
+}
+
+#[test]
+fn the_active_windows_splits_load_with_the_boot_slice() {
+    let mut doc = session(&Shape {
+        windows: 2,
+        profiles: 2,
+        tabs: 12,
+        groups: 0,
+    });
+    doc.insert(
+        "splits".into(),
+        json!([
+            {"id": "s-boot", "windowId": "w-0", "orientation": "horizontal",
+             "slots": [{"size": 0.5, "tabId": "tab-0"}, {"size": 0.5, "tabId": "tab-2"}]},
+            {"id": "s-other", "windowId": "w-1", "orientation": "vertical",
+             "slots": [{"size": 0.5, "tabId": "tab-1"}, {"size": 0.5, "tabId": "tab-3"}]}
+        ]),
+    );
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = store_with(dir.path(), &doc);
+    let (boot, deferred) = tiers(&store);
+    assert_eq!(boot.target.window.as_deref(), Some("w-0"));
+    let eager: Vec<&str> = boot
+        .snapshot
+        .table(Table::Splits)
+        .iter()
+        .map(|s| s.key.as_str())
+        .collect();
+    let rest: Vec<&str> = deferred
+        .table(Table::Splits)
+        .iter()
+        .map(|s| s.key.as_str())
+        .collect();
+    assert_eq!(eager, ["s-boot"]);
+    assert_eq!(rest, ["s-other"]);
+    assert_eq!(
+        Snapshot::merge(boot.snapshot, deferred),
+        store.load_full().expect("full")
+    );
 }

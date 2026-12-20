@@ -1,6 +1,7 @@
 use crate::error::Result;
 use crate::layout::{GroupList, Layout, TabHome, WindowList};
 use crate::snapshot::{Row, Table};
+use crate::split_panes::{PaneEdit, without_tab};
 use crate::store::{Tier, load_rows, put_row, row_of};
 use rusqlite::{OptionalExtension, Transaction};
 
@@ -120,4 +121,21 @@ impl Lists {
         }
         Ok(())
     }
+}
+
+pub(crate) fn detach_from_splits(tx: &Transaction<'_>, tab: &str) -> Result<()> {
+    for mut row in load_rows(tx, Table::Splits, &Tier::All)? {
+        match without_tab(&row.body, tab) {
+            PaneEdit::Untouched => {}
+            PaneEdit::Kept(body) => {
+                row.body = body;
+                put_row(tx, Table::Splits, &row, false)?;
+            }
+            PaneEdit::Dissolved => {
+                tx.prepare_cached("DELETE FROM splits WHERE key = ?1")?
+                    .execute([&row.key])?;
+            }
+        }
+    }
+    Ok(())
 }

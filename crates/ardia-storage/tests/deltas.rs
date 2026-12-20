@@ -21,6 +21,10 @@ fn base() -> Map<String, Value> {
         ],
         "groups": [
             {"id": "g", "windowId": "w1", "profileId": "p", "tabIds": ["a", "b"]}
+        ],
+        "splits": [
+            {"id": "s", "windowId": "w1", "orientation": "horizontal",
+             "slots": [{"size": 0.5, "tabId": "a"}, {"size": 0.5, "tabId": "b"}]}
         ]
     }))
 }
@@ -612,4 +616,69 @@ fn moving_a_group_to_its_own_window_changes_nothing() {
     move_group(&mut store, child, &home);
     move_group(&mut store, "g-mwb3icp3gkxs-2l", &home);
     assert_eq!(store.load_full().expect("after"), before);
+}
+
+fn split_store(dir: &std::path::Path, slots: Value) -> Store {
+    let doc = object(json!({
+        "windows": [{"id": "w1", "profileId": "p", "tabIds": ["a", "b", "c"]}],
+        "tabs": [
+            {"id": "a", "windowId": "w1", "profileId": "p"},
+            {"id": "b", "windowId": "w1", "profileId": "p"},
+            {"id": "c", "windowId": "w1", "profileId": "p"}
+        ],
+        "splits": [{"id": "s", "windowId": "w1", "orientation": "horizontal", "slots": slots,
+                    "origins": {"a": {"index": 0}, "b": {"index": 1}}}]
+    }));
+    common::store_with(dir, &doc)
+}
+
+fn split_body(store: &Store) -> Option<Value> {
+    store
+        .load_full()
+        .expect("full")
+        .table(Table::Splits)
+        .first()
+        .map(|s| s.body.clone())
+}
+
+#[test]
+fn removing_a_tab_prunes_its_split_pane() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = split_store(
+        dir.path(),
+        json!([{"size": 0.5, "tabId": "a"}, {"size": 0.25, "tabId": "b"}, {"size": 0.25, "tabId": "c"}]),
+    );
+    apply(&mut store, Delta::RemoveTab { id: "a".into() });
+    let body = split_body(&store).expect("split survives with two panes");
+    assert_eq!(
+        body["slots"],
+        json!([{"size": 0.5, "tabId": "b"}, {"size": 0.5, "tabId": "c"}])
+    );
+    assert_eq!(body["origins"], json!({"b": {"index": 1}}));
+    apply(&mut store, Delta::RemoveTab { id: "b".into() });
+    assert_eq!(
+        split_body(&store),
+        None,
+        "a split left with one pane dissolves"
+    );
+}
+
+#[test]
+fn removing_a_stacked_tab_collapses_its_stack() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = split_store(
+        dir.path(),
+        json!([{"size": 0.5, "tabId": "a"}, {"size": 0.5, "stack": ["b", "c"], "stackSizes": [0.5, 0.5]}]),
+    );
+    apply(&mut store, Delta::RemoveTab { id: "b".into() });
+    let body = split_body(&store).expect("split keeps a and c");
+    assert_eq!(
+        body["slots"],
+        json!([{"size": 0.5, "tabId": "a"}, {"size": 0.5, "tabId": "c"}])
+    );
+    apply(&mut store, Delta::RemoveTab { id: "z".into() });
+    assert_eq!(
+        split_body(&store).expect("untouched")["slots"],
+        body["slots"]
+    );
 }

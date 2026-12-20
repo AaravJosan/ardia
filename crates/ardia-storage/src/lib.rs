@@ -12,6 +12,7 @@ pub mod recovery;
 mod schema;
 pub mod search;
 pub mod snapshot;
+pub mod split_panes;
 pub mod store;
 pub mod tiers;
 

@@ -30,6 +30,10 @@ impl<T: PartialEq> BootTarget<T> {
         self.window.is_some() && window == self.window.as_ref() && profile == self.profile.as_ref()
     }
 
+    pub fn eager_split(&self, window: Option<&T>) -> bool {
+        self.window.is_some() && window == self.window.as_ref()
+    }
+
     pub fn eager_tab(&self, key: &T, window: Option<&T>, profile: Option<&T>) -> bool {
         self.eager_placed(window, profile)
             || (self.window.is_some() && self.active_tab.as_ref() == Some(key))
