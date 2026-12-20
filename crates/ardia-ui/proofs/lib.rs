@@ -113,9 +113,9 @@ fn acquisition_budget() {
 mod ascii_tables;
 
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(8)]
 fn ascii_table_slots() {
-    ascii_tables::check::<3, 5>(kani::any());
+    ascii_tables::check::<4, 6>(kani::any());
 }
 
 #[path = "../../../third_party/gpui/gpui_apple/src/metal_renderer/transaction_wait.rs"]

@@ -71,17 +71,25 @@ impl<K: Copy + PartialEq, V, const N: usize> MruSlots<K, V, N> {
     }
 
     #[cfg(any(test, kani))]
-    fn well_formed(&self) -> bool {
-        self.len <= N
-            && self
-                .slots
-                .iter()
-                .enumerate()
-                .all(|(at, slot)| slot.is_some() == (at < self.len))
-            && self
-                .keys()
-                .enumerate()
-                .all(|(at, key)| self.keys().skip(at + 1).all(|later| later != key))
+    fn matches_model(&self, model: &[u8; N], model_len: usize) -> bool
+    where
+        K: Into<u8>,
+    {
+        if self.len != model_len || self.len > N {
+            return false;
+        }
+        let mut index = 0;
+        while index < N {
+            let in_order = match &self.slots[index] {
+                Some((key, _)) => index < self.len && (*key).into() == model[index],
+                None => index >= self.len,
+            };
+            if !in_order {
+                return false;
+            }
+            index += 1;
+        }
+        true
     }
 }
 
@@ -90,24 +98,33 @@ pub(crate) fn check<const N: usize, const STEPS: usize>(steps: [(bool, u8); STEP
     let mut slots = MruSlots::<u8, u8, N>::new();
     let mut model = [0u8; N];
     let mut model_len = 0;
-    for (step, (insert, raw)) in steps.into_iter().enumerate() {
+    let mut step = 0;
+    while step < STEPS {
+        let (insert, raw) = steps[step];
         let key = raw % (N as u8 + 2);
-        let present = model[..model_len].contains(&key);
+        let mut present = false;
+        let mut index = 0;
+        while index < model_len {
+            present |= model[index] == key;
+            index += 1;
+        }
         if insert {
-            let value = key.wrapping_mul(31).wrapping_add(step as u8);
-            assert_eq!(slots.insert(key, value), !present && model_len == N);
-            assert_eq!(slots.hit(key), Some(&value));
+            let value = key ^ (step as u8);
+            assert!(slots.insert(key, value) == (!present && model_len == N));
+            assert!(slots.hit(key) == Some(&value));
         } else {
-            assert_eq!(slots.hit(key).is_some(), present);
+            assert!(slots.hit(key).is_some() == present);
         }
         let drop_oldest = insert && !present && model_len == N;
         let mut next = [0u8; N];
         let mut next_len = 0;
-        for (at, held) in model[..model_len].iter().copied().enumerate() {
-            if held != key && !(drop_oldest && at == 0) {
-                next[next_len] = held;
+        let mut index = 0;
+        while index < model_len {
+            if model[index] != key && !(drop_oldest && index == 0) {
+                next[next_len] = model[index];
                 next_len += 1;
             }
+            index += 1;
         }
         if insert || present {
             next[next_len] = key;
@@ -115,10 +132,8 @@ pub(crate) fn check<const N: usize, const STEPS: usize>(steps: [(bool, u8); STEP
         }
         model = next;
         model_len = next_len;
-        assert!(slots.well_formed());
-        assert!(slots.len() <= N);
-        assert_eq!(slots.len(), model_len);
-        assert!(slots.keys().eq(model[..model_len].iter().copied()));
+        assert!(slots.matches_model(&model, model_len));
+        step += 1;
     }
 }
 
