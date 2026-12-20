@@ -5038,3 +5038,38 @@ test("every window Ardia opens and tracks feeds its presented frames to the watc
   assert.doesNotMatch(production(read("crates/ardia-profile/src/record/frames.rs")), /expect::presented/, "frames reach the watchdog only through window_health::watch_frames, so profiled windows aren't counted twice");
 });
 
+
+function blockingWindowAnimations(text) {
+  const code = withoutComments(text);
+  const found = [];
+  for (const match of code.matchAll(/\banimate:\s*(?:YES|true|Bool::YES)\b|setFrame_display_animate\([^;]*?,\s*true\s*\)/g)) {
+    found.push(code.slice(0, match.index).split("\n").length);
+  }
+  return found;
+}
+
+test("no window frame change runs AppKit's blocking animation loop on the main thread", () => {
+  const sources = execFileSync("git", ["ls-files", "-z", "--", "*.rs", "*.m", "*.mm"], { cwd: root, encoding: "utf8" })
+    .split("\0").filter((path) => path && !path.startsWith("third_party/") && existsSync(join(root, path)));
+  const offenders = sources.flatMap((path) => blockingWindowAnimations(read(path)).map((line) => `${path}:${line}`));
+  assert.deepEqual(offenders, [], "setFrame:display:animate:YES spins NSMoveHelper's nested run loop and blocks every frame until it ends; move windows with animate:NO and drive motion from the frame clock");
+});
+
+test("the blocking animation rule rejects animated frame changes in both languages", () => {
+  assert.deepEqual(blockingWindowAnimations("[window setFrame:frame display:YES animate:YES];"), [1]);
+  assert.deepEqual(blockingWindowAnimations("let _: () = msg_send![&*w, setFrame: f, display: true, animate: true];"), [1]);
+  assert.deepEqual(blockingWindowAnimations("unsafe {\n  window.setFrame_display_animate(frame, true, true);\n}"), [2]);
+  assert.deepEqual(blockingWindowAnimations("[window setFrame:frame display:YES animate:NO];"), []);
+  assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, true, false);"), []);
+});
+
+test("opening or closing a sheet never spins AppKit's slide animation on the main thread", () => {
+  const bridge = withoutComments(read("crates/ardia-engine/src/macos/bridge.mm"));
+  const install = bridge.slice(bridge.indexOf('extern "C" ArdiaBridgeStatus ardia_bridge_install(const ArdiaBridgeHost *host) {'));
+  assert.match(install.slice(0, install.indexOf("\n}\n")), /instant_sheets::Install\(\);/, "ardia_bridge_install skips NSSheetMoveHelper's slide animation, a nested run loop that held the main thread ~270-650ms on every file panel and alert sheet open and close");
+  const hook = withoutComments(read("crates/ardia-engine/src/macos/sheets/instant_sheets.mm"));
+  assert.match(hook, /NSClassFromString\(@"NSSheetMoveHelper"\)/);
+  assert.match(hook, /@selector\(shouldSkipAnimation\)/);
+  assert.match(withoutComments(read("crates/ardia-engine/build.rs")), /\.files\(&sheets_sources\)/, "build.rs compiles src/macos/sheets into the bridge");
+  assert.match(read("crates/ardia-engine/tests/integration/macos/mod.rs"), /^mod instant_sheets;$/m);
+});
