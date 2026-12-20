@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.ardia.android.BuildConfig
@@ -50,6 +51,7 @@ import com.ardia.android.sync.AndroidSync
 import com.ardia.android.sync.SyncHealth
 import com.ardia.android.sync.SyncState
 import com.ardia.android.theme.LocalMaterialDesign
+import com.ardia.android.theme.MaterialType
 import com.ardia.android.update.AppUpdates
 import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
@@ -146,8 +148,8 @@ internal fun SettingsHome(browser: Browser, sync: AndroidSync?, selectedCategory
                 Modifier
                     .fillMaxWidth()
                     .settingsMargins()
-                    .padding(top = Spacing.tight)
-                    .clip(Corners.card)
+                    .padding(top = 6.dp)
+                    .clip(Corners.field)
                     .background(MaterialTheme.colorScheme.surfaceBright),
             ) {
                 rows.forEachIndexed { index, entry ->
@@ -158,7 +160,8 @@ internal fun SettingsHome(browser: Browser, sync: AndroidSync?, selectedCategory
                         }
                         if (index < rows.lastIndex) {
                             androidx.compose.material3.HorizontalDivider(
-                                modifier = Modifier.padding(start = Spacing.page + SettingsLayout.badge + Spacing.small),
+                                modifier = Modifier.padding(start = SettingsLayout.rowInset + SettingsLayout.badge + Spacing.small),
+                                thickness = 0.5.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                             )
                         }
@@ -176,12 +179,12 @@ private fun SettingsHomeRow(entry: RootEntry, selected: Boolean, updateDot: Bool
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = Bar.touchTarget)
+            .heightIn(min = SettingsLayout.rowMinHeight)
             .background(if (selected) scheme.secondaryContainer else Color.Transparent)
             .selectable(selected, role = Role.Button, onClick = open)
-            .padding(horizontal = Spacing.page, vertical = Spacing.hairline),
+            .padding(horizontal = SettingsLayout.rowInset, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SettingsIconBadge(entry.tint, tonal = true) { ink ->
             if (entry.vector == null) HalfFilledCircle(SettingsLayout.badgeIcon, ink) else Symbol(entry.vector, size = SettingsLayout.badgeIcon, tint = ink)
@@ -191,11 +194,11 @@ private fun SettingsHomeRow(entry: RootEntry, selected: Boolean, updateDot: Bool
             horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(entry.pane.title, style = TextRole.Body.style, color = if (selected) scheme.onSecondaryContainer else scheme.onSurface)
+            Text(entry.pane.title, style = MaterialType.bodyMedium, color = if (selected) scheme.onSecondaryContainer else scheme.onSurface)
             if (entry.pane == SettingsPane.Sync) syncStateOf(sync)?.let { SyncStatus(it) }
         }
         if (updateDot && (entry.pane == SettingsPane.General || entry.pane == SettingsPane.About)) NoticeDot()
-        Symbol(ArdiaSymbols.chevronRight, size = Spacing.page, tint = scheme.onSurfaceVariant)
+        Symbol(ArdiaSymbols.chevronRight, size = 14.dp, tint = scheme.onSurfaceVariant.copy(alpha = 0.7f))
     }
 }
 
@@ -219,30 +222,38 @@ private fun SettingsSearch(query: String, onQuery: (String) -> Unit) {
     val focus = LocalFocusManager.current
     val scheme = MaterialTheme.colorScheme
     val label = "Search Settings"
-    TextField(
-        value = query,
-        onValueChange = onQuery,
-        modifier = Modifier
+    Row(
+        Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .settingsMargins()
-            .padding(vertical = Spacing.tight)
+            .padding(vertical = 8.dp)
+            .heightIn(min = 40.dp)
+            .clip(Corners.pill)
+            .background(scheme.surfaceBright)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .semantics { contentDescription = label },
-        singleLine = true,
-        textStyle = TextRole.Body.style,
-        placeholder = { Text(label, style = TextRole.Body.style) },
-        leadingIcon = { Symbol(ArdiaSymbols.magnifyingglass, size = Bar.fieldIcon) },
-        trailingIcon = if (query.isEmpty()) null else {
-            { BarIconButton(ArdiaSymbols.xmarkCircleFill, "Clear Search", { onQuery("") }) }
-        },
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-        shape = Corners.pill,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = scheme.surfaceBright,
-            unfocusedContainerColor = scheme.surfaceBright,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-        ),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Symbol(ArdiaSymbols.magnifyingglass, size = 16.dp, tint = scheme.onSurfaceVariant)
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text(label, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant)
+            }
+            androidx.compose.foundation.text.BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = MaterialType.bodyMedium.copy(color = scheme.onSurface),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            BarIconButton(ArdiaSymbols.xmarkCircleFill, "Clear Search", { onQuery("") }, size = 16.dp, width = 28.dp)
+        }
+    }
 }

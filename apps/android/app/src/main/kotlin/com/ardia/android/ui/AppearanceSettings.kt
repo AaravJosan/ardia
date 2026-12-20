@@ -164,9 +164,9 @@ internal fun AppearancePreviewCard(choice: ThemeChoice, interfaceStyle: String, 
     val own = remember(choice, synced, dark) { choice.themeAt(dark, synced) }
     val look = remember(choice, own, synced) { lookOf(choice, own, synced) }
     val scheme = MaterialTheme.colorScheme
-    val pageDark = !dark
-    val pageColor = if (pageDark) scheme.inverseSurface else Color.White
-    val ink = if (pageDark) scheme.inverseOnSurface else Color.Black
+    val pageDark = dark
+    val pageColor = if (pageDark) scheme.surfaceContainerLowest else scheme.surface
+    val ink = if (pageDark) scheme.onSurface else scheme.onSurface
     val swatch = look.swatchColor
     val barDark = if (choice.barMatchesPage) pageDark else dark
     val isGlass = !choice.material && interfaceStyle == "glass"
@@ -184,59 +184,59 @@ internal fun AppearancePreviewCard(choice: ThemeChoice, interfaceStyle: String, 
         Modifier
             .fillMaxWidth()
             .settingsMargins()
-            .padding(top = 12.dp)
-            .height(176.dp)
-            .clip(Corners.card)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), Corners.card),
+            .padding(top = 8.dp)
+            .height(142.dp)
+            .clip(Corners.field)
+            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.5f), Corners.field),
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .background(pageColor)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Box(Modifier.fillMaxWidth(0.55f).height(12.dp).clip(CircleShape).background(ink.copy(alpha = 0.82f)))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(ink.copy(alpha = 0.14f)))
-            Box(Modifier.fillMaxWidth(0.84f).height(7.dp).clip(CircleShape).background(ink.copy(alpha = 0.16f)))
-            Box(Modifier.fillMaxWidth(0.92f).height(7.dp).clip(CircleShape).background(swatch.copy(alpha = 0.48f)))
-            Box(Modifier.fillMaxWidth(0.68f).height(7.dp).clip(CircleShape).background(ink.copy(alpha = 0.16f)))
+            Box(Modifier.fillMaxWidth(0.52f).height(9.dp).clip(CircleShape).background(ink.copy(alpha = 0.72f)))
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(ink.copy(alpha = 0.14f)))
+            Box(Modifier.fillMaxWidth(0.84f).height(6.dp).clip(CircleShape).background(ink.copy(alpha = 0.16f)))
+            Box(Modifier.fillMaxWidth(0.9f).height(6.dp).clip(CircleShape).background(swatch.copy(alpha = 0.48f)))
+            Box(Modifier.fillMaxWidth(0.65f).height(6.dp).clip(CircleShape).background(ink.copy(alpha = 0.16f)))
         }
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(64.dp)
-                .background(if (choice.material) MaterialTheme.colorScheme.surfaceContainer else swatch)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .height(50.dp)
+                .background(if (choice.material) scheme.surfaceContainer else swatch)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(barFill),
+                Modifier.size(32.dp).clip(CircleShape).background(barFill),
                 contentAlignment = Alignment.Center,
             ) {
-                Symbol(ArdiaSymbols.chevronLeft, size = 16.dp, tint = barInk)
+                Symbol(ArdiaSymbols.chevronLeft, size = 14.dp, tint = barInk)
             }
             Row(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(32.dp)
                     .clip(CircleShape)
                     .background(barFill)
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Symbol(ArdiaSymbols.lockFill, size = 13.dp, tint = barInk.copy(alpha = 0.8f))
-                Text("ardia.dev", modifier = Modifier.weight(1f), style = MaterialType.bodyMedium, color = barInk, maxLines = 1)
-                Symbol(ArdiaSymbols.ellipsis, size = 14.dp, tint = barInk.copy(alpha = 0.8f))
+                Symbol(ArdiaSymbols.lockFill, size = 11.dp, tint = barInk.copy(alpha = 0.8f))
+                Text("ardia.dev", modifier = Modifier.weight(1f), style = MaterialType.bodySmall, color = barInk, maxLines = 1)
+                Symbol(ArdiaSymbols.ellipsis, size = 12.dp, tint = barInk.copy(alpha = 0.8f))
             }
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(barFill),
+                Modifier.size(32.dp).clip(CircleShape).background(barFill),
                 contentAlignment = Alignment.Center,
             ) {
-                Symbol(ArdiaSymbols.plus, size = 16.dp, tint = barInk)
+                Symbol(ArdiaSymbols.plus, size = 14.dp, tint = barInk)
             }
         }
     }
@@ -318,35 +318,35 @@ private fun StyleThumb(id: String, scheme: ColorScheme, swatch: Color) {
         "glass" -> androidx.compose.ui.graphics.lerp(swatch, Color.Black, 0.35f)
         else -> scheme.surfaceContainerHigh
     }
-    val pageSurface = MaterialTheme.colorScheme.inverseSurface
-    val pageInk = MaterialTheme.colorScheme.inverseOnSurface
+    val pageSurface = MaterialTheme.colorScheme.surfaceContainerLowest
+    val pageInk = MaterialTheme.colorScheme.onSurface
     Column(
         Modifier
             .fillMaxWidth()
-            .height(84.dp)
-            .clip(Corners.tile)
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), Corners.tile),
+            .height(68.dp)
+            .clip(Corners.control)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), Corners.control),
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .background(pageSurface)
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+                .padding(7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Box(Modifier.fillMaxWidth(0.58f).height(5.dp).clip(CircleShape).background(pageInk.copy(alpha = 0.7f)))
-            Box(Modifier.fillMaxWidth(0.82f).height(5.dp).clip(CircleShape).background(swatch.copy(alpha = 0.55f)))
-            Box(Modifier.fillMaxWidth(0.65f).height(5.dp).clip(CircleShape).background(pageInk.copy(alpha = 0.25f)))
+            Box(Modifier.fillMaxWidth(0.58f).height(4.dp).clip(CircleShape).background(pageInk.copy(alpha = 0.7f)))
+            Box(Modifier.fillMaxWidth(0.82f).height(4.dp).clip(CircleShape).background(swatch.copy(alpha = 0.55f)))
+            Box(Modifier.fillMaxWidth(0.65f).height(4.dp).clip(CircleShape).background(pageInk.copy(alpha = 0.25f)))
         }
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(26.dp)
+                .height(22.dp)
                 .background(if (id == "material") scheme.surfaceContainer else swatch)
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .padding(horizontal = 5.dp, vertical = 4.dp),
         ) {
-            Box(Modifier.fillMaxWidth().height(16.dp).clip(CircleShape).background(barFill))
+            Box(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape).background(barFill))
         }
     }
 }
@@ -488,9 +488,14 @@ internal fun BarGroups(browser: Browser, choice: ThemeChoice) {
 internal fun SchemeGroup(browser: Browser, choice: ThemeChoice, offersSync: Boolean) {
     val scheme = offeredScheme(choice.scheme, offersSync)
     val shown = if (offersSync) schemeNames else schemeNames.filter { it.first != "matchMac" }
-    SettingsGroup(header = AppearanceWords.lightOrDark, footer = if (offersSync) AppearanceWords.schemeFooterSync else AppearanceWords.schemeFooter) {
-        shown.forEach { (id, title) ->
-            item { SettingsCheckRow(title, scheme == id) { browser.store.setText(SettingKey.SCHEME_CHOICE, id) } }
+    SettingsGroup(footer = if (offersSync) AppearanceWords.schemeFooterSync else AppearanceWords.schemeFooter) {
+        item {
+            SettingsPickerRow(
+                AppearanceWords.lightOrDark,
+                shown,
+                scheme,
+                leading = { SettingsIconBadge(ArdiaSymbols.circleLefthalfFilled, SettingsBadgeTints.peach) },
+            ) { browser.store.setText(SettingKey.SCHEME_CHOICE, it) }
         }
     }
 }

@@ -172,10 +172,11 @@ private fun SyncOverview(offersDrive: Boolean, onConnect: () -> Unit) {
         action = {
             Button(
                 onClick = onConnect,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(40.dp),
                 shape = Corners.pill,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 0.dp),
             ) {
-                Text("Connect to Your Mac", modifier = Modifier.padding(vertical = 4.dp))
+                Text("Connect to Your Mac", style = MaterialType.labelLarge, maxLines = 1)
             }
         },
     )
@@ -245,26 +246,28 @@ private fun SyncConnectSteps(
                             }) { Text("Change") }
                         }
                     } else {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (canScan) {
                                 Button(
                                     onClick = { scanning = true },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().height(38.dp),
                                     shape = Corners.pill,
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 ) {
-                                    Symbol(ArdiaSymbols.qrcodeViewfinder, size = 18.dp, tint = scheme.onPrimary)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Scan Code")
+                                    Symbol(ArdiaSymbols.qrcodeViewfinder, size = 16.dp, tint = scheme.onPrimary)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Scan Code", style = MaterialType.labelMedium, maxLines = 1)
                                 }
                             }
                             FilledTonalButton(
                                 onClick = onEnterPhrase,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().height(38.dp),
                                 shape = Corners.pill,
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             ) {
-                                Symbol(ArdiaSymbols.characterCursorIbeam, size = 18.dp, tint = scheme.onSecondaryContainer)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Enter Recovery Phrase")
+                                Symbol(ArdiaSymbols.characterCursorIbeam, size = 16.dp, tint = scheme.onSecondaryContainer)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Enter Recovery Phrase", style = MaterialType.labelMedium, maxLines = 1)
                             }
                         }
                     }
