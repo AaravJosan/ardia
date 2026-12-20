@@ -4,7 +4,9 @@ use std::time::Duration;
 use ardia_state::model::TabLayout;
 use ardia_state::settings::SettingsPatch;
 use ardia_state::{Action, ProfileId};
-use gpui::{BackdropGradient, BackdropGradients, BackdropLayerSpec, Modifiers, Rgba, TestAppContext};
+use gpui::{
+    BackdropGradient, BackdropGradients, BackdropLayerSpec, Modifiers, Rgba, TestAppContext,
+};
 
 use super::support::{Browser, MacGlass, swipe_event};
 use crate::sidebar::{motion_clock, pager};
@@ -104,7 +106,7 @@ fn open(case: Case, cx: &mut TestAppContext) -> (Browser, ProfileId, ProfileId) 
         .find(|profile| **profile != home)
         .cloned()
         .expect("the work profile");
-    let mode = if case.appearance == "dark" { "dark" } else { "light" };
+    let mode = case.appearance;
     if matches!(case.themes, Themes::BothGradients) {
         theme_profile(
             &browser,
@@ -236,7 +238,12 @@ fn fingerprint((spec, gradients): &Shown) -> Vec<f32> {
         for at in [0.0, 0.5, 1.0] {
             let colour = gradient.map_or(Rgba::default(), |gradient| sample(&gradient, at));
             let weight = colour.a * gradients.opacity;
-            out.extend([colour.r * weight, colour.g * weight, colour.b * weight, weight]);
+            out.extend([
+                colour.r * weight,
+                colour.g * weight,
+                colour.b * weight,
+                weight,
+            ]);
         }
     }
     out
@@ -278,7 +285,10 @@ fn assert_blends_through_the_swipe(case: Case, cx: &mut TestAppContext) {
     });
     let (start, end) = (fingerprint(&from), fingerprint(&to));
     let span = distance(&start, &end);
-    assert!(span > 0.2, "{case:?}: the two profiles look different ({span})");
+    assert!(
+        span > 0.2,
+        "{case:?}: the two profiles look different ({span})"
+    );
     let mut last = 0.0;
     for (index, step) in held.iter().enumerate() {
         let seen = fingerprint(&step.shown);
@@ -340,15 +350,87 @@ macro_rules! blend_case {
     };
 }
 
-blend_case!(glass_sidebar_light_gradients, LiquidGlass, Sidebar, "light", BothGradients);
-blend_case!(glass_sidebar_dark_colour, LiquidGlass, Sidebar, "dark", ColourToGradient);
-blend_case!(glass_top_strip_light_colour, LiquidGlass, Top, "light", ColourToGradient);
-blend_case!(glass_top_strip_dark_gradients, LiquidGlass, Top, "dark", BothGradients);
-blend_case!(vibrancy_sidebar_dark_gradients, Vibrancy, Sidebar, "dark", BothGradients);
-blend_case!(vibrancy_sidebar_light_colour, Vibrancy, Sidebar, "light", ColourToGradient);
-blend_case!(vibrancy_top_strip_light_gradients, Vibrancy, Top, "light", BothGradients);
-blend_case!(vibrancy_top_strip_dark_colour, Vibrancy, Top, "dark", ColourToGradient);
-blend_case!(raster_sidebar_light_gradients, Raster, Sidebar, "light", BothGradients);
-blend_case!(raster_sidebar_dark_colour, Raster, Sidebar, "dark", ColourToGradient);
-blend_case!(raster_top_strip_dark_gradients, Raster, Top, "dark", BothGradients);
-blend_case!(raster_top_strip_light_colour, Raster, Top, "light", ColourToGradient);
+blend_case!(
+    glass_sidebar_light_gradients,
+    LiquidGlass,
+    Sidebar,
+    "light",
+    BothGradients
+);
+blend_case!(
+    glass_sidebar_dark_colour,
+    LiquidGlass,
+    Sidebar,
+    "dark",
+    ColourToGradient
+);
+blend_case!(
+    glass_top_strip_light_colour,
+    LiquidGlass,
+    Top,
+    "light",
+    ColourToGradient
+);
+blend_case!(
+    glass_top_strip_dark_gradients,
+    LiquidGlass,
+    Top,
+    "dark",
+    BothGradients
+);
+blend_case!(
+    vibrancy_sidebar_dark_gradients,
+    Vibrancy,
+    Sidebar,
+    "dark",
+    BothGradients
+);
+blend_case!(
+    vibrancy_sidebar_light_colour,
+    Vibrancy,
+    Sidebar,
+    "light",
+    ColourToGradient
+);
+blend_case!(
+    vibrancy_top_strip_light_gradients,
+    Vibrancy,
+    Top,
+    "light",
+    BothGradients
+);
+blend_case!(
+    vibrancy_top_strip_dark_colour,
+    Vibrancy,
+    Top,
+    "dark",
+    ColourToGradient
+);
+blend_case!(
+    raster_sidebar_light_gradients,
+    Raster,
+    Sidebar,
+    "light",
+    BothGradients
+);
+blend_case!(
+    raster_sidebar_dark_colour,
+    Raster,
+    Sidebar,
+    "dark",
+    ColourToGradient
+);
+blend_case!(
+    raster_top_strip_dark_gradients,
+    Raster,
+    Top,
+    "dark",
+    BothGradients
+);
+blend_case!(
+    raster_top_strip_light_colour,
+    Raster,
+    Top,
+    "light",
+    ColourToGradient
+);

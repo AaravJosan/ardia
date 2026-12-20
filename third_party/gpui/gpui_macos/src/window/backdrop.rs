@@ -1192,7 +1192,10 @@ mod tests {
                 (red - f64::from(1. - t)).abs() < 0.01 && (blue - f64::from(t)).abs() < 0.01,
                 "at {t} the gradient layer shows the frame's own first stop, got {stop:?}"
             );
-            assert!(red < last_red, "at {t} the layer moved on from the last frame");
+            assert!(
+                red < last_red,
+                "at {t} the layer moved on from the last frame"
+            );
             last_red = red;
         }
         backdrop.remove();
