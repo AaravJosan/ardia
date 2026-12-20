@@ -101,6 +101,8 @@ mod activity;
 #[path = "../src/window/profile_pager/intent.rs"]
 mod intent;
 
+#[path = "../../ardia-app/src/hidden_frames/batch.rs"]
+mod hidden_frames;
 #[path = "../../ardia-app/src/history_sync/load.rs"]
 mod load;
 
@@ -124,15 +126,10 @@ fn chrome_completion_budget() {
         assert_eq!(actual, wait);
     } else if !deferred {
         assert_eq!(actual, Duration::from_millis(50));
+    } else if chrome {
+        assert_eq!(actual, Duration::ZERO);
     } else if interval.is_finite() && interval >= 1.0 / 60.5 {
-        assert_eq!(
-            actual,
-            if chrome {
-                Duration::ZERO
-            } else {
-                Duration::from_millis(8)
-            }
-        );
+        assert_eq!(actual, Duration::from_millis(8));
     } else {
         assert_eq!(actual, Duration::from_millis(2));
     }
