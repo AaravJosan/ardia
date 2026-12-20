@@ -3017,6 +3017,40 @@ test("the shared seat device rule rejects every guard it targets when that guard
   }
 });
 
+const waylandReleaseLookupRules = [
+  ["a release target only settles through ReleaseLookup", (code) => !/\brelease_target\b/.test(code)],
+  ["the input queue draining never ends a release lookup that saw no leave", (code) => {
+    const drain = rustFns(code).find(({ name }) => name === "finish_input_batch")?.body ?? "";
+    return /state\.release_lookup\.pointer_frame\(\);/.test(drain) && !/\.send\(/.test(drain);
+  }],
+  ["a pointer leave marks the release lookup", (code) => /wl_pointer::Event::Leave\s*\{[^}]*\}\s*=>\s*\{\s*state\.release_lookup\.left\(\);/.test(code)],
+  ["a pointer frame after a leave lands the release nowhere", (code) => /wl_pointer::Event::Frame\s*=>\s*\{\s*state\.release_lookup\.pointer_frame\(\);/.test(code)],
+];
+
+function waylandReleaseLookupBreaks(source) {
+  const code = production(source);
+  return waylandReleaseLookupRules.filter(([, holds]) => !holds(code)).map(([rule]) => rule);
+}
+
+const waylandReleaseLookupReverts = [
+  ["the input queue draining never ends a release lookup that saw no leave", /state\.release_lookup\.pointer_frame\(\);\s*(let Some\(window\) = state\.pending_keyboard_leave)/, "$1"],
+  ["a pointer leave marks the release lookup", /state\.release_lookup\.left\(\);\s*/],
+  ["a pointer frame after a leave lands the release nowhere", /(wl_pointer::Event::Frame\s*=>\s*\{\s*)state\.release_lookup\.pointer_frame\(\);\s*/, "$1"],
+];
+
+test("Wayland drops resolve from the first pointer focus change after release, not the queue drain (#11347)", () => {
+  assert.deepEqual(waylandReleaseLookupBreaks(read(waylandClient)), [], "Hyprland keeps pointer focus on the source after a release and sends the destination enter only on a later dispatch, so ending the lookup when the queue drains tears every cross-window drop off into a new window");
+});
+
+test("the Wayland release lookup rule rejects every guard it targets when that guard is reverted", () => {
+  const source = read(waylandClient);
+  for (const [rule, guard, replacement = ""] of waylandReleaseLookupReverts) {
+    assert.match(source, guard, `the ${rule} guard moved; update its revert`);
+    assert.deepEqual(waylandReleaseLookupBreaks(source.replace(guard, replacement)), [rule]);
+  }
+  assert.deepEqual(waylandReleaseLookupBreaks(source.replace("release_lookup: super::", "release_target: super::")), ["a release target only settles through ReleaseLookup"]);
+});
+
 const linuxPageInputRoutes = ["routes_native_view_input", "set_native_view_input"];
 
 function unroutedLinuxPageInput(source) {

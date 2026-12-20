@@ -416,7 +416,7 @@ pub(crate) struct WaylandClientState {
     enter_token: Option<()>,
     button_pressed: Option<MouseButton>,
     mouse_focused_window: Option<WaylandWindowStatePtr>,
-    release_target: Option<oneshot::Sender<Option<gpui::PointerTarget>>>,
+    release_lookup: super::release_lookup::ReleaseLookup<gpui::PointerTarget>,
     keyboard_focused_window: Option<WaylandWindowStatePtr>,
     pending_keyboard_leave: Option<WaylandWindowStatePtr>,
     last_active_window: Option<WaylandWindowStatePtr>,
@@ -1113,9 +1113,7 @@ impl WaylandClientStatePtr {
     pub fn pointer_after_release(&self) -> Option<oneshot::Receiver<Option<gpui::PointerTarget>>> {
         let client = self.get_client();
         let mut state = client.borrow_mut();
-        let (send, receive) = oneshot::channel();
-        state.release_target = Some(send);
-        Some(receive)
+        Some(state.release_lookup.arm())
     }
 
     pub fn can_start_external_drag(&self) -> bool {
@@ -1396,9 +1394,7 @@ impl WaylandClientStatePtr {
             let Ok(mut state) = client.try_borrow_mut() else {
                 return;
             };
-            if let Some(send) = state.release_target.take() {
-                let _ = send.send(None);
-            }
+            state.release_lookup.pointer_frame();
             let Some(window) = state.pending_keyboard_leave.take() else {
                 return;
             };
@@ -1910,7 +1906,7 @@ impl WaylandConnection {
             horizontal_modifier: -1.0,
             button_pressed: None,
             mouse_focused_window: None,
-            release_target: None,
+            release_lookup: Default::default(),
             keyboard_focused_window: None,
             pending_keyboard_leave: None,
             last_active_window: None,
@@ -3381,7 +3377,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     &mut state,
                     &surface.id(),
                 );
-                if let Some(send) = state.release_target.take() {
+                if state.release_lookup.waiting() {
                     let target = window.as_ref().map(|w| (w.handle(), position)).or_else(|| {
                         let (views, id) = state.pointer_native_view.as_ref()?;
                         let parent = state.windows.get(&views.parent_surface())?;
@@ -3390,7 +3386,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                             views.window_position(*id, state.pointer_native_location?)?,
                         ))
                     });
-                    let _ = send.send(target);
+                    state.release_lookup.entered(target);
                 }
                 if let Some(window) = window {
                     state.mouse_focused_window = Some(window.clone());
@@ -3423,6 +3419,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 }
             }
             wl_pointer::Event::Leave { .. } => {
+                state.release_lookup.left();
                 state.reset_pointer_scroll();
                 state.pointer_native_view = None;
                 state.pointer_native_location = None;
@@ -3454,6 +3451,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     }
                     return;
                 }
+                state.release_lookup.stayed_on_source();
                 state.mouse_location = Some(crate::fast::composition::wayland::pointer_position(
                     &mut state,
                     None,
@@ -3512,6 +3510,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 // Record presses only. Requests referencing this serial (popup grabs,
                 // interactive moves) are declined when given a release serial.
                 if button_state == wl_pointer::ButtonState::Pressed {
+                    state.release_lookup.stayed_on_source();
                     let focused_surface = state
                         .mouse_focused_window
                         .as_ref()
@@ -3717,6 +3716,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 }
             }
             wl_pointer::Event::Frame => {
+                state.release_lookup.pointer_frame();
                 if state.scroll_event_received {
                     state.scroll_event_received = false;
                     let continuous = state.continuous_scroll_delta.take();
