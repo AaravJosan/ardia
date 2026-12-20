@@ -3,7 +3,7 @@ use std::sync::{Mutex, OnceLock, Weak};
 use ardia_state::{TabId, WindowId};
 
 use crate::coordinator::{AppCoordinator, ShellEffect};
-pub use crate::platform::mouse_shortcuts::{install, window_number_of};
+pub use crate::platform::mouse_shortcuts::{install, native_number_of, window_number_of};
 pub use crate::pointer::PageDirection;
 use crate::pointer::{ClaimVerdict, PointerButton, PointerClaims, PointerKeys, PointerPhase};
 
@@ -16,6 +16,25 @@ pub fn focus_lost() {
     if let Ok(mut claims) = claims().lock() {
         claims.focus_lost();
     }
+}
+
+static SETTINGS_WINDOW: crate::control_scope::PerScope<Option<(gpui::WindowId, isize)>> =
+    crate::control_scope::PerScope::new();
+
+pub fn note_settings_window(id: gpui::WindowId, number: Option<isize>) {
+    SETTINGS_WINDOW.with(|settings| *settings = number.map(|number| (id, number)));
+}
+
+pub fn forget_settings_window(id: gpui::WindowId) {
+    SETTINGS_WINDOW.with(|settings| {
+        if settings.is_some_and(|(window, _)| window == id) {
+            *settings = None;
+        }
+    });
+}
+
+pub fn is_settings_window(number: isize) -> bool {
+    SETTINGS_WINDOW.with(|settings| settings.is_some_and(|(_, shown)| shown == number))
 }
 
 pub(crate) fn coordinator() -> &'static OnceLock<Weak<AppCoordinator>> {
@@ -127,6 +146,28 @@ impl AppCoordinator {
 #[cfg(test)]
 mod tests {
     use super::{WindowId, pick_window};
+
+    #[test]
+    fn the_settings_window_is_known_by_its_native_number_not_its_localized_title() {
+        crate::control_scope::ControlScope::fresh().run(settings_window_round_trip);
+    }
+
+    fn settings_window_round_trip() {
+        let settings = gpui::WindowId::from(41);
+        let other = gpui::WindowId::from(42);
+        super::note_settings_window(settings, Some(7001));
+        assert!(super::is_settings_window(7001));
+        assert!(!super::is_settings_window(7002));
+        super::forget_settings_window(other);
+        assert!(
+            super::is_settings_window(7001),
+            "closing another window keeps it"
+        );
+        super::forget_settings_window(settings);
+        assert!(!super::is_settings_window(7001));
+        super::note_settings_window(settings, None);
+        assert!(!super::is_settings_window(7001));
+    }
 
     #[test]
     fn the_window_under_the_pointer_wins_when_it_is_a_browser_window() {

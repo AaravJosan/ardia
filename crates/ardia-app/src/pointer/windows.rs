@@ -6,12 +6,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GA_ROOT, GetAncestor, GetWindowTextW, HC_ACTION, HHOOK, MSG, PM_REMOVE,
-    SetWindowsHookExW, WH_GETMESSAGE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
-    WM_NCLBUTTONUP, WM_NCMBUTTONDOWN, WM_NCMBUTTONUP, WM_NCRBUTTONDOWN, WM_NCXBUTTONDOWN,
-    WM_NCXBUTTONUP, WM_NULL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDBLCLK,
-    WM_XBUTTONDOWN, WM_XBUTTONUP, XBUTTON1, XBUTTON2,
+    CallNextHookEx, GA_ROOT, GetAncestor, HC_ACTION, HHOOK, MSG, PM_REMOVE, SetWindowsHookExW,
+    WH_GETMESSAGE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WM_NCMBUTTONDOWN, WM_NCMBUTTONUP, WM_NCRBUTTONDOWN, WM_NCXBUTTONDOWN, WM_NCXBUTTONUP, WM_NULL,
+    WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN,
+    WM_XBUTTONUP, XBUTTON1, XBUTTON2,
 };
 
 use crate::pointer::{PointerButton, PointerKey, PointerKeys, PointerPhase};
@@ -64,14 +64,8 @@ fn held_now(key: u16) -> bool {
 }
 
 fn in_settings(hwnd: HWND) -> bool {
-    if hwnd.is_null() {
-        return false;
-    }
-    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
-    let mut title = [0u16; 16];
-    let length = unsafe { GetWindowTextW(root, title.as_mut_ptr(), title.len() as i32) };
-    usize::try_from(length)
-        .is_ok_and(|length| String::from_utf16_lossy(&title[..length]) == "Settings")
+    !hwnd.is_null()
+        && crate::mouse_shortcuts::is_settings_window(unsafe { GetAncestor(hwnd, GA_ROOT) } as isize)
 }
 
 pub fn shortcut_button(button: PointerButton) -> bool {

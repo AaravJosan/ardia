@@ -2,11 +2,15 @@ use std::sync::Weak;
 
 use crate::coordinator::AppCoordinator;
 use crate::host_window::backend::ns_window_of;
-use crate::mouse_shortcuts::{coordinator, handle};
+use crate::mouse_shortcuts::{coordinator, handle, is_settings_window};
 
 pub fn window_number_of(window: &gpui::Window) -> Option<isize> {
     let ns_window = ns_window_of(window)?;
     Some(unsafe { objc2::msg_send![&*ns_window, windowNumber] })
+}
+
+pub fn native_number_of(window: &gpui::Window) -> Option<isize> {
+    window_number_of(window)
 }
 
 pub fn install(coordinator_ref: Weak<AppCoordinator>) {
@@ -35,13 +39,9 @@ pub fn install(coordinator_ref: Weak<AppCoordinator>) {
         };
         let keys = keys_of(shown.modifierFlags());
         let window: Option<Retained<AnyObject>> = unsafe { msg_send![shown, window] };
-        let in_settings = window.as_ref().is_some_and(|window| {
-            let title: Option<Retained<objc2_foundation::NSString>> =
-                unsafe { msg_send![&**window, title] };
-            title.is_some_and(|title| title.to_string() == "Settings")
-        });
         let number: isize = unsafe { msg_send![shown, windowNumber] };
         let window_number = (number > 0).then_some(number);
+        let in_settings = window_number.is_some_and(is_settings_window);
         let at = shown.locationInWindow();
         let lands_on = || crate::webkit::page::page_under_press(window.as_deref(), at);
         if handle(phase, button, keys, in_settings, window_number, lands_on) {
