@@ -1,0 +1,45 @@
+# ardia-storage
+
+SQLite session store meant to replace the whole-document `session.json` rewrite. This crate is self-contained. `ardia-state` and `ardia-app` do not call it yet, so wiring it in is follow-up work tracked from #12427.
+
+## Layout
+
+- `session.db` uses WAL mode with `synchronous = NORMAL`, `foreign_keys = ON`, a `schema_version` table with forward migrations, and a `quick_check` on every open.
+- Each top-level key of `session.json` becomes a slot. `profiles`, `windows`, `tabs`, `groups` and `splits` become row tables holding each row's original JSON plus indexed `window_id` and `profile_id` columns. Other keys go into `meta`. `Snapshot::to_document` rebuilds the original document, including key order, legacy id-keyed tables, duplicate or missing ids and unknown fields.
+- `open_session_store(dir)` opens `session.db`, or migrates `session.json`. Migration writes a byte-verified `session-premigration-sqlite.json`, imports in one transaction into `session.db-migrating`, checks that the import reproduces the document, checkpoints the WAL and renames the file into place. `session.json` is left untouched so older builds still start. If the primary file is unreadable, the store migrates from the backup. A corrupt database is moved to `session.db.corrupt-N` and rebuilt from JSON. When the JSON and the backup are both unreadable, the store refuses to open rather than starting empty.
+
+## Tiered boot
+
+`load_active_window_fast` reads the boot meta keys (`version`, `focusedWindowId`, `windowOrder`, `profileOrder`, `lastProfileId`, `settings`, `settingsMeta`). It then picks the focused window, falling back to the first live entry of `windowOrder` and then to the first window. It loads that window, its active Space's profile, and that Space's tabs, groups and splits, plus the active tab even when that tab lives elsewhere. `load_deferred_tabs` returns the exact complement. Both queries use `IS` so that rows with no `windowId` or `profileId` land in exactly one tier. `Snapshot::merge(boot, deferred) == load_full()` is asserted for every small topology in `tests/hydration.rs`.
+
+## Writer
+
+`StorageActor` owns the connection on a `ardia-storage-writer` thread at utility QoS on macOS, nice 10 on Linux and below-normal priority on Windows. `send` only locks an in-memory mailbox, so the caller never touches the disk.
+
+- Every delta gets a sequence number. `writer.applied_seq` is committed in the same transaction as the deltas, so a replayed or older delta is skipped.
+- Each delta declares what it overwrites and what it reads (`mailbox::Footprint`). A newer whole-row write drops an earlier pending one only when nothing in between read that row or its class. The newer delta also inherits the dropped one's creation position, so applying a coalesced batch gives the same database as applying every delta one at a time.
+- A burst is applied as one transaction. The mailbox is bounded. When it is full, `send` returns `SendError::Full` and `stats().needs_checkpoint` is set until the caller sends `FullCheckpoint`, which supersedes everything still pending.
+- `flush` waits for every sent delta. `shutdown` and `Drop` drain the mailbox, checkpoint the WAL and join the thread.
+
+## Search
+
+`SearchIndex` is an FTS5 table over history titles and URLs with prefix indexes. Results are ranked by a stored frecency key, `ln(visits) + last_visit / half_life * ln 2`. This key orders rows the same way as `visits * 2^(age / half_life)` at any query time, so it never needs recomputing.
+
+## Verification
+
+```sh
+export CARGO_TARGET_DIR=target/storage
+cargo test -p ardia-storage
+cargo test -p ardia-storage --release --test bench -- --ignored --nocapture
+RUSTC_WRAPPER='' cargo kani -p ardia-storage --target-dir target/kani-storage --output-format terse -j 4
+```
+
+The Kani harnesses in `src/proofs.rs` cover the following:
+
+- `coalesced_batches_match_every_raw_prefix`: four arbitrary deltas over two rows, a window list and whole-table edits, with drains at arbitrary points. After every drain the coalesced state equals the raw prefix, sequence numbers strictly increase, and replaying a batch changes nothing.
+- `stale_sequences_never_overwrite`: a delta at or below `applied_seq` is a no-op.
+- `moving_a_group_keeps_every_tab`, `moving_a_tab_lists_it_once_and_keeps_the_rest`, `removing_a_group_or_unknown_window_drops_nothing`: arbitrary two-window, two-group, three-tab layouts. After a move, every member is listed exactly once, in the destination window. Each member's home window and its group's window agree, and no other tab appears or disappears.
+- `tiered_hydration_equals_the_full_load`: arbitrary window, Space, focus and position topologies. The boot window always exists, the active tab is always eager, and merging the tiers reproduces the full ordered load.
+- `interrupted_migration_recovers_the_original_session`, `recovery_never_starts_empty_while_a_copy_is_readable`: a crash before any migration step, a corrupt published database, and a corrupt primary JSON each still recover the original session. The store never starts empty while any copy is readable.
+
+`tests/crash.rs` runs the same scenarios against real files. It stops the migration before each step, writes torn staging files, and corrupts the database. It also truncates the live WAL at 25 offsets, with and without a flipped checksum byte, and checks that every reopened database equals one of the committed states with consistent group membership.
