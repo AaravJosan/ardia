@@ -6620,6 +6620,63 @@ class WindowsArchiveTest(unittest.TestCase):
         self.assertEqual(planner.cfg_platforms("not(popover_shim)"), {"linux", "windows"})
         self.assertFalse(gpui.selects_platform(planner.cfg_platforms("not(popover_shim)"), "macos"))
 
+    def test_ensure_rust_toolchain_prefers_installed_default_before_parallel_workers(self):
+        fake_list = SimpleNamespace(returncode=0, stdout="stable-x86_64-unknown-linux-gnu (default)\n")
+        ok_probe = SimpleNamespace(returncode=0, stdout="", stderr="")
+        fail_probe = SimpleNamespace(returncode=1, stdout="", stderr="")
+        with patch.dict(os.environ, {}, clear=False), \
+                patch.object(shutil, "which", return_value="/usr/bin/rustup"):
+            os.environ.pop("RUSTUP_TOOLCHAIN", None)
+            with patch.object(subprocess, "run", side_effect=[fake_list, ok_probe]) as run:
+                ensure_rust_toolchain()
+            self.assertEqual(os.environ.get("RUSTUP_TOOLCHAIN"), "stable-x86_64-unknown-linux-gnu")
+            self.assertEqual(run.call_count, 2)
+            os.environ.pop("RUSTUP_TOOLCHAIN", None)
+            with patch.object(subprocess, "run", side_effect=[fake_list, fail_probe, ok_probe]) as run:
+                ensure_rust_toolchain()
+            self.assertNotIn("RUSTUP_TOOLCHAIN", os.environ)
+            self.assertEqual(run.call_args_list[2].args[0], ["rustc", "--version"])
+            pinned = SimpleNamespace(returncode=0, stdout="1.100.0-x86_64-unknown-linux-gnu (default)\n")
+            with patch.object(subprocess, "run", return_value=pinned) as run:
+                ensure_rust_toolchain()
+            self.assertNotIn("RUSTUP_TOOLCHAIN", os.environ)
+            self.assertEqual(run.call_count, 1)
+
+
+def ensure_rust_toolchain():
+    if os.environ.get("RUSTUP_TOOLCHAIN"):
+        return
+    rustup = shutil.which("rustup")
+    if not rustup:
+        return
+    listed = subprocess.run([rustup, "toolchain", "list"], text=True, capture_output=True)
+    if listed.returncode != 0:
+        return
+    toolchains = [line.strip() for line in listed.stdout.splitlines() if line.strip()]
+    channel = ""
+    manifest = gpui.REPO / "rust-toolchain.toml"
+    if manifest.is_file():
+        found = re.search(r'^channel\s*=\s*"([^"]+)"', manifest.read_text(encoding="utf-8"), re.MULTILINE)
+        if found:
+            channel = found.group(1)
+    if channel and any(tc.split()[0] == channel or tc.split()[0].startswith(f"{channel}-") for tc in toolchains):
+        return
+    candidate = next((tc.split()[0] for tc in toolchains if "(default)" in tc), "")
+    if not candidate and toolchains:
+        candidate = toolchains[0].split()[0]
+    if candidate:
+        probe = subprocess.run(
+            ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
+            cwd=gpui.REPO,
+            env={**os.environ, "RUSTUP_TOOLCHAIN": candidate},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if probe.returncode == 0:
+            os.environ["RUSTUP_TOOLCHAIN"] = candidate
+            return
+    subprocess.run(["rustc", "--version"], cwd=gpui.REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
 
 def iter_test_ids(suite):
     for item in suite:
@@ -6631,20 +6688,29 @@ def iter_test_ids(suite):
 
 def run_worker():
     protocol = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
+    stderr_capture = tempfile.TemporaryFile(mode="w+b")
     with open(os.devnull, "wb") as sink:
         os.dup2(sink.fileno(), 1)
-        os.dup2(sink.fileno(), 2)
+    os.dup2(stderr_capture.fileno(), 2)
     module = sys.modules[__name__]
     for raw in sys.stdin:
         test_id = raw.strip()
         if not test_id:
             continue
+        sys.stderr.flush()
+        stderr_capture.seek(0)
+        stderr_capture.truncate(0)
         suite = unittest.defaultTestLoader.loadTestsFromName(test_id, module)
         result = unittest.TestResult()
         suite.run(result)
+        sys.stderr.flush()
         if result.errors or result.failures:
             status = "error" if result.errors else "fail"
             detail = "\n".join(trace for _, trace in (*result.errors, *result.failures))
+            stderr_capture.seek(0)
+            captured = stderr_capture.read().decode("utf-8", "replace").strip()
+            if captured:
+                detail = f"{detail}\nstderr:\n{captured[-4000:]}"
         elif result.skipped:
             status, detail = "skipped", result.skipped[0][1]
         else:
@@ -6747,7 +6813,9 @@ def run_parallel():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--worker"]:
         run_worker()
-    elif len(sys.argv) == 1 and os.environ.get("GPUI_TESTS_SERIAL") != "1":
-        run_parallel()
     else:
-        unittest.main()
+        ensure_rust_toolchain()
+        if len(sys.argv) == 1 and os.environ.get("GPUI_TESTS_SERIAL") != "1":
+            run_parallel()
+        else:
+            unittest.main()
