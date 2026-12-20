@@ -1,7 +1,8 @@
 import { GpuClock, Scaler } from "./budget";
 import { BayHunt, drawIceberg } from "./iceberg";
 import { lakeContact, placeBay, placeLake, type Lake } from "./lake";
-import { drawSkater, skatePosition, skatingLane } from "./skater";
+import { LakeIce } from "./ice";
+import { skatePosition, skateTrail } from "./skater";
 import { HolidayProp } from "./holiday";
 import { GrassBrush } from "./brush";
 import { ColorProbe, TextTones } from "./legibility";
@@ -325,7 +326,9 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     floe.hidden = true;
     markActive();
   };
-  let iceTap = -10;
+  const ice = new LakeIce();
+  const bladesTrail = new Float32Array(24);
+  let sealTarget: { x: number; y: number; radius: number } | null = null;
   let waterTap = -10;
   let snowTime = 0;
   let ripple = { x: 0, z: 0, start: -10 };
@@ -347,6 +350,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     Object.assign(window, {
       __meadowMobs: mobs,
       __meadowHunt: chase,
+      __meadowIce: ice,
       __meadowScaler: scaler,
       __meadowDay: day,
       __meadowBodies: bodies,
@@ -1064,7 +1068,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   };
 
   const isBusy = (now: number) => {
-    if (charge?.busy || (windowFocused && mobs.familyMoving)) return true;
+    if (charge?.busy || (windowFocused && (mobs.familyMoving || ice.opening > 0))) return true;
     if (needsRender || paintReveal < 1 || (!mobGpu && !mobsOff) || terrainRead || day.mode === "sunrise" || day.mode === "drag" || day.mode === "settle") return true;
     if (Math.abs(cycleDelta(day.c, day.target)) > 1e-4) return true;
     if (Math.abs(tones.mist - titleMist) > 0.002) return true;
@@ -1121,7 +1125,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
 
   const applyLake = (program: Program) => {
     if (!snow) return;
-    program.vec4("uLake", lake?.x ?? 0, lake?.z ?? 0, lake?.rx ?? 0, lake?.rz ?? 0).vec2("uLakePlane", lake?.y ?? 0, lake?.skew ?? 0);
+    program.vec4("uLake", lake?.x ?? 0, lake?.z ?? 0, lake?.rx ?? 0, lake?.rz ?? 0).vec3("uLakePlane", [lake?.y ?? 0, lake?.skew ?? 0, lake?.incline ?? 0]);
     program.vec4("uBay", bay?.x ?? 0, bay?.z ?? 0, bay?.rx ?? 0, bay?.rz ?? 0).vec2("uBayPlane", bay?.y ?? 0, bay?.skew ?? 0);
   };
 
@@ -1243,9 +1247,16 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     if (snow) {
       snowTime = now;
       lakeTime += motion;
+      ice.advance(motion);
     }
-    const hunt = bay && chase.advance(motion * (1 + 0.75 * Math.max(0, 1 - (lakeTime - waterTap) / 1.25)));
+    const hunt = bay && chase.advance(chase.tipped ? motion : motion * (1 + 0.75 * Math.max(0, 1 - (lakeTime - waterTap) / 1.25)));
     if (floe && !chase.tipped) {
+      sealTarget = null;
+      if (bay && hunt && hunt.swimming > 0.1) {
+        const dz = hunt.seal[1] * bay.rz;
+        const at = project(bay.x + hunt.seal[0] * bay.rx + (bay.skew ?? 0) * dz, bay.y + 0.044 * bay.rx, bay.z + dz);
+        if (at) sealTarget = { x: at.x, y: at.y, radius: Math.max(18, 0.19 * bay.rx / bay.unit) };
+      }
       const center = bay && mobGpu && project(bay.x + 0.28 * bay.rx + 0.42 * bay.rz * (bay.skew ?? 0), bay.y, bay.z + 0.42 * bay.rz);
       if (floe.hidden !== !center) floe.hidden = !center;
       if (center && (floeX !== Math.round(center.x) || floeY !== Math.round(center.y))) {
@@ -1259,10 +1270,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       mobs.step(motion, light.night);
       walker?.step(mobs, motion);
       mobParts = Math.min(MOB_PART_LIMIT, mobs.fill(light.keyDir, Math.max(light.keyColor[0], light.keyColor[1], light.keyColor[2])));
-      if (lake) {
-        const hop = Math.min(1, (lakeTime - iceTap) / 0.68);
-        mobParts = drawSkater(mobs, mobParts, lake, lakeTime, 4 * hop * (1 - hop), light.night);
-      }
+      if (lake) mobParts = ice.draw(mobs, mobParts, lake, light.night);
       if (bay && hunt) mobParts = drawIceberg(mobs, mobParts, bay, chase.time, hunt);
       if (landscape) mobParts = landscape.draw(mobs, mobParts, lakeTime);
       for (const prop of holiday) mobParts = prop.draw(mobs, mobParts, project, dt, reducedMotion);
@@ -1410,9 +1418,11 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     if (options.winter) applyContacts(terrain);
     applyLake(terrain);
     if (lake) {
-      const [sx, sz] = skatePosition(lakeTime, lake);
-      terrain.vec3("uSkatingLane", skatingLane(lake));
+      const [sx, sz] = skatePosition(ice.skateTime, lake);
+      skateTrail(ice.skateTime, lake, bladesTrail, ice.jump);
+      terrain.vec4s("uSkateTrail[0]", bladesTrail, 6);
       terrain.vec4("uWildlife", sx, sz, hunt?.orca[0] ?? 0, hunt?.orca[1] ?? 0)
+        .vec4("uFracture", ice.x, ice.z, ice.stress, ice.opening)
         .vec2("uPlume", hunt?.reach ?? 0, hunt?.concentration ?? 0)
         .vec4("uSeal", hunt?.seal[0] ?? 0, hunt?.seal[1] ?? 0, hunt?.swimming ?? 0, hunt?.surfacing ?? 0)
         .vec4("uRipple", ripple.x, ripple.z, lakeTime - ripple.start, lakeTime);
@@ -1699,6 +1709,17 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   };
   const inHero = (x: number, y: number) => y >= 0 && y <= cssHeight && x >= 0 && x <= cssWidth;
 
+  const tapLake = (x: number, y: number) => {
+    if (!lake || reducedMotion || !viewProj || !inHero(x, y)) return;
+    if (sealTarget && !chase.tipped && Math.hypot(x - sealTarget.x, y - sealTarget.y) <= sealTarget.radius) {
+      floe?.click();
+      return;
+    }
+    const ray = transformPoint(inverseViewProjection, 2 * x / cssWidth - 1, 1 - 2 * y / cssHeight, -1);
+    const hit = lakeContact(lake, eye, ray);
+    if (hit) ice.tap(hit.x, hit.z);
+  };
+
   const pressSnow = (x: number, y: number) => {
     if (!snow || !viewProj || !inHero(x, y)) return snow?.lift();
     const ray = transformPoint(inverseViewProjection, 2 * x / cssWidth - 1, 1 - 2 * y / cssHeight, -1);
@@ -1709,7 +1730,6 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       snow.lift();
       if (!reducedMotion && lakeTime - ripple.start > 0.22) {
         if (water) waterTap = lakeTime;
-        else if (lakeTime - iceTap > 0.85) iceTap = lakeTime;
         const dz = contact.z * surface.rz;
         ripple = { x: surface.x + contact.x * surface.rx + (surface.skew ?? 0) * dz, z: surface.z + dz, start: lakeTime };
       }
@@ -1774,7 +1794,10 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       }
       return;
     }
-    if (!options.winter && !reducedMotion && pointer.down && isTap(x, y) && !isBlocked(event.target)) particles.burst(x, y, nightNow());
+    if (!reducedMotion && pointer.down && isTap(x, y) && !isBlocked(event.target)) {
+      if (snow) tapLake(x, y);
+      else particles.burst(x, y, nightNow());
+    }
     pointer.down = false;
     markActive();
   };
@@ -1872,6 +1895,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   };
   const onTouchEnd = (event: TouchEvent) => {
     if (snow && pointer.down && !activeDrag && !pendingDrag && !hero.hasAttribute("data-brushing") && isTap(pointer.x, pointer.y)) {
+      tapLake(pointer.downX, pointer.downY);
       pressSnow(pointer.downX, pointer.downY);
     }
     snow?.lift();

@@ -1,3 +1,14 @@
+import type { Mat4, Vec3 } from "./matrix.ts";
+
+export function trackRadius(view: Mat4, [x, y, z]: Vec3, width: number) {
+  const depth = view[3] * x + view[7] * y + view[11] * z + view[15];
+  if (depth <= 0) return 0;
+  const focal = width * 0.5 * Math.hypot(view[0], view[4], view[8]);
+  const projected = 0.11 * focal / depth;
+  const ridge = 4.5 * projected ** 0.16;
+  return Math.min(48, Math.hypot(projected, ridge, 1.5));
+}
+
 export class SnowTracks {
   readonly width: number;
   readonly height: number;
@@ -44,10 +55,11 @@ export class SnowTracks {
     const from = this.last ?? { x, y, radius };
     const dx = x - from.x;
     const dy = y - from.y;
-    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (Math.min(radius, from.radius) * 0.24)));
-    for (let i = 1; i <= steps; i++) {
-      const t = i / steps;
-      this.stamp(from.x + dx * t, from.y + dy * t, from.radius + (radius - from.radius) * t);
+    const dr = radius - from.radius;
+    const span = Math.max(Math.hypot(dx, dy), Math.abs(dr), 1);
+    for (let t = 0; t < 1;) {
+      t = Math.min(1, t + 0.24 * Math.max(1, from.radius + dr * t) / span);
+      this.stamp(from.x + dx * t, from.y + dy * t, from.radius + dr * t);
     }
     this.last = { x, y, radius };
     this.pressedAt = now;

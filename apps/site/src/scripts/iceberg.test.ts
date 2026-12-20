@@ -113,14 +113,14 @@ test("only tipping the floe makes the catch permanent, regardless of the phase w
       if (hunt.tilt > 0.8) tilted = true;
       assert.ok(hunt.plumeAge >= previous);
       previous = hunt.plumeAge;
-      if (i >= 65) assert.ok(hunt.gone);
+      if (i >= 75) assert.ok(hunt.gone);
       if (hunt.gone) {
         assert.equal(hunt.swimming, 0);
-        assert.equal(hunt.tilt, 0);
+        if (i >= 85) assert.equal(hunt.tilt, Math.PI);
         assert.equal(hunt.caught, 1);
       }
     }
-    if (frame / 30 < 5.6 || frame / 30 > 6.23) assert.ok(tilted);
+    assert.ok(tilted);
     assert.ok(previous >= 30);
     const last = chase.advance(0);
     assert.equal(last.concentration, 0);
@@ -145,5 +145,40 @@ test("the plume keeps spreading as it thins, then clears without resetting the h
     const clear = chase.advance(dt);
     assert.equal(clear.concentration, 0);
     assert.equal(clear.gone, true);
+  }
+});
+
+test("the floe overturns on a tap while the orca reacts to the splash from its own course", () => {
+  const gap = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (const start of [0, 1.48, 2.6, 3.6, 4.85, 5.14, 16.3]) {
+    const chase = new BayHunt();
+    let previous = chase.advance(start);
+    chase.tip();
+    const wait = Math.max(0, 2.6 - start % 12);
+    let noticed = false;
+    let caught = false;
+    for (let frame = 1; frame <= 420; frame++) {
+      const hunt = chase.advance(1 / 60);
+      const age = frame / 60 - wait;
+      assert.ok(Math.abs(chase.time - start - frame / 60) < 1e-10);
+      assert.ok(gap(hunt.orca, previous.orca) < 0.012);
+      assert.ok(gap(hunt.orcaVelocity, previous.orcaVelocity) < 0.035);
+      assert.ok(gap(hunt.seal, previous.seal) < 0.014);
+      assert.ok(Math.hypot(...hunt.orca) < 0.9);
+      if (age < 0.95) assert.ok(gap(hunt.orca, huntAt(chase.time).orca) < 1e-10);
+      if (age > 0.55 && age < 0.65) assert.ok(hunt.tilt > 1 && hunt.breach === 0);
+      if (age > 1.5 && age < 3.4) {
+        assert.ok(hunt.tilt > 2.8);
+        assert.ok(hunt.swimming > 0.99);
+        if (hunt.surfacing > 0.85 && gap(hunt.orca, hunt.seal) < gap(previous.orca, previous.seal)) noticed = true;
+      }
+      if (hunt.plumeAge > 0 && !caught) {
+        assert.ok(noticed);
+        assert.ok(gap(hunt.orca, hunt.seal) < 0.19);
+        caught = true;
+      }
+      previous = hunt;
+    }
+    assert.ok(caught);
   }
 });

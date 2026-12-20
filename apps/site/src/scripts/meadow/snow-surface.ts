@@ -1,7 +1,7 @@
 import { bindTexture, createTexture, type Program } from "./gl";
 import { transformPoint, type Mat4, type Vec3 } from "./matrix";
 import type { Mobs } from "./mobs";
-import { SnowTracks } from "./snow-tracks";
+import { SnowTracks, trackRadius } from "./snow-tracks";
 
 const TRACK_UNIT = 4;
 const COVERAGE = 0.8;
@@ -25,9 +25,9 @@ export class SnowSurface {
     const col = (0.5 + 0.5 * COVERAGE * u) * map.width;
     const row = (0.5 - 0.5 * COVERAGE * v) * map.height;
     if (!(col >= 0 && col < map.width && row >= 0 && row < map.height)) return this.lift();
-    const depth = Math.max(0, Math.min(1, (y / height - 0.48) * 2));
-    const radius = Math.min(42, Math.max(28, height * 0.05)) * (0.37 + 0.63 * depth);
-    map.press(col, row, Math.max(5, radius * map.height / height * COVERAGE), now);
+    const radius = trackRadius(this.projection, point, map.width * COVERAGE);
+    if (!radius) return this.lift();
+    map.press(col, row, radius, now);
   }
 
   crosses(x: number, y: number, z: number, now: number) {

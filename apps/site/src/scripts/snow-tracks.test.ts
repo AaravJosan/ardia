@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CAMERA_HEIGHT, framingFor } from "./meadow/layout.ts";
+import { CAMERA_HEIGHT, framingFor, winterFraming } from "./meadow/layout.ts";
 import { invert, lookFrom, multiply, perspective, transformPoint, type Vec3 } from "./meadow/matrix.ts";
 import { Mobs } from "./meadow/mobs.ts";
-import { SnowTracks } from "./meadow/snow-tracks.ts";
+import { SnowTracks, trackRadius } from "./meadow/snow-tracks.ts";
 
 test("a tap presses snow and a sparse drag cuts a continuous groove without connecting separate strokes", () => {
   const tracks = new SnowTracks(1000, 680);
@@ -87,4 +87,37 @@ test("animals only trip over visible tracks inside the snow map", () => {
     assert.equal(tracks.crosses(u, 0.5, 20500), false);
   }
   for (const u of [-0.01, 1]) assert.equal(tracks.crosses(u, 0.5, 100), false);
+});
+
+test("one pointer position yields progressively finer tracks at projection depths from foreground to mountain", () => {
+  for (const [width, height] of [[390, 844], [914, 802], [1440, 900], [2560, 1440]]) {
+    const aspect = width / height;
+    const camera = winterFraming(aspect, 0.23, 0.69);
+    const eye: Vec3 = [0.12, CAMERA_HEIGHT, -0.24];
+    const view = multiply(perspective(camera.verticalFov, aspect, 0.2, 40000), lookFrom(eye, 0.012, camera.pitch));
+    const ray = transformPoint(invert(view), 0.36, -0.24, -1);
+    const span = Math.min(1, 1024 / Math.max(width, height)) * width * 0.8;
+    const radius = (z: number) => trackRadius(view, [
+      eye[0] + (ray[0] - eye[0]) * z / 0.2,
+      eye[1] + (ray[1] - eye[1]) * z / 0.2,
+      eye[2] + (ray[2] - eye[2]) * z / 0.2,
+    ], span);
+    assert.equal(radius(-1), 0);
+    assert.ok(radius(2.6) > 16);
+    assert.ok(radius(640) < radius(2.6) * 0.25);
+    assert.ok(radius(14000) > 2);
+    for (const depth of [3, 5, 9, 18, 91, 640, 3000]) assert.ok(radius(depth * 2) < radius(depth));
+  }
+});
+
+test("a sparse stroke stays continuous in both directions between thin and broad marks", () => {
+  for (const reverse of [true, false]) {
+    const tracks = new SnowTracks(1024, 768);
+    tracks.press(35, 160, reverse ? 36 : 2.5, 0);
+    tracks.press(985, 640, reverse ? 2.5 : 36, 16);
+    for (let x = 35; x <= 985; x++) {
+      const y = Math.round(160 + (x - 35) * 480 / 950);
+      assert.ok(tracks.crosses(x / tracks.width, y / tracks.height, 16));
+    }
+  }
 });

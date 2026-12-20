@@ -11,6 +11,7 @@ export interface Lake {
   rx: number;
   rz: number;
   skew?: number;
+  incline?: number;
   openWater?: boolean;
   skaterHeight?: number;
   lane?: [xRadius: number, zRadius: number, centerZ: number];
@@ -33,6 +34,7 @@ export function placeLake(mobs: Mobs, width: number, height: number, christmas: 
     rx: anchor.unit * width * 0.266,
     rz: anchor.z * (0.819 - y / height) / 0.249,
     skew: anchor.x / anchor.z,
+    incline: 0.063 * height * anchor.unit / anchor.z,
     skaterHeight: anchor.unit * Math.max(0.034 * height, Math.min(0.079 * height, (y - bottom - 11) * 0.88)),
     lane: [Math.min(0.42, 0.315 + width / height * 0.061), 0.685 + centerZ, centerZ],
   };
@@ -58,8 +60,17 @@ export function lakeDistance(lake: Lake, worldX: number, worldZ: number) {
 }
 
 export function lakeContact(lake: Lake, eye: Vec3, near: Vec3) {
-  if (near[1] >= eye[1]) return null;
-  const t = (lake.y - eye[1]) / (near[1] - eye[1]);
+  const dy = near[1] - eye[1];
+  const dzRay = near[2] - eye[2];
+  let t = dy < 0 ? (lake.y - eye[1]) / dy : Infinity;
+  if (lake.incline && dzRay > 0) {
+    const slope = lake.incline * dzRay - dy;
+    if (slope > 0) {
+      const rise = lake.z + lake.rz * 0.5 - eye[2];
+      t = Math.min(t, (eye[1] - lake.y + lake.incline * rise) / slope);
+    }
+  }
+  if (!Number.isFinite(t) || t < 0) return null;
   const worldX = eye[0] + (near[0] - eye[0]) * t;
   const worldZ = eye[2] + (near[2] - eye[2]) * t;
   if (lakeDistance(lake, worldX, worldZ) > 1) return null;

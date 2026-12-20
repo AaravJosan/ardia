@@ -121,6 +121,13 @@ const orcaPath: Stop[] = [
   [11.25, -0.663, -0.166],
 ];
 
+function curve(p: Point, velocity: Point, axis: number, u: number, duration: number, delta: number, start: number, end: number) {
+  const quadratic = 3 * delta - 2 * start - end;
+  const cubic = start + end - 2 * delta;
+  p[axis] += u * (start + u * (quadratic + u * cubic));
+  velocity[axis] = (start + u * (2 * quadratic + 3 * u * cubic)) / duration;
+}
+
 function sample(path: Stop[], t: number) {
   const n = path.length;
   let i = 0;
@@ -137,10 +144,7 @@ function sample(path: Stop[], t: number) {
     const distance = c[axis] - b[axis];
     const start = b[axis] === a[axis] || !distance ? 0 : duration * (c[axis] - a[axis]) / (c[0] - a[0] + (c[0] < a[0] ? period : 0));
     const end = c[axis] === d[axis] || !distance ? 0 : duration * (d[axis] - b[axis]) / (d[0] - b[0] + (d[0] < b[0] ? period : 0));
-    const quadratic = 3 * distance - 2 * start - end;
-    const cubic = start + end - 2 * distance;
-    p[axis - 1] += u * (start + u * (quadratic + u * cubic));
-    velocity[axis - 1] = (start + u * (2 * quadratic + 3 * u * cubic)) / duration;
+    curve(p, velocity, axis - 1, u, duration, distance, start, end);
   }
   return { p, velocity };
 }
@@ -153,25 +157,68 @@ function smooth(a: number, b: number, t: number) {
 const strike = 5.15;
 const submerge = 8.63;
 
+const splashdown = 6.1;
+const intercept = sample(orcaPath, submerge);
+
+function pursue(whale: ReturnType<typeof sample>, t: number) {
+  const duration = submerge - splashdown;
+  const u = (t - splashdown) / duration;
+  for (const axis of [0, 1]) {
+    const delta = intercept.p[axis] - whale.p[axis];
+    const start = whale.velocity[axis] * duration;
+    const end = intercept.velocity[axis] * duration;
+    curve(whale.p, whale.velocity, axis, u, duration, delta, start, end);
+  }
+}
+
 export class BayHunt {
   time = 0;
-  private strikeAt = Infinity;
+  private fallAt = Infinity;
+  private fallPhase = 0;
 
   get tipped() {
-    return this.strikeAt !== Infinity;
+    return this.fallAt !== Infinity;
   }
 
   tip() {
     if (this.tipped) return;
     const phase = this.time % period;
-    this.strikeAt = this.time - phase + strike + (phase > 6.23 ? period : 0);
+    const arrival = phase >= 11.12 ? phase - period : phase;
+    this.fallPhase = Math.max(2.6, arrival);
+    this.fallAt = this.time + (this.fallPhase - arrival);
   }
 
   advance(dt: number) {
-    const lead = this.tipped ? Math.max(0, this.strikeAt - this.time) : 0;
-    this.time += dt + Math.min(lead, dt * 5);
-    return huntAt(this.time, this.strikeAt + (submerge - strike));
+    this.time += dt;
+    const elapsed = this.time - this.fallAt;
+    if (elapsed < 0) return huntAt(this.time);
+    const phase = Math.max(this.fallPhase, strike) + elapsed;
+    const hunt = huntAt(phase, submerge);
+    const roll = smooth(0.18, 1.46, elapsed);
+    hunt.tilt += (Math.PI - hunt.tilt) * roll;
+    if (elapsed > 1.46 && elapsed < 5) {
+      const rock = elapsed - 1.46;
+      hunt.tilt += 0.23 * Math.sin(rock * 6) * Math.exp(-rock * 2);
+    }
+    hunt.inverted = roll;
+    if (this.fallPhase < strike && phase < submerge) {
+      const source = this.fallPhase + Math.min(phase, splashdown) - strike;
+      const whale = sample(orcaPath, source);
+      if (phase > splashdown) pursue(whale, phase);
+      hunt.orca = whale.p;
+      hunt.orcaVelocity = whale.velocity;
+      hunt.breach = 0;
+      hunt.cruise = this.fallPhase + elapsed;
+      const surface = surfacingAt(source);
+      hunt.surfacing = surface + (1 - surface) * smooth(splashdown, 7.26, phase);
+    }
+    return hunt;
   }
+}
+
+function surfacingAt(t: number) {
+  return 1 - smooth(2.1, 3.1, t) + smooth(4.32, 5.42, t) - smooth(5.55, 6.42, t)
+    + smooth(7.28, 8.39, t) - smooth(8.78, 9.83, t) + smooth(10.96, 12, t);
 }
 
 export function huntAt(time: number, sunkAt = Infinity) {
@@ -186,9 +233,8 @@ export function huntAt(time: number, sunkAt = Infinity) {
   const tilt = gone ? 0 : 0.93 * impact - 0.26 * smooth(6.1, 6.7, t) * (1 - smooth(6.7, 7.5, t)) + 0.08 * smooth(7, 7.6, t) * (1 - smooth(7.6, 8.3, t));
   const caught = gone ? 1 : smooth(8.54, 9.12, t) - smooth(11.12, 11.95, t);
   const swimming = gone ? 0 : 1 - smooth(1.18, 1.72, t) + smooth(5.9, 6.46, t) - caught;
-  const surfacing = 1 - smooth(2.1, 3.1, t) + smooth(4.32, 5.42, t) - smooth(5.55, 6.42, t)
-    + smooth(7.28, 8.39, t) - smooth(8.78, 9.83, t) + smooth(10.96, 12, t);
-  return { gone, plumeAge, concentration, reach, orca: whale.p, seal: pup.p, orcaVelocity: whale.velocity, sealVelocity: pup.velocity, swimming, surfacing, tilt, impact, caught, t };
+  const surfacing = surfacingAt(t);
+  return { gone, plumeAge, concentration, reach, inverted: 0, breach: impact, cruise: t, orca: whale.p, seal: pup.p, orcaVelocity: whale.velocity, sealVelocity: pup.velocity, swimming, surfacing, tilt, impact, caught, t };
 }
 
 const spray = [piece([1.7, 2.4, 1.7], [0, 0, 0], "#e5faff")];
@@ -196,13 +242,13 @@ const droplets = 10;
 
 export function drawIceberg(mobs: Mobs, cursor: number, lake: Lake, time: number, hunt = huntAt(time)) {
   if (cursor + count + droplets > MOB_PART_LIMIT) return cursor;
-  const { swimming, surfacing, tilt, impact, caught, sealVelocity, orcaVelocity, t } = hunt;
-  const phase = (2 * Math.PI * t) / period;
+  const { swimming, surfacing, tilt, impact, breach, cruise, caught, sealVelocity, orcaVelocity, t } = hunt;
+  const phase = (2 * Math.PI * (time % period)) / period;
   const scale = (lake.rx * 0.014) / MOB_PX;
   const pose = new LakePose(mobs, cursor, lake, scale);
   const bob = Math.sin(phase * 3) * 0.43;
   pose.at(0.28, 0.42);
-  pose.draw(floe, 0, bob + 6 * impact, 0, 0, 0, tilt);
+  pose.draw(floe, 0, bob + 6 * impact + 3.4 * hunt.inverted, 0, 0, 0, tilt);
 
   const skew = (lake.skew ?? 0) * lake.rz;
   if (!hunt.gone) {
@@ -229,23 +275,23 @@ export function drawIceberg(mobs: Mobs, cursor: number, lake: Lake, time: number
   }
 
   const yaw = Math.atan2(-orcaVelocity[1] * lake.rz, orcaVelocity[0] * lake.rx + orcaVelocity[1] * skew);
-  const lunge = smooth(1.12, 1.82, t) * (1 - smooth(1.82, 2.56, t));
+  const lunge = smooth(1.12, 1.82, cruise) * (1 - smooth(1.82, 2.56, cruise));
   const bite = hunt.gone ? 0 : smooth(8.11, 8.58, t) * (1 - smooth(8.58, 9.18, t));
-  const rise = 2.6 + 4.8 * impact + 2.2 * bite + 1.55 * Math.cos(phase * 5) + 3.1 * lunge - 24 * (1 - surfacing);
-  const roll = 0.62 * impact - 0.36 * bite - 0.15 * Math.sin(phase * 5) + 0.27 * lunge - 0.55 * smooth(1.9, 2.85, t) * (1 - smooth(2.85, 4, t));
+  const rise = 2.6 + 4.8 * breach + 2.2 * bite + 1.55 * Math.cos(phase * 5) + 3.1 * lunge - 24 * (1 - surfacing);
+  const roll = 0.62 * breach - 0.36 * bite - 0.15 * Math.sin(phase * 5) + 0.27 * lunge - 0.55 * smooth(1.9, 2.85, cruise) * (1 - smooth(2.85, 4, cruise));
   pose.at(...hunt.orca, yaw);
   pose.draw(orca, 0, rise, 0, 0, 0, roll);
   pose.draw(flukes, -14.8 * Math.cos(roll), rise - 0.8 - 14.8 * Math.sin(roll), 0, 0, 0, roll + 0.46 * Math.sin(phase * 8));
-  const splash = t < 6.05 ? 5.31 : t < 8 ? 6.1 : 8.61;
+  const splash = t < 6.05 ? 5.31 : t < 8 ? splashdown : 8.61;
   const age = (t - splash) / 0.72;
   if (age >= 0 && age < 1 && (!hunt.gone || hunt.plumeAge < 1)) {
-    if (splash === 5.31) pose.at(0.56, 0.34);
-    else if (splash === 6.1) pose.at(-0.12, 0.34);
+    if (splash === 5.31) pose.at(breach ? 0.56 : 0.08, 0.36);
+    else if (splash === splashdown) pose.at(-0.12, 0.34);
     else pose.at(-0.48, 0.09);
     for (let i = 0; i < droplets; i++) {
       const angle = 2.4 * i;
       const spread = (5 + i * 2) * age;
-      const height = age * ((56 + 4 * i) * (splash === 6.1 ? 0.72 : 1) - 96 * age);
+      const height = age * ((56 + 4 * i) * (splash === splashdown ? 0.72 : 1) - 96 * age);
       pose.draw(spray, spread * Math.cos(angle), height, spread * Math.sin(angle), 0, angle, age * angle);
     }
   }

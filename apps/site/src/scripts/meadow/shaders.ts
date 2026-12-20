@@ -384,7 +384,7 @@ void main() {
 
 const LAKE = `
 uniform vec4 uLake;
-uniform vec2 uLakePlane;
+uniform vec3 uLakePlane;
 uniform vec4 uBay;
 uniform vec2 uBayPlane;
 
@@ -399,6 +399,10 @@ float bayBank(vec2 p) {
 vec2 lakePoint(vec2 p) {
   vec2 offset = p - uLake.xy;
   return vec2(offset.x - offset.y * uLakePlane.y, offset.y) / max(uLake.zw, vec2(0.00001));
+}
+
+float iceHeight(float z) {
+  return uLakePlane.x + uLakePlane.z * max(0.0, z - uLake.y - 0.5 * uLake.w);
 }
 
 vec2 lakeShore(vec2 p) {
@@ -426,7 +430,7 @@ void main() {
   vec2 p = terrainWorld(aUv);
   float h = p.y < 60.0 ? meadowHeight(p) : mix(meadowHeight(p), bakedHeight(uHeightTex, aUv), uHillScale);
   if (uWinter && uLake.z > 0.0) {
-    h = mix(uLakePlane.x, h, smoothstep(1.015, 1.13, lakeBank(lakeShore(lakePoint(p)))));
+    h = mix(iceHeight(p.y), h, smoothstep(1.015, 1.13, lakeBank(lakeShore(lakePoint(p)))));
     h = mix(uBayPlane.x, h, smoothstep(1.06, 1.24, bayBank(bayPoint(p))));
   }
   vWorld = vec3(p.x, h, p.y);
@@ -455,10 +459,11 @@ vec2 snowTrack(vec3 world) {
 
 const TERRAIN_FS = `${HEADER}${COMMON}${LAKE}
 uniform vec4 uWildlife;
-uniform vec3 uSkatingLane;
+uniform vec4 uSkateTrail[6];
 uniform vec4 uSeal;
 uniform vec2 uPlume;
 uniform vec4 uRipple;
+uniform vec4 uFracture;
 uniform vec4 uWalk;
 uniform vec4 uSteps;
 
@@ -482,6 +487,46 @@ float wake(vec2 p, float time, float chop) {
   float distance = length(p * vec2(1.0, 0.82));
   float rings = sin(distance * 66.0 - time * 5.0 + chop * 1.35);
   return (1.0 - smoothstep(0.035, 0.38, distance)) * smoothstep(0.18, 0.94, rings);
+}
+
+vec2 icePlate(vec2 p) {
+  if (uLakePlane.y == 0.0) return p;
+  float depth = p.y * uLake.w / uLake.y;
+  return vec2(p.x, p.y * 0.68) / max(0.01, 1.0 + depth);
+}
+
+float fractureEdge(float x) {
+  vec3 teeth = abs(fract(x * vec3(3.4, 8.9, 21.0)) - 0.5) - 0.5;
+  return dot(teeth, vec3(0.16, -0.098, 0.042));
+}
+
+vec3 fracture(vec3 surface, vec3 water, vec3 sheen, vec2 local, float chop) {
+  vec2 origin = icePlate(uFracture.xy);
+  vec2 q = icePlate(local) - origin;
+  float stress = uFracture.z;
+  float opening = uFracture.w;
+  float r = length(q);
+  float jitter = fractureEdge(r);
+  vec3 spokes = abs(vec3(q.y, dot(q, vec2(0.66, 0.75)), dot(q, vec2(-0.91, 0.42))) + jitter * vec3(0.9, -0.7, 0.48));
+  float branches = min(spokes.x, min(spokes.y, spokes.z));
+  float width = 0.006 + 0.012 * stress;
+  float cracks = (1.0 - smoothstep(width, width * 2.0, branches)) * (1.0 - smoothstep(0.1 * stress, 1.12 * stress, r));
+  surface = mix(surface, water * 0.35, cracks * 0.91);
+  if (opening > 0.0) {
+    vec2 span = icePlate(uWildlife.xy) - origin;
+    vec2 axis = length(span) < 0.03 ? vec2(1.0, 0.0) : normalize(span);
+    float along = dot(q, axis);
+    float crosswise = dot(q, vec2(-axis.y, axis.x));
+    float fissure = abs(crosswise + fractureEdge(along));
+    float nearFeet = length(q - span);
+    float spread = 0.15 + 0.09 * fractureEdge(along * 0.7) + 0.15 * (1.0 - smoothstep(0.0, 0.43, nearFeet));
+    float gap = fissure - spread * opening;
+    vec3 edge = mix(vec3(0.12, 0.4, 0.61), vec3(0.85, 0.97, 1.0), smoothstep(-0.018, 0.026, gap));
+    surface = mix(surface, edge * sheen, (1.0 - smoothstep(0.019, 0.05, gap)) * smoothstep(0.0, 0.14, opening));
+    vec3 pool = water * sheen * (0.56 + 0.27 * chop) + sheen * (0.055 + 0.46 * wake(q - span, uRipple.w, chop));
+    surface = mix(surface, pool, (1.0 - smoothstep(-0.03, -0.004, gap)) * smoothstep(0.0, 0.07, opening));
+  }
+  return surface;
 }
 
 vec3 lakeColor(vec3 snow, vec2 world, vec3 sky, vec3 sun, float shadow) {
@@ -520,17 +565,27 @@ vec3 lakeColor(vec3 snow, vec2 world, vec3 sky, vec3 sun, float shadow) {
     float reflection = length((p - vec2(0.28, 0.32)) * vec2(0.63, 1.35));
     surface += sheen * 0.27 * (1.0 - smoothstep(0.03, 0.26, reflection + 0.05 * chop));
   } else {
-    vec2 center = vec2(0.0, uSkatingLane.z);
-    vec2 lane = (local - center) / uSkatingLane.xy;
-    vec2 feet = (uWildlife.xy - center) / uSkatingLane.xy;
-    float behind = mod(atan(lane.x + 0.00001, -lane.y) - atan(feet.x, -feet.y) + 6.283185, 6.283185);
-    float cut = abs(abs(length(lane) - 1.0) - 0.048);
-    sparkle = (1.0 - smoothstep(0.009, 0.043, cut)) * (0.12 + 0.5 * smoothstep(3.0, 6.2, behind));
+    sparkle = 0.0;
+    if (abs(local.x) < 0.86 && abs(local.y) < 0.94 && uFracture.w < 1.0) {
+      for (int i = 0; i < 6; i++) {
+        vec4 seg = uSkateTrail[i];
+        vec2 line = seg.zw - seg.xy;
+        float len2 = dot(line, line);
+        if (len2 < 0.000001) continue;
+        vec2 rel = local - seg.xy;
+        float pos = clamp(dot(rel, line) / len2, 0.0, 1.0);
+        float blade = abs(length(rel - pos * line) - 0.024);
+        float fade = 1.0 - (float(i) + pos) / 6.0;
+        sparkle = max(sparkle, (1.0 - smoothstep(0.003, 0.019, blade)) * fade);
+      }
+      sparkle *= 0.74 * (1.0 - uFracture.w);
+    }
   }
   float r = length(world - uRipple.xy) / (sea ? uBay.z : uLake.z);
   float pulse = (1.0 - smoothstep(0.0, 0.15, abs(r - uRipple.z * 0.75))) * (1.0 - smoothstep(0.0, 1.6, uRipple.z));
   sparkle += pulse * (0.4 + 0.35 * sin(86.0 * r - uRipple.z * 30.0));
   surface += sheen * sparkle * 0.56;
+  if (!sea && uFracture.z > 0.0) surface = fracture(surface, water, sheen, local, chop);
   surface *= 1.0 - 0.32 * shadow;
   surface = mix(surface, snow * 1.19, 0.83 * smoothstep(0.86, 1.0, bank));
   surface = mix(surface, snow, smoothstep(0.985, 1.015, bank));
@@ -806,7 +861,7 @@ void main() {
     if (uLake.z > 0.0) {
       float shore = smoothstep(1.015, 1.13, lakeBank(lakeShore(lakePoint(root))));
       float coast = smoothstep(1.06, 1.24, bayBank(bayPoint(root)));
-      ground = mix(uLakePlane.x - 0.02, ground, shore);
+      ground = mix(iceHeight(root.y) - 0.02, ground, shore);
       ground = mix(uBayPlane.x - 0.02, ground, coast);
       height *= shore * coast;
     }

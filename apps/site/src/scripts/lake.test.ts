@@ -111,10 +111,11 @@ test("the frozen lake spans the left field between the distant bank and the peng
     const eye: Vec3 = [0, CAMERA_HEIGHT, 0];
     const inverse = invert(multiply(perspective(frame.verticalFov, aspect, 0.2, 40000), lookFrom(eye, 0, frame.pitch)));
     const contact = (x: number, y: number) => lakeContact(lake, eye, transformPoint(inverse, x * 2 - 1, 1 - y * 2, -1));
-    for (const y of [0.60, 0.64, 0.70, 0.76]) {
+    for (const y of [0.55, 0.57, 0.60, 0.64, 0.70, 0.76]) {
       for (const x of [0.01, 0.12, 0.22, 0.36, 0.40]) assert.ok(contact(x, y), `${width} at ${x}, ${y}`);
       assert.equal(contact(0.5, y), null);
     }
+    assert.equal(contact(0.16, 0.52), null);
     assert.equal(contact(0.16, 0.88), null);
   }
 });

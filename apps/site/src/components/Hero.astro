@@ -98,6 +98,10 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     }
   }
 
+  :global(html[data-winter]) .hero {
+    touch-action: manipulation;
+  }
+
   .scene {
     position: absolute;
     inset: 0;
