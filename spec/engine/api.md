@@ -16,7 +16,7 @@ Issue: #5076. Engine-side C++ for the new parts lands later, built against CI en
 
 Chromium owns the process and its UI-thread loop. The app is a library the engine loads and starts on that thread;
 GPUI runs attached to Chromium's message pump instead of running its own loop (on the Mac:
-`crates/ardia-app/src/boot.rs`, `mod chromium`, `attached_macos_application().run_embedded`).
+`crates/ardia-app/src/boot/macos.rs`, `attached_macos_application().run_embedded`).
 
 | | Windows | Linux |
 |---|---|---|
@@ -74,7 +74,7 @@ exports live in `crates/ardia-app-host` (#5494), a cdylib over `ardia-app`, whic
   windows and drops the app, then removes the event sink, cancels every host and service reply still waiting, and
   unwatches its fds and drops its queued tasks, so nothing calls the table after it returns. The quit flow itself
   (`terminateRequested`, `askBeforeTerminating`, `answerTerminate`) is #5463's.
-- `crates/ardia-app-host/tests/fake_engine.rs` loads the built library, hands it a fake table, pumps a loop (Xvfb on
+- `crates/ardia-app-host/tests/fake_engine/main.rs` loads the built library, hands it a fake table, pumps a loop (Xvfb on
   Linux, a Win32 message loop with `ArdiaAppPreTranslateMessage` on Windows) and checks a window attaches, a `bridge`
   `openUrls` event opens a tab with `tab.create` and `tab.show` in that window, closing that last window detaches it
   without quitting, and stop leaves no calls behind
@@ -512,6 +512,7 @@ answers `{"ok": true}` on desktop; the Mac answers `null` for most of them.
 |---|---|---|---|---|
 | every `EngineQuery` (`chromiumVersion`, `keepAliveState`, `pictureInPictureCloses`, `videoUpscalingState`, `desktopCaptureAudio`, `pagesPickDisplayMedia`, `nativeDisplayPicker`, `isTracing`, `testExternalLaunches`, `testChooserEvents`) | `engine.op` | none | the value | `query` |
 | every `GlobalCommand` (`resolvePermission`, `resolveExtensionInstall`, `resolveExternalApp`, `selectDevice`, `deviceChooserAction`, `startCasting`, `stopCasting`, `closeCastDialog`, `terminateCastRoute`, `allowDesktopCapture`, `closeNativeDisplaySource`, `setPagesPickDisplayMedia`, `setAutoPictureInPicture`, `setPictureInPictureClosePausesVideo`, `setVideoUpscaling`, `setVideoUpscalingTestConditions`, `reservedShortcutsChanged`, `resolveCloseWithDownloads`, `askBeforeTerminating`, `answerTerminate`) | `engine.op` | the command's fields (`tab` as a key) | `{ok}` | `global` and its 13 `resolve_*`/cast/capture/terminate wrappers |
+| `setDefaultSearchEngine` (Linux only) | `engine.op` | `name`, `keyword`, `url` with `%s` for search terms | `{ok}` | Selection search in Chromium's page menu |
 | `setPageScript` | `engine.op` | `script` (string or null) | `{ok}` | `set_page_script` |
 | `pickNativeDisplaySource` | `engine.op` | `window` | `{source}`: the `DesktopMediaID` of what was picked in macOS's own picker (`screen:<session>:0:s` or `window:<session>:0:s`), `null` when cancelled; Mac only | `pick_native_display_source` |
 | `beginTracing` / `endTracing` | `engine.op` | `keep` | `{started}` / `{path}` | `begin_tracing`, `end_tracing` |
@@ -602,8 +603,10 @@ changes:
   profile, `""`), and adopting an offer never mints a profile.
 - Ids in one event must belong together. When an event names a tab key and a window handle, the tab must be in that
   window, or in the window it is being moved to while that `tab.create {key}` is in flight; when it names a tab key and a profile, the tab must be in that profile; a `tab.opened` offer's `opener`
-  must be in the offer's profile. Otherwise the event is dropped (`devToolsChanged`, `passwordPrompt` and
-  `autofillPrompt` carry a tab and a window; `extensionInstallPrompt` a tab and a profile).
+  must be in the offer's profile. Otherwise the event is dropped. Both `passwordPrompt` and `autofillPrompt` carry
+  a tab and a window. An `extensionInstallPrompt` carries a tab and a profile.
+- For `devToolsChanged`, the desktop tab observer sends the inspected tab's `key` and `open` flag. The bridge resolves
+  its current window from that key when `windowHandle` is absent. An explicit handle still has to match.
 - A numeric `tab` or `window` the engine sends itself is ignored, so an engine-side id never names an app tab.
 - A 64-bit field that isn't a number or a decimal string, or a typed payload that doesn't decode, drops the event
   ([Names on the wire](#names-on-the-wire)).
@@ -714,6 +717,11 @@ Everything `decode_bridge_value` decodes except `TAB_TOPIC_EVENTS` and `MAC_ONLY
 | Context menu | `contextMenuCommand`, `contextMenuShown`, `shareFromContextMenu` | the same names |
 | App | `openUrls`, `openWindow`, `continueActivity`, `reopen`, `menuCommand` | `OpenUrls`, `WindowRequested`, `ContinuedActivity`, `DockReopen`, `MenuCommand` |
 
+`preferredSize` carries an extension popup's autoresized `width` and `height` in Chromium DIPs and, from v2 Windows and Linux
+engines, the `scale` Chromium draws the popup at (`RenderWidgetHostView::GetDeviceScaleFactor`). On Windows that
+scale folds in the accessibility text size, so it can differ from the window's DPI scale; the app sizes the popup card
+as `width * scale / window scale` and treats a missing `scale` as the window's own.
+
 ## Questions
 
 Some engine decisions need the app's answer before the engine can go on (a key the page is about to get, whether a
@@ -764,9 +772,10 @@ frames. A `tab.show {key, visible}` without a frame still tells the engine wheth
 Until `DesktopEngine` serves the `nativeView` op (#5494), `native_view_handle` answers `Unsupported` on Linux and
 Windows and the tab shows its placeholder.
 
-The reserved chords are `ardia_ui::keybindings::is_reserved`: the shortcuts no page may take on any platform, and on
-Windows and Linux also the ones the Mac keeps from a page through its menu bar (`MENU_RESERVED`, which the Mac's
-`policy::reserved_chords` reads), since those platforms have no menu bar to catch them.
+The reserved chords are `ardia_ui::keybindings::is_reserved_on(platform, id)`: the shortcuts no page may take on any
+platform, and, when `platform` is Windows or Linux, also the ones the Mac keeps from a page through its menu bar
+(`MENU_RESERVED`, which the Mac's `policy::reserved_chords` reads), since those platforms have no menu bar to catch
+them.
 
 ### Requested engine addition: the X11 key hook
 
@@ -811,7 +820,7 @@ With #5494: `DesktopEngine` sends the `op` verbs for the methods in [Coverage](#
 keeping `tab.call` and `host.info` where v1 engines answer them and falling back to the old answer where an
 `unsupported` reply means a v1 engine (`ask_before_leaving`, `profile_info`, the prompts, `sleep_if_unused`). The
 quit-flow commands (`askBeforeTerminating`, `answerTerminate`, `resolveCloseWithDownloads`) stay with #5463. The
-app exports moved into `crates/ardia-app-host`, and `loader.rs` no longer looks for `ardiacore.dll` or
+app exports moved into `crates/ardia-app-host`, and `loader/mod.rs` no longer looks for `ardiacore.dll` or
 `libardiacore.so` exporting `ardia_engine_api`: the engine loads the app, and the `ardia` binary on Linux and Windows
 runs only on the mock engine, in a scratch folder.
 

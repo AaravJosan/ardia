@@ -7,6 +7,8 @@ nonisolated public struct BarGeometry: Hashable, Sendable {
   public static let pillHitHeight: CGFloat = 44
   public static let foldScale: CGFloat = 0.62
   public static let pageSlotAboveBar: CGFloat = 12
+  public static let besideWidth: CGFloat = 64
+  public static let besideGap: CGFloat = 8
 
   public let screen: CGSize
   public let insets: BarInsets
@@ -43,7 +45,9 @@ nonisolated public struct BarGeometry: Hashable, Sendable {
     )
   }
 
-  public var tabsButton: CGRect { CGRect(x: row.minX, y: row.minY, width: control, height: control) }
+  public var plusButton: CGRect { CGRect(x: row.maxX - control, y: row.minY, width: control, height: control) }
+
+  public var tabsButton: CGRect { plusButton }
 
   public static let navSlotMinWidth: CGFloat = 44
 
@@ -51,12 +55,12 @@ nonisolated public struct BarGeometry: Hashable, Sendable {
 
   public func navButton(forward: Bool) -> CGRect {
     let width = forward ? navSlot * 2 : control
-    return CGRect(x: row.maxX - width, y: row.minY, width: width, height: control)
+    return CGRect(x: row.minX, y: row.minY, width: width, height: control)
   }
 
   public func address(forward: Bool) -> CGRect {
     let nav = navButton(forward: forward)
-    return CGRect(x: tabsButton.maxX + gap, y: row.minY, width: max(nav.minX - gap - tabsButton.maxX - gap, 0), height: control)
+    return CGRect(x: nav.maxX + gap, y: row.minY, width: max(plusButton.minX - gap - nav.maxX - gap, 0), height: control)
   }
 
   public var address: CGRect { address(forward: false) }
@@ -66,6 +70,15 @@ nonisolated public struct BarGeometry: Hashable, Sendable {
     return CGRect(x: (screen.width - width) / 2 + shift, y: screen.height - insets.bottom - Self.pillHeight, width: width, height: Self.pillHeight)
   }
 
+  public static func pillShift(besideShowing: Bool) -> CGFloat {
+    besideShowing ? -(besideWidth + besideGap) / 2 : 0
+  }
+
+  public func beside(pillWidth: CGFloat) -> CGRect {
+    let pill = pill(width: pillWidth, shift: Self.pillShift(besideShowing: true))
+    return CGRect(x: pill.maxX + Self.besideGap, y: pill.minY, width: Self.besideWidth, height: Self.pillHeight)
+  }
+
   public var sideSlide: CGFloat { control + gap }
 
   public var barTop: CGFloat { row.minY }
@@ -73,4 +86,6 @@ nonisolated public struct BarGeometry: Hashable, Sendable {
   public var toastAnchorBottom: CGFloat { insets.bottom + control }
 
   public var pageBottomSlot: CGFloat { insets.barTopFromBottom + Self.pageSlotAboveBar }
+
+  public var foldedPageBottomSlot: CGFloat { insets.bottom + Self.pillHeight + Spacing.tight }
 }

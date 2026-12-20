@@ -287,8 +287,23 @@ pub enum GlobalCommand {
     SetAutoPictureInPicture {
         enabled: bool,
     },
+    SetDefaultSearchEngine {
+        name: String,
+        keyword: String,
+        url: String,
+    },
     SetPictureInPictureClosePausesVideo {
         pauses: bool,
+    },
+    SetPictureInPictureGlass {
+        glass: bool,
+    },
+    SetPipCaptionStyle {
+        size: u8,
+        opacity: u8,
+        weight: String,
+        position: String,
+        lines: u8,
     },
     SetVideoUpscaling {
         enabled: bool,

@@ -37,7 +37,7 @@ pub fn decode_data_uri(uri: &str) -> Option<Arc<RenderImage>> {
     decode_icon(uri).map(|icon| icon.image)
 }
 
-fn data_key(uri: &str) -> u64 {
+pub(super) fn data_key(uri: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     uri.hash(&mut hasher);
     hasher.finish()
@@ -79,7 +79,7 @@ pub fn start_data_uri_decoder(
         while let Some(batch) = batches.next().await {
             let results = cx
                 .background_executor()
-                .spawn(async move {
+                .spawn_with_priority(gpui::Priority::Low, async move {
                     batch
                         .into_iter()
                         .map(|job| {

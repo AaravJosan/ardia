@@ -11,8 +11,8 @@ import Testing
     #expect(geometry.insets.edge == 20)
     #expect(geometry.gap == 8)
     #expect(geometry.row == CGRect(x: 20, y: 874 - 63, width: 402 - 40, height: 48))
-    #expect(geometry.tabsButton == CGRect(x: 20, y: 811, width: 48, height: 48))
-    #expect(geometry.navButton(forward: false) == CGRect(x: 334, y: 811, width: 48, height: 48))
+    #expect(geometry.navButton(forward: false) == CGRect(x: 20, y: 811, width: 48, height: 48))
+    #expect(geometry.plusButton == CGRect(x: 334, y: 811, width: 48, height: 48))
     #expect(geometry.address == CGRect(x: 76, y: 811, width: 250, height: 48))
     #expect(geometry.centerY == 835)
     #expect(geometry.sideSlide == 56)
@@ -20,12 +20,12 @@ import Testing
 
   @Test func `forward history widens the back button into a two slot capsule and narrows the address`() {
     #expect(geometry.navSlot == 44)
-    #expect(geometry.navButton(forward: true) == CGRect(x: 294, y: 811, width: 88, height: 48))
-    #expect(geometry.address(forward: true) == CGRect(x: 76, y: 811, width: 210, height: 48))
+    #expect(geometry.navButton(forward: true) == CGRect(x: 20, y: 811, width: 88, height: 48))
+    #expect(geometry.address(forward: true) == CGRect(x: 116, y: 811, width: 210, height: 48))
     #expect(geometry.address(forward: false) == geometry.address)
     let largest = BarGeometry(screen: CGSize(width: 402, height: 874), fontScale: 3.1)
     #expect(largest.navSlot == 54)
-    #expect(largest.navButton(forward: true).maxX == largest.row.maxX)
+    #expect(largest.navButton(forward: true).minX == largest.row.minX)
   }
 
   @Test func `accessibility text grows the bar by part of the text growth and stops at the chrome cap`() {
@@ -42,6 +42,18 @@ import Testing
     #expect(geometry.pill(width: 10).width == BarGeometry.pillHeight)
     #expect(geometry.pill(width: 900).width == BarGeometry.pillMaxWidth)
     #expect(geometry.pill(width: 120, shift: 12).minX == 153)
+  }
+
+  @Test func `the folded pill and the mini player beside it center together as one group`() {
+    #expect(BarGeometry.pillShift(besideShowing: false) == 0)
+    for width in [CGFloat(10), 120, 900] {
+      let pill = geometry.pill(width: width, shift: BarGeometry.pillShift(besideShowing: true))
+      let beside = geometry.beside(pillWidth: width)
+      #expect(beside.minX - pill.maxX == BarGeometry.besideGap)
+      #expect(beside.width == BarGeometry.besideWidth)
+      #expect(beside.midY == pill.midY)
+      #expect(abs((pill.minX + beside.maxX) / 2 - geometry.screen.width / 2) < 0.001)
+    }
   }
 
   @Test func `landscape safe areas push the row inward`() {
@@ -80,6 +92,11 @@ import Testing
     #expect(PageStatusColor.color(themeColor: theme, backgroundColor: under, failed: true, painted: true, fullscreen: false) == nil)
     #expect(PageStatusColor.color(themeColor: theme, backgroundColor: under, failed: false, painted: true, fullscreen: true) == nil)
   }
+
+  @Test func `night shade replaces a light page band with dark grey`() {
+    #expect(PageStatusColor.color(themeColor: theme, backgroundColor: under, failed: false, painted: true, fullscreen: false, nightShade: true) == PageStatusColor.nightShadeSurface)
+    #expect(PageStatusColor.color(themeColor: theme, backgroundColor: under, failed: false, painted: false, fullscreen: false, nightShade: true) == nil)
+  }
 }
 
 @Suite struct BarPresentationTests {
@@ -100,6 +117,9 @@ import Testing
 @Suite struct BarGestureTests {
   @Test(arguments: [
     (CGSize(width: 20, height: 3), true, true, BarGestureKind.pager),
+    (CGSize(width: 16, height: -12), true, true, .pager),
+    (CGSize(width: 10, height: -11), true, true, .none),
+    (CGSize(width: 8, height: -14), true, true, .deckPull),
     (CGSize(width: 4, height: -30), true, true, .deckPull),
     (CGSize(width: 2, height: 20), true, true, .none),
     (CGSize(width: 4, height: -30), false, true, .none),
@@ -115,14 +135,14 @@ import Testing
     (CGFloat(-100), CGFloat(0), 3, 0),
     (-250, 0, 3, 1),
     (-60, -1200, 3, 1),
-    (-100, -4000, 3, 2),
+    (-100, -4000, 3, 1),
     (-100, -4000, 1, 1),
-    (-2000, -4000, 9, 3),
+    (-2000, -4000, 9, 1),
     (-300, 2000, 3, 0),
     (-300, 4000, 3, 0),
-    (120, 4000, 3, -2),
+    (120, 4000, 3, -1),
   ])
-  func `a release lands where its momentum carries it, never back past where the drag began`(
+  func `a release moves at most one tab, like Expo, and never back past where the drag began`(
     offset: CGFloat, velocity: CGFloat, after: Int, steps: Int
   ) {
     #expect(PagerPhysics.landing(offset: offset, velocity: velocity, stride: 414, before: 3, after: after) == steps)
@@ -147,6 +167,29 @@ import Testing
     #expect(pager.value == 164)
     #expect(pager.before == 2 && pager.after == 2)
     #expect(pager.nearest == 0 && pager.isMoving)
+    #expect(pager.origin == -1)
+  }
+
+  @Test(arguments: [60, 120])
+  func `a tab swipe hands back touches promptly without cutting off the last visible frame`(fps: Int) {
+    var time = 0.0
+    let pager = BarPager(now: { time })
+    pager.configure(stride: 414, before: 1, after: 3)
+    pager.begin()
+    pager.drag(-250)
+    #expect(pager.end(velocity: 0) == 1)
+    var previous = pager.value
+    for frame in 1...fps {
+      time = Double(frame) / Double(fps)
+      pager.offset.tick()
+      #expect((0...previous).contains(pager.value))
+      if !pager.isMoving { break }
+      previous = pager.value
+    }
+    #expect(previous > 0 && previous < 0.33)
+    #expect(time <= 0.32)
+    #expect(!pager.isMoving && pager.value == 0)
+    #expect(pager.visible == 0...0)
   }
 
   @Test func `catching a settling swipe and flicking again keeps going tab by tab`() {
@@ -161,6 +204,21 @@ import Testing
     }
     #expect(selected == 3)
     #expect(pager.before == 3 && pager.after == 1)
+  }
+
+  @Test func `catching a settling swipe hands the receding role to the new page once it passes home`() {
+    let pager = BarPager(now: { 0 })
+    pager.configure(stride: 414, before: 0, after: 3)
+    pager.begin()
+    pager.drag(-250)
+    #expect(pager.end(velocity: 0) == 1)
+    #expect(pager.origin == -1)
+    pager.hold()
+    pager.begin()
+    pager.drag(-100)
+    #expect(pager.origin == -1)
+    pager.drag(-200)
+    #expect(pager.origin == 0)
   }
 
   @Test func `a swipe that does not commit settles back on the same tab`() {
