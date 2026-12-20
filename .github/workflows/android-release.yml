@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: dry-run builds, signs and checks the direct APK; draft does the same and attaches it to a draft GitHub prerelease android-v<version>; play-dry-run builds, signs and checks a Google Play .aab without REQUEST_INSTALL_PACKAGES; play-release builds, signs, checks and publishes a Google Play .aab artifact (and uploads to Play Console when GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is set)
+        description: dry-run builds, signs and checks the direct APK; draft does the same and attaches it to a draft GitHub prerelease android-v<version>; play-dry-run builds, signs and checks a Google Play .aab without REQUEST_INSTALL_PACKAGES; play-release builds, signs, checks and uploads a Google Play .aab workflow artifact for manual Play Console submission
         type: choice
         options: [dry-run, draft, play-dry-run, play-release]
         default: dry-run
@@ -370,6 +370,13 @@ jobs:
             ${{ runner.temp }}/android-release/Ardia-${{ steps.plan.outputs.version }}.aab.sha256
           if-no-files-found: error
           retention-days: 14
+      - if: inputs.mode == 'play-release'
+        name: Report manual Google Play Console upload requirement
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          echo "::notice::Signed Google Play bundle Ardia-$VERSION.aab uploaded as workflow artifact android-play-$VERSION. Manual upload to Google Play Console is required."
+          echo "Signed Google Play bundle Ardia-$VERSION.aab is attached as workflow artifact android-play-$VERSION; manual upload to Google Play Console is required." >> "$GITHUB_STEP_SUMMARY"
       - if: inputs.mode == 'draft'
         name: Attach to a draft prerelease (never published here)
         env:

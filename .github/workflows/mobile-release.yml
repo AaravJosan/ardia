@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: beta ships iOS to TestFlight and Android as a GitHub Releases APK; stable ships iOS to the App Store and Android as a Google Play AAB
+        description: beta ships iOS to TestFlight and Android as a GitHub Releases APK; stable ships iOS to the App Store and prepares a signed Google Play AAB artifact for manual Play Console upload
         type: choice
         options: [beta, stable]
         default: beta

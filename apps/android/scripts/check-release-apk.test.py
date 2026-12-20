@@ -286,13 +286,13 @@ class PlayBundleRules(unittest.TestCase):
     def test_proto_string_resources_extracts_build_stamps(self):
         def string_entry(name, value):
             str_msg = encode_len(1, value.encode("utf-8"))
-            item_msg = encode_len(3, str_msg)
+            item_msg = encode_len(2, str_msg)
             val_msg = encode_len(4, item_msg)
             cv_msg = encode_len(2, val_msg)
-            return encode_len(2, name.encode("utf-8")) + encode_len(5, cv_msg)
+            return encode_len(2, name.encode("utf-8")) + encode_len(6, cv_msg)
 
         type_msg = encode_len(2, b"string") + encode_len(3, string_entry("ardia_build_commit", "a" * 40)) + encode_len(3, string_entry("ardia_release_version", "1.1.0"))
-        pkg_msg = encode_len(4, type_msg)
+        pkg_msg = encode_len(3, type_msg)
         table_bytes = encode_len(2, pkg_msg)
         parsed = checker.parse_proto_string_resources(table_bytes)
         self.assertEqual(parsed, {"ardia_build_commit": "a" * 40, "ardia_release_version": "1.1.0"})

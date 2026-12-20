@@ -280,7 +280,7 @@ def parse_proto_string_resources(data):
         if table_field != 2 or table_wire != 2:
             continue
         for pkg_field, pkg_wire, typ in proto_fields(pkg):
-            if pkg_field != 4 or pkg_wire != 2:
+            if pkg_field != 3 or pkg_wire != 2:
                 continue
             type_name = ""
             entries = []
@@ -297,7 +297,7 @@ def parse_proto_string_resources(data):
                 for ent_field, ent_wire, ent_val in proto_fields(entry):
                     if ent_field == 2 and ent_wire == 2:
                         entry_name = ent_val.decode("utf-8", "replace")
-                    elif ent_field == 5 and ent_wire == 2 and entry_value is None:
+                    elif ent_field == 6 and ent_wire == 2 and entry_value is None:
                         for cv_field, cv_wire, cv_val in proto_fields(ent_val):
                             if cv_field != 2 or cv_wire != 2:
                                 continue
@@ -305,7 +305,7 @@ def parse_proto_string_resources(data):
                                 if val_field != 4 or val_wire != 2:
                                     continue
                                 for item_field, item_wire, str_val in proto_fields(item_val):
-                                    if item_field != 3 or item_wire != 2:
+                                    if item_field != 2 or item_wire != 2:
                                         continue
                                     for str_field, str_wire, text in proto_fields(str_val):
                                         if str_field == 1 and str_wire == 2:
