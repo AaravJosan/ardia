@@ -1,7 +1,7 @@
 import { GpuClock, Scaler } from "./budget";
 import { drawIceberg, huntAt } from "./iceberg";
 import { lakeContact, placeBay, placeLake, type Lake } from "./lake";
-import { drawSkater, skatePosition } from "./skater";
+import { drawSkater, skatePosition, skatingLane } from "./skater";
 import { HolidayProp } from "./holiday";
 import { GrassBrush } from "./brush";
 import { ColorProbe, TextTones } from "./legibility";
@@ -1115,7 +1115,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
 
   const applyLake = (program: Program) => {
     if (!snow) return;
-    program.vec4("uLake", lake?.x ?? 0, lake?.z ?? 0, lake?.rx ?? 0, lake?.rz ?? 0).float("uLakeY", lake?.y ?? 0);
+    program.vec4("uLake", lake?.x ?? 0, lake?.z ?? 0, lake?.rx ?? 0, lake?.rz ?? 0).vec2("uLakePlane", lake?.y ?? 0, lake?.skew ?? 0);
     program.vec4("uBay", bay?.x ?? 0, bay?.z ?? 0, bay?.rx ?? 0, bay?.rz ?? 0).vec2("uBayPlane", bay?.y ?? 0, bay?.skew ?? 0);
   };
 
@@ -1223,7 +1223,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
         landscape = new PolarLandscape(mobs, cssWidth, cssHeight, framing);
         walker = new Wanderer(mobs, cssWidth, cssHeight, walker?.elapsed, holiday.length > 0);
         mobs.setBay(bay);
-        mobs.setLake(lake?.x ?? 0, lake?.z ?? 0, lake?.rx ?? 0, lake?.rz ?? 0);
+        mobs.setLake(lake);
       }
       mobFraming = framing;
       mobWidth = cssWidth;
@@ -1390,7 +1390,8 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     if (options.winter) applyContacts(terrain);
     applyLake(terrain);
     if (lake) {
-      const [sx, sz] = skatePosition(lakeTime);
+      const [sx, sz] = skatePosition(lakeTime, lake);
+      terrain.vec3("uSkatingLane", skatingLane(lake));
       terrain.vec4("uWildlife", sx, sz, hunt?.orca[0] ?? 0, hunt?.orca[1] ?? 0)
         .vec4("uSeal", hunt?.seal[0] ?? 0, hunt?.seal[1] ?? 0, hunt?.swimming ?? 0, hunt?.surfacing ?? 0)
         .vec4("uRipple", ripple.x, ripple.z, lakeTime - ripple.start, lakeTime);

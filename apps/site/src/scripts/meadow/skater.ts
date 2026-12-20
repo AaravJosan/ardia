@@ -50,21 +50,27 @@ const skate = [
 ];
 const partCount = body.length + head.length + tail.length + scarf.length + 4 * (leg.length + skate.length);
 const lap = (time: number) => (time * 2 * Math.PI) / 10.8;
-const laneX = 0.64;
-const laneZ = 0.55;
+const defaultLane = [0.64, 0.55, 0] as const;
 
-export function skatePosition(time: number): [number, number] {
+export function skatingLane(lake: Lake) {
+  return lake.lane ?? defaultLane;
+}
+
+export function skatePosition(time: number, lake: Lake): [number, number] {
   const angle = lap(time);
-  return [laneX * Math.sin(angle), -laneZ * Math.cos(angle)];
+  const [xRadius, zRadius, centerZ] = skatingLane(lake);
+  return [xRadius * Math.sin(angle), centerZ - zRadius * Math.cos(angle)];
 }
 
 export function drawSkater(mobs: Mobs, cursor: number, lake: Lake, time: number, jump = 0) {
   if (cursor + partCount > MOB_PART_LIMIT) return cursor;
-  const [u, v] = skatePosition(time);
-  const scale = lake.rx * 0.64 / (37 * MOB_PX);
+  const [u, v] = skatePosition(time, lake);
+  const [xRadius, zRadius] = skatingLane(lake);
+  const scale = (lake.skaterHeight ?? lake.rx * 0.64) / (37 * MOB_PX);
   const angle = lap(time);
   const turn = Math.sin(angle);
-  const yaw = Math.atan2(lake.rx * laneX * Math.cos(angle), lake.rz * laneZ * turn);
+  const dz = lake.rz * zRadius * turn;
+  const yaw = Math.atan2(lake.rx * xRadius * Math.cos(angle) + (lake.skew ?? 0) * dz, dz);
   const push = Math.sin(6 * angle);
   const hip = 11.4 + jump * 6 + 0.75 * push * push;
   const lean = 0.055 + 0.12 * turn * turn + 0.09 * push;

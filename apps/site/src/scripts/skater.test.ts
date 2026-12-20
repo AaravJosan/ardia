@@ -9,8 +9,8 @@ test("the skater and its tracks follow the same closed circuit on the ice", () =
   const mobs = new Mobs(false, true);
   for (let frame = 0; frame < 648; frame++) {
     const t = frame / 60;
-    const [u, v] = skatePosition(t);
-    const [a, b] = skatePosition(t + 10.8);
+    const [u, v] = skatePosition(t, lake);
+    const [a, b] = skatePosition(t + 10.8, lake);
     assert.ok(Math.hypot(u - a, v - b) < 1e-10);
     assert.ok(Math.hypot(u, v) < 0.7);
     mobs.contactCount = 0;
@@ -20,7 +20,7 @@ test("the skater and its tracks follow the same closed circuit on the ice", () =
     assert.ok(Math.abs(x - lake.x - u * lake.rx) < 1e-6);
     assert.ok(Math.abs(z - lake.z - v * lake.rz) < 1e-6);
     assert.ok(Math.abs(meadowHeight(x, z) + lift - 0.02 - lake.y) < 1e-6);
-    const [nextU, nextV] = skatePosition(t + 1 / 60);
+    const [nextU, nextV] = skatePosition(t + 1 / 60, lake);
     assert.ok(Math.sin(yaw) * (nextU - u) * lake.rx + Math.cos(yaw) * (nextV - v) * lake.rz > 0);
     assert.deepEqual(mobs.contacts.slice(0, 2), mobs.data.slice(0, 2));
     assert.ok(mobs.data.subarray(0, end * MOB_FLOATS).every(Number.isFinite));

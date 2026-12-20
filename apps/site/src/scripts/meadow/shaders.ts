@@ -383,7 +383,7 @@ void main() {
 
 const LAKE = `
 uniform vec4 uLake;
-uniform float uLakeY;
+uniform vec2 uLakePlane;
 uniform vec4 uBay;
 uniform vec2 uBayPlane;
 
@@ -396,7 +396,8 @@ float bayBank(vec2 p) {
   return length(vec2(min(0.0, p.x), p.y));
 }
 vec2 lakePoint(vec2 p) {
-  return (p - uLake.xy) / uLake.zw;
+  vec2 offset = p - uLake.xy;
+  return vec2(offset.x - offset.y * uLakePlane.y, offset.y) / max(uLake.zw, vec2(0.00001));
 }
 `;
 
@@ -412,7 +413,7 @@ void main() {
   vec2 p = terrainWorld(aUv);
   float h = p.y < 60.0 ? meadowHeight(p) : mix(meadowHeight(p), bakedHeight(uHeightTex, aUv), uHillScale);
   if (uWinter && uLake.z > 0.0) {
-    h = mix(uLakeY, h, smoothstep(1.06, 1.24, length(lakePoint(p))));
+    h = mix(uLakePlane.x, h, smoothstep(1.015, 1.13, length(lakePoint(p))));
     h = mix(uBayPlane.x, h, smoothstep(1.06, 1.24, bayBank(bayPoint(p))));
   }
   vWorld = vec3(p.x, h, p.y);
@@ -441,6 +442,7 @@ vec2 snowTrack(vec3 world) {
 
 const TERRAIN_FS = `${HEADER}${COMMON}${LAKE}
 uniform vec4 uWildlife;
+uniform vec3 uSkatingLane;
 uniform vec4 uSeal;
 uniform vec4 uRipple;
 uniform vec4 uWalk;
@@ -493,8 +495,9 @@ vec3 lakeColor(vec3 snow, vec2 world, vec3 sky, vec3 sun, float shadow) {
     float reflection = length((p - vec2(0.28, 0.32)) * vec2(0.63, 1.35));
     surface += sheen * 0.27 * (1.0 - smoothstep(0.03, 0.26, reflection + 0.05 * chop));
   } else {
-    vec2 lane = p / vec2(0.64, 0.55);
-    vec2 feet = uWildlife.xy / vec2(0.64, 0.55);
+    vec2 center = vec2(0.0, uSkatingLane.z);
+    vec2 lane = (p - center) / uSkatingLane.xy;
+    vec2 feet = (uWildlife.xy - center) / uSkatingLane.xy;
     float behind = mod(atan(lane.x + 0.00001, -lane.y) - atan(feet.x, -feet.y) + 6.283185, 6.283185);
     float cut = abs(abs(length(lane) - 1.0) - 0.048);
     sparkle = (1.0 - smoothstep(0.009, 0.043, cut)) * (0.12 + 0.5 * smoothstep(3.0, 6.2, behind));
@@ -767,9 +770,9 @@ void main() {
     flower = 0.0;
     height *= 0.26 * smoothstep(0.56, 0.77, clump);
     if (uLake.z > 0.0) {
-      float shore = smoothstep(1.06, 1.24, length(lakePoint(root)));
+      float shore = smoothstep(1.015, 1.13, length(lakePoint(root)));
       float coast = smoothstep(1.06, 1.24, bayBank(bayPoint(root)));
-      ground = mix(uLakeY - 0.02, ground, shore);
+      ground = mix(uLakePlane.x - 0.02, ground, shore);
       ground = mix(uBayPlane.x - 0.02, ground, coast);
       height *= shore * coast;
     }

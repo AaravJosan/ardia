@@ -31,13 +31,13 @@ test("winter wildlife fits the foreground with room for both Christmas controls"
       assert.ok(point && Math.abs(point.x) < 1e-6 && Math.abs(point.z - 0.5) < 1e-6);
       assert.equal(lakeContact(bay, eye, [lake.x, lake.y, lake.z]), null);
       const landscape = new PolarLandscape(mobs, width, height, framing);
-      mobs.setLake(lake.x, lake.z, lake.rx, lake.rz);
+      mobs.setLake(lake);
       mobs.step(0, 0);
       const walker = new Wanderer(mobs, width, height, 0, holiday);
       for (let i = 0; i <= 360; i++) {
         const z = walker.start + (walker.end - walker.start) * i / 360;
         const x = walker.xAt(z);
-        assert.ok(Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz) > 1.05);
+        assert.ok(Math.hypot((x - lake.x - (z - lake.z) * (lake.skew ?? 0)) / lake.rx, (z - lake.z) / lake.rz) > 1.05);
       }
       walker.step(mobs, 2);
       const birds = mobs.fill([0, 1, 0], 1);
@@ -76,9 +76,24 @@ test("the skating pond sits under the download buttons with clearance for a jump
     const [u] = transformPoint(view, lake.x, lake.y, lake.z);
     const center = (u + 1) * width / 2;
     assert.ok(center > left && center < left + 283 && center < width * 0.22);
+    const [leftEdge] = transformPoint(view, lake.x - lake.rx, lake.y, lake.z);
+    const [rightEdge] = transformPoint(view, lake.x + lake.rx, lake.y, lake.z);
+    assert.ok(leftEdge <= -1 && (rightEdge + 1) / 2 >= 0.37);
+    assert.equal(lakeContact(lake, [0, CAMERA_HEIGHT, 0], [lake.x + lake.rx * 1.1, lake.y, lake.z]), null);
+    mobs.setLake(lake);
+    mobs.step(0, 0);
+    const family = mobs.footprints();
+    assert.equal(family.length, 2);
+    assert.ok(family.every(bird => bird.x < width * 0.26 && bird.y > height * 0.86));
     for (let i = 0; i < 120; i++) {
-      const [x, z] = skatePosition(i * 10.8 / 120);
-      const [, v] = transformPoint(view, lake.x + x * lake.rx, lake.y + 0.8 * lake.rx, lake.z + z * lake.rz);
+      const [x, z] = skatePosition(i * 10.8 / 120, lake);
+      assert.ok(lake.skaterHeight);
+      const worldX = lake.x + x * lake.rx + (lake.skew ?? 0) * z * lake.rz;
+      const worldZ = lake.z + z * lake.rz;
+      const point = lakeContact(lake, [0, CAMERA_HEIGHT, 0], [worldX, lake.y, worldZ]);
+      assert.ok(point && Math.abs(point.x - x) < 1e-6 && Math.abs(point.z - z) < 1e-6);
+      const [edge, v] = transformPoint(view, worldX - 0.55 * lake.skaterHeight, lake.y + 1.2 * lake.skaterHeight, worldZ);
+      assert.ok(edge > -1);
       assert.ok((1 - v) * height / 2 > bottom + 8, `antler clearance at ${width} × ${height}`);
     }
   }

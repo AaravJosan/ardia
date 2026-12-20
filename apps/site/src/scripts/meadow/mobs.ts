@@ -222,7 +222,7 @@ const COLONY: [Kind, boolean][] = [
   [EMPEROR, true],
   [CHICK, true],
 ];
-const NEAR_PAIR = { adult: [0.525, 0.918], chick: [0.457, 0.89] };
+const NEAR_PAIR = { adult: [0.122, 0.928], chick: [0.196, 0.91] };
 const PHONE_PAIR = { adult: [0.12, 0.752], chick: [0.214, 0.718] };
 const FALL_SECONDS = 0.34;
 const RISE_AT = 0.93;
@@ -589,7 +589,7 @@ export class Mobs {
 
   private readonly reduced: boolean;
   private readonly winter: boolean;
-  private lake?: { x: number; z: number; rx: number; rz: number };
+  private lake?: Lake;
   private bay?: Lake;
   private walker?: Mob;
   private walkerScale = 1;
@@ -628,9 +628,9 @@ export class Mobs {
     return this.unsettled > 0 && this.searchFrames < SEARCH_FRAMES;
   }
 
-  setLake(x: number, z: number, rx: number, rz: number) {
+  setLake(lake: Lake | null) {
     if (!this.winter) return;
-    this.lake = rx > 0 && rz > 0 ? { x, z, rx, rz } : undefined;
+    this.lake = lake ?? undefined;
     this.stale = true;
   }
 
@@ -700,13 +700,14 @@ export class Mobs {
     }
     if (!this.lake) return false;
     const lake = this.lake;
-    const u = (x - lake.x) / lake.rx;
+    const skew = lake.skew ?? 0;
+    const u = (x - lake.x - (z - lake.z) * skew) / lake.rx;
     const v = (z - lake.z) / lake.rz;
-    const dx = (tx - x) / lake.rx;
+    const dx = (tx - x - (tz - z) * skew) / lake.rx;
     const dz = (tz - z) / lake.rz;
     const lengthSquared = dx * dx + dz * dz;
     const t = lengthSquared ? clamp01(-(u * dx + v * dz) / lengthSquared) : 0;
-    return (u + dx * t) ** 2 + (v + dz * t) ** 2 <= 1.04;
+    return (u + dx * t) ** 2 + (v + dz * t) ** 2 <= (lake.skew ? 1.13 ** 2 : 1.04);
   }
 
   setKeepOut(boxes: KeepOut[], column: KeepOut | null) {
@@ -1000,6 +1001,7 @@ export class Mobs {
     if (this.winter && z >= MEADOW_EDGE) return false;
     if (this.onIce(x, z) || !this.frame(kind, x, z)) return false;
     const { left, right, top, bottom } = this.rect;
+    if (this.winter && this.width > 820 && (right > this.width * 0.29 || bottom < this.height * 0.84)) return false;
     if (left < this.width * 0.015 || right > this.width * 0.985 || bottom > this.height * 0.96 || top < this.height * 0.02) return false;
     for (const area of this.keepOut) {
       if (right > area.left - KEEP_OUT_PAD && left < area.right + KEEP_OUT_PAD && bottom > area.top - KEEP_OUT_PAD && top < area.bottom + KEEP_OUT_PAD) return false;
