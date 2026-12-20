@@ -157,7 +157,7 @@ fn build(w: &mut World, case: Case) -> Option<Built> {
     let theirs = if case.target_grouped {
         let id = w
             .act(Action::CreateGroup {
-                tabs: vec![a.clone(), b.clone()],
+                tabs: vec![a.clone(), b],
                 name: "Theirs".into(),
             })
             .group?;
