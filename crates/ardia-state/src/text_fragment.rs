@@ -20,6 +20,8 @@ pub struct SelectionContext {
 const MAX_EXACT_WORDS: usize = 10;
 const RANGE_WORDS: usize = 3;
 const MAX_CONTEXT_WORDS: usize = 5;
+const MAX_RANGE_TERM_WORDS: usize = 20;
+const LOCATE_SLACK: usize = 16;
 
 fn normalize(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -93,6 +95,174 @@ fn non_empty(s: String) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
+fn embed(page: &str, from: usize, chars: &[char], slack: usize) -> Option<(usize, usize)> {
+    let mut matched = 0;
+    let mut skipped = 0;
+    for (offset, c) in page[from..].char_indices() {
+        if c.is_whitespace() {
+            continue;
+        }
+        if c == chars[matched] {
+            matched += 1;
+            if matched == chars.len() {
+                return Some((from + offset + c.len_utf8(), skipped));
+            }
+        } else {
+            skipped += 1;
+            if skipped > slack {
+                return None;
+            }
+        }
+    }
+    None
+}
+
+fn locate(
+    page: &str,
+    blocks: &[String],
+    before_words: &[String],
+    after_words: &[String],
+) -> Option<(usize, usize)> {
+    let chars: Vec<char> = blocks
+        .join(" ")
+        .to_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let anchor = words_of(&blocks[0]).first()?.to_lowercase();
+    let first = anchor.chars().next()?;
+    let slack = LOCATE_SLACK + chars.len() / 8;
+    let starts_in_word = is_word(first);
+    let ends_in_word = is_word(*chars.last()?);
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(offset) = page[from..].find(&anchor) {
+        let at = from + offset;
+        from = at + first.len_utf8();
+        if starts_in_word && page[..at].chars().next_back().is_some_and(is_word) {
+            continue;
+        }
+        let Some((end, skipped)) = embed(page, at, &chars, slack) else {
+            continue;
+        };
+        if ends_in_word && page[end..].chars().next().is_some_and(is_word) {
+            continue;
+        }
+        found.push((skipped, at, end));
+    }
+    let fewest = found.iter().map(|&(skipped, ..)| skipped).min()?;
+    found.retain(|&(skipped, ..)| skipped == fewest);
+    let heard_before = before_words[before_words.len().saturating_sub(RANGE_WORDS)..]
+        .join(" ")
+        .to_lowercase();
+    let heard_after = after_words[..RANGE_WORDS.min(after_words.len())]
+        .join(" ")
+        .to_lowercase();
+    found
+        .iter()
+        .map(|&(_, at, end)| (at, end))
+        .find(|&(at, end)| {
+            page[..at].trim_end().ends_with(&heard_before)
+                && page[end..].trim_start().starts_with(&heard_after)
+        })
+        .or_else(|| found.first().map(|&(_, at, end)| (at, end)))
+}
+
+fn start_match(
+    page: &str,
+    at: usize,
+    context_words: usize,
+    start: &str,
+) -> Option<(Option<String>, usize)> {
+    let lower = start.to_lowercase();
+    if !page[at..].starts_with(&lower) {
+        return None;
+    }
+    let end = at + lower.len();
+    let head = page[..at].trim_end();
+    let words: Vec<&str> = head.split_whitespace().collect();
+    let prefix = words
+        .get(words.len().checked_sub(context_words)?..)?
+        .join(" ");
+    let begin = if context_words == 0 {
+        at
+    } else {
+        head.len() - prefix.len()
+    };
+    (page.find(&page[begin..end]) == Some(begin)).then(|| (non_empty(prefix), end))
+}
+
+fn end_matches(
+    page: &str,
+    from: usize,
+    finish: usize,
+    end: &str,
+    suffix_words: usize,
+) -> Option<Option<String>> {
+    let lower = end.to_lowercase();
+    let begin = finish.checked_sub(lower.len()).filter(|&b| b >= from)?;
+    if !page[..finish].ends_with(&lower) {
+        return None;
+    }
+    let tail = &page[finish..];
+    let trimmed = tail.trim_start();
+    let (stop, suffix) = if suffix_words == 0 {
+        (finish, None)
+    } else {
+        let taken: Vec<&str> = trimmed.split(' ').take(suffix_words).collect();
+        if taken.len() < suffix_words || taken.contains(&"") {
+            return None;
+        }
+        let suffix = taken.join(" ");
+        (
+            finish + (tail.len() - trimmed.len()) + suffix.len(),
+            Some(suffix),
+        )
+    };
+    (page[from..].find(&page[begin..stop]) == Some(begin - from)).then_some(suffix)
+}
+
+fn range_fragment(
+    page: &str,
+    first: &[String],
+    last: &[String],
+    one_block: bool,
+    (at, finish): (usize, usize),
+) -> Option<TextFragment> {
+    let shortest = RANGE_WORDS.min(first.len());
+    let grown = (shortest..=first.len().min(MAX_RANGE_TERM_WORDS)).map(|n| (0, n));
+    let with_context = (1..=MAX_CONTEXT_WORDS).map(|context_words| (context_words, shortest));
+    for (context_words, n) in grown.chain(with_context) {
+        let start = first[..n].join(" ");
+        let Some((prefix, from)) = start_match(page, at, context_words, &start) else {
+            continue;
+        };
+        let room = if one_block {
+            first.len() - n
+        } else {
+            last.len()
+        };
+        let shortest_end = RANGE_WORDS.min(room).max(1);
+        let grown_ends = (shortest_end..=room.min(MAX_RANGE_TERM_WORDS)).map(|m| (m, 0));
+        let with_suffix = (1..=MAX_CONTEXT_WORDS).map(|suffix_words| (shortest_end, suffix_words));
+        for (m, suffix_words) in grown_ends.chain(with_suffix) {
+            if m > room {
+                continue;
+            }
+            let end = last[last.len() - m..].join(" ");
+            if let Some(suffix) = end_matches(page, from, finish, &end, suffix_words) {
+                return Some(TextFragment {
+                    prefix,
+                    start,
+                    end: Some(end),
+                    suffix,
+                });
+            }
+        }
+    }
+    None
+}
+
 pub fn choose_text_fragment(context: &SelectionContext) -> Option<TextFragment> {
     let SelectionContext {
         selected,
@@ -140,32 +310,14 @@ pub fn choose_text_fragment(context: &SelectionContext) -> Option<TextFragment> 
             n += 1;
         }
     }
-    let first = words_of(&blocks[0]);
-    let last = words_of(&blocks[blocks.len() - 1]);
-    let most = if blocks.len() == 1 {
-        all.len() / 2
-    } else {
-        first.len().min(last.len())
-    };
-    let mut n = RANGE_WORDS.min(most);
-    while n < most && is_repeated(&first[..n].join(" ")) {
-        n += 1;
-    }
-    let start = first[..n].join(" ");
-    let end = last[last.len() - n..].join(" ");
-    if !is_repeated(&start) || before_words.is_empty() {
-        return Some(TextFragment {
-            start,
-            end: Some(end),
-            ..TextFragment::default()
-        });
-    }
-    Some(TextFragment {
-        prefix: Some(before_words[before_words.len().saturating_sub(RANGE_WORDS)..].join(" ")),
-        start,
-        end: Some(end),
-        suffix: None,
-    })
+    let target = locate(&page, &blocks, &before_words, &after_words)?;
+    range_fragment(
+        &page,
+        &words_of(&blocks[0]),
+        &words_of(&blocks[blocks.len() - 1]),
+        blocks.len() == 1,
+        target,
+    )
 }
 
 fn encode_term(s: &str) -> String {
@@ -356,6 +508,183 @@ mod tests {
         assert_eq!(picked.start, "w0 w1 w2");
         assert_eq!(picked.end.as_deref(), Some("w17 w18 w19"));
         assert_eq!(picked.prefix, None);
+    }
+
+    const SUMMARY: &str = "The terms Internet and World Wide Web are often used without much distinction. However, the two terms do not mean the same thing.";
+    const DETAIL: &str = "The Internet is a global system of interconnected computer networks. In contrast, the World Wide Web";
+
+    fn article() -> String {
+        format!(
+            "Contents\n(Top)\nHistory\nFunction\nWWW prefix\nLinking\n\n\
+             World Wide Web\n\nThe World Wide Web is an information system.\n\n\
+             History\n\nThe web was invented at CERN in 1989.\n\n\
+             Function\n\n{SUMMARY} {DETAIL} is a global collection of documents and other resources, \
+             linked by hyperlinks and URIs.\n\nWWW prefix\n\nThe prefix www is not required."
+        )
+    }
+
+    fn span_of(page: &str, selected: &str) -> (usize, usize) {
+        let page = normalize(page).to_lowercase();
+        let selected = normalize(selected).to_lowercase();
+        let at = page.find(&selected).expect("the selection is on the page");
+        (at, at + selected.len())
+    }
+
+    fn highlighted(page: &str, fragment: &TextFragment) -> Option<(usize, usize)> {
+        let page = normalize(page).to_lowercase();
+        let start = fragment.start.to_lowercase();
+        let lead = fragment
+            .prefix
+            .as_deref()
+            .map(|prefix| format!("{} ", prefix.to_lowercase()))
+            .unwrap_or_default();
+        let at = page.find(&format!("{lead}{start}"))? + lead.len();
+        let from = at + start.len();
+        let Some(end) = fragment.end.as_deref().map(str::to_lowercase) else {
+            return Some((at, from));
+        };
+        let closed = match fragment.suffix.as_deref() {
+            Some(suffix) => format!("{end} {}", suffix.to_lowercase()),
+            None => end.clone(),
+        };
+        Some((at, from + page[from..].find(&closed)? + end.len()))
+    }
+
+    #[test]
+    fn a_range_whose_end_words_repeat_inside_it_ends_where_the_selection_ends() {
+        let page = article();
+        let selected = format!("{SUMMARY} {DETAIL}");
+        let after = " is a global collection of documents and other resources, linked by hyperlinks and URIs.";
+        let fragment =
+            choose_text_fragment(&context(&selected, "", after, &page)).expect("fragment");
+        assert_eq!(
+            highlighted(&page, &fragment),
+            Some(span_of(&page, &selected)),
+            "{fragment:?}"
+        );
+    }
+
+    #[test]
+    fn a_heading_and_its_paragraph_are_found_where_the_heading_repeats_in_the_contents() {
+        let page = article();
+        let selected = format!("Function\n{SUMMARY}");
+        let after = format!(" {DETAIL} is a global collection of documents and other resources.");
+        let fragment =
+            choose_text_fragment(&context(&selected, "", &after, &page)).expect("fragment");
+        assert_eq!(
+            highlighted(&page, &fragment),
+            Some(span_of(&page, &selected)),
+            "{fragment:?}"
+        );
+    }
+
+    #[test]
+    fn text_the_page_shows_between_the_selected_blocks_does_not_hide_the_selection() {
+        let page = article().replace("Function\n\nThe terms", "Function\n[edit]\n\nThe terms");
+        let selected = format!("Function\n{SUMMARY}");
+        let fragment = choose_text_fragment(&context(&selected, "", " The Internet", &page))
+            .expect("fragment");
+        let lowered = normalize(&page).to_lowercase();
+        let (at, end) = highlighted(&page, &fragment).expect("a match");
+        assert_eq!(Some(at), lowered.rfind("function"), "{fragment:?}");
+        assert!(
+            lowered[at..end].ends_with("the same thing."),
+            "{fragment:?}"
+        );
+    }
+
+    #[test]
+    fn a_last_block_that_repeats_inside_the_selection_takes_the_words_after_it() {
+        let lead: Vec<String> = (0..12).map(|n| format!("s{n}")).collect();
+        let selected = format!("{} x {}\nx", lead[..10].join(" "), lead[10..].join(" "));
+        let page = format!("{selected}\ntail words here");
+        let fragment = choose_text_fragment(&context(&selected, "", "", &page)).expect("fragment");
+        assert_eq!(fragment.suffix.as_deref(), Some("tail"), "{fragment:?}");
+        assert_eq!(
+            highlighted(&page, &fragment),
+            Some(span_of(&page, &selected)),
+            "{fragment:?}"
+        );
+    }
+
+    #[test]
+    fn a_range_that_appears_twice_takes_context_to_name_the_second() {
+        let words: Vec<String> = (0..14).map(|n| format!("w{n}")).collect();
+        let selected = words.join(" ");
+        let page = format!("alpha beta gamma {selected} delta omega {selected} sigma tau");
+        let fragment =
+            choose_text_fragment(&context(&selected, "delta omega ", " sigma tau", &page))
+                .expect("fragment");
+        let second = normalize(&page).rfind(&selected).unwrap();
+        assert_eq!(
+            highlighted(&page, &fragment),
+            Some((second, second + selected.len())),
+            "{fragment:?}"
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn a_range_link_highlights_exactly_the_selection_or_nothing(
+            words in proptest::collection::vec(("[a-c]{1,2}", any::<bool>()), 14..50),
+            from in any::<prop::sample::Index>(),
+            length in any::<prop::sample::Index>(),
+        ) {
+            let count = words.len();
+            let first = from.index(count - 11);
+            let last = first + 11 + length.index(count - first - 10);
+            let join = |range: std::ops::Range<usize>| {
+                let mut text = String::new();
+                for i in range.clone() {
+                    text.push_str(&words[i].0);
+                    if i + 1 < range.end {
+                        text.push(if words[i].1 { '\n' } else { ' ' });
+                    }
+                }
+                text
+            };
+            let mut before = String::new();
+            for i in (0..first).rev().take_while(|&i| !words[i].1) {
+                before = format!("{} {before}", words[i].0);
+            }
+            let mut after = String::new();
+            for i in last..count {
+                after.push_str(&format!(" {}", words[i].0));
+                if words[i].1 {
+                    break;
+                }
+            }
+            let page = join(0..count);
+            let selected = join(first..last);
+            let ctx = context(&selected, &before, &after, &page);
+            if let Some(fragment) = choose_text_fragment(&ctx) {
+                let text = normalize(&page).to_lowercase();
+                let found = highlighted(&page, &fragment);
+                prop_assert!(
+                    found.is_some_and(|(at, end)| text[at..end] == normalize(&selected).to_lowercase()),
+                    "{fragment:?} for {selected:?} in {page:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_selection_the_page_text_does_not_hold_gets_no_fragment() {
+        let selected = (0..14)
+            .map(|n| format!("w{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(
+            choose_text_fragment(&context(&selected, "", "", "something else entirely")),
+            None
+        );
+        assert_eq!(
+            link_to_selection(
+                "https://x.example/a",
+                &context(&selected, "", "", "something else entirely")
+            ),
+            None
+        );
     }
 
     #[test]

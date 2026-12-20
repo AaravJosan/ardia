@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chooseTextFragment, type SelectionContext } from "./textFragment.ts";
+
+type Fragment = NonNullable<ReturnType<typeof chooseTextFragment>>;
+
+const SUMMARY =
+  "The terms Internet and World Wide Web are often used without much distinction. However, the two terms do not mean the same thing.";
+const DETAIL = "The Internet is a global system of interconnected computer networks. In contrast, the World Wide Web";
+
+const article = () =>
+  "Contents\n(Top)\nHistory\nFunction\nWWW prefix\nLinking\n\n" +
+  "World Wide Web\n\nThe World Wide Web is an information system.\n\n" +
+  "History\n\nThe web was invented at CERN in 1989.\n\n" +
+  `Function\n\n${SUMMARY} ${DETAIL} is a global collection of documents and other resources, ` +
+  "linked by hyperlinks and URIs.\n\nWWW prefix\n\nThe prefix www is not required.";
+
+const lowered = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+function spanOf(page: string, selected: string): [number, number] {
+  const at = lowered(page).indexOf(lowered(selected));
+  assert.notEqual(at, -1, "the selection is on the page");
+  return [at, at + lowered(selected).length];
+}
+
+function highlighted(page: string, { prefix, start, end, suffix }: Fragment): [number, number] | null {
+  const text = lowered(page);
+  const lead = prefix ? `${prefix.toLowerCase()} ` : "";
+  const found = text.indexOf(`${lead}${start.toLowerCase()}`);
+  if (found === -1) return null;
+  const at = found + lead.length;
+  const from = at + start.length;
+  if (!end) return [at, from];
+  const last = text.indexOf(`${end.toLowerCase()}${suffix ? ` ${suffix.toLowerCase()}` : ""}`, from);
+  return last === -1 ? null : [at, last + end.length];
+}
+
+const context = (selected: string, before: string, after: string, pageText: string): SelectionContext => ({
+  selected,
+  before,
+  after,
+  pageText,
+});
+
+test("a range whose end words repeat inside it ends where the selection ends", () => {
+  const page = article();
+  const selected = `${SUMMARY} ${DETAIL}`;
+  const after = " is a global collection of documents and other resources, linked by hyperlinks and URIs.";
+  const fragment = chooseTextFragment(context(selected, "", after, page));
+  assert.ok(fragment);
+  assert.deepEqual(highlighted(page, fragment), spanOf(page, selected), JSON.stringify(fragment));
+});
+
+test("a heading and its paragraph are found where the heading repeats in the contents", () => {
+  const page = article();
+  const selected = `Function\n${SUMMARY}`;
+  const after = ` ${DETAIL} is a global collection of documents and other resources.`;
+  const fragment = chooseTextFragment(context(selected, "", after, page));
+  assert.ok(fragment);
+  assert.deepEqual(highlighted(page, fragment), spanOf(page, selected), JSON.stringify(fragment));
+});
+
+test("text the page shows between the selected blocks does not hide the selection", () => {
+  const page = article().replace("Function\n\nThe terms", "Function\n[edit]\n\nThe terms");
+  const selected = `Function\n${SUMMARY}`;
+  const fragment = chooseTextFragment(context(selected, "", " The Internet", page));
+  assert.ok(fragment);
+  const found = highlighted(page, fragment);
+  assert.ok(found, JSON.stringify(fragment));
+  assert.equal(found[0], lowered(page).lastIndexOf("function"), JSON.stringify(fragment));
+  assert.ok(lowered(page).slice(found[0], found[1]).endsWith("the same thing."), JSON.stringify(fragment));
+});
+
+test("a last block that repeats inside the selection takes the words after it", () => {
+  const lead = Array.from({ length: 12 }, (_, n) => `s${n}`);
+  const selected = `${lead.slice(0, 10).join(" ")} x ${lead.slice(10).join(" ")}\nx`;
+  const page = `${selected}\ntail words here`;
+  const fragment = chooseTextFragment(context(selected, "", "", page));
+  assert.ok(fragment);
+  assert.equal(fragment.suffix, "tail");
+  assert.deepEqual(highlighted(page, fragment), spanOf(page, selected), JSON.stringify(fragment));
+});
+
+test("a range that appears twice takes context to name the second", () => {
+  const selected = Array.from({ length: 14 }, (_, n) => `w${n}`).join(" ");
+  const page = `alpha beta gamma ${selected} delta omega ${selected} sigma tau`;
+  const fragment = chooseTextFragment(context(selected, "delta omega ", " sigma tau", page));
+  assert.ok(fragment);
+  const second = page.lastIndexOf(selected);
+  assert.deepEqual(highlighted(page, fragment), [second, second + selected.length], JSON.stringify(fragment));
+});
+
+test("a selection the page text does not hold gets no fragment", () => {
+  const selected = Array.from({ length: 14 }, (_, n) => `w${n}`).join(" ");
+  assert.equal(chooseTextFragment(context(selected, "", "", "something else entirely")), null);
+});
+
+test("a long selection becomes a range of its first and last three words", () => {
+  const selected = Array.from({ length: 20 }, (_, n) => `w${n}`).join(" ");
+  assert.deepEqual(chooseTextFragment(context(selected, "", "", selected)), {
+    start: "w0 w1 w2",
+    end: "w17 w18 w19",
+  });
+});
+
+test("a range link highlights exactly the selection or nothing, across repeating pages", () => {
+  let seed = 987654321;
+  const random = (limit: number) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed >>> 8) % limit;
+  };
+  const vocabulary = ["a", "b", "c", "aa", "ab", "ac", "ba", "bb", "bc", "ca", "cb", "cc"];
+  for (let run = 0; run < 3000; run++) {
+    const count = 14 + random(36);
+    const words = Array.from({ length: count }, () => ({ word: vocabulary[random(12)]!, breaks: random(5) === 0 }));
+    const first = random(count - 11);
+    const last = first + 11 + random(count - first - 10);
+    const join = (from: number, to: number) =>
+      words
+        .slice(from, to)
+        .map(({ word, breaks }, i) => word + (from + i + 1 < to ? (breaks ? "\n" : " ") : ""))
+        .join("");
+    let before = "";
+    for (let i = first - 1; i >= 0 && !words[i]!.breaks; i--) before = `${words[i]!.word} ${before}`;
+    let after = "";
+    for (let i = last; i < count; i++) {
+      after += ` ${words[i]!.word}`;
+      if (words[i]!.breaks) break;
+    }
+    const page = join(0, count);
+    const selected = join(first, last);
+    const fragment = chooseTextFragment(context(selected, before, after, page));
+    if (!fragment) continue;
+    const found = highlighted(page, fragment);
+    assert.ok(found, JSON.stringify({ fragment, selected, page }));
+    assert.equal(lowered(page).slice(found[0], found[1]), lowered(selected), JSON.stringify({ fragment, selected, page }));
+  }
+});

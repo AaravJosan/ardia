@@ -4541,6 +4541,8 @@ __define("packages/core/src/textFragment.ts", function (exports, __require) {
 const MAX_EXACT_WORDS = 10;
 const RANGE_WORDS = 3;
 const MAX_CONTEXT_WORDS = 5;
+const MAX_RANGE_TERM_WORDS = 20;
+const LOCATE_SLACK = 16;
 
 const normalize = (s        ) => s.replace(/\s+/g, " ").trim();
 const wordsOf = (s        ) => normalize(s).split(" ").filter(Boolean);
@@ -4553,6 +4555,7 @@ function hasMultipleMatches(haystack        , needle        )          {
 
 const WORD_END = /[\p{L}\p{N}_]+$/u;
 const WORD_START = /^[\p{L}\p{N}_]+/u;
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
 
 function toWordBoundaries({ selected, before, after, pageText }                  )                   {
   const head = WORD_START.test(selected) ? (WORD_END.exec(before)?.[0] ?? "") : "";
@@ -4586,15 +4589,116 @@ function chooseTextFragment(context                  )                      {
         return { ...(prefix && { prefix }), start, ...(suffix && { suffix }) };
     }
   }
-  const first = wordsOf(blocks[0] );
-  const last = wordsOf(blocks[blocks.length - 1] );
-  const most = blocks.length === 1 ? Math.floor(all.length / 2) : Math.min(first.length, last.length);
-  let n = Math.min(RANGE_WORDS, most);
-  while (n < most && isRepeated(first.slice(0, n).join(" "))) n++;
-  const start = first.slice(0, n).join(" ");
-  const end = last.slice(-n).join(" ");
-  if (!isRepeated(start) || !beforeWords.length) return { start, end };
-  return { prefix: beforeWords.slice(-RANGE_WORDS).join(" "), start, end };
+  const target = locate(page, blocks, beforeWords, afterWords);
+  return target && rangeFragment(page, wordsOf(blocks[0] ), wordsOf(blocks[blocks.length - 1] ), blocks.length === 1, target);
+}
+
+const isWord = (char        ) => char !== "" && WORD_CHAR.test(char);
+const charBefore = (text        , at        ) => [...text.slice(Math.max(0, at - 2), at)].pop() ?? "";
+const charAfter = (text        , at        ) => (at < text.length ? String.fromCodePoint(text.codePointAt(at) ) : "");
+
+function embed(page        , from        , chars        , slack        )                                        {
+  let matched = 0;
+  let skipped = 0;
+  for (let i = from; i < page.length; i++) {
+    const char = page[i] ;
+    if (char === " ") continue;
+    if (char === chars[matched]) {
+      if (++matched === chars.length) return [i + 1, skipped];
+    } else if (++skipped > slack) return null;
+  }
+  return null;
+}
+
+function locate(page        , blocks          , beforeWords          , afterWords          )                          {
+  const chars = blocks.join(" ").toLowerCase().replace(/\s+/g, "");
+  const anchor = wordsOf(blocks[0] )[0]?.toLowerCase();
+  if (!anchor || !chars) return null;
+  const slack = LOCATE_SLACK + Math.floor(chars.length / 8);
+  const startsInWord = isWord([...anchor][0] );
+  const endsInWord = isWord([...chars].pop() );
+  const found                                               = [];
+  for (let at = page.indexOf(anchor); at !== -1; at = page.indexOf(anchor, at + 1)) {
+    if (startsInWord && isWord(charBefore(page, at))) continue;
+    const embedded = embed(page, at, chars, slack);
+    if (!embedded || (endsInWord && isWord(charAfter(page, embedded[0])))) continue;
+    found.push([embedded[1], at, embedded[0]]);
+  }
+  const fewest = found.reduce((least, [skipped]) => Math.min(least, skipped), Infinity);
+  const best = found.filter(([skipped]) => skipped === fewest).map(([, at, end])                   => [at, end]);
+  const heardBefore = beforeWords.slice(-RANGE_WORDS).join(" ").toLowerCase();
+  const heardAfter = afterWords.slice(0, RANGE_WORDS).join(" ").toLowerCase();
+  const fits = ([at, end]                  ) =>
+    page.slice(0, at).trimEnd().endsWith(heardBefore) && page.slice(end).trimStart().startsWith(heardAfter);
+  return best.find(fits) ?? best[0] ?? null;
+}
+
+function startMatch(page        , at        , contextWords        , start        )                                                     {
+  const lower = start.toLowerCase();
+  if (!page.startsWith(lower, at)) return null;
+  const end = at + lower.length;
+  const head = page.slice(0, at).trimEnd();
+  let begin = at;
+  let prefix                    ;
+  if (contextWords) {
+    let limit = head.length;
+    for (let n = 0; n < contextWords; n++) {
+      if (limit <= 0) return null;
+      const space = head.lastIndexOf(" ", limit - 1);
+      begin = space + 1;
+      limit = space;
+    }
+    prefix = head.slice(begin);
+  }
+  return page.indexOf(page.slice(begin, end)) === begin ? { prefix, end } : null;
+}
+
+function endMatches(page        , from        , finish        , end        , suffixWords        )                                        {
+  const lower = end.toLowerCase();
+  const begin = finish - lower.length;
+  if (begin < from || !page.startsWith(lower, begin)) return null;
+  let stop = finish;
+  let suffix                    ;
+  if (suffixWords) {
+    const tail = page.slice(finish);
+    const trimmed = tail.trimStart();
+    const taken = trimmed.split(" ", suffixWords);
+    if (taken.length < suffixWords || taken.includes("")) return null;
+    suffix = taken.join(" ");
+    stop = finish + (tail.length - trimmed.length) + suffix.length;
+  }
+  return page.indexOf(page.slice(begin, stop), from) === begin ? { suffix } : null;
+}
+
+function rangeFragment(
+  page        ,
+  first          ,
+  last          ,
+  oneBlock         ,
+  [at, finish]                  ,
+)                      {
+  const shortest = Math.min(RANGE_WORDS, first.length);
+  const tries                     = [];
+  for (let n = shortest; n <= Math.min(first.length, MAX_RANGE_TERM_WORDS); n++) tries.push([0, n]);
+  for (let contextWords = 1; contextWords <= MAX_CONTEXT_WORDS; contextWords++) tries.push([contextWords, shortest]);
+  for (const [contextWords, n] of tries) {
+    const start = first.slice(0, n).join(" ");
+    const matched = startMatch(page, at, contextWords, start);
+    if (!matched) continue;
+    const room = oneBlock ? first.length - n : last.length;
+    const shortestEnd = Math.max(1, Math.min(RANGE_WORDS, room));
+    const ends                     = [];
+    for (let m = shortestEnd; m <= Math.min(room, MAX_RANGE_TERM_WORDS); m++) ends.push([m, 0]);
+    for (let suffixWords = 1; suffixWords <= MAX_CONTEXT_WORDS; suffixWords++) ends.push([shortestEnd, suffixWords]);
+    for (const [m, suffixWords] of ends) {
+      if (m > room) continue;
+      const end = last.slice(-m).join(" ");
+      const closed = endMatches(page, matched.end, finish, end, suffixWords);
+      if (closed)
+        return { ...(matched.prefix && { prefix: matched.prefix }), start, end, ...(closed.suffix && { suffix: closed.suffix }) };
+    }
+  }
+  return null;
 }
 
 const encodeTerm = (s        ) => encodeURIComponent(s).replace(/-/g, "%2D");
