@@ -97,7 +97,7 @@ const linuxInstallCommand = "sudo ardia/install.sh";
         </header>
 
         <ul class="platforms" role="list" aria-label="Available platforms">
-          <li class="platform" data-platform="mac">
+          <li class="platform" id="macos" data-platform="mac">
             <div class="platform-body">
               <div class="platform-top">
                 <div class="platform-title">
@@ -456,6 +456,7 @@ const linuxInstallCommand = "sudo ardia/install.sh";
     list-style: none;
   }
   .platform {
+    scroll-margin-top: 88px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;

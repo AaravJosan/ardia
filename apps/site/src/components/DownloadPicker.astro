@@ -64,7 +64,7 @@ const downloads = pagePath("downloads");
 </div>
 
 <script>
-  import { builds, desktopSelection, systems, type DesktopOS } from "../data/desktopDownloads";
+  import { builds, desktopSelection, selectedBuild, systems, type DesktopOS } from "../data/desktopDownloads";
 
   const root = document.documentElement;
   for (const picker of document.querySelectorAll<HTMLElement>("[data-download-picker]")) {
@@ -83,8 +83,8 @@ const downloads = pagePath("downloads");
     function render() {
       const os = choice.platform;
       const index = choice.indices[os];
-      const build = builds[os][index];
-      const alternate = builds[os][1 - index];
+      const build = selectedBuild(choice);
+      const alternate = builds[os][index < 0 ? 0 : 1 - index];
       const preview = build.version.includes("-nightly.");
       const device = systems[os] + " " + (build.label === "Silicon" ? "Apple Silicon" : build.label);
       const target = device + (preview ? " Nightly" : "");
@@ -96,10 +96,14 @@ const downloads = pagePath("downloads");
       toggle.disabled = !alternate;
       toggle.dataset.position = String(index);
       toggle.title = alternate ? "Switch to " + alternate.label : "Only " + build.label + " available";
-      toggle.setAttribute("aria-label", build.label + " processor. " + toggle.title);
+      toggle.setAttribute("aria-label", build.arch ? build.label + " processor. " + toggle.title : "Choose a Mac chip. Switch to Apple Silicon");
       main.href = build.href;
-      main.setAttribute("aria-label", "Download Ardia for " + target);
-      Object.assign(main.dataset, { track: "download_clicked", trackLocation: "hero", trackPlatform: os, trackArch: build.arch, trackVersion: build.version });
+      main.setAttribute("aria-label", build.arch ? "Download Ardia for " + target : "Choose a Mac download");
+      for (const link of [main, nightly]) {
+        if (build.arch) link.dataset.track = "download_clicked";
+        else delete link.dataset.track;
+      }
+      Object.assign(main.dataset, { trackLocation: "hero", trackPlatform: os, trackArch: build.arch, trackVersion: build.version });
       if (preview) main.dataset.trackChannel = "nightly";
       else delete main.dataset.trackChannel;
       nightly.hidden = !build.nightly;
@@ -107,11 +111,11 @@ const downloads = pagePath("downloads");
       version.textContent = preview ? "Nightly build" : "v" + build.version;
       if (build.nightly) {
         nightly.href = build.nightly;
-        nightly.setAttribute("aria-label", "Get Nightly for " + device);
+        nightly.setAttribute("aria-label", build.arch ? "Get Nightly for " + device : "Choose a Mac nightly download");
         nightly.dataset.trackPlatform = os;
         nightly.dataset.trackArch = build.arch;
       } else nightly.removeAttribute("href");
-      selection.textContent = target;
+      selection.textContent = build.arch ? target : "Choose Apple Silicon or Intel";
     }
 
     const detection = new MutationObserver(() => {
@@ -147,7 +151,7 @@ const downloads = pagePath("downloads");
     });
     toggle.addEventListener("click", () => {
       detection.disconnect();
-      choice.indices[choice.platform] = 1 - choice.indices[choice.platform];
+      choice.indices[choice.platform] = (choice.indices[choice.platform] + 1) % builds[choice.platform].length;
       render();
     });
     render();
@@ -313,6 +317,7 @@ const downloads = pagePath("downloads");
     border-radius: 50%;
     transition: transform var(--duration) var(--ease-out);
   }
+  .arch[data-position="-1"] .switch::before { transform: translateY(5.5px); }
   .arch[data-position="1"] .switch::before { transform: translateY(11px); }
   .arch:disabled { cursor: default; }
   .arch:enabled:active .switch::before { scale: 0.85; }

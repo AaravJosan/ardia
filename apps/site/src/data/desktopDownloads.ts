@@ -1,3 +1,4 @@
+import { pagePath } from "./site.ts";
 import {
   DMG, INTEL_DMG, INTEL_VERSION, LINUX_TARBALL, LINUX_VERSION, NIGHTLY, NIGHTLY_INTEL,
   VERSION, WINDOWS_SETUP, WINDOWS_VERSION,
@@ -29,9 +30,16 @@ export const builds: Record<DesktopOS, Build[]> = {
 export function desktopSelection(os?: string, arch?: string): { platform: DesktopOS; indices: Record<DesktopOS, number> } {
   const platform = os === "windows" || os === "linux" ? os : "mac";
   const indices = {
-    mac: Number(os === "mac" && arch === "x86" && builds.mac.length > 1),
+    mac: os !== "mac" || arch === "arm" ? 0 : arch === "x86" && builds.mac.length > 1 ? 1 : -1,
     windows: Number(os === "windows" && arch === "arm"),
     linux: 0,
   };
   return { platform, indices };
+}
+
+export function selectedBuild({ platform, indices }: ReturnType<typeof desktopSelection>): Build {
+  const index = indices[platform];
+  if (index >= 0) return builds[platform][index];
+  const href = pagePath("downloads") + "#macos";
+  return { label: "Chip", arch: "", href, nightly: href, version: VERSION };
 }
