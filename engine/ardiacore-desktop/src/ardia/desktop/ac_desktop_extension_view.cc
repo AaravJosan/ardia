@@ -221,13 +221,35 @@ gfx::NativeView DesktopExtensionView::GetNativeView() {
 void DesktopExtensionView::ResizeDueToAutoResize(
     content::WebContents* web_contents,
     const gfx::Size& new_size) {
-  if (kind_ != DesktopExtensionViewKind::kPopup || new_size == preferred_size_) {
+  if (kind_ != DesktopExtensionViewKind::kPopup ||
+      !report_.Take(new_size.width(), new_size.height(), ContentScale())) {
     return;
   }
-  preferred_size_ = new_size;
   if (resized_) {
     resized_.Run(new_size);
   }
+}
+
+void DesktopExtensionView::RefreshContentScale() {
+  if (kind_ != DesktopExtensionViewKind::kPopup ||
+      !report_.Rescale(ContentScale())) {
+    return;
+  }
+  if (resized_) {
+    resized_.Run(gfx::Size(report_.width(), report_.height()));
+  }
+}
+
+void DesktopExtensionView::OnDisplayMetricsChanged(
+    const display::Display& display,
+    uint32_t changed_metrics) {
+  if (!(changed_metrics &
+        display::DisplayObserver::DISPLAY_METRIC_DEVICE_SCALE_FACTOR)) {
+    return;
+  }
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&DesktopExtensionView::RefreshContentScale,
+                                weak_factory_.GetWeakPtr()));
 }
 
 void DesktopExtensionView::RenderFrameCreated(

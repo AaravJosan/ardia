@@ -32,6 +32,23 @@ void TestATopLevelViewKeepsChromiumsOwnActivation() {
   }
 }
 
+void TestAMovedOrResizedViewRefreshesItsScale() {
+  assert(RefreshesScaleOn(kWindowPosChanged));
+  for (unsigned message : {kSetFocus, kKillFocus, kMouseMove, kLeftButtonDown,
+                           kKeyDown, 0u}) {
+    assert(!RefreshesScaleOn(message));
+  }
+}
+
+void TestTheLimitIsRecomputedWhenChromiumsScaleChanges() {
+  const int at_one = PopupMaxWidth(1200, 1.0, 1.0);
+  const int at_two = PopupMaxWidth(1200, 1.0, 2.0);
+  assert(at_one == kPopupMaxWidth);
+  assert(at_two == 592);
+  assert(at_two != at_one);
+  assert(PopupMaxWidth(1200, 2.0, 2.0) == 584);
+}
+
 void TestAPressTakesFocusOnlyForAChildViewWithoutIt() {
   assert(TakesFocusOnPress(true, false));
   assert(!TakesFocusOnPress(true, true));
@@ -87,6 +104,8 @@ int main() {
   TestThePopupNeverOutgrowsChromesLimits();
   TestAnUnknownWindowKeepsTheDefaultLimit();
   TestTheLimitFollowsTheScaleChromiumDrawsThePopupAt();
+  TestAMovedOrResizedViewRefreshesItsScale();
+  TestTheLimitIsRecomputedWhenChromiumsScaleChanges();
   TestAnUnknownContentScaleFallsBackToTheWindowScale();
   std::cout << "extension_view_policy_test: all assertions passed\n";
   return 0;

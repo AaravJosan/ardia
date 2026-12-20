@@ -177,6 +177,7 @@ void MakeBareExtensionView(HWND window) {
 
 static_assert(extension_view_policy::kSetFocus == WM_SETFOCUS);
 static_assert(extension_view_policy::kKillFocus == WM_KILLFOCUS);
+static_assert(extension_view_policy::kWindowPosChanged == WM_WINDOWPOSCHANGED);
 
 bool HostedAsChild(HWND window) {
   return (::GetWindowLongPtrW(window, GWL_STYLE) & WS_CHILD) != 0;
@@ -195,6 +196,9 @@ LRESULT CALLBACK ExtensionViewProcedure(HWND window,
   const extension_view_policy::Step step =
       extension_view_policy::StepFor(message, HostedAsChild(window));
   const LRESULT result = ::DefSubclassProc(window, message, w_param, l_param);
+  if (extension_view_policy::RefreshesScaleOn(message)) {
+    Host::Get()->ExtensionViewPlaced(window);
+  }
   if (step == extension_view_policy::Step::kActivate ||
       step == extension_view_policy::Step::kDeactivate) {
     Host::Get()->ExtensionViewFocusChanged(
@@ -1322,8 +1326,10 @@ void Host::ExtensionViewResized(const std::string& key, const gfx::Size& size) {
   if (found == extension_views_.end() || !found->second.view) {
     return;
   }
-  Emit("bridge", ardia::desktop::PreferredSizeEvent(
-                     key, size, found->second.view->ContentScale()));
+  ardia::desktop::DesktopExtensionView& view = *found->second.view;
+  view.SetMaximumWidth(PopupMaxWidthIn(found->second.parent, view));
+  Emit("bridge",
+       ardia::desktop::PreferredSizeEvent(key, size, view.ContentScale()));
 }
 
 void Host::ExtensionViewClosed(const std::string& key) {
@@ -1364,11 +1370,32 @@ void Host::ExtensionViewFocusChanged(HWND window, bool focused) {
   }
 }
 
+void Host::ExtensionViewPlaced(HWND window) {
+  for (const auto& entry : extension_views_) {
+    if (entry.second.view &&
+        WindowOfNative(entry.second.view->native_window()) == window) {
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(&Host::RefreshExtensionViewScales,
+                                    weak_factory_.GetWeakPtr(),
+                                    entry.second.parent));
+      return;
+    }
+  }
+}
+
 void Host::FitExtensionViewsTo(HWND parent) {
+  RefreshExtensionViewScales(parent);
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&Host::RefreshExtensionViewScales,
+                                weak_factory_.GetWeakPtr(), parent));
+}
+
+void Host::RefreshExtensionViewScales(HWND parent) {
   for (auto& entry : extension_views_) {
     if (entry.second.parent == parent && entry.second.view) {
       entry.second.view->SetMaximumWidth(
           PopupMaxWidthIn(parent, *entry.second.view));
+      entry.second.view->RefreshContentScale();
     }
   }
 }

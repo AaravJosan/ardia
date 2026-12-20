@@ -155,7 +155,9 @@ class Host : public TabStripModelObserver,
   void NoteExtensionViewBrowser(Browser* browser);
   void ExtensionViewResized(const std::string& key, const gfx::Size& size);
   void ExtensionViewClosed(const std::string& key);
+  void ExtensionViewPlaced(HWND window);
   void FitExtensionViewsTo(HWND parent);
+  void RefreshExtensionViewScales(HWND parent);
   void CloseExtensionViewsOf(HWND parent);
   void DispatchEngineOp(const base::DictValue& args, ValueReply reply);
   static void ReadClipboardText(ValueReply reply);

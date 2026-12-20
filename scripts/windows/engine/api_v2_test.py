@@ -140,7 +140,18 @@ class WindowsApiV2Tests(unittest.TestCase):
         moved = method_body(self.host, 'void Host::ParentMoved(')
         self.assertIn('FitExtensionViewsTo(parent)', moved)
         fit = method_body(self.host, 'void Host::FitExtensionViewsTo(')
-        self.assertIn('PopupMaxWidthIn(parent, *entry.second.view)', fit)
+        self.assertIn('RefreshExtensionViewScales(parent);', fit)
+        self.assertIn('base::BindOnce(&Host::RefreshExtensionViewScales', fit)
+        refresh = method_body(self.host, 'void Host::RefreshExtensionViewScales(')
+        self.assertLess(refresh.index('PopupMaxWidthIn(parent, *entry.second.view)'),
+                        refresh.index('RefreshContentScale()'))
+        placed = method_body(self.host, 'void Host::ExtensionViewPlaced(')
+        self.assertIn('base::BindOnce(&Host::RefreshExtensionViewScales', placed)
+        self.assertIn('RefreshesScaleOn(message)', procedure)
+        self.assertLess(procedure.index('::DefSubclassProc(window, message'),
+                        procedure.index('ExtensionViewPlaced(window)'))
+        self.assertIn('static_assert(extension_view_policy::kWindowPosChanged == WM_WINDOWPOSCHANGED);',
+                      self.host)
         self.assertIn('EnableAutoResize(kPopupMinimum, maximum_size_)', self.extension_view)
 
         detach = method_body(self.host, 'void Host::DetachWindow(')
@@ -168,6 +179,18 @@ class WindowsApiV2Tests(unittest.TestCase):
         resized = method_body(self.host, 'void Host::ExtensionViewResized(')
         self.assertIn('ardia::desktop::PreferredSizeEvent(', resized)
         self.assertIn('ContentScale()', resized)
+        self.assertLess(resized.index('SetMaximumWidth(PopupMaxWidthIn('),
+                        resized.index('PreferredSizeEvent('))
+        auto_resize = self.extension_view[self.extension_view.index('void DesktopExtensionView::ResizeDueToAutoResize('):]
+        auto_resize = auto_resize[:auto_resize.index('\n}\n')]
+        self.assertIn('report_.Take(new_size.width(), new_size.height(), ContentScale())', auto_resize)
+        rescale = self.extension_view[self.extension_view.index('void DesktopExtensionView::RefreshContentScale('):]
+        rescale = rescale[:rescale.index('\n}\n')]
+        self.assertIn('report_.Rescale(ContentScale())', rescale)
+        metrics = self.extension_view[self.extension_view.index('void DesktopExtensionView::OnDisplayMetricsChanged('):]
+        metrics = metrics[:metrics.index('\n}\n')]
+        self.assertIn('DISPLAY_METRIC_DEVICE_SCALE_FACTOR', metrics)
+        self.assertIn('&DesktopExtensionView::RefreshContentScale', metrics)
         event = self.extension_view[self.extension_view.index('base::DictValue PreferredSizeEvent('):]
         event = event[:event.index('\n}\n')]
         self.assertIn('"preferredSize"', event)

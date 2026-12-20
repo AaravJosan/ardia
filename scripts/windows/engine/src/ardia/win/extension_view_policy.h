@@ -8,6 +8,7 @@ namespace ardia_win::extension_view_policy {
 
 inline constexpr unsigned kSetFocus = 0x0007;
 inline constexpr unsigned kKillFocus = 0x0008;
+inline constexpr unsigned kWindowPosChanged = 0x0047;
 inline constexpr int kPopupMinWidth = 25;
 inline constexpr int kPopupMaxWidth = 800;
 inline constexpr int kWindowEdge = 8;
@@ -25,6 +26,10 @@ inline Step StepFor(unsigned message, bool hosted_as_child) {
     return Step::kDeactivate;
   }
   return Step::kNone;
+}
+
+inline bool RefreshesScaleOn(unsigned message) {
+  return message == kWindowPosChanged;
 }
 
 inline bool TakesFocusOnPress(bool hosted_as_child, bool has_focus) {
