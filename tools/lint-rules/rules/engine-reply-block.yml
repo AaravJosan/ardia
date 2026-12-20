@@ -10,7 +10,6 @@ ignores:
   - crates/**/tests.rs
   - crates/**/*_tests.rs
   - crates/**/test_support.rs
-  - crates/**/src/bin/**
   - third_party/**
 rule:
   all:
