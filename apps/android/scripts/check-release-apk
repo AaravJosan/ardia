@@ -219,11 +219,11 @@ def proto_fields(data):
 
 def decode_proto_primitive(data):
     for field, wire, val in proto_fields(data):
-        if field == 3 and wire == 0:
+        if field == 6 and wire == 0:
             return str(val if val < (1 << 31) else val - (1 << 32))
-        if field == 4 and wire == 0:
+        if field == 7 and wire == 0:
             return hex(val)
-        if field == 5 and wire == 0:
+        if field == 8 and wire == 0:
             return "true" if val else "false"
     return None
 
@@ -237,9 +237,9 @@ def decode_proto_attribute(data):
             name = val.decode("utf-8", "replace")
         elif field == 3 and wire == 2:
             value = val.decode("utf-8", "replace")
-        elif field == 5 and wire == 2:
+        elif field == 6 and wire == 2:
             for item_field, item_wire, item_val in proto_fields(val):
-                if item_field == 6 and item_wire == 2:
+                if item_field == 7 and item_wire == 2:
                     compiled = decode_proto_primitive(item_val)
     return name, (compiled if compiled is not None and value == "" else value)
 
@@ -272,6 +272,47 @@ def parse_proto_manifest(data):
     if root is None or root.tag != "manifest":
         raise ValueError("the protobuf manifest has no <manifest> root")
     return root
+
+
+def parse_proto_string_resources(data):
+    strings = {}
+    for table_field, table_wire, pkg in proto_fields(data):
+        if table_field != 2 or table_wire != 2:
+            continue
+        for pkg_field, pkg_wire, typ in proto_fields(pkg):
+            if pkg_field != 4 or pkg_wire != 2:
+                continue
+            type_name = ""
+            entries = []
+            for typ_field, typ_wire, typ_val in proto_fields(typ):
+                if typ_field == 2 and typ_wire == 2:
+                    type_name = typ_val.decode("utf-8", "replace")
+                elif typ_field == 3 and typ_wire == 2:
+                    entries.append(typ_val)
+            if type_name != "string":
+                continue
+            for entry in entries:
+                entry_name = ""
+                entry_value = None
+                for ent_field, ent_wire, ent_val in proto_fields(entry):
+                    if ent_field == 2 and ent_wire == 2:
+                        entry_name = ent_val.decode("utf-8", "replace")
+                    elif ent_field == 5 and ent_wire == 2 and entry_value is None:
+                        for cv_field, cv_wire, cv_val in proto_fields(ent_val):
+                            if cv_field != 2 or cv_wire != 2:
+                                continue
+                            for val_field, val_wire, item_val in proto_fields(cv_val):
+                                if val_field != 4 or val_wire != 2:
+                                    continue
+                                for item_field, item_wire, str_val in proto_fields(item_val):
+                                    if item_field != 3 or item_wire != 2:
+                                        continue
+                                    for str_field, str_wire, text in proto_fields(str_val):
+                                        if str_field == 1 and str_wire == 2:
+                                            entry_value = text.decode("utf-8", "replace")
+                if entry_name and entry_value is not None:
+                    strings[entry_name] = entry_value
+    return strings
 
 
 def dex_constructors(artifact, dexdump, is_aab=False):
@@ -381,6 +422,7 @@ def main():
         with zipfile.ZipFile(options.apk) as archive:
             manifest = parse_proto_manifest(archive.read("base/manifest/AndroidManifest.xml"))
             entries = set(archive.namelist())
+            proto_strings = parse_proto_string_resources(archive.read("base/resources.pb")) if "base/resources.pb" in entries else {}
         checks, has_updater = manifest_checks(manifest, expected)
         results += checks
         results += registrar_checks(manifest, dex_constructors(options.apk, tools / "dexdump", is_aab=True))
@@ -390,6 +432,8 @@ def main():
         phonon_ok = not missing_phonon and has_notices
         phonon_status = "none" if phonon_ok else ", ".join(([f"missing libptts_ffi.so for {abi}" for abi in missing_phonon] + ([] if has_notices else ["missing THIRD_PARTY_NOTICES.txt"])))
         results.append(("Talk to Me's engine problems", phonon_status, "none", phonon_ok))
+        results.append(("the commit stamp", proto_strings.get("ardia_build_commit"), options.commit, proto_strings.get("ardia_build_commit") == options.commit))
+        results.append(("the release version stamp", proto_strings.get("ardia_release_version"), options.version, proto_strings.get("ardia_release_version") == options.version))
     else:
         verified = run([str(tools / "apksigner"), "verify", "--verbose", "--print-certs", options.apk])
         schemes = {scheme for scheme in ("v2", "v3") if re.search(rf"Verified using {scheme} scheme.*: true", verified.stdout)}

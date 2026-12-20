@@ -230,11 +230,11 @@ def encode_attr(name, value=None, int_val=None, bool_val=None):
     if value is not None:
         parts.append(encode_len(3, value.encode("utf-8")))
     if int_val is not None:
-        prim = encode_varint((3 << 3) | 0) + encode_varint(int_val)
-        parts.append(encode_len(5, encode_len(6, prim)))
+        prim = encode_varint((6 << 3) | 0) + encode_varint(int_val)
+        parts.append(encode_len(6, encode_len(7, prim)))
     if bool_val is not None:
-        prim = encode_varint((5 << 3) | 0) + encode_varint(1 if bool_val else 0)
-        parts.append(encode_len(5, encode_len(6, prim)))
+        prim = encode_varint((8 << 3) | 0) + encode_varint(1 if bool_val else 0)
+        parts.append(encode_len(6, encode_len(7, prim)))
     return b"".join(parts)
 
 
@@ -282,6 +282,20 @@ class PlayBundleRules(unittest.TestCase):
         results, has_updater = checker.manifest_checks(manifest, EXPECTED)
         self.assertEqual({label for label, _, _, passed in results if not passed}, set())
         self.assertFalse(has_updater)
+
+    def test_proto_string_resources_extracts_build_stamps(self):
+        def string_entry(name, value):
+            str_msg = encode_len(1, value.encode("utf-8"))
+            item_msg = encode_len(3, str_msg)
+            val_msg = encode_len(4, item_msg)
+            cv_msg = encode_len(2, val_msg)
+            return encode_len(2, name.encode("utf-8")) + encode_len(5, cv_msg)
+
+        type_msg = encode_len(2, b"string") + encode_len(3, string_entry("ardia_build_commit", "a" * 40)) + encode_len(3, string_entry("ardia_release_version", "1.1.0"))
+        pkg_msg = encode_len(4, type_msg)
+        table_bytes = encode_len(2, pkg_msg)
+        parsed = checker.parse_proto_string_resources(table_bytes)
+        self.assertEqual(parsed, {"ardia_build_commit": "a" * 40, "ardia_release_version": "1.1.0"})
 
 
 if __name__ == "__main__":
