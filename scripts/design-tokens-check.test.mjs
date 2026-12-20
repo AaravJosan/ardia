@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -95,4 +96,24 @@ test("platform defaults consume the generated tokens", () => {
   const css = read("apps/site/src/styles/global.css");
   assert.ok(css.includes('@import "./design-tokens.css";'));
   assert.ok(css.includes("var(--ardia-space-page)"));
+});
+
+test("symlinked commands generate and detect drift in the repository containing the scripts", t => {
+  const directory = mkdtempSync(join(tmpdir(), "ardia-token-cli-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(join(directory, "scripts"));
+  mkdirSync(dirname(join(directory, source)), { recursive: true });
+  writeFileSync(join(directory, source), read(source));
+  for (const name of ["design-tokens-check.mjs", "generate-design-tokens.mjs"]) {
+    const script = join(directory, "scripts", name);
+    writeFileSync(script, read("scripts/" + name));
+    symlinkSync(script, join(directory, name));
+  }
+  const run = name => spawnSync(process.execPath, [join(directory, name)], { encoding: "utf8" });
+  const missing = run("design-tokens-check.mjs");
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /design-tokens.css/);
+  assert.equal(run("generate-design-tokens.mjs").status, 0);
+  check(directory);
+  assert.equal(run("design-tokens-check.mjs").status, 0);
 });

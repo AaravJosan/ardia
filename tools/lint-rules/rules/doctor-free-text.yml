@@ -8,4 +8,6 @@ rule:
   kind: field_declaration
   has:
     field: type
-    regex: '\b(String|PathBuf|OsString|Value|Vec|Error|Cow|Path|OsStr)\b|^&\s*str$'
+    regex: '\b(String|PathBuf|OsString|Value|Vec|Error|Cow|Path|OsStr|str)\b'
+    not:
+      regex: '^&\s*''static\s+str$'

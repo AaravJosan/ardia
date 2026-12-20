@@ -8,3 +8,5 @@ invalid:
   - "struct Report { details: Option<std::path::PathBuf> }"
   - "struct Report { issues: Vec<u8> }"
   - "struct Report { label: &str }"
+  - "struct Report<'a> { label: &'a str }"
+  - "struct Report<'a> { label: Option<&'a str> }"

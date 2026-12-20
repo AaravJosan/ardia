@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { root, staleOutputs } from "./generate-design-tokens.mjs";
 
@@ -8,4 +9,4 @@ export function check(directory = root) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) check();
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) check();
