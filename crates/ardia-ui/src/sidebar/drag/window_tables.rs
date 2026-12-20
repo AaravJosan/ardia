@@ -3,12 +3,16 @@ use std::borrow::Borrow;
 pub(crate) const MAX_WINDOWS: usize = 16;
 
 pub(crate) struct WindowTables<W, K, V, const CAP: usize = MAX_WINDOWS> {
-    slots: Vec<(W, K, V)>,
+    slots: [Option<((W, K, V), u64)>; CAP],
+    uses: u64,
 }
 
 impl<W, K, V, const CAP: usize> Default for WindowTables<W, K, V, CAP> {
     fn default() -> Self {
-        Self { slots: Vec::new() }
+        Self {
+            slots: std::array::from_fn(|_| None),
+            uses: 0,
+        }
     }
 }
 
@@ -17,7 +21,15 @@ impl<W, K: PartialEq, V, const CAP: usize> WindowTables<W, K, V, CAP> {
     where
         W: Borrow<Q>,
     {
-        self.slots.iter().position(|(w, ..)| w.borrow() == window)
+        self.slots.iter().position(|slot| {
+            slot.as_ref()
+                .is_some_and(|((w, ..), _)| w.borrow() == window)
+        })
+    }
+
+    fn next_use(&mut self) -> u64 {
+        self.uses = self.uses.wrapping_add(1);
+        self.uses
     }
 
     pub(crate) fn hit<Q: PartialEq + ?Sized>(&mut self, window: &Q, key: &K) -> Option<&V>
@@ -25,42 +37,54 @@ impl<W, K: PartialEq, V, const CAP: usize> WindowTables<W, K, V, CAP> {
         W: Borrow<Q>,
     {
         let at = self.slot(window)?;
-        if self.slots[at].1 != *key {
+        let used = self.next_use();
+        let ((_, cached, tables), last_used) = self.slots[at].as_mut()?;
+        if cached != key {
             return None;
         }
-        let slot = self.slots.remove(at);
-        self.slots.push(slot);
-        self.slots.last().map(|(.., tables)| tables)
+        *last_used = used;
+        Some(tables)
     }
 
     pub(crate) fn last<Q: PartialEq + ?Sized>(&self, window: &Q) -> Option<&V>
     where
         W: Borrow<Q>,
     {
-        self.slot(window).map(|at| &self.slots[at].2)
+        let at = self.slot(window)?;
+        self.slots[at].as_ref().map(|((.., tables), _)| tables)
     }
 
     pub(crate) fn store(&mut self, window: W, key: K, tables: V)
     where
         W: PartialEq,
     {
-        if let Some(at) = self.slot(&window) {
-            self.slots.remove(at);
-        } else if CAP > 0 && self.slots.len() >= CAP {
-            self.slots.remove(0);
-        }
-        if CAP > 0 {
-            self.slots.push((window, key, tables));
+        let at = self
+            .slot(&window)
+            .or_else(|| self.slots.iter().position(Option::is_none))
+            .or_else(|| {
+                self.slots
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, slot)| slot.as_ref().map_or(0, |(_, used)| *used))
+                    .map(|(at, _)| at)
+            });
+        let used = self.next_use();
+        if let Some(at) = at {
+            self.slots[at] = Some(((window, key, tables), used));
         }
     }
 
-    pub(crate) fn retain(&mut self, keep: impl FnMut(&(W, K, V)) -> bool) {
-        self.slots.retain(keep);
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&(W, K, V)) -> bool) {
+        for slot in &mut self.slots {
+            if slot.as_ref().is_some_and(|(held, _)| !keep(held)) {
+                *slot = None;
+            }
+        }
     }
 
     #[cfg(any(kani, test))]
     pub(crate) fn slots(&self) -> impl Iterator<Item = &(W, K, V)> {
-        self.slots.iter()
+        self.slots.iter().flatten().map(|(held, _)| held)
     }
 }
 
@@ -130,7 +154,7 @@ pub(crate) fn check_steps(steps: &[Step]) {
 #[kani::proof]
 #[kani::unwind(5)]
 fn drop_tables_stay_bounded_and_fresh() {
-    let steps: [Step; 3] = kani::any();
+    let steps: [Step; 4] = kani::any();
     check_steps(&steps);
 }
 
