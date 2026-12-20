@@ -213,26 +213,33 @@ test("the runtime read scan reports a portable test that opens a repository file
   };
   write("Cargo.toml", '[workspace]\nmembers = [\n  "crates/a",\n]\n');
   write("crates/a/Cargo.toml", '[package]\nname = "a"\n');
-  for (const path of ["embedded", "native", "other", "gated", "mac"]) write(`engine/${path}.mm`, "");
+  for (const path of ["embedded", "native", "other", "gated", "mac", "split", "walked/one", "walked/two", "gated-folder/one", "harness/one"]) write(`engine/${path}.mm`, "");
   write("crates/a/tests/scan.rs", [
     'const EMBEDDED: &str = include_str!("../../../engine/embedded.mm");',
     "#[test]",
     "fn opens() {",
     '    let _ = std::fs::read_to_string(repo().join("engine/native.mm"));',
     '    let _ = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/other.mm"));',
+    '    let _ = std::fs::read_to_string(repo().join("engine").join("split.mm"));',
+    '    let _ = std::fs::read_dir(repo().join("engine/walked"));',
     "}",
     '#[cfg(target_os = "macos")]',
     "#[test]",
     "fn gated() {",
     '    let _ = std::fs::read_to_string(repo().join("engine/gated.mm"));',
+    '    let _ = std::fs::read_dir(repo().join("engine").join("gated-folder"));',
     "}",
     "",
   ].join("\n"));
   write("crates/a/tests/macos/probe.rs", 'const MAC: &str = "engine/mac.mm";\n');
+  write("crates/a/tests/support/harness.rs", 'fn build() { let _ = std::fs::read_dir(repo().join("engine/harness")); }\n');
+  write("crates/a/tests/macos/mod.rs", ['#[path = "../support/harness.rs"]', "mod harness;", ""].join("\n"));
   spawnSync("git", ["init", "-q"], { cwd: root });
   assert.deepEqual(runtimeRepoReads(root), [
     { file: "crates/a/tests/scan.rs", path: "engine/native.mm" },
     { file: "crates/a/tests/scan.rs", path: "engine/other.mm" },
+    { file: "crates/a/tests/scan.rs", path: "engine/split.mm" },
+    { file: "crates/a/tests/scan.rs", path: "engine/walked", files: ["engine/walked/one.mm", "engine/walked/two.mm"] },
   ]);
 });
 

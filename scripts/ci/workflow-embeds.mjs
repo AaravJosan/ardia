@@ -317,16 +317,51 @@ export function embeddedInputs(root = REPO) {
 }
 
 const MACOS_ONLY_TEST_PATH = /(?:^|\/)macos(?:_\w+)?\/|_mac(?:os)?\.rs$/;
+const PATH_LITERAL = /"([\w.@-]+(?:\/[\w.@-]+)+)"/g;
+const PATH_CHAIN = /(?:\b(?:Path|PathBuf)::(?:new|from)\(\s*"([^"\\]*)"\s*\))?((?:\s*\.join\(\s*"[^"\\]*"\s*\))+)/g;
+const PATH_SEGMENT = /^[\w.@/-]+$/;
+const PATH_MODULE = /((?:#\[[^\]]*\]\s*)*)#\[path\s*=\s*"([^"]+)"\s*\]\s*((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*;/g;
+
+function joinedPaths(text) {
+  const chains = [];
+  for (const found of text.matchAll(PATH_CHAIN)) {
+    const segments = [...(found[1] === undefined ? [] : [found[1]]), ...[...found[2].matchAll(/"([^"\\]*)"/g)].map((literal) => literal[1])];
+    if (segments.length > 1 && segments.every((segment) => PATH_SEGMENT.test(segment))) {
+      chains.push({ start: found.index, end: found.index + found[0].length, path: posix.join(...segments) });
+    }
+  }
+  return chains;
+}
 
 export function runtimeRepoReads(root = REPO) {
   const files = tracked(root);
   const known = new Set(files);
+  const folders = new Set(files.flatMap((file) => {
+    const above = [];
+    for (let dir = posix.dirname(file); dir !== "." && dir !== "/"; dir = posix.dirname(dir)) above.push(dir);
+    return above;
+  }));
   const { members } = workspaceCrates(root, files);
   const crateOf = (file) => members.find((crate) => crate.startsWith("crates/") && file.startsWith(`${crate}/`));
   const texts = new Map();
   const read = (file) => texts.get(file) ?? texts.set(file, readFileSync(join(root, file), "utf8")).get(file);
+  const sources = files.filter((file) => file.endsWith(".rs") && crateOf(file));
+  const included = new Map();
+  for (const parent of sources.filter((file) => read(file).includes("#[path"))) {
+    for (const found of read(parent).matchAll(PATH_MODULE)) {
+      const target = posix.normalize(posix.join(posix.dirname(parent), found[2]));
+      included.set(target, [...(included.get(target) ?? []), { parent, attributes: found[1] + found[3] }]);
+    }
+  }
+  const includedByMacos = (file, seen = new Set()) => {
+    if (seen.has(file)) return false;
+    seen.add(file);
+    const declarations = included.get(file) ?? [];
+    return declarations.length > 0 && declarations.every(({ parent, attributes }) => gatedByMacos(attributes)
+      || MACOS_ONLY_TEST_PATH.test(parent) || MACOS_FILE.test(read(parent)) || declaredBehindMacos(parent, crateOf(parent), known, read) || includedByMacos(parent, seen));
+  };
   const reads = [];
-  for (const file of files.filter((file) => file.endsWith(".rs") && crateOf(file) && posix.basename(file) !== "build.rs" && !MACOS_ONLY_TEST_PATH.test(file))) {
+  for (const file of sources.filter((file) => posix.basename(file) !== "build.rs" && !MACOS_ONLY_TEST_PATH.test(file))) {
     const crate = crateOf(file);
     const text = read(file);
     const compiled = [...text.matchAll(/\binclude(?:_str|_bytes)?!\s*\(/g)]
@@ -334,11 +369,16 @@ export function runtimeRepoReads(root = REPO) {
       .concat([...text.matchAll(/#\[path\s*=\s*"[^"]*"\s*\]/g)].map((found) => [found.index, found.index + found[0].length]));
     let regions;
     let behind;
-    const macos = (offset) => (behind ??= declaredBehindMacos(file, crate, known, read)) || (regions ??= macosRegions(text)).some(([start, end]) => start <= offset && offset < end);
-    for (const found of text.matchAll(/"([\w.@-]+(?:\/[\w.@-]+)+)"/g)) {
-      if (compiled.some(([start, end]) => start <= found.index && found.index < end) || !inTestCode(file, text, found.index)) continue;
-      const path = [posix.normalize(found[1]), posix.join(crate, found[1])].find((candidate) => known.has(candidate));
-      if (path && !macos(found.index)) reads.push({ file, path });
+    const macos = (offset) => (behind ??= declaredBehindMacos(file, crate, known, read) || includedByMacos(file)) || (regions ??= macosRegions(text)).some(([start, end]) => start <= offset && offset < end);
+    const chains = joinedPaths(text);
+    const literals = [...text.matchAll(PATH_LITERAL)]
+      .filter((found) => !chains.some(({ start, end }) => start <= found.index && found.index < end))
+      .map((found) => ({ index: found.index, path: found[1] }));
+    for (const { index, path: literal } of [...literals, ...chains.map(({ start, path }) => ({ index: start, path }))].sort((a, b) => a.index - b.index)) {
+      if (compiled.some(([start, end]) => start <= index && index < end) || !inTestCode(file, text, index)) continue;
+      const path = [posix.normalize(literal), posix.join(crate, literal)].find((candidate) => known.has(candidate) || folders.has(candidate));
+      if (!path || macos(index)) continue;
+      reads.push(known.has(path) ? { file, path } : { file, path, files: files.filter((tracked) => tracked.startsWith(`${path}/`)) });
     }
   }
   return reads;

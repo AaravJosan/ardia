@@ -1907,11 +1907,13 @@ test("a portable Rust test opens only repository files the GPUI Linux and Window
   const selected = sparseSelection(t, checkout);
   const reads = runtimeRepoReads();
   assert.ok(reads.some(({ file, path }) => file === "crates/ardia-omnibox/tests/safety_corpus.rs" && path === "scripts/security/hostile-inputs.mjs"), "the scan finds a test that opens a script at run time");
-  assert.ok(!reads.some(({ file }) => file === "crates/ardia-engine/tests/shortcut_keys_use_the_command_layer.rs"), "the scan leaves out the files a test embeds with include_str!");
-  const paths = [...new Set(reads.map(({ path }) => path))];
+  assert.ok(!reads.some(({ file, path }) => file === "crates/ardia-engine/tests/shortcut_keys_use_the_command_layer.rs" && /\.(?:mm|rs)$/.test(path)), "the scan leaves out the files a test embeds with include_str!");
+  assert.ok(!reads.some(({ file }) => file === "crates/ardia-engine/tests/shortcut_keys_use_the_command_layer.rs"), "the scan leaves out the engine folders only the macOS-gated shortcut scan walks");
+  assert.ok(reads.some(({ file, path, files }) => file === "crates/ardia-app/src/plugins/programs/os/ardia_launcher/tests.rs" && path === "scripts/linux" && files.length > 1), "the scan finds a test that opens files under a repository folder it names");
+  const paths = [...new Set(reads.flatMap(({ path, files = [path] }) => files))];
   const kept = { linux: new Set(selected("linux-test", paths)), windows: new Set(selected("windows", paths)) };
-  const missing = reads.flatMap(({ file, path }) => Object.entries(kept)
-    .filter(([, held]) => !held.has(path))
+  const missing = reads.flatMap(({ file, path, files }) => Object.entries(kept)
+    .filter(([, held]) => files ? !files.some((read) => held.has(read)) : !held.has(path))
     .map(([shard]) => `${file} opens ${path}, which the ${shard} shard checkout leaves out`));
   assert.deepEqual([...new Set(missing)].sort(), []);
 });

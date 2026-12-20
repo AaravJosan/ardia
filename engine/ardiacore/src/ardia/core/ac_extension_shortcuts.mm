@@ -166,8 +166,12 @@ bool IsReservedGlobalAccelerator(const ui::Accelerator& accelerator) {
   return !GlobalShortcuts().host_ready || HotKeyIsReserved(accelerator);
 }
 
+NSString* LayoutCharacters(NSEvent* event) {
+  return event.charactersIgnoringModifiers ?: @"";
+}
+
 NSString* ShortcutCharacters(NSEvent* event) {
-  NSString* typed = event.charactersIgnoringModifiers ?: @"";
+  NSString* typed = LayoutCharacters(event);
   const NSEventModifierFlags shortcut_modifiers =
       NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption;
   if ((event.modifierFlags & shortcut_modifiers) == 0) {
