@@ -5260,7 +5260,7 @@ pub(crate) mod tests {
                 count.fetch_add(1, Ordering::SeqCst);
                 Ok(json!({ "ok": true }))
             });
-        world.app.run_memory_trim();
+        world.app.run_memory_trim_with_guard(None);
         world.pump();
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert!(

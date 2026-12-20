@@ -396,10 +396,6 @@ impl AppCoordinator {
         backdrops.trim_cold(keep_backdrops);
     }
 
-    pub(super) fn run_memory_trim(&self) {
-        self.run_memory_trim_with_guard(None);
-    }
-
     pub(super) fn run_memory_trim_with_guard(&self, guard: Option<TrimPendingGuard>) {
         let interaction_active = self
             .bridge
