@@ -288,7 +288,7 @@ fn run(
         "detailsUrl": format!("https://x.test/{name}/{}", started.map_or(-1, i64::from)),
         "startedAt": started.map(minute),
         "completedAt": completed.map(minute),
-        "checkSuite": {"workflowRun": {"workflow": {"name": "CI"}}},
+        "checkSuite": {"app": {"slug": "github-actions"}, "workflowRun": {"workflow": {"name": "CI"}}},
     })
 }
 
@@ -300,6 +300,17 @@ fn done(name: &str, conclusion: &str, started: u32, completed: u32) -> Value {
         Some(started),
         Some(completed),
     )
+}
+
+fn numbered(mut node: Value, database_id: u32) -> Value {
+    node["databaseId"] = json!(database_id);
+    node
+}
+
+fn from_app(name: &str, app: &str, conclusion: &str) -> Value {
+    let mut node = done(name, conclusion, 0, 5);
+    node["checkSuite"] = json!({"app": {"slug": app}, "workflowRun": null});
+    node
 }
 
 fn status_context(context: &str, state: &str, created: u32) -> Value {
@@ -314,6 +325,8 @@ fn tone_of(nodes: &[Value]) -> Option<CheckTone> {
 fn details_query_asks_for_what_picks_the_latest_check() {
     let query = details_query();
     for field in [
+        "databaseId",
+        "app { slug }",
         "startedAt",
         "completedAt",
         "createdAt",
@@ -415,6 +428,36 @@ fn superseded_check_runs_do_not_decide_the_pr() {
         done("build", "SUCCESS", 10, 15),
     ];
     assert_eq!(latest_checks(&tied)[0].state, CheckState::Success);
+    assert_eq!(
+        tone_of(&[
+            from_app("deploy", "circleci", "FAILURE"),
+            from_app("deploy", "buildkite", "SUCCESS")
+        ]),
+        Some(CheckTone::Failure)
+    );
+    assert_eq!(
+        tone_of(&[
+            from_app("deploy", "circleci", "FAILURE"),
+            numbered(from_app("deploy", "circleci", "SUCCESS"), 9)
+        ]),
+        Some(CheckTone::Success)
+    );
+    let stuck_queue = [
+        numbered(run("build", "QUEUED", None, None, None), 1),
+        numbered(done("build", "FAILURE", 10, 15), 2),
+    ];
+    assert_eq!(tone_of(&stuck_queue), Some(CheckTone::Failure));
+    assert_eq!(
+        tone_of(&[stuck_queue[1].clone(), stuck_queue[0].clone()]),
+        Some(CheckTone::Failure)
+    );
+    assert_eq!(
+        tone_of(&[
+            numbered(done("build", "FAILURE", 30, 35), 1),
+            numbered(done("build", "SUCCESS", 10, 15), 2)
+        ]),
+        Some(CheckTone::Success)
+    );
     let undated = [
         run("build", "COMPLETED", Some("FAILURE"), None, None),
         done("build", "SUCCESS", 10, 15),
@@ -447,17 +490,25 @@ fn the_newest_run_of_every_check_decides_in_every_order() {
         .collect();
     let newest: Vec<(&str, Option<&str>, u32)> =
         older.iter().copied().chain([("QUEUED", None, 0)]).collect();
-    let node = |generation: u32, (status, conclusion, duration): (&str, Option<&str>, u32)| {
-        let queued = status == "QUEUED";
-        let started = (!queued).then_some(generation * 10);
-        let completed = conclusion.map(|_| generation * 10 + duration);
-        run("build", status, conclusion, started, completed)
-    };
     let mut walked = 0;
-    for runs in 1..=3u32 {
+    for (numbered_runs, runs) in [false, true]
+        .into_iter()
+        .flat_map(|n| (1..=3u32).map(move |r| (n, r)))
+    {
+        let node = |generation: u32, (status, conclusion, duration): (&str, Option<&str>, u32)| {
+            let queued = status == "QUEUED";
+            let started = (!queued).then_some(generation * 10);
+            let completed = conclusion.map(|_| generation * 10 + duration);
+            let node = run("build", status, conclusion, started, completed);
+            if numbered_runs {
+                numbered(node, 100 + generation)
+            } else {
+                node
+            }
+        };
         let mut histories: Vec<Vec<(&str, Option<&str>, u32)>> = vec![Vec::new()];
         for generation in 0..runs {
-            let choices = if generation + 1 == runs {
+            let choices = if numbered_runs || generation + 1 == runs {
                 &newest
             } else {
                 &older
@@ -500,7 +551,7 @@ fn the_newest_run_of_every_check_decides_in_every_order() {
             }
         }
     }
-    assert!(walked > 2_000, "walked only {walked} histories");
+    assert!(walked > 19_000, "walked only {walked} histories");
 }
 
 #[test]

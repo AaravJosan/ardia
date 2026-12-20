@@ -1,6 +1,10 @@
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
+
+mod checks;
+
+pub use checks::latest_checks;
 
 use super::{
     CheckState, LiveError, LiveErrorKind, LiveItem, LiveSourceId, Mergeable, PullRequestCheck,
@@ -19,7 +23,7 @@ const PR_FIELDS: &str = "
     commits(last: 1) {
       nodes { commit { statusCheckRollup { state contexts(first: 60) { nodes {
         __typename
-        ... on CheckRun { name status conclusion detailsUrl startedAt completedAt checkSuite { workflowRun { workflow { name } } } }
+        ... on CheckRun { databaseId name status conclusion detailsUrl startedAt completedAt checkSuite { app { slug } workflowRun { workflow { name } } } }
         ... on StatusContext { context state targetUrl createdAt }
       } } } } }
     }
@@ -104,106 +108,6 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let doy = (153 * mp + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
-}
-
-fn check_state(check: &Value) -> CheckState {
-    if text(check, "__typename") == Some("StatusContext") {
-        return match text(check, "state") {
-            Some("SUCCESS") => CheckState::Success,
-            Some("FAILURE" | "ERROR") => CheckState::Failure,
-            _ => CheckState::Pending,
-        };
-    }
-    let status = text(check, "status").unwrap_or_default();
-    if status != "COMPLETED" {
-        return if status == "IN_PROGRESS" {
-            CheckState::Pending
-        } else {
-            CheckState::Queued
-        };
-    }
-    match text(check, "conclusion") {
-        Some("SUCCESS") => CheckState::Success,
-        Some("NEUTRAL" | "SKIPPED" | "STALE") => CheckState::Neutral,
-        _ => CheckState::Failure,
-    }
-}
-
-fn is_check_run(check: &Value) -> bool {
-    text(check, "__typename") == Some("CheckRun")
-}
-
-fn check_identity(check: &Value) -> (bool, String, String) {
-    if is_check_run(check) {
-        let workflow = check
-            .pointer("/checkSuite/workflowRun/workflow/name")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        (
-            true,
-            workflow.to_owned(),
-            text(check, "name").unwrap_or_default().to_owned(),
-        )
-    } else {
-        (
-            false,
-            String::new(),
-            text(check, "context").unwrap_or_default().to_owned(),
-        )
-    }
-}
-
-fn check_recency(check: &Value) -> (i64, i64) {
-    let at = |key| text(check, key).and_then(parse_rfc3339);
-    if !is_check_run(check) {
-        let created = at("createdAt").unwrap_or(i64::MIN);
-        return (created, created);
-    }
-    let unfinished_default = if text(check, "status") == Some("COMPLETED") {
-        i64::MIN
-    } else {
-        i64::MAX
-    };
-    let completed = at("completedAt");
-    (
-        at("startedAt").or(completed).unwrap_or(unfinished_default),
-        completed.unwrap_or(unfinished_default),
-    )
-}
-
-pub fn latest_checks(nodes: &[Value]) -> Vec<PullRequestCheck> {
-    let mut slots: Vec<(usize, (i64, i64, usize))> = Vec::new();
-    let mut slot_of: HashMap<(bool, String, String), usize> = HashMap::new();
-    for (index, node) in nodes.iter().enumerate() {
-        let (started, finished) = check_recency(node);
-        let rank = (started, finished, index);
-        match slot_of.entry(check_identity(node)) {
-            Entry::Occupied(slot) => {
-                let held = &mut slots[*slot.get()];
-                if rank > held.1 {
-                    *held = (index, rank);
-                }
-            }
-            Entry::Vacant(slot) => {
-                slot.insert(slots.len());
-                slots.push((index, rank));
-            }
-        }
-    }
-    slots
-        .into_iter()
-        .map(|(index, _)| {
-            let node = &nodes[index];
-            let run = is_check_run(node);
-            PullRequestCheck {
-                name: text(node, if run { "name" } else { "context" })
-                    .unwrap_or_default()
-                    .to_owned(),
-                state: check_state(node),
-                url: text(node, if run { "detailsUrl" } else { "targetUrl" }).map(str::to_owned),
-            }
-        })
-        .collect()
 }
 
 pub fn pr_item(raw: &Value, section: Option<PullRequestSection>) -> Option<LiveItem> {
