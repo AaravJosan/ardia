@@ -967,6 +967,19 @@ impl WaylandClientState {
         self.scroll_event_received = false;
         self.touchpad_rest = false;
         self.touchpad_axes = TouchpadAxes::default();
+        self.touchpad = TouchpadPhases::default();
+    }
+
+    fn cancel_touchpad(&mut self) -> Option<PlatformInput> {
+        let phase = self.touchpad.next(TouchpadSignal::Cancel)?;
+        self.touchpad_axes = TouchpadAxes::default();
+        let position = self.mouse_location?;
+        Some(touchpad_scroll(
+            position,
+            self.modifiers,
+            point(px(0.0), px(0.0)),
+            Some(phase),
+        ))
     }
 
     fn scroll_axis(&self, axis: wl_pointer::Axis) -> wl_pointer::Axis {
@@ -2924,8 +2937,15 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
                     wl_pointer.release();
                 }
 
+                let cancel = state
+                    .cancel_touchpad()
+                    .zip(state.mouse_focused_window.clone());
                 state.reset_pointer_scroll();
                 state.wl_pointer = Some(pointer);
+                if let Some((cancel, window)) = cancel {
+                    drop(state);
+                    window.handle_input(cancel);
+                }
             }
         }
     }
@@ -3454,20 +3474,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 }
             }
             wl_pointer::Event::Leave { .. } => {
-                let cancel = state.touchpad.next(TouchpadSignal::Cancel);
+                let cancel = state.cancel_touchpad();
                 state.reset_pointer_scroll();
                 state.pointer_native_view = None;
                 state.pointer_native_location = None;
                 if let Some(focused_window) = state.mouse_focused_window.clone() {
                     let position = state.mouse_location.unwrap();
-                    let cancel = cancel.map(|phase| {
-                        touchpad_scroll(
-                            position,
-                            state.modifiers,
-                            point(px(0.0), px(0.0)),
-                            Some(phase),
-                        )
-                    });
                     let input = PlatformInput::MouseExited(MouseExitEvent {
                         position,
                         pressed_button: state.button_pressed,

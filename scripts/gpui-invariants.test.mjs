@@ -5309,6 +5309,13 @@ test("Windows and Wayland touchpad scrolls carry the shared gesture and momentum
   assert.match(frame, /if rest\s*&& all_stopped\s*&& let Some\(phase\) = state\.touchpad\.next\(TouchpadSignal::Rest\)\s*\{\s*state\.touchpad_axes = TouchpadAxes::default\(\);\s*inputs\.push\(touchpad_scroll\(position, modifiers, still, Some\(phase\)\)\);/, "a Wayland rest feeds the builder from TouchpadSignal::Rest");
   assert.match(frame, /finger\s*\.then\(\|\| state\.touchpad\.next\(TouchpadSignal::Move\)\)\s*\.flatten\(\);\s*inputs\.push\(touchpad_scroll\(position, modifiers, continuous, phase\)\);/, "a Wayland finger delta feeds the builder from TouchpadSignal::Move");
   assert.match(frame, /if !finger && let Some\(phase\) = state\.touchpad\.next\(TouchpadSignal::Cancel\)/, "a Wayland switch to a wheel cancels the touchpad gesture");
+  assert.match(block(wayland, /fn reset_pointer_scroll\(&mut self\) \{([\s\S]*?)\n    \}/, "reset_pointer_scroll"), /self\.touchpad = TouchpadPhases::default\(\);/, "resetting the Wayland pointer starts the next touchpad gesture with Began");
+  const resets = [...wayland.matchAll(/state\.reset_pointer_scroll\(\);/g)];
+  assert.ok(resets.length >= 2, "cannot find the Wayland pointer resets");
+  for (const reset of resets) {
+    const before = wayland.slice(Math.max(0, reset.index - 400), reset.index);
+    assert.match(before, /state\s*\.cancel_touchpad\(\)/, `the Wayland pointer reset at line ${wayland.slice(0, reset.index).split("\n").length} cancels an open touchpad gesture first, so its window sees the stream close`);
+  }
   const windows = withoutComments(read("third_party/gpui/gpui_windows/src/direct_manipulation.rs"));
   assert.match(windows, /let phase = self\.touchpad\(TouchpadSignal::Move\);\s*self\.push_scroll\(point\(px\(dx\), px\(dy\)\), touch_phase, phase\);/, "a DirectManipulation content update feeds the builder from TouchpadSignal::Move");
   assert.match(windows, /fn lift\(&self\)[\s\S]*?self\.touchpad\(TouchpadSignal::Lift\)/, "a DirectManipulation RUNNING to INERTIA change lifts the touchpad");
