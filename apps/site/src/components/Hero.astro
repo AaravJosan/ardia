@@ -65,9 +65,6 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
           <span class="line"><span data-meadow-keep-out="title">{HEADLINE[0]}</span></span>{" "}
           <span class="line"><span data-meadow-keep-out="title">{HEADLINE[1]}</span></span>
         </h1>
-        <p class="lede slip" data-meadow-keep-out="copy" data-frost="compact">
-          Pin your everyday tabs in Ardia’s sidebar. Tuck it away when you want the whole window for one page.
-        </p>
         <p class="label welcome slip not-phone" data-welcome data-meadow-keep-out="copy">Your Mac download is ready.</p>
       </div>
       <div class="hero-foot">
@@ -279,7 +276,7 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     display: block;
   }
   @media (prefers-reduced-motion: no-preference) {
-    :global(.js) .hero:not([data-meadow="ready"]):not([data-meadow="failed"]) :is(.line > span, .lede, .hero-send, .cta-row) {
+    :global(.js) .hero:not([data-meadow="ready"]):not([data-meadow="failed"]) :is(.line > span, .hero-send, .cta-row) {
       opacity: 0;
     }
     :global(.js) .hero:is([data-meadow="ready"], [data-meadow="failed"]) .line > span {
@@ -288,11 +285,8 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     :global(.js) .hero:is([data-meadow="ready"], [data-meadow="failed"]) .line + .line > span {
       animation-delay: 280ms;
     }
-    :global(.js) .hero:is([data-meadow="ready"], [data-meadow="failed"]) .lede {
-      animation: hero-paint-in 360ms var(--ease-out) 400ms both;
-    }
     :global(.js) .hero:is([data-meadow="ready"], [data-meadow="failed"]) :is(.hero-send, .cta-row) {
-      animation: hero-paint-in 340ms var(--ease-out) 510ms both;
+      animation: hero-paint-in 340ms var(--ease-out) 400ms both;
     }
   }
   @keyframes hero-title-in {
@@ -316,13 +310,6 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     }
   }
 
-  .lede {
-    font-size: var(--t-lede);
-    line-height: 1.42;
-    letter-spacing: -0.012em;
-    max-width: calc(24em + 2 * var(--slip-x));
-    margin-top: clamp(14px, 2.4vh, 26px);
-  }
   .cta-row {
     width: min(100%, 430px);
     margin-top: clamp(18px, 2.7vh, 30px);
@@ -369,21 +356,6 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     .hero-title {
       font-size: clamp(3.4rem, 15.5vw, 4.7rem);
       line-height: 0.94;
-    }
-    .lede {
-      font-size: 0.98rem;
-      line-height: 1.42;
-      margin-top: 14px;
-      margin-inline-start: 0;
-      padding: 10px 14px;
-      width: 100%;
-      max-width: 100%;
-      border-radius: 14px;
-      border: 1px solid rgb(22 19 15 / 0.06);
-    }
-    .lede.slip::before,
-    .lede.slip::after {
-      display: none;
     }
     .hero-foot {
       width: 100%;

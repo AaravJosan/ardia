@@ -47,7 +47,7 @@ const STACKED_RISE = 1.9;
 
 export function framingFor(aspect: number, clear = 0, horizon = 0): Framing {
   const wide = smooth(0.55, 1.45, aspect);
-  if (aspect >= 0.9 || clear < 0.3 || clear > 0.85) {
+  if (aspect >= 0.9 || clear <= 0 || clear > 0.85) {
     const verticalFov = degrees(62 + (40 - 62) * wide);
     const tanHalf = Math.tan(verticalFov / 2);
     const horizonNdc = -0.4 + 0.1 * wide;

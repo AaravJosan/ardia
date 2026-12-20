@@ -51,10 +51,11 @@ test("winter wildlife fits the foreground with room for both Christmas controls"
 
 test("winter sun clears phone copy with the wider lens", () => {
   for (const aspect of [390 / 844, 744 / 1024]) {
-    for (const clear of [0.31, 0.36, 0.4, 0.45]) {
+    for (const clear of [0.21, 0.29, 0.31, 0.36, 0.4, 0.45]) {
       const frame = winterFraming(aspect, clear, 0.69);
       const top = 0.5 - Math.tan(frame.sunCeiling + frame.sunRadius - frame.pitch) / (2 * Math.tan(frame.verticalFov / 2));
       assert.ok(top >= clear);
+      assert.ok(frame.sunSweep < 1);
     }
   }
 });

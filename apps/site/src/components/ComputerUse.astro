@@ -9,7 +9,9 @@ interface Props {
 const { page = false } = Astro.props;
 
 const pct = (value: number, max: number) => `${((value / max) * 100).toFixed(2)}%`;
-const comparisons = bench.runs.map(({ model, results }) => ({
+const [sol, neon] = bench.runs;
+const comparisons = bench.runs.map(({ protocol, model, results }) => ({
+  protocol,
   model,
   metrics: [
     { title: "Tasks passed", max: bench.tasks, values: results.map(r => ({ ...r, value: r.passes, text: `${r.passes}/${bench.tasks}` })) },
@@ -29,9 +31,9 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
   <div class="wrap">
     <header class="cu-head">
       <div class="cu-title">
-        <h2 class="poster cu-heading" id="cu-title">Ardia CLI</h2>
+        <h2 class="poster cu-heading" id="cu-title">Ardia MCP &amp; CLI</h2>
         <p class="lede">
-          Use <code>ardia browse</code> to control tabs and <code>ardia computer</code> to work with Mac apps. We tested Ardia CLI on {bench.tasks} live web tasks with two models.{" "}
+          Connect an agent with <code>ardia mcp</code> or control tabs from the terminal with <code>ardia browse</code>. We tested each interface against a tool that works the same way.{" "}
           {!page && (
             <a class="link" href={pagePath("cli")}>
               Read the CLI guide →
@@ -45,9 +47,9 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
         <h3 class="card-title" id="live-title">Real-World Bench</h3>
         <span class="label">{bench.tasks} live tasks</span>
       </div>
-      {comparisons.map(({ model, metrics }) => (
+      {comparisons.map(({ protocol, model, metrics }) => (
         <section class="model">
-          <h4>{model}</h4>
+          <h4>{protocol} <span>· {model}</span></h4>
           <div class="metrics">
             {metrics.map((metric) => (
               <div>
@@ -64,12 +66,11 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
           </div>
         </section>
       ))}
-      <p class="finding">Ardia CLI passed three more tasks in each comparison. On Sol, Aside earned a higher average score and finished faster at the median (195s vs. 234s).</p>
       <details class="colophon">
         <summary class="label">How we scored the live tasks</summary>
-        <p>Each pair ran the same tasks with the same model. Full marks counted as a pass. Average scores include partial credit. We divided total billed tokens, including failed attempts, by the number of passes. Lower is better for this metric.</p>
-        <p>On December 14, 2026, we compared the latest Neon attempts. Ego Lite 2.3.1 timed out once at 20 minutes, so its billed tokens are a lower bound. Across the {bench.runs[0].sharedPasses} tasks both passed, Ardia used 27.3% fewer billed tokens and took 22.2% less time at the median.</p>
-        <p>On Sol, Ardia CLI used a fresh profile and Aside 2.26.1213 used a persistent one. Both passed {bench.runs[1].sharedPasses} tasks in common. Different profile histories can affect the results.</p>
+        <p>Each pair used the same model and the same {bench.tasks} tasks. Only full marks counted as a pass. Average scores include partial credit. Billed tokens per pass include failed attempts, so lower is better. The models differ between pairs, so these results can’t tell you whether MCP or CLI is faster.</p>
+        <p>On Sol, Ardia MCP and Aside MCP 2.26.1213 used persistent profiles. Median task time was {sol.results[0].medianSeconds} seconds for Ardia and {sol.results[1].medianSeconds} seconds for Aside. We rescored two finance tasks for both tools with the test date, December 14, 2026, and reran Ardia’s Reddit task with an existing profile.</p>
+        <p>On Neon, we used the latest attempt for each task with Ardia CLI and Ego Lite’s <code>ego-browser</code> CLI. Both passed {neon.sharedPasses} tasks in common. Ego Lite 2.3.1 timed out once at 20 minutes, so its billed token count is a lower bound.</p>
       </details>
     </article>
     <details class="archive" id="local-apps">
@@ -347,13 +348,19 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
     font-size: 1.35rem;
     margin: 0 0 16px;
   }
+  .model h4 span {
+    color: var(--ink-2);
+    font-family: var(--sans);
+    font-weight: 500;
+    font-size: 0.82em;
+  }
   .metrics h5 {
     font-size: 1.08rem;
     margin: 0 0 14px;
   }
   .result {
     display: grid;
-    grid-template-columns: 5em 1fr 4.3em;
+    grid-template-columns: 5.6em 1fr 4.3em;
     font-size: 0.88rem;
     font-variant-numeric: tabular-nums;
     margin-top: 8px;
@@ -373,10 +380,6 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
   }
   .result + .result i {
     background-color: var(--c-aside);
-  }
-  .finding {
-    color: var(--ink-2);
-    line-height: 1.45;
   }
   .live .colophon {
     border-bottom: none;

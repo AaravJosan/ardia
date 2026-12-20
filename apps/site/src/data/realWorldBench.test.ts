@@ -2,18 +2,24 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { realWorldBench as bench } from "./realWorldBench.ts";
 
-test("live results pair each CLI run with its measured competitor and flag incomplete billing", () => {
-  const [neon, sol] = bench.runs;
-  assert.match(neon.model, /Neon/);
-  assert.match(sol.model, /Sol/);
-  assert.deepEqual(neon.results.map(r => [r.name, r.passes]), [["Ardia CLI", 16], ["Ego Lite", 13]]);
-  assert.deepEqual(sol.results.map(r => [r.name, r.passes]), [["Ardia CLI", 15], ["Aside", 12]]);
+test("Sol compares the regraded MCP runs and Neon compares the two command-line tools", () => {
+  const [sol, neon] = bench.runs;
+  assert.equal(sol.model, "GPT-6.2 Sol High");
+  assert.equal(sol.protocol, "MCP");
+  assert.deepEqual(sol.results.map(r => [r.name, r.passes, r.score, r.tokens, r.medianSeconds]), [
+    ["Ardia MCP", 17, 89.6, 76900, 150.3],
+    ["Aside MCP", 12, 83.4, 129400, 194.6],
+  ]);
+  assert.equal(neon.model, "Gemini 4 Neon High");
+  assert.equal(neon.protocol, "CLI");
+  assert.deepEqual(neon.results.map(r => [r.name, r.passes, r.score, r.tokens]), [
+    ["Ardia CLI", 16, 79.9, 150900],
+    ["Ego Lite", 13, 73.7, 195600],
+  ]);
+  assert.equal(neon.sharedPasses, 12);
   for (const run of bench.runs) {
-    const [ardia, other] = run.results;
-    assert.ok(ardia.passes + other.passes - run.sharedPasses <= bench.tasks);
     for (const row of run.results) {
-      assert.ok(run.sharedPasses <= row.passes && row.score >= (row.passes * 100) / bench.tasks && row.score <= 100);
-      assert.ok(row.tokens > 0);
+      assert.ok(row.score >= (row.passes * 100) / bench.tasks && row.score <= 100);
       assert.equal(row.lowerBound, row.name === "Ego Lite");
     }
   }
