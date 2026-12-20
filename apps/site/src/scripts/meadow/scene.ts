@@ -1253,7 +1253,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
           floe.style.width = span + "px";
           floe.style.height = Math.max(44, Math.round(span * 0.67)) + "px";
         }
-        landscape = new PolarLandscape(mobs, cssWidth, cssHeight, framing);
+        landscape = new PolarLandscape(mobs, cssWidth, cssHeight, framing, holiday.length > 0);
         walker = new Wanderer(mobs, cssWidth, cssHeight, walker?.elapsed, holiday.length > 0);
         mobs.setBay(bay);
         mobs.setLake(lake);
@@ -1295,7 +1295,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       powder?.surface("walker", mobs.walkerParts.crown);
       if (lake) mobParts = ice.draw(mobs, mobParts, lake, light.night, powder);
       if (bay && hunt) mobParts = drawIceberg(mobs, mobParts, bay, chase.time, hunt, powder);
-      if (landscape) mobParts = landscape.draw(mobs, mobParts, lakeTime, powder);
+      if (landscape) mobParts = landscape.draw(mobs, mobParts, lakeTime, powder, reducedMotion);
       for (const prop of holiday) mobParts = prop.draw(mobs, mobParts, project, dt, reducedMotion, powder);
       if (flakes) mobParts = flakes.powder.coat(mobs, mobParts, flakes.intensity);
     }

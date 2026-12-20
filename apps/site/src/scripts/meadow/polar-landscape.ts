@@ -1,3 +1,4 @@
+import { SantaDelivery } from "./sleigh.ts";
 import type { Powder } from "./powder.ts";
 import { LakePose, piece } from "./lake-pose.ts";
 import type { Lake } from "./lake.ts";
@@ -59,11 +60,13 @@ export class PolarLandscape {
   private hat = -1;
   private readonly outcrops: Outcrop[] = [];
   private readonly flock: Lake;
+  private readonly delivery?: SantaDelivery;
   private readonly bank?: Lake;
   private readonly count: number;
   private terrain?: Float32Array;
 
-  constructor(mobs: Mobs, width: number, height: number, framing: Framing) {
+  constructor(mobs: Mobs, width: number, height: number, framing: Framing, christmas = false) {
+    if (christmas) this.delivery = new SantaDelivery(mobs, width, height);
     const phone = width / height < 0.9 || width < 700;
     const tangent = Math.tan(framing.verticalFov / 2);
     const horizon = 0.5 + Math.tan(framing.pitch) / (2 * tangent);
@@ -124,11 +127,11 @@ export class PolarLandscape {
       rz: depth * 0.09,
       unit: unit * Math.min(height / 600, width / 420),
     };
-    this.count = this.outcrops.reduce((count, group) => count + group.parts.length, altitudes.length * birdParts)
+    this.count = this.outcrops.reduce((count, group) => count + group.parts.length, this.delivery?.capacity ?? altitudes.length * birdParts)
       + (this.bank ? snowman.length + cap.length + 2 * twig.length : 0);
   }
 
-  draw(mobs: Mobs, cursor: number, time: number, powder?: Powder) {
+  draw(mobs: Mobs, cursor: number, time: number, powder?: Powder, reduced = false) {
     if (cursor + this.count > MOB_PART_LIMIT) return cursor;
     const base = cursor;
     if (this.terrain) {
@@ -158,6 +161,7 @@ export class PolarLandscape {
       for (let i = 0; i < this.ledges.length; i++) powder.surface(`bank${i}`, base + this.ledges[i]);
       if (this.hat >= 0) powder.surface("hat", base + this.hat);
     }
+    if (this.delivery) return this.delivery.draw(mobs, cursor, time, reduced);
     for (let i = 0; i < altitudes.length; i++) {
       const phase = 0.24 * time - 0.32 * i;
       const flap = Math.sin(time * 5.8 - i) * Math.max(0, Math.cos(time * 0.95 - i)) ** 4;

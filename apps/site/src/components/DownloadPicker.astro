@@ -21,14 +21,6 @@ const downloads = pagePath("downloads");
       <path fill="url(#tray-snow)" />
       <path data-spill fill="url(#tray-snow)" />
     </svg>
-    <a class="download" href={downloads} data-primary>
-      <span class="arrow" aria-hidden="true">
-        <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M10 2v12m-6-6 6 6 6-6M3 18h14" />
-        </svg>
-      </span>
-      Download
-    </a>
     <div class="options" data-options hidden>
       <div class="systems" role="radiogroup" aria-label="Operating system">
         {platforms.map((os) => (
@@ -44,6 +36,14 @@ const downloads = pagePath("downloads");
         <span class="switch" aria-hidden="true"></span>
       </button>
     </div>
+    <a class="download" href={downloads} data-primary>
+      <span class="arrow" aria-hidden="true">
+        <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 2v12m-6-6 6 6 6-6M3 18h14" />
+        </svg>
+      </span>
+      Download
+    </a>
   </div>
   <div class="links" data-options hidden>
     <a data-nightly data-track="download_clicked" data-track-location="hero" data-track-channel="nightly" data-track-version="nightly">
@@ -193,7 +193,7 @@ const downloads = pagePath("downloads");
   }
   .download {
     gap: 11px;
-    padding-inline: 1px 15px;
+    padding-inline: 15px 1px;
     min-height: 46px;
     flex: 1;
     font-weight: 640;
@@ -218,6 +218,7 @@ const downloads = pagePath("downloads");
     background: color-mix(in srgb, var(--paper) 11%, transparent);
   }
   .systems {
+    width: calc(var(--selected) + 2 * var(--cell));
     touch-action: pan-y;
     isolation: isolate;
     position: relative;
@@ -337,15 +338,15 @@ const downloads = pagePath("downloads");
     border-radius: 8px;
   }
   .links a:hover { text-decoration: underline; text-underline-offset: 3px; }
-  @container (max-width: 413px) {
+  @container (max-width: 428px) {
     .tray {
       --selected: 40px;
       --cell: 40px;
     }
     label span { display: none; }
-    .download { padding-inline: 0 10px; }
+    .download { padding-inline: 10px 0; }
   }
-  @container (max-width: 358px) {
+  @container (max-width: 360px) {
     .tray { --cell: 34px; --selected: 34px; padding: 5px; }
     .arch { width: 74px; }
     .download { gap: 5px; font-size: 0.92rem; }

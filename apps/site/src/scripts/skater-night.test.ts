@@ -46,7 +46,11 @@ test("antler ornaments fade in at night without changing the skater's pose", () 
   assert.ok(Math.max(...sway) > 0.1 && Math.min(...sway) < -0.1);
 });
 
-test("the lit skater leaves room for the orca splash, shore and both Christmas surprises", () => {
+test("the lit skater leaves room for the delivery, shore, spray and both Christmas surprises", () => {
+  const decorations = 60;
+  const snowCaps = 27;
+  const iceSpray = 12;
+  const fish = 4;
   for (const [width, height] of [[390, 844], [914, 802], [1920, 1080]]) {
     const mobs = new Mobs(true, true);
     const aspect = width / height;
@@ -57,16 +61,16 @@ test("the lit skater leaves room for the orca splash, shore and both Christmas s
     assert.ok(lake && bay);
     mobs.setLake(lake);
     mobs.setBay(bay);
-    const landscape = new PolarLandscape(mobs, width, height, frame);
+    const landscape = new PolarLandscape(mobs, width, height, frame, true);
     mobs.step(0, 1);
     new Wanderer(mobs, width, height, 2, true).step(mobs, 0);
     const birds = mobs.fill([0, 1, 0], 1);
-    for (let tick = 0; tick < 120; tick++) {
+    for (let tick = 0; tick < 210; tick++) {
       const time = tick / 10;
       const skater = drawSkater(mobs, birds, lake, time, 1, 1);
       const marine = drawIceberg(mobs, skater, bay, time);
       const total = landscape.draw(mobs, marine, time);
-      assert.ok(skater > birds && marine > skater && total > marine && total + 80 <= MOB_PART_LIMIT);
+      assert.ok(skater > birds && marine > skater && total > marine && total + decorations + snowCaps + iceSpray + fish <= MOB_PART_LIMIT);
     }
   }
 });
