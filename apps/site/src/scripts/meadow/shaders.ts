@@ -457,7 +457,7 @@ const TERRAIN_FS = `${HEADER}${COMMON}${LAKE}
 uniform vec4 uWildlife;
 uniform vec3 uSkatingLane;
 uniform vec4 uSeal;
-uniform float uPlumeAge;
+uniform vec2 uPlume;
 uniform vec4 uRipple;
 uniform vec4 uWalk;
 uniform vec4 uSteps;
@@ -502,12 +502,13 @@ vec3 lakeColor(vec3 snow, vec2 world, vec3 sky, vec3 sun, float shadow) {
   surface += ((sea ? 0.105 : 0.21) + 0.07 * cloud + 0.035 * chop) * sheen;
   float sparkle;
   if (sea) {
-    if (uPlumeAge > 0.0) {
+    if (uPlume.y > 0.0) {
       vec2 delta = p - vec2(-0.47, 0.09);
-      float reach = 0.26 * sqrt(uPlumeAge) + 0.071 * uPlumeAge;
+      float reach = uPlume.x;
       float current = cloud * 0.14 + chop * 0.028;
       float distance = length(delta * vec2(0.89, 1.12)) + current;
-      float dye = smoothstep(0.0, 0.65, uPlumeAge) * (1.0 - smoothstep(0.38 * reach, reach + 0.11, distance));
+      float density = uPlume.y + (cloud * 0.46 + chop * 0.15) * uPlume.y * (1.0 - uPlume.y);
+      float dye = density * (1.0 - smoothstep(0.38 * reach, reach + 0.11, distance));
       vec3 crimson = vec3(0.47 + 0.13 * cloud + 0.08 * chop, 0.014, 0.036) * (0.74 * sheen + 0.26 * uAmbient);
       surface = mix(surface, crimson + surface * 0.14, 0.92 * dye);
     }

@@ -121,10 +121,29 @@ test("only tipping the floe makes the catch permanent, regardless of the phase w
       }
     }
     if (frame / 30 < 5.6 || frame / 30 > 6.23) assert.ok(tilted);
-    assert.equal(previous, 18);
+    assert.ok(previous >= 30);
     const last = chase.advance(0);
+    assert.equal(last.concentration, 0);
+    assert.equal(last.reach, 0);
     const end = drawIceberg(mobs, 0, lake, chase.time, last);
     assert.ok(end < drawIceberg(mobs, 0, lake, chase.time));
   }
   assert.equal(new BayHunt().advance(3).gone, false);
+});
+
+test("the plume keeps spreading as it thins, then clears without resetting the hunt", () => {
+  const chase = new BayHunt();
+  chase.advance(4);
+  chase.tip();
+  let peak = chase.advance(0);
+  while (peak.plumeAge < 12) peak = chase.advance(1 / 60);
+  assert.ok(peak.concentration > 0.99);
+  const diffuse = chase.advance(9);
+  assert.ok(diffuse.reach > peak.reach);
+  assert.ok(Math.abs(diffuse.concentration - 0.5) < 0.01);
+  for (const dt of [9, 12, 120]) {
+    const clear = chase.advance(dt);
+    assert.equal(clear.concentration, 0);
+    assert.equal(clear.gone, true);
+  }
 });

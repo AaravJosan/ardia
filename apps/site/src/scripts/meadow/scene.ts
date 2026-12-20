@@ -1413,7 +1413,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       const [sx, sz] = skatePosition(lakeTime, lake);
       terrain.vec3("uSkatingLane", skatingLane(lake));
       terrain.vec4("uWildlife", sx, sz, hunt?.orca[0] ?? 0, hunt?.orca[1] ?? 0)
-        .float("uPlumeAge", hunt?.plumeAge ?? 0)
+        .vec2("uPlume", hunt?.reach ?? 0, hunt?.concentration ?? 0)
         .vec4("uSeal", hunt?.seal[0] ?? 0, hunt?.seal[1] ?? 0, hunt?.swimming ?? 0, hunt?.surfacing ?? 0)
         .vec4("uRipple", ripple.x, ripple.z, lakeTime - ripple.start, lakeTime);
       if (walker) {

@@ -178,7 +178,9 @@ export function huntAt(time: number, sunkAt = Infinity) {
   const t = time - period * Math.floor(time / period);
   const whale = sample(orcaPath, t);
   const pup = sample(sealPath, t);
-  const plumeAge = Math.max(0, Math.min(18, time - sunkAt));
+  const plumeAge = Math.max(0, time - sunkAt);
+  const concentration = smooth(0, 0.65, plumeAge) * (1 - smooth(12, 30, plumeAge));
+  const reach = concentration > 0 ? 0.26 * Math.sqrt(plumeAge) + 0.071 * plumeAge : 0;
   const gone = plumeAge >= 0.5;
   const impact = gone ? 0 : smooth(strike, 5.65, t) * (1 - smooth(5.65, 6.55, t));
   const tilt = gone ? 0 : 0.93 * impact - 0.26 * smooth(6.1, 6.7, t) * (1 - smooth(6.7, 7.5, t)) + 0.08 * smooth(7, 7.6, t) * (1 - smooth(7.6, 8.3, t));
@@ -186,7 +188,7 @@ export function huntAt(time: number, sunkAt = Infinity) {
   const swimming = gone ? 0 : 1 - smooth(1.18, 1.72, t) + smooth(5.9, 6.46, t) - caught;
   const surfacing = 1 - smooth(2.1, 3.1, t) + smooth(4.32, 5.42, t) - smooth(5.55, 6.42, t)
     + smooth(7.28, 8.39, t) - smooth(8.78, 9.83, t) + smooth(10.96, 12, t);
-  return { gone, plumeAge, orca: whale.p, seal: pup.p, orcaVelocity: whale.velocity, sealVelocity: pup.velocity, swimming, surfacing, tilt, impact, caught, t };
+  return { gone, plumeAge, concentration, reach, orca: whale.p, seal: pup.p, orcaVelocity: whale.velocity, sealVelocity: pup.velocity, swimming, surfacing, tilt, impact, caught, t };
 }
 
 const spray = [piece([1.7, 2.4, 1.7], [0, 0, 0], "#e5faff")];
