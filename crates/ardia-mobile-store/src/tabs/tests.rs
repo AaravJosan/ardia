@@ -210,7 +210,9 @@ fn private_tabs_never_reach_the_delta() {
     individual.select(Some(&private.id), 8, &mut delta);
     individual.select(Some(&after_private.id), 9, &mut delta);
     individual.close_tab(&after_private.id, 10, &mut delta);
-    assert_eq!(individual.selected_id, Some(next.id));
+    assert_eq!(individual.selected_id.as_ref(), Some(&next.id));
+    individual.close_tab(&next.id, 11, &mut delta);
+    assert_eq!(individual.selected_id.as_ref(), Some(&private.id));
     individual.close_all_private(&mut delta);
     assert_eq!(individual.selected_id.as_ref(), Some(&b.id));
     assert!(delta.put.iter().all(|t| !t.is_private));
