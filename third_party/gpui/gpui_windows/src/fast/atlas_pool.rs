@@ -216,6 +216,17 @@ struct Cache {
     staging: Staging,
     #[cfg(test)]
     freed_bytes: usize,
+    #[cfg(test)]
+    clock: Option<ManualClock>,
+}
+
+#[cfg(test)]
+type ManualClock = Arc<Mutex<ManualTimers>>;
+
+#[cfg(test)]
+struct ManualTimers {
+    now: Instant,
+    pending: Vec<(Instant, Weak<Mutex<Cache>>)>,
 }
 
 #[derive(Default)]
@@ -237,6 +248,10 @@ impl Cache {
     fn take_resources(&mut self) -> Self {
         let released = std::mem::take(self);
         self.wake = released.wake.clone();
+        #[cfg(test)]
+        {
+            self.clock = released.clock.clone();
+        }
         released
     }
 }
@@ -250,6 +265,8 @@ impl AtlasPool {
         let mut released = std::mem::take(&mut *self.cache.lock());
         self.cache = Arc::new(Mutex::new(Cache {
             wake: std::mem::take(&mut released.wake),
+            #[cfg(test)]
+            clock: released.clock.clone(),
             ..Cache::default()
         }));
     }
@@ -267,10 +284,10 @@ impl AtlasPool {
     }
 
     fn refresh(&self, cache: &mut Cache) -> bool {
-        if cache.deadline.is_none() && !schedule(&self.cache, IDLE_TIMEOUT) {
+        if cache.deadline.is_none() && !schedule(&self.cache, cache, IDLE_TIMEOUT) {
             return false;
         }
-        cache.deadline = Some(Instant::now() + IDLE_TIMEOUT);
+        cache.deadline = Some(now(cache) + IDLE_TIMEOUT);
         true
     }
 
@@ -322,7 +339,36 @@ impl AtlasPool {
     }
 }
 
-fn schedule(cache: &Arc<Mutex<Cache>>, delay: Duration) -> bool {
+#[cfg(not(test))]
+fn now(_: &Cache) -> Instant {
+    Instant::now()
+}
+
+#[cfg(test)]
+fn now(cache: &Cache) -> Instant {
+    cache
+        .clock
+        .as_ref()
+        .map_or_else(Instant::now, |clock| clock.lock().now)
+}
+
+#[cfg(not(test))]
+fn schedule(cache: &Arc<Mutex<Cache>>, _: &Cache, delay: Duration) -> bool {
+    schedule_threadpool_timer(cache, delay)
+}
+
+#[cfg(test)]
+fn schedule(cache: &Arc<Mutex<Cache>>, entries: &Cache, delay: Duration) -> bool {
+    let Some(clock) = &entries.clock else {
+        return schedule_threadpool_timer(cache, delay);
+    };
+    let mut timers = clock.lock();
+    let due = timers.now + delay;
+    timers.pending.push((due, Arc::downgrade(cache)));
+    true
+}
+
+fn schedule_threadpool_timer(cache: &Arc<Mutex<Cache>>, delay: Duration) -> bool {
     fn into_context<T: Send + Sync>(weak: Weak<T>) -> *const T {
         Weak::into_raw(weak)
     }
@@ -357,21 +403,58 @@ unsafe extern "system" fn on_idle(
     let weak = unsafe { Weak::<Mutex<Cache>>::from_raw(context.cast()) };
     unsafe { CloseThreadpoolTimer(timer) };
     if let Some(cache) = weak.upgrade() {
-        let mut entries = cache.lock();
-        let Some(deadline) = entries.deadline else {
-            return;
-        };
-        if let Some(delay) = remaining(deadline, Instant::now())
-            && schedule(&cache, delay)
-        {
-            return;
-        }
-        let mut released = entries.take_resources();
-        drop(entries);
-        let wake = std::mem::take(&mut released.wake);
-        drop(released);
-        request_flush(wake);
+        expire(&cache);
     }
+}
+
+fn expire(cache: &Arc<Mutex<Cache>>) {
+    let mut entries = cache.lock();
+    let Some(deadline) = entries.deadline else {
+        return;
+    };
+    if let Some(delay) = remaining(deadline, now(&entries))
+        && schedule(cache, &entries, delay)
+    {
+        return;
+    }
+    let mut released = entries.take_resources();
+    drop(entries);
+    let wake = std::mem::take(&mut released.wake);
+    drop(released);
+    request_flush(wake);
+}
+
+#[cfg(test)]
+impl AtlasPool {
+    fn use_manual_clock(&self) -> ManualClock {
+        let clock = Arc::new(Mutex::new(ManualTimers {
+            now: Instant::now(),
+            pending: Vec::new(),
+        }));
+        self.cache.lock().clock = Some(clock.clone());
+        clock
+    }
+}
+
+#[cfg(test)]
+fn advance(clock: &ManualClock, by: Duration) -> usize {
+    let due = {
+        let mut timers = clock.lock();
+        timers.now += by;
+        let now = timers.now;
+        let (due, pending) = std::mem::take(&mut timers.pending)
+            .into_iter()
+            .partition::<Vec<_>, _>(|(at, _)| *at <= now);
+        timers.pending = pending;
+        due
+    };
+    let fired = due.len();
+    for (_, cache) in due {
+        if let Some(cache) = cache.upgrade() {
+            expire(&cache);
+        }
+    }
+    fired
 }
 
 pub(crate) fn acquire_texture(
@@ -756,11 +839,21 @@ mod tests {
         MAX_POOLED_TEXTURE_BYTES, MAX_SUBPIXEL_POOL, POLYCHROME_STAGING_DISABLED, SMALL_LIMIT,
         STAGING_BUDGET, reset_atlas_upload_stats, take_atlas_upload_stats,
     };
+    use super::{ManualClock, advance};
     use crate::directx_atlas::DirectXAtlas;
     use crate::fast::layers::tests::{create_device, read_back_bgra};
 
     fn warp() -> (ID3D11Device, ID3D11DeviceContext) {
         create_device(D3D_DRIVER_TYPE_WARP).expect("atlas tests require a D3D11 WARP device")
+    }
+
+    fn manual_atlas(
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+    ) -> (DirectXAtlas, ManualClock) {
+        let atlas = DirectXAtlas::new(device, context);
+        let clock = atlas.0.lock().backend.fast_pool.use_manual_clock();
+        (atlas, clock)
     }
 
     fn device_size(width: i32, height: i32) -> Size<DevicePixels> {
@@ -807,7 +900,7 @@ mod tests {
     #[test]
     fn pool_reuses_only_textures_of_the_exact_size() {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
 
         let tile_1200x600 = insert_polychrome(&atlas, 1, 1200, 600);
         let tile_700x700 = insert_polychrome(&atlas, 2, 700, 700);
@@ -856,7 +949,7 @@ mod tests {
     #[test]
     fn recycled_packed_pages_are_cleared_around_new_tiles() -> Result<()> {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
         let old_bytes = make_pattern_bytes(200, 200, 5);
         let old = atlas.0.lock().backend.insert(
             AtlasTextureKind::Polychrome,
@@ -893,7 +986,7 @@ mod tests {
     #[test]
     fn pool_enforces_per_kind_caps_and_tracks_overflow_bytes() -> Result<()> {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
         let size = device_size(600, 600);
 
         let mut lock = atlas.0.lock();
@@ -943,7 +1036,7 @@ mod tests {
     #[test]
     fn pool_skips_textures_over_size_limit() {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
 
         assert_eq!(4096 * 2048 * 4, MAX_POOLED_TEXTURE_BYTES);
         let _over_limit = insert_polychrome(&atlas, 2, 4096, 2049);
@@ -968,7 +1061,7 @@ mod tests {
     #[test]
     fn pool_bounds_total_bytes_across_large_pages() {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
         for id in 0..3 {
             insert_polychrome(&atlas, id, 2048, 2048);
         }
@@ -984,7 +1077,7 @@ mod tests {
     #[test]
     fn short_upload_leaves_key_and_page_available() -> Result<()> {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
         let size = device_size(600, 600);
         let bytes = make_pattern_bytes(600, 600, 23);
         let short = &bytes[..bytes.len() - 1];
@@ -1027,7 +1120,7 @@ mod tests {
     #[test]
     fn clearing_the_pool_drops_pages_and_staging() {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
         let count = MAX_POLYCHROME_POOL + 1;
         for id in 0..count {
             insert_polychrome(&atlas, id, 600, 600);
@@ -1089,7 +1182,7 @@ mod tests {
                 return Ok(());
             }
             assert!(Instant::now() < limit, "atlas uploads were not submitted");
-            std::thread::sleep(Duration::from_millis(10));
+            std::thread::yield_now();
         }
     }
 
@@ -1114,12 +1207,11 @@ mod tests {
         Ok(())
     }
 
-    fn wait_for_idle(atlas: &DirectXAtlas) {
-        let limit = Instant::now() + super::IDLE_TIMEOUT + Duration::from_secs(5);
-        while atlas.0.lock().backend.fast_pool.retained_bytes() != (0, 0) && Instant::now() < limit
-        {
-            std::thread::sleep(Duration::from_millis(50));
-        }
+    fn expire_idle(atlas: &DirectXAtlas, clock: &ManualClock) {
+        let early = super::IDLE_TIMEOUT - Duration::from_millis(1);
+        assert_eq!(advance(clock, early), 0);
+        assert_ne!(atlas.0.lock().backend.fast_pool.retained_bytes(), (0, 0));
+        assert_eq!(advance(clock, Duration::from_millis(1)), 1);
         assert_released(atlas);
     }
 
@@ -1148,15 +1240,15 @@ mod tests {
     #[test]
     fn idle_without_frames_releases_cache_and_next_upload_is_exact() -> Result<()> {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, clock) = manual_atlas(&device, &context);
         fill_cache(&atlas)?;
         let old = atlas.0.lock().backend.fast_pool.cache.lock().polychrome[0]
             .texture
             .clone();
         let pump = super::IdlePump::new(&atlas);
         let marker = mark_uploads(&context)?;
-        wait_for_idle(&atlas);
-        pump.flush_one(Duration::from_secs(5));
+        expire_idle(&atlas, &clock);
+        pump.flush_one(Duration::ZERO);
         assert_submitted(&context, &marker)?;
 
         let bytes = make_pattern_bytes(600, 600, 17);
@@ -1172,7 +1264,7 @@ mod tests {
     #[test]
     fn idle_release_without_a_hook_needs_no_context() -> Result<()> {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, clock) = manual_atlas(&device, &context);
         fill_cache(&atlas)?;
         assert!(
             atlas
@@ -1186,7 +1278,7 @@ mod tests {
                 .upgrade()
                 .is_none()
         );
-        wait_for_idle(&atlas);
+        expire_idle(&atlas, &clock);
         Ok(())
     }
 
@@ -1195,7 +1287,7 @@ mod tests {
         use std::sync::Arc;
 
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
         let pump = super::IdlePump::new(&atlas);
         let wake = Arc::downgrade(&pump.registration);
         super::request_flush(wake.clone());
@@ -1217,11 +1309,11 @@ mod tests {
     #[test]
     fn glyph_uploads_do_not_extend_the_color_cache_deadline() -> Result<()> {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, clock) = manual_atlas(&device, &context);
         fill_cache(&atlas)?;
         let mut lock = atlas.0.lock();
         let backend = &mut lock.backend;
-        let deadline = Instant::now() + super::IDLE_TIMEOUT / 2;
+        let deadline = clock.lock().now + super::IDLE_TIMEOUT / 2;
         backend.fast_pool.cache.lock().deadline = Some(deadline);
         for (kind, bpp) in [
             (AtlasTextureKind::Monochrome, 1),
@@ -1238,25 +1330,33 @@ mod tests {
     #[test]
     fn uploads_keep_the_cache_alive_past_the_first_wake() -> Result<()> {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, clock) = manual_atlas(&device, &context);
         fill_cache(&atlas)?;
-        let start = Instant::now();
-        for id in 0..6 {
-            std::thread::sleep(Duration::from_secs(1));
-            insert_polychrome(&atlas, id, 32, 32);
+        let staging_alive = |atlas: &DirectXAtlas| {
             let lock = atlas.0.lock();
             let cache = lock.backend.fast_pool.cache.lock();
-            assert!(cache.deadline.is_some());
-            assert_eq!(cache.staging.large.len(), 1);
+            cache.deadline.is_some() && cache.staging.large.len() == 1
+        };
+        let mut wakes = 0;
+        for id in 0..6 {
+            wakes += advance(&clock, Duration::from_secs(1));
+            insert_polychrome(&atlas, id, 32, 32);
+            assert!(staging_alive(&atlas));
         }
-        assert!(start.elapsed() > super::IDLE_TIMEOUT);
+        assert_eq!(wakes, 1);
+        assert_eq!(advance(&clock, Duration::from_secs(3)), 1);
+        assert!(staging_alive(&atlas));
+        assert_eq!(advance(&clock, Duration::from_secs(1)), 0);
+        assert!(staging_alive(&atlas));
+        assert_eq!(advance(&clock, Duration::from_secs(1)), 1);
+        assert_released(&atlas);
         Ok(())
     }
 
     #[test]
     fn trimming_releases_cache_but_preserves_live_tiles() -> Result<()> {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
         fill_cache(&atlas)?;
         let tile = insert_polychrome(&atlas, 0, 1100, 600);
         let live = d3d_texture(&atlas, &tile);
@@ -1310,7 +1410,7 @@ mod tests {
     #[test]
     fn staging_upload_writes_exact_pixels_across_multiple_strips() -> Result<()> {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
         let width = (LARGE_SIDE as i32) + 76;
         let height = (LARGE_SIDE as i32) + 44;
         let bytes = make_pattern_bytes(width, height, 0);
@@ -1334,7 +1434,7 @@ mod tests {
     #[test]
     fn staging_tiers_share_one_byte_budget() {
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, _clock) = manual_atlas(&device, &context);
         atlas
             .0
             .lock()
@@ -1379,7 +1479,7 @@ mod tests {
         let _reset = StagingReset;
 
         let (device, context) = warp();
-        let atlas = DirectXAtlas::new(&device, &context);
+        let (atlas, clock) = manual_atlas(&device, &context);
         POLYCHROME_STAGING_DISABLED.with(|flag| flag.set(true));
         reset_atlas_upload_stats();
         let _tile_unstaged = insert_polychrome(&atlas, 1, 600, 600);
@@ -1407,8 +1507,8 @@ mod tests {
         );
         let pump = super::IdlePump::new(&atlas);
         let marker = mark_uploads(&context).expect("mark unstaged upload");
-        wait_for_idle(&atlas);
-        pump.flush_one(Duration::from_secs(5));
+        expire_idle(&atlas, &clock);
+        pump.flush_one(Duration::ZERO);
         assert_submitted(&context, &marker).expect("submit unstaged upload");
 
         POLYCHROME_STAGING_DISABLED.with(|flag| flag.set(false));
