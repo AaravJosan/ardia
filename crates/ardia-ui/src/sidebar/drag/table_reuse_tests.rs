@@ -55,7 +55,7 @@ fn tick(browser: &Browser, tab: &TabId, at: usize) {
         update: PageUpdate {
             title: Some(format!("Tick {at}")),
             favicon: Some(Some(format!("https://row{at}.example.org/favicon.ico"))),
-            loading: Some(at % 2 == 0),
+            loading: Some(at.is_multiple_of(2)),
             progress: Some((at % 10) as f32 / 10.0),
             ..PageUpdate::default()
         },

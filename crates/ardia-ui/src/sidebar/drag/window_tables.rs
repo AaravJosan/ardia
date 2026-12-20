@@ -58,6 +58,7 @@ impl<W, K: PartialEq, V, const CAP: usize> WindowTables<W, K, V, CAP> {
         self.slots.retain(keep);
     }
 
+    #[cfg(any(kani, test))]
     pub(crate) fn slots(&self) -> impl Iterator<Item = &(W, K, V)> {
         self.slots.iter()
     }
