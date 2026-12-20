@@ -2853,6 +2853,7 @@ pub(crate) mod tests {
                     ..SystemState::default()
                 });
                 bridge.lifecycle.battery_saver = Some(false);
+                bridge.lifecycle.last_ui_interaction = None;
             }
             for tab in &world.hidden {
                 assert!(world.app.engine_tab(tab).is_some(), "{tab} has its page");
