@@ -1,5 +1,7 @@
 mod budget;
+mod facts;
 mod memory_pressure;
+pub mod pressure_budget;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -1711,20 +1713,26 @@ impl AppCoordinator {
         let state = self.store().snapshot();
         let wake = Arc::clone(&self.bridge.lock().lifecycle.wake_signal);
         self.note_seen_since_wake(&wake, &state, now);
-        let playing: HashSet<TabId> = {
+        let audible_dirty = {
+            let bridge = self.bridge.lock();
+            Self::audible_changed(&bridge, &state)
+        };
+        let playing = audible_dirty.then(|| {
             let bridge = self.bridge.lock();
             state
                 .tabs
                 .values()
                 .filter(|tab| Self::tab_is_playing(&bridge, tab))
                 .map(|tab| tab.id.clone())
-                .collect()
-        };
+                .collect::<HashSet<TabId>>()
+        });
         let pressure_rose = {
             let mut bridge = self.bridge.lock();
             let book = &mut bridge.lifecycle;
             book.system = Some(system);
-            book.note_audible(playing, now);
+            if let Some(playing) = playing {
+                book.note_audible(playing, now);
+            }
             book.forget_missing(&state, now);
             let before = std::mem::replace(&mut book.last_pressure, system.memory_pressure);
             system.memory_pressure.severity() > before.severity()
@@ -1746,36 +1754,6 @@ impl AppCoordinator {
         self.tend_profiles(&state, now);
         if let Some((pids, sampled_at, generation)) = sampled_busy {
             self.finish_busy_warning(pids, sampled_at, generation);
-        }
-    }
-
-    fn sleep_facts(
-        &self,
-        state: &BrowserState,
-        tab: &Tab,
-        shown: &HashSet<TabId>,
-        now: Millis,
-    ) -> TabSleepFacts {
-        let bridge = self.bridge.lock();
-        let book = &bridge.lifecycle;
-        let capturing = bridge.runtime(&tab.id).capturing();
-        let playing = book.audible.contains(&tab.id);
-        TabSleepFacts {
-            id: tab.id.clone(),
-            sleepable: is_web_page(&tab.url) && state.tab(tab.id.as_str()).is_some(),
-            shown: shown.contains(&tab.id),
-            cli_session: crate::control_tabs::held_by_cli(&tab.id),
-            last_seen_at: tab
-                .last_active_at
-                .max(book.seen_at.get(&tab.id).copied().unwrap_or(0)),
-            switches: book.switches.get(&tab.id).copied().unwrap_or(0),
-            audible: playing || tab.live.audible,
-            last_audible_at: book.last_audible_at.get(&tab.id).copied().unwrap_or(0),
-            call: capturing,
-            picture_in_picture: bridge.media.book.pip_open.contains(&tab.id),
-            loading: tab.live.loading,
-            ask_again_at: book.ask_again_at.get(&tab.id).copied().unwrap_or(0),
-            reopened_soon: book.reopened_soon_active(&tab.id, now),
         }
     }
 
@@ -1814,10 +1792,7 @@ impl AppCoordinator {
             book.forget_missing(state, now);
             book.footprint.credited_by_pid(|_| true)
         };
-        let facts: Vec<TabSleepFacts> = awake
-            .iter()
-            .map(|tab| self.sleep_facts(state, tab, &shown, now))
-            .collect();
+        let facts = self.sleep_facts_batch(state, awake, &shown, now);
         let (plan, freed) = match within {
             Some((memory, excess)) => tabs_to_sleep_within(
                 &facts,
@@ -1870,13 +1845,31 @@ impl AppCoordinator {
         };
         let hidden_seconds = rules.hidden_ms as f64 / 1000.0;
         let mut kept_pids = HashSet::new();
+        let mut slept_batch = Vec::new();
+        let slice_started = Instant::now();
+        let slice_limit = asking.len();
+        let mut processed = 0usize;
+        let mut yielded_early = false;
         for tab in asking {
+            let elapsed_ms = u64::try_from(slice_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            if !pressure_budget::PressureSlicePolicy::can_continue_slice(
+                rules.pressure,
+                elapsed_ms,
+                processed,
+                slice_limit,
+            ) {
+                yielded_early = true;
+                break;
+            }
             let Some(engine_tab) = self.engine_tab(&tab) else {
                 continue;
             };
+            processed += 1;
             let answer = engine.sleep_if_hidden(engine_tab, hidden_seconds);
             if matches!(&answer, Ok(kept_by) if kept_by.is_empty()) {
-                self.mark_slept(&tab);
+                self.bridge.lock().runtime_mut(&tab).applied_mut().asleep = true;
+                self.suspend_media_for_discard(&tab);
+                slept_batch.push(tab.clone());
             }
             let mut bridge = self.bridge.lock();
             let book = &mut bridge.lifecycle;
@@ -1913,6 +1906,13 @@ impl AppCoordinator {
                 }
             }
         }
+        if yielded_early {
+            self.bridge.lock().lifecycle.sweep_backlog = true;
+        }
+        if !slept_batch.is_empty() {
+            self.dispatch_quietly(Action::SleepTabs { tabs: slept_batch });
+            self.schedule_memory_trim();
+        }
     }
 
     pub(crate) fn mark_slept(&self, tab: &TabId) {
@@ -1930,25 +1930,6 @@ impl AppCoordinator {
         if self.bridge.lock().lifecycle.unused_sweep_due(wanted, now) {
             self.sleep_unused_tabs(now);
         }
-    }
-
-    fn unused_facts(
-        &self,
-        state: &BrowserState,
-        tab: &Tab,
-        shown: &HashSet<TabId>,
-        now: Millis,
-    ) -> TabSleepFacts {
-        let mut facts = self.sleep_facts(state, tab, shown, now);
-        facts.ask_again_at = self
-            .bridge
-            .lock()
-            .lifecycle
-            .unused_ask_again_at
-            .get(&tab.id)
-            .copied()
-            .unwrap_or(0);
-        facts
     }
 
     pub(crate) fn sleep_unused_tabs(&self, now: Millis) -> Vec<TabId> {
@@ -1969,21 +1950,29 @@ impl AppCoordinator {
             }
             book.forget_missing(&state, now);
         }
-        let facts: Vec<TabSleepFacts> = self
-            .awake_engine_tabs(&state)
-            .iter()
-            .filter(|tab| tab.page.has_page())
-            .map(|tab| self.unused_facts(&state, tab, &shown, now))
-            .collect();
+        let awake = self.awake_engine_tabs(&state);
+        let facts = self.unused_facts_batch(&state, &awake, &shown, now);
         let plan = unused_tabs_to_sleep(&facts, now, planned);
-        {
+        let pressure = {
             let mut bridge = self.bridge.lock();
             for (tab, veto) in &plan.vetoed {
                 bridge.lifecycle.note_veto(tab, *veto, consent.as_ref());
             }
-        }
+            bridge.lifecycle.last_pressure
+        };
         let mut slept = Vec::new();
+        let slice_started = Instant::now();
+        let mut processed = 0usize;
         for tab in plan.sleep.into_iter().take(SLEEPS_PER_TICK) {
+            let elapsed_ms = u64::try_from(slice_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            if !pressure_budget::PressureSlicePolicy::can_continue_slice(
+                pressure,
+                elapsed_ms,
+                processed,
+                SLEEPS_PER_TICK,
+            ) {
+                break;
+            }
             let fresh = self.store().snapshot();
             let Some(after_ms) = unused_after_ms(&fresh.settings) else {
                 break;
@@ -2016,6 +2005,7 @@ impl AppCoordinator {
                 }
                 continue;
             }
+            processed += 1;
             let seconds = after_ms as f64 / 1000.0;
             let answer = engine
                 .sleep_if_unused(engine_tab, seconds)
@@ -2045,12 +2035,12 @@ impl AppCoordinator {
                 }
                 continue;
             }
-            self.bridge
-                .lock()
-                .lifecycle
-                .unused_ask_again_at
-                .remove(&tab);
-            self.mark_slept(&tab);
+            {
+                let mut bridge = self.bridge.lock();
+                bridge.lifecycle.unused_ask_again_at.remove(&tab);
+                bridge.runtime_mut(&tab).applied_mut().asleep = true;
+            }
+            self.suspend_media_for_discard(&tab);
             let counted = |field| ardia_telemetry::counts::add_for(consent.as_ref(), field, 1);
             counted("tabs_slept_unused");
             if listed.is_pinned() {
@@ -2061,6 +2051,12 @@ impl AppCoordinator {
             }
             log::debug!("{tab} slept: unused longer than Sleep tabs unused for");
             slept.push(tab);
+        }
+        if !slept.is_empty() {
+            self.dispatch_quietly(Action::SleepTabs {
+                tabs: slept.clone(),
+            });
+            self.schedule_memory_trim();
         }
         slept
     }

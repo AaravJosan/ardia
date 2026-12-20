@@ -1520,6 +1520,9 @@ impl MetalRenderer {
         if clear_layers {
             self.fast_layers.clear();
             self.visible_tiles.clear();
+            if size.width.0 == 1 && size.height.0 == 1 {
+                self.release_active_caches_for_park();
+            }
         }
         if size.width.0 == 1 && size.height.0 == 1 {
             if clear_layers {
@@ -1534,6 +1537,23 @@ impl MetalRenderer {
         }
     }
 
+    pub fn trim_unused_memory(&mut self) -> usize {
+        for frame in self.chrome_surfaces.0.borrow_mut().iter_mut() {
+            frame.spares.clear();
+        }
+        self.sprite_atlas.trim()
+    }
+
+    fn release_active_caches_for_park(&mut self) {
+        if self.parked || self.sprite_atlas.gpu_reads().outstanding_reads() != 0 {
+            return;
+        }
+        self.atlas_cache.clear();
+        let untracked = self.has_untracked_work();
+        self.release_idle_instance_ring();
+        self.release_transient_targets(untracked);
+    }
+
     fn set_purgeable_volatile(&mut self) {
         if self.parked || self.sprite_atlas.gpu_reads().outstanding_reads() != 0 {
             return;
@@ -1542,14 +1562,11 @@ impl MetalRenderer {
         if let Some(render_pass) = &mut self.render_pass {
             render_pass.clear_texture();
         }
-        self.atlas_cache.clear();
         for frame in self.chrome_surfaces.0.borrow_mut().iter_mut() {
             frame.spares.clear();
         }
         self.core_video_texture_cache = None;
-        let untracked = self.has_untracked_work();
-        self.release_idle_instance_ring();
-        self.release_transient_targets(untracked);
+        self.sprite_atlas.trim();
     }
 
     fn release_transient_targets(&mut self, untracked: bool) {

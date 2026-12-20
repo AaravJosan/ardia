@@ -263,6 +263,7 @@ pub enum IconRequest {
 }
 
 struct ReadyIcon {
+    url: Arc<str>,
     entry: IconEntry,
     colors: HashSet<[u8; 4]>,
 }
@@ -288,7 +289,8 @@ impl IconCache {
     }
 
     pub fn inked(&mut self, url: &str, color: [u8; 4]) -> Option<Arc<RenderImage>> {
-        let key = (Arc::<str>::from(url), color);
+        let key_url = self.ready.get(url).map(|ready| Arc::clone(&ready.url))?;
+        let key = (key_url, color);
         let image = if let Some(found) = self.inked.remove(&key) {
             found
         } else {
@@ -303,6 +305,24 @@ impl IconCache {
             ready.colors.remove(&color);
         }
         Some(image)
+    }
+
+    pub fn trim_cold(&mut self, active_urls: &HashSet<&str>) -> usize {
+        let mut evicted = Vec::new();
+        self.ready.retain(|key, ready| {
+            if active_urls.contains(key.as_ref()) {
+                return true;
+            }
+            for &color in &ready.colors {
+                evicted.push((Arc::clone(key), color));
+            }
+            false
+        });
+        let removed = evicted.len();
+        for pair in evicted {
+            self.inked.remove(&pair);
+        }
+        removed
     }
 
     fn remove_variants(&mut self, url: Arc<str>, ready: ReadyIcon) {
@@ -388,11 +408,13 @@ impl IconCache {
                 self.revision = self.revision.wrapping_add(1);
                 self.failed.remove(url);
                 self.remove_ready(url);
+                let url_arc: Arc<str> = Arc::from(url);
                 let ready = ReadyIcon {
+                    url: Arc::clone(&url_arc),
                     entry,
                     colors: HashSet::new(),
                 };
-                if let Some((old, evicted)) = self.ready.insert(Arc::from(url), ready) {
+                if let Some((old, evicted)) = self.ready.insert(url_arc, ready) {
                     self.remove_variants(old, evicted);
                 }
             }

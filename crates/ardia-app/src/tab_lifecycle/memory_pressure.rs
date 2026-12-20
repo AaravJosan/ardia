@@ -314,7 +314,41 @@ impl AppCoordinator {
         self.bridge.lock().lifecycle.memory_trim.pending = false;
     }
 
+    pub(crate) fn trim_cold_caches(&self, aggressive: bool) {
+        let state = self.store().snapshot();
+        let active_urls: std::collections::HashSet<&str> = state
+            .windows
+            .values()
+            .filter_map(|window| window.active_tab())
+            .filter_map(|tab_id| state.tab(tab_id.as_str()))
+            .filter_map(|tab| tab.favicon.as_deref())
+            .collect();
+        let keep_backdrops = if aggressive {
+            crate::backdrop::MAX_BACKDROPS / 4
+        } else {
+            crate::backdrop::MAX_BACKDROPS / 2
+        };
+        let mut bridge = self.bridge.lock();
+        bridge.icons.trim_cold(&active_urls);
+        bridge.backdrops.trim_cold(keep_backdrops);
+    }
+
     pub(super) fn run_memory_trim(&self) {
+        if super::pressure_budget::ui_interaction_active_now() {
+            let guard = TrimPendingGuard(self.weak());
+            self.later_under(
+                "ardia-memory-trim-defer",
+                crate::counted::token(),
+                Duration::from_millis(super::pressure_budget::INTERACTION_QUIET_MS),
+                move |coordinator| {
+                    let _guard = guard;
+                    if !coordinator.is_shutting_down() {
+                        coordinator.run_memory_trim();
+                    }
+                },
+            );
+            return;
+        }
         {
             let mut bridge = self.bridge.lock();
             bridge.lifecycle.memory_trim.pending = false;
