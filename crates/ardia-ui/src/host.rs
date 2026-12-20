@@ -333,6 +333,7 @@ pub trait UiHost: Send + Sync + 'static {
     fn open_onboarding_picker(&self) {
         self.open_utility_window(UtilityWindowKind::Onboarding);
     }
+    fn intro_closed(&self, was_active: bool);
     fn request_window_close(&self, window_id: WindowId);
     fn note_usable_window(&self) {}
     fn register_gpui_window(&self, window_id: WindowId, handle: AnyWindowHandle);
