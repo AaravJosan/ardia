@@ -1,0 +1,363 @@
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use super::model::{Chance, Disk, Op, OrderViolation, Saves, Violation};
+use super::plan::{self, Step};
+use super::writer::Writer;
+use super::*;
+
+const ROUNDS: u8 = 3;
+const CHOICES: u32 = 4;
+
+struct Bits {
+    mask: u32,
+    used: u32,
+}
+
+impl Chance for Bits {
+    fn pick(&mut self) -> bool {
+        let bit = self.mask >> self.used & 1 == 1;
+        self.used += 1;
+        bit
+    }
+}
+
+fn walk(
+    disk: Disk,
+    plan: &[Step],
+    keeps_backup: bool,
+    version: u8,
+    seen: &mut usize,
+) -> Result<(), (u8, usize, u32, Violation)> {
+    if version > ROUNDS {
+        return Ok(());
+    }
+    for steps in 0..=plan.len() + 1 {
+        let mut written = disk;
+        written.write(plan, version, steps.min(plan.len()));
+        if steps > plan.len() {
+            *seen += 1;
+            written
+                .check(keeps_backup)
+                .map_err(|why| (version, steps, 0, why))?;
+            walk(written, plan, keeps_backup, version + 1, seen)?;
+            continue;
+        }
+        for mask in 0..1u32 << CHOICES {
+            let mut crashed = written;
+            let mut bits = Bits { mask, used: 0 };
+            crashed.crash(&mut bits);
+            assert!(bits.used <= CHOICES, "a crash took {} choices", bits.used);
+            if mask >> bits.used != 0 {
+                continue;
+            }
+            *seen += 1;
+            crashed
+                .check(keeps_backup)
+                .map_err(|why| (version, steps, mask, why))?;
+            walk(crashed, plan, keeps_backup, version + 1, seen)?;
+        }
+    }
+    Ok(())
+}
+
+fn explore(plan: &[Step], keeps_backup: bool) -> Result<usize, (u8, usize, u32, Violation)> {
+    let mut seen = 0;
+    walk(Disk::default(), plan, keeps_backup, 1, &mut seen).map(|()| seen)
+}
+
+#[test]
+fn every_crash_point_and_fate_keeps_the_newest_or_previous_snapshot() {
+    let seen = explore(plan::KEEPING_BACKUP, true).expect("no reachable state loses data");
+    assert!(seen > 1_000, "the walk covered {seen} states");
+    let seen = explore(plan::PLAIN, false).expect("no reachable state loses data");
+    assert!(seen > 100, "the walk covered {seen} states");
+}
+
+#[test]
+fn the_walk_rejects_every_plan_that_could_lose_a_snapshot() {
+    use Step::*;
+    let broken: [(&[Step], bool, Violation); 6] = [
+        (
+            &[StageNew, PublishNew, SyncFolder],
+            false,
+            Violation::LostNewest,
+        ),
+        (
+            &[StageNew, PublishNew, SyncNew, SyncFolder],
+            false,
+            Violation::LostNewest,
+        ),
+        (
+            &[StageNew, SyncNew, PublishNew],
+            false,
+            Violation::LostNewest,
+        ),
+        (
+            &[StageNew, SyncNew, PublishNew, SyncFolder],
+            true,
+            Violation::LostPrevious,
+        ),
+        (
+            &[StageNew, SyncNew, StageBackup, PublishNew, SyncFolder],
+            true,
+            Violation::LostPrevious,
+        ),
+        (
+            &[
+                StageNew,
+                SyncNew,
+                StageBackup,
+                PublishNew,
+                SyncFolder,
+                PublishBackup,
+            ],
+            true,
+            Violation::LostPrevious,
+        ),
+    ];
+    for (plan, keeps_backup, expected) in broken {
+        let found = explore(plan, keeps_backup).expect_err(&format!("{plan:?} must fail"));
+        assert_eq!(found.3, expected, "{plan:?}: {found:?}");
+    }
+}
+
+fn walk_saves(saves: Saves, depth: usize, seen: &mut usize) -> Result<(), OrderViolation> {
+    *seen += 1;
+    saves.check_settled()?;
+    if depth == 0 {
+        return Ok(());
+    }
+    let ops = [
+        Op::Submit,
+        Op::Take(0),
+        Op::Take(1),
+        Op::Finish(0, true),
+        Op::Finish(0, false),
+        Op::Finish(1, true),
+        Op::Finish(1, false),
+    ];
+    for op in ops {
+        let mut next = saves;
+        next.step(op)?;
+        walk_saves(next, depth - 1, seen)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn every_interleaving_of_coalesced_saves_writes_newer_over_older_and_ends_on_the_newest() {
+    let mut seen = 0;
+    walk_saves(Saves::default(), 7, &mut seen).expect("ordering holds");
+    assert!(seen > 900_000, "the walk covered {seen} states");
+}
+
+fn read(path: &Path) -> Vec<u8> {
+    std::fs::read(path).expect("read")
+}
+
+fn object(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"{") && bytes.ends_with(b"}")
+}
+
+fn leftovers(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .expect("list")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".tmp"))
+        .collect()
+}
+
+#[test]
+fn a_process_killed_at_any_step_comes_back_with_the_newest_or_previous_snapshot() {
+    let options = Options::keeping_backup(object);
+    for steps in 0..=plan::KEEPING_BACKUP.len() {
+        let dir = tempfile::tempdir().expect("dir");
+        let target = dir.path().join("state.json");
+        replace(&target, b"{1}", options).expect("first");
+        replace(&target, b"{2}", options).expect("second");
+        replace_then_stop_after(&target, b"{3}", options, steps).expect("staged");
+        let recovered = read_recovering(&target, 1024, object).expect("read");
+        assert_eq!(recovered.from, Source::Primary, "steps {steps}");
+        let bytes = recovered.bytes.expect("bytes");
+        assert!(
+            bytes == b"{2}" || bytes == b"{3}",
+            "steps {steps}: {bytes:?}"
+        );
+        std::fs::write(&target, b"{trunc").expect("corrupt");
+        let recovered = read_recovering(&target, 1024, object).expect("read");
+        assert_eq!(recovered.from, Source::Backup, "steps {steps}");
+        assert!(recovered.primary_broken);
+        let bytes = recovered.bytes.expect("bytes");
+        assert!(
+            bytes == b"{1}" || bytes == b"{2}",
+            "steps {steps}: {bytes:?}"
+        );
+    }
+}
+
+#[test]
+fn a_broken_primary_never_replaces_the_last_good_backup() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    let options = Options::keeping_backup(object);
+    replace(&target, b"{1}", options).expect("first");
+    replace(&target, b"{2}", options).expect("second");
+    std::fs::write(&target, b"").expect("truncate");
+    replace(&target, b"{3}", options).expect("third");
+    let backup = backup_path(&target).expect("backup");
+    assert_eq!(read(&backup), b"{1}");
+    assert_eq!(read(&target), b"{3}");
+    assert!(leftovers(dir.path()).is_empty());
+}
+
+#[test]
+fn a_missing_primary_reads_as_nothing_even_with_a_backup() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    let options = Options::keeping_backup(object);
+    replace(&target, b"{1}", options).expect("first");
+    replace(&target, b"{2}", options).expect("second");
+    std::fs::remove_file(&target).expect("delete");
+    let recovered = read_recovering(&target, 1024, object).expect("read");
+    assert_eq!(
+        recovered,
+        Recovered {
+            bytes: None,
+            from: Source::Nothing,
+            primary_broken: false,
+        }
+    );
+}
+
+#[test]
+fn a_failed_replace_keeps_the_old_file_and_leaves_no_temp_behind() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    replace(&target, b"{1}", Options::PLAIN).expect("first");
+    std::fs::create_dir(dir.path().join("folder.json")).expect("folder");
+    std::fs::write(dir.path().join("folder.json").join("inside"), b"x").expect("inside");
+    assert!(replace(&dir.path().join("folder.json"), b"{2}", Options::PLAIN).is_err());
+    assert_eq!(read(&target), b"{1}");
+    assert!(
+        leftovers(dir.path()).is_empty(),
+        "{:?}",
+        leftovers(dir.path())
+    );
+    assert!(replace(&dir.path().join(".."), b"x", Options::PLAIN).is_err());
+}
+
+#[test]
+fn a_replace_creates_missing_folders() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("a").join("b").join("state.json");
+    replace(&target, b"{1}", Options::PLAIN).expect("written");
+    assert_eq!(read(&target), b"{1}");
+}
+
+#[cfg(unix)]
+#[test]
+fn private_files_and_their_backups_stay_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("secrets.json");
+    let options = Options::keeping_backup(object).private();
+    replace(&target, b"{1}", options).expect("first");
+    replace(&target, b"{2}", options).expect("second");
+    for path in [target.clone(), backup_path(&target).expect("backup")] {
+        let mode = std::fs::metadata(&path).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "{}", path.display());
+    }
+}
+
+static WRITES: Mutex<Vec<(std::path::PathBuf, Vec<u8>)>> = Mutex::new(Vec::new());
+static FAILURES_LEFT: Mutex<Vec<(std::path::PathBuf, u32)>> = Mutex::new(Vec::new());
+
+fn logged_write(path: &Path, bytes: &[u8], options: Options) -> io::Result<()> {
+    {
+        let mut failures = FAILURES_LEFT.lock().unwrap();
+        if let Some((_, left)) = failures.iter_mut().find(|(p, left)| p == path && *left > 0) {
+            *left -= 1;
+            return Err(io::Error::other("refused"));
+        }
+    }
+    std::thread::sleep(Duration::from_millis(1));
+    WRITES
+        .lock()
+        .unwrap()
+        .push((path.to_path_buf(), bytes.to_vec()));
+    replace(path, bytes, options)
+}
+
+fn written_to(path: &Path) -> Vec<u32> {
+    WRITES
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(p, _)| p == path)
+        .map(|(_, bytes)| {
+            std::str::from_utf8(bytes)
+                .unwrap()
+                .trim_matches(['{', '}'])
+                .parse()
+                .unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn a_burst_of_saves_coalesces_and_lands_in_order_ending_on_the_newest() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    let writer = Writer::new(logged_write);
+    for n in 1..=200u32 {
+        writer.submit(
+            target.clone(),
+            format!("{{{n}}}").into_bytes().into(),
+            Options::keeping_backup(object),
+        );
+    }
+    assert!(writer.flush(Duration::from_secs(10)));
+    assert!(!writer.is_pending(&target));
+    assert_eq!(read(&target), b"{200}");
+    let order = written_to(&target);
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+    assert_eq!(order.last(), Some(&200));
+    assert!(
+        order.len() < 200,
+        "a burst coalesces: {} writes",
+        order.len()
+    );
+}
+
+#[test]
+fn a_refused_save_is_tried_again_and_flush_waits_for_it() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    FAILURES_LEFT.lock().unwrap().push((target.clone(), 2));
+    let writer = Writer::new(logged_write);
+    writer.submit(target.clone(), b"{1}".to_vec().into(), Options::PLAIN);
+    assert!(writer.flush(Duration::from_secs(10)));
+    assert_eq!(read(&target), b"{1}");
+}
+
+#[test]
+fn saves_to_different_files_never_wait_on_each_other_and_all_land() {
+    let dir = tempfile::tempdir().expect("dir");
+    for n in 0..20u32 {
+        save_later(
+            dir.path().join(format!("{n}.json")),
+            format!("{{{n}}}").into_bytes(),
+            Options::PLAIN,
+        );
+    }
+    assert!(flush(Duration::from_secs(10)));
+    for n in 0..20u32 {
+        assert_eq!(
+            read(&dir.path().join(format!("{n}.json"))),
+            format!("{{{n}}}").as_bytes()
+        );
+    }
+}
