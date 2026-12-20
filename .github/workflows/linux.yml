@@ -614,13 +614,30 @@ jobs:
           out_dir: ${{ runner.temp }}/gpui-ubo
       - &release_engine_key
         id: engine-key
-        run: echo "tree=$(engine/engine-key.sh --platform linux)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          tree=$(engine/engine-key.sh --platform linux)
+          table="packages/ardiacore/prebuilt-engines-linux${SUFFIX:-}.tsv"
+          row=""
+          if [ -f "$table" ]; then
+            row=$(awk -F'\t' -v t="$tree" '$1 == t { print; exit }' "$table")
+          fi
+          row_digest=none
+          if [ -n "$row" ]; then
+            row_digest=$(printf '%s' "$row" | sha256sum | cut -c1-16)
+          elif [ -f "$table" ]; then
+            row_digest="table-$(sha256sum "$table" | cut -c1-16)"
+          fi
+          {
+            echo "tree=$tree"
+            echo "row_digest=$row_digest"
+          } >> "$GITHUB_OUTPUT"
       - &release_engine_cache
         id: engine-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: apps/browser/build-ardiacore/prebuilt-${{ env.ENGINE_ARCH }}
-          key: engine-linux-${{ env.CPU }}-v3-${{ steps.engine-key.outputs.tree }}-${{ hashFiles(format('packages/ardiacore/prebuilt-engines-linux{0}.tsv', env.SUFFIX)) }}
+          key: engine-linux-${{ env.CPU }}-v3-${{ steps.engine-key.outputs.tree }}-${{ steps.engine-key.outputs.row_digest }}
           restore-keys: engine-linux-${{ env.CPU }}-v3-
       - &release_engine
         name: Fetch the exact release engine
@@ -906,7 +923,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: apps/browser/build-ardiacore/prebuilt-${{ env.ENGINE_ARCH }}
-          key: engine-linux-${{ env.CPU }}-v3-${{ steps.engine-key.outputs.tree }}-${{ hashFiles(format('packages/ardiacore/prebuilt-engines-linux{0}.tsv', env.SUFFIX)) }}
+          key: engine-linux-${{ env.CPU }}-v3-${{ steps.engine-key.outputs.tree }}-${{ steps.engine-key.outputs.row_digest }}
       - if: matrix.lane == 'rpm-appimage' && steps.appimage-cache.outputs.cache-hit != 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -1181,14 +1198,8 @@ jobs:
           path: ~/.cache/ardia-appimage
           key: linux-appimage-v1-${{ env.CPU }}-${{ hashFiles('scripts/linux/linux_formats.py') }}
           restore-keys: linux-appimage-v1-${{ env.CPU }}-
-      - id: engine-key
-        run: echo "tree=$(engine/engine-key.sh --platform linux)" >> "$GITHUB_OUTPUT"
-      - id: engine-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: apps/browser/build-ardiacore/prebuilt-${{ env.ENGINE_ARCH }}
-          key: engine-linux-${{ env.CPU }}-v3-${{ steps.engine-key.outputs.tree }}-${{ hashFiles(format('packages/ardiacore/prebuilt-engines-linux{0}.tsv', env.SUFFIX)) }}
-          restore-keys: engine-linux-${{ env.CPU }}-v3-
+      - *release_engine_key
+      - *release_engine_cache
       - name: Fetch engine
         id: prep
         env:
@@ -1367,7 +1378,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: apps/browser/build-ardiacore/prebuilt-${{ env.ENGINE_ARCH }}
-          key: engine-linux-${{ env.CPU }}-v3-${{ steps.engine-key.outputs.tree }}-${{ hashFiles(format('packages/ardiacore/prebuilt-engines-linux{0}.tsv', env.SUFFIX)) }}
+          key: engine-linux-${{ env.CPU }}-v3-${{ steps.engine-key.outputs.tree }}-${{ steps.engine-key.outputs.row_digest }}
       - if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -1503,14 +1514,8 @@ jobs:
             !~/.cache/ardia-flatpak-state/build
           key: linux-tools-v2${{ env.SUFFIX }}-main-full-${{ hashFiles('scripts/linux/linux_formats.py', 'scripts/linux/flathub/zypak-bus-wait.patch', 'scripts/linux/prune-flatpak-cache.sh') }}
           restore-keys: linux-tools-v2${{ env.SUFFIX }}-main-full-
-      - id: engine-key
-        run: echo "tree=$(engine/engine-key.sh --platform linux)" >> "$GITHUB_OUTPUT"
-      - id: engine-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: apps/browser/build-ardiacore/prebuilt-${{ env.ENGINE_ARCH }}
-          key: engine-linux-${{ env.CPU }}-v3-${{ steps.engine-key.outputs.tree }}-${{ hashFiles(format('packages/ardiacore/prebuilt-engines-linux{0}.tsv', env.SUFFIX)) }}
-          restore-keys: engine-linux-${{ env.CPU }}-v3-
+      - *release_engine_key
+      - *release_engine_cache
       - name: Package and run install test suite
         id: install
         env:
@@ -1838,10 +1843,12 @@ jobs:
         name: Install Flatpak tools during the repository download
         run: |
           nohup bash -s >"$RUNNER_TEMP/apt-release.log" 2>&1 <<'EOF' &
-          tool=flatpak
-          if [ -n "${IMAGE:-}" ]; then tool=ostree; fi
           rc=0
-          scripts/linux/apt-install.sh "$tool" || rc=optional
+          if [ -n "${IMAGE:-}" ]; then
+            scripts/linux/apt-install.sh ostree || rc=optional
+          else
+            scripts/linux/apt-install.sh flatpak ostree liblzma-dev || scripts/linux/apt-install.sh flatpak || rc=optional
+          fi
           echo "$rc" >"$RUNNER_TEMP/apt-release.status.part"
           mv "$RUNNER_TEMP/apt-release.status.part" "$RUNNER_TEMP/apt-release.status"
           EOF
@@ -1869,6 +1876,8 @@ jobs:
             fi
           fi
       - name: Bundle the exported Flatpak
+        env:
+          ARDIA_FLATPAK_PARALLEL_XZ: "1"
         run: |
           scripts/linux/bundle-release.sh "$RUNNER_TEMP/linux-flatpak-repo" "$RUNNER_TEMP/flatpak"
           if [ -f "$RUNNER_TEMP/export/flatpak-engine.txt" ]; then
