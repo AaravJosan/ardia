@@ -31,14 +31,21 @@ inline bool TakesFocusOnPress(bool hosted_as_child, bool has_focus) {
   return hosted_as_child && !has_focus;
 }
 
-inline int PopupMaxWidth(int client_width_pixels, double scale) {
-  if (client_width_pixels <= 0 || !std::isfinite(scale) || scale <= 0) {
+inline bool UsableScale(double scale) {
+  return std::isfinite(scale) && scale > 0;
+}
+
+inline int PopupMaxWidth(int client_width_pixels,
+                         double window_scale,
+                         double content_scale) {
+  if (client_width_pixels <= 0 || !UsableScale(window_scale)) {
     return kPopupMaxWidth;
   }
-  const int client_width =
-      static_cast<int>(std::floor(client_width_pixels / scale));
-  return std::clamp(client_width - 2 * kWindowEdge, kPopupMinWidth,
-                    kPopupMaxWidth);
+  const double content =
+      UsableScale(content_scale) ? content_scale : window_scale;
+  const double room = client_width_pixels - 2 * kWindowEdge * window_scale;
+  const int width = static_cast<int>(std::floor(room / content + 1e-6));
+  return std::clamp(width, kPopupMinWidth, kPopupMaxWidth);
 }
 
 }

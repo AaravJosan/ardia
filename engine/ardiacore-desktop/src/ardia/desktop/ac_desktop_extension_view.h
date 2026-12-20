@@ -8,6 +8,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
+#include "base/values.h"
 #include "chrome/browser/extensions/extension_view.h"
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
@@ -36,6 +37,10 @@ class WidgetDelegate;
 namespace ardia::desktop {
 
 enum class DesktopExtensionViewKind { kPopup, kSidePanel };
+
+base::DictValue PreferredSizeEvent(const std::string& key,
+                                   const gfx::Size& size,
+                                   float content_scale);
 
 struct DesktopExtensionViewOptions {
   DesktopExtensionViewOptions();
@@ -73,6 +78,7 @@ class DesktopExtensionView : public extensions::ExtensionView,
   views::Widget* widget() const;
   void ShowInactive();
   void SetMaximumWidth(int width);
+  float ContentScale() const;
 
   gfx::NativeView GetNativeView() override;
   void ResizeDueToAutoResize(content::WebContents* web_contents,

@@ -30,6 +30,7 @@ fn popup(size: (f32, f32)) -> ExtensionPopupView {
         name: "Alpha".into(),
         view: Some(handle_of(0x5000)),
         size,
+        content_scale: None,
         sized: true,
     }
 }

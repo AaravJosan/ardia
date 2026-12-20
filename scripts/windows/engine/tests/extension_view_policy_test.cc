@@ -40,25 +40,39 @@ void TestAPressTakesFocusOnlyForAChildViewWithoutIt() {
 }
 
 void TestThePopupFitsBetweenTheWindowEdges() {
-  assert(PopupMaxWidth(600, 1.0) == 584);
-  assert(PopupMaxWidth(900, 1.5) == 584);
-  assert(PopupMaxWidth(750, 1.25) == 584);
-  assert(PopupMaxWidth(1000, 1.25) == 784);
+  assert(PopupMaxWidth(600, 1.0, 1.0) == 584);
+  assert(PopupMaxWidth(900, 1.5, 1.5) == 584);
+  assert(PopupMaxWidth(750, 1.25, 1.25) == 584);
+  assert(PopupMaxWidth(1000, 1.25, 1.25) == 784);
 }
 
 void TestThePopupNeverOutgrowsChromesLimits() {
-  assert(PopupMaxWidth(4000, 1.0) == kPopupMaxWidth);
-  assert(PopupMaxWidth(30, 1.0) == kPopupMinWidth);
-  assert(PopupMaxWidth(41, 1.0) == kPopupMinWidth);
-  assert(PopupMaxWidth(42, 1.0) == 26);
+  assert(PopupMaxWidth(4000, 1.0, 1.0) == kPopupMaxWidth);
+  assert(PopupMaxWidth(30, 1.0, 1.0) == kPopupMinWidth);
+  assert(PopupMaxWidth(41, 1.0, 1.0) == kPopupMinWidth);
+  assert(PopupMaxWidth(42, 1.0, 1.0) == 26);
 }
 
 void TestAnUnknownWindowKeepsTheDefaultLimit() {
-  assert(PopupMaxWidth(0, 1.0) == kPopupMaxWidth);
-  assert(PopupMaxWidth(-10, 1.0) == kPopupMaxWidth);
-  assert(PopupMaxWidth(600, 0.0) == kPopupMaxWidth);
-  assert(PopupMaxWidth(600, -1.0) == kPopupMaxWidth);
-  assert(PopupMaxWidth(600, std::numeric_limits<double>::infinity()) == kPopupMaxWidth);
+  assert(PopupMaxWidth(0, 1.0, 1.0) == kPopupMaxWidth);
+  assert(PopupMaxWidth(-10, 1.0, 1.0) == kPopupMaxWidth);
+  assert(PopupMaxWidth(600, 0.0, 0.0) == kPopupMaxWidth);
+  assert(PopupMaxWidth(600, -1.0, -1.0) == kPopupMaxWidth);
+  assert(PopupMaxWidth(600, std::numeric_limits<double>::infinity(), 1.0) == kPopupMaxWidth);
+}
+
+void TestTheLimitFollowsTheScaleChromiumDrawsThePopupAt() {
+  assert(PopupMaxWidth(600, 1.0, 1.1) == 530);
+  assert(PopupMaxWidth(600, 1.0, 1.25) == 467);
+  assert(PopupMaxWidth(900, 1.5, 1.65) == 530);
+  assert(PopupMaxWidth(1920, 1.0, 1.1) == kPopupMaxWidth);
+}
+
+void TestAnUnknownContentScaleFallsBackToTheWindowScale() {
+  assert(PopupMaxWidth(600, 1.0, 0.0) == 584);
+  assert(PopupMaxWidth(900, 1.5, -1.0) == 584);
+  assert(PopupMaxWidth(900, 1.5, std::numeric_limits<double>::quiet_NaN()) ==
+         584);
 }
 
 }
@@ -72,6 +86,8 @@ int main() {
   TestThePopupFitsBetweenTheWindowEdges();
   TestThePopupNeverOutgrowsChromesLimits();
   TestAnUnknownWindowKeepsTheDefaultLimit();
+  TestTheLimitFollowsTheScaleChromiumDrawsThePopupAt();
+  TestAnUnknownContentScaleFallsBackToTheWindowScale();
   std::cout << "extension_view_policy_test: all assertions passed\n";
   return 0;
 }

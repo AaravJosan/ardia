@@ -1,6 +1,7 @@
 #include "ardia/desktop/ac_desktop_extension_view.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <utility>
 
@@ -16,6 +17,8 @@
 #include "extensions/browser/extension_util.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
+#include "ui/display/display.h"
+#include "ui/display/screen.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/views/controls/webview/webview.h"
 #include "ui/views/widget/widget.h"
@@ -36,6 +39,20 @@ constexpr gfx::Size kPopupMinimum(kPopupMinWidth, kPopupMinHeight);
 constexpr gfx::Size kPopupMaximum(kPopupMaxWidth, kPopupMaxHeight);
 constexpr gfx::Size kStartingSize(kPopupMinWidth, kPopupMinHeight);
 
+}
+
+base::DictValue PreferredSizeEvent(const std::string& key,
+                                   const gfx::Size& size,
+                                   float content_scale) {
+  base::DictValue event;
+  event.Set("event", "preferredSize");
+  event.Set("key", key);
+  event.Set("width", size.width());
+  event.Set("height", size.height());
+  if (std::isfinite(content_scale) && content_scale > 0) {
+    event.Set("scale", static_cast<double>(content_scale));
+  }
+  return event;
 }
 
 DesktopExtensionViewOptions::DesktopExtensionViewOptions() = default;
@@ -182,6 +199,19 @@ void DesktopExtensionView::SetMaximumWidth(int width) {
   if (frame && frame->IsRenderFrameLive()) {
     EnableAutoResize(frame);
   }
+}
+
+float DesktopExtensionView::ContentScale() const {
+  if (content::RenderWidgetHostView* view =
+          contents()->GetRenderWidgetHostView()) {
+    return view->GetDeviceScaleFactor();
+  }
+  display::Screen* screen = display::Screen::Get();
+  gfx::NativeView native = contents()->GetNativeView();
+  if (!screen || !native) {
+    return 0;
+  }
+  return screen->GetDisplayNearestView(native).device_scale_factor();
 }
 
 gfx::NativeView DesktopExtensionView::GetNativeView() {

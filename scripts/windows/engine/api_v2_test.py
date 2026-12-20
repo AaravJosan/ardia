@@ -117,7 +117,9 @@ class WindowsApiV2Tests(unittest.TestCase):
 
         self.assertLess(finish.index('MakeBareExtensionView('),
                         finish.index('::SetWindowSubclass(hwnd, &ExtensionViewProcedure'))
-        self.assertIn('view->SetMaximumWidth(PopupMaxWidthIn(parent))', finish)
+        self.assertIn('view->SetMaximumWidth(PopupMaxWidthIn(parent, *view))', finish)
+        max_width = method_body(self.host, 'int PopupMaxWidthIn(')
+        self.assertIn('view.ContentScale()', max_width)
 
         procedure = method_body(self.host, 'LRESULT CALLBACK ExtensionViewProcedure(')
         self.assertIn('HostedAsChild(window)', procedure)
@@ -138,7 +140,7 @@ class WindowsApiV2Tests(unittest.TestCase):
         moved = method_body(self.host, 'void Host::ParentMoved(')
         self.assertIn('FitExtensionViewsTo(parent)', moved)
         fit = method_body(self.host, 'void Host::FitExtensionViewsTo(')
-        self.assertIn('SetMaximumWidth(width)', fit)
+        self.assertIn('PopupMaxWidthIn(parent, *entry.second.view)', fit)
         self.assertIn('EnableAutoResize(kPopupMinimum, maximum_size_)', self.extension_view)
 
         detach = method_body(self.host, 'void Host::DetachWindow(')
@@ -164,7 +166,15 @@ class WindowsApiV2Tests(unittest.TestCase):
         self.assertLess(closed.index('extension_views_.erase(found)'), closed.index('"windowClose"'))
 
         resized = method_body(self.host, 'void Host::ExtensionViewResized(')
-        self.assertIn('"preferredSize"', resized)
+        self.assertIn('ardia::desktop::PreferredSizeEvent(', resized)
+        self.assertIn('ContentScale()', resized)
+        event = self.extension_view[self.extension_view.index('base::DictValue PreferredSizeEvent('):]
+        event = event[:event.index('\n}\n')]
+        self.assertIn('"preferredSize"', event)
+        self.assertIn('event.Set("scale"', event)
+        scale = self.extension_view[self.extension_view.index('float DesktopExtensionView::ContentScale('):]
+        scale = scale[:scale.index('\n}\n')]
+        self.assertIn('GetDeviceScaleFactor()', scale)
 
         info = method_body(self.host, 'base::DictValue Host::Info(')
         self.assertNotIn('"askBeforeTerminating"', info)

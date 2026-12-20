@@ -2272,6 +2272,7 @@ impl UiHost for MockUiHost {
             name,
             view: (view != 0).then_some(NativeViewHandle(view as *mut c_void)),
             size,
+            content_scale: None,
             sized,
         })
     }
