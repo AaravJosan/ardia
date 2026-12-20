@@ -855,15 +855,23 @@ fn settings_opened_on_an_unanswering_blocker_asks_it_again_once(cx: &mut TestApp
         1,
         "a reopened Settings asks uBlock Origin again"
     );
+    handle.update(cx, |_, _, cx| cx.notify()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(refreshes(&host), 1, "redraws never ask again on their own");
     send(
         cx,
         handle,
         crate::settings::general_subpages::OPEN_FILTER_LISTS,
     );
     assert!(shown(cx, handle.into(), "blocker-retry-button"));
+    let after_opening_lists = refreshes(&host);
     handle.update(cx, |_, _, cx| cx.notify()).unwrap();
     cx.run_until_parked();
-    assert_eq!(refreshes(&host), 1, "redraws never ask again on their own");
+    assert_eq!(
+        refreshes(&host),
+        after_opening_lists,
+        "redraws of Filter lists never ask again on their own"
+    );
 }
 
 #[gpui::test]

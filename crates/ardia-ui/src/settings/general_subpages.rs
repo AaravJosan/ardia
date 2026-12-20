@@ -437,7 +437,6 @@ fn checkbox_title(
 pub fn filter_lists_page(view: &SettingsWindowView) -> AnyElement {
     let p = view.look.p;
     let blocker = frame_blocker(view);
-    ask_for_blocker_once(view, blocker);
     let available = blocker_available(blocker);
     let mut out: Vec<AnyElement> = Vec::new();
     if blocker.is_some() && available.is_none() {
