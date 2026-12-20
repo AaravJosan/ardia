@@ -5303,7 +5303,16 @@ test("Windows and Wayland touchpad scrolls carry the shared gesture and momentum
     assert.deepEqual(phaselessTouchpadScrolls(read(path), builder), [], `${path} builds a pixel scroll outside ${builder}, the TouchpadPhases builder`);
   }  const wayland = withoutComments(read("third_party/gpui/gpui_linux/src/linux/wayland/client.rs"));
   const stop = block(wayland, /wl_pointer::Event::AxisStop \{([\s\S]*?)\n            \}\n/, "the Wayland axis stop");
-  assert.match(stop, /let all_stopped = state\s*\.touchpad_axes\s*\.stopped\([\s\S]*?if all_stopped && state\.touchpad\.active\(\) \{\s*state\.touchpad_rest = true;/, "a Wayland axis stop ends the touchpad gesture only once every moving axis stopped, so a diagonal swipe keeps going");
+  assert.match(stop, /\.touchpad_axes\s*\.stopped\(/, "a Wayland axis stop records which axis stopped");
+  const frame = block(wayland, /wl_pointer::Event::Frame => \{([\s\S]*?)\n            \}\n/, "the Wayland pointer frame");
+  assert.match(frame, /let all_stopped = state\.touchpad_axes\.idle\(\);/, "a Wayland frame decides rest from every axis after all of its events, so movement later in the frame keeps a diagonal swipe going");
+  assert.match(frame, /if rest\s*&& all_stopped\s*&& let Some\(phase\) = state\.touchpad\.next\(TouchpadSignal::Rest\)\s*\{\s*state\.touchpad_axes = TouchpadAxes::default\(\);\s*inputs\.push\(touchpad_scroll\(position, modifiers, still, Some\(phase\)\)\);/, "a Wayland rest feeds the builder from TouchpadSignal::Rest");
+  assert.match(frame, /finger\s*\.then\(\|\| state\.touchpad\.next\(TouchpadSignal::Move\)\)\s*\.flatten\(\);\s*inputs\.push\(touchpad_scroll\(position, modifiers, continuous, phase\)\);/, "a Wayland finger delta feeds the builder from TouchpadSignal::Move");
+  assert.match(frame, /if !finger && let Some\(phase\) = state\.touchpad\.next\(TouchpadSignal::Cancel\)/, "a Wayland switch to a wheel cancels the touchpad gesture");
+  const windows = withoutComments(read("third_party/gpui/gpui_windows/src/direct_manipulation.rs"));
+  assert.match(windows, /let phase = self\.touchpad\(TouchpadSignal::Move\);\s*self\.push_scroll\(point\(px\(dx\), px\(dy\)\), touch_phase, phase\);/, "a DirectManipulation content update feeds the builder from TouchpadSignal::Move");
+  assert.match(windows, /fn lift\(&self\)[\s\S]*?self\.touchpad\(TouchpadSignal::Lift\)/, "a DirectManipulation RUNNING to INERTIA change lifts the touchpad");
+  assert.match(windows, /DIRECTMANIPULATION_READY \{\s*self\.end_gesture\(TouchpadSignal::Rest\);/, "a DirectManipulation READY rests the touchpad");
   assert.match(wayland, /fn touchpad_scroll\([\s\S]*?touch_phase: phase\.touch_phase\(\),/, "a Wayland finger scroll starts and ends its touch with its shared phase, so text fields claim it");
 });
 

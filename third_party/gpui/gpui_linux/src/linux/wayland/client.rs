@@ -3676,12 +3676,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 axis: WEnum::Value(axis),
                 ..
             } => {
-                let all_stopped = state
+                state
                     .touchpad_axes
                     .stopped(axis == wl_pointer::Axis::HorizontalScroll);
                 let axis = state.scroll_axis(axis);
                 state.fast_wheel.axis(axis).stop();
-                if all_stopped && state.touchpad.active() {
+                if state.touchpad.active() {
                     state.touchpad_rest = true;
                     state.scroll_event_received = true;
                 }
@@ -3779,6 +3779,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     let discrete = state.discrete_scroll_delta.take();
                     let discrete = state.fast_wheel.frame(discrete);
                     let rest = std::mem::take(&mut state.touchpad_rest);
+                    let all_stopped = state.touchpad_axes.idle();
                     let finger = state.axis_source == AxisSource::Finger;
                     let Some(window) = state.mouse_focused_window.clone() else {
                         return;
@@ -3806,7 +3807,10 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                             ..Default::default()
                         }));
                     }
-                    if rest && let Some(phase) = state.touchpad.next(TouchpadSignal::Rest) {
+                    if rest
+                        && all_stopped
+                        && let Some(phase) = state.touchpad.next(TouchpadSignal::Rest)
+                    {
                         state.touchpad_axes = TouchpadAxes::default();
                         inputs.push(touchpad_scroll(position, modifiers, still, Some(phase)));
                     }

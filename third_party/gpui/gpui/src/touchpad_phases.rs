@@ -81,14 +81,17 @@ impl TouchpadAxes {
         }
     }
 
-    /// Records that one axis stopped, and reports whether every axis that
-    /// moved has now stopped.
-    pub fn stopped(&mut self, horizontal: bool) -> bool {
+    /// Records that one axis stopped.
+    pub fn stopped(&mut self, horizontal: bool) {
         if horizontal {
             self.horizontal = false;
         } else {
             self.vertical = false;
         }
+    }
+
+    /// Whether every axis that moved has stopped.
+    pub fn idle(&self) -> bool {
         !self.horizontal && !self.vertical
     }
 }
@@ -246,21 +249,28 @@ mod tests {
                 let horizontal = code % 2 == 1;
                 let stop = (code / 2) % 2 == 1;
                 code /= 4;
+                moving[usize::from(horizontal)] = !stop;
                 if stop {
-                    moving[usize::from(horizontal)] = false;
-                    assert_eq!(axes.stopped(horizontal), moving == [false; 2]);
+                    axes.stopped(horizontal);
                 } else {
-                    moving[usize::from(horizontal)] = true;
                     axes.moved(horizontal);
                 }
+                assert_eq!(axes.idle(), moving == [false; 2]);
             }
         }
         let mut axes = TouchpadAxes::default();
         axes.moved(true);
         axes.moved(false);
-        assert!(!axes.stopped(false), "the horizontal swipe is still moving");
-        axes.moved(true);
-        assert!(axes.stopped(true));
+        axes.stopped(false);
+        assert!(!axes.idle(), "the horizontal swipe is still moving");
+        axes.stopped(true);
+        axes.moved(false);
+        assert!(
+            !axes.idle(),
+            "movement later in the frame keeps the gesture open"
+        );
+        axes.stopped(false);
+        assert!(axes.idle());
     }
 
     #[test]
