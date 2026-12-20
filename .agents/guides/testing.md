@@ -359,6 +359,9 @@ possible code blocks, included or generated docs, and sources outside the crate.
 containing `ardia-app` or `ardia-ui` use 12 free `ubuntu-24.04` shards. Other scopes use one shard for
 one or two crates, then one per crate up to 12. The first shard reports doctests and the last runs the
 attached harnesses. `GPUI Linux shards` verifies every listed test passed exactly once across all reports.
+The Linux and Windows shards run the packed test binaries from a sparse checkout, so a portable test opens a
+repository file at run time only if that checkout lists it. Embed any other file with `include_str!`, which the
+builders' checkouts hold, or `workflow-paths.test.mjs` fails on the test (`runtimeRepoReads`).
 When tuning `LIBTEST_SINGLETON_WEIGHTS`, put specific names before broader prefixes. The log reports
 elapsed time for the whole chunk. Split suspected outliers before attributing that time to one test.
 The ten macOS app harnesses share one Cargo target. Run one with

@@ -1,16 +1,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+const BRIDGE: &str = include_str!("../src/macos/bridge.mm");
+const MENU: &str =
+    include_str!("../../../engine/ardiacore/src/ardia/core/ac_browser_window_keyboard.mm");
+const BUILD: &str = include_str!("../build.rs");
+
 const NATIVE_SOURCE_FOLDERS: [&str; 3] = [
     "crates/ardia-engine/src/macos",
     "engine/ardiacore/src/ardia/core",
     "engine/chromium/src/chrome/browser/ardia",
 ];
 
-const COMMAND_LAYER_HELPERS: [&str; 2] = [
-    "crates/ardia-engine/src/macos/shortcut_characters.mm",
-    "engine/ardiacore/src/ardia/core/ac_extension_shortcuts.mm",
-];
+const COMMAND_LAYER_HELPERS: [&str; 2] = ["shortcut_characters.mm", "ac_extension_shortcuts.mm"];
 
 const NATIVE_EXTENSIONS: [&str; 4] = ["m", "mm", "cc", "h"];
 
@@ -40,10 +42,6 @@ fn reads_the_layouts_own_letters(line: &str) -> bool {
     line.contains(".charactersIgnoringModifiers") || line.contains(" charactersIgnoringModifiers]")
 }
 
-fn source(relative: &str) -> String {
-    fs::read_to_string(repo().join(relative)).unwrap_or_else(|error| panic!("{relative}: {error}"))
-}
-
 fn block<'a>(text: &'a str, start: &str) -> &'a str {
     let from = text
         .find(start)
@@ -66,7 +64,11 @@ fn no_mac_shortcut_matcher_reads_the_layouts_own_letters() {
                 .unwrap_or(&file)
                 .to_string_lossy()
                 .replace('\\', "/");
-            if COMMAND_LAYER_HELPERS.contains(&relative.as_str()) {
+            let is_helper = file
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| COMMAND_LAYER_HELPERS.contains(&name));
+            if is_helper {
                 continue;
             }
             let Ok(text) = fs::read_to_string(&file) else {
@@ -88,19 +90,16 @@ fn no_mac_shortcut_matcher_reads_the_layouts_own_letters() {
 
 #[test]
 fn the_bridge_and_the_menu_match_shortcuts_through_the_command_layer() {
-    let bridge = source("crates/ardia-engine/src/macos/bridge.mm");
     assert!(
-        block(&bridge, "NSDictionary *KeyEventDict(NSEvent *event) {")
+        block(BRIDGE, "NSDictionary *KeyEventDict(NSEvent *event) {")
             .contains("ardia_shortcut::Characters(event)")
     );
-    assert!(bridge.contains("[ardia_shortcut::Characters(event) isEqualToString:@\"w\"]"));
-    let menu = source("engine/ardiacore/src/ardia/core/ac_browser_window_keyboard.mm");
-    assert!(menu.contains("ShortcutCharacters(ns_event)"));
+    assert!(BRIDGE.contains("[ardia_shortcut::Characters(event) isEqualToString:@\"w\"]"));
+    assert!(MENU.contains("ShortcutCharacters(ns_event)"));
 }
 
 #[test]
 fn the_bridge_builds_and_links_what_reads_the_command_layer() {
-    let build = source("crates/ardia-engine/build.rs");
-    assert!(build.contains(".file(bridge_dir.join(\"shortcut_characters.mm\"))"));
-    assert!(build.contains("\"Carbon\","));
+    assert!(BUILD.contains(".file(bridge_dir.join(\"shortcut_characters.mm\"))"));
+    assert!(BUILD.contains("\"Carbon\","));
 }

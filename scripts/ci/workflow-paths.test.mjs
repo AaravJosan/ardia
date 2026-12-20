@@ -1708,6 +1708,56 @@ test("GPUI Windows checks out compile inputs on the builder and selectors and ru
   assert.deepEqual(selected("windows", [...tests, ...build, ...unrelated]), tests);
 });
 
+test("a portable Rust test opens only repository files the GPUI Linux and Windows shard checkouts hold, or embeds them at compile time", (t) => {
+  const { jobs } = YAML.parse(workflow("gpui.yml"));
+  const checkout = (id) => {
+    const { with: options } = jobs[id].steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    return id === "windows" ? { ...options, "sparse-checkout": jobs[id].steps.find((step) => step.env?.WINDOWS_SOURCES).env.WINDOWS_SOURCES } : options;
+  };
+  const selected = sparseSelection(t, checkout);
+  const reads = runtimeRepoReads();
+  assert.ok(reads.some(({ file, path }) => file === "crates/ardia-omnibox/tests/safety_corpus.rs" && path === "scripts/security/hostile-inputs.mjs"), "the scan finds a test that opens a script at run time");
+  assert.ok(!reads.some(({ file }) => file === "crates/ardia-engine/tests/shortcut_keys_use_the_command_layer.rs"), "the scan leaves out the files a test embeds with include_str!");
+  const paths = [...new Set(reads.map(({ path }) => path))];
+  const kept = { linux: new Set(selected("linux-test", paths)), windows: new Set(selected("windows", paths)) };
+  const missing = reads.flatMap(({ file, path }) => Object.entries(kept)
+    .filter(([, held]) => !held.has(path))
+    .map(([shard]) => `${file} opens ${path}, which the ${shard} shard checkout leaves out`));
+  assert.deepEqual([...new Set(missing)].sort(), []);
+});
+
+test("the runtime read scan reports a portable test that opens a repository file, and skips compile-time embeds and reads that only run on macOS", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "gpui-runtime-reads-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const write = (path, text) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  write("Cargo.toml", '[workspace]\nmembers = [\n  "crates/a",\n]\n');
+  write("crates/a/Cargo.toml", '[package]\nname = "a"\n');
+  for (const path of ["embedded", "native", "other", "gated", "mac"]) write(`engine/${path}.mm`, "");
+  write("crates/a/tests/scan.rs", [
+    'const EMBEDDED: &str = include_str!("../../../engine/embedded.mm");',
+    "#[test]",
+    "fn opens() {",
+    '    let _ = std::fs::read_to_string(repo().join("engine/native.mm"));',
+    '    let _ = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/other.mm"));',
+    "}",
+    '#[cfg(target_os = "macos")]',
+    "#[test]",
+    "fn gated() {",
+    '    let _ = std::fs::read_to_string(repo().join("engine/gated.mm"));',
+    "}",
+    "",
+  ].join("\n"));
+  write("crates/a/tests/macos/probe.rs", 'const MAC: &str = "engine/mac.mm";\n');
+  spawnSync("git", ["init", "-q"], { cwd: root });
+  assert.deepEqual(runtimeRepoReads(root), [
+    { file: "crates/a/tests/scan.rs", path: "engine/native.mm" },
+    { file: "crates/a/tests/scan.rs", path: "engine/other.mm" },
+  ]);
+});
+
 test("desktop sparse checkout retries are bounded and preserve each job's failure policy", (t) => {
   const linux = YAML.parse(workflow("linux.yml")).jobs.identity.steps.find((step) => step.id === "engine-history").run;
   const windows = YAML.parse(workflow("windows.yml")).jobs["gpui-x64-build"].steps.find((step) => step.env?.WINDOWS_SOURCES);
@@ -3075,6 +3125,34 @@ function embeddedInputs(root = REPO) {
     }
   }
   return { inputs, members, packages: lockedDependencies(root, names) };
+}
+
+const MACOS_ONLY_TEST_PATH = /(?:^|\/)macos(?:_\w+)?\/|_mac(?:os)?\.rs$/;
+
+function runtimeRepoReads(root = REPO) {
+  const files = tracked(root);
+  const known = new Set(files);
+  const { members } = workspaceCrates(root, files);
+  const crateOf = (file) => members.find((crate) => crate.startsWith("crates/") && file.startsWith(`${crate}/`));
+  const texts = new Map();
+  const read = (file) => texts.get(file) ?? texts.set(file, readFileSync(join(root, file), "utf8")).get(file);
+  const reads = [];
+  for (const file of files.filter((file) => file.endsWith(".rs") && crateOf(file) && posix.basename(file) !== "build.rs" && !MACOS_ONLY_TEST_PATH.test(file))) {
+    const crate = crateOf(file);
+    const text = read(file);
+    const compiled = [...text.matchAll(/\binclude(?:_str|_bytes)?!\s*\(/g)]
+      .map((found) => [found.index, found.index + found[0].length + (balanced(text, found.index + found[0].length - 1)?.length ?? 0)])
+      .concat([...text.matchAll(/#\[path\s*=\s*"[^"]*"\s*\]/g)].map((found) => [found.index, found.index + found[0].length]));
+    let regions;
+    let behind;
+    const macos = (offset) => (behind ??= declaredBehindMacos(file, crate, known, read)) || (regions ??= macosRegions(text)).some(([start, end]) => start <= offset && offset < end);
+    for (const found of text.matchAll(/"([\w.@-]+(?:\/[\w.@-]+)+)"/g)) {
+      if (compiled.some(([start, end]) => start <= found.index && found.index < end) || !inTestCode(file, text, found.index)) continue;
+      const path = [posix.normalize(found[1]), posix.join(crate, found[1])].find((candidate) => known.has(candidate));
+      if (path && !macos(found.index)) reads.push({ file, path });
+    }
+  }
+  return reads;
 }
 
 function plannedScopes(packages, queries) {
