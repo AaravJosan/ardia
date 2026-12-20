@@ -3290,11 +3290,18 @@ void TestDiscardAndUnloadShareOneOutcome() {
           args.Set("unload", unload);
           const base::Value call = RunTabCall(&call_tab, "discard", args, hooks);
           const std::string outcome = *call.GetDict().FindString("outcome");
-          const std::string expected = already ? "already" : (available && accepts ? "discarded" : "refused");
-          assert(outcome == expected);
-          const base::Value op = RunTabOp(&op_tab, unload ? "unloadKeepingHistory" : "discard", base::DictValue(), hooks);
-          assert(op.is_bool() && op.GetBool() == (expected == "discarded"));
-          assert(outcome != "unsupported");
+          const std::string discard = already ? "already" : (available && accepts ? "discarded" : "refused");
+          assert(outcome == (unload ? "unsupported" : discard));
+          assert(call_tab.discarded_ == (unload ? already : (already || (available && accepts))));
+          if (unload) {
+            base::Value untouched;
+            DesktopTabCallReply refused = base::BindOnce([&](base::Value v) { untouched = std::move(v); });
+            assert(!DispatchDesktopTabOp(&op_tab, "unloadKeepingHistory", base::DictValue(), refused, hooks));
+            assert(untouched.is_none() && op_tab.discarded_ == already);
+          } else {
+            const base::Value op = RunTabOp(&op_tab, "discard", base::DictValue(), hooks);
+            assert(op.is_bool() && op.GetBool() == (discard == "discarded"));
+          }
         }
       }
     }

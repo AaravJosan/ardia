@@ -407,7 +407,11 @@ function extractSharedDesktopCpp() {
     [...buildHostInfoBody.matchAll(/result\.Set\("([^"]+)"/g)].map((m) => m[1]),
   );
   const sharedTabContainers = /result\.Set\("tabContainers"\s*,\s*true\)/.test(buildHostInfoBody);
-  return { tabCalls, tabOps, profileOps, windowOps, engineOps, hostInfoKeys, sharedTabContainers };
+  const tabCallBody = braceBlock(allCpp, /bool DispatchDesktopTabCall\([^)]*\)\s*\{/, "DispatchDesktopTabCall");
+  const discardAt = tabCallBody.search(/if\s*\(\s*method\s*==\s*"discard"\s*\)\s*\{/);
+  const discardBlock = discardAt < 0 ? "" : braceBlock(tabCallBody.slice(discardAt), /\{/, "shared discard");
+  const sharedRefusesUnload = /FindBool\("unload"\)[\s\S]*?"unsupported"/.test(discardBlock);
+  return { tabCalls, tabOps, profileOps, windowOps, engineOps, hostInfoKeys, sharedTabContainers, sharedRefusesUnload };
 }
 
 function engineOpHooksOf(source, engineOpBody) {
@@ -546,7 +550,7 @@ function extractLinuxHandledOps(routing, shared) {
   }
   if (tabCallMethods.has("discard")) {
     handled.add("tab.discard");
-    handled.add("tab.unloadKeepingHistory");
+    if (!shared.sharedRefusesUnload) handled.add("tab.unloadKeepingHistory");
   }
   if (speaksV2 && hasVerbCall("tab.op", "DispatchTabOp(")) {
     const linuxTabOps = parseIfOps(tabOpBody, "op");
@@ -708,7 +712,7 @@ function extractWindowsHandledOps(routing, shared) {
   }
   if (tabCallMethods.has("discard")) {
     handled.add("tab.discard");
-    handled.add("tab.unloadKeepingHistory");
+    if (!shared.sharedRefusesUnload) handled.add("tab.unloadKeepingHistory");
   }
   if (callTabMethodReachable && callTabMethodBody.includes("DispatchDesktopTabOp(")) {
     const isTabOp = callTabMethodBody.match(/const bool is_tab_op\s*=([\s\S]*?);/);

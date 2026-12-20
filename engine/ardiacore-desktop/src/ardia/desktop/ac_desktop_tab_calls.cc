@@ -501,7 +501,9 @@ bool DispatchDesktopTabCall(content::WebContents* contents,
   }
   if (method == "discard") {
     base::DictValue result;
-    result.Set("outcome", DiscardDesktopTab(contents));
+    result.Set("outcome", args.FindBool("unload").value_or(false)
+                              ? "unsupported"
+                              : DiscardDesktopTab(contents));
     ReplyDict(reply, std::move(result));
     return true;
   }
@@ -618,7 +620,7 @@ bool DispatchDesktopTabOp(content::WebContents* contents,
     std::move(reply).Run(base::Value(HasLiveDesktopFrame(contents, args)));
     return true;
   }
-  if (op == "discard" || op == "unloadKeepingHistory") {
+  if (op == "discard") {
     std::move(reply).Run(
         base::Value(std::string_view(DiscardDesktopTab(contents)) ==
                     "discarded"));

@@ -270,6 +270,11 @@
       "status": "macOS-only",
       "reason": "macOS NSView ACPageCover transition overlay removal"
     },
+    "tab.unloadKeepingHistory": {
+      "status": "tracked",
+      "issue": 12586,
+      "reason": "The shared desktop discard answers unsupported for unload: it does not yet close a discarded tab while keeping its history the way macOS unloadKeepingHistory does, so the app keeps the tab instead of unbinding a live WebContents"
+    },
     "window.setActedFullScreen": {
       "status": "macOS-only",
       "reason": "macOS AppKit full-screen presentation state for ArdiaCoreWindow"
@@ -561,6 +566,11 @@
     "tab.uncoverPage": {
       "status": "macOS-only",
       "reason": "macOS NSView ACPageCover transition overlay removal"
+    },
+    "tab.unloadKeepingHistory": {
+      "status": "tracked",
+      "issue": 12586,
+      "reason": "The shared desktop discard answers unsupported for unload: it does not yet close a discarded tab while keeping its history the way macOS unloadKeepingHistory does, so the app keeps the tab instead of unbinding a live WebContents"
     },
     "window.setActedFullScreen": {
       "status": "macOS-only",
