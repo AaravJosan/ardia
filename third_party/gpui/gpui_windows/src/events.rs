@@ -941,12 +941,13 @@ impl WindowsWindowInner {
             return None;
         }
 
-        let top_inset = if self.state.is_maximized() {
-            get_frame_thicknessx(unsafe { GetDpiForWindow(handle) })
-        } else {
-            0
-        };
-        Some(crate::window_frame::keep_client_top(handle, wparam, lparam, top_inset).0)
+        if self.state.is_maximized() {
+            let top_inset = get_frame_thicknessx(unsafe { GetDpiForWindow(handle) });
+            return Some(
+                crate::window_frame::fit_maximized_client(handle, wparam, lparam, top_inset).0,
+            );
+        }
+        Some(crate::window_frame::keep_client_top(handle, wparam, lparam, 0).0)
     }
 
     fn handle_activate_msg(self: &Rc<Self>, wparam: WPARAM) -> Option<isize> {
@@ -1074,6 +1075,12 @@ impl WindowsWindowInner {
 
                 // SetWindowPos may not send WM_SIZE for maximized windows in some cases,
                 // so we manually update the size to ensure proper rendering
+                let mut client = RECT::default();
+                let (width, height) = if unsafe { GetClientRect(handle, &mut client) }.is_ok() {
+                    (client.right - client.left, client.bottom - client.top)
+                } else {
+                    (width, height)
+                };
                 let device_size = size(DevicePixels(width), DevicePixels(height));
                 self.handle_size_change(device_size, new_scale_factor, true);
             }
