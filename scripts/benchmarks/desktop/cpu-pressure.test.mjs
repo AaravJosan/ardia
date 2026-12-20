@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nextCaptureMs, stats, summarize } from "./cpu-pressure.mjs";
+import { nextCaptureMs, stats, summarize, withPagePressure } from "./cpu-pressure.mjs";
 
 test("nearest ranks include the slowest frame and keep missing inputs distinct from zero", () => {
   assert.deepEqual(stats([]), { n: 0, p50: null, p95: null, p99: null, max: null });
@@ -30,4 +30,12 @@ test("only submitted draws inside the measurement range count as frames", () => 
 
 test("coalesced requests can share a presentation and incomplete requests stay uncounted", () => {
   assert.deepEqual(nextCaptureMs([10, 13, 15, 19, 23], [8, 15, 20]), stats([5, 2, 0, 1]));
+});
+
+test("ordinary page trials launch no workers and a mismatched pressure host skips gestures", async () => {
+  let attempts = 0;
+  const gestures = async () => ++attempts;
+  assert.deepEqual(await withPagePressure(undefined, gestures), { done: 1 });
+  await assert.rejects(withPagePressure("", gestures), /hostname/);
+  assert.equal(attempts, 1);
 });

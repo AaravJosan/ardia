@@ -199,16 +199,25 @@ async function trial(app, sample, tabs, recorder) {
   if (!result.summary.submitMs.n) throw Error("no frames measured");
 }
 
-async function pageTrial(app) {
+export async function withPagePressure(host, gestures) {
+  if (host === undefined) return { done: await gestures() };
+  if (process.platform !== "darwin" || host !== hostname()) throw Error("Pass the test Mac hostname for CPU pressure");
+  return pressure(async () => {
+    const cpu = counters();
+    const done = await gestures();
+    return { done, busy: cpuBusy(cpu) };
+  });
+}
+
+async function pageTrial(app, host) {
   const dir = mkdtempSync(join(homedir(), ".ardia-scroll-"));
   const script = fileURLToPath(new URL("./scroll-frames.mjs", import.meta.url));
-  await pressure(async () => {
-    const cpu = counters();
-    const child = spawn(process.execPath, [script, "--cases", "article/trackpad", "--arm", "page=" + app,
-      "--out", dir, "--port", "19763", "--page-port", "19764", "--reps", "2"], { stdio: "inherit" });
-    if ((await once(child, "exit"))[0] !== 0) throw Error("page scroll trial failed");
-    console.log(JSON.stringify({ app, dir, busy: cpuBusy(cpu) }));
-  });
+  const child = spawn(process.execPath, [script, "--cases", "article/trackpad", "--arm", "page=" + app,
+    "--out", dir, "--port", "19763", "--page-port", "19764", "--reps", "2", "--pressure-host", host], { stdio: "inherit" });
+  if ((await once(child, "exit"))[0] !== 0) throw Error("page scroll trial failed");
+  const { results } = JSON.parse(readFileSync(join(dir, "results.json"), "utf8"));
+  if (results.length !== 2 || results.some(row => !Number.isFinite(row.busy) || !row.dy)) throw Error("incomplete page scroll trial");
+  console.log(JSON.stringify({ app, dir, busy: results[0].busy }));
 }
 
 async function snapshotTrial(binary) {
@@ -235,7 +244,7 @@ if (import.meta.main) {
   }
   for (let i = 0; i < Number(rounds); i++)
     for (const app of i % 2 ? arm.toReversed() : arm) {
-      if (page) await pageTrial(app);
+      if (page) await pageTrial(app, host);
       else if (snapshot) await snapshotTrial(app);
       else await trial(app, sample, Number(tabs), recorder);
     }
