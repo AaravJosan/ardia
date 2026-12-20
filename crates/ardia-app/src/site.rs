@@ -1344,6 +1344,7 @@ mod tests {
     #[test]
     fn blocked_pop_ups_leave_when_their_tab_commits_another_document() {
         use ardia_engine::BlockedPopup;
+        let _scope = crate::control_scope::ControlScope::isolated();
         let world = crate::tab_lifecycle::tests::World::new(1);
         let tab = world.front.clone();
         let page = world.engine_tab(&tab);
@@ -1454,6 +1455,7 @@ mod tests {
     #[test]
     fn a_settings_lookup_begun_for_a_left_document_opens_nothing_for_the_next_one() {
         use ardia_engine::BlockedPopup;
+        let _scope = crate::control_scope::ControlScope::isolated();
         let world = crate::tab_lifecycle::tests::World::new(1);
         let tab = world.front.clone();
         let page = world.engine_tab(&tab);
