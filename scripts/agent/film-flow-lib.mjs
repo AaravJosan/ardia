@@ -276,7 +276,7 @@ export const SCENARIOS = Object.freeze({
   },
   "settings-filter-lists": {
     name: "settings-filter-lists",
-    description: "Wait past a stalled uBlock Origin start, then open Settings Filter lists and see whether it still answers",
+    description: "Open Settings Filter lists at launch and hold it past the 20 s blocker call while uBlock Origin's start stalls",
     route: "ardia://settings/filterlists",
     fps: DEFAULT_FPS,
     window: "settings",
@@ -286,13 +286,12 @@ export const SCENARIOS = Object.freeze({
       env: {},
     },
     actions: [
-      { type: "wait", ms: 24000, label: "outlast-the-blocker-call" },
       { type: "rpc", method: "open_url", params: { url: "ardia://settings/filterlists" }, label: "open-filter-lists" },
-      { type: "wait", ms: 2500, label: "settle-filter-lists" },
+      { type: "wait", ms: 26000, label: "outlast-the-blocker-call" },
     ],
     keyframes: [
-      { label: "opened", atSec: 0.4 },
-      { label: "settled", atSec: 2.2 },
+      { label: "opened", atSec: 1 },
+      { label: "stalled", atSec: 25 },
     ],
   },
   "settings-strip-modes": {
