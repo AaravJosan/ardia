@@ -144,6 +144,10 @@ impl Store {
     }
 
     pub fn load_full(&self) -> Result<Snapshot> {
+        self.load_full_between(&mut |_| Ok(()))
+    }
+
+    fn load_full_between(&self, between: &mut dyn FnMut(Table) -> Result<()>) -> Result<Snapshot> {
         let tx = self.conn.unchecked_transaction()?;
         let mut snapshot = Snapshot {
             slots: load_slots(&tx)?,
@@ -152,6 +156,7 @@ impl Store {
         };
         for table in Table::ALL {
             *snapshot.table_mut(table) = load_rows(&tx, table, &Tier::All)?;
+            between(table)?;
         }
         tx.commit()?;
         Ok(snapshot)
@@ -569,5 +574,68 @@ fn apply_one(tx: &Transaction<'_>, delta: &Delta, origin: u64) -> Result<Moved> 
             }
             Ok(moved)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mailbox::Mailbox;
+    use serde_json::json;
+
+    fn row<'a>(snapshot: &'a Snapshot, table: Table, key: &str) -> Option<&'a Row> {
+        snapshot.table(table).iter().find(|row| row.key == key)
+    }
+
+    #[test]
+    fn load_full_reads_every_table_from_one_snapshot() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(|e| StorageError::io("tempdir", e))?;
+        let path = dir.path().join("session.db");
+        let doc = json!({
+            "windows": [
+                {"id": "w1", "profileId": "p", "tabIds": ["a", "b"]},
+                {"id": "w2", "profileId": "p", "tabIds": []}
+            ],
+            "tabs": [
+                {"id": "a", "windowId": "w1", "profileId": "p"},
+                {"id": "b", "windowId": "w1", "profileId": "p"}
+            ],
+            "groups": [
+                {"id": "g", "windowId": "w1", "profileId": "p", "tabIds": ["a", "b"]}
+            ]
+        });
+        let Value::Object(doc) = doc else {
+            return Err(StorageError::LegacyShape);
+        };
+        let mut reader = Store::open(&path)?;
+        reader.import(&Snapshot::from_document(&doc))?;
+        let before = reader.load_full()?;
+        let mut writer = Store::open(&path)?;
+        let mut mailbox: Mailbox<Delta> = Mailbox::new(writer.applied_seq()?, 4);
+        let mut moved = false;
+        let snapshot = reader.load_full_between(&mut |table| {
+            if table == Table::Windows && !moved {
+                moved = true;
+                let _ = mailbox.push(Delta::MoveGroupToWindow {
+                    group: "g".into(),
+                    window: "w2".into(),
+                });
+                writer.apply_batch(&mailbox.drain())?;
+            }
+            Ok(())
+        })?;
+        assert!(moved);
+        assert_eq!(snapshot, before);
+        let group = row(&snapshot, Table::Groups, "g").map(Row::window_id);
+        let tab = row(&snapshot, Table::Tabs, "a").map(Row::window_id);
+        let listed = snapshot
+            .table(Table::Windows)
+            .iter()
+            .find(|w| w.tab_ids().iter().any(|t| t == "a"))
+            .map(|w| w.key.as_str());
+        assert_eq!(group, Some(listed));
+        assert_eq!(tab, Some(listed));
+        assert_ne!(reader.load_full()?, before);
+        Ok(())
     }
 }
