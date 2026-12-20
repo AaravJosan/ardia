@@ -22,6 +22,7 @@ const RANGE_WORDS: usize = 3;
 const MAX_CONTEXT_WORDS: usize = 5;
 const MAX_RANGE_TERM_WORDS: usize = 20;
 const LOCATE_SLACK: usize = 16;
+const LOCATE_STEPS: usize = 20_000_000;
 
 fn normalize(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -95,10 +96,20 @@ fn non_empty(s: String) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
-fn embed(page: &str, from: usize, chars: &[char], slack: usize) -> Option<(usize, usize)> {
+fn embed(
+    page: &str,
+    from: usize,
+    chars: &[char],
+    slack: usize,
+    steps: &mut usize,
+) -> Option<(usize, usize)> {
     let mut matched = 0;
     let mut skipped = 0;
     for (offset, c) in page[from..].char_indices() {
+        if *steps == 0 {
+            return None;
+        }
+        *steps -= 1;
         if c.is_whitespace() {
             continue;
         }
@@ -117,24 +128,31 @@ fn embed(page: &str, from: usize, chars: &[char], slack: usize) -> Option<(usize
     None
 }
 
+fn fits(page: &str, at: usize, end: usize, before: &str, after: &str) -> bool {
+    page[..at].trim_end().ends_with(before) && page[end..].trim_start().starts_with(after)
+}
+
 fn locate(
     page: &str,
     blocks: &[String],
     before_words: &[String],
     after_words: &[String],
 ) -> Option<(usize, usize)> {
-    let chars: Vec<char> = blocks
-        .join(" ")
-        .to_lowercase()
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect();
+    let text = blocks.join(" ").to_lowercase();
+    let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
     let anchor = words_of(&blocks[0]).first()?.to_lowercase();
     let first = anchor.chars().next()?;
     let slack = LOCATE_SLACK + chars.len() / 8;
     let starts_in_word = is_word(first);
     let ends_in_word = is_word(*chars.last()?);
-    let mut found = Vec::new();
+    let heard_before = before_words[before_words.len().saturating_sub(RANGE_WORDS)..]
+        .join(" ")
+        .to_lowercase();
+    let heard_after = after_words[..RANGE_WORDS.min(after_words.len())]
+        .join(" ")
+        .to_lowercase();
+    let mut steps = LOCATE_STEPS;
+    let mut best: Option<((bool, bool, usize), usize, usize)> = None;
     let mut from = 0;
     while let Some(offset) = page[from..].find(&anchor) {
         let at = from + offset;
@@ -142,30 +160,34 @@ fn locate(
         if starts_in_word && page[..at].chars().next_back().is_some_and(is_word) {
             continue;
         }
-        let Some((end, skipped)) = embed(page, at, &chars, slack) else {
-            continue;
+        let (end, fuzzy, skipped) = if page[at..].starts_with(&text) {
+            (at + text.len(), false, 0)
+        } else {
+            let embedded = embed(page, at, &chars, slack, &mut steps);
+            if steps == 0 {
+                return None;
+            }
+            let Some((end, skipped)) = embedded else {
+                continue;
+            };
+            (end, true, skipped)
         };
         if ends_in_word && page[end..].chars().next().is_some_and(is_word) {
             continue;
         }
-        found.push((skipped, at, end));
+        let rank = (
+            !fits(page, at, end, &heard_before, &heard_after),
+            fuzzy,
+            skipped,
+        );
+        if best.is_none_or(|(held, ..)| rank < held) {
+            best = Some((rank, at, end));
+        }
+        if rank == (false, false, 0) {
+            break;
+        }
     }
-    let fewest = found.iter().map(|&(skipped, ..)| skipped).min()?;
-    found.retain(|&(skipped, ..)| skipped == fewest);
-    let heard_before = before_words[before_words.len().saturating_sub(RANGE_WORDS)..]
-        .join(" ")
-        .to_lowercase();
-    let heard_after = after_words[..RANGE_WORDS.min(after_words.len())]
-        .join(" ")
-        .to_lowercase();
-    found
-        .iter()
-        .map(|&(_, at, end)| (at, end))
-        .find(|&(at, end)| {
-            page[..at].trim_end().ends_with(&heard_before)
-                && page[end..].trim_start().starts_with(&heard_after)
-        })
-        .or_else(|| found.first().map(|&(_, at, end)| (at, end)))
+    best.map(|(_, at, end)| (at, end))
 }
 
 fn start_match(
@@ -621,6 +643,57 @@ mod tests {
             Some((second, second + selected.len())),
             "{fragment:?}"
         );
+    }
+
+    #[test]
+    fn a_passage_whose_words_run_together_is_not_taken_for_the_selection() {
+        let selected = "alpha beta gamma another delta epsilon zeta eta theta iota kappa lambda";
+        let run_together = selected.replace("delta epsilon", "deltaepsilon");
+        let page = format!("lead {run_together} between {selected} tail");
+        let fragment = choose_text_fragment(&context(selected, "", "", &page)).expect("fragment");
+        let second = normalize(&page).rfind(selected).unwrap();
+        assert_eq!(
+            highlighted(&page, &fragment),
+            Some((second, second + selected.len())),
+            "{fragment:?}"
+        );
+    }
+
+    #[test]
+    fn the_context_around_the_selection_beats_a_namesake_with_fewer_skipped_characters() {
+        let body = "one two three four five six seven eight nine ten eleven";
+        let selected = format!("Heading\n{body}");
+        let page = format!("intro\nHeading\n{body} tailA\n\nactual\nHeading\n[edit]\n{body} tailB");
+        let fragment = choose_text_fragment(&context(&selected, "actual ", " tailB", &page))
+            .expect("fragment");
+        let lowered = normalize(&page).to_lowercase();
+        let (at, end) = highlighted(&page, &fragment).expect("a match");
+        assert_eq!(Some(at), lowered.rfind("heading"), "{fragment:?}");
+        assert_eq!(
+            Some(end - "eleven".len()),
+            lowered.rfind("eleven"),
+            "{fragment:?}"
+        );
+    }
+
+    #[test]
+    fn a_page_too_repetitive_to_search_within_the_limit_gets_no_link() {
+        let run = "a ".repeat(750);
+        let selected = format!("a x1 x2 {run}{run}b");
+        let page = format!("{}a x1 x2 {run}x {run}b", "a ".repeat(80_000));
+        assert_eq!(
+            choose_text_fragment(&context(&selected, "", "", &page)),
+            None
+        );
+    }
+
+    #[test]
+    fn skipped_characters_are_counted_as_characters_whatever_their_width() {
+        let page = format!("a b c {} d e f g h i j k", "😀".repeat(9));
+        let fragment = choose_text_fragment(&context("a b c\nd e f g h i j k", "", "", &page))
+            .expect("fragment");
+        assert_eq!(fragment.start, "a b c");
+        assert_eq!(fragment.end.as_deref(), Some("i j k"));
     }
 
     proptest! {

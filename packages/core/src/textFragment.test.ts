@@ -90,6 +90,39 @@ test("a range that appears twice takes context to name the second", () => {
   assert.deepEqual(highlighted(page, fragment), [second, second + selected.length], JSON.stringify(fragment));
 });
 
+test("a passage whose words run together is not taken for the selection", () => {
+  const selected = "alpha beta gamma another delta epsilon zeta eta theta iota kappa lambda";
+  const page = `lead ${selected.replace("delta epsilon", "deltaepsilon")} between ${selected} tail`;
+  const fragment = chooseTextFragment(context(selected, "", "", page));
+  assert.ok(fragment);
+  const second = page.lastIndexOf(selected);
+  assert.deepEqual(highlighted(page, fragment), [second, second + selected.length], JSON.stringify(fragment));
+});
+
+test("the context around the selection beats a namesake with fewer skipped characters", () => {
+  const body = "one two three four five six seven eight nine ten eleven";
+  const page = `intro\nHeading\n${body} tailA\n\nactual\nHeading\n[edit]\n${body} tailB`;
+  const fragment = chooseTextFragment(context(`Heading\n${body}`, "actual ", " tailB", page));
+  assert.ok(fragment);
+  const found = highlighted(page, fragment);
+  assert.ok(found, JSON.stringify(fragment));
+  const text = lowered(page);
+  assert.equal(found[0], text.lastIndexOf("heading"), JSON.stringify(fragment));
+  assert.equal(found[1], text.lastIndexOf("eleven") + "eleven".length, JSON.stringify(fragment));
+});
+
+test("a page too repetitive to search within the limit gets no link", () => {
+  const run = "a ".repeat(750);
+  const selected = `a x1 x2 ${run}${run}b`;
+  const page = `${"a ".repeat(80_000)}a x1 x2 ${run}x ${run}b`;
+  assert.equal(chooseTextFragment(context(selected, "", "", page)), null);
+});
+
+test("skipped characters are counted as characters whatever their width", () => {
+  const page = `a b c ${"😀".repeat(9)} d e f g h i j k`;
+  assert.deepEqual(chooseTextFragment(context("a b c\nd e f g h i j k", "", "", page)), { start: "a b c", end: "i j k" });
+});
+
 test("a selection the page text does not hold gets no fragment", () => {
   const selected = Array.from({ length: 14 }, (_, n) => `w${n}`).join(" ");
   assert.equal(chooseTextFragment(context(selected, "", "", "something else entirely")), null);

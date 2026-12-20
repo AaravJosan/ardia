@@ -13,6 +13,7 @@ const RANGE_WORDS = 3;
 const MAX_CONTEXT_WORDS = 5;
 const MAX_RANGE_TERM_WORDS = 20;
 const LOCATE_SLACK = 16;
+const LOCATE_STEPS = 20_000_000;
 
 const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
 const wordsOf = (s: string) => normalize(s).split(" ").filter(Boolean);
@@ -67,40 +68,71 @@ const isWord = (char: string) => char !== "" && WORD_CHAR.test(char);
 const charBefore = (text: string, at: number) => [...text.slice(Math.max(0, at - 2), at)].pop() ?? "";
 const charAfter = (text: string, at: number) => (at < text.length ? String.fromCodePoint(text.codePointAt(at)!) : "");
 
-function embed(page: string, from: number, chars: string, slack: number): [end: number, skipped: number] | null {
+function embed(
+  page: string,
+  from: number,
+  chars: number[],
+  slack: number,
+  budget: { steps: number },
+): [end: number, skipped: number] | null {
   let matched = 0;
   let skipped = 0;
-  for (let i = from; i < page.length; i++) {
-    const char = page[i]!;
-    if (char === " ") continue;
-    if (char === chars[matched]) {
-      if (++matched === chars.length) return [i + 1, skipped];
+  for (let i = from; i < page.length; ) {
+    if (budget.steps === 0) return null;
+    budget.steps--;
+    const code = page.codePointAt(i)!;
+    i += code > 0xffff ? 2 : 1;
+    if (code === 32) continue;
+    if (code === chars[matched]) {
+      if (++matched === chars.length) return [i, skipped];
     } else if (++skipped > slack) return null;
   }
   return null;
 }
 
+type Placement = { misfit: boolean; fuzzy: boolean; skipped: number; at: number; end: number };
+
+function beats(a: Placement, b: Placement): boolean {
+  if (a.misfit !== b.misfit) return !a.misfit;
+  if (a.fuzzy !== b.fuzzy) return !a.fuzzy;
+  return a.skipped < b.skipped;
+}
+
 function locate(page: string, blocks: string[], beforeWords: string[], afterWords: string[]): [number, number] | null {
-  const chars = blocks.join(" ").toLowerCase().replace(/\s+/g, "");
+  const text = blocks.join(" ").toLowerCase();
+  const chars = Array.from(text.replace(/\s+/g, ""), (char) => char.codePointAt(0)!);
   const anchor = wordsOf(blocks[0]!)[0]?.toLowerCase();
-  if (!anchor || !chars) return null;
+  if (!anchor || !chars.length) return null;
   const slack = LOCATE_SLACK + Math.floor(chars.length / 8);
   const startsInWord = isWord([...anchor][0]!);
-  const endsInWord = isWord([...chars].pop()!);
-  const found: [skipped: number, at: number, end: number][] = [];
-  for (let at = page.indexOf(anchor); at !== -1; at = page.indexOf(anchor, at + 1)) {
-    if (startsInWord && isWord(charBefore(page, at))) continue;
-    const embedded = embed(page, at, chars, slack);
-    if (!embedded || (endsInWord && isWord(charAfter(page, embedded[0])))) continue;
-    found.push([embedded[1], at, embedded[0]]);
-  }
-  const fewest = found.reduce((least, [skipped]) => Math.min(least, skipped), Infinity);
-  const best = found.filter(([skipped]) => skipped === fewest).map(([, at, end]): [number, number] => [at, end]);
+  const endsInWord = isWord(String.fromCodePoint(chars[chars.length - 1]!));
   const heardBefore = beforeWords.slice(-RANGE_WORDS).join(" ").toLowerCase();
   const heardAfter = afterWords.slice(0, RANGE_WORDS).join(" ").toLowerCase();
-  const fits = ([at, end]: [number, number]) =>
-    page.slice(0, at).trimEnd().endsWith(heardBefore) && page.slice(end).trimStart().startsWith(heardAfter);
-  return best.find(fits) ?? best[0] ?? null;
+  const fits = (at: number, end: number) => {
+    const head = page[at - 1] === " " ? at - 1 : at;
+    const tail = page[end] === " " ? end + 1 : end;
+    return head >= heardBefore.length && page.startsWith(heardBefore, head - heardBefore.length) && page.startsWith(heardAfter, tail);
+  };
+  const budget = { steps: LOCATE_STEPS };
+  let best: Placement | undefined;
+  for (let at = page.indexOf(anchor); at !== -1; at = page.indexOf(anchor, at + 1)) {
+    if (startsInWord && isWord(charBefore(page, at))) continue;
+    let end: number;
+    let skipped = 0;
+    const exact = page.startsWith(text, at);
+    if (exact) end = at + text.length;
+    else {
+      const embedded = embed(page, at, chars, slack, budget);
+      if (budget.steps === 0) return null;
+      if (!embedded) continue;
+      [end, skipped] = embedded;
+    }
+    if (endsInWord && isWord(charAfter(page, end))) continue;
+    const placed: Placement = { misfit: !fits(at, end), fuzzy: !exact, skipped, at, end };
+    if (!best || beats(placed, best)) best = placed;
+    if (!best.misfit && !best.fuzzy && !best.skipped) break;
+  }
+  return best ? [best.at, best.end] : null;
 }
 
 function startMatch(page: string, at: number, contextWords: number, start: string): { prefix: string | undefined; end: number } | null {
