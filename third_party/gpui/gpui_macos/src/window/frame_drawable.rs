@@ -35,7 +35,7 @@ fn with_unlocked<S, L, R>(
     acquire(prepared)
 }
 
-use super::drawable_budget::{Slot, frame_drawable_wait, main_drawable_wait};
+use super::drawable_budget::{MainDrawableBudget, Slot, frame_drawable_wait};
 #[cfg(test)]
 use std::time::Duration;
 
@@ -53,17 +53,24 @@ impl LayerRequest {
 
 type Mailbox<T> = Arc<(Mutex<Slot<Option<T>>>, Condvar)>;
 
+struct Prefetched<T> {
+    layer: Retained<CAMetalLayer>,
+    size: objc2_foundation::NSSize,
+    format: objc2_metal::MTLPixelFormat,
+    request: Request<T>,
+}
+
 pub(super) struct Acquisition<T = Acquired> {
     mailbox: Mailbox<T>,
-    started: Cell<bool>,
-    prefetched: Cell<Option<(Retained<CAMetalLayer>, Request<T>)>>,
+    budget: MainDrawableBudget,
+    prefetched: Cell<Option<Prefetched<T>>>,
 }
 
 impl<T> Default for Acquisition<T> {
     fn default() -> Self {
         Self {
             mailbox: Default::default(),
-            started: Cell::new(false),
+            budget: MainDrawableBudget::default(),
             prefetched: Cell::new(None),
         }
     }
@@ -131,26 +138,37 @@ impl Acquisition {
         self.prefetched.take();
     }
 
+    fn retain_request(&self, layer: &CAMetalLayer, request: Request) {
+        self.prefetched.set(Some(Prefetched {
+            layer: layer.retain(),
+            size: layer.drawableSize(),
+            format: layer.pixelFormat(),
+            request,
+        }));
+    }
+
     pub(super) fn prefetch(&self, layer: &CAMetalLayer) {
         if let Some(request) = self.request(layer) {
-            self.prefetched.set(Some((layer.retain(), request)));
+            self.retain_request(layer, request);
         }
     }
 
     pub(super) fn frame_request(&self, layer: &CAMetalLayer, poll: bool) -> Option<Request> {
         let request = self.request(layer)?;
         if poll && self.is_pending() {
-            self.prefetched.set(Some((layer.retain(), request)));
+            self.retain_request(layer, request);
             return None;
         }
         Some(request)
     }
 
     pub(super) fn request(&self, layer: &CAMetalLayer) -> Option<Request> {
-        if let Some((source, request)) = self.prefetched.take()
-            && std::ptr::eq(&*source, layer)
+        if let Some(prefetch) = self.prefetched.take()
+            && std::ptr::eq(&*prefetch.layer, layer)
+            && prefetch.size == layer.drawableSize()
+            && prefetch.format == layer.pixelFormat()
         {
-            return Some(request);
+            return Some(prefetch.request);
         }
         let layer = LayerRequest(layer.retain());
         self.start(move || layer.acquire())
@@ -172,8 +190,7 @@ pub(super) fn prefetch(state: &MacWindowState, groups: &[gpui::CompositedGroup])
         state.composited_groups.cancel_prefetch();
         return;
     }
-    if state.native_window().inLiveResize()
-        && !state.renderer.is_display_link_attached()
+    if !state.renderer.is_display_link_attached()
         && state.deferred_presents.len() < MAX_DEFERRED_DRAWABLES
         && let Some(layer) = state.renderer.layer()
         && !is_bound_to_retiring_link(layer)
@@ -196,7 +213,7 @@ pub(super) fn immediate(
     window_state: &Mutex<MacWindowState>,
     prepare: impl FnOnce(&mut MacWindowState) -> bool,
 ) -> Option<Drawable> {
-    let (drawable, resize) = with_unlocked(
+    let (drawable, live) = with_unlocked(
         window_state,
         |state| {
             state.request_frame_callback.as_ref()?;
@@ -209,32 +226,28 @@ pub(super) fn immediate(
             }
             let acquisition = &state.drawable_acquisition;
             let live = state.native_window().inLiveResize();
-            if !live {
-                acquisition.cancel_prefetch();
-            }
             let now = Instant::now();
-            acquisition.started.set(true);
-            let deadline =
-                now + main_drawable_wait(live, true, false, state.zoom_drawable_size.is_some());
+            let deadline = now
+                + acquisition
+                    .budget
+                    .wait(live, true, state.zoom_drawable_size.is_some());
             let request = acquisition.frame_request(layer, live);
-            let resize =
-                !live && state.pending_drawable_size.is_some() && state.commit_request.requested();
             state.composited_groups.set_deadline(
                 now + frame_drawable_wait(live, true),
                 false,
                 live,
             );
-            Some((request, deadline, resize))
+            Some((request, deadline, live))
         },
-        |(request, deadline, resize)| Some((request.and_then(|r| r.drawable(deadline)), resize)),
+        |(request, deadline, live)| Some((request.and_then(|r| r.drawable(deadline)), live)),
     )?;
-    if resize && drawable.is_none() {
-        notify_deferred_resize(window_state);
+    if !live && drawable.is_none() {
+        notify_deferred_frame(window_state);
     }
     drawable
 }
 
-fn notify_deferred_resize(window_state: &Mutex<MacWindowState>) {
+fn notify_deferred_frame(window_state: &Mutex<MacWindowState>) {
     let mut state = window_state.lock();
     if state.in_frame_callback || state.in_commit_frame {
         return;
@@ -242,11 +255,12 @@ fn notify_deferred_resize(window_state: &Mutex<MacWindowState>) {
     let Some(mut callback) = state.request_frame_callback.take() else {
         return;
     };
+    let require_presentation = state.commit_request.requested();
     state.in_frame_callback = true;
     drop(state);
     callback(gpui::RequestFrameOptions {
         signal_source: gpui::FrameRequestSource::NativeCallback,
-        require_presentation: true,
+        require_presentation,
         ..Default::default()
     });
     let mut state = window_state.lock();
@@ -257,17 +271,20 @@ fn notify_deferred_resize(window_state: &Mutex<MacWindowState>) {
 const MAX_DEFERRED_DRAWABLES: usize = 3;
 
 pub(super) fn next_drawable(window_state: &Mutex<MacWindowState>) -> FrameDrawable {
-    let (request, deadline) = {
+    let (request, deadline, startup) = {
         let state = window_state.lock();
         let live = state.native_window().inLiveResize();
         let driver = state.request_frame_callback.is_some()
             || state.in_frame_callback
-            || state.in_commit_frame;
+            || state.in_commit_frame
+            || state.in_link_step;
         let now = Instant::now();
-        let startup = !state.drawable_acquisition.started.replace(true);
         let wait = frame_drawable_wait(live, driver);
-        let deadline =
-            now + main_drawable_wait(live, driver, startup, state.zoom_drawable_size.is_some());
+        let main_wait = state.drawable_acquisition.budget.wait(
+            live,
+            driver,
+            state.zoom_drawable_size.is_some(),
+        );
         let continuing_gesture = state.in_frame_callback
             && matches!(&state.frame_source, super::FrameSource::Metal(frames) if !frames.is_attached());
         state
@@ -298,11 +315,20 @@ pub(super) fn next_drawable(window_state: &Mutex<MacWindowState>) -> FrameDrawab
             state
                 .drawable_acquisition
                 .frame_request(layer, wait.is_zero()),
-            deadline,
+            now + main_wait,
+            !driver && main_wait > wait,
         )
     };
     match request.and_then(|request| request.drawable(deadline)) {
-        Some(drawable) => FrameDrawable::Acquired(drawable),
+        Some(drawable) => {
+            if startup {
+                let state = window_state.lock();
+                if let Some(layer) = state.renderer.layer() {
+                    state.drawable_acquisition.prefetch(layer);
+                }
+            }
+            FrameDrawable::Acquired(drawable)
+        }
         None => FrameDrawable::Unavailable,
     }
 }
@@ -379,9 +405,7 @@ mod tests {
         let acquisition = Acquisition::default();
         let mailbox = &acquisition.mailbox;
         assert!(mailbox.0.lock().start());
-        acquisition
-            .prefetched
-            .set(Some((layer.clone(), Request(Some(mailbox.clone())))));
+        acquisition.retain_request(&layer, Request(Some(mailbox.clone())));
         for _ in 0..8 {
             acquisition.prefetch(&layer);
             assert!(acquisition.frame_request(&layer, true).is_none());
@@ -394,23 +418,27 @@ mod tests {
     }
 
     #[test]
-    fn motion_prefetch_survives_replanning_only_for_the_same_layer() {
-        let layer = CAMetalLayer::new();
+    fn motion_prefetch_requires_the_same_layer_geometry_and_format() {
         let replacement = CAMetalLayer::new();
-        for same in [true, false] {
+        for change in 0..4 {
+            let layer = CAMetalLayer::new();
             let acquisition = Acquisition::default();
             let mailbox = &acquisition.mailbox;
             assert!(mailbox.0.lock().start());
-            acquisition
-                .prefetched
-                .set(Some((layer.clone(), Request(Some(mailbox.clone())))));
-            acquisition.prefetch(if same { &layer } else { &replacement });
+            acquisition.retain_request(&layer, Request(Some(mailbox.clone())));
+            match change {
+                2 => layer.setDrawableSize(objc2_foundation::NSSize::new(128., 128.)),
+                3 => layer.setPixelFormat(objc2_metal::MTLPixelFormat::RGBA16Float),
+                _ => {}
+            }
+            acquisition.prefetch(if change == 1 { &replacement } else { &layer });
+            let same = change == 0;
             let discarded = mailbox.0.lock().complete(Some(Acquired(None)));
             assert_eq!(discarded.is_none(), same);
             let prefetched = acquisition.prefetched.take();
             assert_eq!(prefetched.is_some(), same);
-            if let Some((_, request)) = prefetched {
-                assert!(request.receive(Instant::now()).is_some());
+            if let Some(prefetch) = prefetched {
+                assert!(prefetch.request.receive(Instant::now()).is_some());
             }
             assert!(matches!(*mailbox.0.lock(), Slot::Idle));
         }

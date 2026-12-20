@@ -3,6 +3,7 @@ use std::time::Duration;
 pub(super) const PRESENT_RETRIES: u32 = 3;
 pub(super) const FRAME_DRAWABLE_WAIT: Duration = Duration::from_micros(1500);
 const COLD_DRAWABLE_WAIT: Duration = Duration::from_millis(17);
+const MAX_STARTUP_DRAWS: u8 = 16;
 
 pub(super) fn frame_drawable_wait(in_live_resize: bool, has_frame_driver: bool) -> Duration {
     if in_live_resize && has_frame_driver {
@@ -12,21 +13,48 @@ pub(super) fn frame_drawable_wait(in_live_resize: bool, has_frame_driver: bool) 
     }
 }
 
-pub(super) fn main_drawable_wait(live: bool, driver: bool, startup: bool, zoom: bool) -> Duration {
-    if !live && (zoom || (startup && !driver)) {
-        COLD_DRAWABLE_WAIT
-    } else {
-        frame_drawable_wait(live, driver)
+#[derive(Default)]
+pub(super) struct MainDrawableBudget {
+    startup_draws: std::cell::Cell<u8>,
+}
+
+impl MainDrawableBudget {
+    pub(super) fn wait(&self, live: bool, driver: bool, zoom: bool) -> Duration {
+        if driver || live {
+            self.startup_draws.set(MAX_STARTUP_DRAWS);
+        }
+        let count = self.startup_draws.get();
+        if count < MAX_STARTUP_DRAWS {
+            self.startup_draws.set(count + 1);
+        }
+        if !live && (zoom || count < MAX_STARTUP_DRAWS) {
+            COLD_DRAWABLE_WAIT
+        } else {
+            frame_drawable_wait(live, driver)
+        }
     }
 }
 
 #[cfg(any(test, kani))]
-fn check_waits(live: bool, driver: bool, startup: bool, zoom: bool) {
-    let main = main_drawable_wait(live, driver, startup, zoom).as_micros();
+fn check_waits(live: bool, driver: bool, count: u8, zoom: bool) {
+    let history = MainDrawableBudget {
+        startup_draws: count.into(),
+    };
+    let main = history.wait(live, driver, zoom).as_micros();
     let groups = frame_drawable_wait(live, driver).as_micros();
     assert_eq!(groups, if live && driver { 0 } else { 1500 });
-    assert_eq!(main > 1500, !live && (zoom || (startup && !driver)));
+    assert_eq!(
+        main > 1500,
+        !live && (zoom || (count < MAX_STARTUP_DRAWS && !driver))
+    );
     assert!(main == groups || main == 17_000);
+    let startup = !live && !driver && count < MAX_STARTUP_DRAWS - 1;
+    assert_eq!(
+        history.wait(false, false, false) == COLD_DRAWABLE_WAIT,
+        startup
+    );
+    history.wait(false, true, false);
+    assert_eq!(history.wait(false, false, false), FRAME_DRAWABLE_WAIT);
 }
 
 #[cfg(kani)]
@@ -157,8 +185,10 @@ mod tests {
 
     #[test]
     fn only_driverless_startup_and_native_zoom_can_outwait_the_frame_budget() {
-        for bits in 0..16 {
-            check_waits(bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+        for bits in 0..8 {
+            for count in 0..=MAX_STARTUP_DRAWS {
+                check_waits(bits & 1 != 0, bits & 2 != 0, count, bits & 4 != 0);
+            }
         }
     }
 
