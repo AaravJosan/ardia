@@ -28,7 +28,7 @@ const NOOP_EXPRESSION = new RegExp(
     ].join("|") +
     ")$",
 );
-const DISCARDED_INPUTS = /^let\s+_[A-Za-z0-9_]*\s*=[^;]*;\s*/;
+const DISCARDED_INPUTS = /^let\s+_[A-Za-z0-9_]*\s*=\s*(?:&?[A-Za-z_][A-Za-z0-9_]*|\(\s*(?:&?[A-Za-z_][A-Za-z0-9_]*\s*,\s*)*(?:&?[A-Za-z_][A-Za-z0-9_]*\s*,?\s*)?\))\s*;\s*/;
 
 const LITERALS = /\bb?r(#*)"[\s\S]*?"\1|b?"(?:\\[\s\S]|[^"\\])*"|b?'(?:\\.|[^'\\\n])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
 
@@ -250,7 +250,7 @@ export function scanDesktopStubs(repoRoot) {
   const unresolved = [];
   const seen = new Set();
   for (const root of fallbackRoots(repoRoot)) {
-    walk(root, true, (file, parsed) => {
+    walk(root, MOD_RS_FILES.has(basename(root)), (file, parsed) => {
       const isFallback = file === root || FALLBACK_FILES.has(basename(file)) || /[\\/]platform[\\/]mod\.rs$/.test(file);
       if (!isFallback || parsed.stubs.length === 0) return;
       const key = moduleKey(repoRoot, file);

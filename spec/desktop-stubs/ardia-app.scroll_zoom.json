@@ -1,6 +1,0 @@
-{
-  "source": "crates/ardia-app/src/scroll_zoom/platform.rs",
-  "stubs": {
-    "install": "tracked:#5077"
-  }
-}

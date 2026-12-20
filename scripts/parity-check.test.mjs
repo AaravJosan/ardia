@@ -171,7 +171,7 @@ test("desktop stub gate fails when a module's baseline file is removed", () => {
 
 test("desktop stub gate fails when an undocumented silent no-op is added", () => {
   const silent = [
-    "pub fn added(_: &str) -> bool {\n    let _ = 1;\n    false\n}\n",
+    "pub fn added(value: &str) -> bool {\n    let _ = value;\n    false\n}\n",
     "pub fn added() -> Option<u8> {\n    None\n}\n",
     "pub fn added() -> Vec<u8> {\n    Vec::new()\n}\n",
     "pub fn added() -> std::io::Result<()> {\n    Ok(())\n}\n",
@@ -253,4 +253,35 @@ test("stub parser ignores string contents, test modules, and real bodies", () =>
   ].join("\n");
   const { stubs } = parseItems(maskRust(source), source);
   assert.deepEqual(stubs.map((s) => s.symbol), ["empty_text", "raw", "Probe::probe"]);
+});
+
+test("stub parser strips only discarded inputs, never discarded side effects", () => {
+  const source = [
+    "pub fn install(coordinator_ref: Weak<AppCoordinator>) {\n    let _ = coordinator().set(coordinator_ref);\n}",
+    "pub fn notify(sender: Sender<u8>) -> bool {\n    let _ = sender.send(1);\n    false\n}",
+    "pub fn ignored(a: u8, b: &str) -> bool {\n    let _ = (a, b);\n    false\n}",
+    "pub fn borrowed(path: &Path) -> Option<u8> {\n    let _ = &path;\n    let _unused = (path,);\n    None\n}",
+  ].join("\n");
+  const { stubs } = parseItems(maskRust(source), source);
+  assert.deepEqual(stubs.map((s) => s.symbol), ["ignored", "borrowed"]);
+});
+
+test("a flat fallback root resolves its child modules beside its own name", () => {
+  const root = stubFixture({
+    "crates/demo/src/lib.rs": '#[cfg_attr(target_os = "macos", path = "macos.rs")]\nmod platform;\n',
+    "crates/demo/src/macos.rs": "pub fn record() {}\n",
+    "crates/demo/src/platform.rs": "mod unsupported;\npub fn real() -> u8 {\n    1\n}\n",
+    "crates/demo/src/platform/unsupported.rs": "pub fn nested_stub() {}\n",
+    "crates/demo/src/unsupported.rs": "pub fn wrong_sibling() {}\n",
+  });
+  try {
+    const { modules, unresolved } = scanDesktopStubs(root);
+    assert.deepEqual(unresolved, []);
+    assert.deepEqual(
+      [...modules].map(([key, found]) => [key, found.source, [...found.stubs.keys()]]),
+      [["demo.platform.unsupported", "crates/demo/src/platform/unsupported.rs", ["nested_stub"]]],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
