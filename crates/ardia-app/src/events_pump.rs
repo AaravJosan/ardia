@@ -1521,9 +1521,9 @@ impl AppCoordinator {
                     self.extension_grants_changed(&service.payload)
                 }
                 ardia_engine::ServiceTopic::HistoryChanged => self.engine_history_changed(&service),
-                ardia_engine::ServiceTopic::BookmarksChanged => self.refresh_engine_bookmarks(
-                    Some(crate::history_sync::event_profile_folder(&service)),
-                ),
+                ardia_engine::ServiceTopic::BookmarksChanged => {
+                    self.refresh_engine_bookmarks(Some(&service))
+                }
                 ardia_engine::ServiceTopic::CliControl => self.control_server_changed(&service),
                 ardia_engine::ServiceTopic::CliDevTools => {
                     let for_a_plugin = self
