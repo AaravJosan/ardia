@@ -15,4 +15,4 @@ rule:
             regex: '(^|\.)setFrame_display_animate$'
         - has:
             field: arguments
-            regex: ',\s*true\s*\)$'
+            regex: ',\s*true\s*,?\s*\)$'

@@ -122,13 +122,13 @@ static void ARealSheetOpensAndClosesWithoutAnimating() {
     [parent beginSheet:sheet completionHandler:^(NSModalResponse) {
       ended = true;
     }];
-    const int openSteps = gSheetSteps;
     CHECK(parent.attachedSheet == sheet);
     [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+    const int openSteps = gSheetSteps;
     gSheetSteps = 0;
     [parent endSheet:sheet];
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
     const int closeSteps = gSheetSteps;
-    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
     fprintf(stderr, "round %d: %d open and %d close animation steps\n", round, openSteps, closeSteps);
     CHECK(openSteps == 0);
     CHECK(closeSteps == 0);

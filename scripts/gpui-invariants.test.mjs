@@ -5042,7 +5042,7 @@ test("every window Ardia opens and tracks feeds its presented frames to the watc
 function blockingWindowAnimations(text) {
   const code = withoutComments(text);
   const found = [];
-  for (const match of code.matchAll(/\banimate:\s*(?:YES|true|Bool::YES)\b|setFrame_display_animate\([^;]*?,\s*true\s*\)/g)) {
+  for (const match of code.matchAll(/\banimate:\s*(?:YES|true|Bool::YES)\b|setFrame_display_animate\([^;]*?,\s*true\s*,?\s*\)/g)) {
     found.push(code.slice(0, match.index).split("\n").length);
   }
   return found;
@@ -5060,7 +5060,9 @@ test("the blocking animation rule rejects animated frame changes in both languag
   assert.deepEqual(blockingWindowAnimations("let _: () = msg_send![&*w, setFrame: f, display: true, animate: true];"), [1]);
   assert.deepEqual(blockingWindowAnimations("unsafe {\n  window.setFrame_display_animate(frame, true, true);\n}"), [2]);
   assert.deepEqual(blockingWindowAnimations("[window setFrame:frame display:YES animate:NO];"), []);
+  assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, true, true,\n);"), [1]);
   assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, true, false);"), []);
+  assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, true, false,);"), []);
 });
 
 test("opening or closing a sheet never spins AppKit's slide animation on the main thread", () => {
