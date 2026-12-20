@@ -13,37 +13,34 @@ const BLACKSMITH_ALLOWED = {
   "engine-ci.yml": {
     "pr-tree": "blacksmith-32vcpu-ubuntu-2404",
     "pr-mac": "blacksmith-12vcpu-macos-27",
+    keepalive: "blacksmith-2vcpu-ubuntu-2404",
     "main-tree": "blacksmith-32vcpu-ubuntu-2404",
     "main-mac": "blacksmith-12vcpu-macos-27",
   },
   "engine-seed-mac.yml": { chunk: "blacksmith-12vcpu-macos-27" },
+  "engine-series-base.yml": { "pack-linux": "blacksmith-32vcpu-ubuntu-2404", "pack-mac": "blacksmith-12vcpu-macos-27" },
   "engine-seed-tree.yml": { chunk: "blacksmith-32vcpu-ubuntu-2404" },
   "gpui.yml": {
-    lint: "blacksmith-8vcpu-ubuntu-2404",
-    linux: "blacksmith-16vcpu-ubuntu-2404",
-    macos: "blacksmith-12vcpu-macos-27",
+    lint: "blacksmith-4vcpu-ubuntu-2404",
+    linux: "blacksmith-8vcpu-ubuntu-2404",
+    macos: "blacksmith-6vcpu-macos-27",
     bundle: "blacksmith-6vcpu-macos-27",
-    "windows-lint": "blacksmith-8vcpu-ubuntu-2404",
+    "windows-lint": "blacksmith-4vcpu-ubuntu-2404",
     "windows-build": "blacksmith-8vcpu-windows-2025",
   },
-  "ios.yml": { app: "blacksmith-6vcpu-macos-27", packages: "blacksmith-6vcpu-macos-27" },
   "mobile-core.yml": {
-    rust: "blacksmith-8vcpu-ubuntu-2404",
     xcframework: "blacksmith-6vcpu-macos-27",
-    android: "blacksmith-8vcpu-ubuntu-2404",
   },
   "ios-release.yml": { release: "blacksmith-12vcpu-macos-27" },
-  "linux.yml": { "gpui-x64": ["blacksmith-16vcpu-ubuntu-2404", "blacksmith-16vcpu-ubuntu-2404-arm"] },
-  "windows.yml": { "gpui-x64": "blacksmith-8vcpu-windows-2025", "gpui-arm64-build": "blacksmith-8vcpu-windows-2025" },
+  "linux.yml": {
+    "gpui-x64": ["blacksmith-16vcpu-ubuntu-2404", "blacksmith-8vcpu-ubuntu-2404"],
+    "gpui-arm64": "blacksmith-16vcpu-ubuntu-2404-arm",
+  },
+  "windows.yml": { "gpui-x64-build": "blacksmith-8vcpu-windows-2025", "gpui-arm64-build": "blacksmith-8vcpu-windows-2025" },
   "release.yml": {
-    "checks-macos": "blacksmith-6vcpu-macos-27",
     build: "blacksmith-12vcpu-macos-27",
-    sign: "blacksmith-6vcpu-macos-27",
-    dmg: "blacksmith-6vcpu-macos-27",
-    "gpui-smoke": "blacksmith-6vcpu-macos-26",
-    "gpui-update-smoke": "blacksmith-6vcpu-macos-26",
     "intel-build": "blacksmith-12vcpu-macos-27",
-    "intel-sign": "blacksmith-6vcpu-macos-27",
+    "intel-launch": "blacksmith-6vcpu-macos-27",
   },
 };
 
@@ -159,6 +156,28 @@ test("every Blacksmith allowlist entry names a job that still runs on that label
       }
     }
   }
+});
+
+test("only versioned Linux x64 packages use 16 vCPUs", () => {
+  const { jobs } = YAML.parse(readFileSync(join(WORKFLOWS, "linux.yml"), "utf8"));
+  const runner = jobs["gpui-x64"]["runs-on"];
+  assert.doesNotMatch(runner, /outputs.full/);
+  assert.ok(runner.includes("inputs.version != '' && 'blacksmith-16vcpu-ubuntu-2404'"));
+});
+
+test("GPUI macOS lint stays on free macos-26", () => {
+  const { jobs } = YAML.parse(readFileSync(join(WORKFLOWS, "gpui.yml"), "utf8"));
+  assert.deepEqual(runnerLabels(jobs["macos-lint"]), ["macos-26"]);
+  assert.deepEqual(allowedLabels(BLACKSMITH_ALLOWED, "gpui.yml", "macos-lint"), []);
+});
+
+test("Mac release signing and packaging stay on free GitHub macOS runners", () => {
+  const { jobs } = YAML.parse(readFileSync(join(WORKFLOWS, "release.yml"), "utf8"));
+  for (const id of ["build", "intel-build"]) {
+    assert.deepEqual(runnerLabels(jobs[id]), ["blacksmith-12vcpu-macos-27"]);
+    assert.equal(jobs[id].env.ARDIA_DEFER_SIGNING, "1");
+  }
+  for (const id of ["sign-package", "intel-sign-package", "appcast-deltas", "intel-appcast-deltas"]) assert.deepEqual(runnerLabels(jobs[id]), ["macos-26"]);
 });
 
 test("the land gate and the bots never run on a paid runner", () => {

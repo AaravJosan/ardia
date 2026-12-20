@@ -1,7 +1,7 @@
 use super::{Frame, Image, Images, Stack, build_of, fnv1a};
 
 const SIGNATURE_FRAMES: usize = 3;
-pub(super) const SIGNATURE_LEAF_FRAMES: usize = 8;
+const SIGNATURE_LEAF_FRAMES: usize = 8;
 
 fn frame_key(images: &Images, frame: &Frame) -> String {
     format!(

@@ -7,7 +7,9 @@ symbols are published.
 
 ## Where a freeze's frames come from
 
-`app_freeze` on the Mac is sampled by `ardia-profile` (`freeze.rs`, `sampler.rs`), not by the interface code:
+`ardia-profile` samples `app_freeze` on the Mac. `freeze/watch.rs` schedules samples, `freeze/macos.rs` reads
+the main thread and dyld images, and `freeze/watch/walk.rs` follows the frame pointers. `freeze/mod.rs` resolves
+the saved addresses and builds the event, and `freeze/signature.rs` names its signature.
 
 - A watchdog thread wakes when the main run loop goes busy (`runloop.rs` → `freeze::busy_began`) and sleeps until the
   busy stretch reaches the 400 ms event floor. It then suspends the main thread up to 3 times, 100 ms apart, reads its
@@ -28,14 +30,16 @@ symbols are published.
   leaf is in our own images and some are macOS code (a wait in `mach_msg` under the app's run loop, say), the hash is
   those 8 frames as `system@<cache UUID>+offset`. The own frames above them are only the generic run-loop driver, and
   the 24-frame cut keeps 0 to 3 of them depending on how deep the stack is, so none is hashed: each macOS stall gets its
-  own signature and keeps it whatever its depth. Every other stack (an own frame among the 8 nearest the leaf, no macOS
+  own signature and keeps it whatever its depth. The cache UUID is in the hash because an offset only names code in
+  one cache build: the same stall on two macOS builds is two signatures, as the same own frame is on two app builds.
+  Every other stack (an own frame among the 8 nearest the leaf, no macOS
   frame among them, or fewer than 8 frames) keeps the original rule: the top 3 frames in our own images (UUID and
   offset, so a rebuild makes a new signature). That rule gives `none_<thread>` only when the stack has no own frame
   at all or there is no sample.
 
 ## How it works
 
-1. **Symbols ship with each build.** `scripts/publish-engine.sh` uploads `ArdiaCore-<key:12>-symbols.tar.xz` and
+1. **Symbols ship with each build.** Engine CI (via `scripts/publish-engine.sh`) uploads `ArdiaCore-<key:12>-symbols.tar.xz` and
    `-uuids.txt` to each `engine-<key:12>` release. Since #2396, `scripts/release.sh` does the same for the app
    (`Ardia-<version>-symbols.tar.xz` and `-uuids.txt` on `v<version>`). See `.agents/guides/releasing-reference.md` › Engines.
 2. **A job names the frames.** `scripts/symbolicate-frames.mjs` runs every hour (`.github/workflows/symbolicate.yml`):
