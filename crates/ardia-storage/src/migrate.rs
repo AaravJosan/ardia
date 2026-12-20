@@ -61,20 +61,22 @@ pub fn open_session_store_with(
             },
         });
     }
-    let legacy = read_legacy(&dir.join(LEGACY))?;
-    let backup = read_legacy(&dir.join(BACKUP))?;
+    let legacy = read_legacy(&dir.join(LEGACY));
+    let backup = read_legacy(&dir.join(BACKUP));
     let view = DiskView {
         database: db_state,
         legacy: legacy.artifact(),
         backup: backup.artifact(),
+        quarantined: has_quarantined(dir)?,
     };
     let decided = plan(view);
-    let quarantine = match decided {
-        Plan::OpenDatabase => false,
-        Plan::Migrate { quarantine, .. }
-        | Plan::Fresh { quarantine }
-        | Plan::Unrecoverable { quarantine } => quarantine,
-    };
+    let quarantine = matches!(
+        decided,
+        Plan::Migrate {
+            quarantine: true,
+            ..
+        }
+    );
     let quarantined = if quarantine {
         Some(quarantine_database(dir)?)
     } else {
@@ -107,8 +109,13 @@ pub fn open_session_store_with(
                 from: LegacySource::Backup,
             },
         ),
-        (Plan::Fresh { .. }, _, _) => (fresh(dir)?, Source::Fresh),
-        _ => return Err(StorageError::Unrecoverable),
+        (Plan::Fresh, _, _) => (fresh(dir)?, Source::Fresh),
+        (_, legacy, backup) => {
+            return Err(legacy
+                .into_error()
+                .or_else(|| backup.into_error())
+                .unwrap_or(StorageError::Unrecoverable));
+        }
     };
     Ok(Opened {
         store,
@@ -122,6 +129,7 @@ pub fn open_session_store_with(
 enum Legacy {
     Absent,
     Corrupt,
+    Unreadable(StorageError),
     Valid(Vec<u8>, Map<String, Value>),
 }
 
@@ -129,23 +137,44 @@ impl Legacy {
     fn artifact(&self) -> Artifact {
         match self {
             Legacy::Absent => Artifact::Absent,
-            Legacy::Corrupt => Artifact::Corrupt,
+            Legacy::Corrupt | Legacy::Unreadable(_) => Artifact::Corrupt,
             Legacy::Valid(..) => Artifact::Valid,
+        }
+    }
+
+    fn into_error(self) -> Option<StorageError> {
+        match self {
+            Legacy::Unreadable(error) => Some(error),
+            Legacy::Absent | Legacy::Corrupt | Legacy::Valid(..) => None,
         }
     }
 }
 
-fn read_legacy(path: &Path) -> Result<Legacy> {
-    let bytes = match fs::metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Legacy::Absent),
-        Err(error) => return Err(StorageError::io(path, error)),
-        Ok(meta) if meta.len() > MAX_LEGACY_BYTES => return Ok(Legacy::Corrupt),
-        Ok(_) => fs::read(path).map_err(|e| StorageError::io(path, e))?,
+fn read_legacy(path: &Path) -> Legacy {
+    let read = match fs::metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Legacy::Absent,
+        Ok(meta) if meta.len() > MAX_LEGACY_BYTES => return Legacy::Corrupt,
+        Err(error) => Err(error),
+        Ok(_) => fs::read(path),
     };
-    Ok(match parse_document(&bytes) {
-        Ok(doc) => Legacy::Valid(bytes, doc),
-        Err(_) => Legacy::Corrupt,
-    })
+    match read {
+        Err(error) => Legacy::Unreadable(StorageError::io(path, error)),
+        Ok(bytes) => match parse_document(&bytes) {
+            Ok(doc) => Legacy::Valid(bytes, doc),
+            Err(_) => Legacy::Corrupt,
+        },
+    }
+}
+
+fn has_quarantined(dir: &Path) -> Result<bool> {
+    let entries = fs::read_dir(dir).map_err(|e| StorageError::io(dir, e))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| StorageError::io(dir, e))?;
+        if entry.file_name().to_string_lossy().starts_with(QUARANTINE) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub fn parse_document(bytes: &[u8]) -> Result<Map<String, Value>> {

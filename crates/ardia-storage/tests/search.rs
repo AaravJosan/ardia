@@ -133,3 +133,23 @@ fn an_older_visit_never_replaces_a_newer_title() {
     assert_eq!(hits[0].last_visit_ms, NOW);
     assert!(index.query("obsolete", 5).expect("obsolete").is_empty());
 }
+
+#[test]
+fn decomposed_accents_stay_inside_their_term() {
+    assert_eq!(
+        match_expression("re\u{301}sume\u{301} cafe\u{301}").as_deref(),
+        Some("\"re\u{301}sume\u{301}\"* \"cafe\u{301}\"*")
+    );
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut index = SearchIndex::open(&dir.path().join("search.db")).expect("open");
+    index
+        .record_visits(&[Visit {
+            url: "https://jobs.example/cv",
+            title: "Résumé tips",
+            at_ms: NOW,
+        }])
+        .expect("record");
+    for query in ["résumé", "re\u{301}sume\u{301}", "resume", "re\u{301}su"] {
+        assert_eq!(index.query(query, 5).expect("query").len(), 1, "{query:?}");
+    }
+}

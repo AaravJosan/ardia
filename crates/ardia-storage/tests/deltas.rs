@@ -750,3 +750,29 @@ fn moving_a_group_to_another_window_takes_its_tabs_out_of_the_split() {
         "only a is left, so the split dissolves"
     );
 }
+
+#[test]
+fn moving_a_removed_tab_is_refused_and_changes_nothing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = fresh_store(dir.path(), "missing.db");
+    apply(&mut store, Delta::RemoveTab { id: "a".into() });
+    let before = store.load_full().expect("before");
+    let mut mailbox: Mailbox<Delta> = Mailbox::new(store.applied_seq().expect("seq"), 4);
+    mailbox
+        .push(Delta::MoveTab {
+            id: "a".into(),
+            window: "w2".into(),
+            index: 0,
+        })
+        .expect("push");
+    let report = store.apply_batch(&mailbox.drain()).expect("apply");
+    assert_eq!((report.applied, report.refused), (0, 1));
+    let after = store.load_full().expect("after");
+    assert!(
+        after
+            .table(Table::Windows)
+            .iter()
+            .all(|w| !w.tab_ids().contains(&"a".to_owned()))
+    );
+    assert_eq!(after.table(Table::Windows), before.table(Table::Windows));
+}

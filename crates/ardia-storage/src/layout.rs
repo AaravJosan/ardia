@@ -31,6 +31,7 @@ pub enum Moved {
     Applied,
     MissingWindow,
     MissingGroup,
+    MissingTab,
 }
 
 impl<T: Clone + PartialEq> Layout<T> {
@@ -58,6 +59,9 @@ impl<T: Clone + PartialEq> Layout<T> {
     }
 
     pub fn move_tab(&mut self, tab: &T, dest: &T, index: usize) -> Moved {
+        if !self.tabs.iter().any(|home| &home.id == tab) {
+            return Moved::MissingTab;
+        }
         if !self.has_window(dest) {
             return Moved::MissingWindow;
         }

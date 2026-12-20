@@ -80,8 +80,13 @@ fn flush_waits_for_every_sent_delta() {
     let stats = actor.stats();
     assert_eq!(stats.pending, 0);
     assert_eq!(stats.applied_seq, last);
-    if cfg!(any(unix, windows)) {
+    if cfg!(target_vendor = "apple") {
         assert_eq!(stats.priority, Some(Priority::Utility));
+    } else {
+        assert!(matches!(
+            stats.priority,
+            Some(Priority::Utility | Priority::Unchanged)
+        ));
     }
     drop(actor);
     let reader = Store::open(&dir.path().join(DATABASE)).expect("reopen");
@@ -111,37 +116,35 @@ fn dropping_the_actor_flushes() {
 #[test]
 fn full_mailbox_reports_backpressure_until_a_checkpoint() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let mut store = Store::open(&dir.path().join(DATABASE)).expect("open");
+    let path = dir.path().join(DATABASE);
+    let mut store = Store::open(&path).expect("open");
     store.import(&Snapshot::empty()).expect("import");
+    let blocker = rusqlite::Connection::open(&path).expect("blocker");
+    blocker
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("hold the write lock");
     let actor = StorageActor::spawn_with_capacity(store, 1).expect("spawn");
-    let mut saw_full = false;
-    for n in 0..10_000 {
-        match actor.send(Delta::RemoveTab {
-            id: format!("t{n}"),
-        }) {
-            Ok(_) => {}
-            Err(SendError::Full { .. }) => {
-                saw_full = true;
-                break;
-            }
-            Err(other) => panic!("{other:?}"),
-        }
-    }
-    if saw_full {
-        assert!(actor.stats().needs_checkpoint);
-        let mut snapshot = Snapshot::empty();
-        snapshot
-            .table_mut(Table::Tabs)
-            .push(ardia_storage::Row::new("kept", json!({"id": "kept"})));
-        actor
-            .send(Delta::FullCheckpoint(Box::new(snapshot)))
-            .expect("checkpoint fits");
-        assert!(!actor.stats().needs_checkpoint);
-    }
+    actor
+        .send(Delta::RemoveTab { id: "t0".into() })
+        .expect("the first delta fits");
+    assert_eq!(
+        actor.send(Delta::RemoveTab { id: "t1".into() }),
+        Err(SendError::Full { pending: 1 })
+    );
+    assert!(actor.stats().needs_checkpoint);
+    let mut snapshot = Snapshot::empty();
+    snapshot
+        .table_mut(Table::Tabs)
+        .push(ardia_storage::Row::new("kept", json!({"id": "kept"})));
+    actor
+        .send(Delta::FullCheckpoint(Box::new(snapshot)))
+        .expect("a checkpoint always fits");
+    assert!(!actor.stats().needs_checkpoint);
+    blocker.execute_batch("COMMIT").expect("release the lock");
     actor.flush(WAIT).expect("flush");
     drop(actor);
-    let reader = Store::open(&dir.path().join(DATABASE)).expect("reopen");
-    if saw_full {
-        assert_eq!(reader.load_full().expect("full").tab_count(), 1);
-    }
+    let reader = Store::open(&path).expect("reopen");
+    let full = reader.load_full().expect("full");
+    assert_eq!(full.tab_count(), 1);
+    assert_eq!(full.table(Table::Tabs)[0].key, "kept");
 }

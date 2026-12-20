@@ -10,6 +10,7 @@ pub struct DiskView {
     pub database: Artifact,
     pub legacy: Artifact,
     pub backup: Artifact,
+    pub quarantined: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,12 +26,8 @@ pub enum Plan {
         from: LegacySource,
         quarantine: bool,
     },
-    Fresh {
-        quarantine: bool,
-    },
-    Unrecoverable {
-        quarantine: bool,
-    },
+    Fresh,
+    Unrecoverable,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,7 +83,7 @@ pub fn plan(view: DiskView) -> Plan {
             from: LegacySource::Backup,
             quarantine,
         },
-        (Artifact::Absent, Artifact::Absent) => Plan::Fresh { quarantine },
-        _ => Plan::Unrecoverable { quarantine },
+        (Artifact::Absent, Artifact::Absent) if !quarantine && !view.quarantined => Plan::Fresh,
+        _ => Plan::Unrecoverable,
     }
 }

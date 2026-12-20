@@ -28,6 +28,8 @@ pub enum StorageError {
     BackupMismatch(PathBuf),
     #[error("imported database does not reproduce the legacy session")]
     ImportMismatch,
+    #[error("checkpoint blocked by a reader after copying {moved} of {log} WAL frames")]
+    CheckpointBusy { log: i64, moved: i64 },
     #[error("checkpoint left a write-ahead log behind at {0}")]
     WalLeftBehind(PathBuf),
     #[error("migration interrupted before {0}")]

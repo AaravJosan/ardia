@@ -390,3 +390,104 @@ fn an_empty_or_foreign_database_file_recovers_from_json() {
         );
     }
 }
+
+#[test]
+fn a_corrupt_database_without_json_refuses_every_open() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let database = dir.path().join(DATABASE);
+    fs::write(
+        &database,
+        b"this is not a database at all, not even close......",
+    )
+    .expect("garbage");
+    for attempt in 0..3 {
+        assert!(
+            matches!(
+                open_session_store(dir.path()),
+                Err(StorageError::Unrecoverable)
+            ),
+            "attempt {attempt}"
+        );
+        assert_eq!(
+            fs::read(&database).expect("evidence stays in place"),
+            b"this is not a database at all, not even close......"
+        );
+    }
+}
+
+#[test]
+fn a_quarantined_database_blocks_a_fresh_start() {
+    let doc = session(&Shape {
+        windows: 1,
+        profiles: 1,
+        tabs: 3,
+        groups: 0,
+    });
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_legacy(dir.path(), &doc);
+    drop(open_session_store(dir.path()).expect("migrate"));
+    fs::write(dir.path().join(DATABASE), b"").expect("truncate");
+    let opened = open_session_store(dir.path()).expect("recover from json");
+    assert!(opened.report.quarantined.is_some());
+    drop(opened);
+    fs::remove_file(dir.path().join(DATABASE)).expect("remove db");
+    fs::remove_file(dir.path().join(LEGACY)).expect("remove json");
+    fs::remove_file(dir.path().join(BACKUP)).expect("remove backup");
+    assert!(matches!(
+        open_session_store(dir.path()),
+        Err(StorageError::Unrecoverable)
+    ));
+    assert!(!dir.path().join(DATABASE).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_primary_falls_back_to_the_backup() {
+    use std::os::unix::fs::PermissionsExt;
+    let doc = session(&Shape {
+        windows: 1,
+        profiles: 1,
+        tabs: 4,
+        groups: 0,
+    });
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bytes = write_legacy(dir.path(), &doc);
+    fs::write(dir.path().join(BACKUP), &bytes).expect("backup");
+    let legacy = dir.path().join(LEGACY);
+    fs::set_permissions(&legacy, fs::Permissions::from_mode(0o000)).expect("lock primary");
+    if fs::read(&legacy).is_ok() {
+        return;
+    }
+    let opened = open_session_store(dir.path()).expect("recover from backup");
+    assert_eq!(
+        opened.report.source,
+        Source::Migrated {
+            from: LegacySource::Backup
+        }
+    );
+    assert_eq!(opened.store.load_full().expect("full").to_document(), doc);
+    fs::set_permissions(&legacy, fs::Permissions::from_mode(0o600)).expect("unlock");
+}
+
+#[test]
+fn a_checkpoint_blocked_by_a_reader_reports_busy() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join(DATABASE);
+    let mut writer = Store::open(&path).expect("writer");
+    writer.import(&Snapshot::empty()).expect("import");
+    let reader = Store::open(&path).expect("reader");
+    let hydration = reader.hydrate().expect("pin a snapshot");
+    let mut mailbox: Mailbox<Delta> = Mailbox::new(writer.applied_seq().expect("seq"), 4);
+    mailbox
+        .push(Delta::UpsertTab(Record::new("t", json!({"id": "t"}))))
+        .expect("push");
+    writer.apply_batch(&mailbox.drain()).expect("apply");
+    assert!(matches!(
+        writer.checkpoint(),
+        Err(StorageError::CheckpointBusy { .. })
+    ));
+    drop(hydration);
+    writer
+        .checkpoint()
+        .expect("checkpoint once the reader is gone");
+}

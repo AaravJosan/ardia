@@ -94,8 +94,14 @@ impl Store {
     }
 
     pub fn checkpoint(&self) -> Result<()> {
-        self.conn
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        let (busy, log, moved): (i64, i64, i64) =
+            self.conn
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })?;
+        if busy != 0 {
+            return Err(StorageError::CheckpointBusy { log, moved });
+        }
         Ok(())
     }
 
@@ -191,7 +197,9 @@ impl Store {
             }
             match apply_one(&tx, &entry.delta, entry.origin)? {
                 Moved::Applied => report.applied += 1,
-                Moved::MissingWindow | Moved::MissingGroup => report.refused += 1,
+                Moved::MissingWindow | Moved::MissingGroup | Moved::MissingTab => {
+                    report.refused += 1
+                }
             }
             report.applied_seq = entry.seq;
         }

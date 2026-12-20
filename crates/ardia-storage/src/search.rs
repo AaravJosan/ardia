@@ -61,9 +61,16 @@ pub fn frecency(visits: i64, last_visit_ms: i64) -> f64 {
     visits.ln() + (last_visit_ms as f64 / HALF_LIFE_MS) * std::f64::consts::LN_2
 }
 
+fn combining_mark(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F
+    )
+}
+
 pub fn match_expression(query: &str) -> Option<String> {
     let terms: Vec<String> = query
-        .split(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !(c.is_alphanumeric() || combining_mark(c)))
         .filter(|term| !term.is_empty())
         .take(MAX_TERMS)
         .map(|term| format!("\"{}\"*", term.to_lowercase()))

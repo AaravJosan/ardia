@@ -369,8 +369,10 @@ fn moving_a_tab_lists_it_once_and_keeps_the_rest() {
             assert!(window.active.iter().all(|(_, active)| *active != tab));
         }
     }
-    let missing = layout.move_tab(&tab, &99, 0);
-    assert_eq!(missing, Moved::MissingWindow);
+    let settled = layout.clone();
+    assert_eq!(layout.move_tab(&tab, &99, 0), Moved::MissingWindow);
+    assert_eq!(layout.move_tab(&9, &dest, 0), Moved::MissingTab);
+    assert_eq!(layout, settled);
 }
 
 #[kani::proof]
@@ -501,6 +503,7 @@ impl Disk {
             database: self.database.0,
             legacy: self.legacy.0,
             backup: self.backup.0,
+            quarantined: false,
         }
     }
 
@@ -515,7 +518,7 @@ impl Disk {
                 from: LegacySource::Backup,
                 ..
             } => Some(self.backup.1),
-            Plan::Fresh { .. } | Plan::Unrecoverable { .. } => None,
+            Plan::Fresh | Plan::Unrecoverable => None,
         }
     }
 }
@@ -560,25 +563,32 @@ fn recovery_never_starts_empty_while_a_copy_is_readable() {
         database: any_artifact(),
         legacy: any_artifact(),
         backup: any_artifact(),
+        quarantined: kani::any(),
     };
     let decided = plan(view);
     let readable = view.database == Artifact::Valid
         || view.legacy == Artifact::Valid
         || view.backup == Artifact::Valid;
     if readable {
-        assert!(!matches!(
-            decided,
-            Plan::Fresh { .. } | Plan::Unrecoverable { .. }
-        ));
+        assert!(!matches!(decided, Plan::Fresh | Plan::Unrecoverable));
     }
-    if matches!(decided, Plan::Fresh { .. }) {
+    if decided == Plan::Fresh {
+        assert!(view.database == Artifact::Absent);
         assert!(view.legacy == Artifact::Absent && view.backup == Artifact::Absent);
+        assert!(!view.quarantined);
     }
-    let quarantines = match decided {
-        Plan::OpenDatabase => false,
-        Plan::Migrate { quarantine, .. }
-        | Plan::Fresh { quarantine }
-        | Plan::Unrecoverable { quarantine } => quarantine,
-    };
-    assert_eq!(quarantines, view.database == Artifact::Corrupt);
+    let quarantines = matches!(
+        decided,
+        Plan::Migrate {
+            quarantine: true,
+            ..
+        }
+    );
+    if quarantines {
+        assert!(view.database == Artifact::Corrupt);
+        assert!(view.legacy == Artifact::Valid || view.backup == Artifact::Valid);
+    }
+    if view.database == Artifact::Corrupt && !readable {
+        assert_eq!(decided, Plan::Unrecoverable);
+    }
 }
