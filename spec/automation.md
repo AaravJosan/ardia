@@ -82,7 +82,8 @@ Issue #717. Config files and themes are `spec/config.md`; page scripting over CD
   update moves the official command to a new version folder (`ProgramsV3/<plugin>/<version>/…`), so its path changes;
   an approval saved for the old folder still lets it in when the file hashes the same, the plugin and the path inside
   the version folder match, and the plugin's `current` link names the folder it now runs from
-  (`control_peer::carries_over`). The grant stays under the saved key, so removing that approval still ends it. A deleted,
+  (`control_peer::carries_over`; macOS keys an unsigned program by cdhash and path the same way, so the rule applies
+  there too). The grant stays under the saved key, so removing that approval still ends it. A deleted,
   replaced or in-memory executable, one the user can't read, the app's own install, and a program that acts for
   others (a shell, `env`, `busybox` or `toybox`; an interpreter such as `python3`, `python3.13t`, `node`, `perl`,
   `osascript` or `dotnet` whatever its version or ABI suffix; a code host such as `gdb`, `lldb`, `valgrind`,

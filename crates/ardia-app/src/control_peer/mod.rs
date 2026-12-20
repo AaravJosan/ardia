@@ -262,7 +262,6 @@ impl Policy {
                 .iter()
                 .find(|a| a.live(now_seconds) && carries_over(&a.key, key, installed))
         {
-            ardia_telemetry::counts::count(APPROVALS_CARRIED_OVER);
             return Verdict::Approved(kept.key.clone());
         }
         Verdict::Ask(key)
@@ -290,7 +289,7 @@ fn plain_segment(segment: &str) -> bool {
 
 pub fn installed_program(path: &str) -> Option<InstalledProgram<'_>> {
     let marker = format!("/{}/", crate::plugins::v3::programs::STORE);
-    let start = path.find(&marker)? + marker.len();
+    let start = path.rfind(&marker)? + marker.len();
     let (plugin, rest) = path[start..].split_once('/')?;
     let (version, inside) = rest.split_once('/')?;
     let walks_out = inside

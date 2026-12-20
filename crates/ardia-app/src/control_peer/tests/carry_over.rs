@@ -162,6 +162,15 @@ fn only_a_program_inside_a_plugin_version_folder_is_an_installed_program() {
             inside: "bin/ardia-core",
         })
     );
+    assert_eq!(
+        installed_program("/home/a/ProgramsV3/data/ProgramsV3/cli/0.11.0-b2/bin/ardia-core"),
+        Some(InstalledProgram {
+            plugin_store: "/home/a/ProgramsV3/data/ProgramsV3/cli",
+            version: "0.11.0-b2",
+            inside: "bin/ardia-core",
+        }),
+        "a data folder that is itself named ProgramsV3 isn't the store"
+    );
     for stranger in [
         "/usr/local/bin/agent",
         "/d/ProgramsV3/cli/ardia-core",
