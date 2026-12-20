@@ -83,14 +83,12 @@ pub fn backup_path(path: &Path) -> Option<PathBuf> {
 }
 
 fn temp_path(path: &Path, role: &str) -> Option<PathBuf> {
-    let mut name = OsString::from(TEMP_PREFIX);
-    name.push(path.file_name()?);
-    name.push(format!(
-        ".{}.{}.{role}.tmp",
+    path.file_name()?;
+    Some(path.with_file_name(format!(
+        "{TEMP_PREFIX}{}-{}-{role}",
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    Some(path.with_file_name(name))
+    )))
 }
 
 fn folder_of(path: &Path) -> &Path {
@@ -104,12 +102,12 @@ fn no_name() -> io::Error {
 }
 
 fn read_bounded(path: &Path, max_bytes: u64) -> io::Result<Option<Vec<u8>>> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
+    let (file, meta) = match crate::opened_file::open(path, crate::opened_file::Links::Follow) {
+        crate::opened_file::Opened::File(file, meta) => (file, meta),
+        crate::opened_file::Opened::Missing => return Ok(None),
+        crate::opened_file::Opened::Failed(error) => return Err(error),
     };
-    if !file.metadata()?.is_file() {
+    if !meta.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "not a regular file",

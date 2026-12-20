@@ -166,7 +166,7 @@ fn leftovers(dir: &Path) -> Vec<String> {
         .expect("list")
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".tmp"))
+        .filter(|name| name.ends_with(".tmp") || name.starts_with(TEMP_PREFIX))
         .collect()
 }
 
@@ -360,4 +360,54 @@ fn saves_to_different_files_never_wait_on_each_other_and_all_land() {
             format!("{{{n}}}").as_bytes()
         );
     }
+}
+
+#[test]
+fn a_file_whose_name_fills_the_limit_is_still_written() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join(format!("{}.json", "n".repeat(240)));
+    replace(&target, b"{1}", Options::PLAIN).expect("first");
+    replace(&target, b"{2}", Options::PLAIN).expect("second");
+    assert_eq!(read(&target), b"{2}");
+    assert!(leftovers_named(dir.path()).is_empty());
+}
+
+fn leftovers_named(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .expect("list")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(TEMP_PREFIX))
+        .collect()
+}
+
+#[cfg(unix)]
+fn within_seconds<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(run());
+    });
+    finished
+        .recv_timeout(Duration::from_secs(5))
+        .expect("it returned instead of blocking on the pipe")
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_place_of_a_state_file_is_refused_without_blocking() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    let name = std::ffi::CString::new(target.to_str().expect("utf-8")).expect("name");
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    let reading = target.clone();
+    let recovered = within_seconds(move || read_recovering(&reading, 1024, object));
+    assert!(
+        matches!(&recovered, Ok(r) if r.bytes.is_none() && r.from == Source::Nothing)
+            || recovered.is_err(),
+        "{recovered:?}"
+    );
+    let writing = target.clone();
+    within_seconds(move || replace(&writing, b"{1}", Options::keeping_backup(object)))
+        .expect("written over the pipe");
+    assert_eq!(read(&target), b"{1}");
 }
