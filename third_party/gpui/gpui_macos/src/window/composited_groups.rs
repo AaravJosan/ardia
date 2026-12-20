@@ -1,6 +1,6 @@
 use super::{
     drawable_budget::{FRAME_DRAWABLE_WAIT, quantize_drawable_size},
-    frame_drawable::{Acquisition, Request},
+    frame_drawable::{Acquisition, FrameRequest},
     layout_writes::{self, Writer},
     liquid_glass::{configure_glass, glass_class, new_glass_view, ns_color, transparent_class},
 };
@@ -133,7 +133,7 @@ pub(super) struct GroupLayer {
     group: PreparedGroup,
     in_use: DrawablesInUse,
     format: MTLPixelFormat,
-    request: Request,
+    request: FrameRequest,
     deadline: Instant,
 }
 
@@ -591,7 +591,8 @@ impl ShownSurfaces {
 #[derive(Default)]
 pub(super) struct CompositedHost {
     pub(super) surfaces: ShownSurfaces,
-    deadline: Cell<Option<(Instant, bool)>>,
+    deadline: Cell<Option<Instant>>,
+    incoming: Cell<Vec<CompositedLayer>>,
     layers: Vec<CompositedLayer>,
     preparations: u64,
     shown: u64,
@@ -599,13 +600,10 @@ pub(super) struct CompositedHost {
 }
 
 impl CompositedHost {
-    pub(super) fn set_deadline(&self, deadline: Instant, continuing_gesture: bool, poll: bool) {
+    pub(super) fn set_deadline(&self, deadline: Instant, continuing_gesture: bool) {
         let previous = self.deadline.get().filter(|_| continuing_gesture);
-        self.deadline.set(Some(
-            previous.map_or((deadline, poll), |(first, polling)| {
-                (first.min(deadline), polling || poll)
-            }),
-        ));
+        self.deadline
+            .set(Some(previous.map_or(deadline, |first| first.min(deadline))));
     }
 
     pub(super) fn is_idle(&self) -> bool {
@@ -642,6 +640,34 @@ impl CompositedHost {
             DevicePixels(size.width as i32),
             DevicePixels(size.height as i32),
         );
+        let mut incoming = self.incoming.take();
+        incoming.retain(|surface| {
+            groups.iter().any(|group| {
+                group.key == surface.key && group.glass.is_some() == surface.glass.is_some()
+            })
+        });
+        for group in groups {
+            if self.layers.iter().any(|surface| surface.key == group.key) {
+                continue;
+            }
+            let Some(pixels) = PixelRect::covering(group.bounds, window) else {
+                continue;
+            };
+            let surface = match incoming.iter().position(|layer| layer.key == group.key) {
+                Some(index) => &incoming[index],
+                None => {
+                    incoming.push(CompositedLayer::new(group.key, main, group.glass.is_some()));
+                    incoming.last().unwrap()
+                }
+            };
+            let backing = pixels.backing_size();
+            if surface.layer.drawableSize() != backing {
+                surface.acquisition.cancel_prefetch();
+                surface.layer.setDrawableSize(backing);
+            }
+            surface.acquisition.prefetch(&surface.layer);
+        }
+        self.incoming.set(incoming);
         for layer in &self.layers {
             if layer.in_use.has_free_drawable(COMPOSITED_DRAWABLES)
                 && let Some(group) = groups.iter().find(|group| group.key == layer.key)
@@ -658,6 +684,7 @@ impl CompositedHost {
     }
 
     pub(super) fn cancel_prefetch(&self) {
+        self.incoming.take();
         for layer in &self.layers {
             layer.acquisition.cancel_prefetch();
         }
@@ -680,10 +707,11 @@ impl CompositedHost {
         scale_factor: f64,
         window: Size<DevicePixels>,
     ) -> Vec<GroupLayer> {
-        let (deadline, poll) = self
+        self.layers.append(self.incoming.get_mut());
+        let deadline = self
             .deadline
             .take()
-            .unwrap_or_else(|| (Instant::now() + FRAME_DRAWABLE_WAIT, false));
+            .unwrap_or_else(|| Instant::now() + FRAME_DRAWABLE_WAIT);
         self.preparations += 1;
         let preparation = self.preparations;
         groups
@@ -731,7 +759,7 @@ impl CompositedHost {
                     surface.acquisition.cancel_prefetch();
                     return None;
                 }
-                let request = surface.acquisition.frame_request(layer, poll)?;
+                let request = surface.acquisition.frame_request(layer)?;
                 Some(GroupLayer {
                     group: PreparedGroup {
                         group: group.clone(),
@@ -874,14 +902,11 @@ mod tests {
         let host = CompositedHost::default();
         let first = Instant::now() + FRAME_DRAWABLE_WAIT;
         let next = first + FRAME_DRAWABLE_WAIT;
-        host.set_deadline(first, false, false);
-        host.set_deadline(next, true, false);
-        assert_eq!(host.deadline.get(), Some((first, false)));
-        host.set_deadline(first, false, true);
-        host.set_deadline(next, true, false);
-        assert_eq!(host.deadline.get(), Some((first, true)));
-        host.set_deadline(next, false, false);
-        assert_eq!(host.deadline.get(), Some((next, false)));
+        host.set_deadline(first, false);
+        host.set_deadline(next, true);
+        assert_eq!(host.deadline.get(), Some(first));
+        host.set_deadline(next, false);
+        assert_eq!(host.deadline.get(), Some(next));
     }
 
     fn scaled(x: f32, y: f32, width: f32, height: f32) -> Bounds<ScaledPixels> {
@@ -1067,7 +1092,14 @@ mod tests {
             glass_children: Vec::new(),
         };
         let mut composited = CompositedHost::default();
+        like.setDrawableSize(NSSize::new(800., 600.));
+        composited.prefetch(std::slice::from_ref(&group), &like);
+        assert!(composited.layers.is_empty());
+        let warming = composited.incoming.get_mut()[0].layer.clone();
+        composited.prefetch(std::slice::from_ref(&group), &like);
         let prepared = composited.layers_for(std::slice::from_ref(&group), &like, 2., window);
+        assert!(composited.incoming.get_mut().is_empty());
+        assert!(std::ptr::eq(&*warming, &*composited.layers[0].layer));
         let groups = prepared
             .into_iter()
             .map(|layer| layer.group)

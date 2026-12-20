@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{task::Poll, time::Duration};
 
 pub(super) const PRESENT_RETRIES: u32 = 3;
 pub(super) const FRAME_DRAWABLE_WAIT: Duration = Duration::from_micros(1500);
@@ -113,6 +113,14 @@ impl<T> Slot<T> {
             _ => unreachable!(),
         }
     }
+
+    pub(super) fn poll(&mut self) -> Poll<T> {
+        if matches!(self, Self::Pending) {
+            Poll::Pending
+        } else {
+            Poll::Ready(self.finish().unwrap())
+        }
+    }
 }
 
 #[cfg(any(test, kani))]
@@ -133,6 +141,14 @@ fn check_requests(events: [u8; 6]) {
             1 if worker.is_some() => {
                 let value = worker.take().unwrap();
                 assert_eq!(slot.complete(value), owner.is_none().then_some(value));
+            }
+            2 if owner.is_some() => {
+                let expected = if worker.is_some() {
+                    Poll::Pending
+                } else {
+                    Poll::Ready(owner.take().unwrap())
+                };
+                assert_eq!(slot.poll(), expected);
             }
             _ if owner.is_some() => {
                 let expected = owner.take().filter(|_| worker.is_none());
@@ -194,10 +210,10 @@ mod tests {
 
     #[test]
     fn all_drawable_request_interleavings() {
-        for mut code in 0..3usize.pow(6) {
+        for mut code in 0..4usize.pow(6) {
             check_requests(std::array::from_fn(|_| {
-                let event = (code % 3) as u8;
-                code /= 3;
+                let event = (code % 4) as u8;
+                code /= 4;
                 event
             }));
         }
