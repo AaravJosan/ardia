@@ -1,9 +1,14 @@
 pub(crate) const TLS_ASCII_TABLE_SLOTS: usize = 16;
 
-fn move_to_end<T>(items: &mut [T], at: usize) {
-    for index in at..items.len().saturating_sub(1) {
-        items.swap(index, index + 1);
+fn move_to_end<T>(items: &mut [Option<T>], at: usize) {
+    let Some(last) = items.len().checked_sub(1) else {
+        return;
+    };
+    let moving = items[at].take();
+    for index in at..last {
+        items[index] = items[index + 1].take();
     }
+    items[last] = moving;
 }
 
 pub(crate) struct MruSlots<K, V, const N: usize> {
