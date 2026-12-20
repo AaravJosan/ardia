@@ -32,7 +32,11 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ (startsWith(inputs.platform, 'mac-') || inputs.platform == 'win-arm64') && 'blacksmith-12vcpu-macos-27' || 'blacksmith-32vcpu-ubuntu-2404' }}
+    runs-on: >-
+      ${{ inputs.platform == 'mac-arm64' && 'blacksmith-12vcpu-macos-27' ||
+          inputs.platform == 'mac-x64' && 'blacksmith-12vcpu-macos-27' ||
+          inputs.platform == 'win-arm64' && 'blacksmith-12vcpu-macos-27' ||
+          'blacksmith-32vcpu-ubuntu-2404' }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -89,7 +93,13 @@ jobs:
 
   train:
     needs: build
-    runs-on: ${{ inputs.platform == 'win-arm64' && 'windows-11-arm' || inputs.platform == 'win-x64' && 'windows-latest' || startsWith(inputs.platform, 'mac-') && 'macos-26' || inputs.platform == 'linux-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: >-
+      ${{ inputs.platform == 'win-arm64' && 'windows-11-arm' ||
+          inputs.platform == 'win-x64' && 'windows-latest' ||
+          inputs.platform == 'mac-arm64' && 'macos-26' ||
+          inputs.platform == 'mac-x64' && 'macos-26' ||
+          inputs.platform == 'linux-arm64' && 'ubuntu-24.04-arm' ||
+          'ubuntu-24.04' }}
     timeout-minutes: 210
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
