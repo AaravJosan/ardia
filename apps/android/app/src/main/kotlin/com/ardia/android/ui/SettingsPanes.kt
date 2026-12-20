@@ -131,11 +131,10 @@ internal fun GeneralPane(browser: Browser, open: (SettingsPane) -> Unit) {
     val explicitSettings by browser.store.explicitSettings.collectAsState()
     val appLinks = AppLinks.choice(settings, explicitSettings)
     offeredRole?.let { roles ->
-        SettingsGroup(header = "Default browser") {
+        SettingsGroup {
             item {
                 SettingsNavRow(
-                    "Default browser",
-                    detail = "Make Ardia your default browser.",
+                    "Default Browser",
                     leading = { SettingsIconBadge(ArdiaSymbols.safariFill, SettingsBadgeTints.blue) },
                 ) {
                     askDefault.launch(roles.createRequestRoleIntent(RoleManager.ROLE_BROWSER))
@@ -143,10 +142,10 @@ internal fun GeneralPane(browser: Browser, open: (SettingsPane) -> Unit) {
             }
         }
     }
-    SettingsGroup(header = "Links", footer = "Links to apps you have, like YouTube or Maps.") {
+    SettingsGroup(header = "Links") {
         item {
             SettingsPickerRow(
-                "Open app links in",
+                "Open App Links In",
                 appLinkChoices,
                 appLinks,
                 leading = { SettingsIconBadge(ArdiaSymbols.arrowUpForwardAppFill, SettingsBadgeTints.blue) },
@@ -156,16 +155,14 @@ internal fun GeneralPane(browser: Browser, open: (SettingsPane) -> Unit) {
     SettingsGroup(header = "Privacy") {
         item {
             SettingsNavRow(
-                "Clear browsing data",
-                detail = "History, cookies and cached files.",
+                "Clear Browsing Data",
                 leading = { SettingsIconBadge(ArdiaSymbols.trash, SettingsBadgeTints.pink) },
             ) { open(SettingsPane.ClearData) }
         }
         item {
             SettingsToggleRow(
-                "Clear data on exit",
+                "Clear Data on Exit",
                 clearsOnExit,
-                detail = "Closes all tabs and clears history, archived tabs, cookies and cached files when you leave Ardia.",
                 leading = { SettingsIconBadge(ArdiaSymbols.handRaisedFill, SettingsBadgeTints.pink) },
             ) { browser.store.setFlag(SettingKey.CLEAR_DATA_ON_EXIT, it) }
         }
@@ -174,8 +171,7 @@ internal fun GeneralPane(browser: Browser, open: (SettingsPane) -> Unit) {
     SettingsGroup(header = "About") {
         item {
             SettingsNavRow(
-                "Set up Ardia again",
-                detail = "Shows the welcome screens again.",
+                "Set Up Ardia Again",
                 leading = { SettingsIconBadge(ArdiaSymbols.handWaveFill, SettingsBadgeTints.blue) },
             ) {
                 browser.store.set(SettingKey.ONBOARDING_STEP, SettingValue.Unset)
@@ -225,8 +221,7 @@ internal fun TabsPane(browser: Browser) {
     SettingsGroup(header = "Export") {
         item {
             SettingsNavRow(
-                "Export open tabs",
-                detail = "Share a list of every open tab.",
+                "Export Open Tabs",
                 leading = { SettingsIconBadge(ArdiaSymbols.squareAndArrowUpFill, SettingsBadgeTints.blue) },
             ) { exportOpenTabs(context, browser) }
         }
@@ -327,9 +322,8 @@ internal fun SearchPane(browser: Browser, open: (SettingsPane) -> Unit) {
         }
         item {
             SettingsToggleRow(
-                "Search suggestions",
+                "Search Suggestions",
                 suggestions,
-                detail = "Suggestions from your search engine as you type.",
                 leading = { SettingsIconBadge(ArdiaSymbols.sparkles, SettingsBadgeTints.sky) },
             ) {
                 browser.store.setFlag(SettingKey.SEARCH_SUGGESTIONS, it)

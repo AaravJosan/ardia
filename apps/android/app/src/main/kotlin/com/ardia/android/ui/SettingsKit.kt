@@ -384,20 +384,23 @@ internal fun SettingsNavRow(
     onClick: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val supporting = value ?: detail
-    val supportingColor = if (valueActs && value != null) scheme.primary else null
+    val valueColor = if (valueActs) scheme.primary else scheme.onSurfaceVariant
+    val showChevron = onClick != null && !opensOutside && !valueActs
     SettingsSegmentedRow(
         title = title,
         onClick = onClick,
-        supporting = supporting,
+        supporting = detail,
         enabled = enabled,
-        supportingColor = supportingColor,
         leading = leading,
-        trailing = if (dot || opensOutside) {
+        trailing = if (value != null || dot || opensOutside || showChevron) {
             {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (value != null) {
+                        Text(value, style = MaterialType.bodySmall, color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     if (dot) NoticeDot()
-                    if (opensOutside) Symbol(ArdiaSymbols.arrowUpForward, size = 18.dp, tint = LocalContentColor.current)
+                    if (opensOutside) Symbol(ArdiaSymbols.arrowUpForward, size = 16.dp, tint = scheme.onSurfaceVariant)
+                    if (showChevron) Symbol(ArdiaSymbols.chevronRight, size = 14.dp, tint = scheme.onSurfaceVariant.copy(alpha = 0.65f))
                 }
             }
         } else {
@@ -476,8 +479,15 @@ internal fun <T> SettingsPickerRow(
         title = title,
         onClick = { open = true },
         modifier = Modifier.semantics { stateDescription = chosen },
-        supporting = chosen.ifEmpty { null },
         leading = leading,
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (chosen.isNotEmpty()) {
+                    Text(chosen, style = MaterialType.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
+                }
+                Symbol(ArdiaSymbols.chevronUpChevronDown, size = 13.dp, tint = scheme.onSurfaceVariant.copy(alpha = 0.7f))
+            }
+        },
     )
     if (open) {
         AlertDialog(
