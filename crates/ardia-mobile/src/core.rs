@@ -417,15 +417,13 @@ impl Tabs {
         Ok(self.inner.store.apply(action, now_ms)?.into())
     }
 
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn commit_navigation(
         &self,
         commit: NavigationCommit,
     ) -> CoreResult<NavigationOutcome> {
-        let store = Arc::clone(&self.inner.store);
-        self.inner
-            .worker
-            .run(move || Ok(store.commit_navigation(commit)?))
-            .await
+        self.inner.worker.ensure_open()?;
+        Ok(self.inner.store.commit_navigation(commit)?)
     }
 
     #[must_use]

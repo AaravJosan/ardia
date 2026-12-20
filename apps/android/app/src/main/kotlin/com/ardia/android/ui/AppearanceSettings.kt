@@ -83,7 +83,7 @@ internal val presetColors = ProfileLook.Preset.entries.map { it.key }
 
 private const val MAX_THEME_STOPS = 3
 
-private val interfaceStyles = listOf("material" to "Material 3", "glass" to "Glass", "classic" to "Classic")
+private val interfaceStyles = listOf("material" to "Material 3", "classic" to "Classic")
 
 private val barTints = listOf("bar" to "Whole Bar", "plus" to "New Tab Button", "none" to "None")
 
@@ -120,9 +120,8 @@ internal data class InterfaceStyleChange(val interfaceStyle: String? = null, val
 
 internal fun androidInterfaceStyleChange(material: Boolean, interfaceStyle: String, choice: String): InterfaceStyleChange? {
     if (choice == "material") return if (material) null else InterfaceStyleChange(materialYou = true)
-    val target = if (choice == "glass") "glass" else "classic"
-    if (!material && interfaceStyle == target) return null
-    return InterfaceStyleChange(interfaceStyle = if (interfaceStyle == target) null else target, materialYou = if (material) false else null)
+    if (!material && interfaceStyle == "classic") return null
+    return InterfaceStyleChange(interfaceStyle = if (interfaceStyle == "classic") null else "classic", materialYou = if (material) false else null)
 }
 
 internal enum class GlassClarityOffer { Adjustable, Reduced, Hidden }
@@ -244,11 +243,7 @@ internal fun AppearancePreviewCard(choice: ThemeChoice, interfaceStyle: String, 
 
 @Composable
 internal fun InterfaceStyleGroup(browser: Browser, choice: ThemeChoice, interfaceStyle: String) {
-    val selected = when {
-        choice.material -> "material"
-        interfaceStyle == "glass" -> "glass"
-        else -> "classic"
-    }
+    val selected = if (choice.material) "material" else "classic"
     SettingsGroup(header = AppearanceWords.interfaceStyle) {
         custom {
             Row(

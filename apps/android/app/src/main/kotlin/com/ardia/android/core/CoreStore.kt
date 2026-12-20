@@ -301,7 +301,8 @@ class CoreStore internal constructor(
                 },
                 carryPictures = {
                     val receipt = File(dataDir, ExpoPictureCarry.RECEIPT)
-                    if (receipt.exists()) {
+                    val pictureDir = expo.pictureFolder
+                    if (!pictureDir.isDirectory || pictureDir.list()?.isEmpty() != false) {
                         0
                     } else {
                         val tabs = core.tabs()
@@ -312,7 +313,7 @@ class CoreStore internal constructor(
                             page.mapNotNullTo(files) { it.snapshotFile }
                             cursor = page.lastOrNull()?.let { ArchiveCursor(it.archivedAtMs ?: 0L, it.id) }
                         } while (page.size == 100)
-                        ExpoPictureCarry(expo.pictureFolder, File(app.filesDir, TAB_PICTURES), receipt).run(files)
+                        ExpoPictureCarry(pictureDir, File(app.filesDir, TAB_PICTURES), receipt).run(files)
                     }
                 },
             )

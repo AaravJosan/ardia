@@ -912,7 +912,7 @@ class Browser(
             canGoForward = state.canGoForward,
             committedMs = System.currentTimeMillis(),
         )
-        scope.launch {
+        scope.launch(commitDispatcher) {
             try {
                 store.tabs.commitNavigation(commit)
             } catch (error: CoreException) {
@@ -920,6 +920,8 @@ class Browser(
             }
         }
     }
+
+    private val commitDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
 
     private fun openPopup(opener: Page, popup: PopupRequest) {
         val url = popup.url ?: "about:blank"

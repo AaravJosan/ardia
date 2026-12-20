@@ -129,6 +129,11 @@ object FaviconCache {
             }
             .build()
     }
+    private val privateClient by lazy {
+        OkHttpClient.Builder()
+            .callTimeout(8, TimeUnit.SECONDS)
+            .build()
+    }
 
     fun install(context: android.content.Context) {
         diskCacheDir = java.io.File(context.cacheDir, "favicons")
@@ -138,17 +143,19 @@ object FaviconCache {
 
     fun cached(url: String, longestSide: Int = 0): ImageBitmap? = memory.get(keyOf(url, longestSide)) ?: memory.get(url)
 
-    suspend fun load(url: String, longestSide: Int = 0): ImageBitmap? {
+    suspend fun load(url: String, longestSide: Int = 0, isPrivate: Boolean = false): ImageBitmap? {
         val key = keyOf(url, longestSide)
         cached(url, longestSide)?.let { return it }
-        if (synchronized(missing) { key in missing }) return null
+        if (!isPrivate && synchronized(missing) { key in missing }) return null
         val started = images.generation
-        val deferred = inFlight.computeIfAbsent(key) {
+        val flightKey = if (isPrivate) "private:$key" else key
+        val http = if (isPrivate) privateClient else client
+        val deferred = inFlight.computeIfAbsent(flightKey) {
             ioScope.async {
                 try {
                     var permanentlyMissing = false
                     val loaded = runCatching {
-                        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                        http.newCall(Request.Builder().url(url).build()).execute().use { response ->
                             if (!response.isSuccessful) {
                                 if (response.code in 400..499) permanentlyMissing = true
                                 return@use null
@@ -160,12 +167,12 @@ object FaviconCache {
                     }.getOrNull()
                     if (loaded != null) {
                         images.retain(started) { memory.put(key, loaded) }
-                    } else if (permanentlyMissing) {
+                    } else if (permanentlyMissing && !isPrivate) {
                         synchronized(missing) { missing.add(key) }
                     }
                     loaded
                 } finally {
-                    inFlight.remove(key)
+                    inFlight.remove(flightKey)
                 }
             }
         }
@@ -192,12 +199,12 @@ fun fallbackFavicon(pageUrl: String?): String? {
 }
 
 @Composable
-fun Favicon(iconUrl: String?, pageUrl: String?, size: Dp = 16.dp, live: ImageBitmap? = null) {
+fun Favicon(iconUrl: String?, pageUrl: String?, size: Dp = 16.dp, live: ImageBitmap? = null, isPrivate: Boolean = false) {
     val source = iconUrl ?: fallbackFavicon(pageUrl)
     val longestSide = with(LocalDensity.current) { size.roundToPx() * 2 }
     var image by remember(source, longestSide) { mutableStateOf(source?.let { FaviconCache.cached(it, longestSide) }) }
-    LaunchedEffect(source, longestSide) {
-        if (image == null && source != null) image = FaviconCache.load(source, longestSide)
+    LaunchedEffect(source, longestSide, isPrivate) {
+        if (image == null && source != null) image = FaviconCache.load(source, longestSide, isPrivate = isPrivate)
     }
     val shown = live ?: image
     if (shown != null) {
