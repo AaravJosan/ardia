@@ -274,6 +274,27 @@ export const SCENARIOS = Object.freeze({
       { label: "scrolled", atSec: 0.85 },
     ],
   },
+  "settings-filter-lists": {
+    name: "settings-filter-lists",
+    description: "Wait past a stalled uBlock Origin start, then open Settings Filter lists and see whether it still answers",
+    route: "ardia://settings/filterlists",
+    fps: DEFAULT_FPS,
+    window: "settings",
+    seed: {
+      sidebarOpen: true,
+      settings: { tabLayout: "sidebar" },
+      env: {},
+    },
+    actions: [
+      { type: "wait", ms: 24000, label: "outlast-the-blocker-call" },
+      { type: "rpc", method: "open_url", params: { url: "ardia://settings/filterlists" }, label: "open-filter-lists" },
+      { type: "wait", ms: 2500, label: "settle-filter-lists" },
+    ],
+    keyframes: [
+      { label: "opened", atSec: 24.6 },
+      { label: "settled", atSec: 26.2 },
+    ],
+  },
   "settings-strip-modes": {
     name: "settings-strip-modes",
     description: "Open Settings Tabs with top tabs and watch the Simple and Genius strip previews loop",
