@@ -497,6 +497,11 @@
       "issue": 6646,
       "reason": "Frame user-activation grant op is not wired in DispatchDesktopTabOp"
     },
+    "tab.nativeView": {
+      "status": "tracked",
+      "issue": 6646,
+      "reason": "The Windows host places hosted page HWNDs itself; answering nativeView for a normal tab makes the GPUI app embed that HWND as well, which left the page blank and unfocusable on a Windows 11 VM, so only extension views answer it until the Windows app stops placing pages"
+    },
     "tab.noteInShownSlot": {
       "status": "macOS-only",
       "reason": "macOS ArdiaCoreTab hosted NSView slot visibility hint"

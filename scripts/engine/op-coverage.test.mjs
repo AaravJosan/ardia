@@ -2403,13 +2403,6 @@ test("desktop-tab-ops schema checker catches C++, Linux, Windows, and macOS brid
     /Windows tab_calls\.cc hooks\.media_command \("mediaCommand"\) reads payload keys not declared in spec\/engine\/desktop-tab-ops\.json: offsetSeconds/,
   );
 
-  const mutatedWinNativeView = sources.winTabCalls.replace("ardia::desktop::WantsDesktopPageView(args)", "true");
-  assert.notEqual(mutatedWinNativeView, sources.winTabCalls);
-  assert.throws(
-    () => validateDesktopTabOpSchema(buildValidationContext({ winTabCalls: mutatedWinNativeView })),
-    /Windows DispatchDesktopTabOp\("nativeView"\) via hooks\.native_view does not read required payload keys declared in spec\/engine\/desktop-tab-ops\.json: which/,
-  );
-
   const mutatedMacBridge = sources.macBridge.replace('Num(a, @"factor")', 'Num(a, @"zoom")');
   assert.notEqual(mutatedMacBridge, sources.macBridge);
   assert.throws(

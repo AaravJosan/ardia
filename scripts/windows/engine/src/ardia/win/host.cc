@@ -24,7 +24,6 @@
 #include "ardia/win/frame_view.h"
 #include "ardia/win/hooks.h"
 #include "ardia/win/main.h"
-#include "ardia/win/native_window.h"
 #include "ardia/win/page_links.h"
 #include "ardia/win/private_sessions.h"
 #include "ardia/win/profile_ops.h"
@@ -126,6 +125,21 @@ base::DictValue Ok() {
   base::DictValue result;
   result.Set("ok", true);
   return result;
+}
+
+HWND WindowOfNative(gfx::NativeWindow native) {
+  if (!native || !native->GetHost()) {
+    return nullptr;
+  }
+  return native->GetHost()->GetAcceleratedWidget();
+}
+
+HWND WindowOf(BrowserWindowInterface* browser) {
+  ui::BaseWindow* window = browser->GetWindow();
+  if (!window) {
+    return nullptr;
+  }
+  return WindowOfNative(window->GetNativeWindow());
 }
 
 Reply DictReply(ValueReply reply) {

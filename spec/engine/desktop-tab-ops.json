@@ -740,7 +740,7 @@
       "platforms": {
         "macos": "supported",
         "linux": "supported",
-        "windows": "supported"
+        "windows": "tracked"
       }
     },
     "navigationEntries": {

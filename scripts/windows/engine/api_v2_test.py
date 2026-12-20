@@ -282,8 +282,7 @@ class WindowsApiV2Tests(unittest.TestCase):
         tab_op = method_body(self.tab_calls, 'bool CallTabOp(')
         self.assertIn('BuildTabCallHooks(false,', tab_op)
         self.assertIn('DispatchDesktopTabOp(', tab_op)
-        self.assertIn('hooks.native_view = base::BindRepeating(&PageNativeView);',
-                      method_body(self.tab_calls, 'ardia::desktop::DesktopTabCallHooks BuildTabCallHooks('))
+        self.assertNotIn('hooks.native_view', self.tab_calls)
         self.assertNotIn('hooks.discard', self.tab_calls)
 
 

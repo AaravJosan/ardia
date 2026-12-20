@@ -23,6 +23,7 @@ LINUX_ONLY_ENGINE_HOOKS = {
 }
 LINUX_ONLY_TAB_HOOKS = {
     'focus': 'Windows answers tab.call focus in Host::CallTab, where GiveKeyboard owns the HWND focus dance',
+    'native_view': 'the Windows host places page HWNDs itself; a handed-out handle made the app embed it too (#6646)',
     'notify_zoom_without_change': 'Linux re-sends zoomChanged when a zoom step lands on the same level',
 }
 BANNED_IN_HOSTS = ('ui::ScopedClipboardWriter', 'ui::Clipboard::GetForCurrentThread',
@@ -128,7 +129,6 @@ class DesktopHostParityTests(unittest.TestCase):
         linux_tabs = assigned_hooks(body(self.linux, r'DesktopTabCallHooks TabCallHooks\(\)'))
         win_tabs = assigned_hooks(body(self.win_tabs, r'DesktopTabCallHooks BuildTabCallHooks\('))
         self.assertEqual(sorted(linux_tabs - win_tabs), sorted(LINUX_ONLY_TAB_HOOKS))
-        self.assertIn('native_view', win_tabs)
         self.assertNotIn('discard', linux_tabs | win_tabs)
 
     def test_both_hosts_own_the_extension_install_prompt_for_their_lifetime(self):
