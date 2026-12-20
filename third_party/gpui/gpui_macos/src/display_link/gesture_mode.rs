@@ -165,15 +165,18 @@ impl GesturePresenter {
     }
 
     #[allow(missing_docs)]
+    pub fn claimed(&mut self, started: f64) {
+        if self.last_present.is_none() {
+            self.first_present = started;
+        }
+        self.last_present = Some(self.last_present.map_or(started, |last| last.max(started)));
+        self.last_commit = Some(self.last_commit.map_or(started, |last| last.max(started)));
+    }
+
+    #[allow(missing_docs)]
     pub fn presented_after_handoff(&mut self, started: f64, delivered: f64) {
-        let slot = self
-            .last_present
-            .map_or(started, |last| last.max(started))
-            .min(delivered);
-        let committed = self
-            .last_commit
-            .map_or(delivered, |last| last.max(delivered));
-        self.presented(slot, committed);
+        self.claimed(started.min(delivered));
+        self.last_commit = self.last_commit.map(|last| last.max(delivered));
     }
 
     /// Records that a frame committed at `committed` reached the display at
@@ -252,6 +255,8 @@ fn check_handoff_cadence(rate: u8, latencies: [u8; 4], inline_first: bool) {
         if frame == 0 && inline_first {
             presenter.presented(start, delivered);
         } else {
+            presenter.claimed(start);
+            assert!(!presenter.may_present(start + (delivered - start) / 2., interval));
             presenter.presented_after_handoff(start, delivered);
         }
         assert!(!presenter.may_present(delivered, interval));
