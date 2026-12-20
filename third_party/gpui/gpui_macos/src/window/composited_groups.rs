@@ -69,7 +69,7 @@ impl PixelRect {
     fn viewport(self) -> NSRect {
         let (width, height) = self.backing();
         NSRect::new(
-            NSPoint::new(0., 0.),
+            NSPoint::new(0., f64::from(height - self.height) / f64::from(height)),
             NSSize::new(
                 f64::from(self.width) / f64::from(width),
                 f64::from(self.height) / f64::from(height),
@@ -1271,7 +1271,7 @@ mod tests {
     }
 
     #[test]
-    fn bucket_padding_is_cropped_without_scaling_visible_pixels() {
+    fn bucket_padding_below_and_right_of_the_top_left_viewport_is_cropped() {
         for width in 1..=2048 {
             let pixels = PixelRect {
                 x: 7,
@@ -1281,7 +1281,15 @@ mod tests {
             };
             let (w, h) = pixels.backing();
             let viewport = pixels.viewport();
-            assert_eq!(viewport.origin, NSPoint::new(0., 0.));
+            assert_eq!(viewport.origin.x, 0.);
+            assert_eq!(
+                (viewport.origin.y * f64::from(h)).round() as u32,
+                h - pixels.height
+            );
+            assert_eq!(
+                ((viewport.origin.y + viewport.size.height) * f64::from(h)).round() as u32,
+                h
+            );
             assert_eq!((viewport.size.width * f64::from(w)).round() as u32, width);
             assert_eq!(
                 (viewport.size.height * f64::from(h)).round() as u32,
