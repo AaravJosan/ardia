@@ -70,6 +70,20 @@ pub fn png_size(png: &[u8]) -> Option<(u32, u32)> {
     (width > 0 && height > 0).then_some((width, height))
 }
 
+pub fn copy_png_here(app: &AppCoordinator, png: Vec<u8>, hidden: bool) -> Reply<CapturedImage> {
+    let Some((width, height)) = png_size(&png) else {
+        return Reply::err(ardia_engine::EngineError::bad_argument(
+            "the captured page isn't a PNG",
+        ));
+    };
+    if hidden {
+        log::info!("background mode: the capture stays in this instance, off the system clipboard");
+    } else {
+        app.effect(crate::coordinator::ShellEffect::CopyImage(png.clone()));
+    }
+    Reply::ok(CapturedImage { width, height, png })
+}
+
 fn picture_of(frame: CaptureFrame) -> Option<sessions::Taken> {
     let pixels = (frame.width, frame.height);
     let points = (frame.points_width as f32, frame.points_height as f32);
@@ -293,6 +307,54 @@ impl AppCoordinator {
 #[cfg(test)]
 mod tests {
     use ardia_state::WindowId;
+
+    fn png_of(width: u32, height: u32) -> Vec<u8> {
+        let mut png = Vec::new();
+        image::ImageEncoder::write_image(
+            image::codecs::png::PngEncoder::new(&mut png),
+            &vec![0u8; (width * height * 4) as usize],
+            width,
+            height,
+            image::ExtendedColorType::Rgba8,
+        )
+        .expect("encoded");
+        png
+    }
+
+    #[test]
+    fn a_hidden_instance_keeps_its_page_capture_off_the_system_clipboard() {
+        use crate::coordinator::ShellEffect;
+        let world = World::new(1);
+        let _ = world.app.take_effects();
+        let png = png_of(4, 3);
+        let kept = super::copy_png_here(&world.app, png.clone(), true)
+            .block()
+            .expect("kept in the instance");
+        assert_eq!((kept.width, kept.height), (4, 3));
+        assert!(
+            !world
+                .app
+                .take_effects()
+                .iter()
+                .any(|effect| matches!(effect, ShellEffect::CopyImage(_))),
+            "a hidden instance never writes the system clipboard"
+        );
+        let copied = super::copy_png_here(&world.app, png.clone(), false)
+            .block()
+            .expect("copied");
+        assert_eq!((copied.width, copied.height), (4, 3));
+        assert_eq!(
+            world.app.take_effects(),
+            vec![ShellEffect::CopyImage(png)],
+            "a visible instance copies the capture"
+        );
+        assert!(
+            super::copy_png_here(&world.app, b"GIF89a".to_vec(), false)
+                .block()
+                .is_err()
+        );
+        assert!(world.app.take_effects().is_empty());
+    }
 
     #[test]
     fn png_sizes_come_from_the_header_and_anything_else_is_refused() {
