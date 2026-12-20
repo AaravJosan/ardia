@@ -1549,15 +1549,14 @@ impl MetalRenderer {
             return;
         }
         self.atlas_cache.clear();
-        let untracked = self.has_untracked_work();
         self.release_idle_instance_ring();
-        self.release_transient_targets(untracked);
     }
 
     fn set_purgeable_volatile(&mut self) {
         if self.parked || self.sprite_atlas.gpu_reads().outstanding_reads() != 0 {
             return;
         }
+        let untracked = self.has_untracked_work();
         self.parked = true;
         if let Some(render_pass) = &mut self.render_pass {
             render_pass.clear_texture();
@@ -1566,6 +1565,7 @@ impl MetalRenderer {
             frame.spares.clear();
         }
         self.core_video_texture_cache = None;
+        self.release_transient_targets(untracked);
         self.sprite_atlas.trim();
     }
 

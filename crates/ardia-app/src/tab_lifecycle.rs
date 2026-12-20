@@ -1280,6 +1280,7 @@ impl AppCoordinator {
     }
 
     pub(crate) fn note_front_tab(&self, window: &WindowId, tab: &TabId) {
+        crate::tab_lifecycle::pressure_budget::note_ui_interaction();
         self.bridge.lock().lifecycle.note_front(window, tab);
     }
 

@@ -36,8 +36,8 @@ pub fn trim_process_memory(engine_trimmed: bool) {
     let spawned = std::thread::Builder::new()
         .name("ardia-memory-trim".into())
         .spawn(move || {
-            let _guard = TrimInFlightGuard;
             let _counting = carried.enter();
+            let _guard = TrimInFlightGuard;
             unsafe {
                 pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0);
             }

@@ -444,7 +444,7 @@ impl AppCoordinator {
         for (index, (tab, engine_tab)) in hosted.iter().enumerate() {
             if index > 0 && slice_started.elapsed() >= slice_budget {
                 self.apply_profile_unload(&unloaded_tabs);
-                let remaining = folder.clone();
+                let remaining = folder;
                 self.later_under(
                     "ardia-profile-unload-slice",
                     crate::counted::token(),
