@@ -69,9 +69,7 @@ fn every_key_combination_maps_to_the_shortcut_and_link_formats() {
         "the shortcut table stores AppKit's device-independent bits"
     );
     assert_eq!(
-        PointerKeys::from_shortcut_flags(
-            u64::MAX & !((1 << 17) | (1 << 18) | (1 << 19) | (1 << 20))
-        ),
+        PointerKeys::from_shortcut_flags(!((1 << 17) | (1 << 18) | (1 << 19) | (1 << 20))),
         PointerKeys::NONE,
         "caps lock, the numeric pad and function never read as a modifier"
     );
