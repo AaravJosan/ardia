@@ -809,7 +809,9 @@ impl LifecycleBook {
         if self.front.get(window) == Some(tab) {
             return;
         }
-        self.front.insert(window.clone(), tab.clone());
+        if self.front.insert(window.clone(), tab.clone()).is_some() {
+            self.last_ui_interaction = Some(Instant::now());
+        }
         *self.switches.entry(tab.clone()).or_default() += 1;
     }
 
@@ -1281,9 +1283,7 @@ impl AppCoordinator {
     }
 
     pub(crate) fn note_front_tab(&self, window: &WindowId, tab: &TabId) {
-        let mut bridge = self.bridge.lock();
-        bridge.lifecycle.last_ui_interaction = Some(Instant::now());
-        bridge.lifecycle.note_front(window, tab);
+        self.bridge.lock().lifecycle.note_front(window, tab);
     }
 
     fn reload_recent_tabs(&self, launched_at: Millis) {
