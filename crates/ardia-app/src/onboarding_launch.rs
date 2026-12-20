@@ -144,15 +144,15 @@ mod tests {
             }
         }
 
-        fn running(&self) -> bool {
+        fn running(self) -> bool {
             self.open.is_some()
         }
 
-        fn intro_open(&self) -> bool {
+        fn intro_open(self) -> bool {
             self.open.is_some_and(|open| open.intro)
         }
 
-        fn onboarding_open(&self) -> bool {
+        fn onboarding_open(self) -> bool {
             self.open.is_some_and(|open| open.onboarding)
         }
 
