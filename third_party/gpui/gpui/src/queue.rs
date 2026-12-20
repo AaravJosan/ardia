@@ -638,7 +638,7 @@ mod tests {
                 move || {
                     started.wait();
                     let mut accepted = 0_usize;
-                    loop {
+                    while accepted < 4096 {
                         match sender.send(Priority::Medium, DropSite(drops.clone())) {
                             Ok(()) => accepted += 1,
                             Err(refused) => {
