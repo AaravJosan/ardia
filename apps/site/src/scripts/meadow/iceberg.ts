@@ -28,17 +28,20 @@ const floe = [
 ];
 
 const seal = [
-  piece([14, 6.8, 8], [-1, 9.1, -1], "#8e98ac"),
-  piece([10, 3, 8.3], [-2, 7.4, -1], "#dcdde1"),
-  piece([6, 5, 6], [6, 8.5, -1], "#8593a6"),
-  piece([7, 2, 3], [10, 7.5, -2.8], "#68768c"),
-  piece([7, 2, 3], [11, 7.4, 0.5], "#73839c"),
-  piece([6, 6, 7], [-6, 11, -2], "#a1acbc"),
-  piece([4, 5, 7.3], [-7, 10.7, -2], "#cdd2db"),
-  piece([2, 1.4, 1], [0, 10.2, -4.8], "#6e7e98"),
-  piece([1.4, 1, 1], [3.5, 11.1, -4.6], "#748098"),
-  piece([1.5, 1.3, 1.8], [0.5, 12.1, -2], "#657894"),
+  piece([14, 6.8, 8], [-1, 0, 0], "#8e98ac"),
+  piece([10, 3, 8.3], [-2, -1.7, 0], "#dcdde1"),
+  piece([6, 5, 6], [6, -0.6, 0], "#8593a6"),
+  piece([6, 6, 7], [-6, 1.9, 0], "#a1acbc"),
+  piece([4, 5, 7.3], [-7, 1.6, 0], "#cdd2db"),
+  piece([1.5, 1.3, 1.8], [0.5, 3, -1], "#657894"),
 ];
+for (const side of [-1, 1]) {
+  seal.push(
+    piece([2, 1.4, 1], [0, 1.1, side * 3.8], "#6e7e98"),
+    piece([1.4, 1, 1], [3.5, 2, side * 3.6], "#748098"),
+  );
+}
+const hind = [piece([7, 2, 3], [3, 0, 0], "#68768c")];
 const flipper = [piece([6, 1.6, 2.4], [2.7, 0, 0], "#596980")];
 const face = [
   piece([8.5, 7.5, 7.5], [0, 1.4, 0], "#a9b3c3"),
@@ -82,52 +85,139 @@ for (const side of [-1, 1]) {
   flukes.push(piece([4, 1.6, 6], [-4.5, 0, side * 3], ink), piece([3, 1, 4], [-6.5, 0, side * 6], ink));
 }
 
-const fish = [
-  piece([5.5, 3.3, 2.3], [0, 0, 0], "#ff944f"),
-  piece([4.5, 1, 2.4], [0, -1.3, 0], "#ffda93"),
-  piece([2.3, 2.4, 2], [2.3, 0, 0], "#f17b49"),
-  piece([2, 3.7, 1.2], [-3.7, 0, 0], "#ee6645"),
-  piece([0.86, 0.86, 2.5], [1.9, 0.45, 0], ink),
+const count = floe.length + seal.length + 2 * (flipper.length + hind.length) + face.length + orca.length + flukes.length;
+const period = 12;
+type Stop = [time: number, x: number, z: number];
+type Point = [number, number];
+
+const sealPath: Stop[] = [
+  [0, 0.03, -0.32],
+  [0.85, 0.325, -0.19],
+  [1.48, 0.36, 0.035],
+  [2.12, 0.21, 0.336],
+  [2.6, 0.148, 0.42],
+  [5.35, 0.148, 0.42],
+  [5.88, 0.065, 0.408],
+  [6.55, -0.19, 0.32],
+  [7.51, -0.32, 0.2],
+  [8.63, -0.47, 0.09],
+  [9.4, -0.58, -0.015],
+  [10.35, -0.43, -0.225],
+  [11.2, -0.225, -0.31],
+];
+const orcaPath: Stop[] = [
+  [0, -0.455, -0.33],
+  [0.95, -0.088, -0.31],
+  [1.84, 0.227, -0.131],
+  [2.58, 0.483, 0.064],
+  [3.9, 0.767, 0.26],
+  [4.72, 0.738, 0.43],
+  [5.53, 0.52, 0.405],
+  [6.22, 0.38, 0.2],
+  [7.25, 0.14, 0.12],
+  [8.62, -0.29, 0.09],
+  [9.4, -0.46, 0.014],
+  [10.45, -0.675, -0.04],
+  [11.25, -0.663, -0.166],
 ];
 
-const count = floe.length + seal.length + flipper.length + face.length + orca.length + flukes.length + 2 * fish.length;
-const phase = (time: number) => time * Math.PI / 4.8;
-
-export function wakePosition(time: number): [number, number] {
-  const a = phase(time);
-  return [0.46 + 0.18 * Math.sin(a), -0.34 - 0.06 * Math.cos(a)];
+function sample(path: Stop[], t: number) {
+  const n = path.length;
+  let i = 0;
+  while (i + 1 < n && path[i + 1][0] <= t) i++;
+  const a = path[(i + n - 1) % n];
+  const b = path[i];
+  const c = path[(i + 1) % n];
+  const d = path[(i + 2) % n];
+  const duration = c[0] - b[0] + (i + 1 === n ? period : 0);
+  const u = (t - b[0]) / duration;
+  const p: Point = [b[1], b[2]];
+  const velocity: Point = [0, 0];
+  for (const axis of [1, 2]) {
+    const distance = c[axis] - b[axis];
+    const start = b[axis] === a[axis] || !distance ? 0 : duration * (c[axis] - a[axis]) / (c[0] - a[0] + (c[0] < a[0] ? period : 0));
+    const end = c[axis] === d[axis] || !distance ? 0 : duration * (d[axis] - b[axis]) / (d[0] - b[0] + (d[0] < b[0] ? period : 0));
+    const quadratic = 3 * distance - 2 * start - end;
+    const cubic = start + end - 2 * distance;
+    p[axis - 1] += u * (start + u * (quadratic + u * cubic));
+    velocity[axis - 1] = (start + u * (2 * quadratic + 3 * u * cubic)) / duration;
+  }
+  return { p, velocity };
 }
 
-export function drawIceberg(mobs: Mobs, cursor: number, lake: Lake, time: number) {
-  if (cursor + count > MOB_PART_LIMIT) return cursor;
-  const unit = lake.rx / 100;
-  const scale = unit / MOB_PX;
-  const a = phase(time);
-  const [wx, wz] = wakePosition(time);
-  const bob = Math.sin(time * 1.7) * 0.43;
-  const alert = Math.cos(a) ** 4;
+function smooth(a: number, b: number, t: number) {
+  const u = Math.max(0, Math.min(1, (t - a) / (b - a)));
+  return u * u * (3 - 2 * u);
+}
+
+export function huntAt(time: number) {
+  const t = time - period * Math.floor(time / period);
+  const whale = sample(orcaPath, t);
+  const pup = sample(sealPath, t);
+  const impact = smooth(5.15, 5.65, t) * (1 - smooth(5.65, 6.55, t));
+  const tilt = 0.93 * impact - 0.26 * smooth(6.1, 6.7, t) * (1 - smooth(6.7, 7.5, t)) + 0.08 * smooth(7, 7.6, t) * (1 - smooth(7.6, 8.3, t));
+  const caught = smooth(8.54, 9.12, t) - smooth(11.12, 11.95, t);
+  const swimming = 1 - smooth(1.18, 1.72, t) + smooth(5.9, 6.46, t) - caught;
+  const surfacing = 1 - smooth(2.1, 3.1, t) + smooth(4.32, 5.42, t) - smooth(5.55, 6.42, t)
+    + smooth(7.28, 8.39, t) - smooth(8.78, 9.83, t) + smooth(10.96, 12, t);
+  return { orca: whale.p, seal: pup.p, orcaVelocity: whale.velocity, sealVelocity: pup.velocity, swimming, surfacing, tilt, impact, caught, t };
+}
+
+const spray = [piece([1.7, 2.4, 1.7], [0, 0, 0], "#e5faff")];
+const droplets = 10;
+
+export function drawIceberg(mobs: Mobs, cursor: number, lake: Lake, time: number, hunt = huntAt(time)) {
+  if (cursor + count + droplets > MOB_PART_LIMIT) return cursor;
+  const { swimming, surfacing, tilt, impact, caught, sealVelocity, orcaVelocity, t } = hunt;
+  const phase = (2 * Math.PI * t) / period;
+  const scale = (lake.rx * 0.014) / MOB_PX;
   const pose = new LakePose(mobs, cursor, lake, scale);
-  pose.at(0.49 + 0.012 * Math.sin(time * 0.8), 0.31);
-  pose.draw(floe, 0, bob, 0);
-  pose.draw(seal, 0, bob + 0.16 * Math.sin(time * 3.2), 0);
-  pose.draw(flipper, -3.6, 9.4 + bob, -5.6, 0.24, 0, -0.68 + 0.5 * alert * Math.sin(time * 6));
-  pose.draw(face, -8.2, 13.4 + bob + 1.1 * alert, -2.7, 0.22 - 0.74 * Math.sin(a), -0.22 * alert, 0.09 * Math.cos(a));
+  const bob = Math.sin(phase * 3) * 0.43;
+  pose.at(0.28, 0.42);
+  pose.draw(floe, 0, bob + 6 * impact, 0, 0, 0, tilt);
 
-  const yaw = Math.atan2(-0.06 * lake.rz * Math.sin(a), 0.18 * lake.rx * Math.cos(a));
-  const rise = 4.2 - 21 * Math.sin(a) ** 4;
-  const roll = -0.38 * Math.sin(2 * a);
-  pose.at(wx, wz, yaw);
+  const stride = Math.sin(phase * 11);
+  const breath = Math.sin(phase * 5);
+  const board = smooth(1.13, 2.5, t);
+  const launch = smooth(5.51, 6.23, t);
+  const air = 4 * board * (1 - board);
+  const resting = board - launch;
+  const height = resting * (9.56 + bob + 6 * impact - 11 * Math.sin(tilt) + 0.12 * breath) + 8 * air + swimming * (0.6 + 1.1 * stride) - 22 * caught;
+  const turn = 1 - smooth(1.98, 2.6, t) + smooth(5.65, 6.48, t);
+  const skew = (lake.skew ?? 0) * lake.rz;
+  const bearing = Math.atan2(sealVelocity[1] * lake.rz, -sealVelocity[0] * lake.rx - sealVelocity[1] * skew);
+  const bank = swimming * 0.115 * stride + air * (0.48 * board - 0.28) + resting * tilt + 0.58 * Math.sin(Math.PI * launch);
+  const c = Math.cos(bank);
+  const s = Math.sin(bank);
+  pose.at(...hunt.seal, turn * bearing);
+  pose.draw(seal, 0, height, 0, 0, 0, bank);
+  const look = 0.23 + swimming * 1.16 + (1 - swimming) * 0.51 * Math.sin(phase * 2);
+  pose.draw(face, -8.2 * c - 4.4 * s, height + 4.4 * c - 8.2 * s, -0.7, look, -0.12 * breath, bank * 0.45);
+  for (const side of [-1, 1]) {
+    pose.draw(hind, 7.6 * c + 1.3 * s, height + 7.6 * s - 1.3 * c, side * 1.3, -side * 0.17, 0, bank + 0.35 * stride * swimming);
+    pose.draw(flipper, -3.6 * c, height - 3.6 * s, side * 4, -side * (0.36 + 0.35 * swimming * stride), 0, bank - 0.42 + 0.29 * stride * swimming);
+  }
+
+  const yaw = Math.atan2(-orcaVelocity[1] * lake.rz, orcaVelocity[0] * lake.rx + orcaVelocity[1] * skew);
+  const lunge = smooth(1.12, 1.82, t) * (1 - smooth(1.82, 2.56, t));
+  const bite = smooth(8.11, 8.58, t) * (1 - smooth(8.58, 9.18, t));
+  const rise = 2.6 + 4.8 * impact + 2.2 * bite + 1.55 * Math.cos(phase * 5) + 3.1 * lunge - 24 * (1 - surfacing);
+  const roll = 0.62 * impact - 0.36 * bite - 0.15 * Math.sin(phase * 5) + 0.27 * lunge - 0.55 * smooth(1.9, 2.85, t) * (1 - smooth(2.85, 4, t));
+  pose.at(...hunt.orca, yaw);
   pose.draw(orca, 0, rise, 0, 0, 0, roll);
-  pose.draw(flukes, -14.8 * Math.cos(roll), rise - 0.8 - 14.8 * Math.sin(roll), 0, 0, 0, roll + 0.33 * Math.sin(time * 4));
-
-  for (let i = 0; i < 2; i++) {
-    const lead = a + 0.68 + i * 0.27;
-    const flight = Math.atan(Math.tan(a + 0.08 - 0.28 * i));
-    const fx = 0.46 + 0.34 * Math.sin(lead);
-    const fz = -0.37 - 0.05 * Math.cos(lead) + i * 0.095;
-    const heading = Math.atan2(-0.05 * lake.rz * Math.sin(lead), 0.34 * lake.rx * Math.cos(lead));
-    const jump = Math.max(-7, 10 + 2 * i - 24 * flight * flight);
-    pose.at(fx, fz, heading).draw(fish, 0, jump, 0, 0, 0, -Math.atan(2 * flight));
+  pose.draw(flukes, -14.8 * Math.cos(roll), rise - 0.8 - 14.8 * Math.sin(roll), 0, 0, 0, roll + 0.46 * Math.sin(phase * 8));
+  const splash = t < 6.05 ? 5.31 : t < 8 ? 6.1 : 8.61;
+  const age = (t - splash) / 0.72;
+  if (age >= 0 && age < 1) {
+    if (splash === 5.31) pose.at(0.56, 0.34);
+    else if (splash === 6.1) pose.at(-0.12, 0.34);
+    else pose.at(-0.48, 0.09);
+    for (let i = 0; i < droplets; i++) {
+      const angle = 2.4 * i;
+      const spread = (5 + i * 2) * age;
+      const height = age * ((56 + 4 * i) * (splash === 6.1 ? 0.72 : 1) - 96 * age);
+      pose.draw(spray, spread * Math.cos(angle), height, spread * Math.sin(angle), 0, angle, age * angle);
+    }
   }
   return pose.cursor;
 }

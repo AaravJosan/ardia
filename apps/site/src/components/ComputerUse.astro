@@ -1,6 +1,6 @@
 ---
 import { computerUse as cu } from "../data/computerUse";
-import { realWorldBench as run } from "../data/realWorldBench";
+import { realWorldBench as bench } from "../data/realWorldBench";
 import { pagePath } from "../data/site";
 
 interface Props {
@@ -9,11 +9,14 @@ interface Props {
 const { page = false } = Astro.props;
 
 const pct = (value: number, max: number) => `${((value / max) * 100).toFixed(2)}%`;
-const comparisons = [
-  { title: "Tasks passed", max: run.tasks, values: run.results.map(r => ({ value: r.passes, text: `${r.passes}/${run.tasks}` })) },
-  { title: "Average score", max: 100, values: run.results.map(r => ({ value: r.score, text: `${r.score}%` })) },
-  { title: "Billed tokens per pass", max: 200000, values: run.results.map(r => ({ value: r.tokens, text: `${r.timeouts ? "≥" : ""}${r.tokens / 1000}k` })) },
-];
+const comparisons = bench.runs.map(({ model, results }) => ({
+  model,
+  metrics: [
+    { title: "Tasks passed", max: bench.tasks, values: results.map(r => ({ ...r, value: r.passes, text: `${r.passes}/${bench.tasks}` })) },
+    { title: "Average score", max: 100, values: results.map(r => ({ ...r, value: r.score, text: `${r.score.toFixed(1)}%` })) },
+    { title: "Billed tokens per pass", max: 200000, values: results.map(r => ({ ...r, value: r.tokens, text: `${r.lowerBound ? "≥" : ""}${r.tokens / 1000}k` })) },
+  ],
+}));
 const runsText = (passes: number, runs: number) => (passes === runs ? `all ${runs} passed` : `passed ${passes} of ${runs}`);
 ---
 
@@ -28,7 +31,7 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
       <div class="cu-title">
         <h2 class="poster cu-heading" id="cu-title">Ardia CLI</h2>
         <p class="lede">
-          Use <code>ardia browse</code> to control tabs and <code>ardia computer</code> to work with Mac apps. We tested Ardia CLI and Ego Lite on the same {run.tasks} live web tasks with {run.model}.{" "}
+          Use <code>ardia browse</code> to control tabs and <code>ardia computer</code> to work with Mac apps. We tested Ardia CLI on {bench.tasks} live web tasks with two models.{" "}
           {!page && (
             <a class="link" href={pagePath("cli")}>
               Read the CLI guide →
@@ -40,26 +43,33 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
     <article class="card live" aria-labelledby="live-title">
       <div class="live-head">
         <h3 class="card-title" id="live-title">Real-World Bench</h3>
-        <time datetime={run.date}>December 14, 2026</time>
+        <span class="label">{bench.tasks} live tasks</span>
       </div>
-      <div class="metrics">
-        {comparisons.map((metric) => (
-          <div>
-            <h4>{metric.title}</h4>
-            {metric.values.map((entry, i) => (
-              <div class="result">
-                <span>{run.results[i].name}</span>
-                <span class="lane" aria-hidden="true"><i style={`width:${pct(entry.value, metric.max)}`} /></span>
-                <b>{entry.text}</b>
+      {comparisons.map(({ model, metrics }) => (
+        <section class="model">
+          <h4>{model}</h4>
+          <div class="metrics">
+            {metrics.map((metric) => (
+              <div>
+                <h5>{metric.title}</h5>
+                {metric.values.map((entry) => (
+                  <div class="result">
+                    <span>{entry.name}</span>
+                    <span class="lane" aria-hidden="true"><i style={`width:${pct(entry.value, metric.max)}`} /></span>
+                    <b>{entry.text}</b>
+                  </div>
+                ))}
               </div>
             ))}
           </div>
-        ))}
-      </div>
-      <p class="finding">On the {run.sharedPasses} tasks both passed, Ardia used <strong>{run.shared.fewerTokens}% fewer billed tokens</strong> and took <strong>{run.shared.lowerMedianTime}% less time</strong> at the median.</p>
+        </section>
+      ))}
+      <p class="finding">Ardia CLI passed three more tasks in each comparison. On Sol, Aside earned a higher average score and finished faster at the median (195s vs. 234s).</p>
       <details class="colophon">
         <summary class="label">How we scored the live tasks</summary>
-        <p>We used the latest attempt for each task and the same grading rubric for both tools. A pass required full marks. We divided total billed tokens by the number of passes, including tokens from failed attempts. Ego Lite 2.3.1 timed out once at 20 minutes, so its token count is a lower bound. Ardia had no timeouts.</p>
+        <p>Each pair ran the same tasks with the same model. Full marks counted as a pass. Average scores include partial credit. We divided total billed tokens, including failed attempts, by the number of passes. Lower is better for this metric.</p>
+        <p>On December 14, 2026, we compared the latest Neon attempts. Ego Lite 2.3.1 timed out once at 20 minutes, so its billed tokens are a lower bound. Across the {bench.runs[0].sharedPasses} tasks both passed, Ardia used 27.3% fewer billed tokens and took 22.2% less time at the median.</p>
+        <p>On Sol, Ardia CLI used a fresh profile and Aside 2.26.1213 used a persistent one. Both passed {bench.runs[1].sharedPasses} tasks in common. Different profile histories can affect the results.</p>
       </details>
     </article>
     <details class="archive" id="local-apps">
@@ -317,7 +327,7 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
     justify-content: space-between;
     gap: 12px;
   }
-  .live-head time, .live details p {
+  .live details p {
     font-size: 0.86rem;
     color: var(--ink-2);
   }
@@ -328,7 +338,16 @@ const runsText = (passes: number, runs: number) => (passes === runs ? `all ${run
     flex: 1;
     width: 100%;
   }
-  .metrics h4 {
+  .model {
+    border-top: 1px solid var(--rule);
+    padding-top: 18px;
+  }
+  .model h4 {
+    font-family: var(--poster);
+    font-size: 1.35rem;
+    margin: 0 0 16px;
+  }
+  .metrics h5 {
     font-size: 1.08rem;
     margin: 0 0 14px;
   }

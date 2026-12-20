@@ -76,3 +76,15 @@ test("snow contact projects back under the pointer on slopes and misses the sky"
     }
   }
 });
+
+test("animals only trip over visible tracks inside the snow map", () => {
+  const tracks = new SnowTracks(100, 80);
+  tracks.press(0, 40, 8, 0);
+  tracks.press(99, 40, 8, 0);
+  for (const u of [0, 0.4, 0.999]) {
+    assert.equal(tracks.crosses(u, 0.5, 100), true);
+    assert.equal(tracks.crosses(u, 0.1, 100), false);
+    assert.equal(tracks.crosses(u, 0.5, 20500), false);
+  }
+  for (const u of [-0.01, 1]) assert.equal(tracks.crosses(u, 0.5, 100), false);
+});

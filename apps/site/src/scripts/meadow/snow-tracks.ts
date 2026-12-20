@@ -19,6 +19,12 @@ export class SnowTracks {
     return 1 - t * t * (3 - 2 * t);
   }
 
+  crosses(u: number, v: number, now: number) {
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
+    const index = 2 * (Math.floor(v * this.height) * this.width + Math.floor(u * this.width));
+    return this.field[index] * this.field[index + 1] * this.strength(now) > 0.32 * 255 * 255;
+  }
+
   lift() {
     this.last = null;
   }

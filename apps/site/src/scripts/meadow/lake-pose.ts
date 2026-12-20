@@ -22,7 +22,7 @@ export class LakePose {
   }
 
   at(u: number, v: number, yaw = 0) {
-    this.x = this.lake.x + u * this.lake.rx;
+    this.x = this.lake.x + u * this.lake.rx + (this.lake.skew ?? 0) * v * this.lake.rz;
     this.z = this.lake.z + v * this.lake.rz;
     this.yaw = yaw;
     this.lift = this.lake.y + 0.02 - meadowHeight(this.x, this.z);

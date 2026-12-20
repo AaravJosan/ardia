@@ -12,7 +12,7 @@ test("the skater and its tracks follow the same closed circuit on the ice", () =
     const [u, v] = skatePosition(t);
     const [a, b] = skatePosition(t + 10.8);
     assert.ok(Math.hypot(u - a, v - b) < 1e-10);
-    assert.ok(Math.hypot(u, v) < 0.8 && u < 0.02);
+    assert.ok(Math.hypot(u, v) < 0.7);
     mobs.contactCount = 0;
     const end = drawSkater(mobs, 0, lake, t);
     assert.ok(end > 0 && end <= 65);

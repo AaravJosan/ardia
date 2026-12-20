@@ -44,7 +44,6 @@ uniform float uMist;
 uniform float uNight;
 uniform bool uWinter;
 uniform float uTime;
-uniform vec4 uVeil;
 uniform vec2 uVeilFeather;
 uniform vec4 uTitleVeil;
 uniform float uTitleMist;
@@ -154,12 +153,9 @@ float mistDrift(vec2 uv) {
 
 float valleyMist(vec2 fragCoord) {
   vec2 uv = fragCoord / uTargetSize;
-  vec2 outside = max(max(uVeil.xy - uv, uv - uVeil.zw), 0.0) / uVeilFeather;
   float drift = uMistTable ? texelFetch(uMistTex, ivec2(fragCoord), 0).r : mistDrift(uv);
-  float bank = 1.0 - smoothstep(0.0, 1.0, length(outside) + drift);
   vec2 outsideTitle = max(max(uTitleVeil.xy - uv, uv - uTitleVeil.zw), 0.0) / uVeilFeather;
-  float rising = (1.0 - smoothstep(0.0, 1.0, length(outsideTitle) + drift * 0.5)) * uTitleMist;
-  return max(bank * (1.0 - smoothstep(0.35, 0.75, uNight)), rising);
+  return (1.0 - smoothstep(0.0, 1.0, length(outsideTitle) + drift * 0.5)) * uTitleMist;
 }
 
 vec3 mistPaint() {
@@ -388,6 +384,17 @@ void main() {
 const LAKE = `
 uniform vec4 uLake;
 uniform float uLakeY;
+uniform vec4 uBay;
+uniform vec2 uBayPlane;
+
+vec2 bayPoint(vec2 p) {
+  vec2 offset = p - uBay.xy;
+  return vec2(offset.x - offset.y * uBayPlane.y, offset.y) / max(uBay.zw, vec2(0.00001));
+}
+
+float bayBank(vec2 p) {
+  return length(vec2(min(0.0, p.x), p.y));
+}
 vec2 lakePoint(vec2 p) {
   return (p - uLake.xy) / uLake.zw;
 }
@@ -405,7 +412,8 @@ void main() {
   vec2 p = terrainWorld(aUv);
   float h = p.y < 60.0 ? meadowHeight(p) : mix(meadowHeight(p), bakedHeight(uHeightTex, aUv), uHillScale);
   if (uWinter && uLake.z > 0.0) {
-    h = mix(uLakeY, h, smoothstep(1.07, 1.32, length(lakePoint(p))));
+    h = mix(uLakeY, h, smoothstep(1.06, 1.24, length(lakePoint(p))));
+    h = mix(uBayPlane.x, h, smoothstep(1.06, 1.24, bayBank(bayPoint(p))));
   }
   vWorld = vec3(p.x, h, p.y);
   vUv = aUv;
@@ -433,36 +441,70 @@ vec2 snowTrack(vec3 world) {
 
 const TERRAIN_FS = `${HEADER}${COMMON}${LAKE}
 uniform vec4 uWildlife;
+uniform vec4 uSeal;
 uniform vec4 uRipple;
+uniform vec4 uWalk;
+uniform vec4 uSteps;
 
-vec3 lakeColor(vec3 snow, vec2 p, vec3 sky, vec3 sun, float shadow) {
-  if (max(abs(p.x), abs(p.y)) > 1.14) return snow;
+vec3 footprints(vec3 snow, vec2 p) {
+  if (uSteps.y <= 0.0 || p.y < uWalk.x || p.y > uSteps.x) return snow;
+  float i = floor((p.y - uWalk.x) / uSteps.y);
+  float z = uWalk.x + (i + 0.5) * uSteps.y;
+  float t = (z - uWalk.x) / (uWalk.y - uWalk.x);
+  float x = z * mix(uWalk.z, uWalk.w, t + uSteps.w * sin(3.14159265 * t));
+  vec2 q = (p - vec2(x, z)) / uSteps.y;
+  float side = mod(i, 2.0) * 2.0 - 1.0;
+  q.x -= side * (0.57 + q.y * 0.17);
+  float d = length(q * vec2(3.15, 2.35));
+  float impression = 1.0 - smoothstep(0.46, 1.13, d);
+  float rim = 1.0 - smoothstep(0.0, 0.3, abs(d - 1.0));
+  vec3 mark = snow * (1.0 - vec3(0.48, 0.39, 0.14) * impression + 0.24 * rim);
+  return mix(snow, mark, uSteps.z * smoothstep(0.0, 3.0, i));
+}
+
+float wake(vec2 p, float time, float chop) {
+  float distance = length(p * vec2(1.0, 0.82));
+  float rings = sin(distance * 66.0 - time * 5.0 + chop * 1.35);
+  return (1.0 - smoothstep(0.035, 0.38, distance)) * smoothstep(0.18, 0.94, rings);
+}
+
+vec3 lakeColor(vec3 snow, vec2 world, vec3 sky, vec3 sun, float shadow) {
+  vec2 bay = bayPoint(world);
+  bool sea = bayBank(bay) < 1.13;
+  vec2 p = sea ? bay : lakePoint(world);
+  float d = sea ? bayBank(p) : length(p);
+  if (d > 1.13) return snow;
   float t = uRipple.w;
-  float bank = length(p) + 0.058 * valueNoise(p * 6.0) + 0.023 * valueNoise(p * 17.0);
-  float channel = p.x + 0.076 * sin(5.2 * p.y) + 0.048 * valueNoise(p * 7.0) + 0.018 * valueNoise(p * 20.0);
-  float sea = smoothstep(0.08, 0.13, channel);
+  float bank = d + 0.075 * valueNoise(p * 4.0) + 0.03 * valueNoise(p * 15.0);
   float chop = valueNoise(p * vec2(13.0, 48.0) + vec2(t * 0.45, -t * 0.32));
   float cloud = valueNoise(vec2(3.0, 8.0) * p + vec2(0.08 * t, 0.0));
   vec3 sheen = sky * uAmbient + uKeyColor * 0.22;
   vec3 ice = mix(vec3(0.22, 0.50, 0.72), vec3(0.70, 0.90, 0.97), 0.53 + 0.18 * cloud + p.y * 0.21);
-  vec3 water = mix(vec3(0.035, 0.17, 0.29), vec3(0.16, 0.54, 0.66), 0.46 + 0.28 * chop + 0.22 * cloud);
-  vec3 surface = mix(ice, water, sea) * (0.52 * sheen + 0.41 * uAmbient + sun * 0.32);
-  surface += (0.21 + 0.11 * cloud + 0.035 * chop) * sheen;
-  float sparkle = smoothstep(0.64, 0.95, chop) * sea;
-  float wave = length((p - uWildlife.zw) * vec2(1.0, 0.74));
-  sparkle += sea * (1.0 - smoothstep(0.04, 0.35, wave)) * smoothstep(0.50, 0.98, sin(wave * 69.0 - t * 4.5 + chop * 1.8));
-  vec2 lane = (p + vec2(0.37, 0.0)) / vec2(0.38, 0.51);
-  vec2 feet = (uWildlife.xy + vec2(0.37, 0.0)) / vec2(0.38, 0.51);
-  float behind = mod(atan(lane.x + 0.00001, -lane.y) - atan(feet.x, -feet.y) + 6.283185, 6.283185);
-  float cut = abs(abs(length(lane) - 1.0) - 0.048);
-  sparkle += (1.0 - smoothstep(0.009, 0.037, cut)) * (0.10 + 0.32 * smoothstep(3.0, 6.2, behind));
-  float r = length(p - uRipple.xy);
-  float pulse = (1.0 - smoothstep(0.0, 0.15, abs(r - uRipple.z * 0.5))) * (1.0 - smoothstep(0.0, 1.6, uRipple.z));
+  vec3 water = mix(vec3(0.012, 0.115, 0.24), vec3(0.17, 0.54, 0.68), 0.36 + 0.28 * chop + 0.18 * cloud + 0.22 * p.y);
+  vec3 surface = (sea ? water : ice) * (0.52 * sheen + 0.41 * uAmbient + sun * 0.32);
+  surface += ((sea ? 0.105 : 0.21) + 0.07 * cloud + 0.035 * chop) * sheen;
+  float sparkle;
+  if (sea) {
+    sparkle = smoothstep(0.64, 0.95, chop);
+    sparkle += wake(p - uWildlife.zw, t, chop) * uSeal.w;
+    sparkle += wake((p - uSeal.xy) * 1.6, t, chop) * uSeal.z;
+    float beneath = length((p - uWildlife.zw) * vec2(0.68, 1.4));
+    surface *= 0.69 + 0.31 * smoothstep(0.02, 0.25, beneath);
+    float reflection = length((p - vec2(0.28, 0.32)) * vec2(0.63, 1.35));
+    surface += sheen * 0.27 * (1.0 - smoothstep(0.03, 0.26, reflection + 0.05 * chop));
+  } else {
+    vec2 lane = p / vec2(0.64, 0.55);
+    vec2 feet = uWildlife.xy / vec2(0.64, 0.55);
+    float behind = mod(atan(lane.x + 0.00001, -lane.y) - atan(feet.x, -feet.y) + 6.283185, 6.283185);
+    float cut = abs(abs(length(lane) - 1.0) - 0.048);
+    sparkle = (1.0 - smoothstep(0.009, 0.043, cut)) * (0.12 + 0.5 * smoothstep(3.0, 6.2, behind));
+  }
+  float r = length(world - uRipple.xy) / (sea ? uBay.z : uLake.z);
+  float pulse = (1.0 - smoothstep(0.0, 0.15, abs(r - uRipple.z * 0.75))) * (1.0 - smoothstep(0.0, 1.6, uRipple.z));
   sparkle += pulse * (0.4 + 0.35 * sin(86.0 * r - uRipple.z * 30.0));
   surface += sheen * sparkle * 0.56;
   surface *= 1.0 - 0.32 * shadow;
-  float lip = max(smoothstep(0.87, 1.0, bank), 1.0 - smoothstep(0.0, 0.044, abs(channel - 0.086)));
-  surface = mix(surface, snow * 1.2, 0.76 * lip);
+  surface = mix(surface, snow * 1.19, 0.83 * smoothstep(0.86, 1.0, bank));
   return mix(surface, snow, smoothstep(0.985, 1.015, bank));
 }
 ${CONTACTS}
@@ -559,7 +601,7 @@ void main() {
       vec3 compressed = col * mix(vec3(1.0), vec3(0.61, 0.68, 0.84), pressed);
       col = mix(col, compressed * (1.0 + slopeLight + 0.14 * lip), track.g * uTrackStrength);
     }
-    if (uLake.z > 0.0) col = lakeColor(col, lakePoint(vWorld.xz), skyLight, sun, shadow);
+    if (uLake.z > 0.0) col = lakeColor(footprints(col, vWorld.xz), vWorld.xz, skyLight, sun, shadow);
   }
   col = mix(atmosphere(col, vWorld), col, (wDark * 0.8 + wSage * 0.55) * (1.0 - uNight * 0.5));
   col = mix(col, mistPaint(), valleyMist(gl_FragCoord.xy) * 0.82);
@@ -725,9 +767,11 @@ void main() {
     flower = 0.0;
     height *= 0.26 * smoothstep(0.56, 0.77, clump);
     if (uLake.z > 0.0) {
-      float shore = smoothstep(1.07, 1.32, length(lakePoint(root)));
+      float shore = smoothstep(1.06, 1.24, length(lakePoint(root)));
+      float coast = smoothstep(1.06, 1.24, bayBank(bayPoint(root)));
       ground = mix(uLakeY - 0.02, ground, shore);
-      height *= shore;
+      ground = mix(uBayPlane.x - 0.02, ground, coast);
+      height *= shore * coast;
     }
     if (uTrackStrength > 0.0) {
       vec2 track = snowTrack(vec3(root.x, ground, root.y));
@@ -966,6 +1010,7 @@ void main() {
   col *= mix(1.0, 1.35, uNight);
   col += vColor * vGlow * mix(0.5, 1.8, uNight);
   col = mix(atmosphere(col, vWorld), col, smoothstep(150.0, 900.0, vWorld.z) * 0.6 * (1.0 - uNight * 0.5));
+  if (uWinter) col = mix(col, uSkyHorizon * uAmbient, 0.50 * smoothstep(6.0, 34.0, vWorld.z));
   col = mix(mistPaint(), col, smoothstep(0.0, 0.75, vFade));
   col = mix(col, vec3(1.25), vEmit);
   outColor = vec4(encodeColor(col), 1.0);

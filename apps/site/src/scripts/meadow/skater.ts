@@ -50,23 +50,23 @@ const skate = [
 ];
 const partCount = body.length + head.length + tail.length + scarf.length + 4 * (leg.length + skate.length);
 const lap = (time: number) => (time * 2 * Math.PI) / 10.8;
-const laneX = 0.38;
-const laneZ = 0.51;
+const laneX = 0.64;
+const laneZ = 0.55;
 
 export function skatePosition(time: number): [number, number] {
   const angle = lap(time);
-  return [-0.37 + laneX * Math.sin(angle), -laneZ * Math.cos(angle)];
+  return [laneX * Math.sin(angle), -laneZ * Math.cos(angle)];
 }
 
-export function drawSkater(mobs: Mobs, cursor: number, lake: Lake, time: number) {
+export function drawSkater(mobs: Mobs, cursor: number, lake: Lake, time: number, jump = 0) {
   if (cursor + partCount > MOB_PART_LIMIT) return cursor;
   const [u, v] = skatePosition(time);
-  const scale = lake.rx * 0.4 / (37 * MOB_PX);
+  const scale = lake.rx * 0.64 / (37 * MOB_PX);
   const angle = lap(time);
   const turn = Math.sin(angle);
   const yaw = Math.atan2(lake.rx * laneX * Math.cos(angle), lake.rz * laneZ * turn);
   const push = Math.sin(6 * angle);
-  const hip = 11.4 + 0.75 * push * push;
+  const hip = 11.4 + jump * 6 + 0.75 * push * push;
   const lean = 0.055 + 0.12 * turn * turn + 0.09 * push;
   const pose = new LakePose(mobs, cursor, lake, scale).at(u, v, yaw);
   pose.draw(body, 0, hip, 0, 0, 0, lean);
@@ -76,7 +76,7 @@ export function drawSkater(mobs: Mobs, cursor: number, lake: Lake, time: number)
   for (const side of [-1, 1]) {
     for (const front of [-1, 1]) {
       const step = side * front * push;
-      const kick = Math.max(0, -step) ** 2;
+      const kick = Math.max(0, -step) ** 2 + jump * 2.5;
       const dx = side * 3.5 * kick;
       const dy = hip - 3.8 - 2.6 * kick;
       const dz = 3.5 * step;

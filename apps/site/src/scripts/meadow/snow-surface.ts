@@ -30,6 +30,12 @@ export class SnowSurface {
     map.press(col, row, Math.max(5, radius * map.height / height * COVERAGE), now);
   }
 
+  crosses(x: number, y: number, z: number, now: number) {
+    if (!this.map || !this.map.strength(now)) return false;
+    const [u, v] = transformPoint(this.projection, x, y, z);
+    return this.map.crosses(0.5 + 0.5 * COVERAGE * u, 0.5 - 0.5 * COVERAGE * v, now);
+  }
+
   lift() {
     this.map?.lift();
   }

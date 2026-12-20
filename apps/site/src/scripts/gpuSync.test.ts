@@ -24,6 +24,8 @@ test("site controls use CSS frost without a second canvas or a meadow capture ho
     const text = readFileSync(new URL(file, root), "utf8");
     assert.doesNotMatch(text, /liquidGlass|data-liquid-glass|data-lg-(ready|managed|tone)|lg-canvas|__lgMeadowCapture/, file);
   }
+  assert.doesNotMatch(source("../components/DownloadButton.astro"), /data-frost|backdrop-filter/);
+  assert.doesNotMatch(source("./meadow/shaders.ts"), /uniform vec4 uVeil;/);
   const css = source("../styles/global.css");
   assert.match(css, /\[data-frost\]\s*\{[^}]*background-color: var\(--frost-base\)/);
   assert.match(css, /backdrop-filter: blur\(/);

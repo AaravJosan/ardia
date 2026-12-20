@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { realWorldBench as run } from "./realWorldBench.ts";
+import { realWorldBench as bench } from "./realWorldBench.ts";
 
-test("the two live benchmark series share a task set and report the timed-out total as a lower bound", () => {
-  const [ardia, ego] = run.results;
-  assert.equal(ardia.passes + ego.passes - run.sharedPasses, 17);
-  assert.equal(ardia.passes - run.sharedPasses, 4);
-  assert.equal(ego.passes - run.sharedPasses, 1);
-  assert.equal(ardia.timeouts, 0);
-  assert.equal(ego.timeouts, 1);
-  for (const row of run.results) {
-    assert.ok(row.passes <= run.tasks && row.score >= (row.passes * 100) / run.tasks && row.score <= 100);
-    assert.ok(row.tokens > 0);
+test("live results pair each CLI run with its measured competitor and flag incomplete billing", () => {
+  const [neon, sol] = bench.runs;
+  assert.match(neon.model, /Neon/);
+  assert.match(sol.model, /Sol/);
+  assert.deepEqual(neon.results.map(r => [r.name, r.passes]), [["Ardia CLI", 16], ["Ego Lite", 13]]);
+  assert.deepEqual(sol.results.map(r => [r.name, r.passes]), [["Ardia CLI", 15], ["Aside", 12]]);
+  for (const run of bench.runs) {
+    const [ardia, other] = run.results;
+    assert.ok(ardia.passes + other.passes - run.sharedPasses <= bench.tasks);
+    for (const row of run.results) {
+      assert.ok(run.sharedPasses <= row.passes && row.score >= (row.passes * 100) / bench.tasks && row.score <= 100);
+      assert.ok(row.tokens > 0);
+      assert.equal(row.lowerBound, row.name === "Ego Lite");
+    }
   }
 });

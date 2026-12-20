@@ -102,6 +102,12 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     padding-bottom: clamp(140px, 30svh, 320px);
   }
 
+  @media (min-width: 821px) {
+    :global(html[data-winter]) .hero {
+      padding-top: calc(61px + clamp(24px, 4vh, 64px));
+    }
+  }
+
   .scene {
     position: absolute;
     inset: 0;
@@ -349,15 +355,11 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
   }
   .hero .cta-row :global(.btn) {
     border-radius: 14px;
-    box-shadow:
-      0 0 0 1px rgb(239 232 220 / 0.24),
-      0 6px 16px rgb(5 8 18 / 0.16);
+    box-shadow: 0 0 0 1px rgb(239 232 220 / 0.24);
   }
   .hero .cta-row :global(.nightly-btn) {
     background-image: none;
-    box-shadow:
-      0 0 0 1px rgb(22 19 15 / 0.14),
-      0 6px 16px rgb(5 8 18 / 0.12);
+    box-shadow: 0 0 0 1px rgb(22 19 15 / 0.14);
   }
   .hero :global(.pc-note) {
     margin-top: 16px;
