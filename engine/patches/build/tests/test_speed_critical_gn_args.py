@@ -44,7 +44,25 @@ ARGS_WRITERS = {
     'scripts/windows/engine/02-gn-args.sh': 'source "$(dirname "$0")/gn_defines.sh"',
     'scripts/agent/engine-build': 'source "$repo/engine/patches/build/gn_defines.sh"',
 }
-WRITES_ARGS = re.compile(r'>\s*"?[^\s"]*args\.gn|\b(mv|cp|tee|install|ln)\b.*args\.gn|open\([^)]*args\.gn|write_text\(|\bgn"?\s+gen\b.*--args')
+WRITER_WRITES = {
+    'engine/patches/build/02-gn-args.sh': [
+        'printf \'%s\\n\' "${_gn_args[@]}" | sort >"$args_tmp"',
+        'mv -f "$args_tmp" "$out_dir/args.gn"',
+    ],
+    'scripts/windows/engine/02-gn-args.sh': [
+        'printf \'%s\\n\' "${_gn_args[@]}" | sort >"$args_tmp"',
+        'mv -f "$args_tmp" "$out_dir/args.gn"',
+    ],
+    'scripts/agent/engine-build': [
+        'mkdir "$target" && : >"$target/$marker" || return 1',
+        'printf \'%s\\n\' "$planned_args" >"$tmp" || { rm -f "$tmp"; return 1; }',
+        'chmod 644 "$tmp" && mv -f "$tmp" "$target/args.gn" || { rm -f "$tmp"; return 1; }',
+    ],
+}
+WRITES_ARGS = re.compile(r'>\s*"?[^\s"]*args\.gn|\b(mv|cp|tee|install|ln)\b.*args\.gn|\b(sed|perl)\b.*\s-i.*args\.gn|'
+                         r'open\([^)]*args\.gn|write_text\(|\bgn"?\s+gen\b.*--args')
+NAMES_ARGS_PATH = re.compile(r'^(local\s+|export\s+|readonly\s+)?[A-Za-z_]\w*=["\']?[^\s"\']*args\.gn["\']?$')
+WRITE_LINE = re.compile(r'>>?\s*"?\$|\b(mv|cp|tee|install|ln|dd)\b|\b(sed|perl)\b.*\s-i')
 PROTECTED_BUILD_PATHS = re.compile(
     r'^(build/config/compiler/|build/toolchain/|build/config/sanitizers/|chrome/build/[^/]+\.pgo\.txt$|'
     r'tools/update_pgo_profiles\.py$|v8/gni/|base/allocator/partition_allocator/partition_alloc\.gni$|'
@@ -112,7 +130,7 @@ class SpeedCriticalGnArgsTest(unittest.TestCase):
                 continue
             for line in text.splitlines():
                 if 'args.gn' in line or ' gen ' in line:
-                    if WRITES_ARGS.search(line.strip()):
+                    if WRITES_ARGS.search(line.strip()) or NAMES_ARGS_PATH.search(line.strip()):
                         writers.add(path)
         self.assertEqual(sorted(writers), sorted(ARGS_WRITERS), 'a new args.gn writer must take gn_defines.sh as it is')
         for path, source in ARGS_WRITERS.items():
@@ -120,6 +138,11 @@ class SpeedCriticalGnArgsTest(unittest.TestCase):
             self.assertIn(source, text, path)
             self.assertNotRegex(text, r'_gn_args\+=|_gn_args=\(', f'{path} edits the list gn_defines.sh made')
             self.assertNotRegex(text, r'--args', f'{path} passes gn args past args.gn')
+            writes = [line.strip() for line in text.splitlines()
+                      if WRITE_LINE.search(line) and not re.search(r'>&2|[12]?>\s*/dev/null', line)]
+            self.assertEqual(writes, WRITER_WRITES[path], f'{path} writes only the sorted gn_defines.sh list')
+        self.assertEqual(re.findall(r'planned_args=.*', (REPO / 'scripts/agent/engine-build').read_text()),
+                         ['planned_args=$(gn_args) || fail "the args for out/$name don\'t hold (above)"'])
 
     def test_ardia_patches_leave_compiler_pgo_and_allocator_build_config_alone(self):
         series = (PATCHES / 'series').read_text().splitlines()
@@ -129,9 +152,10 @@ class SpeedCriticalGnArgsTest(unittest.TestCase):
             if len(fields) < 2 or fields[0] != 'chromium':
                 continue
             for line in (PATCHES / fields[1]).read_text().splitlines():
-                if line.startswith('+++ b/') and PROTECTED_BUILD_PATHS.search(line[len('+++ b/'):]):
-                    offenders.append(f'{fields[1]}: {line[len("+++ b/"):]}')
-        self.assertEqual(offenders, [])
+                header = re.match(r'^(?:---|\+\+\+) [ab]/(\S+)', line)
+                if header and PROTECTED_BUILD_PATHS.search(header.group(1)):
+                    offenders.append(f'{fields[1]}: {header.group(1)}')
+        self.assertEqual(sorted(set(offenders)), [])
 
 
 if __name__ == '__main__':
