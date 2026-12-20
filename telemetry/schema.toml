@@ -314,6 +314,11 @@ Diagnostic = [
   "freeze_frames", "freeze_images", "freeze_system_cache",
 ]
 
+[app_background_evicted]
+SafeEnum = [
+  "ago", "foreground", "kind", "reason",
+]
+
 [app_crashed]
 SafeEnum = [
   "ago", "foreground", "kind", "reason",

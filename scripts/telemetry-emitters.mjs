@@ -79,15 +79,20 @@ export function emittedKeys(read) {
   const native = telemetry("native_crash");
   const daily = telemetry("daily");
   const phone = read("apps/android/app/src/main/kotlin/com/ardia/android/telemetry/TelemetryRecord.kt");
-  const phoneEvent = (event) => captures(required(phone, new RegExp(`name: String = "${event}"([\\s\\S]*?)\\n    }`)), /"(\w+)" to FieldValue\./g);
+  const phoneEvent = (type) => {
+    const block = required(phone, new RegExp(`data class ${type}\\([^\\n]+: PhoneEvent \\{([\\s\\S]*?)\\n    }`));
+    const names = strings(required(block, /override val name: String = ([\s\S]*?)override val props:/));
+    const fields = captures(block, /"(\w+)" to FieldValue\./g);
+    return Object.fromEntries(names.map((name) => [name, fields]));
+  };
   const wire = (src, key) => required(src, new RegExp(`const ${key}: &str = "([^"]+)"`));
   const work = memory.includes("work_fields(") ? body(app("telemetry_events/process_work"), "work_fields") : body(memory, "main_process_work");
   const launchFields = [
     ...literals(launch, body(app("launch_journey"), "launch_mark_properties")),
     ...captures(launch, /\[("[^\]]+")\]/g).flatMap(strings),
   ];
-  const phoneLaunch = phoneEvent("perf_launch");
-  if (!phoneLaunch.includes("launch_ms")) throw new Error("Missing Android perf_launch.launch_ms");
+  const phoneLaunch = phoneEvent("PerfLaunch").perf_launch;
+  if (!phoneLaunch?.includes("launch_ms")) throw new Error("Missing Android perf_launch.launch_ms");
   for (const key of phoneLaunch) {
     if (!launchFields.includes(key)) throw new Error(`Unexpected Android perf_launch.${key}`);
   }
@@ -108,7 +113,7 @@ export function emittedKeys(read) {
       body(report, "freeze_event"), body(profile("freeze/mod"), "describe"),
       body(events, "coordinator_context"), body(events, "freeze_context"),
     ),
-    app_crashed: phoneEvent("app_crashed"),
+    ...phoneEvent("AppCrashed"),
     "$exception": [
       ...literals(body(native, "properties"), body(native, "crash_details"), body(crash, "exception_properties"), body(crash, "capture_exception")),
       wire(app("webui_pages"), "CRASH_FIELD"),

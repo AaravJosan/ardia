@@ -72,8 +72,9 @@ function allowed(schema, query) {
   const scoped = [...query.matchAll(/\b(?:where|prewhere|and)\s+(?:\w+\.)?event\s*(?:={1,2}\s*['"]([\w$]+)['"]|in\s*\(([^)]+)\))/gi)]
     .flatMap(([, single, list]) => single ? [single] : Array.from(list.matchAll(/['"]([\w$]+)['"]/g), (m) => m[1]));
   const events = scoped.length && scoped.every((e) => schema.has(e)) ? new Set(scoped) : new Set(schema.keys());
-  if (scoped.some((event) => event !== "daily_active" && event !== "app_crashed")) events.add("context");
-  if (events.has("app_crashed") || events.has("perf_launch")) events.add("phone_context");
+  const phoneOnly = ["app_crashed", "app_background_evicted"];
+  if (scoped.some((event) => event !== "daily_active" && !phoneOnly.includes(event))) events.add("context");
+  if (phoneOnly.some((event) => events.has(event)) || events.has("perf_launch")) events.add("phone_context");
   const tables = Array.from(events, (event) => schema.get(event));
   return (key) => tables.some((table) => table.has(key));
 }
@@ -134,7 +135,7 @@ export function checkRepository(extra = []) {
   return { keys, reads, ops: files.includes(ops) };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const result = checkRepository(process.argv.slice(2));
   console.log(`${result.keys} declared keys, ${result.reads} query reads, prod-telemetry.mjs ${result.ops ? "checked" : "absent"}`);
 }

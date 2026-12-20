@@ -69,21 +69,42 @@ fn the_reporter_preserves_the_before_stall_tail_across_later_laps() {
     crate::record::reset_for_tests();
     crate::expect::reset_for_tests();
     let clock = crate::record::freeze_clock(10_000_000_000);
-    note(EventKind::Action, ActionKind::Select as u16, 0);
-    let stall = crate::now_ns();
-    clock.advance(std::time::Duration::from_secs(1));
-    crate::record::note_stall(stall, 1_000_000, "unattributed");
-    crate::expect::drain(crate::now_ns(), crate::expect::Delivery::Off);
-    for _ in 0..ardia_flight_recorder::CAPACITY {
-        note(EventKind::FrameEnd, 0, 0);
+    let threshold = crate::record::HANG_EVENT_FLOOR_US;
+    let check_stall = |us, crosses_period, queued| {
+        note(EventKind::Action, ActionKind::Select as u16, 0);
+        let stall = crate::now_ns();
+        clock.advance(std::time::Duration::from_micros(us));
+        if crosses_period {
+            crate::record::period_began_at(crate::now_ns());
+        }
+        crate::record::note_stall(stall, us, "unattributed");
+        assert!(
+            crate::wait_report_wake(Some(std::time::Duration::ZERO)),
+            "no reporter wake after {us} µs"
+        );
+        assert_eq!(crate::send_expectations(crate::now_ns()), 0);
+        assert_eq!(
+            crate::record::take_queued_hangs().len(),
+            usize::from(queued)
+        );
+        for _ in 0..ardia_flight_recorder::CAPACITY {
+            note(EventKind::FrameEnd, 0, 0);
+        }
+        let snapshot = profile();
+        assert_eq!(snapshot["flight"][0]["kind"], "FrameEnd");
+        assert!(
+            snapshot["before_stall"]
+                .as_array()
+                .is_some_and(|events| events.iter().any(|event| event["kind"] == "Action"
+                    && event["timestamp_ns"] == stall
+                    && event["arg0"] == ActionKind::Select as u16))
+        );
+    };
+    check_stall(crate::record::STALL_FLOOR_US, false, false);
+    check_stall(threshold - 1, false, false);
+    check_stall(threshold, true, false);
+    for _ in 0..crate::record::MAX_HANG_EVENTS {
+        check_stall(threshold, false, true);
     }
-    let snapshot = profile();
-    assert_eq!(snapshot["flight"][0]["kind"], "FrameEnd");
-    assert!(
-        snapshot["before_stall"]
-            .as_array()
-            .is_some_and(|events| events.iter().any(|event| event["kind"] == "Action"
-                && event["timestamp_ns"] == stall
-                && event["arg0"] == ActionKind::Select as u16))
-    );
+    check_stall(threshold, false, false);
 }

@@ -66,6 +66,15 @@ test("the manifest rejects duplicate properties, unit drift and unknown classes"
   assert.throws(() => parseSchema('[app_freeze]\nFreeText = ["url"]'), /Unknown privacy/);
 });
 
+test("each Android crash branch must emit its declared event and shared properties", () => {
+  for (const event of ["app_crashed", "app_background_evicted"]) {
+    assert.throws(() => checkEmitters(schema, (path) => path.endsWith("TelemetryRecord.kt")
+      ? read(path).replace(`"${event}"`, '"renamed"') : read(path)), new RegExp(`Missing schema or emitter for ${event}`));
+    assert.throws(() => checkEmitters(schema, (path) => path.endsWith("TelemetryRecord.kt")
+      ? read(path).replace('"reason" to FieldValue', '"new_reason" to FieldValue') : read(path)), new RegExp(`${event}[.]new_reason`));
+  }
+});
+
 test("phone and desktop crash schemas cannot substitute for one another", () => {
   for (const [event, field] of [["app_crashed", "reason"], ["$exception", "crash_thread"]]) {
     const query = `SELECT LogAttributes['${field}'] FROM telemetry.otel_logs WHERE Event = '${event}'`;
@@ -73,6 +82,4 @@ test("phone and desktop crash schemas cannot substitute for one another", () => 
     const other = event === "app_crashed" ? "$exception" : "app_crashed";
     assert.throws(() => checkQuery(schema, ops, query.replace(event, other)), /undeclared/);
   }
-  assert.throws(() => checkEmitters(schema, (path) => path.endsWith("TelemetryRecord.kt")
-    ? read(path).replace('"reason" to FieldValue', '"new_reason" to FieldValue') : read(path)), /app_crashed.new_reason/);
 });
