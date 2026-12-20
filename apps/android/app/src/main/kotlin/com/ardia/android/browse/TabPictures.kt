@@ -7,6 +7,7 @@ import android.util.LruCache
 import android.view.View
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.ardia.browser.ImageTrim
 import com.ardia.browser.Page
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +27,11 @@ class TabPictures(context: Context) {
     private val memory = object : LruCache<String, ImageBitmap>(MEMORY_BYTES) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * BYTES_PER_PIXEL
     }
+    private val images = ImageTrim(memory::evictAll)
+    internal val imageGeneration: Long get() = images.generation
+
+    fun trimImages(level: Int) = images.trim(level)
+
     private val revisionState = MutableStateFlow(0L)
     val revision: StateFlow<Long> = revisionState.asStateFlow()
 
@@ -34,10 +40,11 @@ class TabPictures(context: Context) {
     suspend fun load(id: String, file: String?): ImageBitmap? {
         memory.get(id)?.let { return it }
         val name = file ?: return null
+        val started = images.generation
         return withContext(Dispatchers.IO) {
             val path = File(folder, File(name).name)
             if (!path.isFile) return@withContext null
-            BitmapFactory.decodeFile(path.path)?.asImageBitmap()?.also { memory.put(id, it) }
+            BitmapFactory.decodeFile(path.path)?.asImageBitmap()?.also { image -> images.retain(started) { memory.put(id, image) } }
         }
     }
 
@@ -45,9 +52,9 @@ class TabPictures(context: Context) {
     private val generations = ConcurrentHashMap<String, Long>()
     private val nextGeneration = AtomicLong(0L)
 
-    suspend fun save(id: String, bitmap: Bitmap): String? {
+    suspend fun save(id: String, bitmap: Bitmap, started: Long): String? {
         generations[id] = nextGeneration.incrementAndGet()
-        memory.put(id, bitmap.asImageBitmap())
+        images.retain(started) { memory.put(id, bitmap.asImageBitmap()) }
         revisionState.value += 1
         return withContext(Dispatchers.IO) {
             val name = "$id.webp"
