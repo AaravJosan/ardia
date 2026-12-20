@@ -215,7 +215,7 @@ test("the overflow resync names every TabInfo field and re-reads each engine val
   assert.deepEqual([...named].sort(), [...fields].sort());
   assert.match(resync, /self\.note_engine_zoom\(\s*engine_tab,\s*\*zoom_factor,\s*crate::engine_zoom::ZoomReport::Resync,?\s*\)/);
   assert.match(resync, /theme_color: engine_tints\s*\.then\(/);
-  assert.match(pump, /EngineEvent::ZoomChanged \{ tab, zoom \} => \{\s*self\.note_engine_zoom\(tab, zoom, crate::engine_zoom::ZoomReport::Event\);/);
+  assert.match(pump, /EngineEvent::ZoomChanged \{ tab, zoom, user \} => \{\s*self\.note_engine_zoom\(tab, zoom, crate::engine_zoom::ZoomReport::Event \{ user \}\);/);
   const reconcile = production(read(`${app}/reconcile.rs`));
   assert.match(reconcile, /ardia_state::zoom::to_send\(listed\.zoom, applied\.zoom\)/);
   assert.doesNotMatch(reconcile, /\.zoom\)\.abs\(\) > 1e-6/, "a NaN record must not stop Ardia resending its zoom");
@@ -5267,4 +5267,51 @@ test("every uBlock Origin bridge answers once uBO filters, never only when its s
     assert.match(ubo, /"    µb\.readyToFilter = true;\\n"\n\s+"    ardiaFilteringReady\(\);\\n"\)/, `${path} resolves µb.ardiaFilteringReady the moment uBO starts filtering`);
     assert.match(ubo, /"        return µb\.isReadyPromise\.then\(\( \) => \{\\n",\n\s+"    case 'getLists':\\n"\n\s+"        return µb\.ardiaFilteringReady\.then\(\( \) => \{\\n"\)/, `${path} answers uBO's dashboard getLists once uBO filters, not when its whole start sequence settles`);
   }
+});
+
+export function phaselessTouchpadScrolls(text, builder) {
+  const clean = withoutComments(text);
+  const start = clean.search(new RegExp(`\\bfn ${builder}\\(`));
+  if (start < 0) return [`no ${builder}`];
+  const after = clean.slice(start + 1).search(/\n\s*(?:pub(?:\([^)]*\))?\s+)?fn \w/);
+  const body = after < 0 ? clean.slice(start) : clean.slice(start, start + 1 + after);
+  const problems = [];
+  if (!/gesture_phase:\s*phase\.gesture/.test(body) || !/momentum_phase:\s*phase\.momentum/.test(body)) {
+    problems.push(`${builder} drops the shared phases`);
+  }
+  const outside = clean.slice(0, start) + clean.slice(start + body.length);
+  for (const match of outside.matchAll(/ScrollDelta::Pixels\(/g)) {
+    problems.push(`line ${clean.slice(0, match.index < start ? match.index : match.index + body.length).split("\n").length}`);
+  }
+  if (!/TouchpadPhases/.test(clean)) problems.push("no TouchpadPhases");
+  return problems;
+}
+
+const touchpadAdapters = [
+  ["third_party/gpui/gpui_windows/src/direct_manipulation.rs", "push_scroll"],
+  ["third_party/gpui/gpui_linux/src/linux/wayland/client.rs", "touchpad_scroll"],
+];
+
+test("Windows and Wayland touchpad scrolls carry the shared gesture and momentum phases", () => {
+  for (const [path, builder] of touchpadAdapters) {
+    assert.deepEqual(phaselessTouchpadScrolls(read(path), builder), [], `${path} builds a pixel scroll outside ${builder}, the TouchpadPhases builder`);
+  }
+});
+
+test("the touchpad phase check rejects a pixel scroll built without the shared phases", () => {
+  const phased = [
+    "fn touchpad_scroll(phase: Option<TouchpadPhase>) -> PlatformInput {",
+    "    let phases = TouchpadPhases::default();",
+    "    ScrollEvent { delta: ScrollDelta::Pixels(delta), gesture_phase: phase.gesture, momentum_phase: phase.momentum }",
+    "}",
+    "fn frame() {",
+    "    touchpad_scroll(None);",
+    "}",
+  ].join("\n");
+  assert.deepEqual(phaselessTouchpadScrolls(phased, "touchpad_scroll"), []);
+  const stray = phased.replace("    touchpad_scroll(None);", "    ScrollEvent { delta: ScrollDelta::Pixels(continuous), ..Default::default() };");
+  assert.deepEqual(phaselessTouchpadScrolls(stray, "touchpad_scroll"), ["line 6"]);
+  const dropped = phased.replace(", momentum_phase: phase.momentum", "");
+  assert.deepEqual(phaselessTouchpadScrolls(dropped, "touchpad_scroll"), ["touchpad_scroll drops the shared phases"]);
+  assert.deepEqual(phaselessTouchpadScrolls("fn frame() {}", "touchpad_scroll"), ["no touchpad_scroll"]);
 });

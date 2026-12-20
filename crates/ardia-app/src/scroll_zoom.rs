@@ -314,6 +314,23 @@ pub(crate) fn forget_tab(tab: &TabId) {
     }
 }
 
+pub fn engine_zoom_shows_bubble(state: &ardia_state::BrowserState, tab: &TabId) -> bool {
+    state.tab(tab.as_str()).is_some_and(|listed| {
+        state.focus_order.first() == Some(&listed.window_id)
+            && state.tab_is_active_or_peek(listed.window_id.as_str(), tab)
+    })
+}
+
+pub(crate) fn note_engine_user_zoom(me: &AppCoordinator, tab: TabId) {
+    if !engine_zoom_shows_bubble(&me.store().snapshot(), &tab) {
+        return;
+    }
+    if let Ok(mut queue) = user_zooms().lock() {
+        note_user_zoom(&mut queue, tab);
+    }
+    me.signal.emit(ardia_ui::host_data::HostTopics::PAGE);
+}
+
 fn take_user_zooms_from(
     queue: &mut UserZooms,
     state: &ardia_state::BrowserState,
