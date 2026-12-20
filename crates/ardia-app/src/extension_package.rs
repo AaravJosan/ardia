@@ -434,6 +434,7 @@ fn localized_listing_in(
 
 #[cfg(kani)]
 #[kani::proof]
+#[kani::unwind(5)]
 fn the_bundled_blocker_folder_is_read_before_the_store_and_only_for_the_blocker() {
     let has_listed_path: bool = kani::any();
     let bundled_blocker: bool = kani::any();
