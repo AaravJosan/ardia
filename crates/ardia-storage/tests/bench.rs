@@ -28,12 +28,20 @@ fn json_rewrite(dir: &Path, doc: &Map<String, Value>, fsync: bool) -> usize {
     drop(file);
     fs::rename(&temp, dir.join("session.json")).expect("rename");
     if fsync {
-        File::open(dir)
-            .and_then(|d| d.sync_all())
-            .expect("sync dir");
+        sync_dir(dir);
     }
     bytes.len()
 }
+
+#[cfg(unix)]
+fn sync_dir(dir: &Path) {
+    File::open(dir)
+        .and_then(|d| d.sync_all())
+        .expect("sync dir");
+}
+
+#[cfg(not(unix))]
+fn sync_dir(_dir: &Path) {}
 
 fn edit(doc: &mut Map<String, Value>, n: usize) -> Value {
     let body = tab(&format!("tab-{}", n % 500), "w-0", "p-0", n + 10_000);
