@@ -117,70 +117,109 @@ fn alphabet() -> Vec<Op> {
 #[derive(Clone, Copy, PartialEq)]
 enum After {
     Keep,
+    Drain,
     Commit,
     Fail,
 }
 
-fn run(ops: &[Op], schedule: &[After]) {
-    let mut raw = START;
-    let mut batched = START;
-    let mut mailbox: Mailbox<Op> = Mailbox::new(0, CAPACITY);
-    let mut committed = 0u64;
-    for (step, (op, after)) in ops.iter().zip(schedule).enumerate() {
-        if let Ok(seq) = mailbox.push(*op) {
-            raw.apply(*op, seq);
+struct Run {
+    raw: Model,
+    batched: Model,
+    mailbox: Mailbox<Op>,
+    committed: u64,
+    in_flight: Option<(Vec<Sequenced<Op>>, Model)>,
+}
+
+impl Run {
+    fn take(&mut self) -> (Vec<Sequenced<Op>>, Model) {
+        if let Some(held) = self.in_flight.take() {
+            return held;
         }
-        assert!(mailbox.held() <= CAPACITY + 1, "{ops:?} {step}");
-        assert!(mailbox.slots() <= 2 * CAPACITY + 17);
-        if *after == After::Keep {
-            continue;
-        }
-        let batch = mailbox.drain();
-        let mut last = committed;
+        let batch = self.mailbox.drain();
+        let mut last = self.committed;
         for entry in &batch {
             assert!(entry.seq > last);
             assert!(entry.origin <= entry.seq);
             last = entry.seq;
         }
-        if *after == After::Fail {
-            mailbox.restore(batch);
-            assert!(mailbox.held() <= CAPACITY + 1);
-            continue;
-        }
-        batched.apply_batch(&batch);
-        mailbox.settle();
-        committed = last;
-        assert_eq!(
-            (batched.rows, batched.window),
-            (raw.rows, raw.window),
-            "{ops:?}"
-        );
-        let replay = batched;
-        batched.apply_batch(&batch);
-        assert_eq!(batched, replay);
+        (batch, self.raw)
     }
+
+    fn commit(&mut self) {
+        let (batch, expected) = self.take();
+        self.batched.apply_batch(&batch);
+        self.mailbox.settle();
+        if let Some(last) = batch.last() {
+            self.committed = last.seq;
+        }
+        assert_eq!(
+            (self.batched.rows, self.batched.window),
+            (expected.rows, expected.window)
+        );
+        let replay = self.batched;
+        self.batched.apply_batch(&batch);
+        assert_eq!(self.batched, replay);
+    }
+}
+
+fn run(ops: &[Op], schedule: &[After]) {
+    let mut run = Run {
+        raw: START,
+        batched: START,
+        mailbox: Mailbox::new(0, CAPACITY),
+        committed: 0,
+        in_flight: None,
+    };
+    for (op, after) in ops.iter().zip(schedule) {
+        if let Ok(seq) = run.mailbox.push(*op) {
+            run.raw.apply(*op, seq);
+        }
+        assert!(run.mailbox.held() <= CAPACITY + 1, "{ops:?}");
+        assert!(run.mailbox.slots() <= 2 * CAPACITY + 17);
+        match after {
+            After::Keep => {}
+            After::Drain => {
+                if run.in_flight.is_none() {
+                    run.in_flight = Some(run.take());
+                }
+            }
+            After::Commit => run.commit(),
+            After::Fail => {
+                let (batch, _) = run.take();
+                run.mailbox.restore(batch);
+                assert!(run.mailbox.held() <= CAPACITY + 1, "{ops:?}");
+            }
+        }
+    }
+    if run.in_flight.is_some() {
+        run.commit();
+    }
+    run.commit();
+    assert_eq!(
+        (run.batched.rows, run.batched.window),
+        (run.raw.rows, run.raw.window)
+    );
 }
 
 #[test]
 fn every_schedule_of_four_deltas_matches_the_raw_prefix() {
     let alphabet = alphabet();
     let n = alphabet.len();
-    let choices = [After::Keep, After::Commit, After::Fail];
+    let choices = [After::Keep, After::Drain, After::Commit, After::Fail];
     let mut cases = 0usize;
     let mut ops = [Op::Group; STEPS];
-    let mut schedule = [After::Commit; STEPS];
+    let mut schedule = [After::Keep; STEPS];
     for code in 0..n.pow(STEPS as u32) {
         for (i, slot) in ops.iter_mut().enumerate() {
             *slot = alphabet[(code / n.pow(i as u32)) % n];
         }
-        for plan in 0..3usize.pow(STEPS as u32 - 1) {
-            for (i, slot) in schedule.iter_mut().take(STEPS - 1).enumerate() {
-                *slot = choices[(plan / 3usize.pow(i as u32)) % 3];
+        for plan in 0..4usize.pow(STEPS as u32) {
+            for (i, slot) in schedule.iter_mut().enumerate() {
+                *slot = choices[(plan / 4usize.pow(i as u32)) % 4];
             }
-            schedule[STEPS - 1] = After::Commit;
             run(&ops, &schedule);
             cases += 1;
         }
     }
-    assert_eq!(cases, n.pow(STEPS as u32) * 27);
+    assert_eq!(cases, n.pow(STEPS as u32) * 256);
 }

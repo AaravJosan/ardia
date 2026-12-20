@@ -44,7 +44,7 @@ The Kani harnesses in `src/proofs.rs` cover the following:
 
 CBMC cannot finish the mailbox, layout and hydration invariants over the `HashMap` and symbolic `Vec`s involved, so exhaustive tests check them on every `cargo test` instead:
 
-- `tests/mailbox_exhaustive.rs` runs every sequence of four model deltas over two rows, a window list and whole-table edits, at mailbox capacity 2. Each sequence runs under every schedule of no drain, a committed drain or a failed write after each step (771,147 runs). After every commit the coalesced state equals the raw prefix, sequence numbers strictly increase, replaying a batch changes nothing, and queued plus in-flight entries stay within `capacity + 1`.
+- `tests/mailbox_exhaustive.rs` runs every sequence of four model deltas over two rows, a window list and whole-table edits, at mailbox capacity 2. Each sequence runs under every schedule of 256: after each step it does nothing, drains a batch and holds it in flight, commits, or fails and restores the in-flight batch (7,311,616 runs). Every commit must equal the raw prefix as of its drain. Sequence numbers strictly increase, replaying a batch changes nothing, and queued plus in-flight entries stay within `capacity + 1` while producers keep sending.
 
 `tests/layout_exhaustive.rs` covers the rest:
 
