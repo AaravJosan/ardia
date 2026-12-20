@@ -2314,17 +2314,31 @@ fn hidden_top_strip_peek_starts_the_tabs_after_the_buttons_it_draws(cx: &mut Tes
             motion_clock::run_freely();
             continue;
         }
-        let drawn: Vec<f32> = [
+        let in_strip: Vec<(&str, Bounds<Pixels>)> = [
             "app-menu",
             "caption-minimize",
             "caption-maximize",
             "caption-close",
         ]
         .into_iter()
-        .filter_map(|selector| browser.bounds(cx, selector))
-        .filter(|bounds| strip.contains(&bounds.center()) && bounds.left() < tab.left())
-        .map(|bounds| points(bounds.right()))
+        .filter_map(|selector| {
+            browser
+                .bounds(cx, selector)
+                .map(|bounds| (selector, bounds))
+        })
+        .filter(|(_, bounds)| strip.contains(&bounds.center()))
         .collect();
+        for (selector, bounds) in &in_strip {
+            assert!(
+                !overlap(*bounds, tab),
+                "{case}: the first tab {tab:?} overlaps {selector} {bounds:?}"
+            );
+        }
+        let drawn: Vec<f32> = in_strip
+            .iter()
+            .filter(|(_, bounds)| bounds.left() < tab.left())
+            .map(|(_, bounds)| points(bounds.right()))
+            .collect();
         let drawn_right = drawn.iter().copied().fold(points(strip.left()), f32::max);
         let most = if drawn.is_empty() { 32.0 } else { 16.0 };
         let gap = points(tab.left()) - drawn_right;
