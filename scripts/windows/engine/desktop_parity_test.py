@@ -133,6 +133,22 @@ class DesktopHostParityTests(unittest.TestCase):
                 self.assertIn('Emit("bridge", std::move(event));', start)
                 self.assertIn('ardia::desktop::UninstallDesktopExtensionInstallPrompt();', stop)
 
+    def test_windows_install_prompts_name_profiles_the_way_the_host_does(self):
+        profiles = strip_comments((WIN / 'profiles.cc').read_text())
+        naming = re.search(r'DesktopNameOfProfile\(\s*profile,\s*base::BindRepeating\(&(\w+)\)',
+                           body(profiles, r'std::string NameOfProfile\('))
+        self.assertIsNotNone(naming, 'NameOfProfile must decode Windows profile directories')
+        self.assertIn(f'base::BindRepeating(&{naming.group(1)})',
+                      body(profiles, r'ProfileDisplayNameFn ProfileDisplayNames\(\)'))
+        start = body(self.win_host, r'void Host::Start\(\)')
+        opened = start.index('InstallDesktopExtensionInstallPrompt(') + len('InstallDesktopExtensionInstallPrompt')
+        depth = 0
+        for at in range(opened, len(start)):
+            depth += {'(': 1, ')': -1}.get(start[at], 0)
+            if depth == 0:
+                break
+        self.assertRegex(start[opened:at + 1], r',\s*ProfileDisplayNames\(\)\)$')
+
     def test_containers_are_advertised_once_and_reach_windows_tab_creation(self):
         self.assertIn('result.Set("tabContainers", true);', body(self.host_core, r'DesktopHostCore::BuildHostInfo\('))
         for host, info in (('linux', self.linux), ('windows', body(self.win_host, r'base::DictValue Host::Info\(\)'))):

@@ -536,7 +536,8 @@ void Host::Start() {
   ardia::desktop::InstallDesktopExtensionInstallPrompt(
       base::BindRepeating([](base::DictValue event) {
         Emit("bridge", std::move(event));
-      }));
+      }),
+      ProfileDisplayNames());
   g_ardia_win_prompt_window = &PromptWindow;
   g_ardia_win_open_as_offer = &HostOpensAsOffer;
   g_ardia_win_offer_inserted = &HostNotesOfferInserted;
