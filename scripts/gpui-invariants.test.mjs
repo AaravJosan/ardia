@@ -5112,14 +5112,15 @@ test("every macOS telemetry adapter has a Linux and Windows twin, and each one t
   const mac = adapterFunctions(production(read(`${metricsAdapters}/macos.rs`)));
   const other = adapterFunctions(production(read(`${metricsAdapters}/native.rs`)));
   assert.deepEqual([...other.keys()].sort(), [...mac.keys()].sort(), "native.rs answers every question macos.rs does, so shared code never needs an OS branch");
-  const stubs = [...other].filter(([, body]) => body === "{None}").map(([name]) => name).sort();
+  const answersNothing = (body) => /^\{(?:return)?None;?\}$/.test(body);
+  const stubs = [...other].filter(([, body]) => answersNothing(body)).map(([name]) => name).sort();
   assert.deepEqual(stubs, Object.keys(gaps.adapters).sort(), "a Linux and Windows adapter that answers None is listed in os-gaps.json adapters with the fields it leaves empty, and a filled one leaves the list");
-  for (const [name, body] of mac) assert.notEqual(body, "{None}", `macos.rs ${name} is the reference and answers`);
+  for (const [name, body] of mac) assert.ok(!answersNothing(body), `macos.rs ${name} is the reference and answers`);
   for (const usage of ["unix.rs", "windows.rs"]) {
     const answers = adapterFunctions(production(read(`${metricsAdapters}/${usage}`)));
     for (const name of ["process_cpu_us", "resource_usage"]) {
       assert.ok(answers.has(name), `${usage} reads ${name}`);
-      assert.notEqual(answers.get(name), "{None}", `${usage} ${name} reads the OS instead of answering None`);
+      assert.ok(!answersNothing(answers.get(name)), `${usage} ${name} reads the OS instead of answering None`);
     }
   }
   const shared = functionBody(production(read(`${metricsAdapters}/mod.rs`)), "process_work") ?? "";
@@ -5142,13 +5143,20 @@ test("perf_memory's CPU share and perf_launch's marks come from one shared build
     ["crates/ardia-app/src/boot.rs", "run", /telemetry_events::mark_main_entry\(\)/],
     ["crates/ardia-app-host/src/platform.rs", "start", /telemetry_events::mark_main_entry\(\)/],
     ["crates/ardia-app/src/boot.rs", "launch", /launch_journey::mark_startup\(\)/],
-    ["crates/ardia-app/src/hosted_desktop/mod.rs", "prepare_profile", /other_app_holding[\s\S]*launch_journey::mark_startup\(\);\s*if let crate::adopt::Prepared::Needed/],
+    ["crates/ardia-app/src/hosted_desktop/mod.rs", "prepare_profile", /launch_journey::mark_startup\(\)/],
     ["crates/ardia-app/src/boot.rs", "run_standalone", /telemetry_events::mark_engine_started\(\)/],
     ["crates/ardia-app/src/hosted_desktop/mod.rs", "start", /telemetry_events::mark_engine_started\(\)/],
   ];
   for (const [path, name, mark] of entries) {
     const body = functionBody(production(read(path)), name) ?? "";
     assert.match(body, mark, `${path} ${name} records ${mark.source.replace(/\\/g, "")} so perf_launch is filled on that entry`);
+  }
+  const prepare = functionBody(production(read("crates/ardia-app/src/hosted_desktop/mod.rs")), "prepare_profile") ?? "";
+  const at = (call) => prepare.search(call);
+  const marked = at(/launch_journey::mark_startup\(\)/);
+  assert.ok(at(/other_app_holding\(/) >= 0 && at(/other_app_holding\(/) < marked, "the hosted startup mark follows the instance claim and the other-app check, as boot::launch's does");
+  for (const later of [/adopt::decide\(/, /take_adoption\(/, /import_for_start\(/]) {
+    assert.ok(at(later) > marked, `the hosted startup mark comes before ${later.source.replace(/\\/g, "")}, which macOS leaves out of startup_ms`);
   }
   const start = functionBody(production(read("crates/ardia-app-host/src/platform.rs")), "start") ?? "";
   assert.match(start, /^\{\s*ardia_app::telemetry_events::mark_main_entry\(\);/, "the Linux and Windows entry records main before any other app work, as boot::run does on macOS");
