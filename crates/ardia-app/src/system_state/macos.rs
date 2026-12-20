@@ -10,7 +10,6 @@ use crate::system_state::{MemoryPressure, SystemState};
 pub(crate) const CAN_FORCE_LOW_POWER: bool = true;
 
 const MACOS_PRESSURE_RELIEF_GOAL: usize = 16 << 20;
-const QOS_CLASS_UTILITY: c_uint = 0x11;
 const QOS_CLASS_BACKGROUND: c_uint = 0x09;
 
 static TRIM_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
@@ -219,9 +218,9 @@ unsafe extern "C" {
     static _dispatch_source_type_memorypressure: DispatchSourceType;
     fn dispatch_queue_attr_make_with_qos_class(
         attr: *const c_void,
-        qos_class: c_uint,
-        relative_priority: c_int,
-    ) -> *mut c_void;
+        qos: libc::qos_class_t,
+        relative_priority: i32,
+    ) -> *const c_void;
     fn dispatch_queue_create(label: *const c_char, attr: *const c_void) -> *mut c_void;
     fn dispatch_async_f(
         queue: *const DispatchQueue,
@@ -263,8 +262,13 @@ extern "C" fn refresh_memory_pressure_from_source(_context: *mut c_void) {
 }
 
 pub(crate) fn start_notifications() -> bool {
-    let utility_attr =
-        unsafe { dispatch_queue_attr_make_with_qos_class(std::ptr::null(), QOS_CLASS_UTILITY, 0) };
+    let utility_attr = unsafe {
+        dispatch_queue_attr_make_with_qos_class(
+            std::ptr::null(),
+            libc::qos_class_t::QOS_CLASS_UTILITY,
+            0,
+        )
+    };
     let queue = unsafe { dispatch_queue_create(c"com.ardia.system-state".as_ptr(), utility_attr) };
     if queue.is_null() {
         return false;

@@ -1567,6 +1567,7 @@ impl MetalRenderer {
             frame.spares.clear();
         }
         self.core_video_texture_cache = None;
+        self.release_idle_instance_ring();
         self.release_transient_targets(untracked);
         self.sprite_atlas.trim();
     }

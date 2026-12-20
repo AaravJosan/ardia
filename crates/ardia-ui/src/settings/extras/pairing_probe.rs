@@ -62,7 +62,7 @@ pub(super) fn ensure_password_app_pairing_probe<V: 'static>(
     cx.spawn(async move |view, cx| {
         let result = task.await;
         let finished_at = motion_clock::now();
-        let _ = cx.update(|cx| {
+        cx.update(|cx| {
             PAIRING_PROBE.with(|cell| {
                 let mut probe = cell.borrow_mut();
                 probe.value = Some(result);

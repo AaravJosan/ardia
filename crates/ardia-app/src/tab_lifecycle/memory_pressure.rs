@@ -362,7 +362,15 @@ impl AppCoordinator {
     }
 
     pub(super) fn run_memory_trim(&self) {
-        if super::pressure_budget::ui_interaction_active_now() {
+        let interaction_active = self
+            .bridge
+            .lock()
+            .lifecycle
+            .last_ui_interaction
+            .is_some_and(|at| {
+                at.elapsed() < Duration::from_millis(super::pressure_budget::INTERACTION_QUIET_MS)
+            });
+        if interaction_active {
             let guard = TrimPendingGuard(self.weak());
             self.later_under(
                 "ardia-memory-trim-defer",

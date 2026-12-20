@@ -1,5 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::system_state::MemoryPressure;
 
@@ -10,30 +9,6 @@ pub const INTERACTION_QUIET_MS: u64 = 350;
 pub const WARNING_MAX_DEFER_MS: u64 = 2_000;
 pub const CRITICAL_MAX_DEFER_MS: u64 = 1_000;
 pub const MAX_PENDING_SLICE_BATCH: usize = 64;
-
-static PROCESS_EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-static LAST_UI_INTERACTION_MS: AtomicU64 = AtomicU64::new(0);
-
-pub fn monotonic_ms() -> u64 {
-    let epoch = PROCESS_EPOCH.get_or_init(Instant::now);
-    u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-pub fn note_ui_interaction() {
-    LAST_UI_INTERACTION_MS.store(monotonic_ms().max(1), Ordering::Release);
-}
-
-pub fn last_ui_interaction_ms() -> Option<u64> {
-    let seen = LAST_UI_INTERACTION_MS.load(Ordering::Acquire);
-    (seen > 0).then_some(seen)
-}
-
-pub fn ui_interaction_active_now() -> bool {
-    let Some(seen) = last_ui_interaction_ms() else {
-        return false;
-    };
-    monotonic_ms().saturating_sub(seen) < INTERACTION_QUIET_MS
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PressureSlicePolicy {

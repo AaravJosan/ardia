@@ -722,6 +722,7 @@ pub struct LifecycleBook {
     last_pressure: MemoryPressure,
     footprint: FootprintWatch,
     memory_trim: MemoryTrimState,
+    last_ui_interaction: Option<Instant>,
     slept_at: HashMap<TabId, (Millis, Option<Consent>)>,
     reopened_soon: HashMap<TabId, (Millis, Option<Consent>)>,
     unused_ask_again_at: HashMap<TabId, Millis>,
@@ -1280,8 +1281,9 @@ impl AppCoordinator {
     }
 
     pub(crate) fn note_front_tab(&self, window: &WindowId, tab: &TabId) {
-        crate::tab_lifecycle::pressure_budget::note_ui_interaction();
-        self.bridge.lock().lifecycle.note_front(window, tab);
+        let mut bridge = self.bridge.lock();
+        bridge.lifecycle.last_ui_interaction = Some(Instant::now());
+        bridge.lifecycle.note_front(window, tab);
     }
 
     fn reload_recent_tabs(&self, launched_at: Millis) {

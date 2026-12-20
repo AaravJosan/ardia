@@ -1695,10 +1695,10 @@ pub(crate) mod tests {
     #[test]
     fn trim_cold_preserves_retained_page_icon_templates_and_evicts_stale_ones() {
         let now = Instant::now();
-        let svg = b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='#000'/></svg>";
-        let active_entry = prepare(svg).expect("template favicon");
-        let cold_entry = prepare(svg).expect("template favicon");
-        let literal_entry = prepare(svg).expect("template favicon");
+        let white_png = png(8, 8, |_, _| [255, 255, 255, 255]);
+        let active_entry = prepare(&white_png).expect("template favicon");
+        let cold_entry = prepare(&white_png).expect("template favicon");
+        let literal_entry = prepare(&white_png).expect("template favicon");
 
         let mut cache = IconCache::default();
         let kept_page_key = "default|https://active.example/";
