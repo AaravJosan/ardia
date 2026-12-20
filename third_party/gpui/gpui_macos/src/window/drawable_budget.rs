@@ -2,6 +2,7 @@ use std::time::Duration;
 
 pub(super) const PRESENT_RETRIES: u32 = 3;
 pub(super) const FRAME_DRAWABLE_WAIT: Duration = Duration::from_micros(1500);
+const COLD_DRAWABLE_WAIT: Duration = Duration::from_millis(17);
 
 pub(super) fn frame_drawable_wait(in_live_resize: bool, has_frame_driver: bool) -> Duration {
     if in_live_resize && has_frame_driver {
@@ -9,6 +10,29 @@ pub(super) fn frame_drawable_wait(in_live_resize: bool, has_frame_driver: bool) 
     } else {
         FRAME_DRAWABLE_WAIT
     }
+}
+
+pub(super) fn main_drawable_wait(live: bool, driver: bool, startup: bool, zoom: bool) -> Duration {
+    if !live && (zoom || (startup && !driver)) {
+        COLD_DRAWABLE_WAIT
+    } else {
+        frame_drawable_wait(live, driver)
+    }
+}
+
+#[cfg(any(test, kani))]
+fn check_waits(live: bool, driver: bool, startup: bool, zoom: bool) {
+    let main = main_drawable_wait(live, driver, startup, zoom).as_micros();
+    let groups = frame_drawable_wait(live, driver).as_micros();
+    assert_eq!(groups, if live && driver { 0 } else { 1500 });
+    assert_eq!(main > 1500, !live && (zoom || (startup && !driver)));
+    assert!(main == groups || main == 17_000);
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn cold_main_drawable_allowance() {
+    check_waits(kani::any(), kani::any(), kani::any(), kani::any());
 }
 
 pub(super) fn quantize_drawable_size(width: u32, height: u32) -> (u32, u32) {
@@ -130,6 +154,13 @@ fn drawable_resize_bounds() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_driverless_startup_and_native_zoom_can_outwait_the_frame_budget() {
+        for bits in 0..16 {
+            check_waits(bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+        }
+    }
 
     #[test]
     fn all_drawable_request_interleavings() {

@@ -591,7 +591,7 @@ impl ShownSurfaces {
 #[derive(Default)]
 pub(super) struct CompositedHost {
     pub(super) surfaces: ShownSurfaces,
-    deadline: Cell<Option<Instant>>,
+    deadline: Cell<Option<(Instant, bool)>>,
     layers: Vec<CompositedLayer>,
     preparations: u64,
     shown: u64,
@@ -599,10 +599,13 @@ pub(super) struct CompositedHost {
 }
 
 impl CompositedHost {
-    pub(super) fn set_deadline(&self, deadline: Instant, continuing_gesture: bool) {
+    pub(super) fn set_deadline(&self, deadline: Instant, continuing_gesture: bool, poll: bool) {
         let previous = self.deadline.get().filter(|_| continuing_gesture);
-        self.deadline
-            .set(Some(previous.map_or(deadline, |first| first.min(deadline))));
+        self.deadline.set(Some(
+            previous.map_or((deadline, poll), |(first, polling)| {
+                (first.min(deadline), polling || poll)
+            }),
+        ));
     }
 
     pub(super) fn is_idle(&self) -> bool {
@@ -677,10 +680,10 @@ impl CompositedHost {
         scale_factor: f64,
         window: Size<DevicePixels>,
     ) -> Vec<GroupLayer> {
-        let deadline = self
+        let (deadline, poll) = self
             .deadline
             .take()
-            .unwrap_or_else(|| Instant::now() + FRAME_DRAWABLE_WAIT);
+            .unwrap_or_else(|| (Instant::now() + FRAME_DRAWABLE_WAIT, false));
         self.preparations += 1;
         let preparation = self.preparations;
         groups
@@ -728,7 +731,7 @@ impl CompositedHost {
                     surface.acquisition.cancel_prefetch();
                     return None;
                 }
-                let request = surface.acquisition.request(layer)?;
+                let request = surface.acquisition.frame_request(layer, poll)?;
                 Some(GroupLayer {
                     group: PreparedGroup {
                         group: group.clone(),
@@ -871,11 +874,14 @@ mod tests {
         let host = CompositedHost::default();
         let first = Instant::now() + FRAME_DRAWABLE_WAIT;
         let next = first + FRAME_DRAWABLE_WAIT;
-        host.set_deadline(first, false);
-        host.set_deadline(next, true);
-        assert_eq!(host.deadline.get(), Some(first));
-        host.set_deadline(next, false);
-        assert_eq!(host.deadline.get(), Some(next));
+        host.set_deadline(first, false, false);
+        host.set_deadline(next, true, false);
+        assert_eq!(host.deadline.get(), Some((first, false)));
+        host.set_deadline(first, false, true);
+        host.set_deadline(next, true, false);
+        assert_eq!(host.deadline.get(), Some((first, true)));
+        host.set_deadline(next, false, false);
+        assert_eq!(host.deadline.get(), Some((next, false)));
     }
 
     fn scaled(x: f32, y: f32, width: f32, height: f32) -> Bounds<ScaledPixels> {

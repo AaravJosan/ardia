@@ -35,7 +35,7 @@ fn with_unlocked<S, L, R>(
     acquire(prepared)
 }
 
-use super::drawable_budget::{Slot, frame_drawable_wait};
+use super::drawable_budget::{Slot, frame_drawable_wait, main_drawable_wait};
 #[cfg(test)]
 use std::time::Duration;
 
@@ -55,6 +55,7 @@ type Mailbox<T> = Arc<(Mutex<Slot<Option<T>>>, Condvar)>;
 
 pub(super) struct Acquisition<T = Acquired> {
     mailbox: Mailbox<T>,
+    started: Cell<bool>,
     prefetched: Cell<Option<(Retained<CAMetalLayer>, Request<T>)>>,
 }
 
@@ -62,6 +63,7 @@ impl<T> Default for Acquisition<T> {
     fn default() -> Self {
         Self {
             mailbox: Default::default(),
+            started: Cell::new(false),
             prefetched: Cell::new(None),
         }
     }
@@ -135,7 +137,7 @@ impl Acquisition {
         }
     }
 
-    fn frame_request(&self, layer: &CAMetalLayer, poll: bool) -> Option<Request> {
+    pub(super) fn frame_request(&self, layer: &CAMetalLayer, poll: bool) -> Option<Request> {
         let request = self.request(layer)?;
         if poll && self.is_pending() {
             self.prefetched.set(Some((layer.retain(), request)));
@@ -210,11 +212,18 @@ pub(super) fn immediate(
             if !live {
                 acquisition.cancel_prefetch();
             }
-            let deadline = Instant::now() + frame_drawable_wait(live, true);
+            let now = Instant::now();
+            acquisition.started.set(true);
+            let deadline =
+                now + main_drawable_wait(live, true, false, state.zoom_drawable_size.is_some());
             let request = acquisition.frame_request(layer, live);
             let resize =
                 !live && state.pending_drawable_size.is_some() && state.commit_request.requested();
-            state.composited_groups.set_deadline(deadline, false);
+            state.composited_groups.set_deadline(
+                now + frame_drawable_wait(live, true),
+                false,
+                live,
+            );
             Some((request, deadline, resize))
         },
         |(request, deadline, resize)| Some((request.and_then(|r| r.drawable(deadline)), resize)),
@@ -250,18 +259,20 @@ const MAX_DEFERRED_DRAWABLES: usize = 3;
 pub(super) fn next_drawable(window_state: &Mutex<MacWindowState>) -> FrameDrawable {
     let (request, deadline) = {
         let state = window_state.lock();
-        let wait = frame_drawable_wait(
-            state.native_window().inLiveResize(),
-            state.request_frame_callback.is_some()
-                || state.in_frame_callback
-                || state.in_commit_frame,
-        );
-        let deadline = Instant::now() + wait;
+        let live = state.native_window().inLiveResize();
+        let driver = state.request_frame_callback.is_some()
+            || state.in_frame_callback
+            || state.in_commit_frame;
+        let now = Instant::now();
+        let startup = !state.drawable_acquisition.started.replace(true);
+        let wait = frame_drawable_wait(live, driver);
+        let deadline =
+            now + main_drawable_wait(live, driver, startup, state.zoom_drawable_size.is_some());
         let continuing_gesture = state.in_frame_callback
             && matches!(&state.frame_source, super::FrameSource::Metal(frames) if !frames.is_attached());
         state
             .composited_groups
-            .set_deadline(deadline, continuing_gesture);
+            .set_deadline(now + wait, continuing_gesture, wait.is_zero());
         if state.renderer.is_display_link_attached() {
             state.drawable_acquisition.cancel_prefetch();
             return FrameDrawable::Supplied;
