@@ -109,6 +109,15 @@ fn acquisition_budget() {
     frame_sequences::acquisition(kani::any(), kani::any(), kani::any(), kani::any());
 }
 
+#[path = "../../../third_party/gpui/gpui_apple/src/fast/ascii_tables.rs"]
+mod ascii_tables;
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn ascii_table_slots() {
+    ascii_tables::check::<3, 5>(kani::any());
+}
+
 #[path = "../../../third_party/gpui/gpui_apple/src/metal_renderer/transaction_wait.rs"]
 mod transaction_wait;
 
