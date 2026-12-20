@@ -46,6 +46,7 @@
 #include "ardia/linux/ac_linux_page_holes.h"
 #include "ardia/linux/ac_linux_page_media.h"
 #include "ardia/linux/ac_linux_page_shortcuts.h"
+#include "ardia/linux/ac_linux_profile_holds.h"
 #include "ardia/linux/ac_linux_search_engines.h"
 #include "ardia/linux/ac_linux_tab_sleep.h"
 #include "ardia/linux/ac_linux_wayland_host.h"
@@ -95,6 +96,8 @@
 #include "chrome/browser/lifetime/application_lifetime_desktop.h"
 #include "chrome/browser/lifetime/browser_shutdown.h"
 #include "chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h"
+#include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
+#include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_destroyer.h"
 #include "chrome/browser/profiles/profile_manager.h"
@@ -961,6 +964,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
     }
     wanted_keyboard_pages_.ForgetWindow(window_handle);
     ForgetWaylandHost(window_handle);
+    profile_holds_.ReleaseWindow(window_handle);
     attached_windows_.Detach(window_handle);
   }
 
@@ -1599,6 +1603,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
     }
     attached_windows_.Clear();
     automation_parents_.clear();
+    profile_holds_.ReleaseAll();
   }
 
   content::WebContents* FindTab(const std::string& key) const {
@@ -1626,6 +1631,19 @@ class LinuxAppHost : public BrowserCollectionObserver,
     return core_.FindOfferedInOffers(adopt);
   }
 
+  void HoldProfileForWindow(uint64_t window, Profile* profile) {
+    if (library_stopped_ || quit_committed_ || !profile ||
+        !attached_windows_.Contains(window) || profile->IsOffTheRecord() ||
+        profile->ShutdownStarted() || !g_browser_process ||
+        g_browser_process->IsShuttingDown()) {
+      return;
+    }
+    profile_holds_.Take(window, profile, [profile] {
+      return ScopedProfileKeepAlive::TryAcquire(
+          profile, ProfileKeepAliveOrigin::kBrowserWindow);
+    });
+  }
+
   Browser* NewPage(uint64_t parent, Profile* profile) {
     if (PrefService* prefs = profile->GetPrefs()) {
       if (prefs->FindPreference("helium.browser.rounded_frame")) {
@@ -1636,6 +1654,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
     if (!browser) {
       return nullptr;
     }
+    HoldProfileForWindow(parent, profile);
     HostedBrowser hosted;
     hosted.parent = parent;
     hosted.profile = profile;
@@ -1710,6 +1729,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
         }
       }
       current->second.parent = parent;
+      HoldProfileForWindow(parent, profile);
       return true;
     }
     const std::string source_profile_name =
@@ -2110,6 +2130,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
       placed_rect = *rect;
     }
     hosted.parent = parent;
+    HoldProfileForWindow(parent, browser->GetProfile());
     if (placed_rect) {
       hosted.place = *placed_rect;
     }
@@ -2694,6 +2715,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
   }
 
   void CloseBrowsersOfProfile(Profile* profile) {
+    profile_holds_.ReleaseProfile(profile);
     core_.CloseBrowsersOfProfile(
         profile, base::BindRepeating(&LinuxAppHost::ForceCloseBrowser,
                                      base::Unretained(this)));
@@ -3366,6 +3388,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
   base::CallbackListSubscription closing_all_browsers_subscription_;
 
   std::unique_ptr<ScopedKeepAlive> keep_alive_;
+  linux_app::ProfileHolds<Profile, ScopedProfileKeepAlive> profile_holds_;
   scoped_refptr<base::SingleThreadTaskRunner> ui_task_runner_;
   LinuxDisplayInfo display_info_;
   LinuxFdWatchRegistry fd_watches_;

@@ -421,7 +421,9 @@ Explicit window close and engine shutdown handle windows with no Browser attache
 Mac private windows retain empty Browsers because Chromium destroys a primary OTR profile after its last Browser
 closes. ArdiaCore posts explicit private profile release outside Browser destruction and cancels a pending release
 if the app reacquires that profile. Windows also defers its private-session teardown outside the Browser close
-callback. Linux and Windows retain empty Browsers that own a hosted window. Extension
+callback. Windows retains empty Browsers that own a hosted window (`Host::Keeps`). The Linux GPUI app host does not:
+each hosted Browser closes with its last tab, so `LinuxAppHost::HoldProfileForWindow` holds a `kBrowserWindow`
+`ScopedProfileKeepAlive` for every regular profile an attached window shows until that window detaches. Extension
 popup, badge and tab-strip colour lookups still need to handle those empty strips and regular Browsers closing
 asynchronously after their last tab leaves.
 

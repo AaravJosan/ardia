@@ -428,6 +428,16 @@ shared document names). The GPUI app keeps its documents in `${XDG_DATA_HOME:-~/
   Performance › Load profiles when opened and the `lazyProfiles` kill switch. Native reports what `ProfileRegistry` has
   loaded through the `profiles.loaded` call, and a later load through the event of the same name, to every window. An
   engine without the call answers `ERR_UNKNOWN_CALL`, and every profile loads at launch.
+- **A window keeps the profile it shows loaded.** The GPUI app host makes one hidden Chromium `Browser` per tab and
+  its `g_ardia_keeps_window_without_tabs` hook (`KeepsBrowser`) is false, so the `Browser` closes with its tab. Its
+  `kBrowserWindow` keep-alive was then the profile's last, and Chromium's `DestroyProfileOnBrowserClose` unloaded the
+  profile and stopped its extension service workers, native-messaging ones included. `NewPage`, a tab moved whole into a
+  window and `tab.show` call `HoldProfileForWindow` (`ac_linux_app_host.cc`), which takes one
+  `ScopedProfileKeepAlive::TryAcquire(profile, kBrowserWindow)` per attached window and regular profile
+  (`ProfileHolds`, `ac_linux_profile_holds.h`). It takes none for private, shutting-down or hidden-parent
+  (automation) windows, or once the host is stopping or a quit is committed. `DetachWindow` releases that window's
+  holds, `DetachAllWindows` (stop, failed start) all of them, and `CloseBrowsersOfProfile` the profile's. Test:
+  `engine/ardiacore-linux/tests/test_profile_holds.py`.
 - **Unloading idle profiles.** Settings › Advanced › Performance › Unload inactive profiles works as on macOS: the
   shared `state/profiles/profileUnloading.ts` calls `profiles.unloadIdle` for a profile no window shows. Only the
   window holding the tab-policy lock runs it (`startLinuxTabPolicies` in `hostPolicies.ts`), and only when the host
