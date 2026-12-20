@@ -1,3 +1,4 @@
+import type { Powder } from "./powder.ts";
 import { LakePose, piece } from "./lake-pose.ts";
 import type { Lake } from "./lake.ts";
 import { CAMERA_HEIGHT, type Framing } from "./layout.ts";
@@ -22,6 +23,24 @@ const rocks = [
   [0.066, 0.973, 0.055, 0.032, -0.34],
   [0.102, 0.96, 0.032, 0.019, 0.21],
 ];
+const knitted = "#ac3142";
+const snowman = [
+  piece([11, 9, 10], [0, 4, 0], "#e4effd"),
+  piece([9, 11, 8], [0, 4, 0], snow),
+  piece([8, 7, 8], [0, 12, 0], snow),
+  piece([9, 2, 9], [0, 8.9, 0], "#237985"),
+  piece([2, 5, 1], [2, 7, -4.9], "#318893"),
+  piece([1.6, 1.4, 3.4], [0, 11.4, -5], "#f08c2a"),
+  piece([1.2, 1.5, 0.6], [2, 13, -4], "#28314c"),
+  piece([1.2, 1.5, 0.6], [-2, 13, -4], "#28314c"),
+];
+const cap = [
+  piece([9, 2, 9], [0, 0, 0], knitted),
+  piece([7, 3, 7], [0, 2, 0], "#d2424a"),
+  piece([3, 3, 3], [0, 4.5, 0], snow),
+];
+const twig = [piece([1, 6.5, 1], [0, 0, 0], "#593f38")];
+
 const plumage = "#394661";
 const body = [piece([2.6, 2, 8], [0, 0, 0], plumage)];
 const wings = [-1, 1].map((sign) => ({
@@ -36,8 +55,11 @@ const birdParts = wings.reduce((total, wing) => total + wing.arm.length + wing.t
 type Outcrop = { root: Lake; yaw: number; pitch: number; roll: number; parts: ReturnType<typeof piece>[] };
 
 export class PolarLandscape {
+  private readonly ledges: number[] = [];
+  private hat = -1;
   private readonly outcrops: Outcrop[] = [];
   private readonly flock: Lake;
+  private readonly bank?: Lake;
   private readonly count: number;
   private terrain?: Float32Array;
 
@@ -87,6 +109,10 @@ export class PolarLandscape {
         });
       }
     }
+    const bank = mobs.groundPoint(width * (phone ? 0.54 : 0.68), (horizon + 0.052) * height);
+    if (bank) {
+      this.bank = { ...bank, rx: 0, rz: 0, unit: bank.unit * Math.min(height / 590, width / 340) };
+    }
     const depth = 13;
     const unit = (2 * tangent * depth) / height;
     const altitude = (0.5 - (phone ? 0.44 : 0.37)) * unit * height;
@@ -98,11 +124,13 @@ export class PolarLandscape {
       rz: depth * 0.09,
       unit: unit * Math.min(height / 600, width / 420),
     };
-    this.count = this.outcrops.reduce((count, group) => count + group.parts.length, altitudes.length * birdParts);
+    this.count = this.outcrops.reduce((count, group) => count + group.parts.length, altitudes.length * birdParts)
+      + (this.bank ? snowman.length + cap.length + 2 * twig.length : 0);
   }
 
-  draw(mobs: Mobs, cursor: number, time: number) {
+  draw(mobs: Mobs, cursor: number, time: number, powder?: Powder) {
     if (cursor + this.count > MOB_PART_LIMIT) return cursor;
+    const base = cursor;
     if (this.terrain) {
       mobs.data.set(this.terrain, cursor * MOB_FLOATS);
       cursor += this.terrain.length / MOB_FLOATS;
@@ -110,11 +138,25 @@ export class PolarLandscape {
       const start = cursor;
       for (const { root, yaw, pitch, roll, parts } of this.outcrops) {
         const pose = new LakePose(mobs, cursor, root, root.unit / MOB_PX);
+        this.ledges.push(cursor - base + 2);
         pose.at(0, 0, yaw).draw(parts, 0, 0, 0, 0, pitch, roll);
+        cursor = pose.cursor;
+      }
+      if (this.bank) {
+        const pose = new LakePose(mobs, cursor, this.bank, this.bank.unit / MOB_PX).at(0, 0, 0.38);
+        pose.draw(snowman, 0, 0, 0);
+        this.hat = pose.cursor - base + 1;
+        pose.draw(cap, 0, 15.5, 0, 0, 0, -0.18);
+        pose.draw(twig, 7, 8, 0, 0, 0, -0.72);
+        pose.draw(twig, -7, 7, 0, 0, 0, 1.12);
         cursor = pose.cursor;
       }
       this.terrain = mobs.data.slice(start * MOB_FLOATS, cursor * MOB_FLOATS);
       this.outcrops.length = 0;
+    }
+    if (powder) {
+      for (let i = 0; i < this.ledges.length; i++) powder.surface(`bank${i}`, base + this.ledges[i]);
+      if (this.hat >= 0) powder.surface("hat", base + this.hat);
     }
     for (let i = 0; i < altitudes.length; i++) {
       const phase = 0.24 * time - 0.32 * i;

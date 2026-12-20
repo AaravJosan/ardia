@@ -1,3 +1,4 @@
+import type { Powder } from "./powder.ts";
 import type { Lake } from "./lake.ts";
 import { LakePose, piece } from "./lake-pose.ts";
 import { MOB_PART_LIMIT, MOB_PX, type Mobs } from "./mobs.ts";
@@ -240,7 +241,7 @@ export function huntAt(time: number, sunkAt = Infinity) {
 const spray = [piece([1.7, 2.4, 1.7], [0, 0, 0], "#e5faff")];
 const droplets = 10;
 
-export function drawIceberg(mobs: Mobs, cursor: number, lake: Lake, time: number, hunt = huntAt(time)) {
+export function drawIceberg(mobs: Mobs, cursor: number, lake: Lake, time: number, hunt = huntAt(time), powder?: Powder) {
   if (cursor + count + droplets > MOB_PART_LIMIT) return cursor;
   const { swimming, surfacing, tilt, impact, breach, cruise, caught, sealVelocity, orcaVelocity, t } = hunt;
   const phase = (2 * Math.PI * (time % period)) / period;
@@ -248,6 +249,8 @@ export function drawIceberg(mobs: Mobs, cursor: number, lake: Lake, time: number
   const pose = new LakePose(mobs, cursor, lake, scale);
   const bob = Math.sin(phase * 3) * 0.43;
   pose.at(0.28, 0.42);
+  const sliding = Math.abs(tilt) > 0.38;
+  powder?.surface("floe", pose.cursor + 4, sliding);
   pose.draw(floe, 0, bob + 6 * impact + 3.4 * hunt.inverted, 0, 0, 0, tilt);
 
   const skew = (lake.skew ?? 0) * lake.rz;
@@ -265,6 +268,7 @@ export function drawIceberg(mobs: Mobs, cursor: number, lake: Lake, time: number
     const c = Math.cos(bank);
     const s = Math.sin(bank);
     pose.at(...hunt.seal, turn * bearing);
+    powder?.surface("seal", pose.cursor, sliding || swimming > 0.1 || caught > 0);
     pose.draw(seal, 0, height, 0, 0, 0, bank);
     const look = 0.23 + swimming * 1.16 + (1 - swimming) * 0.51 * Math.sin(phase * 2);
     pose.draw(face, -8.2 * c - 4.4 * s, height + 4.4 * c - 8.2 * s, -0.7, look, -0.12 * breath, bank * 0.45);

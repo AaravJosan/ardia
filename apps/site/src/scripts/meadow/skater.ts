@@ -1,3 +1,4 @@
+import type { Powder } from "./powder.ts";
 import type { Lake } from "./lake.ts";
 import { LakePose, piece } from "./lake-pose.ts";
 import { MOB_CONTACTS, MOB_FLOATS, MOB_PART_LIMIT, MOB_PX, type Mobs } from "./mobs.ts";
@@ -207,7 +208,7 @@ function skateDirection(time: number, lake: Lake, u: number, v: number, angle: n
   return { travel: Math.atan2(vx, vz), bank: Math.tanh(3 * bank) };
 }
 
-export function drawSkater(mobs: Mobs, cursor: number, lake: Lake, time: number, jump = 0, night = 0) {
+export function drawSkater(mobs: Mobs, cursor: number, lake: Lake, time: number, jump = 0, night = 0, powder?: Powder, falling = false) {
   if (cursor + partCount > MOB_PART_LIMIT) return cursor;
   const opening = time < openingLength;
   const { beatTime, angle, edge, bend, late, spins } = routine(time - openingLength);
@@ -232,6 +233,7 @@ export function drawSkater(mobs: Mobs, cursor: number, lake: Lake, time: number,
   const lean = -0.29 * bank + 0.06 * push + 0.21 * wink * beat + 0.28 * curl;
   const pitch = 0.24 * slide + 0.32 * stretch - 0.28 * curl;
   const pose = new LakePose(mobs, cursor, lake, scale).at(u, v, yaw);
+  powder?.surface("deer", pose.cursor, falling || lift > 0.4 || Math.abs(lean) > 0.42);
   pose.draw(body, 0, hip, 0, 0, pitch, lean);
   const headX = -10 * Math.sin(lean);
   const headY = hip + 10 * Math.cos(lean) - 8.3 * Math.sin(pitch);

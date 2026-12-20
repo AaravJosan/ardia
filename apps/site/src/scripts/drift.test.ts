@@ -31,3 +31,61 @@ test("sustained snowfall stays bounded and stops redrawing the full ridge", () =
   assert.equal(drift.path(), full);
   for (let i = 0; i <= 84; i++) assert.ok(drift.height(i) >= 0 && drift.height(i) < driftBase);
 });
+
+test("the loaded center slips first, sheds both shoulders and retains a local crust at every frame rate", () => {
+  for (const fps of [24, 30, 60, 120]) {
+    const drift = new SnowDrift();
+    const drops: number[] = [];
+    const shed = (fraction: number, height: number, amount: number) => {
+      assert.ok(height > 0 && height < driftBase);
+      assert.ok(Number.isInteger(amount) && amount >= 1 && amount <= 5);
+      drops.push(Math.round(fraction * 84));
+    };
+    for (let cycle = 0; cycle < 3; cycle++) {
+      for (let i = 38; i <= 46; i++) {
+        for (let n = 0; n < 10; n++) drift.land(i / 84, -20, 1, 3);
+      }
+      drift.land(0.25, -20, 1, 1);
+      const side = drift.height(21);
+      const full = drift.height(42);
+      const initial = drift.path();
+      drift.step(0, shed);
+      assert.equal(drift.path(), initial);
+      drift.step(0.18, shed);
+      assert.equal(drops.length, 1);
+      assert.ok(drift.height(42) < full);
+      assert.notEqual(drift.path(), initial);
+      for (let frame = 0; frame < fps * 2; frame++) drift.step(1 / fps, shed);
+      const [center] = drops;
+      assert.deepEqual(drops, [center, center - 4, center + 4]);
+      assert.ok(drift.height(center) > 0 && drift.height(center) < 2);
+      assert.equal(drift.height(21), side);
+      drops.length = 0;
+      drift.path();
+      drift.step(3, shed);
+      assert.equal(drift.changed, false);
+    }
+  }
+});
+
+test("intermittent snow and heavy snow both eventually dislodge and reload the drift", () => {
+  for (const rate of [2, 20]) {
+    const drift = new SnowDrift();
+    let seed = 60;
+    let first = Infinity;
+    let last = 0;
+    for (let frame = 0; frame < 600 * 60 / rate; frame++) {
+      if (frame % (60 / rate) === 0) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        drift.land(seed / 2 ** 32, -20, 1, 2);
+      }
+      drift.step(1 / 60, () => {
+        first = Math.min(first, frame / 60);
+        last = frame / 60;
+      });
+    }
+    assert.ok(first >= 120 / rate && first <= 240 / rate);
+    assert.ok(last > first + 5);
+    for (let i = 0; i <= 84; i++) assert.ok(drift.height(i) >= 0 && drift.height(i) < driftBase);
+  }
+});

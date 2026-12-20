@@ -1,3 +1,4 @@
+import type { Powder } from "./powder.ts";
 import { box, type KeepOut, MOB_CONTACTS, MOB_FLOATS, MOB_PART_LIMIT, MOB_PX, type Mobs } from "./mobs.ts";
 
 const LID = 1;
@@ -32,12 +33,14 @@ for (const side of [-1, 1]) {
   parcel.push(box([3.5, 2.8, 2.8], [-6, 9, 0], [6 + side * 2.5, 4, 0], honey, LID));
 }
 
+const boughs: number[] = [];
 const fir = [box([3, 9, 3], [0, 4, 0], [0, 0, 0], "#785042")];
 for (let layer = 0; layer < 5; layer++) {
   const width = 19 - layer * 3.6;
   const y = 6 + layer * 4.5;
   const needles = ["#254c4a", "#346159", "#2e5c54", "#407060", "#568174"][layer];
   fir.push(box([width, 4, width], [0, y, 0], [0, 0, 0], needles));
+  if (layer % 2 === 0) boughs.push(fir.length);
   fir.push(box([width + 0.6, 1.8, width + 0.6], [0, y + 2.1, 0], [0, 0, 0], snow));
   if (layer === 4) break;
   const sideBranch = layer % 2 ? -1 : 1;
@@ -79,7 +82,7 @@ export class HolidayProp {
     return this.progress !== this.target;
   }
 
-  draw(mobs: Mobs, cursor: number, project: Project, dt: number, reduced: boolean) {
+  draw(mobs: Mobs, cursor: number, project: Project, dt: number, reduced: boolean, powder?: Powder) {
     const { left, right, bottom, top } = this.bounds;
     const center = (left + right) / 2;
     if (this.anchor === undefined) this.anchor = mobs.groundPoint(center, bottom);
@@ -101,6 +104,9 @@ export class HolidayProp {
     if (mobs.contactCount < MOB_CONTACTS) {
       mobs.contacts.set([x, z, scale * MOB_PX * (this.tree ? 18 : 13), 1], mobs.contactCount++ * 4);
     }
+    if (powder && this.tree) {
+      for (const layer of boughs) powder.surface(`fir${layer}`, cursor + layer, this.moving);
+    } else powder?.surface("gift", cursor + 3, this.progress > 0.04);
     return cursor + this.count;
   }
 

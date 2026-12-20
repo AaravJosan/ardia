@@ -109,24 +109,21 @@ const jsonLd = [
   <main id="main" class="almanac">
     <section class="masthead" aria-labelledby="notes-title">
       <SeasonBackdrop />
-      <div class="wrap mast-grid">
-        <div class="mast-copy">
-          <h1 class="poster title" id="notes-title">
-            <span class="visually-hidden">Ardia release notes: </span>What’s <br />new
-          </h1>
-          <p class="lede">
-            Browse {stable.length} stable releases, newest first. Include nightly builds to see what’s in testing.
-          </p>
-        </div>
+      <div class="wrap mast-copy">
+        <h1 class="poster title" id="notes-title">
+          <span class="visually-hidden">Ardia release notes: </span>What’s new
+        </h1>
         <a class="newest" href={`#${latest.version}`}>
-          <span class="poster newest-version">{latest.version}</span>
-          <span class="newest-headline">{latest.headline}</span>
+          Latest release {latest.version}
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 2v12m-5-5 5 5 5-5" />
+          </svg>
         </a>
       </div>
       <span id="masthead-end" aria-hidden="true"></span>
     </section>
 
-    <div class="log paint" data-paint="daylong">
+    <div class="log paint edge" data-paint="daylong">
       <div class="wrap layout">
         <nav class="index" aria-label="Releases">
           <div class="index-head">
@@ -241,87 +238,46 @@ const jsonLd = [
 
 <style>
   .masthead {
-    --sky-top: #bccfd9;
-    --sky-mid: #e1e4dc;
-    --sky-low: #f7e5c2;
     position: relative;
     overflow: hidden;
-    padding: clamp(36px, 6vw, 88px) 0 clamp(72px, 9vw, 128px);
-    background-color: var(--sky-mid);
-    background-image: var(--impasto-soft), linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 46%, var(--sky-low) 100%);
-    background-size: 640px, 100% 100%;
-    background-blend-mode: soft-light, normal;
-  }
-  .mast-grid {
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    column-gap: var(--gutter);
-    align-items: end;
+    padding: clamp(52px, 7vw, 100px) 0 clamp(86px, 11vw, 158px);
+    background: var(--paper);
   }
   .mast-copy {
-    grid-column: 1 / span 7;
     position: relative;
-    z-index: 1;
-  }
-  .mast-copy::before {
-    content: "";
-    position: absolute;
-    inset: -16% -16% -25% -38%;
-    z-index: -1;
-    mask-image: linear-gradient(black 78%, transparent);
-    background: radial-gradient(ellipse at 44% 61%, rgb(255 248 229 / 82%) 8%, rgb(255 248 229 / 62%) 44%, transparent 72%);
-    pointer-events: none;
   }
   .title {
-    font-size: var(--t-mega);
+    font-size: clamp(2.5rem, 8.6vw, 8.25rem);
     margin-left: -0.04em;
-  }
-  .lede {
-    margin-top: clamp(20px, 2.4vw, 32px);
-    max-width: 24em;
-    font-size: var(--t-lede);
     color: var(--ink);
   }
   .newest {
-    grid-column: 8 / -1;
-    align-self: end;
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
+    display: inline-flex;
+    align-items: center;
     gap: 10px;
-    padding: 20px 22px 22px;
-    border-radius: 14px 22px 12px 24px / 20px 12px 24px 14px;
-    background-color: #fbf6e9;
-    background-image: var(--impasto-soft);
-    background-size: 480px;
-    background-blend-mode: soft-light;
-    box-shadow:
-      0 1px 2px rgb(22 25 26 / 0.12),
-      0 22px 40px -26px rgb(22 25 26 / 0.5);
-    color: var(--ink);
+    margin-top: clamp(18px, 2vw, 28px);
+    min-height: 42px;
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--paper);
     text-decoration: none;
-    rotate: -1deg;
-    transition:
-      rotate 300ms var(--ease-out),
-      translate 300ms var(--ease-out);
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1.2;
   }
   @media (hover: hover) {
     .newest:hover {
-      rotate: 0deg;
-      translate: 0 -2px;
+      background: var(--ink-2);
     }
   }
-  .newest-version {
-    font-size: clamp(3rem, 2rem + 3vw, 5.4rem);
-    font-variant-numeric: tabular-nums;
-  }
-  .newest-headline {
-    font-size: clamp(1.15rem, 1rem + 0.5vw, 1.45rem);
-    line-height: 1.2;
-    letter-spacing: -0.01em;
-    text-wrap: balance;
+  @media (prefers-reduced-motion: no-preference) {
+    .newest svg {
+      transition: translate 180ms var(--ease-out);
+    }
+    .newest:is(:hover, :focus-visible) svg {
+      translate: 0 2px;
+    }
   }
   .log {
     padding: clamp(48px, 7vw, 104px) 0 var(--section);
@@ -367,7 +323,8 @@ const jsonLd = [
     display: inline-flex;
     align-items: center;
     min-height: 30px;
-    padding: 0 10px;
+    padding: 0 8px;
+    white-space: nowrap;
     color: var(--ink-2);
     cursor: pointer;
     user-select: none;
@@ -713,14 +670,6 @@ const jsonLd = [
   }
 
   @media (max-width: 900px) {
-    .mast-copy {
-      max-width: 28em;
-      grid-column: 1 / -1;
-    }
-    .newest {
-      grid-column: 1 / span 10;
-      margin-top: 36px;
-    }
     .index,
     .entries {
       grid-column: 1 / -1;
@@ -783,15 +732,8 @@ const jsonLd = [
   }
 
   @media (max-width: 640px) {
-    .masthead {
-      padding-bottom: 76px;
-    }
     .title {
-      font-size: clamp(4rem, 23vw, 7rem);
-    }
-    .newest {
-      grid-column: 1 / -1;
-      rotate: -0.6deg;
+      font-size: 11.2vw;
     }
     .folded .headline a {
       grid-template-columns: 1fr;

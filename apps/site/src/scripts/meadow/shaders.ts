@@ -1384,6 +1384,11 @@ const PARTICLE_VS = `${HEADER}
 layout(location = 0) in vec4 aPlace;
 layout(location = 1) in vec4 aColor;
 layout(location = 2) in float aKind;
+uniform mat4 uViewProj;
+uniform vec3 uSky;
+uniform vec3 uKey;
+uniform vec3 uLightDir;
+uniform float uNight;
 uniform vec2 uResolution;
 out vec4 vColor;
 out float vKind;
@@ -1391,6 +1396,16 @@ out float vAngle;
 void main() {
   vColor = aColor;
   vKind = aKind;
+  if (aKind > 2.5) {
+    gl_Position = uViewProj * vec4(aPlace.xyz, 1.0);
+    gl_PointSize = aPlace.w;
+    vAngle = aColor.x + aColor.y * 0.5;
+    float glint = pow(max(dot(normalize(aPlace.xyz), uLightDir), 0.0), 12.0);
+    vec3 snow = mix(vec3(0.94, 0.97, 1.0), vec3(0.51, 0.64, 0.88), uNight);
+    vec3 tint = snow * 0.8 + uSky * 0.19 + uKey * (0.16 + glint * 0.26);
+    vColor = vec4(sqrt(tint), aColor.a * (1.0 - 0.28 * smoothstep(0.62, 1.0, aColor.z)));
+    return;
+  }
   vAngle = aPlace.w;
   gl_Position = vec4(aPlace.x / uResolution.x * 2.0 - 1.0, 1.0 - aPlace.y / uResolution.y * 2.0, 0.0, 1.0);
   gl_PointSize = aPlace.z;
@@ -1411,6 +1426,19 @@ void main() {
     return;
   }
   vec2 r = mat2(cos(vAngle), sin(vAngle), -sin(vAngle), cos(vAngle)) * q;
+  if (vKind > 3.5) {
+    float edge = min(length(r + vec2(0.26, -0.06)) - 0.54, length(r - vec2(0.29, 0.04)) - 0.49);
+    float alpha = vColor.a * (1.0 - smoothstep(-0.14, 0.1, edge));
+    vec3 shade = mix(vec3(1.04), vec3(0.68, 0.76, 0.93), smoothstep(-0.2, 0.62, q.y + edge * 0.42));
+    outColor = vec4(vColor.rgb * shade * alpha, alpha);
+    return;
+  }
+  if (vKind > 2.5) {
+    float distance = length(r * vec2(1.0, 1.3 + 0.26 * sin(vAngle)));
+    float alpha = vColor.a * (1.0 - smoothstep(0.32, 0.97, distance));
+    outColor = vec4(vColor.rgb * alpha, alpha);
+    return;
+  }
   if (vKind > 1.5) {
     float edge = max(abs(r.x), abs(r.y));
     float puff = (1.0 - smoothstep(0.64, 0.7, edge)) * vColor.a;

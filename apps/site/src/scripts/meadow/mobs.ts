@@ -21,6 +21,7 @@ const ARM_B = 5;
 const SPIDER_LEG = 6;
 const WING = 7;
 const EYE = 8;
+const CROWN = 9;
 
 const IDLE = 0;
 const WALK = 1;
@@ -203,7 +204,7 @@ function emperor(chick: boolean) {
       box([7.2, 4.6, 6.5], [0, neck - 2, 1.1], [0, 0, 0], chick ? bib : "#ffda84"),
       box([4.8, 2.6, 4], [0, 3, -5], [0, 0, 0], back),
       box([7.3, 6.6, 7], head, [0, 2, 0], crown, HEAD),
-      box([5.6, 1.7, 5.8], head, [0, 5.5, 0], crown, HEAD),
+      box([5.6, 1.7, 5.8], head, [0, 5.5, 0], crown, CROWN),
       box([2.5, 1.7, chick ? 2.6 : 4.5], head, [0, 1.4, chick ? 4.2 : 5.3], crown, HEAD),
       box([2.3, 0.8, chick ? 2.4 : 4.3], head, [0, 0.5, chick ? 4.2 : 5.3], chick ? "#526178" : "#ff9144", HEAD),
       ...[-1, 1].flatMap((side) => [
@@ -560,7 +561,21 @@ export interface Footprint {
   top: number;
 }
 
+class PenguinParts {
+  start = -1;
+  crown = -1;
+  end = -1;
+  shake = 0;
+
+  reset() {
+    this.start = this.crown = this.end = -1;
+  }
+}
+
 export class Mobs {
+  readonly adultParts = new PenguinParts();
+  readonly chickParts = new PenguinParts();
+  readonly walkerParts = new PenguinParts();
   readonly data = new Float32Array(MOB_PART_LIMIT * MOB_FLOATS);
   readonly contacts = new Float32Array(MOB_CONTACTS * 4);
   readonly shadow = new Float32Array(2);
@@ -670,7 +685,15 @@ export class Mobs {
     if (this.winter && !this.reduced) this.snowProbe = probe;
   }
 
+  setSnowShake(adult: number, chick: number, walker = 0) {
+    if (!this.winter || this.reduced) return;
+    this.adultParts.shake = Math.max(-1, Math.min(1, adult));
+    this.chickParts.shake = Math.max(-1, Math.min(1, chick));
+    this.walkerParts.shake = Math.max(-1, Math.min(1, walker));
+  }
+
   get familyMoving() {
+    if (this.adultParts.shake || this.chickParts.shake || this.walkerParts.shake) return true;
     if (!this.home || this.daylight === undefined) return false;
     return this.dip > 0 || this.feed > 0 || this.mobs.some((mob) => mob.placed &&
       (mob.mode === WALK || mob.gait > 0.02 || mob.fallAge < RESUME_AT || Math.abs(angleDelta(mob.yaw, mob.faceTo)) > 0.02));
@@ -864,6 +887,9 @@ export class Mobs {
 
   fill(keyDir: ArrayLike<number>, keyStrength: number) {
     const { data, contacts } = this;
+    this.adultParts.reset();
+    this.chickParts.reset();
+    this.walkerParts.reset();
     let cursor = 0;
     let contactCount = 0;
     const castSize = this.mobs.length + (this.walker ? 1 : 0);
@@ -873,6 +899,8 @@ export class Mobs {
       const fade = mob.presence * mob.blink;
       if (fade <= 0.002) continue;
       const kind = mob.kind;
+      const penguin = mob === this.walker ? this.walkerParts
+        : kind === EMPEROR ? this.adultParts : kind === CHICK ? this.chickParts : undefined;
       const family = this.winter && mob !== this.walker && this.home && this.daylight !== undefined;
       const mother = family && kind === EMPEROR;
       const sleep = family ? this.sleep * (1 - mob.gait) : 0;
@@ -883,6 +911,12 @@ export class Mobs {
       const falling = mob.fallAge < RESUME_AT;
       const fall = falling ? smooth(0, FALL_SECONDS, mob.fallAge) * (1 - smooth(RISE_AT, RESUME_AT, mob.fallAge)) : 0;
       const bend = mother ? (1.11 * this.dip + 0.42 * this.feed) * (1 - mob.gait) : 0;
+      if (penguin) {
+        penguin.start = cursor;
+        penguin.end = cursor + parts.length;
+      }
+      const shake = penguin && !falling ? penguin.shake * (1 - 0.75 * sleep) * (1 - 0.6 * bend) : 0;
+      const shrug = Math.abs(shake);
       const angle = falling ? fall * Math.PI * 0.5 : bend;
       const sin = angle ? Math.sin(angle) : 0;
       const cos = angle ? Math.cos(angle) : 1;
@@ -906,15 +940,19 @@ export class Mobs {
         let yaw = 0;
         let pitch = 0;
         let roll = 0;
-        if (part.role === HEAD || part.role === EYE) {
-          pitch = head * (1 - fall) - 0.86 * fall;
-          yaw = mob.headYaw * (1 - fall);
+        if (part.role === HEAD || part.role === EYE || part.role === CROWN) {
+          if (part.role === CROWN && penguin) penguin.crown = cursor;
+          pitch = head * (1 - fall) - 0.86 * fall - 0.18 * shrug;
+          yaw = mob.headYaw * (1 - fall) + 0.68 * shake;
+          roll = -0.3 * shake;
         } else if (part.role === LEG_A) pitch = swing;
         else if (part.role === LEG_B) pitch = -swing * drag;
         else if (part.role === ARM_A) pitch = armA;
         else if (part.role === ARM_B) pitch = armB;
-        else if (part.role === WING) roll = part.side * flipper;
-        else if (part.role === SPIDER_LEG) {
+        else if (part.role === WING) {
+          roll = part.side * (flipper + 0.91 * shrug) + 0.22 * shake;
+          pitch = -0.32 * shrug;
+        } else if (part.role === SPIDER_LEG) {
           const stride = mob.phase + part.leg * Math.PI * 0.5 + (part.side > 0 ? 0 : Math.PI);
           yaw = -part.side * (0.65 - part.leg * 0.43 + Math.sin(stride) * 0.28 * mob.gait);
           roll = -part.side * (0.42 - Math.max(0, Math.cos(stride)) * 0.3 * mob.gait);
@@ -925,7 +963,7 @@ export class Mobs {
         data[o + 2] = mob.yaw;
         data[o + 3] = lift;
         data[o + 4] = (upright * part.pivot[0] - lean * part.pivot[1]) * scale;
-        const py = upright * part.pivot[1] + lean * part.pivot[0];
+        const py = upright * part.pivot[1] + lean * part.pivot[0] + (part.role === WING ? 1.1 * shrug : 0);
         const pz = part.pivot[2];
         if (angle && part.role !== LEG_A && part.role !== LEG_B) {
           const toes = falling ? 4.95 : 1;
@@ -942,7 +980,7 @@ export class Mobs {
         data[o + 10] = part.offset[2] * scale;
         data[o + 11] = pitch;
         data[o + 12] = part.size[0] * scale;
-        data[o + 13] = part.size[1] * scale * (part.role === EYE ? 1 - 0.85 * sleep : 1);
+        data[o + 13] = part.size[1] * scale * (part.role === EYE ? 1 - 0.85 * Math.max(sleep, shrug) : 1);
         data[o + 14] = part.size[2] * scale;
         data[o + 15] = roll + waddle;
         data[o + 16] = part.color[0];

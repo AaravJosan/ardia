@@ -54,7 +54,6 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
       </picture>
     </noscript>
     <canvas class="meadow-canvas" data-meadow-canvas></canvas>
-    <canvas class="snow" data-snow></canvas>
   </div>
 
   <div class="wrap hero-grid">
@@ -129,8 +128,7 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
   }
   .hero-poster,
   .hero-poster img,
-  .meadow-canvas,
-  .snow {
+  .meadow-canvas {
     position: absolute;
     inset: 0;
     width: 100%;

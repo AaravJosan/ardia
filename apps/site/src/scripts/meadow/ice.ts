@@ -1,3 +1,4 @@
+import type { Powder } from "./powder.ts";
 import type { Lake } from "./lake.ts";
 import { LakePose, piece } from "./lake-pose.ts";
 import { MOB_FLOATS, MOB_PART_LIMIT, MOB_PX, type Mobs } from "./mobs.ts";
@@ -52,9 +53,9 @@ export class LakeIce {
     if (++this.hits === 5) this.brokenAt = this.time;
   }
 
-  draw(mobs: Mobs, cursor: number, lake: Lake, night: number) {
+  draw(mobs: Mobs, cursor: number, lake: Lake, night: number, powder?: Powder) {
     const age = this.age;
-    const end = drawSkater(mobs, cursor, lake, this.skateTime, this.jump, night);
+    const end = drawSkater(mobs, cursor, lake, this.skateTime, this.jump, night, powder, this.opening > 0.12);
     if (age >= freezeTime || end === cursor) return end;
     const height = lake.skaterHeight ?? lake.rx * 0.64;
     const fall = Math.min(1, Math.max(0, (age - 0.35) / 0.58));

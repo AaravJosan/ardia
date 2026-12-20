@@ -32,6 +32,7 @@ import { PARTICLE_STRIDE, Particles } from "./particles";
 import { SHADERS } from "./shaders";
 import { PolarLandscape } from "./polar-landscape";
 import { Wanderer } from "./wanderer";
+import type { Snowfall } from "./snow";
 import { SnowSurface } from "./snow-surface";
 import { WetPaint } from "./smear";
 import { terrainIndices, terrainInset } from "./terrain";
@@ -43,6 +44,7 @@ export interface MeadowOptions {
   onFirstFrame: () => void;
   winter?: boolean;
   hunt?: BayHunt;
+  flakes?: Snowfall;
   contained?: boolean;
   opening?: [from: number, to: number];
   creeperCharge?: boolean;
@@ -236,6 +238,10 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   const snow = options.winter ? new SnowSurface() : null;
   const wet = snow ? null : new WetPaint(SMEAR_COLUMNS, SMEAR_ROWS);
   const particles = new Particles();
+  const flakes = options.flakes;
+  const ledge = flakes && hero.querySelector<SVGSVGElement>("[data-drift]");
+  const cap = ledge?.querySelector("path");
+  const spill = ledge?.querySelector("[data-spill]");
   const pointer = { x: 0, y: 0, active: false, touch: false, downX: 0, downY: 0, downAt: 0, down: false, drag: null as Body | null, lastX: 0, lastY: 0 };
   const windOn = !reducedMotion;
   const look = { x: 0, y: 0, settled: true };
@@ -349,6 +355,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __meadowMobs: mobs,
+      __meadowFlakes: flakes,
       __meadowHunt: chase,
       __meadowIce: ice,
       __meadowScaler: scaler,
@@ -428,7 +435,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     gl.bindVertexArray(particleVao);
     const particleBuffer = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, particleBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, particles.data.byteLength, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, Math.max(particles.data.byteLength, flakes?.data.byteLength ?? 0), gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 4, gl.FLOAT, false, PARTICLE_STRIDE, 0);
     gl.enableVertexAttribArray(1);
@@ -630,6 +637,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
     const paint = createTexture(gl, paintWidth, paintHeight);
     const paintFramebuffer = createFramebuffer(gl, [paint]);
+    if (flakes) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     targets = { width: paintWidth, height: paintHeight, sceneColor, sceneFlow, depth, sceneFramebuffer, paint, paintFramebuffer };
     mistTable = createFloatTable(paintWidth, paintHeight, gl.R32F, 1);
@@ -1168,6 +1176,16 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       .float("uTime", windTime);
   };
 
+  const drawParticles = (g: Gpu, data: Float32Array, count: number) => {
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindVertexArray(g.particleVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, g.particleBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, (count * PARTICLE_STRIDE) / 4);
+    gl.drawArrays(gl.POINTS, 0, count);
+    gl.disable(gl.BLEND);
+  };
+
   const render = (now: number, dt: number, busy: boolean) => {
     if (!gpu || !targets) return;
     const g = gpu;
@@ -1269,11 +1287,17 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       if (lake) mobs.setDaylight(p, light.night, lakeTime);
       mobs.step(motion, light.night);
       walker?.step(mobs, motion);
+      const powder = flakes?.powder;
+      powder?.begin(mobs, motion);
       mobParts = Math.min(MOB_PART_LIMIT, mobs.fill(light.keyDir, Math.max(light.keyColor[0], light.keyColor[1], light.keyColor[2])));
-      if (lake) mobParts = ice.draw(mobs, mobParts, lake, light.night);
-      if (bay && hunt) mobParts = drawIceberg(mobs, mobParts, bay, chase.time, hunt);
-      if (landscape) mobParts = landscape.draw(mobs, mobParts, lakeTime);
-      for (const prop of holiday) mobParts = prop.draw(mobs, mobParts, project, dt, reducedMotion);
+      powder?.surface("adult", mobs.adultParts.crown);
+      powder?.surface("chick", mobs.chickParts.crown);
+      powder?.surface("walker", mobs.walkerParts.crown);
+      if (lake) mobParts = ice.draw(mobs, mobParts, lake, light.night, powder);
+      if (bay && hunt) mobParts = drawIceberg(mobs, mobParts, bay, chase.time, hunt, powder);
+      if (landscape) mobParts = landscape.draw(mobs, mobParts, lakeTime, powder);
+      for (const prop of holiday) mobParts = prop.draw(mobs, mobParts, project, dt, reducedMotion, powder);
+      if (flakes) mobParts = flakes.powder.coat(mobs, mobParts, flakes.intensity);
     }
     let creeperParts = 0;
     if (charge) {
@@ -1480,7 +1504,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, charge.data, 0, creeperParts * MOB_FLOATS);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, MOB_CUBE_VERTICES, creeperParts);
     }
-    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+    if (!flakes) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
     gl.disable(gl.DEPTH_TEST);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.paintFramebuffer);
@@ -1493,6 +1517,30 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       .vec2("uTexel", 1 / t.width, 1 / t.height)
       .float("uRadius", 2.3 * (t.width / cssWidth));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (flakes && particleProgram) {
+      const count = flakes.step(dt, framing, {
+        view: viewProj, inverse: inverseViewProj, eye, project, lake, bay,
+        width: cssWidth, height: cssHeight, scale: t.width / cssWidth,
+      });
+      if (flakes.powder.spill) spill?.setAttribute("d", flakes.powder.spill);
+      else if (spill?.hasAttribute("d")) spill.removeAttribute("d");
+      if (flakes.drift.changed) cap?.setAttribute("d", flakes.drift.path());
+      if (count) {
+        gl.depthMask(false);
+        gl.enable(gl.DEPTH_TEST);
+        particleProgram.use()
+          .mat4("uViewProj", viewProj)
+          .vec3("uSky", light.skyLow)
+          .vec3("uKey", light.keyColor)
+          .vec3("uLightDir", light.keyDir)
+          .float("uNight", light.night);
+        drawParticles(g, flakes.data, count);
+        gl.disable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.bindVertexArray(g.emptyVao);
+      }
+    }
+    if (flakes) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
     captureProbe(now, t);
 
     const cells = ensureCellTable(dpr);
@@ -1550,14 +1598,8 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     if (!reducedMotion && paintReveal >= 0.8 && particleProgram) {
       const count = particles.fill(dpr, light.night, fireflyShade);
       if (count > 0) {
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        gl.bindVertexArray(g.particleVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, g.particleBuffer);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, particles.data, 0, (count * PARTICLE_STRIDE) / 4);
         particleProgram.use().vec2("uResolution", width, height);
-        gl.drawArrays(gl.POINTS, 0, count);
-        gl.disable(gl.BLEND);
+        drawParticles(g, particles.data, count);
       }
     }
     clock.stop();
@@ -1771,6 +1813,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       if (pendingDrag.pointerId === event.pointerId && Math.hypot(x - pointer.downX, y - pointer.downY) >= DRAG_THRESHOLD_PX) commitDrag(x, y);
       return;
     }
+    if (inside && !event.buttons && event.isPrimary && !isBlocked(event.target)) flakes?.stir(x, y, event.timeStamp);
     if (snow && pointer.down) {
       if (!(event.buttons & 1)) pointer.down = false;
       if (pointer.down && !isBlocked(event.target) && !isCopy(event.target)) pressSnow(x, y);
@@ -2005,6 +2048,11 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     const heroHeight = canvas.offsetHeight;
     if (!textBlock || heroHeight <= 0) return;
     tones.measure();
+    if (flakes && ledge) {
+      const box = ledge.getBoundingClientRect();
+      const origin = canvas.getBoundingClientRect();
+      flakes.ledge(box.left - origin.left, box.top - origin.top, box.width, ledge.parentElement?.offsetHeight ?? 0);
+    }
     const lines = [...hero.querySelectorAll<HTMLElement>(".hero-title .line > span")].filter((element) => !!element.offsetParent).map(untransformedBox);
     if (lines.length) {
       titleVeil.left = Math.min(...lines.map((box) => box.left));
@@ -2069,6 +2117,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   document.addEventListener("visibilitychange", onVisibility);
   resizeObserver.observe(canvas);
   if (textBlock) resizeObserver.observe(textBlock);
+  if (ledge) resizeObserver.observe(ledge);
   observeVisibility();
   const onSurprise = (event: Event) => {
     if (!(event.target instanceof Element && event.target.closest("[data-surprise]"))) return;
@@ -2129,6 +2178,8 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       document.removeEventListener("visibilitychange", onVisibility);
       for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
       delete hero.dataset.brushing;
+      cap?.removeAttribute("d");
+      spill?.removeAttribute("d");
       snow?.dispose(gl);
       charge?.dispose();
       tones.reset();

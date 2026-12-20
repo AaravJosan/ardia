@@ -21,6 +21,7 @@ test("the skyline, rocks and flying petrels leave the valley and header clear", 
     for (let frame = 0; frame < 120; frame++) {
       const end = landscape.draw(mobs, 0, frame * 0.25);
       assert.ok(end <= 94);
+      let snowman = 0;
       let rocks = 0;
       let ice = 0;
       const birds = new Set<number>();
@@ -33,6 +34,9 @@ test("the skyline, rocks and flying petrels leave the valley and header clear", 
         if (v > 0) {
           assert.ok(u > 0 && u < 0.96 && v < 0.58);
           birds.add(x);
+        } else if (Math.abs(u - (aspect < 0.9 ? 0.08 : 0.36)) < 0.01) {
+          assert.ok(v > -0.42 && v < -0.07);
+          snowman++;
         } else if (u < 0) {
           assert.ok(u < -0.65 && v < -0.8);
           rocks++;
@@ -41,6 +45,7 @@ test("the skyline, rocks and flying petrels leave the valley and header clear", 
           ice++;
         }
       }
+      assert.equal(snowman, 13);
       assert.equal(birds.size, 3);
       assert.equal(rocks > 0, aspect >= 0.9);
       assert.ok(ice > 0);
