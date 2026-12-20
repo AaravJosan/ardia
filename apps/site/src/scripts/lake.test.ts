@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drawIceberg } from "./meadow/iceberg.ts";
-import { lakeContact, placeBay, placeLake } from "./meadow/lake.ts";
+import { lakeContact, lakeDistance, placeBay, placeLake } from "./meadow/lake.ts";
 import { CAMERA_HEIGHT, winterFraming } from "./meadow/layout.ts";
-import { lookFrom, multiply, perspective, transformPoint, type Vec3 } from "./meadow/matrix.ts";
+import { invert, lookFrom, multiply, perspective, transformPoint, type Vec3 } from "./meadow/matrix.ts";
 import { MOB_PART_LIMIT, Mobs } from "./meadow/mobs.ts";
 import { Wanderer } from "./meadow/wanderer.ts";
 import { PolarLandscape } from "./meadow/polar-landscape.ts";
@@ -37,7 +37,7 @@ test("winter wildlife fits the foreground with room for both Christmas controls"
       for (let i = 0; i <= 360; i++) {
         const z = walker.start + (walker.end - walker.start) * i / 360;
         const x = walker.xAt(z);
-        assert.ok(Math.hypot((x - lake.x - (z - lake.z) * (lake.skew ?? 0)) / lake.rx, (z - lake.z) / lake.rz) > 1.05);
+        assert.ok(lakeDistance(lake, x, z) > 1.05);
       }
       walker.step(mobs, 2);
       const birds = mobs.fill([0, 1, 0], 1);
@@ -97,5 +97,24 @@ test("the skating pond sits under the download buttons with clearance for a jump
       assert.ok(edge > -1);
       assert.ok((1 - v) * height / 2 > bottom + 8, `antler clearance at ${width} × ${height}`);
     }
+  }
+});
+
+test("the frozen lake spans the left field between the distant bank and the penguin family", () => {
+  for (const [width, height] of [[914, 802], [1240, 820], [1920, 1080]]) {
+    const aspect = width / height;
+    const frame = winterFraming(aspect);
+    const mobs = new Mobs(true, true);
+    mobs.layout(frame, aspect, width, height);
+    const lake = placeLake(mobs, width, height, false);
+    assert.ok(lake);
+    const eye: Vec3 = [0, CAMERA_HEIGHT, 0];
+    const inverse = invert(multiply(perspective(frame.verticalFov, aspect, 0.2, 40000), lookFrom(eye, 0, frame.pitch)));
+    const contact = (x: number, y: number) => lakeContact(lake, eye, transformPoint(inverse, x * 2 - 1, 1 - y * 2, -1));
+    for (const y of [0.60, 0.64, 0.70, 0.76]) {
+      for (const x of [0.01, 0.12, 0.22, 0.36, 0.40]) assert.ok(contact(x, y), `${width} at ${x}, ${y}`);
+      assert.equal(contact(0.5, y), null);
+    }
+    assert.equal(contact(0.16, 0.88), null);
   }
 });

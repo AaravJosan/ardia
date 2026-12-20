@@ -6,8 +6,8 @@ interface Props {
   main?: boolean;
 }
 const { location, main = false } = Astro.props;
-const email = `mailto:?subject=${encodeURIComponent("Ardia for Mac")}&body=${encodeURIComponent(
-  `Here’s the link to download Ardia for Mac. ${sentLink("email")}`,
+const email = `mailto:?subject=${encodeURIComponent("Ardia")}&body=${encodeURIComponent(
+  `Here’s the link to download Ardia. ${sentLink("email")}`,
 )}`;
 ---
 

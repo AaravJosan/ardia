@@ -1,5 +1,5 @@
 import { CAMERA_HEIGHT, type Framing, GRASS_FAR, HEIGHT_MIN, HEIGHT_RANGE, TERRAIN_FAR, TERRAIN_NEAR, TERRAIN_SLOPE, TERRAIN_WIDTH } from "./layout.ts";
-import type { Lake } from "./lake.ts";
+import { farBankDepth, lakeDistance, type Lake } from "./lake.ts";
 import { lookFrom, multiply, perspective } from "./matrix.ts";
 
 export const MOB_FLOATS = 24;
@@ -20,6 +20,7 @@ const ARM_A = 4;
 const ARM_B = 5;
 const SPIDER_LEG = 6;
 const WING = 7;
+const EYE = 8;
 
 const IDLE = 0;
 const WALK = 1;
@@ -209,8 +210,8 @@ function emperor(chick: boolean) {
         box([3.2, 1.8, 5.4], [side * 2.4, 2.7, 0], [0, -1.6, 1.6], "#31384a", side > 0 ? LEG_A : LEG_B),
         box([1.8, neck * 0.63, 4], [side * 4.7, neck - 2, 0], [0, -neck * 0.29, 0], chick ? "#7a879f" : "#1e2a41", WING),
         box([1.3, 4.4, 4.3], head, [side * 3.4, 0, chick ? 1.4 : -1.2], chick ? "#fffaf3" : "#ffb339", HEAD),
-        box([1.5, 1.5, 1.5], head, [side * 3.3, 2.5, 2.9], chick ? "#fffaf3" : "#b3bdd1", HEAD),
-        box([1.4, 1.3, 1.4], head, [side * 3.5, 2.4, 3.1], "#080f20", HEAD),
+        box([1.5, 1.5, 1.5], head, [side * 3.3, 2.5, 2.9], chick ? "#fffaf3" : "#b3bdd1", EYE),
+        box([1.4, 1.3, 1.4], head, [side * 3.5, 2.4, 3.1], "#080f20", EYE),
       ]),
     ],
   });
@@ -218,6 +219,13 @@ function emperor(chick: boolean) {
 
 const EMPEROR = emperor(false);
 const CHICK = emperor(true);
+const CATCH = [
+  ...EMPEROR.parts,
+  box([8, 2.4, 2.3], [0, 17, 0.7], [0, 0.2, 7.6], "#72c2d8", HEAD),
+  box([7.5, 0.9, 2.4], [0, 17, 0.7], [0, -0.7, 7.6], "#eef7fb", HEAD),
+  box([2.6, 3.6, 1.3], [0, 17, 0.7], [-4.7, 0.3, 7.6], "#de8660", HEAD),
+  box([1.1, 1.1, 2.6], [0, 17, 0.7], [2.9, 0.6, 7.6], "#102333", HEAD),
+];
 const COLONY: [Kind, boolean][] = [
   [EMPEROR, true],
   [CHICK, true],
@@ -593,6 +601,12 @@ export class Mobs {
   private bay?: Lake;
   private walker?: Mob;
   private walkerScale = 1;
+  private home?: { x: number; z: number };
+  private daylight?: number;
+  private fish = 0;
+  private dip = 0;
+  private feed = 0;
+  private sleep = 0;
   private snowProbe?: (x: number, z: number) => boolean;
 
   constructor(reduced: boolean, winter = false) {
@@ -631,6 +645,8 @@ export class Mobs {
   setLake(lake: Lake | null) {
     if (!this.winter) return;
     this.lake = lake ?? undefined;
+    const [x, y] = (this.width <= 820 ? PHONE_PAIR : NEAR_PAIR).adult;
+    this.home = lake && !this.reduced ? this.groundPoint(this.width * x, this.height * y) ?? undefined : undefined;
     this.stale = true;
   }
 
@@ -640,8 +656,24 @@ export class Mobs {
     this.stale = true;
   }
 
+  setDaylight(p: number, night: number, seconds: number) {
+    if (!this.winter || this.reduced) return;
+    this.daylight = p;
+    this.sleep = smooth(0.2, 0.84, night);
+    const nod = Math.sin(seconds * 4.4);
+    this.feed = smooth(0.8, 0.84, p) * (1 - smooth(0.915, 0.945, p)) * (0.87 + 0.13 * nod);
+    this.dip = smooth(0.265, 0.287, p) * (1 - smooth(0.293, 0.315, p));
+    this.fish = smooth(0.285, 0.295, p) * (1 - smooth(0.355, 0.37, p));
+  }
+
   setSnowProbe(probe: (x: number, z: number) => boolean) {
     if (this.winter && !this.reduced) this.snowProbe = probe;
+  }
+
+  get familyMoving() {
+    if (!this.home || this.daylight === undefined) return false;
+    return this.dip > 0 || this.feed > 0 || this.mobs.some((mob) => mob.placed &&
+      (mob.mode === WALK || mob.gait > 0.02 || mob.fallAge < RESUME_AT || Math.abs(angleDelta(mob.yaw, mob.faceTo)) > 0.02));
   }
 
   get walkerStopped() {
@@ -705,9 +737,14 @@ export class Mobs {
     const v = (z - lake.z) / lake.rz;
     const dx = (tx - x - (tz - z) * skew) / lake.rx;
     const dz = (tz - z) / lake.rz;
+    if (skew) {
+      const scale = Math.max(z, tz) / lake.z;
+      return Math.max(v, v + dz) >= -1.13 && Math.min(z, tz) <= lake.z * (1 + farBankDepth * 1.13)
+        && Math.min(u, u + dx) <= scale * 1.13 && Math.max(u, u + dx) >= -scale * 1.13;
+    }
     const lengthSquared = dx * dx + dz * dz;
     const t = lengthSquared ? clamp01(-(u * dx + v * dz) / lengthSquared) : 0;
-    return (u + dx * t) ** 2 + (v + dz * t) ** 2 <= (lake.skew ? 1.13 ** 2 : 1.04);
+    return (u + dx * t) ** 2 + (v + dz * t) ** 2 <= 1.04;
   }
 
   setKeepOut(boxes: KeepOut[], column: KeepOut | null) {
@@ -734,7 +771,7 @@ export class Mobs {
 
   step(dt: number, night: number) {
     if (!this.laidOut) return;
-    this.time += dt;
+    if (!this.reduced) this.time += dt;
     if (this.walker && this.walker.fallAge < REARM_AT) this.walker.fallAge += dt;
     this.budget = SEARCH_BUDGET;
     this.unsettled = 0;
@@ -767,9 +804,62 @@ export class Mobs {
         mob.fallAge += dt;
         if (mob.fallAge < RESUME_AT) continue;
       }
-      this.behave(mob, dt);
+      if (this.lake && this.home && this.daylight !== undefined) this.tendFamily(mob, this.lake, this.home, this.daylight, dt);
+      else this.behave(mob, dt);
     }
     this.searchFrames = this.unsettled > 0 ? this.searchFrames + 1 : 0;
+  }
+
+  private tendFamily(mob: Mob, lake: Lake, home: { x: number; z: number }, p: number, dt: number) {
+    const chick = mob.kind === CHICK;
+    const adultSize = MOB_PX * EMPEROR.scale * this.sizeAt(EMPEROR, home.z);
+    const chickSize = MOB_PX * CHICK.scale * this.sizeAt(CHICK, home.z);
+    const phone = !lake.skew;
+    const fishing = p > (chick ? 0.15 : 0.12) && p < (chick ? 0.36 : 0.38);
+    const holeZ = lake.z - (phone ? 0 : 0.94 * lake.rz);
+    const holeX = lake.x + (lake.skew ?? 0) * (holeZ - lake.z) - (phone ? 0.94 * lake.rx : 0);
+    const stride = this.sizeAt(EMPEROR, holeZ) * EMPEROR.scale * MOB_PX;
+    const huddle = (13 * adultSize + 5 * chickSize) * (1 - 0.47 * this.sleep);
+    const wander = smooth(0.46, 0.55, p) * (1 - smooth(0.63, 0.72, p));
+    let x = home.x + (chick ? huddle : 0) + adultSize * wander * (chick ? 22 : 11);
+    let z = home.z + 0.1 * wander;
+    if (fishing) {
+      x = holeX - (phone ? 17 : 12) * stride;
+      z = holeZ - (phone ? 4 : 13) * stride;
+      if (chick) {
+        x += (phone ? -8 : 22) * stride;
+        z -= (phone ? 24 : 13) * stride;
+      }
+    }
+    const dx = x - mob.x;
+    const dz = z - mob.z;
+    const distance = Math.hypot(dx, dz);
+    const partner = this.mobs[chick ? 0 : 1];
+    const towardPartner = Math.atan2(partner.x - mob.x, partner.z - mob.z);
+    const facing = fishing && !chick && p < 0.312 ? Math.atan2(holeX - mob.x, holeZ - mob.z) : towardPartner;
+    mob.mode = distance > mob.kind.stride * (mob.mode === WALK ? 0.004 : 0.015) ? WALK : IDLE;
+    mob.faceTo = mob.mode === WALK ? Math.atan2(dx, dz) : facing;
+    const response = 1 - Math.exp(-dt * 9);
+    const turn = angleDelta(mob.yaw, mob.faceTo);
+    mob.yaw += Math.sign(turn) * Math.min(Math.abs(turn) * response, 3.8 * dt);
+    const speed = mob.kind.speed * 1.65;
+    const alignment = mob.mode === WALK ? Math.max(0, Math.cos(turn)) : 1;
+    const step = Math.min(distance * response, dt * speed * alignment);
+    const moving = step > 1e-7 && !this.trip(mob, mob.kind.scale * this.sizeAt(mob.kind, mob.z));
+    if (moving) {
+      mob.x += dx * step / distance;
+      mob.z += dz * step / distance;
+      mob.phase += step / mob.kind.stride * Math.PI * 2;
+    }
+    const pace = moving ? step / (speed * dt) : 0;
+    mob.gait += (pace - mob.gait) * response;
+    const bank = lakeDistance(lake, mob.x, mob.z);
+    mob.lift = (lake.y - this.ground(mob.x, mob.z)) * (1 - smooth(1.015, 1.13, bank)) / this.sizeAt(mob.kind, mob.z);
+    const head = chick ? -0.26 - this.feed * 0.42 : 0.1 + this.feed * 0.23 + this.dip * 0.56 - this.fish * 0.35;
+    const glance = head + 0.05 * (1 - this.sleep) * Math.sin(this.time * 3 + mob.quirk);
+    mob.head += (glance * (1 - mob.gait) - mob.head) * response;
+    const yaw = (chick ? -1 : 1) * (this.sleep * 1.65 + wander * 0.45 * Math.sin(this.time));
+    mob.headYaw += (yaw - mob.headYaw) * response;
   }
 
   fill(keyDir: ArrayLike<number>, keyStrength: number) {
@@ -783,21 +873,26 @@ export class Mobs {
       const fade = mob.presence * mob.blink;
       if (fade <= 0.002) continue;
       const kind = mob.kind;
-      if (cursor + kind.parts.length > MOB_PART_LIMIT) break;
+      const family = this.winter && mob !== this.walker && this.home && this.daylight !== undefined;
+      const mother = family && kind === EMPEROR;
+      const sleep = family ? this.sleep * (1 - mob.gait) : 0;
+      const parts = mother && this.fish > 0 && mob.gait < 0.2 && mob.fallAge > RESUME_AT ? CATCH : kind.parts;
+      if (cursor + parts.length > MOB_PART_LIMIT) break;
       const size = mob === this.walker ? this.walkerScale / kind.scale : this.sizeAt(kind, mob.z);
       const scale = kind.scale * size * (1 + 0.07 * mob.swell);
       const falling = mob.fallAge < RESUME_AT;
       const fall = falling ? smooth(0, FALL_SECONDS, mob.fallAge) * (1 - smooth(RISE_AT, RESUME_AT, mob.fallAge)) : 0;
-      const angle = fall * Math.PI * 0.5;
-      const sin = falling ? Math.sin(angle) : 0;
-      const cos = falling ? Math.cos(angle) : 1;
+      const bend = mother ? (1.11 * this.dip + 0.42 * this.feed) * (1 - mob.gait) : 0;
+      const angle = falling ? fall * Math.PI * 0.5 : bend;
+      const sin = angle ? Math.sin(angle) : 0;
+      const cos = angle ? Math.cos(angle) : 1;
       const gait = mob.gait * (falling ? 1 - smooth(0, 0.1, mob.fallAge) : smooth(RESUME_AT, RESUME_AT + 0.12, mob.fallAge));
       const swing = Math.sin(mob.phase) * gait * kind.swing * mob.gaitScale;
       const drag = kind.temper === "zombie" ? 0.55 : 1;
       const rise = kind.night ? -(1 - mob.presence) * kind.height * size * 0.45 : 0;
       const lift = (mob.lift + Math.abs(Math.cos(mob.phase)) * gait * kind.bob) * size + rise;
       const chew = mob.act === "graze" ? Math.sin(this.time * (6 + mob.quirk * 3) + index) * 0.05 * smooth(0.4, 0.8, mob.head) : 0;
-      const head = mob.head + chew;
+      const head = mob.head + chew + sleep * 0.85;
       const sway = kind.temper === "zombie" ? Math.sin(this.time * (1.4 + mob.quirk) + index) * 0.08 : 0;
       const armA = kind.armBase - swing * kind.armSwing + sway;
       const armB = kind.armBase + swing * kind.armSwing - sway;
@@ -805,13 +900,13 @@ export class Mobs {
       const waddle = this.winter ? swing * 0.24 : 0;
       const lean = waddle ? Math.sin(waddle) : 0;
       const upright = waddle ? Math.cos(waddle) : 1;
-      const flipper = this.winter ? 0.18 + fall * 0.96 + 0.35 * Math.abs(swing) + 0.07 * Math.sin(this.time * 2 + index) : mob.flap;
-      for (let p = 0; p < kind.parts.length; p++) {
-        const part = kind.parts[p];
+      const flipper = this.winter ? 0.18 + fall * 0.96 + 0.35 * Math.abs(swing) + 0.07 * (1 - sleep) * Math.sin(this.time * 2 + index) : mob.flap;
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
         let yaw = 0;
         let pitch = 0;
         let roll = 0;
-        if (part.role === HEAD) {
+        if (part.role === HEAD || part.role === EYE) {
           pitch = head * (1 - fall) - 0.86 * fall;
           yaw = mob.headYaw * (1 - fall);
         } else if (part.role === LEG_A) pitch = swing;
@@ -832,8 +927,8 @@ export class Mobs {
         data[o + 4] = (upright * part.pivot[0] - lean * part.pivot[1]) * scale;
         const py = upright * part.pivot[1] + lean * part.pivot[0];
         const pz = part.pivot[2];
-        if (falling && part.role !== LEG_A && part.role !== LEG_B) {
-          const toes = 4.95;
+        if (angle && part.role !== LEG_A && part.role !== LEG_B) {
+          const toes = falling ? 4.95 : 1;
           data[o + 5] = (cos * py - sin * (pz - toes)) * scale;
           data[o + 6] = (sin * py + cos * (pz - toes) + toes) * scale;
           pitch += angle;
@@ -847,13 +942,13 @@ export class Mobs {
         data[o + 10] = part.offset[2] * scale;
         data[o + 11] = pitch;
         data[o + 12] = part.size[0] * scale;
-        data[o + 13] = part.size[1] * scale;
+        data[o + 13] = part.size[1] * scale * (part.role === EYE ? 1 - 0.85 * sleep : 1);
         data[o + 14] = part.size[2] * scale;
         data[o + 15] = roll + waddle;
         data[o + 16] = part.color[0];
         data[o + 17] = part.color[1];
         data[o + 18] = part.color[2];
-        data[o + 19] = fade;
+        data[o + 19] = p >= kind.parts.length ? fade * this.fish : fade;
         data[o + 20] = part.glow;
         data[o + 21] = index * 7.13 + p * 1.37;
         data[o + 22] = flash;
@@ -999,9 +1094,10 @@ export class Mobs {
   private valid(kind: Kind, x: number, z: number, self: Mob, crowd: boolean) {
     if (z < kind.near * (this.narrow ? NARROW_NEAR : 1) || z > MARCH_LIMIT * 0.8) return false;
     if (this.winter && z >= MEADOW_EDGE) return false;
-    if (this.onIce(x, z) || !this.frame(kind, x, z)) return false;
+    const followsShore = !crowd && this.home && this.daylight !== undefined;
+    if ((!followsShore && this.onIce(x, z)) || !this.frame(kind, x, z)) return false;
     const { left, right, top, bottom } = this.rect;
-    if (this.winter && this.width > 820 && (right > this.width * 0.29 || bottom < this.height * 0.84)) return false;
+    if (!followsShore && this.winter && this.width > 820 && (right > this.width * 0.29 || bottom < this.height * 0.84)) return false;
     if (left < this.width * 0.015 || right > this.width * 0.985 || bottom > this.height * 0.96 || top < this.height * 0.02) return false;
     for (const area of this.keepOut) {
       if (right > area.left - KEEP_OUT_PAD && left < area.right + KEEP_OUT_PAD && bottom > area.top - KEEP_OUT_PAD && top < area.bottom + KEEP_OUT_PAD) return false;

@@ -2,10 +2,11 @@ import { mountChristmas } from "../christmas";
 import { onSeason } from "../siteSeason";
 import { resetSunrise, startSunrise } from "./clock";
 import { cycleAt, SUNRISE_FROM } from "./cycle";
+import { BayHunt } from "./iceberg";
 import { createMeadow } from "./scene";
 import { snowfall } from "./snow";
 
-function boot(hero: HTMLElement, winter: boolean, reducedMotion: boolean) {
+function boot(hero: HTMLElement, winter: boolean, reducedMotion: boolean, hunt: BayHunt) {
   const canvas = hero.querySelector<HTMLCanvasElement>("[data-meadow-canvas]");
   const fallback = () => hero.dispatchEvent(new Event("meadow:failed"));
   if (!canvas || !("WebGL2RenderingContext" in window)) {
@@ -20,6 +21,7 @@ function boot(hero: HTMLElement, winter: boolean, reducedMotion: boolean) {
       canvas,
       hero,
       winter,
+      hunt,
       opening: winter ? [SUNRISE_FROM, cycleAt(0.15)] : undefined,
       reducedMotion,
       restWhenUnfocused: true,
@@ -53,6 +55,7 @@ function boot(hero: HTMLElement, winter: boolean, reducedMotion: boolean) {
 }
 
 function init(hero: HTMLElement) {
+  const hunt = new BayHunt();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const canvas = hero.querySelector<HTMLCanvasElement>("[data-snow]");
   let flakes: ReturnType<typeof snowfall> | undefined;
@@ -63,7 +66,7 @@ function init(hero: HTMLElement) {
 
   function start() {
     scene?.dispose();
-    scene = boot(hero, Boolean(winter), motion.matches);
+    scene = boot(hero, Boolean(winter), motion.matches, hunt);
     if (canvas && intensity && !motion.matches) flakes ??= snowfall(hero, canvas);
     flakes?.setIntensity(motion.matches ? 0 : intensity);
   }

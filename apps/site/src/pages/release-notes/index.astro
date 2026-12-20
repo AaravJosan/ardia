@@ -1,18 +1,15 @@
 ---
 import { breadcrumbs } from "../../data/jsonLd";
 import { base, homeUrl } from "../../data/site";
-import { Picture } from "astro:assets";
+import SeasonBackdrop from "../../components/SeasonBackdrop.astro";
 import Base from "../../layouts/Base.astro";
 import Header from "../../components/Header.astro";
 import Footer from "../../components/Footer.astro";
-import DownloadButton from "../../components/DownloadButton.astro";
 import SendToMac from "../../components/SendToMac.astro";
 import NotesBody from "../../components/NotesBody.astro";
 import { NIGHTLY } from "../../data/release";
 import { KEYS } from "../../scripts/storage";
 import { isoDate, releasePath, releases as loadReleases } from "../../data/releaseNotes";
-import hills from "../../assets/paint/hills.png";
-import sun from "../../assets/paint/sun.png";
 
 const OPEN_COUNT = 6;
 const placeInChannel = new Map<string, number>();
@@ -111,6 +108,7 @@ const jsonLd = [
   <Header home={`${base}/`} current="notes" />
   <main id="main" class="almanac">
     <section class="masthead" aria-labelledby="notes-title">
+      <SeasonBackdrop />
       <div class="wrap mast-grid">
         <div class="mast-copy">
           <h1 class="poster title" id="notes-title">
@@ -124,21 +122,8 @@ const jsonLd = [
           <span class="poster newest-version">{latest.version}</span>
           <span class="newest-headline">{latest.headline}</span>
         </a>
-        <div class="mast-art" aria-hidden="true">
-          <Picture class="mast-sun" src={sun} alt="" formats={["avif"]} fallbackFormat="webp" widths={[120, 200]} sizes="100px" loading="eager" />
-          <Picture
-            class="mast-hills"
-            src={hills}
-            alt=""
-            formats={["avif"]}
-            fallbackFormat="webp"
-            widths={[320, 520]}
-            sizes="(max-width: 640px) 46vw, 300px"
-            loading="eager"
-          />
-        </div>
       </div>
-      <span class="grass" id="masthead-end" aria-hidden="true"></span>
+      <span id="masthead-end" aria-hidden="true"></span>
     </section>
 
     <div class="log paint" data-paint="daylong">
@@ -246,8 +231,7 @@ const jsonLd = [
     <section class="end paint edge" data-paint="sundown" aria-labelledby="end-title">
       <div class="wrap end-inner">
         <h2 class="poster end-title" id="end-title">Ardia from day one.</h2>
-        <p class="end-line">Download Ardia for Mac and try it yourself.</p>
-        <DownloadButton location="release_notes" class="not-phone sun-btn" />
+        <a href={`${base}/downloads/`} class="btn not-phone sun-btn">Download Ardia</a>
         <SendToMac location="release_notes" main />
       </div>
     </section>
@@ -280,6 +264,15 @@ const jsonLd = [
     position: relative;
     z-index: 1;
   }
+  .mast-copy::before {
+    content: "";
+    position: absolute;
+    inset: -16% -16% -25% -38%;
+    z-index: -1;
+    mask-image: linear-gradient(black 78%, transparent);
+    background: radial-gradient(ellipse at 44% 61%, rgb(255 248 229 / 82%) 8%, rgb(255 248 229 / 62%) 44%, transparent 72%);
+    pointer-events: none;
+  }
   .title {
     font-size: var(--t-mega);
     margin-left: -0.04em;
@@ -288,7 +281,7 @@ const jsonLd = [
     margin-top: clamp(20px, 2.4vw, 32px);
     max-width: 24em;
     font-size: var(--t-lede);
-    color: var(--ink-2);
+    color: var(--ink);
   }
   .newest {
     grid-column: 8 / -1;
@@ -330,38 +323,6 @@ const jsonLd = [
     letter-spacing: -0.01em;
     text-wrap: balance;
   }
-  .mast-art {
-    position: absolute;
-    right: calc(var(--gutter) - 2%);
-    top: clamp(-24px, -1vw, 0px);
-    width: min(300px, 26vw);
-    aspect-ratio: 822 / 821;
-    pointer-events: none;
-  }
-  .mast-art :global(.mast-sun) {
-    position: absolute;
-    left: 31.87%;
-    top: 0;
-    width: 36.25%;
-    height: auto;
-  }
-  .mast-art :global(.mast-hills) {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    width: 100%;
-    height: auto;
-  }
-  .grass {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -2px;
-    height: clamp(40px, 6vw, 84px);
-    background: url("../../assets/paint/grass.svg") 0 100% / auto 100% repeat-x;
-    pointer-events: none;
-  }
-
   .log {
     padding: clamp(48px, 7vw, 104px) 0 var(--section);
   }
@@ -739,12 +700,7 @@ const jsonLd = [
   }
   .end-title {
     font-size: var(--t-h2);
-  }
-  .end-line {
-    margin: 20px 0 30px;
-    max-width: 30em;
-    font-size: var(--t-lede);
-    color: var(--ink-2);
+    margin-bottom: 30px;
   }
 
   @media (max-width: 1100px) {
@@ -758,14 +714,12 @@ const jsonLd = [
 
   @media (max-width: 900px) {
     .mast-copy {
+      max-width: 28em;
       grid-column: 1 / -1;
     }
     .newest {
       grid-column: 1 / span 10;
       margin-top: 36px;
-    }
-    .mast-art {
-      width: min(240px, 34vw);
     }
     .index,
     .entries {
@@ -834,10 +788,6 @@ const jsonLd = [
     }
     .title {
       font-size: clamp(4rem, 23vw, 7rem);
-    }
-    .mast-art {
-      top: 4px;
-      width: 34vw;
     }
     .newest {
       grid-column: 1 / -1;

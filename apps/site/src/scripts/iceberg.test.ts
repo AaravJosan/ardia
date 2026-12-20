@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { drawIceberg, huntAt } from "./meadow/iceberg.ts";
+import { BayHunt, drawIceberg, huntAt } from "./meadow/iceberg.ts";
 import { MOB_FLOATS, MOB_PART_LIMIT, MOB_PX, Mobs, meadowHeight } from "./meadow/mobs.ts";
 
 const lake = { x: 0.4, z: 4, rx: 1.2, rz: 1.8, y: 0.15, unit: 0.005 };
@@ -91,4 +91,40 @@ test("the frozen iceberg scene is stable and cannot overwrite other animals or o
   assert.equal(drawIceberg(mobs, start, lake, 12), end);
   assert.equal(drawIceberg(mobs, MOB_PART_LIMIT - 1, lake, 2), MOB_PART_LIMIT - 1);
   assert.deepEqual(mobs.data, still);
+});
+
+test("only tipping the floe makes the catch permanent, regardless of the phase when tapped", () => {
+  const mobs = new Mobs(false, true);
+  const loop = new BayHunt();
+  for (let i = 0; i < 1500; i++) {
+    const hunt = loop.advance(1 / 60);
+    assert.equal(hunt.plumeAge, 0);
+    assert.equal(hunt.gone, false);
+  }
+  for (let frame = 0; frame < 360; frame++) {
+    const chase = new BayHunt();
+    chase.advance(frame / 30);
+    chase.tip();
+    let previous = 0;
+    let tilted = false;
+    for (let i = 0; i < 370; i++) {
+      const hunt = chase.advance(0.1);
+      if (i === 100) chase.tip();
+      if (hunt.tilt > 0.8) tilted = true;
+      assert.ok(hunt.plumeAge >= previous);
+      previous = hunt.plumeAge;
+      if (i >= 65) assert.ok(hunt.gone);
+      if (hunt.gone) {
+        assert.equal(hunt.swimming, 0);
+        assert.equal(hunt.tilt, 0);
+        assert.equal(hunt.caught, 1);
+      }
+    }
+    if (frame / 30 < 5.6 || frame / 30 > 6.23) assert.ok(tilted);
+    assert.equal(previous, 18);
+    const last = chase.advance(0);
+    const end = drawIceberg(mobs, 0, lake, chase.time, last);
+    assert.ok(end < drawIceberg(mobs, 0, lake, chase.time));
+  }
+  assert.equal(new BayHunt().advance(3).gone, false);
 });

@@ -26,16 +26,6 @@ export function mountChristmas(hero: HTMLElement) {
   surprise("gift", "Christmas present", "A snowman popped out of the present. Merry Christmas!");
   surprise("fir", "Christmas tree lights", "The Christmas tree is glowing.");
 
-  const narrow = matchMedia("(max-width: 820px)");
-  function place() {
-    const foot = narrow.matches && hero.querySelector(".hero-foot");
-    if (foot) foot.before(scene);
-    else hero.append(scene);
-  }
-  place();
-  narrow.addEventListener("change", place);
-  return () => {
-    narrow.removeEventListener("change", place);
-    scene.remove();
-  };
+  hero.append(scene);
+  return () => scene.remove();
 }

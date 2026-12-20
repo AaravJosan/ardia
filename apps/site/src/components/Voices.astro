@@ -1,7 +1,6 @@
 ---
 import type { ImageMetadata } from "astro";
 import { Image } from "astro:assets";
-import SeasonBackdrop from "./SeasonBackdrop.astro";
 import { VOICES } from "../data/voices";
 import andywang from "../assets/voices/andywang.jpg";
 import charlielamb from "../assets/voices/charlielamb.jpg";
@@ -49,7 +48,6 @@ const groups = [
 ---
 
 <section class="voices paint edge edge-b" data-paint="dusk" id="voices" aria-labelledby="voices-title" data-shot="voices">
-  <SeasonBackdrop />
   <div class="wrap">
     <header class="voices-head">
       <h2 class="poster" id="voices-title">Life with Ardia.</h2>
@@ -98,19 +96,12 @@ const groups = [
 
 <style>
   .voices {
+    padding: var(--section) 0;
     contain: layout style;
-    --bg-top: var(--paper);
-    background-color: var(--paper);
-  }
-
-  .wrap {
-    position: relative;
-    padding-block: var(--section);
   }
 
   .voices-head {
     max-width: 42em;
-    min-height: 31svh;
   }
 
   h2 {

@@ -8,6 +8,7 @@ import {
   TERRAIN_SLOPE,
   TERRAIN_WIDTH,
 } from "./layout";
+import { farBankDepth } from "./lake";
 import { MOB_CONTACTS } from "./mobs";
 
 const linear = (hex: string) => {
@@ -399,6 +400,18 @@ vec2 lakePoint(vec2 p) {
   vec2 offset = p - uLake.xy;
   return vec2(offset.x - offset.y * uLakePlane.y, offset.y) / max(uLake.zw, vec2(0.00001));
 }
+
+vec2 lakeShore(vec2 p) {
+  if (uLakePlane.y == 0.0) return p;
+  float depth = p.y * uLake.w / uLake.y;
+  return vec2(p.x / max(0.01, 1.0 + depth), p.y > 0.0 ? depth / ${float(farBankDepth)} : p.y);
+}
+
+float lakeBank(vec2 p) {
+  if (uLakePlane.y == 0.0) return length(p);
+  vec2 squared = p * p;
+  return sqrt(length(squared));
+}
 `;
 
 const TERRAIN_VS = `${HEADER}${COMMON}${LAKE}
@@ -413,7 +426,7 @@ void main() {
   vec2 p = terrainWorld(aUv);
   float h = p.y < 60.0 ? meadowHeight(p) : mix(meadowHeight(p), bakedHeight(uHeightTex, aUv), uHillScale);
   if (uWinter && uLake.z > 0.0) {
-    h = mix(uLakePlane.x, h, smoothstep(1.015, 1.13, length(lakePoint(p))));
+    h = mix(uLakePlane.x, h, smoothstep(1.015, 1.13, lakeBank(lakeShore(lakePoint(p)))));
     h = mix(uBayPlane.x, h, smoothstep(1.06, 1.24, bayBank(bayPoint(p))));
   }
   vWorld = vec3(p.x, h, p.y);
@@ -444,6 +457,7 @@ const TERRAIN_FS = `${HEADER}${COMMON}${LAKE}
 uniform vec4 uWildlife;
 uniform vec3 uSkatingLane;
 uniform vec4 uSeal;
+uniform float uPlumeAge;
 uniform vec4 uRipple;
 uniform vec4 uWalk;
 uniform vec4 uSteps;
@@ -473,8 +487,9 @@ float wake(vec2 p, float time, float chop) {
 vec3 lakeColor(vec3 snow, vec2 world, vec3 sky, vec3 sun, float shadow) {
   vec2 bay = bayPoint(world);
   bool sea = bayBank(bay) < 1.13;
-  vec2 p = sea ? bay : lakePoint(world);
-  float d = sea ? bayBank(p) : length(p);
+  vec2 local = lakePoint(world);
+  vec2 p = sea ? bay : lakeShore(local);
+  float d = sea ? bayBank(p) : lakeBank(p);
   if (d > 1.13) return snow;
   float t = uRipple.w;
   float bank = d + 0.075 * valueNoise(p * 4.0) + 0.03 * valueNoise(p * 15.0);
@@ -487,6 +502,15 @@ vec3 lakeColor(vec3 snow, vec2 world, vec3 sky, vec3 sun, float shadow) {
   surface += ((sea ? 0.105 : 0.21) + 0.07 * cloud + 0.035 * chop) * sheen;
   float sparkle;
   if (sea) {
+    if (uPlumeAge > 0.0) {
+      vec2 delta = p - vec2(-0.47, 0.09);
+      float reach = 0.26 * sqrt(uPlumeAge) + 0.071 * uPlumeAge;
+      float current = cloud * 0.14 + chop * 0.028;
+      float distance = length(delta * vec2(0.89, 1.12)) + current;
+      float dye = smoothstep(0.0, 0.65, uPlumeAge) * (1.0 - smoothstep(0.38 * reach, reach + 0.11, distance));
+      vec3 crimson = vec3(0.47 + 0.13 * cloud + 0.08 * chop, 0.014, 0.036) * (0.74 * sheen + 0.26 * uAmbient);
+      surface = mix(surface, crimson + surface * 0.14, 0.92 * dye);
+    }
     sparkle = smoothstep(0.64, 0.95, chop);
     sparkle += wake(p - uWildlife.zw, t, chop) * uSeal.w;
     sparkle += wake((p - uSeal.xy) * 1.6, t, chop) * uSeal.z;
@@ -496,7 +520,7 @@ vec3 lakeColor(vec3 snow, vec2 world, vec3 sky, vec3 sun, float shadow) {
     surface += sheen * 0.27 * (1.0 - smoothstep(0.03, 0.26, reflection + 0.05 * chop));
   } else {
     vec2 center = vec2(0.0, uSkatingLane.z);
-    vec2 lane = (p - center) / uSkatingLane.xy;
+    vec2 lane = (local - center) / uSkatingLane.xy;
     vec2 feet = (uWildlife.xy - center) / uSkatingLane.xy;
     float behind = mod(atan(lane.x + 0.00001, -lane.y) - atan(feet.x, -feet.y) + 6.283185, 6.283185);
     float cut = abs(abs(length(lane) - 1.0) - 0.048);
@@ -508,7 +532,16 @@ vec3 lakeColor(vec3 snow, vec2 world, vec3 sky, vec3 sun, float shadow) {
   surface += sheen * sparkle * 0.56;
   surface *= 1.0 - 0.32 * shadow;
   surface = mix(surface, snow * 1.19, 0.83 * smoothstep(0.86, 1.0, bank));
-  return mix(surface, snow, smoothstep(0.985, 1.015, bank));
+  surface = mix(surface, snow, smoothstep(0.985, 1.015, bank));
+  if (!sea) {
+    vec2 hole = uLakePlane.y == 0.0 ? vec2(-0.94, 0.0) : vec2(0.0, -0.94);
+    vec2 delta = (local - hole) * uLake.zw;
+    delta.x += delta.y * uLakePlane.y;
+    float rim = length(delta) / min(0.12, 0.18 * uLake.z) + chop * 0.05;
+    surface = mix(ice * sheen, surface, smoothstep(1.04, 1.4, rim));
+    surface = mix(water * (0.34 + 0.36 * rim + 0.12 * chop) * sheen, surface, smoothstep(0.77, 1.02, rim));
+  }
+  return surface;
 }
 ${CONTACTS}
 uniform sampler2D uHeightTex;
@@ -770,7 +803,7 @@ void main() {
     flower = 0.0;
     height *= 0.26 * smoothstep(0.56, 0.77, clump);
     if (uLake.z > 0.0) {
-      float shore = smoothstep(1.015, 1.13, length(lakePoint(root)));
+      float shore = smoothstep(1.015, 1.13, lakeBank(lakeShore(lakePoint(root))));
       float coast = smoothstep(1.06, 1.24, bayBank(bayPoint(root)));
       ground = mix(uLakePlane.x - 0.02, ground, shore);
       ground = mix(uBayPlane.x - 0.02, ground, coast);
@@ -1136,7 +1169,7 @@ out vec4 outColor;
 
 void main() {
   vec2 pixel = gl_FragCoord.xy;
-  vec2 smear = texture(uSmear, pixel / uResolution).xy;
+  vec2 smear = uWinter ? vec2(0.0) : texture(uSmear, pixel / uResolution).xy;
   float regionAtPixel = texture(uFlow, pixel / uResolution).a;
   bool onSnow = uWinter && abs(regionAtPixel - 0.5) < 0.04;
   vec2 painted = pixel - smear * uResolution * mix(0.35, 1.0, regionAtPixel);
@@ -1177,17 +1210,17 @@ void main() {
       } else {
         stroke = strokeShape(id, center, along);
       }
+      if (stroke.w <= bestOrder || step(abs(stroke.z - CREATURE_REGION), 0.04) < creatureAtPixel) continue;
       float a = dot(d, along) / stroke.x;
+      if (abs(a) >= 1.0) continue;
       float b = dot(d, vec2(-along.y, along.x)) / (stroke.y * (1.0 - 0.35 * smoothstep(0.1, 1.0, a)));
-      if (pow(abs(a), 2.6) + b * b < 1.0 && step(abs(stroke.z - CREATURE_REGION), 0.04) >= creatureAtPixel) {
-        if (stroke.w > bestOrder) {
-          bestOrder = stroke.w;
-          bestLocal = vec2(a, b);
-          bestCenter = center;
-          bestSeed = hash12(id + 19.19);
-          bestRegion = stroke.z;
-          bestSize = stroke.xy;
-        }
+      if (abs(b) < 1.0 && pow(abs(a), 2.6) + b * b < 1.0) {
+        bestOrder = stroke.w;
+        bestLocal = vec2(a, b);
+        bestCenter = center;
+        bestSeed = hash12(id + 19.19);
+        bestRegion = stroke.z;
+        bestSize = stroke.xy;
       }
     }
   }

@@ -1,6 +1,8 @@
 import type { KeepOut, Mobs } from "./mobs.ts";
 import type { Vec3 } from "./matrix.ts";
 
+export const farBankDepth = 6;
+
 export interface Lake {
   x: number;
   y: number;
@@ -28,11 +30,11 @@ export function placeLake(mobs: Mobs, width: number, height: number, christmas: 
   const centerZ = Math.max(-0.49, Math.min(-0.24, (y - bottom) / height * 3 - 0.625));
   return {
     ...anchor,
-    rx: anchor.unit * width * 0.2,
+    rx: anchor.unit * width * 0.266,
     rz: anchor.z * (0.819 - y / height) / 0.249,
     skew: anchor.x / anchor.z,
     skaterHeight: anchor.unit * Math.max(0.034 * height, Math.min(0.079 * height, (y - bottom - 11) * 0.88)),
-    lane: [Math.min(0.55, 0.422 + width / height * 0.08), 0.685 + centerZ, centerZ],
+    lane: [Math.min(0.42, 0.315 + width / height * 0.061), 0.685 + centerZ, centerZ],
   };
 }
 
@@ -44,12 +46,23 @@ export function placeBay(mobs: Mobs, width: number, height: number): Lake | null
   return { ...anchor, openWater: true, rx, rz: anchor.z * (portrait ? 0.235 : 0.344), skew: anchor.x / anchor.z };
 }
 
+export function lakeDistance(lake: Lake, worldX: number, worldZ: number) {
+  const dz = worldZ - lake.z;
+  const x = (worldX - lake.x - (lake.skew ?? 0) * dz) / lake.rx;
+  const z = dz / lake.rz;
+  if (lake.openWater) return Math.hypot(Math.min(0, x), z);
+  if (!lake.skew) return Math.hypot(x, z);
+  const u = x / Math.max(0.01, worldZ / lake.z);
+  const v = dz > 0 ? dz / (lake.z * farBankDepth) : z;
+  return Math.sqrt(Math.hypot(u * u, v * v));
+}
+
 export function lakeContact(lake: Lake, eye: Vec3, near: Vec3) {
   if (near[1] >= eye[1]) return null;
   const t = (lake.y - eye[1]) / (near[1] - eye[1]);
-  const dz = eye[2] + (near[2] - eye[2]) * t - lake.z;
-  const x = (eye[0] + (near[0] - eye[0]) * t - lake.x - (lake.skew ?? 0) * dz) / lake.rx;
-  const z = dz / lake.rz;
-  const u = lake.openWater ? Math.min(0, x) : x;
-  return u * u + z * z <= 1 ? { x, z } : null;
+  const worldX = eye[0] + (near[0] - eye[0]) * t;
+  const worldZ = eye[2] + (near[2] - eye[2]) * t;
+  if (lakeDistance(lake, worldX, worldZ) > 1) return null;
+  const dz = worldZ - lake.z;
+  return { x: (worldX - lake.x - (lake.skew ?? 0) * dz) / lake.rx, z: dz / lake.rz };
 }

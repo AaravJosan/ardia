@@ -31,7 +31,7 @@ const pc = {
 }[platform as Exclude<Platform, "mac">];
 const mac = !pc;
 const href = pc ? pc.href : nightly ? NIGHTLY : DMG;
-const shownLabel = label ?? pc?.label ?? "Download for Mac";
+const shownLabel = label ?? pc?.label ?? "Download Ardia";
 const shownMeta = meta ?? pc?.meta ?? "Apple Silicon";
 const version = platform === "linux" ? LINUX_VERSION : pc ? WINDOWS_VERSION : nightly ? "nightly" : VERSION;
 const channel = version.includes("nightly") ? "nightly" : undefined;

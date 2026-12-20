@@ -1,3 +1,4 @@
+import { driftBase, SnowDrift } from "./drift";
 import { FramePacer } from "./pacing";
 
 function flake(width: number, height: number) {
@@ -21,6 +22,12 @@ export function snowfall(hero: HTMLElement, canvas: HTMLCanvasElement) {
 
 function animate(hero: HTMLElement, canvas: HTMLCanvasElement, context: CanvasRenderingContext2D) {
   const field: ReturnType<typeof flake>[] = [];
+  const ledge = hero.querySelector<SVGSVGElement>("[data-drift]");
+  const cap = ledge?.querySelector("path");
+  let drift = new SnowDrift();
+  let left = 0;
+  let top = 0;
+  let span = 0;
   let width = 0;
   let height = 0;
   let intensity = 0;
@@ -55,8 +62,10 @@ function animate(hero: HTMLElement, canvas: HTMLCanvasElement, context: CanvasRe
       f.vy *= damping;
       const sway = Math.sin(f.phase + time * (0.8 + f.depth)) * 17;
       f.x += dt * (f.vx + (wind + sway) * (0.36 + f.depth));
+      const from = f.y;
       f.y += dt * (f.vy + (24 + 61 * f.depth) * (0.75 + intensity * 0.06));
-      if (f.y > height + 5) {
+      const landed = span > 0 && f.depth > 0.32 && drift.land((f.x - left) / span, from - top, f.y - top, f.radius);
+      if (landed || f.y > height + 5) {
         f.y = -5;
         f.x = Math.random() * width;
       }
@@ -67,6 +76,7 @@ function animate(hero: HTMLElement, canvas: HTMLCanvasElement, context: CanvasRe
       context.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
       context.fill();
     }
+    if (drift.changed) cap?.setAttribute("d", drift.path());
   }
 
   function schedule() {
@@ -114,6 +124,23 @@ function animate(hero: HTMLElement, canvas: HTMLCanvasElement, context: CanvasRe
     populate();
     schedule();
   }
+  function measureLedge() {
+    if (!ledge) return;
+    const edge = ledge.getBoundingClientRect();
+    const origin = canvas.getBoundingClientRect();
+    left = edge.left - origin.left;
+    top = edge.top - origin.top + driftBase;
+    span = edge.width;
+  }
+
+  if (ledge) {
+    const layout = new ResizeObserver(measureLedge);
+    layout.observe(canvas);
+    layout.observe(ledge);
+    const text = hero.querySelector(".hero-text");
+    if (text) layout.observe(text);
+    hero.addEventListener("animationend", measureLedge);
+  }
   new ResizeObserver(([entry]) => resize(entry.contentRect)).observe(canvas);
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
@@ -131,7 +158,11 @@ function animate(hero: HTMLElement, canvas: HTMLCanvasElement, context: CanvasRe
     setIntensity(next: number) {
       if (intensity === next) return;
       intensity = next;
-      if (!next) last = undefined;
+      if (!next) {
+        last = undefined;
+        drift = new SnowDrift();
+        cap?.removeAttribute("d");
+      }
       if (!next || !canvas.width) {
         resize(canvas.getBoundingClientRect());
       } else {

@@ -1,6 +1,7 @@
 ---
 import { systems, type DesktopOS } from "../data/desktopDownloads";
 import { pagePath } from "../data/site";
+import { driftWidth } from "../scripts/meadow/drift";
 import DesktopIcon from "./DesktopIcon.astro";
 
 const platforms = Object.keys(systems) as DesktopOS[];
@@ -9,6 +10,16 @@ const downloads = pagePath("downloads");
 
 <div class="picker" data-download-picker>
   <div class="tray">
+    <svg data-drift viewBox={`0 0 ${driftWidth} 18`} preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="tray-snow" x2="0" y2="1">
+          <stop offset="50%" stop-color="#fffefa" />
+          <stop offset="82%" stop-color="#f9f4ff" />
+          <stop offset="100%" stop-color="#cac7e0" />
+        </linearGradient>
+      </defs>
+      <path fill="url(#tray-snow)" />
+    </svg>
     <a class="download" href={downloads} data-primary>
       <span class="arrow" aria-hidden="true">
         <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -157,7 +168,20 @@ const downloads = pagePath("downloads");
     align-items: center;
     justify-content: center;
   }
+  [data-drift] {
+    display: none;
+    pointer-events: none;
+    position: absolute;
+    width: calc(100% - 14px);
+    height: 18px;
+    left: 7px;
+    bottom: calc(100% - 4px);
+  }
+  :global(html[data-winter]) [data-drift] {
+    display: block;
+  }
   .tray {
+    position: relative;
     padding: 7px;
     border-radius: 17px;
     background: var(--day-ink);

@@ -16,7 +16,7 @@ export class Wanderer {
     this.seconds = elapsed;
     const portrait = width <= 820;
     this.curve = portrait ? 0.12 : 0.31;
-    const startX = portrait ? (christmas ? 0.332 : 0.28) : 0.416;
+    const startX = portrait ? (christmas ? 0.332 : 0.28) : 0.445;
     const startY = portrait ? (christmas ? 0.67 : 0.733) : 0.862;
     const anchor = mobs.groundPoint(width * startX, height * startY);
     const pass = mobs.groundPoint(width * (portrait ? 0.52 : 0.682), height * (portrait ? 0.654 : 0.644));

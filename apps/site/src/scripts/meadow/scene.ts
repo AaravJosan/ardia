@@ -1,5 +1,5 @@
 import { GpuClock, Scaler } from "./budget";
-import { drawIceberg, huntAt } from "./iceberg";
+import { BayHunt, drawIceberg } from "./iceberg";
 import { lakeContact, placeBay, placeLake, type Lake } from "./lake";
 import { drawSkater, skatePosition, skatingLane } from "./skater";
 import { HolidayProp } from "./holiday";
@@ -33,6 +33,7 @@ import { PolarLandscape } from "./polar-landscape";
 import { Wanderer } from "./wanderer";
 import { SnowSurface } from "./snow-surface";
 import { WetPaint } from "./smear";
+import { terrainIndices, terrainInset } from "./terrain";
 
 export interface MeadowOptions {
   canvas: HTMLCanvasElement;
@@ -40,6 +41,7 @@ export interface MeadowOptions {
   reducedMotion: boolean;
   onFirstFrame: () => void;
   winter?: boolean;
+  hunt?: BayHunt;
   contained?: boolean;
   opening?: [from: number, to: number];
   creeperCharge?: boolean;
@@ -86,6 +88,8 @@ interface StaticGpu {
   particleVao: WebGLVertexArrayObject;
   particleBuffer: WebGLBuffer;
   terrainIndexCount: number;
+  terrainInset: number;
+  terrainFraming?: Framing;
   heightTex: WebGLTexture;
   materialTex: WebGLTexture;
   auxTex: WebGLTexture;
@@ -93,7 +97,7 @@ interface StaticGpu {
   bakeFramebuffer: WebGLFramebuffer;
   auxFramebuffer: WebGLFramebuffer;
   brushTex: WebGLTexture;
-  smearTex: WebGLTexture;
+  smearTex: WebGLTexture | null;
 }
 
 interface Gpu extends StaticGpu {
@@ -229,7 +233,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   if (options.winter) tier.blades = Math.round(tier.blades * 0.026);
   const brush = new GrassBrush(BRUSH_COLUMNS, BRUSH_ROWS);
   const snow = options.winter ? new SnowSurface() : null;
-  const wet = new WetPaint(SMEAR_COLUMNS, SMEAR_ROWS);
+  const wet = snow ? null : new WetPaint(SMEAR_COLUMNS, SMEAR_ROWS);
   const particles = new Particles();
   const pointer = { x: 0, y: 0, active: false, touch: false, downX: 0, downY: 0, downAt: 0, down: false, drag: null as Body | null, lastX: 0, lastY: 0 };
   const windOn = !reducedMotion;
@@ -312,7 +316,15 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   let landscape: PolarLandscape | undefined;
   let walker: Wanderer | undefined;
   let lakeTime = 0;
-  let chaseTime = 0;
+  const chase = options.hunt ?? new BayHunt();
+  const floe = options.winter && !reducedMotion ? hero.querySelector<HTMLButtonElement>("[data-floe]") : null;
+  let floeX = NaN;
+  let floeY = NaN;
+  if (floe) floe.onclick = () => {
+    chase.tip();
+    floe.hidden = true;
+    markActive();
+  };
   let iceTap = -10;
   let waterTap = -10;
   let snowTime = 0;
@@ -334,6 +346,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __meadowMobs: mobs,
+      __meadowHunt: chase,
       __meadowScaler: scaler,
       __meadowDay: day,
       __meadowBodies: bodies,
@@ -349,6 +362,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
 
   const fail = (error: unknown) => {
     phase = "failed";
+    if (floe) floe.hidden = true;
     canvas.dataset.meadow = "failed";
     console.warn(error);
   };
@@ -398,15 +412,6 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
         uv[index + 1] = v;
       }
     }
-    const indices = new Uint32Array(rows * ((columns + 1) * 2 + 1));
-    let cursorIndex = 0;
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col <= columns; col++) {
-        indices[cursorIndex++] = (row + 1) * (columns + 1) + col;
-        indices[cursorIndex++] = row * (columns + 1) + col;
-      }
-      indices[cursorIndex++] = 0xffffffff;
-    }
     const terrainVao = gl.createVertexArray()!;
     gl.bindVertexArray(terrainVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -414,7 +419,6 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
 
     const particleVao = gl.createVertexArray()!;
     gl.bindVertexArray(particleVao);
@@ -437,7 +441,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     const bakeFramebuffer = createFramebuffer(gl, [heightTex, materialTex]);
     const auxFramebuffer = createFramebuffer(gl, [auxTex, horizonTex]);
     const brushTex = createTexture(gl, BRUSH_COLUMNS, BRUSH_ROWS, gl.RGBA16F, gl.RGBA, gl.FLOAT);
-    const smearTex = createTexture(gl, SMEAR_COLUMNS, SMEAR_ROWS, gl.RG16F, gl.RG, gl.FLOAT);
+    const smearTex = wet ? createTexture(gl, SMEAR_COLUMNS, SMEAR_ROWS, gl.RG16F, gl.RG, gl.FLOAT) : null;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
     return {
@@ -446,7 +450,8 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       terrainVao,
       particleVao,
       particleBuffer,
-      terrainIndexCount: indices.length,
+      terrainIndexCount: 0,
+      terrainInset: Infinity,
       heightTex,
       materialTex,
       auxTex,
@@ -1059,13 +1064,13 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   };
 
   const isBusy = (now: number) => {
-    if (charge?.busy) return true;
+    if (charge?.busy || (windowFocused && mobs.familyMoving)) return true;
     if (needsRender || paintReveal < 1 || (!mobGpu && !mobsOff) || terrainRead || day.mode === "sunrise" || day.mode === "drag" || day.mode === "settle") return true;
     if (Math.abs(cycleDelta(day.c, day.target)) > 1e-4) return true;
     if (Math.abs(tones.mist - titleMist) > 0.002) return true;
     if (mobGpu && (mobs.searching || holiday.some((prop) => prop.moving))) return true;
     if (reducedMotion) return !!probe && (probe.pending || probedCycle !== day.c);
-    return now < activeUntil || !look.settled || !brush.settled || !wet.settled || particles.busy;
+    return now < activeUntil || !look.settled || !brush.settled || (wet && !wet.settled) || particles.busy;
   };
 
   const fireflyShade = (x: number, y: number) => tones.shadeAt(x, y, FIREFLY_TEXT_REACH);
@@ -1221,6 +1226,11 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       if (snow) {
         lake = placeLake(mobs, cssWidth, cssHeight, holiday.length > 0, downloads);
         bay = placeBay(mobs, cssWidth, cssHeight);
+        if (floe && bay) {
+          const span = Math.max(48, Math.round(0.7 * bay.rx / bay.unit / (1 + 0.42 * bay.rz / bay.z)));
+          floe.style.width = span + "px";
+          floe.style.height = Math.max(44, Math.round(span * 0.67)) + "px";
+        }
         landscape = new PolarLandscape(mobs, cssWidth, cssHeight, framing);
         walker = new Wanderer(mobs, cssWidth, cssHeight, walker?.elapsed, holiday.length > 0);
         mobs.setBay(bay);
@@ -1233,18 +1243,27 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     if (snow) {
       snowTime = now;
       lakeTime += motion;
-      chaseTime += motion * (1 + 0.75 * Math.max(0, 1 - (lakeTime - waterTap) / 1.25));
     }
-    const hunt = bay && huntAt(chaseTime);
+    const hunt = bay && chase.advance(motion * (1 + 0.75 * Math.max(0, 1 - (lakeTime - waterTap) / 1.25)));
+    if (floe && !chase.tipped) {
+      const center = bay && mobGpu && project(bay.x + 0.28 * bay.rx + 0.42 * bay.rz * (bay.skew ?? 0), bay.y, bay.z + 0.42 * bay.rz);
+      if (floe.hidden !== !center) floe.hidden = !center;
+      if (center && (floeX !== Math.round(center.x) || floeY !== Math.round(center.y))) {
+        floeX = Math.round(center.x);
+        floeY = Math.round(center.y);
+        floe.style.transform = `translate(${floeX}px, ${floeY}px) translate(-50%, -75%)`;
+      }
+    }
     if (mobGpu) {
+      if (lake) mobs.setDaylight(p, light.night, lakeTime);
       mobs.step(motion, light.night);
       walker?.step(mobs, motion);
       mobParts = Math.min(MOB_PART_LIMIT, mobs.fill(light.keyDir, Math.max(light.keyColor[0], light.keyColor[1], light.keyColor[2])));
       if (lake) {
         const hop = Math.min(1, (lakeTime - iceTap) / 0.68);
-        mobParts = drawSkater(mobs, mobParts, lake, lakeTime, 4 * hop * (1 - hop));
+        mobParts = drawSkater(mobs, mobParts, lake, lakeTime, 4 * hop * (1 - hop), light.night);
       }
-      if (bay && hunt) mobParts = drawIceberg(mobs, mobParts, bay, chaseTime, hunt);
+      if (bay && hunt) mobParts = drawIceberg(mobs, mobParts, bay, chase.time, hunt);
       if (landscape) mobParts = landscape.draw(mobs, mobParts, lakeTime);
       for (const prop of holiday) mobParts = prop.draw(mobs, mobParts, project, dt, reducedMotion);
     }
@@ -1306,19 +1325,19 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BRUSH_COLUMNS, BRUSH_ROWS, gl.RGBA, gl.FLOAT, brush.field);
         brushUploaded = brush.resting;
       }
-      const smearing = pointer.active && !pointer.drag && !snow;
-      if (smearing || !wet.settled) wet.step(step, { x: pointer.x, y: pointer.y, active: smearing }, cssWidth, cssHeight, tier.phone ? 70 : 90);
-      if (!wet.settled || !smearUploaded) {
-        gl.bindTexture(gl.TEXTURE_2D, g.smearTex);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SMEAR_COLUMNS, SMEAR_ROWS, gl.RG, gl.FLOAT, wet.field);
-        smearUploaded = wet.settled;
+      if (wet) {
+        const smearing = pointer.active && !pointer.drag;
+        if (smearing || !wet.settled) wet.step(step, { x: pointer.x, y: pointer.y, active: smearing }, cssWidth, cssHeight, tier.phone ? 70 : 90);
+        if (!wet.settled || !smearUploaded) {
+          gl.bindTexture(gl.TEXTURE_2D, g.smearTex);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SMEAR_COLUMNS, SMEAR_ROWS, gl.RG, gl.FLOAT, wet.field);
+          smearUploaded = wet.settled;
+        }
       }
       particles.step(step, light.night, { x: pointer.x, y: pointer.y, active: pointer.active });
     } else if (!brushUploaded) {
       gl.bindTexture(gl.TEXTURE_2D, g.brushTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BRUSH_COLUMNS, BRUSH_ROWS, gl.RGBA, gl.FLOAT, brush.field);
-      gl.bindTexture(gl.TEXTURE_2D, g.smearTex);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SMEAR_COLUMNS, SMEAR_ROWS, gl.RG, gl.FLOAT, wet.field);
       brushUploaded = true;
     }
 
@@ -1329,7 +1348,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     const bladeArea: BladeTable["area"] = [area.near, area.far, area.rootWidth, area.slope];
     const blades = ensureBladeTable(columns, rows, bladeArea);
 
-    clock.start(busy);
+    if (busy && !reducedMotion) clock.start();
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(g.emptyVao);
@@ -1341,7 +1360,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     gl.depthFunc(gl.LESS);
     gl.depthMask(true);
     gl.clearDepth(1);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     bindTexture(gl, 0, g.brushTex);
     bindTexture(gl, 1, g.horizonTex);
@@ -1394,6 +1413,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       const [sx, sz] = skatePosition(lakeTime, lake);
       terrain.vec3("uSkatingLane", skatingLane(lake));
       terrain.vec4("uWildlife", sx, sz, hunt?.orca[0] ?? 0, hunt?.orca[1] ?? 0)
+        .float("uPlumeAge", hunt?.plumeAge ?? 0)
         .vec4("uSeal", hunt?.seal[0] ?? 0, hunt?.seal[1] ?? 0, hunt?.swimming ?? 0, hunt?.surfacing ?? 0)
         .vec4("uRipple", ripple.x, ripple.z, lakeTime - ripple.start, lakeTime);
       if (walker) {
@@ -1412,6 +1432,15 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       .float("uGrassFar", area.far)
       .float("uHillScale", framing.hillScale);
     gl.bindVertexArray(g.terrainVao);
+    const [gridWidth, gridHeight] = tier.gridSize;
+    const inset = tier.phone ? terrainInset(gridWidth, inverseViewProj, eye) : 0;
+    if (inset < g.terrainInset || (framing !== g.terrainFraming && inset !== g.terrainInset)) {
+      const indices = terrainIndices(gridWidth, gridHeight, inset);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      g.terrainIndexCount = indices.length;
+      g.terrainInset = inset;
+    }
+    g.terrainFraming = framing;
     gl.drawElements(gl.TRIANGLE_STRIP, g.terrainIndexCount, gl.UNSIGNED_INT, 0);
 
     gl.depthFunc(gl.LEQUAL);
@@ -1441,6 +1470,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, charge.data, 0, creeperParts * MOB_FLOATS);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, MOB_CUBE_VERTICES, creeperParts);
     }
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
     gl.disable(gl.DEPTH_TEST);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.paintFramebuffer);
@@ -1475,7 +1505,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     gl.viewport(0, 0, width, height);
     bindTexture(gl, 0, t.paint);
     bindTexture(gl, 1, t.sceneFlow);
-    bindTexture(gl, 2, g.smearTex);
+    if (g.smearTex) bindTexture(gl, 2, g.smearTex);
     bindTexture(gl, 3, g.horizonTex);
     const moonShare = Math.min(1, Math.max(0, (light.night - 0.35) / 0.3));
     const handover = moonShare * moonShare * (3 - 2 * moonShare);
@@ -1489,7 +1519,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       .int("uWinter", snow ? 1 : 0)
       .int("uPaint", 0)
       .int("uFlow", 1)
-      .int("uSmear", 2)
+      .int("uSmear", g.smearTex ? 2 : 0)
       .int("uHorizonTex", 3)
       .vec2("uResolution", width, height)
       .float("uDpr", dpr)
@@ -1584,7 +1614,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     }
     inFlight = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (!reducedMotion) {
-      if (clock.available) clock.collect((ms, busyFrame) => busyFrame && scaler.gpu(ms, now));
+      if (clock.available) clock.collect((ms) => scaler.gpu(ms, now));
       else if (busy && previousFrameBusy && dt > 0) scaler.frame(dt * 1000, performance.now() - started, now);
     }
     previousFrameBusy = busy;
@@ -1890,6 +1920,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   const onLost = (event: Event) => {
     event.preventDefault();
     lost = true;
+    if (floe) floe.hidden = true;
     snow?.dispose(gl);
     cancelAnimationFrame(raf);
     raf = 0;
@@ -2051,6 +2082,10 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       wake();
     },
     dispose() {
+      if (floe) {
+        floe.hidden = true;
+        floe.onclick = null;
+      }
       cancelAnimationFrame(raf);
       raf = 0;
       clearTimeout(ambientTimer);
