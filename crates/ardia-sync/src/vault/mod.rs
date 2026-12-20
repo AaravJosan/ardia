@@ -1,13 +1,8 @@
-#[cfg(target_os = "macos")]
-mod macos;
 mod relay;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
 mod windows;
-
-#[cfg(target_os = "macos")]
-pub use macos::ICloudFolders;
 
 use super::drive::{Credentials, Drive, MEDIA_LIMIT};
 use super::relay::RelayError;
@@ -606,7 +601,7 @@ fn settle_read_outcomes(
 
 pub use super::vault_parallel::{hide_legacy_passwords, restore_legacy_passwords};
 
-pub use crate::vault_cloud::ubiquity;
+pub use crate::vault_cloud::*;
 
 pub fn clock_now() -> i64 {
     now_ms()

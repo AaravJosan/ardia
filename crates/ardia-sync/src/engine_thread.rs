@@ -17,9 +17,9 @@ impl SyncEngine {
         let me = Arc::downgrade(self);
         let schedule = Arc::clone(&self.schedule);
         let wake = Arc::clone(&self.wake);
-        let spawned = std::thread::Builder::new()
-            .name("ardia-sync".into())
-            .spawn(move || run_loop(me, schedule, wake));
+        let spawned = std::thread::Builder::new().name("ardia-sync".into()).spawn(
+            ardia_platform::scheduling::background(move || run_loop(me, schedule, wake)),
+        );
         if let Err(problem) = spawned {
             log::warn!("[sync] the sync thread couldn't start: {problem}");
         }

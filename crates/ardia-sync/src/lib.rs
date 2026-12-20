@@ -18,6 +18,8 @@ pub mod outside;
 pub mod owner_check;
 pub mod pairing;
 pub mod pin_choices;
+#[cfg_attr(target_os = "macos", path = "platform/macos.rs")]
+mod platform;
 pub mod policy;
 pub mod profile_sync;
 pub mod relay;
@@ -1224,7 +1226,9 @@ impl SyncEngine {
         let me = self.clone();
         let spawned = std::thread::Builder::new()
             .name("ardia-sync-settings".into())
-            .spawn(move || me.drain_setting_edits());
+            .spawn(ardia_platform::scheduling::background(move || {
+                me.drain_setting_edits()
+            }));
         if let Err(problem) = spawned {
             log::warn!("[sync] the sync setting couldn't be saved in the background: {problem}");
             self.drain_setting_edits();
