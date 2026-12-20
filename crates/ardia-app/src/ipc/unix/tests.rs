@@ -581,6 +581,65 @@ impl crate::control_doorbell::PeerSource for SwitchablePeer {
     }
 }
 
+fn refusal_within(stream: &UnixStream, wait: Duration) -> Option<Value> {
+    use std::io::BufRead;
+    stream.set_read_timeout(Some(wait)).expect("timeout");
+    let mut line = String::new();
+    match BufReader::new(stream).read_line(&mut line) {
+        Ok(read) if read > 0 => serde_json::from_str(&line).ok(),
+        _ => None,
+    }
+}
+
+#[test]
+fn thirty_two_programs_stay_connected_and_the_next_one_is_told_the_socket_is_full() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let dir = tempfile::tempdir().expect("dir");
+    let folder = private_folder(&dir, "data");
+    let socket = folder.join("ArdiaControl.sock");
+    let app = control_app(&folder, "ipc-connection-cap");
+    app.set_control_policy(crate::control_peer::Policy {
+        same_user_is_enough: true,
+        ..crate::control_peer::Policy::default()
+    });
+    app.configure_control_socket(folder, Some(socket.clone()));
+    assert!(app.control_socket_healthy());
+
+    let mut programs: Vec<UnixStream> = (0..32)
+        .map(|_| UnixStream::connect(&socket).expect("connect"))
+        .collect();
+    let extra = UnixStream::connect(&socket).expect("connect");
+    let full = crate::control_doorbell::refusal_line(crate::control_doorbell::Outcome::Full);
+    assert_eq!(
+        refusal_within(&extra, Duration::from_secs(10)),
+        Some(full),
+        "the 33rd program is told Ardia has too many programs connected"
+    );
+    for (index, program) in programs.iter().enumerate() {
+        assert_eq!(
+            refusal_within(program, Duration::from_millis(1)),
+            None,
+            "program {} of 32 was turned away",
+            index + 1
+        );
+    }
+
+    drop(extra);
+    drop(programs.pop());
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let next = UnixStream::connect(&socket).expect("connect");
+        if refusal_within(&next, Duration::from_millis(200)).is_none() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a program that left never gave its place back"
+        );
+    }
+    app.stop_control_socket();
+}
+
 fn command_line(cdhash: &str, path: &str) -> crate::control_peer::ControlPeer {
     crate::control_peer::ControlPeer {
         pid: 4242,
