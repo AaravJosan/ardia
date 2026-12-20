@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use plan::{Source, Step};
-pub use writer::{flush, is_pending, save_later};
+pub use writer::{flush, is_pending, restore_later, save_later};
 
 pub type Validate = fn(&[u8]) -> bool;
 
@@ -145,11 +145,21 @@ fn stage_backup(target: &Path, temp: &Path, valid: Validate) -> io::Result<bool>
 }
 
 #[cfg(any(test, feature = "test-hooks"))]
-static REFUSED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refused {
+    Writes,
+    FolderSync,
+}
 
 #[cfg(any(test, feature = "test-hooks"))]
-#[must_use = "writes are refused only while the guard lives"]
-pub struct Refusal(PathBuf);
+static REFUSED: std::sync::Mutex<Vec<(PathBuf, Refused)>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+static SYNCED_FOLDERS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(any(test, feature = "test-hooks"))]
+#[must_use = "the refusal lasts only while the guard lives"]
+pub struct Refusal(PathBuf, Refused);
 
 #[cfg(any(test, feature = "test-hooks"))]
 impl Drop for Refusal {
@@ -157,46 +167,106 @@ impl Drop for Refusal {
         let mut refused = REFUSED
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(at) = refused.iter().position(|path| *path == self.0) {
+        if let Some(at) = refused
+            .iter()
+            .position(|(path, kind)| *path == self.0 && *kind == self.1)
+        {
             refused.remove(at);
         }
     }
 }
 
 #[cfg(any(test, feature = "test-hooks"))]
-pub fn refuse_writes_to(target: &Path) -> Refusal {
+fn refuse(target: &Path, kind: Refused) -> Refusal {
     REFUSED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(target.to_path_buf());
-    Refusal(target.to_path_buf())
+        .push((target.to_path_buf(), kind));
+    Refusal(target.to_path_buf(), kind)
 }
 
 #[cfg(any(test, feature = "test-hooks"))]
-fn refused(target: &Path) -> io::Result<()> {
+pub fn refuse_writes_to(target: &Path) -> Refusal {
+    refuse(target, Refused::Writes)
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn refuse_folder_sync_after_writing(target: &Path) -> Refusal {
+    refuse(target, Refused::FolderSync)
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+fn refused(target: &Path, kind: Refused) -> io::Result<()> {
     let refused = REFUSED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if refused.iter().any(|path| path == target) {
-        Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "writes are refused",
-        ))
+    if refused.iter().any(|(path, k)| path == target && *k == kind) {
+        Err(io::Error::new(io::ErrorKind::PermissionDenied, "refused"))
     } else {
         Ok(())
     }
 }
 
-fn execute(target: &Path, bytes: &[u8], options: Options, steps: usize) -> io::Result<()> {
+fn sync_folder(folder: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    SYNCED_FOLDERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(folder.to_path_buf());
+    platform::sync_folder(folder)
+}
+
+fn sync_folder_of(target: &Path, folder: &Path) -> io::Result<()> {
     #[cfg(any(test, feature = "test-hooks"))]
-    refused(target)?;
-    let folder = folder_of(target);
+    refused(target, Refused::FolderSync)?;
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    let _ = target;
+    sync_folder(folder)
+}
+
+fn create_folders(folder: &Path) -> io::Result<()> {
+    let mut missing = Vec::new();
+    let mut at = folder;
+    while !at.as_os_str().is_empty() && !at.is_dir() {
+        missing.push(at.to_path_buf());
+        match at.parent() {
+            Some(parent) => at = parent,
+            None => break,
+        }
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
     std::fs::create_dir_all(folder)?;
+    for created in missing.iter().rev() {
+        sync_folder(folder_of(created))?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Strictness {
+    UnchangedOnError,
+    Durable,
+}
+
+fn execute(
+    target: &Path,
+    bytes: &[u8],
+    options: Options,
+    steps: usize,
+    strictness: Strictness,
+) -> io::Result<()> {
+    #[cfg(any(test, feature = "test-hooks"))]
+    refused(target, Refused::Writes)?;
+    let folder = folder_of(target);
+    create_folders(folder)?;
     let new_temp = temp_path(target, "new").ok_or_else(no_name)?;
     let backup_temp = temp_path(target, "bak").ok_or_else(no_name)?;
     let backup = backup_path(target).ok_or_else(no_name)?;
     let mut staged: Option<File> = None;
     let mut backup_staged = false;
+    let mut published = false;
     let mut outcome = Ok(());
     for step in options.plan().iter().take(steps) {
         outcome = match step {
@@ -221,8 +291,8 @@ fn execute(target: &Path, bytes: &[u8], options: Options, steps: usize) -> io::R
                 platform::replace(&backup_temp, &backup).map(|()| backup_staged = false)
             }
             Step::PublishBackup => Ok(()),
-            Step::PublishNew => platform::replace(&new_temp, target),
-            Step::SyncFolder => platform::sync_folder(folder),
+            Step::PublishNew => platform::replace(&new_temp, target).map(|()| published = true),
+            Step::SyncFolder => sync_folder_of(target, folder),
         };
         if outcome.is_err() {
             break;
@@ -232,17 +302,30 @@ fn execute(target: &Path, bytes: &[u8], options: Options, steps: usize) -> io::R
         return outcome;
     }
     drop(staged);
-    if outcome.is_err() {
+    if outcome.is_err() && !published {
         let _ = std::fs::remove_file(&new_temp);
     }
     if backup_staged {
         let _ = std::fs::remove_file(&backup_temp);
     }
-    outcome
+    match outcome {
+        Err(_) if published && strictness == Strictness::UnchangedOnError => Ok(()),
+        other => other,
+    }
 }
 
 pub fn replace(target: &Path, bytes: &[u8], options: Options) -> io::Result<()> {
-    execute(target, bytes, options, usize::MAX)
+    execute(
+        target,
+        bytes,
+        options,
+        usize::MAX,
+        Strictness::UnchangedOnError,
+    )
+}
+
+pub fn replace_durably(target: &Path, bytes: &[u8], options: Options) -> io::Result<()> {
+    execute(target, bytes, options, usize::MAX, Strictness::Durable)
 }
 
 #[cfg(any(test, feature = "test-hooks"))]
@@ -252,7 +335,7 @@ pub fn replace_then_stop_after(
     options: Options,
     steps: usize,
 ) -> io::Result<()> {
-    execute(target, bytes, options, steps)
+    execute(target, bytes, options, steps, Strictness::Durable)
 }
 
 fn health(read: &io::Result<Option<Vec<u8>>>, valid: Validate) -> plan::Health {

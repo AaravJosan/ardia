@@ -186,12 +186,17 @@ fn read_text(path: &Path, limit: u64) -> Result<String, String> {
 }
 
 fn read_approvals(path: &Path) -> Approvals {
-    crate::state_files::read_recovering(path, MAX_APPROVALS_BYTES, crate::state_files::json_object)
-        .ok()
-        .and_then(|recovered| recovered.bytes)
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .map(|doc| Approvals::from_value(&doc))
-        .unwrap_or_default()
+    crate::state_files::read_recovering(
+        path,
+        MAX_APPROVALS_BYTES,
+        crate::state_files::json_object,
+        crate::state_files::Restore::Queued,
+    )
+    .ok()
+    .and_then(|recovered| recovered.bytes)
+    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+    .map(|doc| Approvals::from_value(&doc))
+    .unwrap_or_default()
 }
 
 fn refresh(loaded: &mut Loaded, config_dir: &Path, data_dir: &Path) {

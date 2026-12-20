@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::Options;
 use super::plan::{Finished, Ledger};
+use super::{Options, Validate};
 
 pub(crate) const RETRY_AFTER: Duration = Duration::from_secs(1);
 
@@ -15,6 +15,7 @@ struct Entry {
     ledger: Ledger,
     bytes: Arc<[u8]>,
     options: Options,
+    unless_valid: Option<Validate>,
     retry_at: Option<Instant>,
 }
 
@@ -30,6 +31,7 @@ struct Inner {
     wake: Condvar,
     settled: Condvar,
     write: WriteFn,
+    threads: bool,
 }
 
 pub(crate) struct Writer {
@@ -41,6 +43,7 @@ struct Job {
     ticket: u64,
     bytes: Arc<[u8]>,
     options: Options,
+    unless_valid: Option<Validate>,
 }
 
 fn lock(inner: &Inner) -> MutexGuard<'_, Queue> {
@@ -58,6 +61,7 @@ fn next_job(queue: &mut Queue, now: Instant) -> Option<Job> {
             ticket,
             bytes: Arc::clone(&entry.bytes),
             options: entry.options,
+            unless_valid: entry.unless_valid,
         })
     })
 }
@@ -74,7 +78,20 @@ fn finish(queue: &mut Queue, job: &Job, ok: bool) {
     }
 }
 
+fn still_valid(path: &Path, valid: Validate) -> bool {
+    super::read_bounded(path, super::MAX_BACKUP_CHECK_BYTES)
+        .ok()
+        .flatten()
+        .is_some_and(|bytes| valid(&bytes))
+}
+
 fn run_job(inner: &Inner, job: &Job) -> bool {
+    if job
+        .unless_valid
+        .is_some_and(|valid| still_valid(&job.path, valid))
+    {
+        return true;
+    }
     (inner.write)(&job.path, &job.bytes, job.options).is_ok()
 }
 
@@ -128,37 +145,59 @@ fn run_inline(inner: &Inner) {
 
 impl Writer {
     pub(crate) fn new(write: WriteFn) -> Writer {
+        Writer::with_threads(write, true)
+    }
+
+    pub(crate) fn with_threads(write: WriteFn, threads: bool) -> Writer {
         Writer {
             inner: Arc::new(Inner {
                 queue: Mutex::new(Queue::default()),
                 wake: Condvar::new(),
                 settled: Condvar::new(),
                 write,
+                threads,
             }),
         }
     }
 
+    fn ensure_worker(&self, queue: &mut Queue) -> bool {
+        queue.worker || {
+            let worker = Arc::clone(&self.inner);
+            let started = self.inner.threads
+                && std::thread::Builder::new()
+                    .name("ardia-durable-save".into())
+                    .spawn(move || work(&worker))
+                    .is_ok();
+            queue.worker = started;
+            started
+        }
+    }
+
     pub(crate) fn submit(&self, path: PathBuf, bytes: Arc<[u8]>, options: Options) -> u64 {
+        self.submit_unless(path, bytes, options, None)
+    }
+
+    pub(crate) fn submit_unless(
+        &self,
+        path: PathBuf,
+        bytes: Arc<[u8]>,
+        options: Options,
+        unless_valid: Option<Validate>,
+    ) -> u64 {
         let mut queue = lock(&self.inner);
         let entry = queue.entries.entry(path).or_insert_with(|| Entry {
             ledger: Ledger::default(),
             bytes: Arc::clone(&bytes),
             options,
+            unless_valid,
             retry_at: None,
         });
         let ticket = entry.ledger.submit();
         entry.bytes = bytes;
         entry.options = options;
+        entry.unless_valid = unless_valid;
         entry.retry_at = None;
-        let spawned = queue.worker || {
-            let worker = Arc::clone(&self.inner);
-            let started = std::thread::Builder::new()
-                .name("ardia-durable-save".into())
-                .spawn(move || work(&worker))
-                .is_ok();
-            queue.worker = started;
-            started
-        };
+        let spawned = self.ensure_worker(&mut queue);
         drop(queue);
         if spawned {
             self.inner.wake.notify_all();
@@ -175,23 +214,42 @@ impl Writer {
     pub(crate) fn flush(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut queue = lock(&self.inner);
-        for entry in queue.entries.values_mut() {
-            entry.retry_at = None;
-        }
-        self.inner.wake.notify_all();
-        while !queue.entries.is_empty() {
+        let retry_now = |queue: &mut Queue| {
+            for entry in queue.entries.values_mut() {
+                entry.retry_at = None;
+            }
+        };
+        retry_now(&mut queue);
+        loop {
+            if queue.entries.is_empty() {
+                return true;
+            }
+            if !self.ensure_worker(&mut queue) {
+                retry_now(&mut queue);
+                drop(queue);
+                run_inline(&self.inner);
+                queue = lock(&self.inner);
+                if queue.entries.is_empty() {
+                    return true;
+                }
+            }
+            self.inner.wake.notify_all();
             let now = Instant::now();
             if now >= deadline {
                 return false;
             }
+            let wait = if queue.worker {
+                deadline - now
+            } else {
+                (deadline - now).min(RETRY_AFTER)
+            };
             queue = self
                 .inner
                 .settled
-                .wait_timeout(queue, deadline - now)
+                .wait_timeout(queue, wait)
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
-        true
     }
 }
 
@@ -204,11 +262,15 @@ impl Drop for Writer {
 
 fn global() -> &'static Writer {
     static GLOBAL: OnceLock<Writer> = OnceLock::new();
-    GLOBAL.get_or_init(|| Writer::new(super::replace))
+    GLOBAL.get_or_init(|| Writer::new(super::replace_durably))
 }
 
 pub fn save_later(path: PathBuf, bytes: Vec<u8>, options: Options) {
     global().submit(path, bytes.into(), options);
+}
+
+pub fn restore_later(path: PathBuf, bytes: Vec<u8>, options: Options, unless_valid: Validate) {
+    global().submit_unless(path, bytes.into(), options, Some(unless_valid));
 }
 
 pub fn is_pending(path: &Path) -> bool {

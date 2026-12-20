@@ -73,6 +73,7 @@ impl PluginSecrets {
             path,
             MAX_ISOLATED_BYTES,
             crate::state_files::string_map,
+            crate::state_files::Restore::NowUnderCallersLock,
         )
         .ok()?;
         match recovered.bytes {

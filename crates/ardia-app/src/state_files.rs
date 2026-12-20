@@ -12,7 +12,18 @@ pub fn json_object(bytes: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(bytes).is_ok_and(|doc| doc.is_object())
 }
 
-pub fn read_recovering(path: &Path, max_bytes: u64, valid: Validate) -> std::io::Result<Recovered> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Restore {
+    Queued,
+    NowUnderCallersLock,
+}
+
+pub fn read_recovering(
+    path: &Path,
+    max_bytes: u64,
+    valid: Validate,
+    restore: Restore,
+) -> std::io::Result<Recovered> {
     let recovered = durable::read_recovering(path, max_bytes, valid)?;
     if recovered.from == Source::Backup
         && let Some(bytes) = recovered.bytes.as_deref()
@@ -20,13 +31,18 @@ pub fn read_recovering(path: &Path, max_bytes: u64, valid: Validate) -> std::io:
         let name = path
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        log::warn!("[state] {name} was unreadable; restored the last good copy");
+        log::warn!("[state] {name} was unreadable; read its last good copy");
         ardia_telemetry::counts::count(RESTORED_FROM_BACKUP);
-        if durable::is_pending(path) {
-            return Ok(recovered);
-        }
-        if let Err(problem) = durable::replace(path, bytes, Options::PLAIN.private()) {
-            log::warn!("[state] couldn't put the last good copy of {name} back: {problem}");
+        let options = Options::PLAIN.private();
+        match restore {
+            Restore::Queued => {
+                durable::restore_later(path.to_path_buf(), bytes.to_vec(), options, valid);
+            }
+            Restore::NowUnderCallersLock => {
+                if let Err(problem) = durable::replace(path, bytes, options) {
+                    log::warn!("[state] couldn't put the last good copy of {name} back: {problem}");
+                }
+            }
         }
     }
     Ok(recovered)
@@ -45,8 +61,10 @@ mod tests {
         durable::replace(&path, br#"{"a": 2}"#, options).expect("second");
         std::fs::write(&path, br#"{"a": "#).expect("truncate");
         let _telemetry = ardia_telemetry::test_client::start_isolated(true);
-        let first = read_recovering(&path, 1024, json_object).expect("read");
-        let second = read_recovering(&path, 1024, json_object).expect("read");
+        let first =
+            read_recovering(&path, 1024, json_object, Restore::NowUnderCallersLock).expect("read");
+        let second =
+            read_recovering(&path, 1024, json_object, Restore::NowUnderCallersLock).expect("read");
         assert_eq!(first.bytes.as_deref(), Some(&br#"{"a": 1}"#[..]));
         assert_eq!(first.from, Source::Backup);
         assert_eq!(second.from, Source::Primary, "the good copy was put back");
@@ -58,5 +76,35 @@ mod tests {
                 .and_then(serde_json::Value::as_u64),
             Some(1)
         );
+    }
+
+    #[test]
+    fn a_queued_restore_never_overwrites_a_save_that_landed_after_the_read() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("doc.json");
+        let options = durable::Options::keeping_backup(json_object);
+        durable::replace(&path, br#"{"a": 1}"#, options).expect("first");
+        durable::replace(&path, br#"{"a": 2}"#, options).expect("second");
+        std::fs::write(&path, br#"{"a": "#).expect("truncate");
+        let held = durable::refuse_writes_to(&path);
+        let read = read_recovering(&path, 1024, json_object, Restore::Queued).expect("read");
+        assert_eq!(read.bytes.as_deref(), Some(&br#"{"a": 1}"#[..]));
+        drop(held);
+        durable::replace(&path, br#"{"a": 3}"#, options).expect("newer save");
+        assert!(durable::flush(std::time::Duration::from_secs(10)));
+        assert_eq!(std::fs::read(&path).expect("read"), br#"{"a": 3}"#);
+    }
+
+    #[test]
+    fn a_queued_restore_puts_the_good_copy_back_when_nothing_newer_landed() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("doc.json");
+        let options = durable::Options::keeping_backup(json_object);
+        durable::replace(&path, br#"{"a": 1}"#, options).expect("first");
+        durable::replace(&path, br#"{"a": 2}"#, options).expect("second");
+        std::fs::write(&path, br#"{"a": "#).expect("truncate");
+        read_recovering(&path, 1024, json_object, Restore::Queued).expect("read");
+        assert!(durable::flush(std::time::Duration::from_secs(10)));
+        assert_eq!(std::fs::read(&path).expect("read"), br#"{"a": 1}"#);
     }
 }

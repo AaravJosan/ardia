@@ -445,3 +445,89 @@ fn renames_reach_paths_past_the_old_windows_limit() {
     let recovered = read_recovering(&target, 1024, object).expect("read");
     assert_eq!(recovered.bytes.as_deref(), Some(&b"{2}"[..]));
 }
+
+#[test]
+fn a_replace_that_published_before_its_folder_sync_failed_reports_the_new_bytes_in_place() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    replace(&target, b"{1}", Options::PLAIN).expect("first");
+    let refusal = refuse_folder_sync_after_writing(&target);
+    replace(&target, b"{2}", Options::PLAIN).expect("published, so the caller keeps the new state");
+    assert_eq!(read(&target), b"{2}");
+    assert!(replace_durably(&target, b"{3}", Options::PLAIN).is_err());
+    assert_eq!(read(&target), b"{3}");
+    drop(refusal);
+    assert!(replace(&dir.path().join("x").join("y"), b"x", Options::PLAIN).is_ok());
+}
+
+#[test]
+fn a_replace_that_fails_before_publishing_leaves_the_old_bytes() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    replace(&target, b"{1}", Options::PLAIN).expect("first");
+    let _refusal = refuse_writes_to(&target);
+    assert!(replace(&target, b"{2}", Options::PLAIN).is_err());
+    assert_eq!(read(&target), b"{1}");
+}
+
+#[test]
+fn folders_created_for_a_save_are_synced_into_their_parents() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("a").join("b").join("state.json");
+    replace(&target, b"{1}", Options::PLAIN).expect("written");
+    let synced = super::SYNCED_FOLDERS.lock().unwrap().clone();
+    for folder in [
+        dir.path().to_path_buf(),
+        dir.path().join("a"),
+        dir.path().join("a").join("b"),
+    ] {
+        assert!(
+            synced.contains(&folder),
+            "{} was not synced",
+            folder.display()
+        );
+    }
+}
+
+static INLINE_FAILURES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn fails_once_then_writes(path: &Path, bytes: &[u8], options: Options) -> io::Result<()> {
+    if INLINE_FAILURES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+        return Err(io::Error::other("refused once"));
+    }
+    replace(path, bytes, options)
+}
+
+#[test]
+fn a_save_that_failed_inline_with_no_worker_thread_lands_on_flush() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    let writer = Writer::with_threads(fails_once_then_writes, false);
+    writer.submit(target.clone(), b"{1}".to_vec().into(), Options::PLAIN);
+    assert!(writer.is_pending(&target), "the refused save is still owed");
+    assert!(writer.flush(Duration::from_secs(10)));
+    assert_eq!(read(&target), b"{1}");
+}
+
+#[test]
+fn a_queued_restore_is_skipped_once_the_file_is_valid_again() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    std::fs::write(&target, b"{trunc").expect("tear");
+    let writer = Writer::with_threads(replace_durably, false);
+    let held = refuse_writes_to(&target);
+    writer.submit_unless(
+        target.clone(),
+        b"{0}".to_vec().into(),
+        Options::PLAIN,
+        Some(object),
+    );
+    assert!(
+        writer.is_pending(&target),
+        "the refused restore is still owed"
+    );
+    drop(held);
+    replace(&target, b"{2}", Options::PLAIN).expect("newer");
+    assert!(writer.flush(Duration::from_secs(10)));
+    assert_eq!(read(&target), b"{2}");
+}

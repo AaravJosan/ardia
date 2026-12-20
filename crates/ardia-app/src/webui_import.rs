@@ -251,7 +251,7 @@ fn stamp_session(path: &Path) -> std::io::Result<()> {
     {
         fields.insert("version".into(), UNSTAMPED_SESSION_VERSION.into());
         bytes = serde_json::to_vec(&session)?;
-        ardia_fs::durable::replace(path, &bytes, ardia_fs::durable::Options::PLAIN)?;
+        ardia_fs::durable::replace(path, &bytes, ardia_fs::durable::Options::PLAIN.private())?;
     }
     ardia_state::persistence::session::usable_session(&bytes)
         .map(drop)
