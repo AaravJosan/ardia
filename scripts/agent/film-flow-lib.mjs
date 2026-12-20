@@ -1387,6 +1387,12 @@ export function makeBadgePng(text, { bg = [20, 20, 24, 224], fg = [255, 255, 255
   ]);
 }
 
+export function actionForSide(action, side) {
+  if (side !== "after" || !action.fallback) return action;
+  const { fallback: _dropped, ...strict } = action;
+  return strict;
+}
+
 export async function requestWithFallback(client, nextId, action, params, saved) {
   try {
     return await client.request(nextId(), action.method, params);
@@ -1771,7 +1777,7 @@ async function runSide({ side, actions, syncAnchor, windowKind, timeoutSeconds, 
         if (checkMotion && action.motionMs) {
           motions.push({ label: action.label, startMs: deps.now(), durationMs: action.motionMs });
         }
-        const result = await requestWithFallback(client, () => seq++, action, params, saved);
+        const result = await requestWithFallback(client, () => seq++, actionForSide(action, side.side), params, saved);
         if (action.saveAs) saved[action.saveAs] = result;
       }
     }

@@ -39,6 +39,7 @@ import {
   motionIntervals,
   parseArgs,
   pickTapVideo,
+  actionForSide,
   requestWithFallback,
   resolveWarmBefore,
 } from "./film-flow-lib.mjs";
@@ -87,6 +88,13 @@ test("a step with a fallback asks the older method when the newer one fails, and
   await assert.rejects(requestWithFallback(client, () => next++, strict, {}, saved), /unknown_method/);
   const refusing = { async request(_id, method) { if (method === "tabs.clone") throw new Error("refused: Tab tab-1 wasn't cloned"); return { id: "tab-9" }; } };
   await assert.rejects(requestWithFallback(refusing, () => next++, action, {}, saved), /refused/, "a build that has tabs.clone never hides its failure behind tabs.duplicate");
+  const missing = { async request(_id, method) { if (method === "tabs.clone") throw new Error("unknown_method: tabs.clone"); return { id: "tab-9" }; } };
+  await assert.rejects(
+    requestWithFallback(missing, () => next++, actionForSide(action, "after"), {}, saved),
+    /unknown_method/,
+    "the After build must answer tabs.clone itself, never film tabs.duplicate in its place",
+  );
+  assert.equal(actionForSide(action, "before"), action, "Before keeps its compatibility path");
   const direct = { async request() { return { tabId: "tab-3" }; } };
   assert.deepEqual(await requestWithFallback(direct, () => next++, action, {}, saved), { tabId: "tab-3" });
 });
