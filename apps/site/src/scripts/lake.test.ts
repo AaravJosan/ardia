@@ -3,11 +3,11 @@ import { test } from "node:test";
 import { drawIceberg } from "./meadow/iceberg.ts";
 import { lakeContact, placeBay, placeLake } from "./meadow/lake.ts";
 import { CAMERA_HEIGHT, winterFraming } from "./meadow/layout.ts";
-import { type Vec3 } from "./meadow/matrix.ts";
+import { lookFrom, multiply, perspective, transformPoint, type Vec3 } from "./meadow/matrix.ts";
 import { MOB_PART_LIMIT, Mobs } from "./meadow/mobs.ts";
 import { Wanderer } from "./meadow/wanderer.ts";
 import { PolarLandscape } from "./meadow/polar-landscape.ts";
-import { drawSkater } from "./meadow/skater.ts";
+import { drawSkater, skatePosition } from "./meadow/skater.ts";
 
 test("winter wildlife fits the foreground with room for both Christmas controls", () => {
   for (const [width, height] of [[390, 844], [744, 1024], [1240, 820], [1920, 1080]]) {
@@ -55,6 +55,31 @@ test("winter sun clears phone copy with the wider lens", () => {
       const frame = winterFraming(aspect, clear, 0.69);
       const top = 0.5 - Math.tan(frame.sunCeiling + frame.sunRadius - frame.pitch) / (2 * Math.tan(frame.verticalFov / 2));
       assert.ok(top >= clear);
+    }
+  }
+});
+
+test("the skating pond sits under the download buttons with clearance for a jump throughout the lap", () => {
+  for (const [width, height, bottom] of [[940, 805, 522], [1240, 820, 519], [1450, 860, 542], [1920, 1080, 610], [1024, 768, 535]]) {
+    const aspect = width / height;
+    const frame = winterFraming(aspect);
+    const mobs = new Mobs(true, true);
+    mobs.layout(frame, aspect, width, height);
+    const left = Math.max(width * 0.032, (width - 1440) / 2);
+    const buttons = [
+      { left, right: left + 283, top: bottom - 120, bottom: bottom - 66 },
+      { left, right: left + 193, top: bottom - 54, bottom },
+    ];
+    const lake = placeLake(mobs, width, height, false, buttons);
+    assert.ok(lake);
+    const view = multiply(perspective(frame.verticalFov, aspect, 0.2, 40000), lookFrom([0, CAMERA_HEIGHT, 0], 0, frame.pitch));
+    const [u] = transformPoint(view, lake.x, lake.y, lake.z);
+    const center = (u + 1) * width / 2;
+    assert.ok(center > left && center < left + 283 && center < width * 0.22);
+    for (let i = 0; i < 120; i++) {
+      const [x, z] = skatePosition(i * 10.8 / 120);
+      const [, v] = transformPoint(view, lake.x + x * lake.rx, lake.y + 0.8 * lake.rx, lake.z + z * lake.rz);
+      assert.ok((1 - v) * height / 2 > bottom + 8, `antler clearance at ${width} × ${height}`);
     }
   }
 });

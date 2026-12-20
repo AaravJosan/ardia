@@ -1,4 +1,4 @@
-import type { Mobs } from "./mobs.ts";
+import type { KeepOut, Mobs } from "./mobs.ts";
 import type { Vec3 } from "./matrix.ts";
 
 export interface Lake {
@@ -11,14 +11,18 @@ export interface Lake {
   skew?: number;
 }
 
-export function placeLake(mobs: Mobs, width: number, height: number, christmas: boolean): Lake | null {
-  const portrait = width / height < 0.9;
-  const xShare = portrait ? (christmas ? 0.53 : 0.508) : 0.511;
-  const yShare = portrait ? 0.695 : 0.79;
-  const anchor = mobs.groundPoint(width * xShare, height * yShare);
+export function placeLake(mobs: Mobs, width: number, height: number, christmas: boolean, downloads: KeepOut[] = []): Lake | null {
+  const mobile = width <= 820;
+  const first = downloads[0];
+  const center = first ? (first.left + first.right) / 2 : width * 0.175;
+  const bottom = downloads.reduce((edge, button) => Math.max(edge, button.bottom), 0);
+  const x = mobile ? width * (christmas ? 0.53 : 0.508) : Math.max(width * 0.164, Math.min(width * 0.208, center));
+  const y = mobile ? height * 0.695 : Math.min(height * 0.843, Math.max(height * 0.79, bottom + height * 0.185));
+  const anchor = mobs.groundPoint(x, y);
   if (!anchor) return null;
-  const rx = anchor.unit * Math.min(width * (portrait ? 0.157 : 0.123), height * 0.205);
-  const rz = Math.min(rx * 1.85, anchor.z * (portrait ? 0.19 : 0.235));
+  const radius = mobile ? width * 0.157 : Math.min(width * 0.106, Math.max(0.11 * height, (y - bottom - 10) / 0.96));
+  const rx = anchor.unit * Math.min(radius, height * 0.186);
+  const rz = Math.min(rx * 1.85, anchor.z * (mobile ? 0.19 : 0.205));
   return { ...anchor, rx, rz };
 }
 

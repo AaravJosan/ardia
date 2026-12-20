@@ -326,6 +326,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   let mobsOff = false;
   let mobFraming: Framing | null = null;
   let mobWidth = 0;
+  let downloads: KeepOut[] = [];
   let framesSinceFirst = 0;
   let terrainRead: TerrainRead | null = null;
   let terrainReady = false;
@@ -1217,7 +1218,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     if ((mobGpu || snow) && (framing !== mobFraming || cssWidth !== mobWidth)) {
       mobs.layout(framing, aspect, cssWidth, cssHeight);
       if (snow) {
-        lake = placeLake(mobs, cssWidth, cssHeight, holiday.length > 0);
+        lake = placeLake(mobs, cssWidth, cssHeight, holiday.length > 0, downloads);
         bay = placeBay(mobs, cssWidth, cssHeight);
         landscape = new PolarLandscape(mobs, cssWidth, cssHeight, framing);
         walker = new Wanderer(mobs, cssWidth, cssHeight, walker?.elapsed, holiday.length > 0);
@@ -1965,7 +1966,10 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     const clearEdge = shareBottom && blockBottom - shareBottom <= SHARE_ROW_SLACK ? shareBottom - SHARE_ROW_SLACK : blockBottom;
     const firstScreen = options.contained ? heroHeight : Math.min(heroHeight, window.innerHeight - Math.max(0, heroDocTop));
     const fold = { left: -Infinity, top: firstScreen, right: Infinity, bottom: Infinity };
-    if (snow) mobFraming = null;
+    if (snow) {
+      mobFraming = null;
+      downloads = boxesOf('[data-meadow-keep-out="row"] > .btn');
+    }
     holiday = [...hero.querySelectorAll<HTMLButtonElement>("[data-surprise]")].map((button) => new HolidayProp(button, untransformedBox(button)));
     mobs.setKeepOut([...boxesOf(KEEP_OUT_TITLE), ...copy, fold], column);
     const next = { clear: clearEdge / heroHeight, horizon: (firstScreen * STACKED_HORIZON_SCREEN) / heroHeight };

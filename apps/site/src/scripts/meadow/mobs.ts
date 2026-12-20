@@ -222,7 +222,7 @@ const COLONY: [Kind, boolean][] = [
   [EMPEROR, true],
   [CHICK, true],
 ];
-const NEAR_PAIR = { adult: [0.125, 0.89], chick: [0.21, 0.85] };
+const NEAR_PAIR = { adult: [0.525, 0.918], chick: [0.457, 0.89] };
 const PHONE_PAIR = { adult: [0.12, 0.752], chick: [0.214, 0.718] };
 const FALL_SECONDS = 0.34;
 const RISE_AT = 0.93;
@@ -948,7 +948,7 @@ export class Mobs {
       let sx: number;
       let sy: number;
       if (this.winter && attempt < 25) {
-        const pair = this.narrow ? PHONE_PAIR : NEAR_PAIR;
+        const pair = this.width <= 820 ? PHONE_PAIR : NEAR_PAIR;
         const [px, py] = mob.kind === CHICK ? pair.chick : pair.adult;
         sx = this.width * (px + mob.between(-1, 1) * attempt * 0.006);
         sy = this.height * (py + mob.between(-1, 1) * attempt * 0.004);
