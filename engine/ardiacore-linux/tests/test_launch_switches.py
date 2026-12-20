@@ -1,5 +1,6 @@
 import os
 import pathlib
+import re
 import runpy
 import shutil
 import subprocess
@@ -589,8 +590,8 @@ fn main() {
                 with self.subTest(platform=platform, args=args):
                     switches = output.splitlines()
                     self.assertEqual(switches.count('--process-per-site'), int(per_site))
-                    self.assertEqual(sum(s.startswith('--renderer-process-limit') for s in switches),
-                                     int(any(a.startswith('--renderer-process-limit') for a in args)))
+                    self.assertEqual([s for s in switches if s.startswith('--renderer-process-limit')],
+                                     [a for a in args if a.startswith('--renderer-process-limit')])
                     self.assertNotIn('--disable-site-isolation-trials', switches)
                     self.assertNotIn('--single-process', switches)
                     self.assertEqual([s for s in switches if s.startswith('--js-flags=')], ['--js-flags=' + js])
@@ -600,6 +601,8 @@ fn main() {
                         or (platform == 'macOS' and sys.platform in ('darwin', 'win32'))
                     )
                     self.assertEqual(enabled.count('Canvas2dDeferredFlush'), int(canvas))
+                    self.assertNotIn('ProcessPerSiteUpToMainFrameThreshold',
+                                     [re.split(r'[<:.]', f.lstrip('*'), maxsplit=1)[0] for f in enabled])
                     lists = [s.split('=', 1)[1] for s in switches if s.startswith('--disable-features=')]
                     self.assertEqual(len(lists), 1)
                     self.assertCountEqual([f for f in lists[0].split(',') if f.startswith('PartitionAlloc')], disabled)
