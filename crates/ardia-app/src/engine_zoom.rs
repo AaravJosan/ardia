@@ -59,6 +59,7 @@ mod tests {
 
     #[test]
     fn a_page_zoom_the_engine_reports_as_the_users_opens_the_bubble_only_for_the_shown_tab() {
+        let _queue = crate::scroll_zoom::USER_ZOOM_TESTS.lock();
         let store = Arc::new(crate::test_fixtures::fresh_store(
             ardia_state::ids::IdGen::with_launch("engine-user-zoom"),
         ));

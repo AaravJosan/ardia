@@ -350,6 +350,9 @@ fn take_user_zooms_from(
     taken
 }
 
+#[cfg(test)]
+pub(crate) static USER_ZOOM_TESTS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 pub fn take_user_zooms(
     state: &ardia_state::BrowserState,
     window: &ardia_state::WindowId,
@@ -846,6 +849,7 @@ mod tests {
 
     #[test]
     fn a_command_wheel_over_the_inactive_split_pane_zooms_that_pane() {
+        let _queue = USER_ZOOM_TESTS.lock();
         use ardia_engine::mock::MockCall;
         use ardia_engine::{BrowserEngine, MockBrowserEngine, TabCommand};
         use ardia_state::actions::{Action, NewTab};

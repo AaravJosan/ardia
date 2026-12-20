@@ -5270,18 +5270,24 @@ test("every uBlock Origin bridge answers once uBO filters, never only when its s
 });
 
 export function phaselessTouchpadScrolls(text, builder) {
-  const clean = withoutComments(text);
+  const clean = withoutComments(text).replace(/\bb?r(#*)"[\s\S]*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])'/g, (token) => token.replace(/[^\n]/g, " "));
   const start = clean.search(new RegExp(`\\bfn ${builder}\\(`));
   if (start < 0) return [`no ${builder}`];
-  const after = clean.slice(start + 1).search(/\n\s*(?:pub(?:\([^)]*\))?\s+)?fn \w/);
-  const body = after < 0 ? clean.slice(start) : clean.slice(start, start + 1 + after);
+  const open = clean.indexOf("{", start);
+  let depth = 0;
+  let close = open;
+  for (; close < clean.length; close++) {
+    if (clean[close] === "{") depth++;
+    else if (clean[close] === "}" && --depth === 0) break;
+  }
+  const body = clean.slice(start, close + 1);
   const problems = [];
   if (!/gesture_phase:\s*phase\.gesture/.test(body) || !/momentum_phase:\s*phase\.momentum/.test(body)) {
     problems.push(`${builder} drops the shared phases`);
   }
-  const outside = clean.slice(0, start) + clean.slice(start + body.length);
-  for (const match of outside.matchAll(/ScrollDelta::Pixels\(/g)) {
-    problems.push(`line ${clean.slice(0, match.index < start ? match.index : match.index + body.length).split("\n").length}`);
+  const lineOf = (index) => clean.slice(0, index).split("\n").length;
+  for (const match of clean.matchAll(/ScrollDelta::Pixels\(/g)) {
+    if (match.index < start || match.index > close) problems.push(`line ${lineOf(match.index)}`);
   }
   if (!/TouchpadPhases/.test(clean)) problems.push("no TouchpadPhases");
   return problems;
@@ -5295,7 +5301,10 @@ const touchpadAdapters = [
 test("Windows and Wayland touchpad scrolls carry the shared gesture and momentum phases", () => {
   for (const [path, builder] of touchpadAdapters) {
     assert.deepEqual(phaselessTouchpadScrolls(read(path), builder), [], `${path} builds a pixel scroll outside ${builder}, the TouchpadPhases builder`);
-  }
+  }  const wayland = withoutComments(read("third_party/gpui/gpui_linux/src/linux/wayland/client.rs"));
+  const stop = block(wayland, /wl_pointer::Event::AxisStop \{([\s\S]*?)\n            \}\n/, "the Wayland axis stop");
+  assert.match(stop, /let all_stopped = state\s*\.touchpad_axes\s*\.stopped\([\s\S]*?if all_stopped && state\.touchpad\.active\(\) \{\s*state\.touchpad_rest = true;/, "a Wayland axis stop ends the touchpad gesture only once every moving axis stopped, so a diagonal swipe keeps going");
+  assert.match(wayland, /fn touchpad_scroll\([\s\S]*?touch_phase: phase\.touch_phase\(\),/, "a Wayland finger scroll starts and ends its touch with its shared phase, so text fields claim it");
 });
 
 test("the touchpad phase check rejects a pixel scroll built without the shared phases", () => {
@@ -5314,4 +5323,11 @@ test("the touchpad phase check rejects a pixel scroll built without the shared p
   const dropped = phased.replace(", momentum_phase: phase.momentum", "");
   assert.deepEqual(phaselessTouchpadScrolls(dropped, "touchpad_scroll"), ["touchpad_scroll drops the shared phases"]);
   assert.deepEqual(phaselessTouchpadScrolls("fn frame() {}", "touchpad_scroll"), ["no touchpad_scroll"]);
+  for (const qualifier of ["unsafe ", "async ", "pub(crate) ", "const "]) {
+    const hidden = phased.replace("fn frame() {\n    touchpad_scroll(None);\n}", `${qualifier}fn raw() {\n    ScrollEvent { delta: ScrollDelta::Pixels(raw) };\n}`);
+    assert.notEqual(hidden, phased);
+    assert.deepEqual(phaselessTouchpadScrolls(hidden, "touchpad_scroll"), ["line 6"], `a ${qualifier.trim()} helper after the builder stays outside it`);
+  }
+  const literal = phased.replace("let phases = TouchpadPhases::default();", 'let phases = TouchpadPhases::default(); let brace = "}";');
+  assert.deepEqual(phaselessTouchpadScrolls(literal.replace("    touchpad_scroll(None);", "    ScrollEvent { delta: ScrollDelta::Pixels(continuous) };"), "touchpad_scroll"), ["line 6"], "a brace inside a string does not end the builder");
 });

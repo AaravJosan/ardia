@@ -1,4 +1,4 @@
-use crate::ScrollPhase;
+use crate::{ScrollPhase, TouchPhase};
 
 /// What a platform touchpad backend observed, in the order it observed it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +49,47 @@ impl TouchpadPhase {
             gesture: ScrollPhase::None,
             momentum,
         }
+    }
+
+    /// The touch phase of the scroll event carrying this phase: a gesture
+    /// starts on its first movement and every stream ends as it closes.
+    pub fn touch_phase(self) -> TouchPhase {
+        match (self.gesture, self.momentum) {
+            (ScrollPhase::Began, _) => TouchPhase::Started,
+            (ScrollPhase::Ended, _) | (_, ScrollPhase::Ended) => TouchPhase::Ended,
+            (ScrollPhase::Cancelled, _) | (_, ScrollPhase::Cancelled) => TouchPhase::Cancelled,
+            _ => TouchPhase::Moved,
+        }
+    }
+}
+
+/// The scroll axes a touchpad gesture is still moving on, for platforms that
+/// stop each axis separately.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TouchpadAxes {
+    horizontal: bool,
+    vertical: bool,
+}
+
+impl TouchpadAxes {
+    /// Records movement on one axis.
+    pub fn moved(&mut self, horizontal: bool) {
+        if horizontal {
+            self.horizontal = true;
+        } else {
+            self.vertical = true;
+        }
+    }
+
+    /// Records that one axis stopped, and reports whether every axis that
+    /// moved has now stopped.
+    pub fn stopped(&mut self, horizontal: bool) -> bool {
+        if horizontal {
+            self.horizontal = false;
+        } else {
+            self.vertical = false;
+        }
+        !self.horizontal && !self.vertical
     }
 }
 
@@ -195,6 +236,58 @@ pub(crate) fn check_signals(signals: &[TouchpadSignal]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_diagonal_scroll_rests_only_once_every_moving_axis_stops() {
+        for mut code in 0..4usize.pow(6) {
+            let mut axes = TouchpadAxes::default();
+            let mut moving = [false; 2];
+            for _ in 0..6 {
+                let horizontal = code % 2 == 1;
+                let stop = (code / 2) % 2 == 1;
+                code /= 4;
+                if stop {
+                    moving[usize::from(horizontal)] = false;
+                    assert_eq!(axes.stopped(horizontal), moving == [false; 2]);
+                } else {
+                    moving[usize::from(horizontal)] = true;
+                    axes.moved(horizontal);
+                }
+            }
+        }
+        let mut axes = TouchpadAxes::default();
+        axes.moved(true);
+        axes.moved(false);
+        assert!(!axes.stopped(false), "the horizontal swipe is still moving");
+        axes.moved(true);
+        assert!(axes.stopped(true));
+    }
+
+    #[test]
+    fn a_gesture_starts_and_ends_its_touch_with_its_phases() {
+        let mut phases = TouchpadPhases::default();
+        let touches: Vec<_> = [
+            TouchpadSignal::Move,
+            TouchpadSignal::Move,
+            TouchpadSignal::Lift,
+            TouchpadSignal::Move,
+            TouchpadSignal::Cancel,
+        ]
+        .into_iter()
+        .filter_map(|signal| phases.next(signal))
+        .map(TouchpadPhase::touch_phase)
+        .collect();
+        assert_eq!(
+            touches,
+            [
+                TouchPhase::Started,
+                TouchPhase::Moved,
+                TouchPhase::Ended,
+                TouchPhase::Moved,
+                TouchPhase::Cancelled,
+            ]
+        );
+    }
 
     #[test]
     fn every_signal_sequence_yields_well_formed_phases() {
