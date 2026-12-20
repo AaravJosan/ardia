@@ -1,4 +1,5 @@
 use super::*;
+use ardia_browsing_core::selection::{ReopenFallback, after_reopen};
 
 pub const CLEAR_SELECTED_TAB_CLOSES: &str = "clear_selected_tab_closes";
 
@@ -728,19 +729,12 @@ impl Tx<'_> {
         self.reorder_window(&id);
         let w = self.s.windows[&id].clone();
         let pin = entry.active_pin.as_ref().and_then(|key| {
-            w.tab_ids
-                .iter()
-                .find(|t| {
-                    self.s.in_pinned_container(t.as_str())
-                        && self.s.tabs[*t].pin_key() == key.as_str()
-                })
-                .cloned()
+            w.tab_ids.iter().find(|t| {
+                self.s.in_pinned_container(t.as_str()) && self.s.tabs[*t].pin_key() == key.as_str()
+            })
         });
-        let shown = pin
-            .or_else(|| w.active_tab().cloned())
-            .or_else(|| w.tab_ids.first().cloned());
-        if let Some(shown) = shown {
-            self.activate(&shown);
+        if let Some(shown) = after_reopen(&w.tab_ids, pin, w.active_tab(), ReopenFallback::First) {
+            self.activate(shown);
         } else {
             self.new_tab(&id, NewTab::default())?;
         }

@@ -95,6 +95,43 @@ fn closing_the_selected_tab_archives_it_and_selects_its_neighbour() {
 }
 
 #[test]
+fn every_batch_keeps_the_original_slot_and_reopens_the_selected_or_last_tab() {
+    let (mut original, _, _, _) = three();
+    open(&mut original, "https://d.example/", 4, false, None);
+    original.archive = Some(Vec::new());
+    let ids: Vec<_> = original.open.iter().map(|t| t.id.clone()).collect();
+    for (index, selected) in ids.iter().enumerate() {
+        for mask in 1..1 << ids.len() {
+            let mut data = original.clone();
+            select(&mut data, selected, 5);
+            let closing: Vec<_> = ids
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, id)| id.clone())
+                .collect();
+            let remaining: Vec<_> = ids.iter().filter(|id| !closing.contains(id)).collect();
+            let mut delta = Delta::default();
+            data.archive_tabs(&closing, true, 6, &mut delta);
+            let expected = if closing.contains(selected) {
+                remaining.get(index).or_else(|| remaining.last()).copied()
+            } else {
+                Some(selected)
+            };
+            assert_eq!(data.selected_id.as_ref(), expected);
+            assert_eq!(delta.ended_pages, closing);
+            assert_eq!(data.archive.as_ref().unwrap().len(), closing.len());
+            let restored = data.reopen_last_closed(7, &mut Delta::default());
+            assert_eq!(restored, closing);
+            let target = closing.iter().find(|id| *id == selected).or(closing.last());
+            assert_eq!(data.selected_id.as_ref(), target);
+            assert_eq!(data.archived_count, 0);
+            assert_eq!(data.archive.as_ref().unwrap().len(), 0);
+        }
+    }
+}
+
+#[test]
 fn tab_before_prefers_the_same_kind_in_use_order() {
     let (mut data, a, b, c) = three();
     select(&mut data, &a.id, 4);

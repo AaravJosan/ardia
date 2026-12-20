@@ -1,4 +1,5 @@
 use super::*;
+use ardia_browsing_core::selection::{CloseSide, after_close};
 
 #[cfg(test)]
 mod successor_tests;
@@ -68,16 +69,17 @@ impl Tx<'_> {
             .is_some_and(|t| matches!(t.page.kind, PageKind::Asleep | PageKind::Frozen { .. }))
     }
 
-    fn nearest_in_own_group(
+    fn adjacent_successor(
         &self,
         closed: &TabId,
-        first: &[&TabId],
-        second: &[&TabId],
+        remaining: &[&TabId],
+        gap: usize,
+        side: CloseSide,
     ) -> Option<TabId> {
         let groups = &self.s.groups;
         let index = crate::groups::group_index_arc(groups);
         let mut ancestors = HashMap::new();
-        let mut at = Some(&self.s.sidebar_group_of(closed.as_str())?.id);
+        let mut at = self.s.sidebar_group_of(closed.as_str()).map(|g| &g.id);
         while let Some(id) = at {
             let rank = ancestors.len();
             if ancestors.contains_key(id) {
@@ -86,26 +88,25 @@ impl Tx<'_> {
             ancestors.insert(id, rank);
             at = groups.get(id).and_then(|g| g.parent_id.as_ref());
         }
-        let mut best = None;
-        let mut distance = ancestors.len();
-        for &tab in first.iter().chain(second) {
-            let mut at = index.innermost.get(tab);
+        let distance = |tab: &&TabId| {
+            if ancestors.is_empty() {
+                return 0;
+            }
+            let mut at = index.innermost.get(*tab);
             for _ in 0..=groups.len() {
                 let Some(id) = at else { break };
                 if let Some(&rank) = ancestors.get(id) {
-                    if rank < distance && !self.hidden_in_collapsed_group(tab) {
-                        if rank == 0 {
-                            return Some(tab.clone());
-                        }
-                        distance = rank;
-                        best = Some(tab.clone());
-                    }
-                    break;
+                    return rank;
                 }
                 at = groups.get(id).and_then(|g| g.parent_id.as_ref());
             }
-        }
-        best
+            ancestors.len()
+        };
+        after_close(remaining, gap, side, distance, |t| {
+            !self.hidden_in_collapsed_group(t)
+        })
+        .copied()
+        .cloned()
     }
 
     pub(super) fn successor(
@@ -181,21 +182,19 @@ impl Tx<'_> {
             None => order.iter().position(|o| *o == t).unwrap_or(0),
         };
         let below = pool.iter().copied().filter(|t| place(t) > at);
-        let above = pool.iter().copied().rev().filter(|t| place(t) < at);
-        let (first, second): (Vec<_>, Vec<_>) = match self.s.settings.after_closing_tab {
-            AfterClosingTab::PreviouslyActive => return self.previously_active(below.chain(above)),
-            AfterClosingTab::TabAbove => (above.collect(), below.collect()),
-            AfterClosingTab::TabBelow => (below.collect(), above.collect()),
+        let above = pool.iter().copied().filter(|t| place(t) < at);
+        let side = match self.s.settings.after_closing_tab {
+            AfterClosingTab::PreviouslyActive => {
+                return self.previously_active(below.chain(above.rev()));
+            }
+            AfterClosingTab::TabAbove => CloseSide::Above,
+            AfterClosingTab::TabBelow => CloseSide::Below,
         };
-        if let Some(inside) = self.nearest_in_own_group(closed, &first, &second) {
-            return Some(inside);
-        }
-        first
-            .iter()
-            .chain(second.iter())
-            .find(|t| !self.hidden_in_collapsed_group(t))
-            .or_else(|| first.first().or(second.first()))
-            .map(|t| (*t).clone())
+        let mut remaining = Vec::with_capacity(pool.len());
+        remaining.extend(above);
+        let gap = remaining.len();
+        remaining.extend(below);
+        self.adjacent_successor(closed, &remaining, gap, side)
     }
 
     fn previously_active<'a>(&self, nearest: impl Iterator<Item = &'a TabId>) -> Option<TabId> {

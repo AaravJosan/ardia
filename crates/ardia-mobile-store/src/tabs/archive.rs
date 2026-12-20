@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use ardia_browsing_core::duplicates::{DuplicateCandidate, duplicate_ids};
+use ardia_browsing_core::selection::{CloseSide, ReopenFallback, after_close, after_reopen};
 
 use super::{
     AutoArchiveInterval, ClosedTab, Delta, Tab, TabsData, UNDO_LIMIT, end_position, insert_sorted,
@@ -33,16 +34,11 @@ impl TabsData {
             let overflow = self.undo.len().saturating_sub(UNDO_LIMIT);
             self.undo.drain(..overflow);
         }
-        let shown: Vec<String> = self.space_tabs().map(|t| t.id.clone()).collect();
         let selected_index = self
             .selected_id
             .as_ref()
-            .and_then(|selected| shown.iter().position(|id| id == selected));
+            .and_then(|selected| self.space_tabs().position(|t| &t.id == selected));
         self.open.retain(|t| !set.contains(t.id.as_str()));
-        let remaining: Vec<String> = shown
-            .into_iter()
-            .filter(|id| !set.contains(id.as_str()))
-            .collect();
         let archived: Vec<Tab> = closing
             .iter()
             .map(|tab| Tab {
@@ -68,8 +64,10 @@ impl TabsData {
             .saturating_add(u64::try_from(archived.len()).unwrap_or(u64::MAX));
         if self.selected_id.as_deref().is_some_and(|s| set.contains(s)) {
             let neighbour = selected_index.and_then(|index| {
-                let last = remaining.len().checked_sub(1)?;
-                remaining.get(index.min(last)).cloned()
+                let remaining: Vec<_> = self.space_tabs().map(|t| &t.id).collect();
+                after_close(&remaining, index, CloseSide::Below, |_| 0, |_| true)
+                    .copied()
+                    .cloned()
             });
             self.selected_id.clone_from(&neighbour);
             if let Some(neighbour) = neighbour {
@@ -96,13 +94,12 @@ impl TabsData {
             .collect();
         self.privates.retain(|t| !set.contains(t.id.as_str()));
         if self.selected_id.as_deref().is_some_and(|s| set.contains(s)) {
-            self.selected_id = match selected_index {
-                Some(index) if !self.privates.is_empty() => self
-                    .privates
-                    .get(index.min(self.privates.len().saturating_sub(1)))
-                    .map(|t| t.id.clone()),
-                _ => most_recent(self.space_tabs()).map(|t| t.id.clone()),
-            };
+            self.selected_id = selected_index
+                .and_then(|index| {
+                    after_close(&self.privates, index, CloseSide::Below, |_| 0, |_| true)
+                })
+                .or_else(|| most_recent(self.space_tabs()))
+                .map(|t| t.id.clone());
         }
         delta.ended_pages.extend(ended);
     }
@@ -251,14 +248,15 @@ impl TabsData {
             };
             self.unarchive(&tab.id);
             delta.put(&tab);
-            reopened.push(tab.id.clone());
             if closed.was_selected {
-                selection = Some(tab.id.clone());
+                selection = Some(reopened.len());
             }
+            reopened.push(tab.id.clone());
             insert_sorted(&mut self.open, tab);
         }
-        if let Some(target) = selection.or_else(|| reopened.last().cloned()) {
-            self.select(Some(&target), now, delta);
+        let selected = selection.and_then(|index| reopened.get(index));
+        if let Some(target) = after_reopen(&reopened, None, selected, ReopenFallback::Last) {
+            self.select(Some(target), now, delta);
         }
         reopened
     }
