@@ -28,6 +28,35 @@ const NOOP_EXPRESSION = new RegExp(
     ].join("|") +
     ")$",
 );
+function withoutTurbofish(expression) {
+  let out = "";
+  let at = 0;
+  while (at < expression.length) {
+    if (!expression.startsWith("::<", at)) {
+      out += expression[at];
+      at += 1;
+      continue;
+    }
+    let depth = 0;
+    let end = at + 2;
+    for (; end < expression.length; end += 1) {
+      if (expression[end] === "<") depth += 1;
+      else if (expression[end] === ">" && expression[end - 1] !== "-") {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    if (depth !== 0) return expression;
+    at = end + 1;
+  }
+  return out;
+}
+
+export function noopExpression(body) {
+  const expression = body.replace(/;$/, "").trim().replace(/^return\b\s*/, "").replace(/\s+/g, "");
+  return NOOP_EXPRESSION.test(withoutTurbofish(expression));
+}
+
 const DISCARDED_INPUTS = /^let\s+_[A-Za-z0-9_]*\s*=\s*(?:&?[A-Za-z_][A-Za-z0-9_]*|\(\s*(?:&?[A-Za-z_][A-Za-z0-9_]*\s*,\s*)*(?:&?[A-Za-z_][A-Za-z0-9_]*\s*,?\s*)?\))\s*;\s*/;
 
 const LITERALS = /\bb?r(#*)"[\s\S]*?"\1|b?"(?:\\[\s\S]|[^"\\])*"|b?'(?:\\.|[^'\\\n])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
@@ -134,7 +163,7 @@ export function parseItems(masked, original = masked, start = 0, end = masked.le
       if (!skipped) {
         let body = masked.slice(stop + 1, close).replace(/\s+/g, " ").trim();
         while (DISCARDED_INPUTS.test(body)) body = body.replace(DISCARDED_INPUTS, "");
-        if (NOOP_EXPRESSION.test(body.replace(/;$/, "").trim())) {
+        if (noopExpression(body)) {
           out.stubs.push({ symbol: [...scope, fn[1]].join("::"), line: lineOf(masked, at) });
         }
       }

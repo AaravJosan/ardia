@@ -285,3 +285,19 @@ test("a flat fallback root resolves its child modules beside its own name", () =
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("stub parser sees through turbofish types and return around a no-op", () => {
+  const source = [
+    "pub fn link() -> Option<impl Future<Output = Option<String>>> {\n    None::<std::future::Ready<Option<String>>>\n}",
+    "pub fn rows() -> Vec<u8> {\n    Vec::<u8>::new()\n}",
+    "pub fn done() -> Result<(), Error> {\n    Ok::<_, Error>(())\n}",
+    "pub fn callbacks() -> Vec<Box<dyn Fn() -> u8>> {\n    Vec::<Box<dyn Fn() -> u8>>::new()\n}",
+    "pub fn allowed() -> bool {\n    return false;\n}",
+    "pub fn missing() -> Option<u8> {\n    return None;\n}",
+    "pub fn early() {\n    return;\n}",
+    "pub fn parsed(text: &str) -> Option<u8> {\n    text.parse::<u8>().ok()\n}",
+    "pub fn found(flag: bool) -> bool {\n    return flag;\n}",
+  ].join("\n");
+  const { stubs } = parseItems(maskRust(source), source);
+  assert.deepEqual(stubs.map((s) => s.symbol), ["link", "rows", "done", "callbacks", "allowed", "missing", "early"]);
+});
