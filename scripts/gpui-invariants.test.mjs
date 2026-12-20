@@ -5175,6 +5175,7 @@ function checkProfiledLaunches(source) {
   for (const path of ["third_party/gpui/gpui_windows/src/platform.rs", "third_party/gpui/gpui_windows/src/window.rs"]) {
     assert.match(body(path, "window_procedure"), /\battached_turn\s*\(/, `${path}::window_procedure must be a main-loop turn when attached`);
   }
+  assert.match(body("third_party/gpui/gpui_windows/src/platform.rs", "pre_translate_message"), /main_loop::hosted_turn\s*\(/, "a key the attached Windows app handles before DispatchMessage must still be a main-loop turn");
 }
 
 test("every desktop launch starts profiling and attached loops report their turns", () => {

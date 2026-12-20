@@ -132,7 +132,10 @@ pub(crate) fn attached_turn() -> Option<gpui::main_loop::HostedTurn> {
 
 pub fn pre_translate_message(msg: &MSG) -> bool {
     let inner = ATTACHED_PLATFORM.with(|attached| attached.borrow().upgrade());
-    inner.is_some_and(|inner| inner.pre_translate(msg))
+    inner.is_some_and(|inner| {
+        let _turn = gpui::main_loop::hosted_turn();
+        inner.pre_translate(msg)
+    })
 }
 
 pub(crate) struct WindowsPlatformInner {
