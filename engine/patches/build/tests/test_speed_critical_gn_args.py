@@ -139,22 +139,24 @@ class SpeedCriticalGnArgsTest(unittest.TestCase):
             self.assertNotRegex(text, r'_gn_args\+=|_gn_args=\(', f'{path} edits the list gn_defines.sh made')
             self.assertNotRegex(text, r'--args', f'{path} passes gn args past args.gn')
             writes = [line.strip() for line in text.splitlines()
-                      if WRITE_LINE.search(line) and not re.search(r'>&2|[12]?>\s*/dev/null', line)]
+                      if WRITE_LINE.search(line) and (re.search(r'args\.gn|args_tmp|"\$tmp"', line)
+                                                      or not re.search(r'>&2|[12]?>\s*/dev/null', line))]
             self.assertEqual(writes, WRITER_WRITES[path], f'{path} writes only the sorted gn_defines.sh list')
         self.assertEqual(re.findall(r'planned_args=.*', (REPO / 'scripts/agent/engine-build').read_text()),
                          ['planned_args=$(gn_args) || fail "the args for out/$name don\'t hold (above)"'])
 
     def test_ardia_patches_leave_compiler_pgo_and_allocator_build_config_alone(self):
-        series = (PATCHES / 'series').read_text().splitlines()
         offenders = []
-        for entry in series:
-            fields = entry.split()
-            if len(fields) < 2 or fields[0] != 'chromium':
-                continue
-            for line in (PATCHES / fields[1]).read_text().splitlines():
-                header = re.match(r'^(?:---|\+\+\+) [ab]/(\S+)', line)
-                if header and PROTECTED_BUILD_PATHS.search(header.group(1)):
-                    offenders.append(f'{fields[1]}: {header.group(1)}')
+        for series, patches in ((PATCHES / 'series', PATCHES),
+                                (REPO / 'scripts/windows/engine/series-win', REPO / 'scripts/windows/engine/patches')):
+            for entry in series.read_text().splitlines():
+                fields = entry.split()
+                if len(fields) < 2 or fields[0] != 'chromium':
+                    continue
+                for line in (patches / fields[1]).read_text().splitlines():
+                    header = re.match(r'^(?:---|\+\+\+) [ab]/(\S+)', line)
+                    if header and PROTECTED_BUILD_PATHS.search(header.group(1)):
+                        offenders.append(f'{fields[1]}: {header.group(1)}')
         self.assertEqual(sorted(set(offenders)), [])
 
 
