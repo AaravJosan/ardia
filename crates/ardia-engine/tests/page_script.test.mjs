@@ -1370,6 +1370,13 @@ test("a video paused and hidden but kept on the page stays in the player as paus
 });
 
 const TOP_FRAME_ONLY_MESSAGES = ["theme", "scroll", "selection", "pinch"];
+const TOP_FRAME_ONLY_LISTENERS = ["scroll", "transitionend", "resize"];
+
+test("the top frame does listen for scroll, transitionend and resize, so the subframe check below can fail", () => {
+  const env = loadPageScript({ idle: true });
+  const types = env.listenerTypes(env.sandbox);
+  for (const type of TOP_FRAME_ONLY_LISTENERS) assert.ok(types.includes(type), type);
+});
 
 test("a subframe runs none of the top frame's theme, scroll, selection or pinch work", () => {
   const env = loadPageScript({ top: false, idle: true });
@@ -1382,6 +1389,9 @@ test("a subframe runs none of the top frame's theme, scroll, selection or pinch 
   assert.deepEqual(env.pendingDelays().filter((ms) => ms >= 300), []);
   assert.equal(env.listenerTypes(env.document).includes("selectionchange"), false);
   assert.equal(env.listenerTypes(env.sandbox).includes("load"), false);
+  for (const target of [env.sandbox, env.document]) {
+    assert.deepEqual(env.listenerTypes(target).filter((type) => TOP_FRAME_ONLY_LISTENERS.includes(type)), []);
+  }
   env.flushTimers();
   env.runIdle();
   env.runFrames();
