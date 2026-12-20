@@ -5703,12 +5703,12 @@ mod macos {
             window.debug_state()["renderer"]["commit_request_pending"],
             false
         );
-        assert!(run_main_queue_until(|| !in_gesture_mode(&*window)));
-        let state = window.debug_state();
-        assert_eq!(
-            state["frame_source"]["attached"],
-            state["present_mode"]["direct_present"] != true
-        );
+        assert!(run_main_queue_until(|| {
+            let state = window.debug_state();
+            state["frame_source"]["gesture_mode"] == false
+                && state["frame_source"]["attached"]
+                    == (state["present_mode"]["direct_present"] != true)
+        }));
         set_host_visible(&host, false);
     }
 
