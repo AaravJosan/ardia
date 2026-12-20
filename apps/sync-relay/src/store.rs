@@ -105,6 +105,21 @@ pub struct CompactInput {
     pub bytes: Vec<u8>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BillingSubscription {
+    pub chain_tag: String,
+    pub stripe_customer_id: Option<String>,
+    pub stripe_subscription_id: Option<String>,
+    pub status: String,
+    pub tier: String,
+    pub current_period_end_ms: i64,
+    pub cancel_at_period_end: bool,
+    pub quota_bytes: Option<i64>,
+    pub max_devices: Option<i32>,
+    pub last_event_created: i64,
+    pub updated_at_ms: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PairingOpenResult {
     pub slot_id: String,
@@ -178,6 +193,7 @@ struct MemState {
     chains: HashMap<String, MemChain>,
     pairing_slots: HashMap<String, MemPairingSlot>,
     pairing_by_hash: HashMap<String, String>,
+    billing_subscriptions: HashMap<String, BillingSubscription>,
 }
 
 struct MemChain {
@@ -2048,6 +2064,198 @@ impl RelayStore {
                     joiner_ed25519_pub: None,
                     joiner_payload: None,
                 })
+            }
+        }
+    }
+
+    pub async fn chain_exists(&self, chain_tag: &str) -> Result<bool, StoreError> {
+        match self {
+            RelayStore::Memory(mem) => Ok(mem.state.read().chains.contains_key(chain_tag)),
+            RelayStore::Postgres(pg) => {
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let row = conn
+                    .query_opt("SELECT 1 FROM chains WHERE chain_tag = $1", &[&chain_tag])
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                Ok(row.is_some())
+            }
+        }
+    }
+
+    pub async fn get_billing_subscription(
+        &self,
+        chain_tag: &str,
+    ) -> Result<Option<BillingSubscription>, StoreError> {
+        match self {
+            RelayStore::Memory(mem) => Ok(mem
+                .state
+                .read()
+                .billing_subscriptions
+                .get(chain_tag)
+                .cloned()),
+            RelayStore::Postgres(pg) => {
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let row = conn
+                    .query_opt(
+                        "SELECT chain_tag, stripe_customer_id, stripe_subscription_id, status, tier, current_period_end_ms, cancel_at_period_end, quota_bytes, max_devices, last_event_created, updated_at_ms FROM billing_subscriptions WHERE chain_tag = $1",
+                        &[&chain_tag],
+                    )
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                Ok(row.map(|r| BillingSubscription {
+                    chain_tag: r.get(0),
+                    stripe_customer_id: r.get(1),
+                    stripe_subscription_id: r.get(2),
+                    status: r.get(3),
+                    tier: r.get(4),
+                    current_period_end_ms: r.get(5),
+                    cancel_at_period_end: r.get(6),
+                    quota_bytes: r.get(7),
+                    max_devices: r.get(8),
+                    last_event_created: r.get(9),
+                    updated_at_ms: r.get(10),
+                }))
+            }
+        }
+    }
+
+    pub async fn find_billing_chain_tag(
+        &self,
+        subscription_id: Option<&str>,
+        customer_id: Option<&str>,
+    ) -> Result<Option<String>, StoreError> {
+        match self {
+            RelayStore::Memory(mem) => {
+                let state = mem.state.read();
+                if let Some(sub_id) = subscription_id
+                    && let Some(found) = state
+                        .billing_subscriptions
+                        .values()
+                        .find(|b| b.stripe_subscription_id.as_deref() == Some(sub_id))
+                {
+                    return Ok(Some(found.chain_tag.clone()));
+                }
+                if let Some(cus_id) = customer_id
+                    && let Some(found) = state
+                        .billing_subscriptions
+                        .values()
+                        .find(|b| b.stripe_customer_id.as_deref() == Some(cus_id))
+                {
+                    return Ok(Some(found.chain_tag.clone()));
+                }
+                Ok(None)
+            }
+            RelayStore::Postgres(pg) => {
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                if let Some(sub_id) = subscription_id
+                    && let Some(row) = conn
+                        .query_opt(
+                            "SELECT chain_tag FROM billing_subscriptions WHERE stripe_subscription_id = $1 LIMIT 1",
+                            &[&sub_id],
+                        )
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?
+                {
+                    return Ok(Some(row.get(0)));
+                }
+                if let Some(cus_id) = customer_id
+                    && let Some(row) = conn
+                        .query_opt(
+                            "SELECT chain_tag FROM billing_subscriptions WHERE stripe_customer_id = $1 ORDER BY updated_at_ms DESC LIMIT 1",
+                            &[&cus_id],
+                        )
+                        .await
+                        .map_err(|e| StoreError::Internal(e.to_string()))?
+                {
+                    return Ok(Some(row.get(0)));
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    pub async fn upsert_billing_subscription(
+        &self,
+        mut record: BillingSubscription,
+    ) -> Result<bool, StoreError> {
+        match self {
+            RelayStore::Memory(mem) => {
+                let mut state = mem.state.write();
+                if let Some(existing) = state.billing_subscriptions.get(&record.chain_tag) {
+                    if record.last_event_created > 0
+                        && existing.last_event_created > record.last_event_created
+                    {
+                        return Ok(false);
+                    }
+                    if record.stripe_customer_id.is_none() {
+                        record.stripe_customer_id = existing.stripe_customer_id.clone();
+                    }
+                    if record.stripe_subscription_id.is_none() {
+                        record.stripe_subscription_id = existing.stripe_subscription_id.clone();
+                    }
+                    if record.quota_bytes.is_none() {
+                        record.quota_bytes = existing.quota_bytes;
+                    }
+                    if record.max_devices.is_none() {
+                        record.max_devices = existing.max_devices;
+                    }
+                }
+                state
+                    .billing_subscriptions
+                    .insert(record.chain_tag.clone(), record);
+                Ok(true)
+            }
+            RelayStore::Postgres(pg) => {
+                let conn = pg
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                let affected = conn
+                    .execute(
+                        "INSERT INTO billing_subscriptions (chain_tag, stripe_customer_id, stripe_subscription_id, status, tier, current_period_end_ms, cancel_at_period_end, quota_bytes, max_devices, last_event_created, updated_at_ms) \
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
+                         ON CONFLICT (chain_tag) DO UPDATE SET \
+                           stripe_customer_id = COALESCE(EXCLUDED.stripe_customer_id, billing_subscriptions.stripe_customer_id), \
+                           stripe_subscription_id = COALESCE(EXCLUDED.stripe_subscription_id, billing_subscriptions.stripe_subscription_id), \
+                           status = EXCLUDED.status, \
+                           tier = EXCLUDED.tier, \
+                           current_period_end_ms = EXCLUDED.current_period_end_ms, \
+                           cancel_at_period_end = EXCLUDED.cancel_at_period_end, \
+                           quota_bytes = COALESCE(EXCLUDED.quota_bytes, billing_subscriptions.quota_bytes), \
+                           max_devices = COALESCE(EXCLUDED.max_devices, billing_subscriptions.max_devices), \
+                           last_event_created = GREATEST(billing_subscriptions.last_event_created, EXCLUDED.last_event_created), \
+                           updated_at_ms = EXCLUDED.updated_at_ms \
+                         WHERE EXCLUDED.last_event_created = 0 OR EXCLUDED.last_event_created >= billing_subscriptions.last_event_created",
+                        &[
+                            &record.chain_tag,
+                            &record.stripe_customer_id,
+                            &record.stripe_subscription_id,
+                            &record.status,
+                            &record.tier,
+                            &record.current_period_end_ms,
+                            &record.cancel_at_period_end,
+                            &record.quota_bytes,
+                            &record.max_devices,
+                            &record.last_event_created,
+                            &record.updated_at_ms,
+                        ],
+                    )
+                    .await
+                    .map_err(|e| StoreError::Internal(e.to_string()))?;
+                Ok(affected > 0)
             }
         }
     }

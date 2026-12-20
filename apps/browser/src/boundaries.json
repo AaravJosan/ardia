@@ -4096,7 +4096,10 @@
         "apps/sync-relay/src/http.rs#fn client_ip(",
         "crates/ardia-sync/src/pairing.rs#pub fn open_sync_root_from_opener(",
         "crates/ardia-ui/src/settings/sync_sheets/pairing.rs#fn code(",
-        "apps/sync-relay/src/store.rs#fn within_page_budget("
+        "apps/sync-relay/src/store.rs#fn within_page_budget(",
+        "apps/sync-relay/src/auth.rs#pub fn verify_entitlement_for_chain(",
+        "apps/sync-relay/src/billing.rs#pub fn verify_stripe_signature(",
+        "apps/sync-relay/src/http.rs#async fn stripe_webhook("
       ],
       "detected": false
     },

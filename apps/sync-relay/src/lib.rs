@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod billing;
 pub mod blobs;
 pub mod cache;
 pub mod config;

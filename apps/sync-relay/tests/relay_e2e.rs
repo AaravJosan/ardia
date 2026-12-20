@@ -1093,6 +1093,7 @@ async fn entitlement_gates_writes_keeps_reads_open_and_honors_grace_window() {
             exp_ms: now_ms() + 300_000,
             quota_bytes: Some(100 * 1024 * 1024),
             max_devices: Some(32),
+            chain_tag: Some(chain.to_owned()),
         },
     );
     let boot_ok = dev_a
@@ -1136,6 +1137,7 @@ async fn entitlement_gates_writes_keeps_reads_open_and_honors_grace_window() {
             exp_ms: now_ms() - 10_000,
             quota_bytes: None,
             max_devices: None,
+            chain_tag: Some(chain.to_owned()),
         },
     );
     let body2 = b"NNS1paid-op-grace".to_vec();
@@ -1165,6 +1167,7 @@ async fn entitlement_gates_writes_keeps_reads_open_and_honors_grace_window() {
             exp_ms: now_ms() - 120_000,
             quota_bytes: None,
             max_devices: None,
+            chain_tag: Some(chain.to_owned()),
         },
     );
     let body3 = b"NNS1paid-op-expired".to_vec();
@@ -1200,4 +1203,416 @@ async fn entitlement_gates_writes_keeps_reads_open_and_honors_grace_window() {
     assert_eq!(pull_without_entitlement.status(), StatusCode::OK);
     let pulled: Value = pull_without_entitlement.json().await.unwrap();
     assert_eq!(pulled["ops"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn stripe_billing_checkout_webhook_entitlement_portal_and_cancel() {
+    use ardia_sync_relay::billing::sign_stripe_webhook_header;
+    use ardia_sync_relay::config::StripeConfig;
+    use axum::extract::Path as AxumPath;
+    use axum::routing::{get as axum_get, post as axum_post};
+    use axum::{Json, Router};
+    use std::sync::{Arc, Mutex};
+
+    let seen_checkout_forms = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen_checkout_forms_ref = Arc::clone(&seen_checkout_forms);
+    let sub_status = Arc::new(Mutex::new((
+        "active".to_owned(),
+        (now_ms() / 1000) + 3600 * 24 * 30,
+    )));
+    let sub_status_ref = Arc::clone(&sub_status);
+
+    let stripe_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let stripe_addr = stripe_listener.local_addr().unwrap();
+    let stripe_base = format!("http://{stripe_addr}");
+    let stripe_base_checkout = stripe_base.clone();
+    let stripe_base_portal = stripe_base.clone();
+
+    let mock_stripe = Router::new()
+        .route(
+            "/v1/checkout/sessions",
+            axum_post(move |body: String| {
+                let forms = Arc::clone(&seen_checkout_forms_ref);
+                let url_base = stripe_base_checkout.clone();
+                async move {
+                    forms.lock().unwrap().push(body);
+                    Json(json!({
+                        "id": "cs_test_123",
+                        "url": format!("{url_base}/checkout/cs_test_123"),
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/v1/billing_portal/sessions",
+            axum_post(move |_body: String| {
+                let url_base = stripe_base_portal.clone();
+                async move {
+                    Json(json!({
+                        "id": "bps_test_123",
+                        "url": format!("{url_base}/portal/bps_test_123"),
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/v1/subscriptions/{sub_id}",
+            axum_get(move |AxumPath(sub_id): AxumPath<String>| {
+                let st = Arc::clone(&sub_status_ref);
+                async move {
+                    let (status, end_secs) = st.lock().unwrap().clone();
+                    Json(json!({
+                        "id": sub_id,
+                        "customer": "cus_test_42",
+                        "status": status,
+                        "current_period_end": end_secs,
+                        "cancel_at_period_end": false,
+                    }))
+                }
+            }),
+        );
+    tokio::spawn(async move {
+        let _ = axum::serve(stripe_listener, mock_stripe).await;
+    });
+
+    let signing_seed = [91u8; 32];
+    let signing_key = SigningKey::from_bytes(&signing_seed);
+    let webhook_secret = "whsec_test_secret_12345";
+
+    let mut config = RelayConfig::for_tests("http://127.0.0.1".to_owned());
+    config.entitlement_signing_key = Some(URL_SAFE_NO_PAD.encode(signing_seed));
+    config.entitlement_pubkey =
+        Some(URL_SAFE_NO_PAD.encode(signing_key.verifying_key().to_bytes()));
+    config.entitlement_grace_ms = 60_000;
+    config.stripe = Some(StripeConfig {
+        secret_key: "sk_test_mock".to_owned(),
+        webhook_secret: webhook_secret.to_owned(),
+        price_id: "price_ardia_sync_pro".to_owned(),
+        success_url: "http://127.0.0.1/billing/success".to_owned(),
+        cancel_url: "http://127.0.0.1/billing/cancel".to_owned(),
+        portal_return_url: "http://127.0.0.1/billing/success".to_owned(),
+        api_base: stripe_base,
+        tier: "pro".to_owned(),
+    });
+    let state = build_state(config).await.unwrap();
+    let (addr, _handle) = bind_and_serve(state).await.unwrap();
+    let base = format!("http://{addr}");
+    let client = Client::new();
+
+    let chain = "stripepaidchain11111111111";
+    let other_chain = "otherfreechain222222222222";
+    let scope = "stripescope333333333333333";
+    let dev_a = TestDevice::new("mac-stripe", 91);
+    let dev_b = TestDevice::new("iphone-stripe", 92);
+    let rec = TestDevice::new("recovery-stripe", 93);
+    let other_dev = TestDevice::new("mac-other", 94);
+    let other_rec = TestDevice::new("rec-other", 95);
+
+    let checkout_path = format!("/v1/chains/{chain}/billing/checkout");
+    let self_body = serde_json::to_vec(&json!({ "ed25519_pub": dev_a.pub_b64() })).unwrap();
+    let checkout_resp = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &checkout_path,
+            "",
+            self_body.clone(),
+            &[],
+        )
+        .await;
+    assert_eq!(checkout_resp.status(), StatusCode::OK);
+    let checkout_json: Value = checkout_resp.json().await.unwrap();
+    assert_eq!(checkout_json["session_id"], "cs_test_123");
+    assert!(
+        checkout_json["url"]
+            .as_str()
+            .unwrap()
+            .contains("/checkout/cs_test_123")
+    );
+    let form_body = seen_checkout_forms.lock().unwrap()[0].clone();
+    assert!(form_body.contains("mode=subscription"));
+    assert!(form_body.contains("price_ardia_sync_pro"));
+    assert!(form_body.contains(chain));
+
+    let ent_path = format!("/v1/chains/{chain}/billing/entitlement");
+    let before_pay: Value = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &ent_path,
+            "",
+            self_body.clone(),
+            &[],
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(before_pay["active"], false);
+    assert!(before_pay["token"].is_null());
+
+    let webhook_event = serde_json::to_vec(&json!({
+        "id": "evt_checkout_1",
+        "type": "checkout.session.completed",
+        "created": 1_700_000_200,
+        "data": {
+            "object": {
+                "id": "cs_test_123",
+                "customer": "cus_test_42",
+                "subscription": "sub_test_42",
+                "client_reference_id": chain,
+                "metadata": { "chain_tag": chain },
+            }
+        }
+    }))
+    .unwrap();
+
+    let bad_sig = client
+        .post(format!("{base}/v1/billing/stripe/webhook"))
+        .header("stripe-signature", "t=1,v1=deadbeef")
+        .body(webhook_event.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_sig.status(), StatusCode::BAD_REQUEST);
+
+    let now_secs = now_ms() / 1000;
+    let good_sig = sign_stripe_webhook_header(webhook_secret, now_secs, &webhook_event);
+    let ok_hook = client
+        .post(format!("{base}/v1/billing/stripe/webhook"))
+        .header("stripe-signature", good_sig)
+        .body(webhook_event)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok_hook.status(), StatusCode::OK);
+
+    let after_pay: Value = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &ent_path,
+            "",
+            self_body.clone(),
+            &[],
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(after_pay["active"], true);
+    assert_eq!(after_pay["status"], "active");
+    let token = after_pay["token"].as_str().unwrap().to_owned();
+
+    let other_boot = other_dev
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &format!("/v1/chains/{other_chain}/bootstrap"),
+            "",
+            serde_json::to_vec(&json!({
+                "device_id": other_dev.id,
+                "ed25519_pub": other_dev.pub_b64(),
+                "recovery_pub": other_rec.pub_b64(),
+            }))
+            .unwrap(),
+            &[("x-ardia-entitlement", token.as_str())],
+        )
+        .await;
+    assert_eq!(other_boot.status(), StatusCode::PAYMENT_REQUIRED);
+
+    let boot_ok = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &format!("/v1/chains/{chain}/bootstrap"),
+            "",
+            serde_json::to_vec(&json!({
+                "device_id": dev_a.id,
+                "ed25519_pub": dev_a.pub_b64(),
+                "recovery_pub": rec.pub_b64(),
+            }))
+            .unwrap(),
+            &[("x-ardia-entitlement", token.as_str())],
+        )
+        .await;
+    assert_eq!(boot_ok.status(), StatusCode::CREATED);
+
+    let enroll_b = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &format!("/v1/chains/{chain}/devices"),
+            "",
+            serde_json::to_vec(&json!({
+                "device_id": dev_b.id,
+                "ed25519_pub": dev_b.pub_b64(),
+            }))
+            .unwrap(),
+            &[("x-ardia-entitlement", token.as_str())],
+        )
+        .await;
+    assert_eq!(enroll_b.status(), StatusCode::CREATED);
+
+    let dev_b_ent: Value = dev_b
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &ent_path,
+            "",
+            b"{}".to_vec(),
+            &[],
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(dev_b_ent["active"], true);
+    let dev_b_token = dev_b_ent["token"].as_str().unwrap().to_owned();
+
+    let push_path = format!("/v1/chains/{chain}/scopes/{scope}/ops");
+    let op_body = b"NNS1stripe-paid-op".to_vec();
+    let push_ok = dev_b
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &push_path,
+            "",
+            op_body.clone(),
+            &[
+                ("x-ardia-file-id", "aaaaaaaaaaaaaaaaaaaaaaaa41"),
+                ("x-ardia-client-seq", "1"),
+                ("x-ardia-sha256", &sha256_hex(&op_body)),
+                ("x-ardia-entitlement", dev_b_token.as_str()),
+            ],
+        )
+        .await;
+    assert_eq!(push_ok.status(), StatusCode::CREATED);
+
+    let portal_resp = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &format!("/v1/chains/{chain}/billing/portal"),
+            "",
+            b"{}".to_vec(),
+            &[],
+        )
+        .await;
+    assert_eq!(portal_resp.status(), StatusCode::OK);
+    let portal_json: Value = portal_resp.json().await.unwrap();
+    assert!(
+        portal_json["url"]
+            .as_str()
+            .unwrap()
+            .contains("/portal/bps_test_123")
+    );
+
+    let stale_cancel = serde_json::to_vec(&json!({
+        "id": "evt_stale",
+        "type": "customer.subscription.deleted",
+        "created": 1_700_000_100,
+        "data": {
+            "object": {
+                "id": "sub_test_42",
+                "customer": "cus_test_42",
+                "status": "canceled",
+                "current_period_end": now_secs - 10,
+            }
+        }
+    }))
+    .unwrap();
+    let stale_sig = sign_stripe_webhook_header(webhook_secret, now_secs, &stale_cancel);
+    assert_eq!(
+        client
+            .post(format!("{base}/v1/billing/stripe/webhook"))
+            .header("stripe-signature", stale_sig)
+            .body(stale_cancel)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let still_active: Value = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &ent_path,
+            "",
+            b"{}".to_vec(),
+            &[],
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(still_active["active"], true);
+
+    let real_cancel = serde_json::to_vec(&json!({
+        "id": "evt_cancel",
+        "type": "customer.subscription.deleted",
+        "created": 1_700_000_300,
+        "data": {
+            "object": {
+                "id": "sub_test_42",
+                "customer": "cus_test_42",
+                "status": "canceled",
+                "current_period_end": now_secs - 10,
+            }
+        }
+    }))
+    .unwrap();
+    let cancel_sig = sign_stripe_webhook_header(webhook_secret, now_secs, &real_cancel);
+    assert_eq!(
+        client
+            .post(format!("{base}/v1/billing/stripe/webhook"))
+            .header("stripe-signature", cancel_sig)
+            .body(real_cancel)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let after_cancel: Value = dev_a
+        .send(
+            &client,
+            &base,
+            Method::POST,
+            &ent_path,
+            "",
+            b"{}".to_vec(),
+            &[],
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(after_cancel["active"], false);
+    assert_eq!(after_cancel["status"], "canceled");
+    assert!(after_cancel["token"].is_null());
+
+    let pull_after_cancel = dev_a
+        .send(
+            &client,
+            &base,
+            Method::GET,
+            &push_path,
+            "since=0&limit=50",
+            Vec::new(),
+            &[],
+        )
+        .await;
+    assert_eq!(pull_after_cancel.status(), StatusCode::OK);
 }

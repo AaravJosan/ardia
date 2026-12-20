@@ -17,6 +17,8 @@ pub struct EntitlementClaims {
     pub quota_bytes: Option<u64>,
     #[serde(default)]
     pub max_devices: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain_tag: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +77,68 @@ pub fn verify_entitlement_token(
         return Err(EntitlementError::Expired);
     }
     Ok(claims)
+}
+
+pub fn verify_entitlement_for_chain(
+    issuer_key: &VerifyingKey,
+    token: &str,
+    expected_chain_tag: &str,
+    server_now_ms: i64,
+    grace_ms: i64,
+) -> Result<EntitlementClaims, EntitlementError> {
+    let claims = verify_entitlement_token(issuer_key, token, server_now_ms, grace_ms)?;
+    if let Some(bound) = &claims.chain_tag
+        && bound != expected_chain_tag
+    {
+        return Err(EntitlementError::Invalid);
+    }
+    Ok(claims)
+}
+
+pub fn decode_signing_key(seed_b64: &str) -> Option<SigningKey> {
+    let raw = URL_SAFE_NO_PAD.decode(seed_b64).ok()?;
+    let bytes: [u8; 32] = raw.try_into().ok()?;
+    Some(SigningKey::from_bytes(&bytes))
+}
+
+pub fn encode_verifying_key(key: &VerifyingKey) -> String {
+    URL_SAFE_NO_PAD.encode(key.to_bytes())
+}
+
+pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    const BLOCK_SIZE: usize = 64;
+    let mut padded = [0u8; BLOCK_SIZE];
+    if key.len() > BLOCK_SIZE {
+        let digest = Sha256::digest(key);
+        padded[..32].copy_from_slice(&digest);
+    } else {
+        padded[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = [0x36u8; BLOCK_SIZE];
+    let mut opad = [0x5cu8; BLOCK_SIZE];
+    for i in 0..BLOCK_SIZE {
+        ipad[i] ^= padded[i];
+        opad[i] ^= padded[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(message);
+    let inner_hash = inner.finalize();
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    outer.finalize().into()
+}
+
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 pub fn now_ms() -> i64 {

@@ -33,6 +33,9 @@ export const SECRETS = {
   vaultVerificationWebhook: "VAULT_VERIFICATION_WEBHOOK",
   vaultVerificationWebhookToken: "VAULT_VERIFICATION_WEBHOOK_TOKEN",
   syncRelayPostgresPassword: "SYNC_RELAY_POSTGRES_PASSWORD",
+  syncRelayEntitlementSigningKey: "SYNC_RELAY_ENTITLEMENT_SIGNING_KEY",
+  syncRelayStripeSecretKey: "SYNC_RELAY_STRIPE_SECRET_KEY",
+  syncRelayStripeWebhookSecret: "SYNC_RELAY_STRIPE_WEBHOOK_SECRET",
 } as const;
 
 export const CLICKHOUSE_USERS = { reader: "reader", sandbox: "sandbox" } as const;

@@ -66,12 +66,65 @@ internal class RelaySyncClient(
     private val inlineCache = ConcurrentHashMap<String, ByteArray>()
     private val cancelled = AtomicBoolean(false)
     @Volatile private var activeSocket: WebSocket? = null
+    @Volatile private var entitlementToken: String? = null
+
+    data class BillingCheckout(val sessionId: String, val url: String)
+
+    data class EntitlementInfo(
+        val active: Boolean,
+        val inGrace: Boolean,
+        val status: String,
+        val currentPeriodEndMs: Long?,
+        val token: String?,
+    )
 
     data class PulledItem(val fileId: String, val bytes: ByteArray)
 
     data class PullBatch(val items: List<PulledItem>, val present: List<String>)
 
     fun publicKeyB64(): String = RelayEd25519.base64Url(RelayEd25519.publicKey(deviceSeed))
+
+    fun setEntitlementToken(token: String?) {
+        entitlementToken = token?.takeIf { it.isNotEmpty() }
+    }
+
+    fun fetchEntitlement(): EntitlementInfo {
+        val body = JSONObject().put("ed25519_pub", publicKeyB64()).toString().toByteArray()
+        val path = "/v1/chains/$chainTag/billing/entitlement"
+        val (status, respBody) = signedRequestOnce("POST", path, "", body)
+        if (status !in 200..299) throw SyncStorageUnavailable("Relay entitlement check failed ($status).")
+        val json = JSONObject(respBody.toString(Charsets.UTF_8))
+        val token = json.nonEmptyString("token")
+        setEntitlementToken(token)
+        val periodEnd = if (json.isNull("current_period_end_ms")) null else json.optLong("current_period_end_ms")
+        return EntitlementInfo(
+            active = json.optBoolean("active", false),
+            inGrace = json.optBoolean("in_grace", false),
+            status = json.optString("status", "none"),
+            currentPeriodEndMs = periodEnd,
+            token = token,
+        )
+    }
+
+    fun createBillingCheckout(): BillingCheckout {
+        val body = JSONObject().put("ed25519_pub", publicKeyB64()).toString().toByteArray()
+        val path = "/v1/chains/$chainTag/billing/checkout"
+        val (status, respBody) = signedRequestOnce("POST", path, "", body)
+        if (status !in 200..299) throw SyncStorageUnavailable("Relay checkout creation failed ($status).")
+        val json = JSONObject(respBody.toString(Charsets.UTF_8))
+        return BillingCheckout(
+            sessionId = json.getString("session_id"),
+            url = json.getString("url"),
+        )
+    }
+
+    fun createBillingPortalUrl(): String {
+        val body = JSONObject().put("ed25519_pub", publicKeyB64()).toString().toByteArray()
+        val path = "/v1/chains/$chainTag/billing/portal"
+        val (status, respBody) = signedRequestOnce("POST", path, "", body)
+        if (status !in 200..299) throw SyncStorageUnavailable("Relay billing portal failed ($status).")
+        return JSONObject(respBody.toString(Charsets.UTF_8)).getString("url")
+    }
 
     fun resume() {
         cancelled.set(false)
@@ -92,6 +145,7 @@ internal class RelaySyncClient(
             .toByteArray()
         val path = "/v1/chains/$chainTag/bootstrap"
         val (status, _) = signedRequest("POST", path, "", body)
+        if (status == 402) throw RelayPaymentRequired()
         if (status !in 200..299) throw SyncStorageUnavailable("Relay bootstrap failed ($status).")
     }
 
@@ -343,6 +397,25 @@ internal class RelaySyncClient(
         extraHeaders: Map<String, String> = emptyMap(),
         signingSeed: ByteArray = deviceSeed,
     ): Pair<Int, ByteArray> {
+        val first = signedRequestOnce(method, path, query, body, extraHeaders, signingSeed)
+        if (first.first == 402 && signingSeed === deviceSeed && !path.contains("/billing/")) {
+            val previous = entitlementToken
+            val refreshed = runCatching { fetchEntitlement() }.getOrNull()
+            if (refreshed?.token != null && refreshed.token != previous) {
+                return signedRequestOnce(method, path, query, body, extraHeaders, signingSeed)
+            }
+        }
+        return first
+    }
+
+    private fun signedRequestOnce(
+        method: String,
+        path: String,
+        query: String,
+        body: ByteArray,
+        extraHeaders: Map<String, String> = emptyMap(),
+        signingSeed: ByteArray = deviceSeed,
+    ): Pair<Int, ByteArray> {
         if (cancelled.get()) throw SyncStorageUnavailable("Relay request cancelled.")
         val ts = clock()
         val sig = sign(method, path, ts, body, signingSeed)
@@ -352,6 +425,7 @@ internal class RelaySyncClient(
             .header("x-ardia-device", deviceId)
             .header("x-ardia-timestamp", ts.toString())
             .header("x-ardia-signature", sig)
+        entitlementToken?.let { reqBuilder.header("x-ardia-entitlement", it) }
         for ((k, v) in extraHeaders) reqBuilder.header(k, v)
         val reqBody = if (method == "GET") null else body.toRequestBody("application/octet-stream".toMediaType())
         reqBuilder.method(method, reqBody)
@@ -388,3 +462,6 @@ private fun JSONObject.nonEmptyString(key: String): String? =
     (opt(key) as? String)?.takeIf { it.isNotEmpty() }
 
 internal class RelayChainMissing : SyncStorageUnavailable("Sync chain not found on relay.")
+
+internal class RelayPaymentRequired :
+    SyncStorageUnavailable("An active Ardia Sync subscription is required to upload changes.")

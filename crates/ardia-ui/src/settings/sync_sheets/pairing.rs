@@ -2,6 +2,8 @@ use super::*;
 use crate::primitives::controls::text_field;
 use crate::sync_api::{PairingSlotView, relay_url};
 
+const PAIRING_POLL_TICK: Duration = Duration::from_secs(2);
+
 #[derive(Default)]
 pub(super) struct PairingUi {
     pub(super) input: Option<Entity<TextInput>>,
@@ -138,7 +140,7 @@ fn poll(view: &mut SettingsWindowView, cx: &mut Context<SettingsWindowView>) {
     let joining = pairing.input.is_some();
     pairing.poll = Some(cx.spawn(async move |this, cx| {
         loop {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
+            cx.background_executor().timer(PAIRING_POLL_TICK).await;
             if session.upgrade().is_none() {
                 break;
             }

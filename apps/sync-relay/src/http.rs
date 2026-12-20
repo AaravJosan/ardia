@@ -1,7 +1,9 @@
 use crate::auth::{
-    EntitlementClaims, EntitlementError, decode_verifying_key, is_device_id, is_tag, now_ms,
-    sha256_hex, verify_entitlement_token, verify_request_signature, verify_request_with_key,
+    EntitlementClaims, EntitlementError, decode_signing_key, decode_verifying_key, is_device_id,
+    is_tag, now_ms, sha256_hex, verify_entitlement_for_chain, verify_request_signature,
+    verify_request_with_key,
 };
+use crate::billing::{StripeClient, evaluate_entitlement, process_stripe_webhook};
 use crate::cache::PubKeyCache;
 use crate::config::RelayConfig;
 use crate::hub::{Hub, ServerFrame};
@@ -11,12 +13,12 @@ use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use ed25519_dalek::VerifyingKey;
+use ed25519_dalek::{SigningKey, VerifyingKey};
 use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -31,6 +33,8 @@ pub struct AppState {
     pub hub: Arc<Hub>,
     pub pubkey_cache: Arc<PubKeyCache>,
     pub entitlement_key: Option<VerifyingKey>,
+    pub entitlement_signing_key: Option<SigningKey>,
+    pub stripe: Option<Arc<StripeClient>>,
     pub device_limiter: Arc<RateLimiter>,
     pub pair_limiter: Arc<RateLimiter>,
 }
@@ -48,16 +52,32 @@ impl AppState {
     ) -> Self {
         let device_limiter = Arc::new(RateLimiter::per_minute(config.rate_limit_per_min));
         let pair_limiter = Arc::new(RateLimiter::per_minute(config.pair_rate_per_min));
+        let entitlement_signing_key = config
+            .entitlement_signing_key
+            .as_deref()
+            .and_then(decode_signing_key);
         let entitlement_key = config
             .entitlement_pubkey
             .as_deref()
-            .and_then(decode_verifying_key);
+            .and_then(decode_verifying_key)
+            .or_else(|| {
+                entitlement_signing_key
+                    .as_ref()
+                    .map(SigningKey::verifying_key)
+            });
+        let stripe = config
+            .stripe
+            .clone()
+            .and_then(|cfg| StripeClient::new(cfg).ok())
+            .map(Arc::new);
         AppState {
             config,
             store,
             hub,
             pubkey_cache,
             entitlement_key,
+            entitlement_signing_key,
+            stripe,
             device_limiter,
             pair_limiter,
         }
@@ -68,6 +88,21 @@ pub fn router(state: AppState) -> Router {
     let body_cap = state.config.max_blob_bytes.saturating_add(64 * 1024);
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/billing/success", get(billing_success_page))
+        .route("/billing/cancel", get(billing_cancel_page))
+        .route("/v1/billing/stripe/webhook", post(stripe_webhook))
+        .route(
+            "/v1/chains/{chain_tag}/billing/checkout",
+            post(billing_checkout),
+        )
+        .route(
+            "/v1/chains/{chain_tag}/billing/portal",
+            post(billing_portal),
+        )
+        .route(
+            "/v1/chains/{chain_tag}/billing/entitlement",
+            post(billing_entitlement),
+        )
         .route("/v1/chains/{chain_tag}/bootstrap", post(bootstrap_chain))
         .route("/v1/chains/{chain_tag}/recover", post(recover_chain))
         .route("/v1/chains/{chain_tag}/hello", get(hello_chain))
@@ -133,6 +168,7 @@ fn parse_auth_headers(headers: &HeaderMap) -> Option<AuthHeaders> {
 fn require_entitlement(
     state: &AppState,
     headers: &HeaderMap,
+    chain_tag: &str,
 ) -> Result<Option<EntitlementClaims>, Response> {
     let Some(issuer) = &state.entitlement_key else {
         return Ok(None);
@@ -147,7 +183,13 @@ fn require_entitlement(
             "entitlement_required",
         ));
     };
-    match verify_entitlement_token(issuer, token, now_ms(), state.config.entitlement_grace_ms) {
+    match verify_entitlement_for_chain(
+        issuer,
+        token,
+        chain_tag,
+        now_ms(),
+        state.config.entitlement_grace_ms,
+    ) {
         Ok(claims) => Ok(Some(claims)),
         Err(EntitlementError::Expired) => Err(error_json(
             StatusCode::PAYMENT_REQUIRED,
@@ -271,7 +313,7 @@ async fn bootstrap_chain(
     ) {
         return error_json(StatusCode::UNAUTHORIZED, "invalid_signature");
     }
-    if let Err(resp) = require_entitlement(&state, &headers) {
+    if let Err(resp) = require_entitlement(&state, &headers, &chain_tag) {
         return resp;
     }
     match state
@@ -426,7 +468,7 @@ async fn push_op(
             Ok(id) => id,
             Err(resp) => return resp,
         };
-    if let Err(resp) = require_entitlement(&state, &headers) {
+    if let Err(resp) = require_entitlement(&state, &headers, &chain_tag) {
         return resp;
     }
     let Some(file_id) = headers
@@ -643,7 +685,7 @@ async fn compact_scope(
             Ok(id) => id,
             Err(resp) => return resp,
         };
-    if let Err(resp) = require_entitlement(&state, &headers) {
+    if let Err(resp) = require_entitlement(&state, &headers, &chain_tag) {
         return resp;
     }
     let Ok(req) = serde_json::from_slice::<CompactRequest>(&body) else {
@@ -722,7 +764,7 @@ async fn enroll_device(
         Ok(id) => id,
         Err(resp) => return resp,
     };
-    if let Err(resp) = require_entitlement(&state, &headers) {
+    if let Err(resp) = require_entitlement(&state, &headers, &chain_tag) {
         return resp;
     }
     let Ok(req) = serde_json::from_slice::<EnrollDeviceRequest>(&body) else {
@@ -979,7 +1021,7 @@ async fn pair_open(
         Ok(id) => id,
         Err(resp) => return resp,
     };
-    if let Err(resp) = require_entitlement(&state, &headers) {
+    if let Err(resp) = require_entitlement(&state, &headers, &req.chain_tag) {
         return resp;
     }
     match state
@@ -1062,7 +1104,7 @@ async fn pair_confirm(
             Ok(id) => id,
             Err(resp) => return resp,
         };
-    if let Err(resp) = require_entitlement(&state, &headers) {
+    if let Err(resp) = require_entitlement(&state, &headers, &req.chain_tag) {
         return resp;
     }
     match state
@@ -1103,6 +1145,225 @@ async fn pair_poll(
         Ok(res) => (StatusCode::OK, Json(res)).into_response(),
         Err(err) => store_err_response(err),
     }
+}
+
+#[derive(Deserialize, Default)]
+struct BillingRequestBody {
+    #[serde(default)]
+    ed25519_pub: Option<String>,
+}
+
+async fn authenticate_billing_caller(
+    state: &AppState,
+    chain_tag: &str,
+    headers: &HeaderMap,
+    peer: SocketAddr,
+    path: &str,
+    body: &[u8],
+) -> Result<String, Response> {
+    if !is_tag(chain_tag) {
+        return Err(error_json(StatusCode::BAD_REQUEST, "invalid_chain_tag"));
+    }
+    let exists = state
+        .store
+        .chain_exists(chain_tag)
+        .await
+        .map_err(store_err_response)?;
+    if exists {
+        return authenticate_device(state, chain_tag, headers, "POST", path, body).await;
+    }
+    let ip = client_ip(state, headers, Some(peer));
+    if let Err(wait) = state.pair_limiter.allow(&format!("billing:{ip}")) {
+        return Err(rate_limited(wait.as_secs().max(1)));
+    }
+    let Some(auth) = parse_auth_headers(headers) else {
+        return Err(error_json(StatusCode::UNAUTHORIZED, "missing_auth"));
+    };
+    let req = if body.is_empty() {
+        BillingRequestBody::default()
+    } else {
+        serde_json::from_slice::<BillingRequestBody>(body)
+            .map_err(|_| error_json(StatusCode::BAD_REQUEST, "invalid_json"))?
+    };
+    let Some(pub_b64) = req.ed25519_pub.as_deref() else {
+        return Err(error_json(StatusCode::UNAUTHORIZED, "missing_auth"));
+    };
+    let body_hash = sha256_hex(body);
+    if !verify_request_signature(
+        pub_b64,
+        "POST",
+        path,
+        auth.timestamp_ms,
+        &body_hash,
+        &auth.signature,
+        now_ms(),
+    ) {
+        return Err(error_json(StatusCode::UNAUTHORIZED, "invalid_signature"));
+    }
+    Ok(auth.device_id)
+}
+
+async fn billing_checkout(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(chain_tag): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let path = format!("/v1/chains/{chain_tag}/billing/checkout");
+    if let Err(resp) =
+        authenticate_billing_caller(&state, &chain_tag, &headers, peer, &path, &body).await
+    {
+        return resp;
+    }
+    let Some(stripe) = &state.stripe else {
+        return error_json(StatusCode::NOT_IMPLEMENTED, "billing_not_configured");
+    };
+    let existing = match state.store.get_billing_subscription(&chain_tag).await {
+        Ok(sub) => sub,
+        Err(err) => return store_err_response(err),
+    };
+    let existing_customer = existing
+        .as_ref()
+        .and_then(|s| s.stripe_customer_id.as_deref());
+    match stripe
+        .create_checkout_session(&chain_tag, existing_customer)
+        .await
+    {
+        Ok(reply) => (StatusCode::OK, Json(reply)).into_response(),
+        Err(err) => {
+            tracing::warn!("stripe checkout creation failed: {err}");
+            error_json(StatusCode::BAD_GATEWAY, "stripe_unavailable")
+        }
+    }
+}
+
+async fn billing_portal(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(chain_tag): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let path = format!("/v1/chains/{chain_tag}/billing/portal");
+    if let Err(resp) =
+        authenticate_billing_caller(&state, &chain_tag, &headers, peer, &path, &body).await
+    {
+        return resp;
+    }
+    let Some(stripe) = &state.stripe else {
+        return error_json(StatusCode::NOT_IMPLEMENTED, "billing_not_configured");
+    };
+    let existing = match state.store.get_billing_subscription(&chain_tag).await {
+        Ok(sub) => sub,
+        Err(err) => return store_err_response(err),
+    };
+    let Some(customer_id) = existing
+        .as_ref()
+        .and_then(|s| s.stripe_customer_id.as_deref())
+    else {
+        return error_json(StatusCode::NOT_FOUND, "no_subscription");
+    };
+    match stripe.create_portal_session(customer_id).await {
+        Ok(reply) => (StatusCode::OK, Json(reply)).into_response(),
+        Err(err) => {
+            tracing::warn!("stripe portal creation failed: {err}");
+            error_json(StatusCode::BAD_GATEWAY, "stripe_unavailable")
+        }
+    }
+}
+
+async fn billing_entitlement(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(chain_tag): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let path = format!("/v1/chains/{chain_tag}/billing/entitlement");
+    if let Err(resp) =
+        authenticate_billing_caller(&state, &chain_tag, &headers, peer, &path, &body).await
+    {
+        return resp;
+    }
+    if state.entitlement_key.is_none() {
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "active": true,
+                "in_grace": false,
+                "status": "free",
+                "tier": "free",
+                "current_period_end_ms": null,
+                "grace_until_ms": null,
+                "cancel_at_period_end": false,
+                "quota_bytes": state.config.quota_bytes,
+                "max_devices": state.config.max_devices,
+                "token": null,
+                "token_exp_ms": null,
+            })),
+        )
+            .into_response();
+    }
+    let sub = match state.store.get_billing_subscription(&chain_tag).await {
+        Ok(sub) => sub,
+        Err(err) => return store_err_response(err),
+    };
+    let reply = evaluate_entitlement(
+        sub.as_ref(),
+        now_ms(),
+        state.config.entitlement_grace_ms,
+        state.config.entitlement_ttl_ms,
+        state.entitlement_signing_key.as_ref(),
+        state.config.quota_bytes,
+        state.config.max_devices,
+    );
+    (StatusCode::OK, Json(reply)).into_response()
+}
+
+async fn stripe_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(stripe) = &state.stripe else {
+        return error_json(StatusCode::NOT_IMPLEMENTED, "billing_not_configured");
+    };
+    let Some(sig_header) = headers
+        .get("stripe-signature")
+        .and_then(|v| v.to_str().ok())
+    else {
+        return error_json(StatusCode::BAD_REQUEST, "missing_stripe_signature");
+    };
+    if !stripe.verify_webhook_signature(sig_header, &body, now_ms() / 1000) {
+        return error_json(StatusCode::BAD_REQUEST, "invalid_stripe_signature");
+    }
+    let Ok(event) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return error_json(StatusCode::BAD_REQUEST, "invalid_json");
+    };
+    match process_stripe_webhook(&state.store, stripe, &event).await {
+        Ok(handled) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "handled": handled })),
+        )
+            .into_response(),
+        Err(err) => {
+            tracing::error!("stripe webhook processing failed: {err}");
+            error_json(StatusCode::INTERNAL_SERVER_ERROR, "webhook_failed")
+        }
+    }
+}
+
+async fn billing_success_page() -> Html<&'static str> {
+    Html(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ardia Sync Active</title><style>body{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:#0b0c10;color:#f5f6fa;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:420px;padding:32px;border-radius:16px;background:#141720;border:1px solid #262b38;text-align:center}h1{font-size:20px;margin:0 0 10px}p{font-size:14px;line-height:1.5;color:#a9b0c2;margin:0}</style></head><body><main><h1>Ardia Sync is active</h1><p>Your subscription is confirmed. You can close this tab and return to Ardia.</p></main></body></html>",
+    )
+}
+
+async fn billing_cancel_page() -> Html<&'static str> {
+    Html(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ardia Sync Checkout Canceled</title><style>body{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:#0b0c10;color:#f5f6fa;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:420px;padding:32px;border-radius:16px;background:#141720;border:1px solid #262b38;text-align:center}h1{font-size:20px;margin:0 0 10px}p{font-size:14px;line-height:1.5;color:#a9b0c2;margin:0}</style></head><body><main><h1>Checkout canceled</h1><p>No charge was made. You can close this tab and return to Ardia whenever you’re ready.</p></main></body></html>",
+    )
 }
 
 #[derive(Serialize)]

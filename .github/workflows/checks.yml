@@ -17,6 +17,7 @@ on:
       - "apps/android/scripts/android-version.ts"
       - "apps/cli/**"
       - "apps/docs/**"
+      - "apps/sync-relay/**"
       - "apps/vault/**"
       - "packages/**"
       - "engine/**"
@@ -29,6 +30,7 @@ on:
       - "infra/site/**"
       - "infra/telemetry/collector/config.yaml"
       - "infra/docs/**"
+      - "infra/sync-relay/**"
       - "infra/vault/**"
       - "infra/hexclave-cli/**"
       - ".agents/**"
@@ -166,6 +168,7 @@ jobs:
                 "apps/site/**",
                 "apps/cli/**",
                 "apps/docs/**",
+                "apps/sync-relay/**",
                 "apps/android/scripts/android-version.ts",
                 "apps/browser/official-plugins.json",
                 "apps/browser/official-plugins-history.json",
@@ -176,6 +179,7 @@ jobs:
                 "infra/site/**",
                 "infra/telemetry/collector/config.yaml",
                 "infra/docs/**",
+                "infra/sync-relay/**",
                 "infra/hexclave-cli/**",
                 ".agents/**",
                 ".claude/**",
@@ -193,6 +197,7 @@ jobs:
               "docs": [
                 "apps/docs/**",
                 "infra/docs/**",
+                "infra/sync-relay/**",
                 "infra/hexclave-cli/**",
                 ".github/workflows/checks.yml"
               ],

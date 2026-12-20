@@ -2333,3 +2333,88 @@ fn relay_entitlement_token_updates_and_clears() {
     relay.set_entitlement_token(None);
     assert_eq!(relay.device_id(), "dev-entitlement");
 }
+
+#[test]
+fn relay_billing_endpoints_and_auto_refresh_on_402() {
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let bootstrap_calls = Arc::new(AtomicUsize::new(0));
+    let bootstrap_calls_srv = Arc::clone(&bootstrap_calls);
+
+    let server = std::thread::spawn(move || {
+        for _ in 0..5 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut buf = [0u8; 8192];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req.lines().next().unwrap_or("");
+            let path = first_line.split_whitespace().nth(1).unwrap_or("");
+            let has_fresh_token = req
+                .lines()
+                .any(|l| l.eq_ignore_ascii_case("x-ardia-entitlement: tok-fresh"));
+
+            let (status, body) = if path.ends_with("/billing/checkout") {
+                (
+                    "200 OK",
+                    r#"{"session_id":"cs_live_1","url":"https://checkout.stripe.com/c/pay/cs_live_1"}"#,
+                )
+            } else if path.ends_with("/billing/portal") {
+                (
+                    "200 OK",
+                    r#"{"url":"https://billing.stripe.com/p/session/bps_1"}"#,
+                )
+            } else if path.ends_with("/billing/entitlement") {
+                (
+                    "200 OK",
+                    r#"{"active":true,"in_grace":false,"status":"active","tier":"pro","current_period_end_ms":4102444800000,"grace_until_ms":4103049600000,"cancel_at_period_end":false,"quota_bytes":52428800,"max_devices":32,"token":"tok-fresh","token_exp_ms":4102444800000}"#,
+                )
+            } else if path.ends_with("/bootstrap") {
+                bootstrap_calls_srv.fetch_add(1, Ordering::SeqCst);
+                if has_fresh_token {
+                    (
+                        "201 Created",
+                        r#"{"ok":true,"created":true,"relay_url":"http://127.0.0.1","server_time_ms":1}"#,
+                    )
+                } else {
+                    (
+                        "402 Payment Required",
+                        r#"{"error":"entitlement_required"}"#,
+                    )
+                }
+            } else {
+                ("404 Not Found", r#"{"error":"not_found"}"#)
+            };
+            let reply = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes());
+        }
+    });
+
+    let entropy = [13u8; 32];
+    let keys = SyncKeys::new(&entropy);
+    let relay = super::relay::Relay::new(
+        format!("http://{addr}"),
+        keys.chain_tag().to_owned(),
+        "dev-stripe".into(),
+        ed25519_dalek::SigningKey::from_bytes(&[14u8; 32]),
+    );
+
+    let checkout = relay.create_billing_checkout().unwrap();
+    assert_eq!(checkout.session_id, "cs_live_1");
+    assert_eq!(checkout.url, "https://checkout.stripe.com/c/pay/cs_live_1");
+
+    let portal = relay.create_billing_portal().unwrap();
+    assert_eq!(portal.url, "https://billing.stripe.com/p/session/bps_1");
+
+    relay.bootstrap(&entropy).unwrap();
+    assert_eq!(bootstrap_calls.load(Ordering::SeqCst), 2);
+    let _ = server.join();
+}

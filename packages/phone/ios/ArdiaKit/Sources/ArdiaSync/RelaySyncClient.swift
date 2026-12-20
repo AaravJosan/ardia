@@ -12,6 +12,7 @@ public enum RelaySyncError: Error, Equatable, Sendable {
   case seqReused(highestSeq: Int64)
   case catchUpRequired(floorSeq: Int64, snapshotID: String?)
   case epochChanged(logEpoch: Int64)
+  case paymentRequired
   case invalidResponse
 }
 
@@ -50,6 +51,7 @@ public final class RelaySyncClient: @unchecked Sendable {
   private var scopeCursors: [String: Int64] = [:]
   private var scopeMirrors: [String: ScopeMirror] = [:]
   private var inlineCache: [String: Data] = [:]
+  private var entitlementToken: String?
   private var streamTask: URLSessionWebSocketTask?
   private var streamStopped = false
 
@@ -90,6 +92,12 @@ public final class RelaySyncClient: @unchecked Sendable {
 
   public var currentURL: String {
     lock.withLock { baseURL }
+  }
+
+  public func setEntitlementToken(_ token: String?) {
+    lock.withLock {
+      entitlementToken = token.flatMap { $0.isEmpty ? nil : $0 }
+    }
   }
 
   public static func isAllowedURL(_ raw: String) -> Bool {
@@ -445,17 +453,51 @@ public final class RelaySyncClient: @unchecked Sendable {
     extraHeaders: [String: String] = [:],
     signingKey overrideKey: Curve25519.Signing.PrivateKey? = nil
   ) async throws -> (Int, Data, Int?) {
+    let response = try await signedRequestOnce(
+      method: method,
+      path: path,
+      query: query,
+      body: body,
+      extraHeaders: extraHeaders,
+      signingKey: overrideKey
+    )
+    if response.0 == 402, overrideKey == nil, !path.contains("/billing/") {
+      let previous = lock.withLock { entitlementToken }
+      if let refreshed = try? await fetchEntitlement(), let next = refreshed.token, next != previous {
+        return try await signedRequestOnce(
+          method: method,
+          path: path,
+          query: query,
+          body: body,
+          extraHeaders: extraHeaders,
+          signingKey: overrideKey
+        )
+      }
+    }
+    return response
+  }
+
+  func signedRequestOnce(
+    method: String,
+    path: String,
+    query: String,
+    body: Data,
+    extraHeaders: [String: String] = [:],
+    signingKey overrideKey: Curve25519.Signing.PrivateKey? = nil
+  ) async throws -> (Int, Data, Int?) {
     let base = currentURL
     let full = query.isEmpty ? "\(base)\(path)" : "\(base)\(path)?\(query)"
     guard let url = URL(string: full) else { throw RelaySyncError.invalidURL }
     let ts = Int64(Date().timeIntervalSince1970 * 1000)
     let sig = try sign(method: method, path: path, timestampMs: ts, body: body, key: overrideKey ?? signingKey)
+    let entitlement = lock.withLock { entitlementToken }
     var req = URLRequest(url: url)
     req.httpMethod = method
     req.timeoutInterval = 15
     req.setValue(deviceID, forHTTPHeaderField: "x-ardia-device")
     req.setValue(String(ts), forHTTPHeaderField: "x-ardia-timestamp")
     req.setValue(sig, forHTTPHeaderField: "x-ardia-signature")
+    if let entitlement { req.setValue(entitlement, forHTTPHeaderField: "x-ardia-entitlement") }
     for (k, v) in extraHeaders { req.setValue(v, forHTTPHeaderField: k) }
     if method != "GET", !body.isEmpty {
       req.httpBody = body
@@ -473,11 +515,12 @@ public final class RelaySyncClient: @unchecked Sendable {
     }
   }
 
-  private func classifyError(status: Int, data: Data, retryAfter: Int?) -> RelaySyncError {
+  func classifyError(status: Int, data: Data, retryAfter: Int?) -> RelaySyncError {
     let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     let code = json?["error"] as? String ?? ""
     switch (status, code) {
     case (401, _): return .unauthorized
+    case (402, _): return .paymentRequired
     case (404, "chain_not_found"): return .chainMissing
     case (413, _): return .quotaExceeded
     case (429, _): return .rateLimited(retryAfter ?? 5)

@@ -77,3 +77,20 @@ CREATE TABLE IF NOT EXISTS pairing_slots (
   expires_at_ms BIGINT NOT NULL,
   consumed BOOLEAN NOT NULL DEFAULT FALSE
 );
+
+CREATE TABLE IF NOT EXISTS billing_subscriptions (
+  chain_tag TEXT PRIMARY KEY,
+  stripe_customer_id TEXT,
+  stripe_subscription_id TEXT,
+  status TEXT NOT NULL,
+  tier TEXT NOT NULL DEFAULT 'pro',
+  current_period_end_ms BIGINT NOT NULL,
+  cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
+  quota_bytes BIGINT,
+  max_devices INTEGER,
+  last_event_created BIGINT NOT NULL DEFAULT 0,
+  updated_at_ms BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS billing_subscriptions_sub_idx ON billing_subscriptions (stripe_subscription_id);
+CREATE INDEX IF NOT EXISTS billing_subscriptions_cus_idx ON billing_subscriptions (stripe_customer_id);
