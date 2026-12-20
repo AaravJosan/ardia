@@ -455,6 +455,14 @@ impl CompositedLayer {
         if self.container.alphaValue() != placement.alpha {
             self.container.setAlphaValue(placement.alpha);
         }
+        if self
+            .applied
+            .as_ref()
+            .is_some_and(|old| old.frame != placement.frame)
+            && self.in_use.has_free_drawable(COMPOSITED_DRAWABLES)
+        {
+            self.acquisition.prefetch(&self.layer);
+        }
         self.applied = Some(placement);
     }
 
@@ -640,6 +648,8 @@ impl CompositedHost {
                 && layer.layer.drawableSize() == pixels.backing_size()
             {
                 layer.acquisition.prefetch(&layer.layer);
+            } else {
+                layer.acquisition.cancel_prefetch();
             }
         }
     }

@@ -130,7 +130,6 @@ impl Acquisition {
     }
 
     pub(super) fn prefetch(&self, layer: &CAMetalLayer) {
-        self.cancel_prefetch();
         if let Some(request) = self.request(layer) {
             self.prefetched.set(Some((layer.retain(), request)));
         }
@@ -158,8 +157,8 @@ impl Acquisition {
 
 pub(super) fn prefetch(state: &MacWindowState, groups: &[gpui::CompositedGroup]) {
     state.drawable_acquisition.cancel_prefetch();
-    state.composited_groups.cancel_prefetch();
     if state.drawable_parking.is_parked() || state.renderer.records_frames() {
+        state.composited_groups.cancel_prefetch();
         return;
     }
     if state.native_window().inLiveResize()
@@ -174,6 +173,8 @@ pub(super) fn prefetch(state: &MacWindowState, groups: &[gpui::CompositedGroup])
         && let Some(main) = state.renderer.layer()
     {
         state.composited_groups.prefetch(groups, main);
+    } else {
+        state.composited_groups.cancel_prefetch();
     }
 }
 
@@ -317,6 +318,29 @@ mod tests {
             for driver in [false, true] {
                 assert!(frame_drawable_wait(resize, driver) <= Duration::from_micros(1500));
             }
+        }
+    }
+
+    #[test]
+    fn motion_prefetch_survives_replanning_only_for_the_same_layer() {
+        let layer = CAMetalLayer::new();
+        let replacement = CAMetalLayer::new();
+        for same in [true, false] {
+            let acquisition = Acquisition::default();
+            let mailbox = &acquisition.mailbox;
+            assert!(mailbox.0.lock().start());
+            acquisition
+                .prefetched
+                .set(Some((layer.clone(), Request(Some(mailbox.clone())))));
+            acquisition.prefetch(if same { &layer } else { &replacement });
+            let discarded = mailbox.0.lock().complete(Some(Acquired(None)));
+            assert_eq!(discarded.is_none(), same);
+            let prefetched = acquisition.prefetched.take();
+            assert_eq!(prefetched.is_some(), same);
+            if let Some((_, request)) = prefetched {
+                assert!(request.receive(Instant::now()).is_some());
+            }
+            assert!(matches!(*mailbox.0.lock(), Slot::Idle));
         }
     }
 
