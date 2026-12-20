@@ -202,10 +202,12 @@ fn any_layout() -> Layout<u8> {
         WindowList {
             id: 10,
             tabs: any_list(3),
+            active: vec![(30, kani::any_where(|t: &u8| *t < 3))],
         },
         WindowList {
             id: 11,
             tabs: any_list(3),
+            active: vec![(30, kani::any_where(|t: &u8| *t < 3))],
         },
     ];
     let groups = vec![
@@ -252,6 +254,15 @@ fn moving_a_group_keeps_every_tab() {
     let dest = if kani::any() { 10 } else { 11 };
     let family = before.family(&group);
     assert_eq!(layout.move_group(&group, &dest), Moved::Applied);
+    let home = before
+        .groups
+        .iter()
+        .find(|g| g.id == group)
+        .and_then(|g| g.window);
+    if home == Some(dest) {
+        assert_eq!(layout, before);
+        return;
+    }
     let members = before
         .groups
         .iter()
@@ -308,6 +319,12 @@ fn moving_a_group_keeps_every_tab() {
                     .iter()
                     .all(|g| !g.members.contains(&tab) || g.window == Some(dest))
             );
+            assert!(
+                layout
+                    .windows
+                    .iter()
+                    .all(|w| w.id == dest || w.active.iter().all(|(_, a)| *a != tab))
+            );
         } else {
             assert_eq!(listed(&layout, tab), listed(&before, tab));
             assert_eq!(was_listed, listed(&layout, tab) > 0);
@@ -342,6 +359,11 @@ fn moving_a_tab_lists_it_once_and_keeps_the_rest() {
             assert_eq!(group.window, Some(dest));
         }
     }
+    for window in &layout.windows {
+        if window.id != dest {
+            assert!(window.active.iter().all(|(_, active)| *active != tab));
+        }
+    }
     let missing = layout.move_tab(&tab, &99, 0);
     assert_eq!(missing, Moved::MissingWindow);
 }
@@ -351,7 +373,21 @@ fn moving_a_tab_lists_it_once_and_keeps_the_rest() {
 fn removing_a_group_or_unknown_window_drops_nothing() {
     let mut layout = any_layout();
     let before = layout.clone();
-    assert_eq!(layout.move_group(&20, &99), Moved::MissingWindow);
+    let mut removed = layout.clone();
+    let tab: u8 = kani::any_where(|t: &u8| *t < 3);
+    removed.remove_tab(&tab);
+    assert_eq!(listed(&removed, tab), 0);
+    assert!(
+        removed
+            .windows
+            .iter()
+            .all(|w| w.active.iter().all(|(_, a)| *a != tab))
+    );
+    assert!(removed.groups.iter().all(|g| !g.members.contains(&tab)));
+    let away = |g: &GroupList<u8>| g.window != Some(99);
+    if layout.groups.iter().filter(|g| g.id == 20).all(away) {
+        assert_eq!(layout.move_group(&20, &99), Moved::MissingWindow);
+    }
     assert_eq!(layout.move_group(&99, &10), Moved::MissingGroup);
     assert_eq!(layout, before);
 }

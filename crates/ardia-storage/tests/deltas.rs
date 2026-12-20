@@ -546,3 +546,70 @@ fn a_checkpoint_sent_during_a_failed_write_supersedes_it() {
     assert!(matches!(retry[0].delta, Delta::FullCheckpoint(_)));
     assert_eq!(retry[0].seq, 3);
 }
+
+fn active_store(dir: &std::path::Path) -> Store {
+    let doc = object(json!({
+        "windows": [
+            {"id": "w1", "profileId": "p", "tabIds": ["a", "b"], "activeTabIds": {"p": "a", "q": "b"}},
+            {"id": "w2", "profileId": "p", "tabIds": ["c"], "activeTabIds": {"p": "c"}}
+        ],
+        "tabs": [
+            {"id": "a", "windowId": "w1", "profileId": "p"},
+            {"id": "b", "windowId": "w1", "profileId": "q"},
+            {"id": "c", "windowId": "w2", "profileId": "p"}
+        ]
+    }));
+    common::store_with(dir, &doc)
+}
+
+fn apply(store: &mut Store, delta: Delta) {
+    let mut mailbox: Mailbox<Delta> = Mailbox::new(store.applied_seq().expect("seq"), 4);
+    mailbox.push(delta).expect("push");
+    store.apply_batch(&mailbox.drain()).expect("apply");
+}
+
+fn active_of(store: &Store, window: &str) -> Value {
+    store
+        .load_full()
+        .expect("full")
+        .table(Table::Windows)
+        .iter()
+        .find(|w| w.key == window)
+        .map(|w| w.body["activeTabIds"].clone())
+        .expect("window")
+}
+
+#[test]
+fn removing_or_moving_an_active_tab_clears_the_stale_reference() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = active_store(dir.path());
+    apply(&mut store, Delta::RemoveTab { id: "a".into() });
+    assert_eq!(active_of(&store, "w1"), json!({"q": "b"}));
+    assert_eq!(active_of(&store, "w2"), json!({"p": "c"}));
+    let mut hydration = store.hydrate().expect("hydrate");
+    let boot = hydration.load_active_window_fast().expect("boot");
+    assert_eq!(boot.target.active_tab, None);
+    drop(hydration);
+    apply(
+        &mut store,
+        Delta::MoveTab {
+            id: "b".into(),
+            window: "w2".into(),
+            index: 0,
+        },
+    );
+    assert_eq!(active_of(&store, "w1"), json!({}));
+    assert_eq!(active_of(&store, "w2"), json!({"p": "c"}));
+}
+
+#[test]
+fn moving_a_group_to_its_own_window_changes_nothing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = fixture_store(dir.path());
+    let before = store.load_full().expect("before");
+    let child = "g-mwb3icp3gkxs-3b";
+    let home = group(&before, child).window_id().expect("home").to_owned();
+    move_group(&mut store, child, &home);
+    move_group(&mut store, "g-mwb3icp3gkxs-2l", &home);
+    assert_eq!(store.load_full().expect("after"), before);
+}

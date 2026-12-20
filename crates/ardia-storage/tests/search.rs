@@ -107,3 +107,29 @@ fn match_expressions_quote_every_term() {
     assert_eq!(match_expression("a\"b").as_deref(), Some("\"a\"* \"b\"*"));
     assert_eq!(match_expression("--"), None);
 }
+
+#[test]
+fn an_older_visit_never_replaces_a_newer_title() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut index = SearchIndex::open(&dir.path().join("search.db")).expect("open");
+    index
+        .record_visits(&[
+            Visit {
+                url: "https://a.example/",
+                title: "Current title",
+                at_ms: NOW,
+            },
+            Visit {
+                url: "https://a.example/",
+                title: "Obsolete title",
+                at_ms: NOW - DAY,
+            },
+        ])
+        .expect("record");
+    let hits = index.query("current", 5).expect("current");
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].title, "Current title");
+    assert_eq!(hits[0].visits, 2);
+    assert_eq!(hits[0].last_visit_ms, NOW);
+    assert!(index.query("obsolete", 5).expect("obsolete").is_empty());
+}

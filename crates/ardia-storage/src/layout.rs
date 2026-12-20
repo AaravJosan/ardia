@@ -2,6 +2,7 @@
 pub struct WindowList<T> {
     pub id: T,
     pub tabs: Vec<T>,
+    pub active: Vec<(T, T)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,10 +38,19 @@ impl<T: Clone + PartialEq> Layout<T> {
         self.windows.iter().any(|w| &w.id == id)
     }
 
+    fn forget_active(&mut self, tabs: &[T], except: Option<&T>) {
+        for window in &mut self.windows {
+            if Some(&window.id) != except {
+                window.active.retain(|(_, active)| !tabs.contains(active));
+            }
+        }
+    }
+
     pub fn remove_tab(&mut self, tab: &T) {
         for window in &mut self.windows {
             window.tabs.retain(|t| t != tab);
         }
+        self.forget_active(std::slice::from_ref(tab), None);
         for group in &mut self.groups {
             group.members.retain(|t| t != tab);
         }
@@ -54,6 +64,7 @@ impl<T: Clone + PartialEq> Layout<T> {
         for window in &mut self.windows {
             window.tabs.retain(|t| t != tab);
         }
+        self.forget_active(std::slice::from_ref(tab), Some(dest));
         if let Some(window) = self.windows.iter_mut().find(|w| &w.id == dest) {
             let at = index.min(window.tabs.len());
             window.tabs.insert(at, tab.clone());
@@ -91,21 +102,25 @@ impl<T: Clone + PartialEq> Layout<T> {
     }
 
     pub fn move_group(&mut self, group: &T, dest: &T) -> Moved {
-        if !self.has_window(dest) {
-            return Moved::MissingWindow;
-        }
-        let Some(members) = self
+        let Some((members, home)) = self
             .groups
             .iter()
             .find(|g| &g.id == group)
-            .map(|g| g.members.clone())
+            .map(|g| (g.members.clone(), g.window.clone()))
         else {
             return Moved::MissingGroup;
         };
+        if home.as_ref() == Some(dest) {
+            return Moved::Applied;
+        }
+        if !self.has_window(dest) {
+            return Moved::MissingWindow;
+        }
         let family = self.family(group);
         for window in &mut self.windows {
             window.tabs.retain(|t| !members.contains(t));
         }
+        self.forget_active(&members, Some(dest));
         if let Some(window) = self.windows.iter_mut().find(|w| &w.id == dest) {
             for member in &members {
                 if !window.tabs.contains(member) {

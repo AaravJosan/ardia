@@ -40,6 +40,7 @@ impl Lists {
                 .map(|w| WindowList {
                     id: w.key.clone(),
                     tabs: w.tab_ids(),
+                    active: w.active_tabs(),
                 })
                 .collect(),
             groups: groups
@@ -69,8 +70,22 @@ impl Lists {
 
     pub(crate) fn save(self, tx: &Transaction<'_>) -> Result<()> {
         for (mut row, list) in self.windows.into_iter().zip(&self.layout.windows) {
+            let mut changed = false;
             if row.tab_ids() != list.tabs {
                 row.set_tab_ids(&list.tabs);
+                changed = true;
+            }
+            let forgotten: Vec<String> = row
+                .active_tabs()
+                .into_iter()
+                .filter(|pair| !list.active.contains(pair))
+                .map(|(profile, _)| profile)
+                .collect();
+            if !forgotten.is_empty() {
+                row.forget_active_profiles(&forgotten);
+                changed = true;
+            }
+            if changed {
                 put_row(tx, Table::Windows, &row, false)?;
             }
         }

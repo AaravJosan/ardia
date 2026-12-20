@@ -121,6 +121,27 @@ impl Row {
         self.body.get("activeTabIds")?.get(profile)?.as_str()
     }
 
+    pub fn active_tabs(&self) -> Vec<(String, String)> {
+        self.body
+            .get("activeTabIds")
+            .and_then(Value::as_object)
+            .map(|active| {
+                active
+                    .iter()
+                    .filter_map(|(profile, tab)| Some((profile.clone(), tab.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn forget_active_profiles(&mut self, profiles: &[String]) {
+        if let Some(Value::Object(active)) = self.body.get_mut("activeTabIds") {
+            for profile in profiles {
+                active.shift_remove(profile);
+            }
+        }
+    }
+
     pub fn tab_ids(&self) -> Vec<String> {
         self.body
             .get("tabIds")

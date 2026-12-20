@@ -92,7 +92,7 @@ impl SearchIndex {
             )?;
             let mut update = tx.prepare_cached(
                 "UPDATE search_entries SET
-                     title = CASE WHEN ?2 = '' THEN title ELSE ?2 END,
+                     title = CASE WHEN ?2 = '' OR NOT ?6 THEN title ELSE ?2 END,
                      visits = ?3, last_visit_ms = ?4, frecency = ?5
                  WHERE url = ?1",
             )?;
@@ -107,15 +107,17 @@ impl SearchIndex {
                     })
                     .optional()?;
                 match existing {
-                    Some((count, last)) => {
+                    Some((count, seen)) => {
                         let count = count.saturating_add(1);
-                        let last = last.max(visit.at_ms);
+                        let newest = visit.at_ms >= seen;
+                        let last = seen.max(visit.at_ms);
                         update.execute(params![
                             visit.url,
                             visit.title,
                             count,
                             last,
-                            frecency(count, last)
+                            frecency(count, last),
+                            newest
                         ])?;
                     }
                     None => {
