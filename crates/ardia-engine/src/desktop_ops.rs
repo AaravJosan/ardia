@@ -586,12 +586,14 @@ impl<T: DesktopTransport> DesktopEngine<T> {
     pub(super) fn open_extension_view_op(
         &self,
         window: EngineWindowId,
+        source: EngineTabId,
         url: &str,
         profile: EngineProfileId,
         kind: ExtensionViewKind,
     ) -> EngineResult<Option<EngineTabId>> {
-        let payload =
-            json!({ "op": "openExtensionView", "url": url, "profile": profile, "kind": kind });
+        let payload = json!({
+            "op": "openExtensionView", "source": source, "url": url, "profile": profile, "kind": kind
+        });
         self.open_by_op(window, profile, true, payload)
     }
 
@@ -675,7 +677,11 @@ impl<T: DesktopTransport> DesktopEngine<T> {
     }
 
     pub(super) fn tab_op_command(&self, tab: EngineTabId, command: TabCommand) -> EngineResult<()> {
-        self.now("tab.op", self.tab_target(tab, payload_of(&command)?))
+        let payload = match command {
+            TabCommand::SetZoom { factor } => json!({ "op": "setZoom", "zoom": factor }),
+            command => payload_of(&command)?,
+        };
+        self.now("tab.op", self.tab_target(tab, payload))
             .map(|_| ())
     }
 
@@ -1236,7 +1242,7 @@ mod tests {
             last(&s.host),
             (
                 "tab.op".into(),
-                json!({ "op": "setZoom", "factor": 1.5, "key": key }),
+                json!({ "op": "setZoom", "zoom": 1.5, "key": key }),
                 WINDOW
             )
         );
@@ -1543,6 +1549,33 @@ mod tests {
                 .tab_command(s.tab, TabCommand::SetZoom { factor: 1.5 }),
             Err(EngineError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn zoom_in_out_and_reset_reach_the_desktop_host_in_the_shape_it_reads() {
+        let s = setup(true);
+        let key = key_of(&s);
+        for direction in [1, -1, 0] {
+            s.engine
+                .tab_command(s.tab, TabCommand::ZoomStep { direction })
+                .unwrap();
+            let (verb, args, window) = last(&s.host);
+            assert_eq!((verb.as_str(), window), ("tab.call", WINDOW));
+            assert_eq!(args["method"], json!("zoomStep"));
+            assert_eq!(args["direction"], json!(direction));
+        }
+        s.engine
+            .tab_command(s.tab, TabCommand::SetZoom { factor: 1.25 })
+            .unwrap();
+        assert_eq!(
+            last(&s.host),
+            (
+                "tab.op".into(),
+                json!({ "op": "setZoom", "zoom": 1.25, "key": key }),
+                WINDOW
+            ),
+            "Linux and Windows hosts read an absolute zoom from `zoom`"
+        );
     }
 
     #[test]
@@ -1966,6 +1999,7 @@ mod tests {
             .engine
             .open_extension_view(
                 s.window,
+                s.tab,
                 "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html",
                 s.profile,
                 ExtensionViewKind::Popup,
@@ -1976,6 +2010,7 @@ mod tests {
         assert_eq!((verb.as_str(), native), ("window.op", WINDOW));
         assert_eq!(args["op"], "openExtensionView");
         assert_eq!(args["kind"], "popup");
+        assert_eq!(args["source"], key_of(&s));
         let popup_key = args["key"].as_str().unwrap().to_owned();
 
         answer(&s.host, "tab.op nativeView", json!({ "handle": "65536" }));
@@ -2010,6 +2045,7 @@ mod tests {
             .engine
             .open_extension_view(
                 s.window,
+                s.tab,
                 "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/panel.html",
                 s.profile,
                 ExtensionViewKind::SidePanel,
