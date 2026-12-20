@@ -328,8 +328,9 @@ impl AppCoordinator {
                     .as_ref()
                     .map_or(size.clone(), |note| format!("{size} · {note}"));
                 let save = self.keep_capture(&window, run.source, image.png);
+                let copied = super::copied_message(PAGES.reaches_system_clipboard(self));
                 (
-                    format!("{}\n{detail}", super::COPIED),
+                    format!("{copied}\n{detail}"),
                     super::COPIED_SYMBOL,
                     save,
                     OF_PAGES,

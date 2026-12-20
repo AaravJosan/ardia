@@ -152,7 +152,13 @@ impl Display {
                 })
                 .collect();
         }
-        let Some(root) = self.conn.setup().roots.first() else {
+        let Some(root) = self
+            .conn
+            .setup()
+            .roots
+            .iter()
+            .find(|screen| screen.root == self.root)
+        else {
             return Vec::new();
         };
         vec![Monitor {

@@ -28,6 +28,7 @@ pub const CANCELLED: &str = "captures_cancelled";
 pub const FAILED: &str = "captures_failed";
 pub const SAVED: &str = "captures_saved";
 pub const COPIED: &str = "Capture copied";
+pub const KEPT: &str = "Captured, not copied";
 pub const NOT_CAPTURED: &str = "Couldn't capture the page";
 pub const COPIED_SYMBOL: &str = "camera.viewfinder";
 pub const FAILED_SYMBOL: &str = "exclamationmark.triangle";
@@ -49,7 +50,12 @@ pub(crate) trait PageCapture: Sync {
         points: (f64, f64),
         job: u64,
     ) -> Reply<CapturedImage>;
+    fn reaches_system_clipboard(&self, app: &AppCoordinator) -> bool;
     fn forward_current_scroll(&self, app: &AppCoordinator, tab: &TabId);
+}
+
+pub fn desktop_copy_reaches_clipboard(hidden: bool, native_wayland_host: bool) -> bool {
+    !hidden && !native_wayland_host
 }
 
 pub fn captures_page(url: &str) -> bool {
@@ -70,18 +76,26 @@ pub fn png_size(png: &[u8]) -> Option<(u32, u32)> {
     (width > 0 && height > 0).then_some((width, height))
 }
 
-pub fn copy_png_here(app: &AppCoordinator, png: Vec<u8>, hidden: bool) -> Reply<CapturedImage> {
+pub fn copy_png_here(
+    app: &AppCoordinator,
+    png: Vec<u8>,
+    reaches_clipboard: bool,
+) -> Reply<CapturedImage> {
     let Some((width, height)) = png_size(&png) else {
         return Reply::err(ardia_engine::EngineError::bad_argument(
             "the captured page isn't a PNG",
         ));
     };
-    if hidden {
-        log::info!("background mode: the capture stays in this instance, off the system clipboard");
-    } else {
+    if reaches_clipboard {
         app.effect(crate::coordinator::ShellEffect::CopyImage(png.clone()));
+    } else {
+        log::info!("the capture stays in this instance: its copy can't reach the system clipboard");
     }
     Reply::ok(CapturedImage { width, height, png })
+}
+
+pub(crate) fn copied_message(reaches_clipboard: bool) -> &'static str {
+    if reaches_clipboard { COPIED } else { KEPT }
 }
 
 fn picture_of(frame: CaptureFrame) -> Option<sessions::Taken> {
@@ -93,6 +107,10 @@ fn picture_of(frame: CaptureFrame) -> Option<sessions::Taken> {
 }
 
 impl AppCoordinator {
+    pub(crate) fn hidden_instance(&self) -> bool {
+        self.config.background || crate::screen_capture::background()
+    }
+
     pub(crate) fn capture_shown_in(&self, window: &WindowId) -> Option<CaptureShown> {
         self.bridge.lock().capture.shown(window)
     }
@@ -327,7 +345,7 @@ mod tests {
         let world = World::new(1);
         let _ = world.app.take_effects();
         let png = png_of(4, 3);
-        let kept = super::copy_png_here(&world.app, png.clone(), true)
+        let kept = super::copy_png_here(&world.app, png.clone(), false)
             .block()
             .expect("kept in the instance");
         assert_eq!((kept.width, kept.height), (4, 3));
@@ -339,7 +357,7 @@ mod tests {
                 .any(|effect| matches!(effect, ShellEffect::CopyImage(_))),
             "a hidden instance never writes the system clipboard"
         );
-        let copied = super::copy_png_here(&world.app, png.clone(), false)
+        let copied = super::copy_png_here(&world.app, png.clone(), true)
             .block()
             .expect("copied");
         assert_eq!((copied.width, copied.height), (4, 3));
@@ -354,6 +372,16 @@ mod tests {
                 .is_err()
         );
         assert!(world.app.take_effects().is_empty());
+    }
+
+    #[test]
+    fn a_desktop_copy_reaches_the_clipboard_only_from_a_visible_instance_off_hosted_wayland() {
+        assert!(super::desktop_copy_reaches_clipboard(false, false));
+        assert!(!super::desktop_copy_reaches_clipboard(true, false));
+        assert!(!super::desktop_copy_reaches_clipboard(false, true));
+        assert!(!super::desktop_copy_reaches_clipboard(true, true));
+        assert_eq!(super::copied_message(true), super::COPIED);
+        assert_eq!(super::copied_message(false), super::KEPT);
     }
 
     #[test]

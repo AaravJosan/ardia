@@ -331,8 +331,8 @@ pub fn background() -> bool {
     std::env::var("ARDIA_BACKGROUND").is_ok_and(|v| v == "1")
 }
 
-pub fn may_capture(source: &str) -> bool {
-    if !background() || !(source.starts_with("screen:") || source.starts_with("window:")) {
+pub fn may_capture(source: &str, hidden: bool) -> bool {
+    if !hidden || !(source.starts_with("screen:") || source.starts_with("window:")) {
         return true;
     }
     log::info!(

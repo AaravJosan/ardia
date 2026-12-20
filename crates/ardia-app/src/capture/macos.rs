@@ -42,6 +42,10 @@ impl PageCapture for EngineCopies {
         }
     }
 
+    fn reaches_system_clipboard(&self, _: &AppCoordinator) -> bool {
+        true
+    }
+
     fn forward_current_scroll(&self, app: &AppCoordinator, tab: &TabId) {
         forward_current_scroll(app, tab);
     }

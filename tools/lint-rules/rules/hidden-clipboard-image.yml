@@ -1,8 +1,8 @@
 id: hidden-clipboard-image
 language: rust
 severity: error
-message: "copies an image to the system clipboard without asking whether this is a hidden instance"
-note: "Linux and Windows have no private clipboard for ARDIA_BACKGROUND=1 instances, so a hidden capture would replace the person's clipboard. Build ShellEffect::CopyImage only in a function that takes or reads the hidden flag (capture::copy_png_here takes `hidden`, from screen_capture::background()) and keeps the image in the instance when it is set (#12467)."
+message: "copies an image to the system clipboard outside a guard that keeps hidden instances and unsupported clipboards out"
+note: "Linux and Windows have no private clipboard for ARDIA_BACKGROUND=1 instances, and the hosted native Wayland app drops image items, so an unguarded copy either replaces the person's clipboard or claims a copy that never happened. Build ShellEffect::CopyImage only in the then-branch of `if reaches_clipboard`, `if !hidden` or `if !background()` (capture::copy_png_here, fed by PageCapture::reaches_system_clipboard) and keep the image in the instance otherwise (#12467)."
 files:
   - crates/**/src/**/*.rs
 ignores:
@@ -16,10 +16,11 @@ rule:
     - not:
         inside:
           stopBy: end
-          kind: function_item
-          has:
-            stopBy: end
-            kind: identifier
-            regex: ^(hidden|background)$
+          kind: block
+          inside:
+            kind: if_expression
+            has:
+              field: condition
+              regex: ^(reaches_clipboard|reaches_system_clipboard|self\.reaches_system_clipboard\(.*\)|!\s*hidden|!\s*[\w:]*background\(\))$
     - not:
         matches: in-test-code
