@@ -531,3 +531,114 @@ fn a_queued_restore_is_skipped_once_the_file_is_valid_again() {
     assert!(writer.flush(Duration::from_secs(10)));
     assert_eq!(read(&target), b"{2}");
 }
+
+#[test]
+fn a_restore_never_recreates_a_file_deleted_while_it_waited() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    std::fs::write(&target, b"{trunc").expect("tear");
+    let writer = Writer::with_threads(replace_durably, false);
+    let held = refuse_writes_to(&target);
+    writer.submit_unless(
+        target.clone(),
+        b"{0}".to_vec().into(),
+        Options::PLAIN,
+        Some(object),
+    );
+    drop(held);
+    std::fs::remove_file(&target).expect("delete");
+    assert!(writer.flush(Duration::from_secs(10)));
+    assert!(!target.exists(), "a deleted file stays deleted");
+}
+
+#[test]
+fn a_restore_never_replaces_a_save_still_waiting_to_land() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    std::fs::write(&target, b"{trunc").expect("tear");
+    let writer = Writer::with_threads(replace_durably, false);
+    let held = refuse_writes_to(&target);
+    writer.submit(target.clone(), b"{2}".to_vec().into(), Options::PLAIN);
+    assert!(writer.is_pending(&target));
+    writer.submit_unless(
+        target.clone(),
+        b"{0}".to_vec().into(),
+        Options::PLAIN,
+        Some(object),
+    );
+    drop(held);
+    assert!(writer.flush(Duration::from_secs(10)));
+    assert_eq!(read(&target), b"{2}");
+}
+
+#[test]
+fn a_restore_retried_after_its_folder_sync_failed_finishes_that_sync() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("state.json");
+    std::fs::write(&target, b"{trunc").expect("tear");
+    let writer = Writer::with_threads(replace_durably, false);
+    let held = refuse_folder_sync_after_writing(&target);
+    writer.submit_unless(
+        target.clone(),
+        b"{0}".to_vec().into(),
+        Options::PLAIN,
+        Some(object),
+    );
+    assert!(
+        writer.is_pending(&target),
+        "the unsynced restore is still owed"
+    );
+    assert_eq!(read(&target), b"{0}");
+    drop(held);
+    assert!(writer.flush(Duration::from_secs(10)));
+    let synced = super::SYNCED_FOLDERS.lock().unwrap().clone();
+    assert!(synced.contains(&dir.path().to_path_buf()));
+}
+
+#[test]
+fn folders_left_by_a_failed_parent_sync_are_synced_on_the_next_save() {
+    let dir = tempfile::tempdir().expect("dir");
+    let target = dir.path().join("a").join("b").join("state.json");
+    let held = super::refuse_parent_sync_for(&target);
+    assert!(replace(&target, b"{1}", Options::PLAIN).is_err());
+    drop(held);
+    replace(&target, b"{1}", Options::PLAIN).expect("second try");
+    let synced = super::SYNCED_FOLDERS.lock().unwrap().clone();
+    for folder in [dir.path().to_path_buf(), dir.path().join("a")] {
+        assert!(
+            synced.contains(&folder),
+            "{} was not synced",
+            folder.display()
+        );
+    }
+}
+
+fn slow_write(path: &Path, bytes: &[u8], options: Options) -> io::Result<()> {
+    let written = replace_durably(path, bytes, options);
+    if written.is_ok() {
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    written
+}
+
+#[test]
+fn an_inline_flush_stops_at_its_deadline_between_saves() {
+    let dir = tempfile::tempdir().expect("dir");
+    let writer = Writer::with_threads(slow_write, false);
+    let targets: Vec<_> = (0..5)
+        .map(|n| dir.path().join(format!("{n}.json")))
+        .collect();
+    let held: Vec<_> = targets.iter().map(|t| refuse_writes_to(t)).collect();
+    for target in &targets {
+        writer.submit(target.clone(), b"{1}".to_vec().into(), Options::PLAIN);
+    }
+    drop(held);
+    let started = std::time::Instant::now();
+    assert!(!writer.flush(Duration::from_millis(100)));
+    assert!(
+        started.elapsed() < Duration::from_millis(1000),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(writer.flush(Duration::from_secs(10)));
+}

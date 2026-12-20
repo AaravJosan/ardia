@@ -149,6 +149,7 @@ fn stage_backup(target: &Path, temp: &Path, valid: Validate) -> io::Result<bool>
 enum Refused {
     Writes,
     FolderSync,
+    ParentSync,
 }
 
 #[cfg(any(test, feature = "test-hooks"))]
@@ -195,6 +196,11 @@ pub fn refuse_folder_sync_after_writing(target: &Path) -> Refusal {
     refuse(target, Refused::FolderSync)
 }
 
+#[cfg(test)]
+fn refuse_parent_sync_for(target: &Path) -> Refusal {
+    refuse(target, Refused::ParentSync)
+}
+
 #[cfg(any(test, feature = "test-hooks"))]
 fn refused(target: &Path, kind: Refused) -> io::Result<()> {
     let refused = REFUSED
@@ -224,7 +230,7 @@ fn sync_folder_of(target: &Path, folder: &Path) -> io::Result<()> {
     sync_folder(folder)
 }
 
-fn create_folders(folder: &Path) -> io::Result<()> {
+fn create_folders(target: &Path, folder: &Path) -> io::Result<()> {
     let mut missing = Vec::new();
     let mut at = folder;
     while !at.as_os_str().is_empty() && !at.is_dir() {
@@ -238,10 +244,19 @@ fn create_folders(folder: &Path) -> io::Result<()> {
         return Ok(());
     }
     std::fs::create_dir_all(folder)?;
-    for created in missing.iter().rev() {
-        sync_folder(folder_of(created))?;
+    let synced = missing.iter().rev().try_for_each(|created| {
+        #[cfg(any(test, feature = "test-hooks"))]
+        refused(target, Refused::ParentSync)?;
+        sync_folder(folder_of(created))
+    });
+    if synced.is_err() {
+        for created in &missing {
+            let _ = std::fs::remove_dir(created);
+        }
     }
-    Ok(())
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    let _ = target;
+    synced
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -260,7 +275,7 @@ fn execute(
     #[cfg(any(test, feature = "test-hooks"))]
     refused(target, Refused::Writes)?;
     let folder = folder_of(target);
-    create_folders(folder)?;
+    create_folders(target, folder)?;
     let new_temp = temp_path(target, "new").ok_or_else(no_name)?;
     let backup_temp = temp_path(target, "bak").ok_or_else(no_name)?;
     let backup = backup_path(target).ok_or_else(no_name)?;

@@ -78,19 +78,19 @@ fn finish(queue: &mut Queue, job: &Job, ok: bool) {
     }
 }
 
-fn still_valid(path: &Path, valid: Validate) -> bool {
-    super::read_bounded(path, super::MAX_BACKUP_CHECK_BYTES)
-        .ok()
-        .flatten()
-        .is_some_and(|bytes| valid(&bytes))
+fn still_broken(path: &Path, valid: Validate) -> bool {
+    match super::read_bounded(path, super::MAX_BACKUP_CHECK_BYTES) {
+        Ok(Some(bytes)) => !valid(&bytes),
+        Ok(None) => false,
+        Err(_) => true,
+    }
 }
 
 fn run_job(inner: &Inner, job: &Job) -> bool {
-    if job
-        .unless_valid
-        .is_some_and(|valid| still_valid(&job.path, valid))
+    if let Some(valid) = job.unless_valid
+        && !still_broken(&job.path, valid)
     {
-        return true;
+        return super::sync_folder(super::folder_of(&job.path)).is_ok();
     }
     (inner.write)(&job.path, &job.bytes, job.options).is_ok()
 }
@@ -130,6 +130,20 @@ fn work(inner: &Inner) {
                 .unwrap_or_else(PoisonError::into_inner),
         };
     }
+}
+
+fn run_one_inline(inner: &Inner) -> bool {
+    let mut queue = lock(inner);
+    let Some(job) = next_job(&mut queue, Instant::now()) else {
+        return false;
+    };
+    drop(queue);
+    let ok = run_job(inner, &job);
+    queue = lock(inner);
+    finish(&mut queue, &job, ok);
+    drop(queue);
+    inner.settled.notify_all();
+    true
 }
 
 fn run_inline(inner: &Inner) {
@@ -185,6 +199,9 @@ impl Writer {
         unless_valid: Option<Validate>,
     ) -> u64 {
         let mut queue = lock(&self.inner);
+        if unless_valid.is_some() && queue.entries.contains_key(&path) {
+            return 0;
+        }
         let entry = queue.entries.entry(path).or_insert_with(|| Entry {
             ledger: Ledger::default(),
             bytes: Arc::clone(&bytes),
@@ -224,13 +241,16 @@ impl Writer {
             if queue.entries.is_empty() {
                 return true;
             }
+            if Instant::now() >= deadline {
+                return false;
+            }
             if !self.ensure_worker(&mut queue) {
                 retry_now(&mut queue);
                 drop(queue);
-                run_inline(&self.inner);
+                let ran = run_one_inline(&self.inner);
                 queue = lock(&self.inner);
-                if queue.entries.is_empty() {
-                    return true;
+                if ran {
+                    continue;
                 }
             }
             self.inner.wake.notify_all();
