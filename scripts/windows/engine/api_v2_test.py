@@ -35,7 +35,7 @@ class WindowsApiV2Tests(unittest.TestCase):
         declared = set(re.findall(r'\b([A-Z][A-Za-z0-9]*)\(', public))
         called = set()
         for source in sorted(WIN.glob('*.cc')):
-            called.update(re.findall(r'Host::Get\(\)->([A-Za-z0-9]+)\(', source.read_text()))
+            called.update(re.findall(r'Host::Get\(\)\s*->\s*([A-Za-z0-9]+)\s*\(', source.read_text()))
         self.assertIn('ExtensionViewPlaced', called)
         self.assertEqual(called - declared, set())
 
