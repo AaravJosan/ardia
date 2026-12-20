@@ -3814,6 +3814,12 @@ test("release preflight waits boundedly for in-progress checks and engine main-m
 test("ios-release exports the signed IPA on 6-vCPU Blacksmith, uploads on free macos-26, and gates wait-upload on upload", (t) => {
   const doc = YAML.parse(workflow("ios-release.yml"));
   const { release, upload, "wait-upload": waitUpload } = doc.jobs;
+  assert.deepEqual(doc.concurrency, {
+    group: "${{ inputs.mode == 'upload' && 'ios-release-upload' || format('ios-release-{0}-{1}', inputs.mode, github.run_id) }}",
+    "cancel-in-progress": false,
+  });
+  assert.deepEqual(release.concurrency, { group: "ios-release", "cancel-in-progress": false });
+  assert.equal(upload.concurrency, undefined);
   assert.equal(release["runs-on"], "blacksmith-6vcpu-macos-27");
   assert.equal(release.outputs.build, "${{ steps.plan.outputs.build }}");
   assert.equal(release.outputs.version, "${{ steps.plan.outputs.version }}");

@@ -89,6 +89,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ inputs.mode == 'upload' && 'ios-release-upload' || format('ios-release-{0}-{1}', inputs.mode, github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
   status:
     if: inputs.mode == 'status'
@@ -539,9 +543,6 @@ jobs:
     if: ${{ !cancelled() && inputs.mode == 'upload' && needs.release.result == 'success' }}
     runs-on: macos-26
     timeout-minutes: 30
-    concurrency:
-      group: ios-release-upload
-      cancel-in-progress: false
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
