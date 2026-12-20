@@ -118,14 +118,18 @@ mod tests {
         Quit,
     }
 
+    #[derive(Clone, Copy, Debug, Default)]
+    struct OpenWindows {
+        intro: bool,
+        onboarding: bool,
+    }
+
     #[derive(Clone, Copy, Debug)]
     struct Model {
         background: bool,
         saved: Option<SavedOnboarding>,
         has_saved_session: bool,
-        running: bool,
-        intro_open: bool,
-        onboarding_open: bool,
+        open: Option<OpenWindows>,
         front: Option<Front>,
     }
 
@@ -135,17 +139,31 @@ mod tests {
                 background,
                 saved: None,
                 has_saved_session: false,
-                running: false,
-                intro_open: false,
-                onboarding_open: false,
+                open: None,
                 front: None,
             }
         }
 
+        fn running(&self) -> bool {
+            self.open.is_some()
+        }
+
+        fn intro_open(&self) -> bool {
+            self.open.is_some_and(|open| open.intro)
+        }
+
+        fn onboarding_open(&self) -> bool {
+            self.open.is_some_and(|open| open.onboarding)
+        }
+
+        fn windows(&mut self) -> &mut OpenWindows {
+            self.open.get_or_insert_with(OpenWindows::default)
+        }
+
         fn step(&mut self, event: Event) {
             match event {
-                Event::Launch { startup_wants } if !self.running => {
-                    self.running = true;
+                Event::Launch { startup_wants } if !self.running() => {
+                    self.open = Some(OpenWindows::default());
                     self.front = Some(if self.background {
                         Front::OtherApp
                     } else {
@@ -154,7 +172,7 @@ mod tests {
                     let wanted = wanted_at_boot(startup_wants, self.saved, self.has_saved_session);
                     match launch_window(wanted, self.background, self.saved) {
                         Some(UtilityWindowKind::Intro) => {
-                            self.intro_open = true;
+                            self.windows().intro = true;
                             self.front = Some(Front::Intro);
                             self.saved.get_or_insert(SavedOnboarding {
                                 completed: false,
@@ -162,7 +180,7 @@ mod tests {
                             });
                         }
                         Some(UtilityWindowKind::Onboarding) => {
-                            self.onboarding_open = true;
+                            self.windows().onboarding = true;
                             self.front = Some(Front::Onboarding);
                         }
                         Some(other) => panic!("launch opened {other:?}"),
@@ -170,57 +188,55 @@ mod tests {
                     }
                     self.has_saved_session = true;
                 }
-                Event::HandOff if self.intro_open && !self.onboarding_open => {
-                    self.onboarding_open = true;
+                Event::HandOff if self.intro_open() && !self.onboarding_open() => {
+                    self.windows().onboarding = true;
                     if let Some(saved) = self.saved.as_mut() {
                         saved.at_intro = false;
                     }
                 }
-                Event::UserLeaves if self.running => {
+                Event::UserLeaves if self.running() => {
                     self.front = Some(Front::OtherApp);
                 }
-                Event::IntroCloses if self.intro_open && self.onboarding_open => {
+                Event::IntroCloses if self.intro_open() && self.onboarding_open() => {
                     let was_active = self.front == Some(Front::Intro);
-                    self.intro_open = false;
+                    self.windows().intro = false;
                     if was_active {
                         self.front = Some(Front::Browser);
                     }
                     if onboarding_takes_activation(
                         was_active,
-                        self.onboarding_open,
+                        self.onboarding_open(),
                         self.background,
                     ) {
                         self.front = Some(Front::Onboarding);
                     }
                 }
-                Event::Complete if self.onboarding_open && !self.intro_open => {
+                Event::Complete if self.onboarding_open() && !self.intro_open() => {
                     self.saved = Some(SavedOnboarding {
                         completed: true,
                         at_intro: false,
                     });
-                    self.onboarding_open = false;
+                    self.windows().onboarding = false;
                     if self.front == Some(Front::Onboarding) {
                         self.front = Some(Front::Browser);
                     }
                 }
-                Event::Quit if self.running => {
-                    self.running = false;
-                    self.intro_open = false;
-                    self.onboarding_open = false;
+                Event::Quit if self.running() => {
+                    self.open = None;
                     self.front = None;
                 }
                 _ => {}
             }
         }
 
-        fn check(&self, before: &Model, event: Event, trace: &[Event]) {
+        fn check(self, before: Model, event: Event, trace: &[Event]) {
             let intro_left = event == Event::IntroCloses
-                && before.intro_open
-                && before.onboarding_open
-                && !self.intro_open;
+                && before.intro_open()
+                && before.onboarding_open()
+                && !self.intro_open();
             if self.saved.is_some_and(|saved| saved.completed) {
                 assert!(
-                    !self.onboarding_open && !self.intro_open,
+                    !self.onboarding_open() && !self.intro_open(),
                     "a completed onboarding left a window open after {trace:?}"
                 );
             }
@@ -228,7 +244,7 @@ mod tests {
                 && before.saved.is_some_and(|saved| saved.completed)
             {
                 assert!(
-                    !self.onboarding_open && !self.intro_open,
+                    !self.onboarding_open() && !self.intro_open(),
                     "a relaunch after completing reopened onboarding: {trace:?}"
                 );
             }
@@ -275,7 +291,7 @@ mod tests {
             let mut next = model;
             next.step(event);
             trace.push(event);
-            next.check(&model, event, trace);
+            next.check(model, event, trace);
             walk(next, trace, depth - 1, visited);
             trace.pop();
         }
@@ -303,7 +319,7 @@ mod tests {
             model.step(event);
         }
         assert_eq!(model.front, Some(Front::Onboarding));
-        assert!(model.onboarding_open);
+        assert!(model.onboarding_open());
     }
 
     #[test]
@@ -338,7 +354,7 @@ mod tests {
                             && !background
                             && !completed
                             && (saved.is_some() || !has_saved_session))
-                            .then(|| match saved {
+                            .then_some(match saved {
                                 Some(SavedOnboarding {
                                     at_intro: false, ..
                                 }) => UtilityWindowKind::Onboarding,

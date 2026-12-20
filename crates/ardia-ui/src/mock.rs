@@ -2141,6 +2141,10 @@ impl UiHost for MockUiHost {
         self.record(HostCall::Utility(kind));
     }
 
+    fn open_onboarding_picker(&self) {
+        self.open_utility_window(UtilityWindowKind::Onboarding);
+    }
+
     fn intro_closed(&self, was_active: bool) {
         self.record(HostCall::IntroClosed { was_active });
     }
