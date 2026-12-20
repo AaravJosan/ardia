@@ -111,7 +111,8 @@ use gpui::{
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, PlatformDisplay,
     PlatformFrameSignal, PlatformInput, PlatformKeyboardLayout, PlatformWindow, Point, ScrollDelta,
     ScrollEvent, ScrollPhase, ScrollSource, SharedString, Size, TouchPhase, TouchpadAxes,
-    TouchpadPhase, TouchpadPhases, TouchpadSignal, WindowButtonLayout, WindowKind, WindowParams, point, px, size,
+    TouchpadPhase, TouchpadPhases, TouchpadSignal, WindowButtonLayout, WindowKind, WindowParams,
+    point, px, size,
 };
 use gpui_wgpu::{CompositorGpuHint, GpuContext};
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{
@@ -3460,7 +3461,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 if let Some(focused_window) = state.mouse_focused_window.clone() {
                     let position = state.mouse_location.unwrap();
                     let cancel = cancel.map(|phase| {
-                        touchpad_scroll(position, state.modifiers, point(px(0.0), px(0.0)), Some(phase))
+                        touchpad_scroll(
+                            position,
+                            state.modifiers,
+                            point(px(0.0), px(0.0)),
+                            Some(phase),
+                        )
                     });
                     let input = PlatformInput::MouseExited(MouseExitEvent {
                         position,
