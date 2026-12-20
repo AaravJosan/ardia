@@ -411,3 +411,37 @@ fn a_pipe_in_place_of_a_state_file_is_refused_without_blocking() {
         .expect("written over the pipe");
     assert_eq!(read(&target), b"{1}");
 }
+
+#[cfg(windows)]
+#[test]
+fn renames_reach_paths_past_the_old_windows_limit() {
+    use std::os::windows::ffi::OsStrExt;
+    let as_wide = |text: &str| {
+        std::ffi::OsStr::new(text)
+            .encode_wide()
+            .collect::<Vec<u16>>()
+    };
+    let shown = |wide: Vec<u16>| String::from_utf16(&wide[..wide.len() - 1]).expect("utf-16");
+    assert_eq!(
+        shown(platform::verbatim(&as_wide(r"C:\data\state.json"))),
+        r"\\?\C:\data\state.json"
+    );
+    assert_eq!(
+        shown(platform::verbatim(&as_wide(r"\\server\share\state.json"))),
+        r"\\?\UNC\server\share\state.json"
+    );
+    assert_eq!(
+        shown(platform::verbatim(&as_wide(r"\\?\C:\data\state.json"))),
+        r"\\?\C:\data\state.json"
+    );
+    let dir = tempfile::tempdir().expect("dir");
+    let mut deep = dir.path().to_path_buf();
+    while deep.as_os_str().len() < 300 {
+        deep.push("a-folder-name-that-is-long");
+    }
+    let target = deep.join("state.json");
+    replace(&target, b"{1}", Options::keeping_backup(object)).expect("first");
+    replace(&target, b"{2}", Options::keeping_backup(object)).expect("second");
+    let recovered = read_recovering(&target, 1024, object).expect("read");
+    assert_eq!(recovered.bytes.as_deref(), Some(&b"{2}"[..]));
+}

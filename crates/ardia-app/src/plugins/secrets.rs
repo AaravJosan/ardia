@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
 
@@ -68,7 +68,7 @@ impl PluginSecrets {
         }
     }
 
-    fn load(path: &PathBuf) -> Option<BTreeMap<String, String>> {
+    fn load(path: &Path) -> Option<BTreeMap<String, String>> {
         let recovered = crate::state_files::read_recovering(
             path,
             MAX_ISOLATED_BYTES,
