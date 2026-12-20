@@ -7,7 +7,7 @@ ignores:
 rule:
   any:
     - kind: macro_invocation
-      regex: '^msg_send!\[[\s\S]*\banimate:\s*(true|Bool::YES)\s*[\],]'
+      regex: '^msg_send!\[[\s\S]*\banimate:\s*(true|YES|Bool::YES)\s*[\],]'
     - kind: call_expression
       all:
         - has:

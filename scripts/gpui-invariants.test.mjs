@@ -5039,13 +5039,36 @@ test("every window Ardia opens and tracks feeds its presented frames to the watc
 });
 
 
+function lastCallArgument(code, open) {
+  let depth = 0;
+  let start = open + 1;
+  const args = [];
+  for (let i = open; i < code.length; i++) {
+    const ch = code[i];
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") {
+      depth--;
+      if (depth === 0) {
+        args.push(code.slice(start, i));
+        break;
+      }
+    } else if (ch === "," && depth === 1) {
+      args.push(code.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return args.map((arg) => arg.trim()).filter(Boolean).at(-1) ?? "";
+}
+
 function blockingWindowAnimations(text) {
   const code = withoutComments(text);
   const found = [];
-  for (const match of code.matchAll(/\banimate:\s*(?:YES|true|Bool::YES)\b|setFrame_display_animate\([^;]*?,\s*true\s*,?\s*\)/g)) {
-    found.push(code.slice(0, match.index).split("\n").length);
+  const lineOf = (index) => code.slice(0, index).split("\n").length;
+  for (const match of code.matchAll(/\banimate:\s*(?:YES|true|Bool::YES)\b/g)) found.push(lineOf(match.index));
+  for (const match of code.matchAll(/setFrame_display_animate\(/g)) {
+    if (lastCallArgument(code, match.index + match[0].length - 1) === "true") found.push(lineOf(match.index));
   }
-  return found;
+  return found.sort((a, b) => a - b);
 }
 
 test("no window frame change runs AppKit's blocking animation loop on the main thread", () => {
@@ -5063,6 +5086,8 @@ test("the blocking animation rule rejects animated frame changes in both languag
   assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, true, true,\n);"), [1]);
   assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, true, false);"), []);
   assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, true, false,);"), []);
+  assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, std::cmp::max(false, true,), false);"), []);
+  assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, false, std::cmp::max(false, true));"), []);
 });
 
 test("opening or closing a sheet never spins AppKit's slide animation on the main thread", () => {
