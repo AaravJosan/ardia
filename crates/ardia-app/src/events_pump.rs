@@ -27,6 +27,7 @@ use ardia_ui::host_data::HostTopics;
 
 mod downloads;
 mod new_tab_home;
+mod recovery;
 
 use downloads::download_failure_reason;
 
@@ -1008,18 +1009,7 @@ impl AppCoordinator {
             EngineEvent::WillShutDown => self.engine_will_shut_down(),
             EngineEvent::QuitCancelled => self.quit_cancelled_by_engine(),
             EngineEvent::EventsDropped { count, resync } => {
-                log::warn!("the engine dropped {count} events");
-                self.invalidate_autoplay();
-                if resync {
-                    self.resync();
-                }
-                self.invalidate_resize_acks_after_overflow(resync);
-                self.hidden_reconcile();
-                self.post(|coordinator| {
-                    crate::control_ops::devtools::reconcile(coordinator);
-                    coordinator.reconcile_control_status();
-                    coordinator.relist_engine_downloads();
-                });
+                self.recover_dropped_events(count, resync);
             }
             EngineEvent::WindowCreatedByEngine {
                 window,
@@ -1531,9 +1521,9 @@ impl AppCoordinator {
                     self.extension_grants_changed(&service.payload)
                 }
                 ardia_engine::ServiceTopic::HistoryChanged => self.engine_history_changed(&service),
-                ardia_engine::ServiceTopic::BookmarksChanged => {
-                    self.engine_bookmarks_changed(&service)
-                }
+                ardia_engine::ServiceTopic::BookmarksChanged => self.refresh_engine_bookmarks(
+                    Some(crate::history_sync::event_profile_folder(&service)),
+                ),
                 ardia_engine::ServiceTopic::CliControl => self.control_server_changed(&service),
                 ardia_engine::ServiceTopic::CliDevTools => {
                     let for_a_plugin = self

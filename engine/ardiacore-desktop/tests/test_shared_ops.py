@@ -1588,6 +1588,7 @@ class WebContents {
   bool HasPictureInPictureDocument() const { return pip_document_; }
   bool IsLoading() const { return shows_loading_ui_; }
   bool ShouldShowLoadingUI() const { return shows_loading_ui_; }
+  int GetCrashedErrorCode() const { return -139; }
   GURL GetVisibleURL() const { return main_frame_.url_; }
   GURL GetLastCommittedURL() const { return main_frame_.url_; }
   std::u16string GetTitle() const { return title_; }
@@ -3278,6 +3279,10 @@ namespace base {
 enum TerminationStatus {
   TERMINATION_STATUS_NORMAL_TERMINATION,
   TERMINATION_STATUS_ABNORMAL_TERMINATION,
+  TERMINATION_STATUS_PROCESS_WAS_KILLED,
+  TERMINATION_STATUS_LAUNCH_FAILED,
+  TERMINATION_STATUS_INTEGRITY_FAILURE,
+  TERMINATION_STATUS_OOM,
   TERMINATION_STATUS_PROCESS_CRASHED,
   TERMINATION_STATUS_STILL_RUNNING,
 };
@@ -4020,6 +4025,15 @@ void TestDesktopTabObserverMediaSession() {
   assert(sent.size() == 11);
   assert(sent[9].topic == "bridge" && *sent[9].payload.FindString("json") == "null");
   assert(sent[10].topic == "tab" && *sent[10].payload.FindString("name") == "crashed");
+  const auto* crash = sent[10].payload.FindDict("data");
+  assert(crash && crash->FindString("status") && *crash->FindString("status") == "crashed");
+  assert(crash->FindInt("code") == -139);
+  obs->PrimaryMainFrameRenderProcessGone(base::TERMINATION_STATUS_LAUNCH_FAILED);
+  assert(*sent.back().payload.FindDict("data")->FindString("status") == "launchFailed");
+  sent.pop_back();
+  obs->PrimaryMainFrameRenderProcessGone(base::TERMINATION_STATUS_INTEGRITY_FAILURE);
+  assert(*sent.back().payload.FindDict("data")->FindString("status") == "integrity");
+  sent.pop_back();
 
   obs->MediaSessionInfoChanged(MakeInfo(
       MediaSessionInfo::SessionState::kActive,

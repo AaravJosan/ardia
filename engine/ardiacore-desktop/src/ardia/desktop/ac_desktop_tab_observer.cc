@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "ardia/core/ac_host_visibility.h"
+#include "ardia/desktop/ac_desktop_crash.h"
 #include "ardia/desktop/ac_desktop_engine_api.h"
 #include "ardia/desktop/ac_desktop_tab_calls.h"
 #include "base/functional/bind.h"
@@ -810,9 +811,7 @@ void DesktopTabObserver::PrimaryMainFrameRenderProcessGone(
     return;
   }
   ClearMediaSession();
-  base::DictValue data;
-  data.Set("status", static_cast<int>(status));
-  Send("crashed", std::move(data));
+  Send("crashed", RendererCrash(status, web_contents()->GetCrashedErrorCode()));
 }
 
 void DesktopTabObserver::WasDiscarded() {
