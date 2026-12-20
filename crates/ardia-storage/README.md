@@ -34,12 +34,18 @@ cargo test -p ardia-storage --release --test bench -- --ignored --nocapture
 RUSTC_WRAPPER='' cargo kani -p ardia-storage --target-dir target/kani-storage --output-format terse -j 4
 ```
 
+Run the Kani harnesses one at a time (`--harness proofs::<name>`). Together they can exhaust a 24 GB machine.
+
 The Kani harnesses in `src/proofs.rs` cover the following:
 
-- `coalesced_batches_match_every_raw_prefix`: four arbitrary deltas over two rows, a window list and whole-table edits, with drains at arbitrary points. After every drain the coalesced state equals the raw prefix, sequence numbers strictly increase, and replaying a batch changes nothing.
+- `coalesced_batches_match_every_raw_prefix`: three arbitrary deltas over two rows, a window list and whole-table edits, at mailbox capacity 2. Drains happen at arbitrary points, and failed writes are restored at arbitrary points. After every commit the coalesced state equals the raw prefix, sequence numbers strictly increase, replaying a batch changes nothing, and queued plus in-flight entries stay within `capacity + 1`.
 - `stale_sequences_never_overwrite`: a delta at or below `applied_seq` is a no-op.
-- `moving_a_group_keeps_every_tab`, `moving_a_tab_lists_it_once_and_keeps_the_rest`, `removing_a_group_or_unknown_window_drops_nothing`: arbitrary two-window, two-group, three-tab layouts. After a move, every member is listed exactly once, in the destination window. Each member's home window and its group's window agree, and no other tab appears or disappears.
-- `tiered_hydration_equals_the_full_load`: arbitrary window, Space, focus and position topologies. The boot window always exists, the active tab is always eager, and merging the tiers reproduces the full ordered load.
-- `interrupted_migration_recovers_the_original_session`, `recovery_never_starts_empty_while_a_copy_is_readable`: a crash before any migration step, a corrupt published database, and a corrupt primary JSON each still recover the original session. The store never starts empty while any copy is readable.
+- `interrupted_migration_recovers_the_original_session`: a crash before any migration step, a corrupt published database, and a corrupt primary JSON each still recover the original session.
+- `recovery_never_starts_empty_while_a_copy_is_readable`: the store never starts empty while any copy is readable or any corrupt or quarantined database exists. It quarantines a database only when a JSON copy will rebuild the store.
+
+CBMC cannot finish the layout and hydration invariants over symbolic `Vec`s, so `tests/layout_exhaustive.rs` checks them by exhaustive enumeration instead, on every `cargo test`:
+
+- Group moves, tab moves and tab removal run over every layout of two windows, two possibly nested or cyclic groups and three tabs, with every active tab (589,824 layouts). They assert the same properties the removed harnesses did. Every moved tab is listed exactly once, in the destination window. A same-window group move changes nothing, and descendants travel with their parent. No window keeps a removed tab, or a tab that moved away, as active. Missing windows, groups and tabs are refused without changes.
+- Tier selection runs over every boot window, focus, order, active tab and Space, and every three-tab topology with tied positions (2,654,208 cases). The tiers merge back into the full ordered load.
 
 `tests/crash.rs` runs the same scenarios against real files. It stops the migration before each step, writes torn staging files, and corrupts the database. It also truncates the live WAL at 25 offsets, with and without a flipped checksum byte, and checks that every reopened database equals one of the committed states with consistent group membership.
