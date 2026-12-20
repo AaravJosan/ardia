@@ -2631,8 +2631,7 @@ class LinuxAppHost : public BrowserCollectionObserver,
       return;
     }
     if (std::optional<base::Value> result =
-            ardia::desktop::DispatchDesktopEngineOp(
-                op, args, ardia::desktop::DefaultDesktopEngineOpHooks())) {
+            ardia::desktop::DispatchDesktopEngineOp(op, args, EngineOpHooks())) {
       reply.SendValue(std::move(*result));
       return;
     }
@@ -2918,6 +2917,14 @@ class LinuxAppHost : public BrowserCollectionObserver,
           return host->library_stopped_ || host->quit_committed_;
         },
         base::Unretained(this));
+    return hooks;
+  }
+
+  ardia::desktop::DesktopEngineOpHooks EngineOpHooks() {
+    ardia::desktop::DesktopEngineOpHooks hooks;
+    hooks.set_pip_close_pauses_video = base::BindRepeating([](bool pauses) {
+      g_ardia_pip_close_pauses_video = pauses;
+    });
     return hooks;
   }
 

@@ -2075,7 +2075,6 @@ class InstallPromptData {
 #ifndef ARDIA_CORE_AC_CONTENT_HOOKS_H_
 #define ARDIA_CORE_AC_CONTENT_HOOKS_H_
 inline bool g_ardia_auto_picture_in_picture_off = false;
-inline bool g_ardia_pip_close_pauses_video = false;
 namespace content {
 class WebContents;
 bool ArdiaMainFrameHandlesEnterPictureInPicture(WebContents*);
@@ -2737,9 +2736,10 @@ void TestEngineOpsAndInstallPrompt() {
     assert(res && res->is_dict() && res->GetDict().FindBool("ok") == true);
     assert(pip_pauses == true);
 
+    pip_pauses = false;
     DesktopEngineOpHooks empty_hooks;
-    auto res2 = DispatchDesktopEngineOp("setPictureInPictureClosePausesVideo", args, empty_hooks);
-    assert(res2 && res2->is_dict() && res2->GetDict().FindBool("ok") == true);
+    assert(!DispatchDesktopEngineOp("setPictureInPictureClosePausesVideo", args, empty_hooks).has_value());
+    assert(pip_pauses == false);
   }
 
   {
@@ -3335,14 +3335,6 @@ void TestSharedEngineOpsServeEveryDesktopHost() {
   assert(refused && *refused->GetDict().FindString("error") == "No installed search engine named Example");
   g_search_engine_error.reset();
 
-  const DesktopEngineOpHooks defaults = DefaultDesktopEngineOpHooks();
-  for (const bool pauses : {true, false, true}) {
-    base::DictValue pip;
-    pip.Set("pauses", pauses);
-    auto res = DispatchDesktopEngineOp("setPictureInPictureClosePausesVideo", pip, defaults);
-    assert(res && res->GetDict().FindBool("ok") == true);
-    assert(g_ardia_pip_close_pauses_video == pauses);
-  }
 }
 
 int main() {

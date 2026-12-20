@@ -11,10 +11,15 @@ WIN = HERE / 'src/ardia/win'
 DESKTOP = REPO / 'engine/ardiacore-desktop/src/ardia/desktop'
 LINUX_HOST = REPO / 'engine/ardiacore-linux/src/ardia/linux/ac_linux_app_host.cc'
 RULE = REPO / 'tools/lint-rules/rules/desktop-host-reimplements-shared-op.yml'
+LAYER = REPO / 'engine/chromium/src/chrome/browser/ardia'
+SERIES = REPO / 'engine/patches/series'
 
 LINUX_ONLY_ENGINE_OPS = {
     'askBeforeTerminating': 'Windows has no quit confirmation gate yet (#6646); it is a prompt op',
     'answerTerminate': 'answers the askBeforeTerminating prompt, so it lands with that gate (#6646)',
+}
+LINUX_ONLY_ENGINE_HOOKS = {
+    'set_pip_close_pauses_video': 'Windows does not build pip/ac_pip_window.cc, which owns the switch (#8567)',
 }
 LINUX_ONLY_TAB_HOOKS = {
     'focus': 'Windows answers tab.call focus in Host::CallTab, where GiveKeyboard owns the HWND focus dance',
@@ -83,7 +88,6 @@ class DesktopHostParityTests(unittest.TestCase):
             with self.subTest(host=host):
                 self.assertLess(window.index('ardia::desktop::DispatchDesktopWindowOp('), window.index(refusal))
                 self.assertLess(engine.index('ardia::desktop::DispatchDesktopEngineOp('), engine.index(refusal))
-                self.assertIn('ardia::desktop::DefaultDesktopEngineOpHooks()', engine)
         self.assertIn('ardia::desktop::DispatchDesktopTabOp(', self.linux_dispatch('Tab'))
         self.assertIn('CallTabOp(', self.win_dispatch('Tab'))
         self.assertIn('ardia::desktop::DispatchDesktopTabOp(', body(self.win_tabs, r'bool CallTabOp\('))
@@ -114,6 +118,10 @@ class DesktopHostParityTests(unittest.TestCase):
             self.assertGreaterEqual(len(reason), 20)
 
     def test_windows_wires_every_hook_linux_wires(self):
+        self.assertIn('DispatchDesktopEngineOp(op, args, EngineOpHooks())', self.linux_dispatch('Engine'))
+        linux_engine = assigned_hooks(body(self.linux, r'DesktopEngineOpHooks EngineOpHooks\(\)'))
+        self.assertIn('ardia::desktop::DesktopEngineOpHooks())', self.win_dispatch('Engine'))
+        self.assertEqual(sorted(linux_engine), sorted(LINUX_ONLY_ENGINE_HOOKS))
         linux_window = assigned_hooks(body(self.linux, r'DesktopWindowOpHooks WindowOpHooks\(\)'))
         win_window = assigned_hooks(body(self.win_host, r'DesktopWindowOpHooks Host::WindowOpHooks\(\)'))
         self.assertEqual(sorted(linux_window - win_window), [])
@@ -160,6 +168,28 @@ class DesktopHostParityTests(unittest.TestCase):
         self.assertIn('InPartition(existing, container)', create)
         in_profile = body(self.win_host, r'void Host::CreateTabInProfile\(')
         self.assertIn('core_.OpenNewTab(\n      browser, key, url, container,', in_profile)
+
+    def test_every_global_the_shared_layer_touches_is_built_on_windows(self):
+        windows_patches = set((HERE / 'accepted-patches.txt').read_text().split())
+        windows_layer = set((HERE / 'accepted-layer-sources.txt').read_text().split())
+        patches = []
+        for step in (line.split() for line in SERIES.read_text().splitlines() if line.startswith('chromium ')):
+            if step[1] in windows_patches and (len(step) < 3 or 'win' in step[2].split(',')):
+                added = '\n'.join(line[1:] for line in (REPO / 'engine/patches' / step[1]).read_text().splitlines()
+                                  if line.startswith('+') and not line.startswith('+++'))
+                patches.append((step[1], added))
+        layer = [(str(path.relative_to(LAYER)), path.read_text()) for path in LAYER.rglob('*.cc')
+                 if str(path.relative_to(LAYER)) in windows_layer]
+        hosts = [(str(path.relative_to(WIN)), path.read_text()) for path in WIN.rglob('*.cc')]
+        used = set()
+        for path in DESKTOP.rglob('*.cc'):
+            used |= set(re.findall(r'\b(g_ardia_\w+)\b', strip_comments(path.read_text())))
+        self.assertTrue(used)
+        for name in sorted(used):
+            definition = re.compile(rf'^(?!extern\b)[A-Za-z_][^;\n]*\b{name}\b[^;\n]*(=|;|\()', re.M)
+            with self.subTest(name=name):
+                built = [where for where, text in patches + layer + hosts if definition.search(text)]
+                self.assertTrue(built, f'{name} is used by the shared desktop layer but defined in nothing Windows builds')
 
     def test_the_lint_rule_names_exactly_the_shared_ops(self):
         rule = RULE.read_text()

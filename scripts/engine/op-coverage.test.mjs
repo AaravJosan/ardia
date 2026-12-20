@@ -410,6 +410,14 @@ function extractSharedDesktopCpp() {
   return { tabCalls, tabOps, profileOps, windowOps, engineOps, hostInfoKeys, sharedTabContainers };
 }
 
+function engineOpHooksOf(source, engineOpBody) {
+  const call = engineOpBody.match(/DispatchDesktopEngineOp\([\s\S]*?,[\s\S]*?,\s*(?:ardia::desktop::)?(\w+)\(\)\s*\)/);
+  if (!call || call[1] === "DesktopEngineOpHooks") return new Set();
+  const builder = new RegExp(`DesktopEngineOpHooks\\s+(?:\\w+::)?${call[1]}\\(\\)\\s*\\{`);
+  if (!builder.test(source)) return new Set();
+  return new Set([...braceBlock(source, builder, `${call[1]}`).matchAll(/\bhooks\.([a-z0-9_]+)\s*=/g)].map((m) => m[1]));
+}
+
 function hooksSatisfied(required, wired) {
   return [...required].every((name) => wired.has(name));
 }
@@ -485,8 +493,11 @@ function extractLinuxHandledOps(routing, shared) {
       if (!HOST_INFO_ONLY_ENGINE_OPS.has(op)) handled.add(`engine.${op}`);
     }
     if (engineOpBody.includes("DispatchDesktopEngineOp(")) {
-      for (const op of shared.engineOps.keys()) {
-        if (!HOST_INFO_ONLY_ENGINE_OPS.has(op)) handled.add(`engine.${op}`);
+      const engineHooks = engineOpHooksOf(host, engineOpBody);
+      for (const [op, meta] of shared.engineOps) {
+        if (!HOST_INFO_ONLY_ENGINE_OPS.has(op) && hooksSatisfied(meta.hookReqs, engineHooks)) {
+          handled.add(`engine.${op}`);
+        }
       }
     }
   }
@@ -634,8 +645,11 @@ function extractWindowsHandledOps(routing, shared) {
         if (!HOST_INFO_ONLY_ENGINE_OPS.has(op)) handled.add(`engine.${op}`);
       }
       if (body.includes("DispatchDesktopEngineOp(")) {
-        for (const op of shared.engineOps.keys()) {
-          if (!HOST_INFO_ONLY_ENGINE_OPS.has(op)) handled.add(`engine.${op}`);
+        const engineHooks = engineOpHooksOf(allWinCpp, body);
+        for (const [op, meta] of shared.engineOps) {
+          if (!HOST_INFO_ONLY_ENGINE_OPS.has(op) && hooksSatisfied(meta.hookReqs, engineHooks)) {
+            handled.add(`engine.${op}`);
+          }
         }
       }
     }

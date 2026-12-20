@@ -385,11 +385,10 @@ std::optional<base::Value> DispatchDesktopEngineOp(
     SetDesktopAutoPictureInPicture(args.FindBool("enabled").value_or(false));
     return base::Value(OkDict());
   }
-  if (op == "setPictureInPictureClosePausesVideo") {
-    const bool pauses = args.FindBool("pauses").value_or(false);
-    if (hooks.set_pip_close_pauses_video) {
-      hooks.set_pip_close_pauses_video.Run(pauses);
-    }
+  if (op == "setPictureInPictureClosePausesVideo" &&
+      hooks.set_pip_close_pauses_video) {
+    hooks.set_pip_close_pauses_video.Run(
+        args.FindBool("pauses").value_or(false));
     return base::Value(OkDict());
   }
   if (op == "resolveExtensionInstall") {
@@ -404,13 +403,6 @@ std::optional<base::Value> DispatchDesktopEngineOp(
     return base::Value(error ? ErrorDict(*error) : OkDict());
   }
   return std::nullopt;
-}
-
-DesktopEngineOpHooks DefaultDesktopEngineOpHooks() {
-  DesktopEngineOpHooks hooks;
-  hooks.set_pip_close_pauses_video = base::BindRepeating(
-      [](bool pauses) { g_ardia_pip_close_pauses_video = pauses; });
-  return hooks;
 }
 
 }

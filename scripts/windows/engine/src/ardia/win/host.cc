@@ -1512,7 +1512,7 @@ void Host::DispatchEngineOp(const base::DictValue& args, ValueReply reply) {
   }
   if (std::optional<base::Value> result =
           ardia::desktop::DispatchDesktopEngineOp(
-              op, args, ardia::desktop::DefaultDesktopEngineOpHooks())) {
+              op, args, ardia::desktop::DesktopEngineOpHooks())) {
     std::move(reply).Run(std::move(*result));
     return;
   }
