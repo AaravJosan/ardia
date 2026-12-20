@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 #include "ardia/core/ac_host_visibility.h"
@@ -124,6 +125,7 @@ DesktopTabObserver::DesktopTabObserver(
       key_(std::move(key)),
       delegate_(std::move(delegate)),
       discarded_(contents->WasDiscarded()),
+      document_count_(contents->GetController().GetLastCommittedEntry() ? 1 : 0),
       last_visible_url_(contents->GetVisibleURL().spec()) {}
 
 DesktopTabObserver::~DesktopTabObserver() {
@@ -340,6 +342,7 @@ void DesktopTabObserver::SendNavigation() {
   data.Set("canGoForward", controller.CanGoForward());
   data.Set("isLoading", shows_loading_ui);
   data.Set("committedUrl", contents->GetLastCommittedURL().spec());
+  data.Set("documentCount", document_count_);
   if (http_status_) {
     data.Set("httpStatus", http_status_);
   }
@@ -678,6 +681,11 @@ void DesktopTabObserver::DidFinishNavigation(content::NavigationHandle* handle) 
     }
   }
   if (handle->HasCommitted() && !handle->IsSameDocument()) {
+    if (!handle->IsErrorPage()) {
+      document_count_ = document_count_ == std::numeric_limits<int>::max()
+                            ? 1
+                            : document_count_ + 1;
+    }
     const net::HttpResponseHeaders* headers = handle->GetResponseHeaders();
     http_status_ = headers ? headers->response_code() : 0;
   }

@@ -3564,11 +3564,15 @@ namespace content {
 class NavigationEntry;
 class NavigationHandle {
  public:
-  bool IsInPrimaryMainFrame() const { return true; }
-  bool HasCommitted() const { return false; }
-  bool IsSameDocument() const { return false; }
+  bool primary = true;
+  bool committed = false;
+  bool same_document = false;
+  bool error_page = false;
+  bool IsInPrimaryMainFrame() const { return primary; }
+  bool HasCommitted() const { return committed; }
+  bool IsSameDocument() const { return same_document; }
   bool IsDownload() const { return false; }
-  bool IsErrorPage() const { return false; }
+  bool IsErrorPage() const { return error_page; }
   int64_t GetNavigationId() const { return 0; }
   NavigationEntry* GetNavigationEntry() const { return nullptr; }
   const GURL& GetURL() const { return url_; }
@@ -4112,6 +4116,54 @@ void TestSubframeLoadsSendNoNavigation() {
   base::SingleThreadTaskRunner::GetCurrentDefault()->RunAll();
 }
 
+void TestSameUrlCrashRecovery() {
+  std::vector<SentEvent> sent;
+  DesktopTabObserverDelegate delegate;
+  delegate.send = base::BindRepeating([&](std::string_view topic, base::DictValue payload) {
+    sent.push_back({std::string(topic), std::move(payload)});
+  });
+  auto wc = std::make_unique<content::WebContents>(nullptr, 3);
+  content::WebContentsObserver* observer =
+      DesktopTabObserver::Attach(wc.get(), "t-reload", std::move(delegate));
+  content::NavigationHandle navigation;
+  navigation.url_ = GURL("https://reload.ardia.test/");
+  wc->main_frame_.url_ = navigation.url_;
+  auto finish = [&](int expected) {
+    sent.clear();
+    observer->DidFinishNavigation(&navigation);
+    base::SingleThreadTaskRunner::GetCurrentDefault()->RunAll();
+    for (const auto& event : sent) {
+      const auto* name = event.payload.FindString("name");
+      if (name && *name == "navigation") {
+        const auto* data = event.payload.FindDict("data");
+        assert(*data->FindString("committedUrl") == navigation.url_.spec());
+        assert(data->FindInt("documentCount") == expected);
+        return;
+      }
+    }
+    assert(false);
+  };
+  navigation.committed = true;
+  finish(1);
+  observer->PrimaryMainFrameRenderProcessGone(base::TERMINATION_STATUS_PROCESS_CRASHED);
+  assert(*sent.back().payload.FindString("name") == "crashed");
+  navigation.committed = false;
+  finish(1);
+  navigation.committed = true;
+  navigation.primary = false;
+  observer->DidFinishNavigation(&navigation);
+  navigation.primary = true;
+  navigation.same_document = true;
+  finish(1);
+  navigation.same_document = false;
+  navigation.error_page = true;
+  finish(1);
+  navigation.error_page = false;
+  finish(2);
+  wc.reset();
+  base::SingleThreadTaskRunner::GetCurrentDefault()->RunAll();
+}
+
 void TestMainFrameStartWhileLoadingUpdatesVisibleUrl() {
   std::vector<SentEvent> sent;
   DesktopTabObserverDelegate delegate;
@@ -4159,6 +4211,7 @@ int main() {
   TestFaviconUpdatesIncludeClears();
   TestSubframeLoadsSendNoNavigation();
   TestMainFrameStartWhileLoadingUpdatesVisibleUrl();
+  TestSameUrlCrashRecovery();
   return 0;
 }
 '''
