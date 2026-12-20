@@ -27,6 +27,7 @@ use std::sync::Arc;
 
 mod action;
 mod bookmarks_edit;
+mod carried_groups;
 mod changes;
 mod closing;
 mod container_ops;
