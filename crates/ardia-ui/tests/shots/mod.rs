@@ -512,6 +512,11 @@ pub fn main() {
             settings::shoot_the_on_launch_choices_in_settings,
         ),
         (
+            "look-previews",
+            settings::shoot_the_look_previews_per_profile_color,
+        ),
+        ("pip-caption-settings", settings::shoot_pip_caption_settings),
+        (
             "launch-tabs-unloaded",
             settings::shoot_a_launch_with_tabs_kept_unloaded,
         ),
