@@ -844,8 +844,9 @@ generation it was given and asks again when a connection is refused.
   opened with it. A granted connection never falls back to `ArdiaControl.json`. The file still holds the server token
   until #3928 moves it off disk, so a program that reads the file isn't held by this. The control connection takes one
   of the socket's connection slots (32 on macOS and Linux) for as long as the token is wanted, so a client that is done
-  with its DevTools connection closes this one too and asks again for a fresh token when it reconnects (the `ardia browse`
-  daemon does so when it idles out its DevTools link).
+  with its DevTools connection can close this one too and ask again for a fresh token when it reconnects. The
+  `ardia browse` daemon does so when it idles out its DevTools link from the Command Line release after 0.11.0
+  (ardia-browser/plugins#348); earlier daemons keep the connection until they exit.
 - **Control off** answers `failed` "Control is off.", when the request arrives and again when the read comes back.
   Turning it off first cuts native off, synchronously and before the rest of the stop (`ArdiaAutomation.cutOff`): from
   then on native writes no line that hasn't started, hands out no token and admits no connection, until the socket
