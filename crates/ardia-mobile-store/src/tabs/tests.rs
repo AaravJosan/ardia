@@ -203,6 +203,18 @@ fn private_tabs_never_reach_the_delta() {
         &mut patch_delta,
     );
     assert_eq!(patch_delta.put.len(), 0);
+
+    let mut individual = data.clone();
+    select(&mut individual, &b.id, 6);
+    let (next, mut delta) = open(&mut individual, "https://r.example/", 7, true, None);
+    individual.select(Some(&private.id), 8, &mut delta);
+    individual.select(Some(&after_private.id), 9, &mut delta);
+    individual.close_tab(&after_private.id, 10, &mut delta);
+    assert_eq!(individual.selected_id, Some(next.id));
+    individual.close_all_private(&mut delta);
+    assert_eq!(individual.selected_id.as_ref(), Some(&b.id));
+    assert!(delta.put.iter().all(|t| !t.is_private));
+
     let mut close = Delta::default();
     data.close_all(6, &mut close);
     assert_eq!(data.privates.len(), 0);
