@@ -5,7 +5,7 @@ import { lookFrom, multiply, perspective } from "./matrix.ts";
 export const MOB_FLOATS = 24;
 export const MOB_CONTACTS = 16;
 export const MOB_PX = 0.75 / 16;
-export const MOB_PART_LIMIT = 480;
+export const MOB_PART_LIMIT = 512;
 export const MOB_CUBE_VERTICES = 36;
 
 type Vec3 = [number, number, number];

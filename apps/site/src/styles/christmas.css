@@ -9,7 +9,8 @@
   pointer-events: none;
 }
 
-.christmas button {
+.christmas button,
+[data-delivery] {
   visibility: hidden;
   font: inherit;
   width: 4.6em;
@@ -22,17 +23,26 @@
   touch-action: manipulation;
 }
 
+[data-delivery] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 48px;
+}
+
 .christmas [data-surprise="fir"] {
   width: 6em;
   height: 9em;
   margin-bottom: 0.6em;
 }
 
-[data-meadow="ready"] .christmas [data-painted] {
+[data-meadow="ready"] .christmas [data-painted],
+[data-meadow="ready"] [data-delivery]:not([hidden]) {
   visibility: visible;
 }
 
-.christmas button:focus-visible {
+.christmas button:focus-visible,
+[data-delivery]:focus-visible {
   outline: 3px solid var(--ink);
   box-shadow: 0 0 0 4px var(--paper);
   border-radius: 10px;

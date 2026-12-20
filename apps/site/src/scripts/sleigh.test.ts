@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lakeDistance, placeBay, placeLake } from "./meadow/lake.ts";
+import { GiftButtons } from "./meadow/gift-buttons.ts";
 import { CAMERA_HEIGHT, winterFraming } from "./meadow/layout.ts";
 import { lookFrom, multiply, perspective, transformPoint, type Vec3 } from "./meadow/matrix.ts";
 import { meadowHeight, MOB_FLOATS, MOB_PART_LIMIT, MOB_PX, Mobs } from "./meadow/mobs.ts";
@@ -86,4 +87,65 @@ test("Christmas replaces the flock and keeps the landed delivery still under red
   assert.equal(birds.length, emptySky.length + 15 * MOB_FLOATS);
   assert.deepEqual(birds.slice(0, emptySky.length), emptySky);
   assert.equal(polar.draw(mobs, MOB_PART_LIMIT - 1, 9), MOB_PART_LIMIT - 1);
+});
+
+test("only landed presents accept input, each opens independently and the next delivery starts closed", () => {
+  for (const [width, height] of sizes) {
+    const aspect = width / height;
+    const frame = winterFraming(aspect);
+    const mobs = new Mobs(false, true);
+    mobs.layout(frame, aspect, width, height);
+    const view = multiply(perspective(frame.verticalFov, aspect, 0.2, 40000), lookFrom([0, CAMERA_HEIGHT, 0], frame.yaw, frame.pitch));
+    const buttons = ["red", "green", "gold"].map(delivery => ({
+      dataset: { delivery }, hidden: true, pressed: "false", style: { width: "", transform: "" },
+      getAttribute() { return this.pressed; },
+      setAttribute(_: string, value: string) { this.pressed = value; },
+      matches() { return false; },
+    }));
+    const controls = new GiftButtons(buttons as unknown as HTMLButtonElement[], (x, y, z) => {
+      const [u, v] = transformPoint(view, x, y, z);
+      return { x: (1 + u) * width / 2, y: (1 - v) * height / 2 };
+    });
+    const tray = width === 320 ? [{ left: 16, top: 561, right: 304, bottom: 700 }] : [];
+    const delivery = new SantaDelivery(mobs, width, height, tray);
+    const draw = (time: number, dt = 0.5, reduced = false) => {
+      controls.advance(dt, reduced);
+      mobs.contactCount = 0;
+      const count = delivery.draw(mobs, 0, time, reduced, controls);
+      controls.sync();
+      assert.ok(count <= delivery.capacity);
+      return count;
+    };
+    draw(8);
+    assert.ok(buttons.every(b => b.hidden));
+    draw(8.4);
+    assert.deepEqual(buttons.map(b => b.hidden), [true, false, true]);
+    assert.equal(draw(17), 15);
+    let right = 0;
+    for (const button of buttons) {
+      const left = Number(button.style.transform.match(/translate\((\d+)px/)?.[1]);
+      const top = Number(button.style.transform.match(/, (\d+)px/)?.[1]);
+      assert.ok(top + 48 <= (tray[0]?.top ?? height));
+      const w = parseFloat(button.style.width);
+      assert.ok(!button.hidden && w >= 24 && left >= right && left + w <= width);
+      right = left + w;
+    }
+    buttons[1].pressed = "true";
+    draw(17, 0.1);
+    const pitch = mobs.data[3 * MOB_FLOATS + 11];
+    assert.ok(pitch > 0 && pitch < 2.3);
+    buttons[1].pressed = "false";
+    draw(17, 0.1);
+    assert.equal(mobs.data[3 * MOB_FLOATS + 11], 0);
+    for (let mask = 0; mask < 8; mask++) {
+      buttons.forEach((button, i) => button.pressed = String(Boolean(mask & (1 << i))));
+      const extra = [7, 6, 5].reduce((n, parts, i) => n + (mask & (1 << i) ? parts : 0), 0);
+      assert.equal(draw(17), 15 + extra);
+    }
+    draw(20.99);
+    assert.ok(buttons.every(b => b.hidden && b.pressed === "false"));
+    const parked = draw(0, 0, true);
+    buttons[0].pressed = "true";
+    assert.equal(draw(0, 0, true), parked + 7);
+  }
 });

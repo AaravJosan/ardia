@@ -69,7 +69,7 @@ test("the lit skater leaves room for the delivery, shore, spray and both Christm
       const time = tick / 10;
       const skater = drawSkater(mobs, birds, lake, time, 1, 1);
       const marine = drawIceberg(mobs, skater, bay, time);
-      const total = landscape.draw(mobs, marine, time);
+      const total = landscape.draw(mobs, marine, time, undefined, false, { place: () => 1 });
       assert.ok(skater > birds && marine > skater && total > marine && total + decorations + snowCaps + iceSpray + fish <= MOB_PART_LIMIT);
     }
   }

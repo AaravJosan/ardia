@@ -1,9 +1,10 @@
+import type { GiftButtons } from "./gift-buttons.ts";
 import { SantaDelivery } from "./sleigh.ts";
 import type { Powder } from "./powder.ts";
 import { LakePose, piece } from "./lake-pose.ts";
 import type { Lake } from "./lake.ts";
 import { CAMERA_HEIGHT, type Framing } from "./layout.ts";
-import { MOB_FLOATS, MOB_PART_LIMIT, MOB_PX, type Mobs } from "./mobs.ts";
+import { type KeepOut, MOB_FLOATS, MOB_PART_LIMIT, MOB_PX, type Mobs } from "./mobs.ts";
 
 const snow = "#fff7f1";
 const fronts = ["#87b4d1", "#a2d2e6", "#90c5de", "#afd8e9"];
@@ -65,8 +66,8 @@ export class PolarLandscape {
   private readonly count: number;
   private terrain?: Float32Array;
 
-  constructor(mobs: Mobs, width: number, height: number, framing: Framing, christmas = false) {
-    if (christmas) this.delivery = new SantaDelivery(mobs, width, height);
+  constructor(mobs: Mobs, width: number, height: number, framing: Framing, christmas = false, downloads: KeepOut[] = []) {
+    if (christmas) this.delivery = new SantaDelivery(mobs, width, height, downloads);
     const phone = width / height < 0.9 || width < 700;
     const tangent = Math.tan(framing.verticalFov / 2);
     const horizon = 0.5 + Math.tan(framing.pitch) / (2 * tangent);
@@ -131,7 +132,7 @@ export class PolarLandscape {
       + (this.bank ? snowman.length + cap.length + 2 * twig.length : 0);
   }
 
-  draw(mobs: Mobs, cursor: number, time: number, powder?: Powder, reduced = false) {
+  draw(mobs: Mobs, cursor: number, time: number, powder?: Powder, reduced = false, gifts?: Pick<GiftButtons, "place">) {
     if (cursor + this.count > MOB_PART_LIMIT) return cursor;
     const base = cursor;
     if (this.terrain) {
@@ -161,7 +162,7 @@ export class PolarLandscape {
       for (let i = 0; i < this.ledges.length; i++) powder.surface(`bank${i}`, base + this.ledges[i]);
       if (this.hat >= 0) powder.surface("hat", base + this.hat);
     }
-    if (this.delivery) return this.delivery.draw(mobs, cursor, time, reduced);
+    if (this.delivery) return this.delivery.draw(mobs, cursor, time, reduced, gifts);
     for (let i = 0; i < altitudes.length; i++) {
       const phase = 0.24 * time - 0.32 * i;
       const flap = Math.sin(time * 5.8 - i) * Math.max(0, Math.cos(time * 0.95 - i)) ** 4;

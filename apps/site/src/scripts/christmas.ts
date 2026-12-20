@@ -9,10 +9,9 @@ export function mountChristmas(hero: HTMLElement) {
   greeting.setAttribute("role", "status");
   scene.append(greeting);
 
-  function surprise(kind: string, label: string, message: string) {
+  function surprise(label: string, message: string) {
     const button = document.createElement("button");
     button.type = "button";
-    button.dataset.surprise = kind;
     button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", "false");
     button.onclick = () => {
@@ -20,12 +19,29 @@ export function mountChristmas(hero: HTMLElement) {
       button.setAttribute("aria-pressed", String(on));
       greeting.textContent = on ? message : "";
     };
-    scene.append(button);
+    return button;
   }
 
-  surprise("gift", "Christmas present", "A snowman popped out of the present. Merry Christmas!");
-  surprise("fir", "Christmas tree lights", "The Christmas tree is glowing.");
+  const parcel = surprise("Christmas present", "A snowman popped out of the present. Merry Christmas!");
+  parcel.dataset.surprise = "gift";
+  const tree = surprise("Christmas tree lights", "The Christmas tree is glowing.");
+  tree.dataset.surprise = "fir";
+  scene.append(parcel, tree);
 
-  hero.append(scene);
-  return () => scene.remove();
+  const gifts = [
+    ["red", "A tiny penguin popped out!"],
+    ["green", "A little Christmas tree popped out!"],
+    ["gold", "A striped candy cane popped out!"],
+  ].map(([color, message]) => {
+    const button = surprise(`Santa’s ${color} present`, message);
+    button.dataset.delivery = color;
+    button.hidden = true;
+    return button;
+  });
+
+  hero.append(scene, ...gifts);
+  return () => {
+    scene.remove();
+    for (const gift of gifts) gift.remove();
+  };
 }

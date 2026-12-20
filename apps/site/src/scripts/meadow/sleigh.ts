@@ -1,6 +1,7 @@
+import type { GiftButtons } from "./gift-buttons.ts";
 import { LakePose, piece } from "./lake-pose.ts";
-import type { Lake } from "./lake.ts";
-import { meadowHeight, MOB_CONTACTS, MOB_FLOATS, MOB_PX, type Mobs } from "./mobs.ts";
+import { deliveryBaseline, type Lake } from "./lake.ts";
+import { type KeepOut, meadowHeight, MOB_CONTACTS, MOB_FLOATS, MOB_PX, type Mobs } from "./mobs.ts";
 
 const velvet = "#c31d31";
 const coat = "#ed3030";
@@ -66,20 +67,46 @@ const hoof = [
 const reins = [piece([0.9, 1, 0.9], [0, 0, 0], gold, 0.26)];
 const powder = [piece([1.8, 1.4, 1.8], [0, 0, 0], snow, 0.17)];
 const sprayCount = 8;
+const penguin = [
+  piece([6, 8, 5], [0, 4, 0], "#212337"),
+  piece([4.5, 5, 1], [0, 3, -2.5], snow, 0.2),
+  piece([2, 1.3, 2], [0, 6, -3], gold, 0.28),
+];
+for (const side of [-1, 1]) {
+  penguin.push(piece([1, 1, 1], [side * 1.6, 7, -2.5], snow, 0.3));
+  penguin.push(piece([1.5, 4, 2], [side * 3.5, 3.8, 0], "#212337"));
+}
+const tree = [
+  piece([2, 2, 2], [0, 1, 0], chestnut),
+  piece([9, 2.6, 6], [0, 3, 0], "#116558", 0.2),
+  piece([7, 2.5, 5], [0, 5, 0], "#188469", 0.25),
+  piece([4, 2.5, 3], [0, 7, 0], "#279978", 0.25),
+  piece([1.6, 4, 1.6], [0, 10, 0], gold, 0.85),
+  piece([4, 1.6, 1.6], [0, 10, 0], gold, 0.85),
+];
+const cane = [
+  piece([2.5, 9, 2.5], [0, 4.5, 0], snow, 0.2),
+  piece([2.6, 2, 2.6], [0, 2, 0], coat, 0.3),
+  piece([2.6, 2, 2.6], [0, 6, 0], coat, 0.3),
+  piece([5, 2.5, 2.5], [2, 9, 0], coat, 0.3),
+  piece([2.5, 3, 2.5], [4.5, 7.5, 0], snow, 0.2),
+];
 const gifts = [
-  { color: "#168663", ribbon: gold, size: 8.5, x: 44, z: 3 },
-  { color: "#d52639", ribbon: snow, size: 7, x: 35, z: -4 },
-  { color: "#f19a21", ribbon: velvet, size: 5, x: 49, z: -6 },
-].map(({ color, ribbon, size, x, z }) => ({
-  x, z, size,
-  parts: [
+  { name: "green", toy: tree, color: "#168663", ribbon: gold, size: 8.5, x: 38, z: 2 },
+  { name: "red", toy: penguin, color: "#d52639", ribbon: snow, size: 7, x: 22, z: -12 },
+  { name: "gold", toy: cane, color: "#f19a21", ribbon: velvet, size: 5.8, x: 54, z: -3 },
+].map(({ color, ribbon, size, ...gift }) => {
+  const base = [
     piece([size, size, size], [0, 0, 0], color, 0.18),
-    piece([size + 0.8, 1.7, size + 0.8], [0, size * 0.4, 0], color, 0.24),
     piece([1.7, size + 0.6, size + 1], [0, 0.2, 0], ribbon, 0.27),
     piece([size + 1, size + 0.6, 1.7], [0, 0.2, 0], ribbon, 0.27),
-    piece([3.4, 1.8, 2.5], [0, size * 0.5 + 1, 0], ribbon, 0.3),
-  ],
-}));
+  ];
+  const lid = [
+    piece([size + 0.8, 1.7, size + 0.8], [0, 0, -size / 2], color, 0.24),
+    piece([3.4, 1.8, 2.5], [0, 1.8, -size / 2], ribbon, 0.3),
+  ];
+  return { ...gift, size, base, lid };
+});
 
 function smooth(t: number) {
   const u = Math.max(0, Math.min(1, t));
@@ -93,7 +120,7 @@ function shadow(mobs: Mobs, x: number, z: number, radius: number, opacity: numbe
 
 export class SantaDelivery {
   readonly capacity = sleigh.length + reindeer.length + 4 * hoof.length + 2 * (reins.length + arm.length)
-    + gifts.reduce((sum, gift) => sum + gift.parts.length, sprayCount);
+    + gifts.reduce((sum, gift) => sum + gift.base.length + gift.lid.length + gift.toy.length, sprayCount);
   private readonly landing: Lake;
   private readonly span: number;
   private readonly approach: number;
@@ -101,11 +128,11 @@ export class SantaDelivery {
   private readonly stop: number;
   private readonly compact: boolean;
 
-  constructor(mobs: Mobs, width: number, height: number) {
+  constructor(mobs: Mobs, width: number, height: number, downloads: KeepOut[] = []) {
     const compact = width <= 820;
     this.compact = compact;
     this.stop = compact ? 0.378 : 0.558;
-    const baseline = compact ? 0.771 : 0.797;
+    const baseline = deliveryBaseline(width, height, downloads);
     const anchor = mobs.groundPoint(width * this.stop, height * baseline);
     const pixels = Math.min(height / 335, width / (compact ? 248 : 395));
     const unit = (anchor?.unit ?? 3 / height) * pixels;
@@ -117,7 +144,7 @@ export class SantaDelivery {
     this.departure = height * (baseline - (compact ? 0.41 : 0.59)) / pixels;
   }
 
-  draw(mobs: Mobs, cursor: number, time: number, reduced: boolean) {
+  draw(mobs: Mobs, cursor: number, time: number, reduced: boolean, buttons?: Pick<GiftButtons, "place">) {
     const t = reduced ? 9.8 : time % 21;
     const ground = this.landing;
     const { unit } = ground;
@@ -173,7 +200,20 @@ export class SantaDelivery {
       const fade = 1 - smooth((t - 19 - i * 0.15) / 1.5);
       if (!fade) continue;
       const start = pose.cursor;
-      pose.at(u, v, i * 0.73 - 0.38).draw(gift.parts, 0, floor(u, v) + gift.size / 2 + lift, 0, 0, 0, (i % 2 ? 1 : -1) * (flight * (1 - flight) * 3.8 + 0.13 * hop));
+      const yaw = i === 0 ? -0.38 : i === 1 ? 0.35 : -0.24;
+      const roll = (i % 2 ? 1 : -1) * (flight * (1 - flight) * 3.8 + 0.13 * hop);
+      const half = gift.size / 2;
+      const y = floor(u, v) + half + lift;
+      pose.at(u, v, yaw);
+      const open = age >= 1.12 ? buttons?.place(gift.name, pose.x, ground.y + y * unit, pose.z) ?? 0 : 0;
+      pose.draw(gift.base, 0, y, 0, 0, 0, roll);
+      const hinge = half * 0.8;
+      pose.draw(gift.lid, -hinge * Math.sin(roll), y + hinge * Math.cos(roll), half, 0, 2.3 * smooth(open / 0.55), roll);
+      if (open > 0.28) {
+        const pop = smooth((open - 0.28) / 0.72);
+        const rise = pop + 0.5 * Math.sin(Math.PI * pop);
+        pose.draw(gift.toy, 0, y + half, 0, -yaw, 0, 0, rise);
+      }
       shadow(mobs, pose.x, pose.z, gift.size * 1.4 * unit, fade * (1 - smooth(lift / 12)));
       if (fade < 1) {
         for (let j = start; j < pose.cursor; j++) mobs.data[j * MOB_FLOATS + 19] = fade;

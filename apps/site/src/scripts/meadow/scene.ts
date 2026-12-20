@@ -3,6 +3,7 @@ import { BayHunt, drawIceberg } from "./iceberg";
 import { lakeContact, placeBay, placeLake, type Lake } from "./lake";
 import { LakeIce } from "./ice";
 import { skatePosition, skateTrail } from "./skater";
+import { GiftButtons } from "./gift-buttons";
 import { HolidayProp } from "./holiday";
 import { GrassBrush } from "./brush";
 import { ColorProbe, TextTones } from "./legibility";
@@ -339,6 +340,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   let snowTime = 0;
   let ripple = { x: 0, z: 0, start: -10 };
   let holiday: HolidayProp[] = [];
+  let gifts: GiftButtons | undefined;
   const mobs = new Mobs(reducedMotion, options.winter);
   if (snow) mobs.setSnowProbe((x, z) => snow.crosses(x, meadowHeight(x, z), z, snowTime));
   const charge = options.creeperCharge && !reducedMotion ? new CreeperCharge(hero, () => options.onCreeperBoom?.()) : null;
@@ -373,6 +375,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
 
   const fail = (error: unknown) => {
     phase = "failed";
+    gifts?.sync();
     if (floe) floe.hidden = true;
     canvas.dataset.meadow = "failed";
     console.warn(error);
@@ -1253,7 +1256,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
           floe.style.width = span + "px";
           floe.style.height = Math.max(44, Math.round(span * 0.67)) + "px";
         }
-        landscape = new PolarLandscape(mobs, cssWidth, cssHeight, framing, holiday.length > 0);
+        landscape = new PolarLandscape(mobs, cssWidth, cssHeight, framing, holiday.length > 0, downloads);
         walker = new Wanderer(mobs, cssWidth, cssHeight, walker?.elapsed, holiday.length > 0);
         mobs.setBay(bay);
         mobs.setLake(lake);
@@ -1295,7 +1298,9 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       powder?.surface("walker", mobs.walkerParts.crown);
       if (lake) mobParts = ice.draw(mobs, mobParts, lake, light.night, powder);
       if (bay && hunt) mobParts = drawIceberg(mobs, mobParts, bay, chase.time, hunt, powder);
-      if (landscape) mobParts = landscape.draw(mobs, mobParts, lakeTime, powder, reducedMotion);
+      const deliveryTime = gifts?.advance(motion, reducedMotion) ?? lakeTime;
+      if (landscape) mobParts = landscape.draw(mobs, mobParts, deliveryTime, powder, reducedMotion, gifts);
+      gifts?.sync();
       for (const prop of holiday) mobParts = prop.draw(mobs, mobParts, project, dt, reducedMotion, powder);
       if (flakes) mobParts = flakes.powder.coat(mobs, mobParts, flakes.intensity);
     }
@@ -1987,6 +1992,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   const onLost = (event: Event) => {
     event.preventDefault();
     lost = true;
+    gifts?.sync();
     if (floe) floe.hidden = true;
     snow?.dispose(gl);
     cancelAnimationFrame(raf);
@@ -2073,6 +2079,8 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     const firstScreen = options.contained ? heroHeight : Math.min(heroHeight, window.innerHeight - Math.max(0, heroDocTop));
     const fold = { left: -Infinity, top: firstScreen, right: Infinity, bottom: Infinity };
     if (snow) mobFraming = null;
+    if (!hero.querySelector("[data-delivery]")) gifts = undefined;
+    else gifts ??= new GiftButtons([...hero.querySelectorAll<HTMLButtonElement>("[data-delivery]")], project);
     holiday = [...hero.querySelectorAll<HTMLButtonElement>("[data-surprise]")].map((button) => new HolidayProp(button, untransformedBox(button)));
     mobs.setKeepOut([...boxesOf(KEEP_OUT_TITLE), ...copy, fold], column);
     const next = { clear: clearEdge / heroHeight, horizon: (firstScreen * STACKED_HORIZON_SCREEN) / heroHeight };
@@ -2120,7 +2128,9 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
   if (ledge) resizeObserver.observe(ledge);
   observeVisibility();
   const onSurprise = (event: Event) => {
-    if (!(event.target instanceof Element && event.target.closest("[data-surprise]"))) return;
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest("[data-delivery]")) gifts?.hold();
+    else if (!event.target.closest("[data-surprise]")) return;
     needsRender = true;
     markActive();
   };
@@ -2155,6 +2165,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
       wake();
     },
     dispose() {
+      gifts?.sync();
       if (floe) {
         floe.hidden = true;
         floe.onclick = null;

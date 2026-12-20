@@ -17,9 +17,16 @@ export interface Lake {
   lane?: [xRadius: number, zRadius: number, centerZ: number];
 }
 
+export function deliveryBaseline(width: number, height: number, downloads: KeepOut[]) {
+  if (width > 820) return 0.797;
+  const top = downloads.reduce((edge, box) => Math.min(edge, box.top), height);
+  return Math.min(0.771, (top - 29) / height);
+}
+
 export function placeLake(mobs: Mobs, width: number, height: number, christmas: boolean, downloads: KeepOut[] = []): Lake | null {
   if (width <= 820) {
-    const anchor = mobs.groundPoint(width * (christmas ? 0.53 : 0.508), height * 0.695);
+    const y = christmas ? deliveryBaseline(width, height, downloads) - 0.076 : 0.695;
+    const anchor = mobs.groundPoint(width * (christmas ? 0.53 : 0.508), height * y);
     if (!anchor) return null;
     const rx = anchor.unit * Math.min(width * 0.157, height * 0.186);
     return { ...anchor, rx, rz: Math.min(rx * 1.85, anchor.z * 0.19) };
