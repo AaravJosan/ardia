@@ -5142,7 +5142,7 @@ test("perf_memory's CPU share and perf_launch's marks come from one shared build
     ["crates/ardia-app/src/boot.rs", "run", /telemetry_events::mark_main_entry\(\)/],
     ["crates/ardia-app-host/src/platform.rs", "start", /telemetry_events::mark_main_entry\(\)/],
     ["crates/ardia-app/src/boot.rs", "launch", /launch_journey::mark_startup\(\)/],
-    ["crates/ardia-app/src/hosted_desktop/mod.rs", "start", /launch_journey::mark_startup\(\)/],
+    ["crates/ardia-app/src/hosted_desktop/mod.rs", "prepare_profile", /other_app_holding[\s\S]*launch_journey::mark_startup\(\);\s*if let crate::adopt::Prepared::Needed/],
     ["crates/ardia-app/src/boot.rs", "run_standalone", /telemetry_events::mark_engine_started\(\)/],
     ["crates/ardia-app/src/hosted_desktop/mod.rs", "start", /telemetry_events::mark_engine_started\(\)/],
   ];

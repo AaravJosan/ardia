@@ -97,7 +97,6 @@ pub fn start(
     anyhow::ensure!(!is_running(), "the app already runs on this thread");
     platform::remember_own_executable();
     let instance = prepare_profile(&config)?;
-    crate::launch_journey::mark_startup();
     let native_messaging = platform::sync_native_messaging(&config);
     if !engine.is_started() {
         crate::content_blocker::migrate_legacy_storage(&config.chromium_data_dir());
@@ -151,6 +150,7 @@ pub fn prepare_profile(config: &LaunchConfig) -> anyhow::Result<crate::instance:
             config.data_dir.display()
         );
     }
+    crate::launch_journey::mark_startup();
     if let crate::adopt::Prepared::Needed(adoption) = crate::adopt::decide(&config.data_dir, adopts)
     {
         crate::boot::take_adoption(adoption, config).map_err(|refusal| {
