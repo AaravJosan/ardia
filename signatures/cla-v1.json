@@ -2391,6 +2391,14 @@
       "created_at": "2026-12-20T10:02:08Z",
       "repoId": 1274703665,
       "pullRequestNo": 12513
+    },
+    {
+      "name": "rishitxyz",
+      "id": 48408336,
+      "comment_id": 7885368558,
+      "created_at": "2026-12-20T10:55:24Z",
+      "repoId": 1274703665,
+      "pullRequestNo": 12522
     }
   ]
 }
