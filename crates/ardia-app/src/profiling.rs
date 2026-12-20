@@ -5,8 +5,7 @@ use std::time::Duration;
 use gpui::App;
 use serde_json::{Map, Value};
 
-#[cfg_attr(target_os = "macos", path = "profiling/macos.rs")]
-mod platform;
+use crate::platform::profiling as platform;
 
 pub fn start(data_dir: &Path) {
     let mode = ardia_profile::Mode::from_env(std::env::var(ardia_profile::ENV).ok().as_deref());
@@ -58,7 +57,11 @@ fn submit(event: &'static str, mut fields: Map<String, Value>, epoch: &str) {
         return;
     }
     match event {
-        ardia_profile::report::FPS_EVENT | ardia_profile::report::SLOW_FRAME_EVENT => {
+        ardia_profile::report::FPS_EVENT
+        | ardia_profile::report::SLOW_FRAME_EVENT
+        | ardia_profile::expect::STUCK_EVENT
+        | ardia_profile::expect::GATE_EVENT
+        | ardia_profile::expect::FRUSTRATION_EVENT => {
             ardia_telemetry::capture_urgent_for(event, fields, &gathered);
             return;
         }
