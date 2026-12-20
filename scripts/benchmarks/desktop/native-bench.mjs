@@ -205,7 +205,7 @@ import { closeSample, countWindows, swipeStats } from "./vitals/invariants.mjs";
 import { frameTable, framesLibrary, framesRun } from "./frames-phase.mjs";
 import { LOADING_FIXTURE, summary } from "./native-summary.mjs";
 import { appIdentity, copyCachedTemplate, defaultCacheDir, fileSha256, keyProblems, lookupTemplate, sourceChanged, storePair, TEMPLATE_MAX_AGE_HOURS, templateKey, cachedAgeHours, uboVersion } from "./template-cache.mjs";
-import { sideLaunchEnv } from "./launch-env.mjs";
+import { sideLaunchEnv, startupTrace } from "./launch-env.mjs";
 import { premainOf } from "./premain.mjs";
 import { GpuiControl, gpuiOps, gpuiPhaseProblems, gpuiSeedSession, isGpuiApp, readyForGpui, socketPathProblem, writeGpuiAccess } from "./gpui-driver.mjs";
 
@@ -532,6 +532,7 @@ class Instance {
     this.cdp = new Cdp(this.port);
     this.seq = 0;
     this.env = [];
+    this.traceArgs = [];
     this.tracked = new Map();
   }
   track() {
@@ -561,7 +562,7 @@ class Instance {
       ...(this.turns ? { AC_BENCH_TURNS: "1" } : {}),
     }, ...extra.map((e) => ({ [e.slice(0, e.indexOf("="))]: e.slice(e.indexOf("=") + 1) }))));
     execFileSync("open", ["-g", "-n", ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), this.app,
-      "--args", "--mute-audio", ...(process.env.BENCH_ALLOW_APP_NAP ? [] : ["-NSAppSleepDisabled", "YES"])]);
+      "--args", "--mute-audio", ...this.traceArgs, ...(process.env.BENCH_ALLOW_APP_NAP ? [] : ["-NSAppSleepDisabled", "YES"])]);
     for (let i = 0; i < 400 && !this.pid; i++) {
       const r = spawnSync("pgrep", ["-f", main], { encoding: "utf8" });
       if (r.status === 0) this.pid = +r.stdout.trim().split("\n")[0];
@@ -857,7 +858,9 @@ async function launchRun(side, i) {
   const app = new Instance(copy ? { ...side, app: join(copy, "Ardia.app") } : side, freshDir(side, `launch-${i}`));
   const traceFile = join(app.dataDir, "startup-trace.json");
   if (opt["trace-startup"]) {
-    app.env.push(`ARDIA_INSTANCE=chromiumSwitches=--trace-startup=${opt["trace-startup"]} --trace-startup-file=${traceFile} --trace-startup-duration=4 --trace-startup-format=json`);
+    const trace = startupTrace(app.gpui, opt["trace-startup"], traceFile);
+    app.traceArgs = trace.args;
+    app.env.push(...trace.env);
   }
   const sampleFile = join(side.dir, "traces", `launch-${i}.txt`);
   let sampled;
