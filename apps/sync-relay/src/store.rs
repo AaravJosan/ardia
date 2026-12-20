@@ -81,6 +81,7 @@ pub struct PushInput {
     pub key_epoch: i64,
     pub sha256: String,
     pub bytes: Vec<u8>,
+    pub quota_override: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,6 +104,7 @@ pub struct CompactInput {
     pub key_epoch: i64,
     pub sha256: String,
     pub bytes: Vec<u8>,
+    pub quota_override: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -118,6 +120,17 @@ pub struct BillingSubscription {
     pub max_devices: Option<i32>,
     pub last_event_created: i64,
     pub updated_at_ms: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct PairConfirmInput {
+    pub chain_tag: String,
+    pub opener_device_id: String,
+    pub slot_id: String,
+    pub new_device_id: String,
+    pub confirm_bundle: String,
+    pub wrapped_cdk: Option<String>,
+    pub max_devices_override: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -294,6 +307,7 @@ impl RelayStore {
         ed25519_pub: &str,
         recovery_pub: &str,
         wrapped_cdk: Option<String>,
+        quota_override: Option<i64>,
     ) -> Result<bool, StoreError> {
         let now = now_ms();
         match self {
@@ -327,7 +341,9 @@ impl RelayStore {
                         log_epoch: 1,
                         wrapped_cdk,
                         used_bytes: 0,
-                        quota_bytes: mem.config.quota_bytes as i64,
+                        quota_bytes: quota_override
+                            .filter(|&q| q > 0)
+                            .unwrap_or(mem.config.quota_bytes as i64),
                         last_active_ms: now,
                         devices,
                         scopes: HashMap::new(),
@@ -362,7 +378,9 @@ impl RelayStore {
                     }
                     return Err(StoreError::Conflict("chain already exists".to_owned()));
                 }
-                let quota = pg.config.quota_bytes as i64;
+                let quota = quota_override
+                    .filter(|&q| q > 0)
+                    .unwrap_or(pg.config.quota_bytes as i64);
                 tx.execute(
                     "INSERT INTO chains (chain_tag, recovery_pub, key_epoch, log_epoch, wrapped_cdk, used_bytes, quota_bytes, created_at_ms, last_active_ms) VALUES ($1, $2, 1, 1, $3, 0, $4, $5, $5)",
                     &[&chain_tag, &recovery_pub, &wrapped_cdk, &quota, &now],
@@ -652,7 +670,11 @@ impl RelayStore {
                     });
                 }
 
-                if chain.used_bytes + size_bytes > chain.quota_bytes {
+                let effective_quota = input
+                    .quota_override
+                    .filter(|&q| q > 0)
+                    .unwrap_or(chain.quota_bytes);
+                if chain.used_bytes + size_bytes > effective_quota {
                     return Err(StoreError::QuotaExceeded);
                 }
 
@@ -831,7 +853,8 @@ impl RelayStore {
                     }
 
                     let used: i64 = crow.get(0);
-                    let quota: i64 = crow.get(1);
+                    let stored_quota: i64 = crow.get(1);
+                    let quota = input.quota_override.filter(|&q| q > 0).unwrap_or(stored_quota);
                     if used + size_bytes > quota {
                         return Err(StoreError::QuotaExceeded);
                     }
@@ -1496,6 +1519,7 @@ impl RelayStore {
         ed25519_pub: &str,
         enrolled_by: Option<String>,
         wrapped_cdk: Option<String>,
+        max_devices_override: Option<usize>,
     ) -> Result<(), StoreError> {
         let now = now_ms();
         match self {
@@ -1505,9 +1529,10 @@ impl RelayStore {
                     .chains
                     .get_mut(chain_tag)
                     .ok_or(StoreError::ChainNotFound)?;
-                if !chain.devices.contains_key(new_device_id)
-                    && chain.devices.len() >= mem.config.max_devices
-                {
+                let device_cap = max_devices_override
+                    .filter(|&n| n > 0)
+                    .unwrap_or(mem.config.max_devices);
+                if !chain.devices.contains_key(new_device_id) && chain.devices.len() >= device_cap {
                     return Err(StoreError::QuotaExceeded);
                 }
                 chain.devices.insert(
@@ -1560,7 +1585,10 @@ impl RelayStore {
                         .await
                         .map_err(|e| StoreError::Internal(e.to_string()))?
                         .get(0);
-                    if count as usize >= pg.config.max_devices {
+                    let device_cap = max_devices_override
+                        .filter(|&n| n > 0)
+                        .unwrap_or(pg.config.max_devices);
+                    if count as usize >= device_cap {
                         return Err(StoreError::QuotaExceeded);
                     }
                 }
@@ -1887,15 +1915,7 @@ impl RelayStore {
         }
     }
 
-    pub async fn pair_confirm(
-        &self,
-        chain_tag: &str,
-        opener_device_id: &str,
-        slot_id: &str,
-        new_device_id: &str,
-        confirm_bundle: String,
-        wrapped_cdk: Option<String>,
-    ) -> Result<(), StoreError> {
+    pub async fn pair_confirm(&self, input: PairConfirmInput) -> Result<(), StoreError> {
         let now = now_ms();
         match self {
             RelayStore::Memory(mem) => {
@@ -1903,10 +1923,10 @@ impl RelayStore {
                     let mut state = mem.state.write();
                     let slot = state
                         .pairing_slots
-                        .get_mut(slot_id)
+                        .get_mut(&input.slot_id)
                         .ok_or(StoreError::NotFound)?;
-                    if slot.chain_tag != chain_tag
-                        || slot.opener_device_id != opener_device_id
+                    if slot.chain_tag != input.chain_tag
+                        || slot.opener_device_id != input.opener_device_id
                         || slot.consumed
                         || now > slot.expires_at_ms
                     {
@@ -1916,15 +1936,16 @@ impl RelayStore {
                         .joiner_ed25519_pub
                         .clone()
                         .ok_or(StoreError::Conflict("joiner not ready".to_owned()))?;
-                    slot.confirm_bundle = Some(confirm_bundle);
+                    slot.confirm_bundle = Some(input.confirm_bundle);
                     joiner_pub
                 };
                 self.enroll_device(
-                    chain_tag,
-                    new_device_id,
+                    &input.chain_tag,
+                    &input.new_device_id,
                     &joiner_pub,
-                    Some(opener_device_id.to_owned()),
-                    wrapped_cdk,
+                    Some(input.opener_device_id),
+                    input.wrapped_cdk,
+                    input.max_devices_override,
                 )
                 .await
             }
@@ -1937,7 +1958,7 @@ impl RelayStore {
                 let row = conn
                     .query_opt(
                         "UPDATE pairing_slots SET confirm_bundle = $4 WHERE slot_id = $1 AND chain_tag = $2 AND opener_device_id = $3 AND NOT consumed AND expires_at_ms > $5 AND joiner_ed25519_pub IS NOT NULL RETURNING joiner_ed25519_pub",
-                        &[&slot_id, &chain_tag, &opener_device_id, &confirm_bundle, &now],
+                        &[&input.slot_id, &input.chain_tag, &input.opener_device_id, &input.confirm_bundle, &now],
                     )
                     .await
                     .map_err(|e| StoreError::Internal(e.to_string()))?;
@@ -1946,11 +1967,12 @@ impl RelayStore {
                 };
                 let joiner_pub: String = row.get(0);
                 self.enroll_device(
-                    chain_tag,
-                    new_device_id,
+                    &input.chain_tag,
+                    &input.new_device_id,
                     &joiner_pub,
-                    Some(opener_device_id.to_owned()),
-                    wrapped_cdk,
+                    Some(input.opener_device_id),
+                    input.wrapped_cdk,
+                    input.max_devices_override,
                 )
                 .await
             }

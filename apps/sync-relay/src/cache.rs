@@ -70,4 +70,12 @@ impl PubKeyCache {
     pub fn evict_chain(&self, chain_tag: &str) {
         self.entries.write().retain(|(c, _), _| c != chain_tag);
     }
+
+    pub fn len(&self) -> usize {
+        self.entries.read().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.read().is_empty()
+    }
 }

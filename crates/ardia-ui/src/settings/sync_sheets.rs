@@ -1,3 +1,4 @@
+mod billing;
 mod pairing;
 
 use crate::primitives::tokens::typography::TextRole;
@@ -152,6 +153,7 @@ pub struct SyncUi {
     tick: Option<gpui::Task<()>>,
     phrase_watch: Option<gpui::Subscription>,
     pairing: pairing::PairingUi,
+    billing: billing::BillingUi,
 }
 
 impl SyncUi {
@@ -217,6 +219,7 @@ pub fn refresh(view: &mut SettingsWindowView, cx: &mut Context<SettingsWindowVie
     }
     view.sync.seen = Some(key);
     reload_folder(view, cx);
+    billing::check(view, cx);
     true
 }
 
@@ -540,6 +543,9 @@ pub fn run(
     let Some(command) = id.strip_prefix(PREFIX) else {
         return;
     };
+    if billing::handle(view, command, cx) {
+        return;
+    }
     let status = view.sync_status.clone();
     let info = info_of(&status, &view.sync);
     let locked = status.engine.state == SyncState::Locked;
@@ -2059,16 +2065,19 @@ pub fn section(view: &SettingsWindowView) -> AnyElement {
             },
         ),
         crate::settings::panes::what_syncs(view, synced.len(), all_tabs),
-        row(
-            &p,
-            None,
-            Some("Devices".into()),
-            engine.devices.is_empty().then(|| {
-                format!("Just this {COMPUTER} so far. Other devices show here once they sync.")
-            }),
-            Vec::new(),
-        ),
     ];
+    if let Some(sub_row) = billing::subscription_row(view, &p, uses_relay) {
+        rows.push(sub_row);
+    }
+    rows.push(row(
+        &p,
+        None,
+        Some("Devices".into()),
+        engine.devices.is_empty().then(|| {
+            format!("Just this {COMPUTER} so far. Other devices show here once they sync.")
+        }),
+        Vec::new(),
+    ));
     for device in &engine.devices {
         let title = if device.current {
             format!("{} (This {COMPUTER_TITLE})", device.name)
@@ -2100,7 +2109,12 @@ pub fn section(view: &SettingsWindowView) -> AnyElement {
         ));
     }
     out = out.child(crate::primitives::list::group(&p, lit(view, rows)));
-    if let Some(failure) = view.sync.failure.clone() {
+    if let Some(failure) = view
+        .sync
+        .failure
+        .clone()
+        .or_else(|| view.sync.billing.error.clone())
+    {
         out = out.child(caption(&p, failure, true));
     }
     if let Some((text, failed)) = view.sync.recreated.clone() {

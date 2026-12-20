@@ -203,6 +203,24 @@ pub struct PairingPollView {
     pub joiner_device_name: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BillingState {
+    #[default]
+    Free,
+    Active,
+    Grace,
+    Expired,
+    Required,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BillingView {
+    pub state: BillingState,
+    pub current_period_end_ms: Option<i64>,
+    pub grace_until_ms: Option<i64>,
+    pub cancel_at_period_end: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PhraseProblem {
     WordCount(usize),

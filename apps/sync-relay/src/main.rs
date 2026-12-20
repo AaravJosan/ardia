@@ -39,7 +39,7 @@ async fn main() {
 
     let app = router(state);
     let shutdown = async move {
-        let _ = tokio::signal::ctrl_c().await;
+        wait_for_shutdown_signal().await;
         tracing::info!("draining websockets with goaway");
         hub.broadcast_goaway();
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -54,5 +54,27 @@ async fn main() {
     {
         tracing::error!("relay server exited with error: {err}");
         std::process::exit(1);
+    }
+}
+
+async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut sigterm =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                if let Some(stream) = sigterm.as_mut() {
+                    stream.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }

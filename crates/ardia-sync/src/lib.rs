@@ -7,6 +7,7 @@ pub mod commits;
 mod device_details;
 mod doc_edits;
 mod drive;
+mod engine_billing;
 mod engine_pairing;
 mod engine_thread;
 mod folder_paths;

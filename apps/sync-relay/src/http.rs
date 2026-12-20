@@ -8,7 +8,7 @@ use crate::cache::PubKeyCache;
 use crate::config::RelayConfig;
 use crate::hub::{Hub, ServerFrame};
 use crate::rate::RateLimiter;
-use crate::store::{CompactInput, PushInput, RelayStore, StoreError};
+use crate::store::{CompactInput, PairConfirmInput, PushInput, RelayStore, StoreError};
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
@@ -25,6 +25,15 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[derive(Default)]
+pub struct RelayMetrics {
+    pub ops_pushed: AtomicU64,
+    pub payment_required: AtomicU64,
+    pub rate_limited: AtomicU64,
+    pub webhooks_processed: AtomicU64,
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -37,6 +46,7 @@ pub struct AppState {
     pub stripe: Option<Arc<StripeClient>>,
     pub device_limiter: Arc<RateLimiter>,
     pub pair_limiter: Arc<RateLimiter>,
+    pub metrics: Arc<RelayMetrics>,
 }
 
 impl AppState {
@@ -80,6 +90,7 @@ impl AppState {
             stripe,
             device_limiter,
             pair_limiter,
+            metrics: Arc::new(RelayMetrics::default()),
         }
     }
 }
@@ -136,8 +147,21 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn healthz() -> impl IntoResponse {
-    (StatusCode::OK, Json(json!({ "ok": true })))
+async fn healthz(State(state): State<AppState>) -> impl IntoResponse {
+    let (active_chains, ws_sessions) = state.hub.stats();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "active_chains": active_chains,
+            "ws_sessions": ws_sessions,
+            "pubkey_cache_entries": state.pubkey_cache.len(),
+            "ops_pushed": state.metrics.ops_pushed.load(Ordering::Relaxed),
+            "payment_required": state.metrics.payment_required.load(Ordering::Relaxed),
+            "rate_limited": state.metrics.rate_limited.load(Ordering::Relaxed),
+            "webhooks_processed": state.metrics.webhooks_processed.load(Ordering::Relaxed),
+        })),
+    )
 }
 
 struct AuthHeaders {
@@ -178,6 +202,10 @@ fn require_entitlement(
         .and_then(|v| v.to_str().ok())
         .filter(|s| !s.is_empty())
     else {
+        state
+            .metrics
+            .payment_required
+            .fetch_add(1, Ordering::Relaxed);
         return Err(error_json(
             StatusCode::PAYMENT_REQUIRED,
             "entitlement_required",
@@ -191,18 +219,36 @@ fn require_entitlement(
         state.config.entitlement_grace_ms,
     ) {
         Ok(claims) => Ok(Some(claims)),
-        Err(EntitlementError::Expired) => Err(error_json(
-            StatusCode::PAYMENT_REQUIRED,
-            "entitlement_expired",
-        )),
-        Err(EntitlementError::Missing) => Err(error_json(
-            StatusCode::PAYMENT_REQUIRED,
-            "entitlement_required",
-        )),
-        Err(EntitlementError::Invalid) => Err(error_json(
-            StatusCode::PAYMENT_REQUIRED,
-            "entitlement_invalid",
-        )),
+        Err(EntitlementError::Expired) => {
+            state
+                .metrics
+                .payment_required
+                .fetch_add(1, Ordering::Relaxed);
+            Err(error_json(
+                StatusCode::PAYMENT_REQUIRED,
+                "entitlement_expired",
+            ))
+        }
+        Err(EntitlementError::Missing) => {
+            state
+                .metrics
+                .payment_required
+                .fetch_add(1, Ordering::Relaxed);
+            Err(error_json(
+                StatusCode::PAYMENT_REQUIRED,
+                "entitlement_required",
+            ))
+        }
+        Err(EntitlementError::Invalid) => {
+            state
+                .metrics
+                .payment_required
+                .fetch_add(1, Ordering::Relaxed);
+            Err(error_json(
+                StatusCode::PAYMENT_REQUIRED,
+                "entitlement_invalid",
+            ))
+        }
     }
 }
 
@@ -252,6 +298,7 @@ async fn authenticate_device(
         .device_limiter
         .allow(&format!("{chain_tag}:{}", auth.device_id))
     {
+        state.metrics.rate_limited.fetch_add(1, Ordering::Relaxed);
         return Err(rate_limited(wait.as_secs().max(1)));
     }
     Ok(auth.device_id)
@@ -313,9 +360,14 @@ async fn bootstrap_chain(
     ) {
         return error_json(StatusCode::UNAUTHORIZED, "invalid_signature");
     }
-    if let Err(resp) = require_entitlement(&state, &headers, &chain_tag) {
-        return resp;
-    }
+    let claims = match require_entitlement(&state, &headers, &chain_tag) {
+        Ok(claims) => claims,
+        Err(resp) => return resp,
+    };
+    let quota_override = claims
+        .as_ref()
+        .and_then(|c| c.quota_bytes)
+        .and_then(|q| i64::try_from(q).ok());
     match state
         .store
         .bootstrap_chain(
@@ -324,6 +376,7 @@ async fn bootstrap_chain(
             &req.ed25519_pub,
             &req.recovery_pub,
             req.wrapped_cdk,
+            quota_override,
         )
         .await
     {
@@ -403,6 +456,7 @@ async fn recover_chain(
             &req.ed25519_pub,
             Some("recovery".to_owned()),
             req.wrapped_cdk,
+            None,
         )
         .await
     {
@@ -468,9 +522,14 @@ async fn push_op(
             Ok(id) => id,
             Err(resp) => return resp,
         };
-    if let Err(resp) = require_entitlement(&state, &headers, &chain_tag) {
-        return resp;
-    }
+    let claims = match require_entitlement(&state, &headers, &chain_tag) {
+        Ok(claims) => claims,
+        Err(resp) => return resp,
+    };
+    let quota_override = claims
+        .as_ref()
+        .and_then(|c| c.quota_bytes)
+        .and_then(|q| i64::try_from(q).ok());
     let Some(file_id) = headers
         .get("x-ardia-file-id")
         .and_then(|v| v.to_str().ok())
@@ -520,11 +579,13 @@ async fn push_op(
             key_epoch,
             sha256: actual_sha.clone(),
             bytes: body.to_vec(),
+            quota_override,
         })
         .await
     {
         Ok(res) => {
             if !res.already_have {
+                state.metrics.ops_pushed.fetch_add(1, Ordering::Relaxed);
                 let sender = device_id.clone();
                 state.hub.broadcast_except(
                     &chain_tag,
@@ -685,9 +746,14 @@ async fn compact_scope(
             Ok(id) => id,
             Err(resp) => return resp,
         };
-    if let Err(resp) = require_entitlement(&state, &headers, &chain_tag) {
-        return resp;
-    }
+    let claims = match require_entitlement(&state, &headers, &chain_tag) {
+        Ok(claims) => claims,
+        Err(resp) => return resp,
+    };
+    let quota_override = claims
+        .as_ref()
+        .and_then(|c| c.quota_bytes)
+        .and_then(|q| i64::try_from(q).ok());
     let Ok(req) = serde_json::from_slice::<CompactRequest>(&body) else {
         return error_json(StatusCode::BAD_REQUEST, "invalid_json");
     };
@@ -711,6 +777,7 @@ async fn compact_scope(
             key_epoch: req.key_epoch.unwrap_or(1),
             sha256: sha,
             bytes,
+            quota_override,
         })
         .await
     {
@@ -764,9 +831,11 @@ async fn enroll_device(
         Ok(id) => id,
         Err(resp) => return resp,
     };
-    if let Err(resp) = require_entitlement(&state, &headers, &chain_tag) {
-        return resp;
-    }
+    let claims = match require_entitlement(&state, &headers, &chain_tag) {
+        Ok(claims) => claims,
+        Err(resp) => return resp,
+    };
+    let max_devices_override = claims.as_ref().and_then(|c| c.max_devices);
     let Ok(req) = serde_json::from_slice::<EnrollDeviceRequest>(&body) else {
         return error_json(StatusCode::BAD_REQUEST, "invalid_json");
     };
@@ -781,6 +850,7 @@ async fn enroll_device(
             &req.ed25519_pub,
             Some(caller),
             req.wrapped_cdk,
+            max_devices_override,
         )
         .await
     {
@@ -1104,19 +1174,22 @@ async fn pair_confirm(
             Ok(id) => id,
             Err(resp) => return resp,
         };
-    if let Err(resp) = require_entitlement(&state, &headers, &req.chain_tag) {
-        return resp;
-    }
+    let claims = match require_entitlement(&state, &headers, &req.chain_tag) {
+        Ok(claims) => claims,
+        Err(resp) => return resp,
+    };
+    let max_devices_override = claims.as_ref().and_then(|c| c.max_devices);
     match state
         .store
-        .pair_confirm(
-            &req.chain_tag,
-            &opener,
-            &slot_id,
-            &req.new_device_id,
-            req.confirm_bundle,
-            req.wrapped_cdk,
-        )
+        .pair_confirm(PairConfirmInput {
+            chain_tag: req.chain_tag.clone(),
+            opener_device_id: opener,
+            slot_id,
+            new_device_id: req.new_device_id.clone(),
+            confirm_bundle: req.confirm_bundle,
+            wrapped_cdk: req.wrapped_cdk,
+            max_devices_override,
+        })
         .await
     {
         Ok(()) => {
@@ -1342,11 +1415,19 @@ async fn stripe_webhook(
         return error_json(StatusCode::BAD_REQUEST, "invalid_json");
     };
     match process_stripe_webhook(&state.store, stripe, &event).await {
-        Ok(handled) => (
-            StatusCode::OK,
-            Json(json!({ "ok": true, "handled": handled })),
-        )
-            .into_response(),
+        Ok(handled) => {
+            if handled {
+                state
+                    .metrics
+                    .webhooks_processed
+                    .fetch_add(1, Ordering::Relaxed);
+            }
+            (
+                StatusCode::OK,
+                Json(json!({ "ok": true, "handled": handled })),
+            )
+                .into_response()
+        }
         Err(err) => {
             tracing::error!("stripe webhook processing failed: {err}");
             error_json(StatusCode::INTERNAL_SERVER_ERROR, "webhook_failed")

@@ -86,6 +86,9 @@ pub enum SyncAction {
         slot_id: String,
         session: std::sync::Weak<()>,
     },
+    CheckBilling,
+    OpenBillingCheckout,
+    OpenBillingPortal,
 }
 
 #[derive(Clone, Debug)]
@@ -101,6 +104,7 @@ pub enum SyncAnswer {
     Recreated(FolderRecreateResult),
     PairingOpened(PairingSlotView),
     PairingState(PairingPollView),
+    Billing(BillingView),
 }
 
 pub type SyncReply = futures::channel::oneshot::Receiver<SyncAnswer>;

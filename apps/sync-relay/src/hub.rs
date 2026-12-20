@@ -151,4 +151,11 @@ impl Hub {
         }
         chains.clear();
     }
+
+    pub fn stats(&self) -> (usize, usize) {
+        let chains = self.chains.lock();
+        let active_chains = chains.len();
+        let ws_sessions: usize = chains.values().map(Vec::len).sum();
+        (active_chains, ws_sessions)
+    }
 }

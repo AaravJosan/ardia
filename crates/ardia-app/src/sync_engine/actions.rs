@@ -98,6 +98,15 @@ pub fn run(engine: &ActionContext, action: SyncAction) -> SyncAnswer {
         SyncAction::CompletePairingJoin { slot_id, session } => engine
             .complete_pairing_join(&slot_id, &session)
             .map_or_else(SyncAnswer::Failed, SyncAnswer::PairingState),
+        SyncAction::CheckBilling => engine
+            .billing_status()
+            .map_or_else(SyncAnswer::Failed, SyncAnswer::Billing),
+        SyncAction::OpenBillingCheckout => engine
+            .open_billing_checkout(platform::open_url)
+            .map_or_else(SyncAnswer::Failed, |()| SyncAnswer::Done),
+        SyncAction::OpenBillingPortal => engine
+            .open_billing_portal(platform::open_url)
+            .map_or_else(SyncAnswer::Failed, |()| SyncAnswer::Done),
         SyncAction::ChooseFolder => {
             let current = engine.published().folder;
             let picked = platform::choose_folder(engine, current);

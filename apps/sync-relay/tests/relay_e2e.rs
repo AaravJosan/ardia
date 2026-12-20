@@ -1615,4 +1615,319 @@ async fn stripe_billing_checkout_webhook_entitlement_portal_and_cancel() {
         )
         .await;
     assert_eq!(pull_after_cancel.status(), StatusCode::OK);
+
+    let health: Value = client
+        .get(format!("{base}/healthz"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health["ok"], true);
+    assert!(health["ops_pushed"].as_u64().unwrap() >= 1);
+    assert!(health["payment_required"].as_u64().unwrap() >= 1);
+    assert!(health["webhooks_processed"].as_u64().unwrap() >= 2);
+}
+
+#[test]
+fn exhaustive_billing_entitlement_and_webhook_signature_state_space() {
+    use ardia_sync_relay::auth::{EntitlementError, verify_entitlement_for_chain};
+    use ardia_sync_relay::billing::{
+        STRIPE_WEBHOOK_TOLERANCE_SECS, evaluate_entitlement, sign_stripe_webhook_header,
+        verify_stripe_signature,
+    };
+    use ardia_sync_relay::store::BillingSubscription;
+
+    let sk = SigningKey::from_bytes(&[44u8; 32]);
+    let vk = sk.verifying_key();
+    let chain_a = "chainstateproof11111111111";
+    let chain_b = "chainstateproof22222222222";
+    let period_end = 1_000_000_000i64;
+    let grace_ms = 7 * 24 * 60 * 60 * 1000i64;
+    let ttl_ms = 7 * 24 * 60 * 60 * 1000i64;
+
+    let statuses = [
+        ("active", true),
+        ("trialing", true),
+        ("past_due", true),
+        ("canceled", false),
+        ("unpaid", false),
+        ("incomplete", false),
+        ("incomplete_expired", false),
+        ("paused", false),
+    ];
+    let clocks = [
+        period_end - 30 * 24 * 60 * 60 * 1000,
+        period_end - 1_000,
+        period_end,
+        period_end + 1,
+        period_end + grace_ms - 1,
+        period_end + grace_ms,
+        period_end + grace_ms + 1,
+    ];
+
+    for (status, status_allows) in statuses {
+        for now in clocks {
+            let sub = BillingSubscription {
+                chain_tag: chain_a.to_owned(),
+                stripe_customer_id: Some("cus_1".to_owned()),
+                stripe_subscription_id: Some("sub_1".to_owned()),
+                status: status.to_owned(),
+                tier: "pro".to_owned(),
+                current_period_end_ms: period_end,
+                cancel_at_period_end: false,
+                quota_bytes: Some(100 * 1024 * 1024),
+                max_devices: Some(16),
+                last_event_created: 100,
+                updated_at_ms: now,
+            };
+            let reply = evaluate_entitlement(
+                Some(&sub),
+                now,
+                grace_ms,
+                ttl_ms,
+                Some(&sk),
+                50 * 1024 * 1024,
+                32,
+            );
+            let expected_active = status_allows && now <= period_end + grace_ms;
+            assert_eq!(reply.active, expected_active, "status={status} now={now}");
+            let expected_grace = expected_active && (now > period_end || status == "past_due");
+            assert_eq!(reply.in_grace, expected_grace, "status={status} now={now}");
+
+            if expected_active {
+                let tok = reply.token.as_deref().expect("entitled state mints token");
+                let exp = reply.token_exp_ms.expect("exp_ms present");
+                if now <= period_end {
+                    assert!(exp <= period_end);
+                    assert!(exp <= now + ttl_ms);
+                } else {
+                    assert_eq!(exp, period_end);
+                }
+                let claims = verify_entitlement_for_chain(&vk, tok, chain_a, now, grace_ms)
+                    .expect("minted token must verify for own chain");
+                assert_eq!(claims.quota_bytes, Some(100 * 1024 * 1024));
+                assert_eq!(claims.max_devices, Some(16));
+                assert_eq!(
+                    verify_entitlement_for_chain(&vk, tok, chain_b, now, grace_ms),
+                    Err(EntitlementError::Invalid),
+                    "chain-bound token must reject every other chain"
+                );
+                assert_eq!(
+                    verify_entitlement_for_chain(&vk, tok, chain_a, exp + grace_ms + 1, grace_ms),
+                    Err(EntitlementError::Expired),
+                    "token must expire after grace window"
+                );
+            } else {
+                assert!(
+                    reply.token.is_none(),
+                    "non-entitled state never mints token"
+                );
+            }
+        }
+    }
+
+    let secret = "whsec_exhaustive_test";
+    let body = br#"{"id":"evt_1","type":"invoice.paid"}"#;
+    let base_ts = 1_750_000_000i64;
+    let valid_hdr = sign_stripe_webhook_header(secret, base_ts, body);
+    assert!(verify_stripe_signature(secret, &valid_hdr, body, base_ts));
+    assert!(verify_stripe_signature(
+        secret,
+        &valid_hdr,
+        body,
+        base_ts + STRIPE_WEBHOOK_TOLERANCE_SECS
+    ));
+    assert!(verify_stripe_signature(
+        secret,
+        &valid_hdr,
+        body,
+        base_ts - STRIPE_WEBHOOK_TOLERANCE_SECS
+    ));
+    assert!(!verify_stripe_signature(
+        secret,
+        &valid_hdr,
+        body,
+        base_ts + STRIPE_WEBHOOK_TOLERANCE_SECS + 1
+    ));
+    assert!(!verify_stripe_signature(
+        secret,
+        &valid_hdr,
+        body,
+        base_ts - STRIPE_WEBHOOK_TOLERANCE_SECS - 1
+    ));
+    let rotated_hdr = format!(
+        "t={base_ts},v1={},{}",
+        "0".repeat(64),
+        valid_hdr.split_once(',').unwrap().1
+    );
+    assert!(verify_stripe_signature(secret, &rotated_hdr, body, base_ts));
+    assert!(!verify_stripe_signature(
+        "whsec_wrong",
+        &valid_hdr,
+        body,
+        base_ts
+    ));
+    assert!(!verify_stripe_signature(secret, &valid_hdr, b"{}", base_ts));
+    assert!(!verify_stripe_signature(
+        secret,
+        "v1=deadbeef",
+        body,
+        base_ts
+    ));
+    assert!(!verify_stripe_signature(
+        secret,
+        "t=1750000000",
+        body,
+        base_ts
+    ));
+}
+
+#[tokio::test]
+async fn entitlement_claims_enforce_tier_quota_and_max_devices() {
+    let issuer = SigningKey::from_bytes(&[88u8; 32]);
+    let mut cfg = RelayConfig::for_tests("http://127.0.0.1".to_owned());
+    cfg.entitlement_pubkey = Some(URL_SAFE_NO_PAD.encode(issuer.verifying_key().to_bytes()));
+    cfg.quota_bytes = 50 * 1024 * 1024;
+    cfg.max_devices = 32;
+    let state = build_state(cfg).await.unwrap();
+    let (addr, _handle) = bind_and_serve(state).await.unwrap();
+    let base = format!("http://{addr}");
+    let client = Client::new();
+
+    let chain = "tiercapchain11111111111111";
+    let scope = "tiercapscope22222222222222";
+    let dev_a = TestDevice::new("tier-dev-a", 101);
+    let dev_b = TestDevice::new("tier-dev-b", 102);
+    let dev_c = TestDevice::new("tier-dev-c", 103);
+    let rec = TestDevice::new("tier-rec", 104);
+
+    let starter_token = sign_entitlement_token(
+        &issuer,
+        &EntitlementClaims {
+            v: 1,
+            tier: "starter".to_owned(),
+            exp_ms: now_ms() + 300_000,
+            quota_bytes: Some(32),
+            max_devices: Some(2),
+            chain_tag: Some(chain.to_owned()),
+        },
+    );
+
+    assert_eq!(
+        dev_a
+            .send(
+                &client,
+                &base,
+                Method::POST,
+                &format!("/v1/chains/{chain}/bootstrap"),
+                "",
+                serde_json::to_vec(&json!({
+                    "device_id": dev_a.id,
+                    "ed25519_pub": dev_a.pub_b64(),
+                    "recovery_pub": rec.pub_b64(),
+                }))
+                .unwrap(),
+                &[("x-ardia-entitlement", starter_token.as_str())],
+            )
+            .await
+            .status(),
+        StatusCode::CREATED
+    );
+
+    assert_eq!(
+        dev_a
+            .send(
+                &client,
+                &base,
+                Method::POST,
+                &format!("/v1/chains/{chain}/devices"),
+                "",
+                serde_json::to_vec(&json!({
+                    "device_id": dev_b.id,
+                    "ed25519_pub": dev_b.pub_b64(),
+                }))
+                .unwrap(),
+                &[("x-ardia-entitlement", starter_token.as_str())],
+            )
+            .await
+            .status(),
+        StatusCode::CREATED
+    );
+
+    assert_eq!(
+        dev_a
+            .send(
+                &client,
+                &base,
+                Method::POST,
+                &format!("/v1/chains/{chain}/devices"),
+                "",
+                serde_json::to_vec(&json!({
+                    "device_id": dev_c.id,
+                    "ed25519_pub": dev_c.pub_b64(),
+                }))
+                .unwrap(),
+                &[("x-ardia-entitlement", starter_token.as_str())],
+            )
+            .await
+            .status(),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+
+    let big_body = vec![b'X'; 40];
+    let push_path = format!("/v1/chains/{chain}/scopes/{scope}/ops");
+    assert_eq!(
+        dev_a
+            .send(
+                &client,
+                &base,
+                Method::POST,
+                &push_path,
+                "",
+                big_body.clone(),
+                &[
+                    ("x-ardia-file-id", "aaaaaaaaaaaaaaaaaaaaaaaa51"),
+                    ("x-ardia-client-seq", "1"),
+                    ("x-ardia-sha256", &sha256_hex(&big_body)),
+                    ("x-ardia-entitlement", starter_token.as_str()),
+                ],
+            )
+            .await
+            .status(),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+
+    let upgraded_token = sign_entitlement_token(
+        &issuer,
+        &EntitlementClaims {
+            v: 1,
+            tier: "pro".to_owned(),
+            exp_ms: now_ms() + 300_000,
+            quota_bytes: Some(1024),
+            max_devices: Some(10),
+            chain_tag: Some(chain.to_owned()),
+        },
+    );
+    assert_eq!(
+        dev_a
+            .send(
+                &client,
+                &base,
+                Method::POST,
+                &push_path,
+                "",
+                big_body.clone(),
+                &[
+                    ("x-ardia-file-id", "aaaaaaaaaaaaaaaaaaaaaaaa51"),
+                    ("x-ardia-client-seq", "1"),
+                    ("x-ardia-sha256", &sha256_hex(&big_body)),
+                    ("x-ardia-entitlement", upgraded_token.as_str()),
+                ],
+            )
+            .await
+            .status(),
+        StatusCode::CREATED
+    );
 }
