@@ -700,10 +700,15 @@ fn a_popup_the_engine_draws_at_a_larger_scale_gets_a_card_that_holds_all_of_it(
         settle(&browser, cx);
         let body = popup_body(&browser, cx);
         for (drawn, page) in [(body.size.width, 240.0), (body.size.height, 300.0)] {
+            let drawn = f32::from(drawn);
+            let needed = page * grows;
             assert!(
-                (f32::from(drawn) - page * grows).abs() < 0.6,
-                "{content_scale:?}: card body {drawn:?} for a page drawn {} points",
-                page * grows
+                drawn >= needed - 1e-3,
+                "{content_scale:?}: card body {drawn} is smaller than the page's {needed} points"
+            );
+            assert!(
+                drawn <= needed + 1.0,
+                "{content_scale:?}: card body {drawn} is more than a point larger than the page's {needed}"
             );
         }
     }

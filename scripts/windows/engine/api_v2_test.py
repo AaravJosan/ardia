@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import pathlib
+import re
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -26,6 +27,17 @@ class WindowsApiV2Tests(unittest.TestCase):
         self.tab_calls = (WIN / 'tab_calls.cc').read_text()
         self.desktop_tab_calls = (DESKTOP / 'ac_desktop_tab_calls.cc').read_text()
         self.extension_view = (DESKTOP / 'ac_desktop_extension_view.cc').read_text()
+
+    def test_every_host_entry_point_outside_the_class_is_public(self):
+        header = (WIN / 'host.h').read_text()
+        body = header[header.index('class Host '):]
+        public = body[body.index(' public:'):body.index(' private:')]
+        declared = set(re.findall(r'\b([A-Z][A-Za-z0-9]*)\(', public))
+        called = set()
+        for source in sorted(WIN.glob('*.cc')):
+            called.update(re.findall(r'Host::Get\(\)->([A-Za-z0-9]+)\(', source.read_text()))
+        self.assertIn('ExtensionViewPlaced', called)
+        self.assertEqual(called - declared, set())
 
     def test_devtools_uses_shared_tab_observation_and_close(self):
         state = (WIN / 'tab_state.cc').read_text()
