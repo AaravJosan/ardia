@@ -379,6 +379,7 @@ pub(crate) fn acquire_texture(
     kind: AtlasTextureKind,
     size: Size<DevicePixels>,
     desc: &D3D11_TEXTURE2D_DESC,
+    packed: bool,
 ) -> Option<(Size<DevicePixels>, ID3D11Texture2D, TextureView)> {
     let mut cache = textures.fast_pool.cache.lock();
     let pool = match kind {
@@ -388,6 +389,15 @@ pub(crate) fn acquire_texture(
     };
     if let Some(ix) = pool.iter().position(|entry| entry.size == size) {
         let entry = pool.swap_remove(ix);
+        drop(cache);
+        if packed {
+            clear_texture(
+                &textures.device_context,
+                &entry.texture,
+                entry.size,
+                bytes_per_pixel(kind),
+            );
+        }
         return Some((entry.size, entry.texture, entry.view));
     }
     drop(cache);
@@ -423,15 +433,32 @@ pub(crate) fn check_length(size: Size<DevicePixels>, bpp: u32, bytes: &[u8]) -> 
     Ok(())
 }
 
+fn bytes_per_pixel(kind: AtlasTextureKind) -> u32 {
+    match kind {
+        AtlasTextureKind::Monochrome => 1,
+        AtlasTextureKind::Polychrome | AtlasTextureKind::Subpixel => 4,
+    }
+}
+
+fn clear_texture(
+    context: &ID3D11DeviceContext,
+    texture: &ID3D11Texture2D,
+    size: Size<DevicePixels>,
+    bytes_per_pixel: u32,
+) {
+    let row_bytes = (size.width.0.max(0) as usize).saturating_mul(bytes_per_pixel as usize);
+    let zeros = vec![0u8; texture_bytes(size, bytes_per_pixel)];
+    unsafe {
+        context.UpdateSubresource(texture, 0, None, zeros.as_ptr().cast(), row_bytes as u32, 0);
+    }
+}
+
 pub(crate) fn validate_upload(
     kind: AtlasTextureKind,
     size: Size<DevicePixels>,
     bytes: &[u8],
 ) -> anyhow::Result<()> {
-    let bpp = match kind {
-        AtlasTextureKind::Monochrome => 1,
-        AtlasTextureKind::Polychrome | AtlasTextureKind::Subpixel => 4,
-    };
+    let bpp = bytes_per_pixel(kind);
     check_length(size, bpp, bytes).map_err(|expected| {
         anyhow::anyhow!(
             "atlas upload requires {expected} bytes, got {}",
@@ -824,6 +851,43 @@ mod tests {
                 height: DevicePixels(600),
             }
         );
+    }
+
+    #[test]
+    fn recycled_packed_pages_are_cleared_around_new_tiles() -> Result<()> {
+        let (device, context) = warp();
+        let atlas = DirectXAtlas::new(&device, &context);
+        let old_bytes = make_pattern_bytes(200, 200, 5);
+        let old = atlas.0.lock().backend.insert(
+            AtlasTextureKind::Polychrome,
+            device_size(200, 200),
+            &old_bytes,
+        )?;
+        let page = d3d_texture(&atlas, &old);
+        assert_eq!(texture_dimensions(&atlas, &old), (512, 512));
+        atlas.0.lock().backend.remove(old);
+
+        let new_bytes = make_pattern_bytes(150, 150, 9);
+        let tile = atlas.0.lock().backend.insert(
+            AtlasTextureKind::Polychrome,
+            device_size(150, 150),
+            &new_bytes,
+        )?;
+        assert_eq!(d3d_texture(&atlas, &tile), page);
+        assert_tile_pixels_match(&device, &context, &atlas, &tile, 150, 150, &new_bytes)?;
+
+        let (width, pixels) = read_back_bgra(&device, &context, &page)?;
+        let left = tile.bounds.origin.x.0 as usize;
+        let top = tile.bounds.origin.y.0 as usize;
+        let inside =
+            |x: usize, y: usize| (left..left + 150).contains(&x) && (top..top + 150).contains(&y);
+        for (index, texel) in pixels.chunks_exact(4).enumerate() {
+            let (x, y) = (index % width, index / width);
+            if !inside(x, y) {
+                assert_eq!(texel, &[0u8; 4][..], "stale texel at {x},{y}");
+            }
+        }
+        Ok(())
     }
 
     #[test]

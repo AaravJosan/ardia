@@ -295,7 +295,7 @@ impl DirectXAtlasTextures {
             MiscFlags: 0,
         };
         let (size, texture, view) =
-            crate::fast::atlas_pool::acquire_texture(self, kind, size, &texture_desc)?;
+            crate::fast::atlas_pool::acquire_texture(self, kind, size, &texture_desc, !dedicated)?;
         let texture_list = self.texture_list_mut(kind);
         let index = texture_list.free_list.pop();
         let atlas_texture = DirectXAtlasTexture {
