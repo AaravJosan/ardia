@@ -13,6 +13,12 @@ const sameKeys = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]
 const ALLOWED_STATUSES = new Set(["tracked", "macOS-only", "linux-only"]);
 const ALLOWED_SCHEMA_PLATFORM_STATUSES = new Set(["supported", "tracked", "macOS-only", "linux-only"]);
 const ENVELOPE_KEYS = new Set(["op", "key"]);
+const DESKTOP_HOSTS_ONLY_OPS = new Map([
+  [
+    "engine.setDefaultSearchEngine",
+    "syncs Chromium's own page context menu search, which the Linux and Windows hosts show; macOS builds its own menu",
+  ],
+]);
 const ALLOWED_DESKTOP_VERBS = new Set(["tab.op", "tab.call", "tab.close", "tab.show"]);
 const ALLOWED_MACOS_DISPATCHES = new Set(["TabOps", "tabAsync", "ffi", "alias"]);
 const OUT_OF_SCOPE_TAB_HANDLERS = {
@@ -807,8 +813,22 @@ test("DesktopEngine ops stay covered on macOS, Linux, and Windows with a ratchet
     `engine/desktop-unsupported-ops.json windowsApiVersion (${allowlist.windowsApiVersion}) drifted from EngineApi.h (${windows.apiVersion})`,
   );
 
+  for (const [op, reason] of DESKTOP_HOSTS_ONLY_OPS) {
+    assert.ok(declared.has(op), `DESKTOP_HOSTS_ONLY_OPS names ${op}, which Rust no longer declares`);
+    assert.ok(!macHandled.has(op), `macOS now handles ${op}; remove it from DESKTOP_HOSTS_ONLY_OPS`);
+    assert.ok(
+      linux.handled.has(op) && windows.handled.has(op),
+      `${op} is in DESKTOP_HOSTS_ONLY_OPS but the Linux and Windows hosts do not both handle it`,
+    );
+    assert.ok(reason.length >= 20, `DESKTOP_HOSTS_ONLY_OPS.${op} must explain why macOS skips it`);
+  }
   const macMissing = [...declared.keys()]
-    .filter((op) => !macHandled.has(op) && allowlist.windows?.[op]?.status !== "linux-only")
+    .filter(
+      (op) =>
+        !macHandled.has(op) &&
+        !DESKTOP_HOSTS_ONLY_OPS.has(op) &&
+        allowlist.windows?.[op]?.status !== "linux-only",
+    )
     .sort();
   assert.deepEqual(
     macMissing,
