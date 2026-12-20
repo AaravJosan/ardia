@@ -7,7 +7,7 @@ use crate::freeze;
 use crate::names::{FrameMetric, FrameSlot, Span};
 use crate::record::{
     CULPRIT, CULPRIT_US, Culprit, Deciding, INPUT_WAIT_NS, LABELS, LAST_ACTION, LAST_DONE,
-    LAST_INPUT_NS, SPANS, began_in_period, current_period, current_span,
+    LAST_INPUT_NS, PERIOD_STARTED_NS, SPANS, began_in_period, current_period, current_span,
 };
 
 use super::{BUSY_SINCE_NS, HANGS, Hang, REPORTED_UNTIL_NS, STALL_FLOOR_US, stall};
@@ -158,17 +158,27 @@ fn unstamped(raw: u64) -> (Option<Culprit>, u64) {
     )
 }
 
+fn this_period(raw: u64, period_started_ms: u64) -> (Option<Culprit>, u64) {
+    match unstamped(raw) {
+        (Some(culprit), ms) if ms >= period_started_ms => (Some(culprit), ms),
+        _ => (None, 0),
+    }
+}
+
 pub(super) fn attribute(hang: &mut Hang) {
+    let period_started_ns = PERIOD_STARTED_NS.load(Relaxed);
+    let period_started_ms = period_started_ns / 1_000_000;
     let start_ms = hang.at_ns / 1_000_000;
     let end_ms = hang.at_ns.saturating_add(hang.us.saturating_mul(1_000)) / 1_000_000;
-    let (done, done_ms) = unstamped(LAST_DONE.load(Relaxed));
+    let (done, done_ms) = this_period(LAST_DONE.load(Relaxed), period_started_ms);
     hang.last_activity = done.map_or("none", Culprit::name);
     hang.unmeasured_ms = unmeasured_tail_ms(start_ms, end_ms, done.map(|_| done_ms));
-    let (action, action_ms) = unstamped(LAST_ACTION.load(Relaxed));
+    let (action, action_ms) = this_period(LAST_ACTION.load(Relaxed), period_started_ms);
     hang.last_action = action.map_or("none", Culprit::name);
     hang.last_action_ago_ms = action.map(|_| start_ms.saturating_sub(action_ms));
     let input_ns = LAST_INPUT_NS.load(Relaxed);
-    hang.input_ago_ms = (input_ns != 0).then(|| hang.at_ns.saturating_sub(input_ns) / 1_000_000);
+    hang.input_ago_ms = (input_ns != 0 && input_ns >= period_started_ns)
+        .then(|| hang.at_ns.saturating_sub(input_ns) / 1_000_000);
 }
 
 fn culprit_so_far() -> &'static str {

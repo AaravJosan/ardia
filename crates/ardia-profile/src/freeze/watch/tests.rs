@@ -577,6 +577,29 @@ fn after_its_first_samples_the_watchdog_samples_each_time_the_stretch_doubles_un
 }
 
 #[test]
+fn a_freeze_whose_first_samples_all_missed_keeps_its_late_sample_as_its_stack() {
+    let _guard = setup();
+    sampling_for_tests(true);
+    let since = began();
+    let mut fake = Fake::with(&[0x1100]);
+    fake.replies = vec![Taken::Missed; MAX_SAMPLES];
+    sampled_three_times(since, &mut fake);
+    turn(since + 1_200 * MS, &mut fake);
+    record::main_busy_ended(since + 1_300 * MS);
+    let hang = only_hang();
+    assert_eq!(hang.samples, Some(1));
+    assert_eq!(hang.stack.frames()[0].offset, 0x100);
+    assert!(hang.late_stack.is_empty());
+    let event = crate::report::freeze_event(&hang, std::time::Duration::from_secs(60));
+    assert!(
+        event["signature"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("sig_"))
+    );
+    assert_eq!(event["freeze_frames"][0]["image_offset"], json!("0x100"));
+}
+
+#[test]
 fn a_freeze_whose_culprit_starts_after_the_first_samples_still_names_it_in_its_late_stack() {
     let _guard = setup();
     sampling_for_tests(true);

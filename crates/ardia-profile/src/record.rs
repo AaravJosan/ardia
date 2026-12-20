@@ -124,20 +124,39 @@ fn stamped(culprit: Culprit, at_ns: u64) -> u64 {
 }
 
 #[inline]
-fn note_done(culprit: Culprit, end_ns: u64) {
-    if on_main() {
-        LAST_DONE.store(stamped(culprit, end_ns), Relaxed);
+fn within_this_period(start_ns: u64, store: impl FnOnce()) {
+    if let Some(_deciding) = Deciding::begin()
+        && began_this_period(start_ns)
+    {
+        store();
     }
 }
 
 #[inline]
-fn note_last_action(culprit: Culprit, end_ns: u64) {
-    LAST_ACTION.store(stamped(culprit, end_ns), Relaxed);
+fn note_done(culprit: Culprit, start_ns: u64, end_ns: u64) {
+    if on_main() {
+        within_this_period(start_ns, || {
+            LAST_DONE.store(stamped(culprit, end_ns), Relaxed);
+        });
+    }
+}
+
+#[inline]
+fn note_last_action(culprit: Culprit, start_ns: u64, end_ns: u64) {
+    within_this_period(start_ns, || {
+        LAST_ACTION.store(stamped(culprit, end_ns), Relaxed);
+    });
 }
 
 #[inline]
 fn note_last_input(at_ns: u64) {
-    LAST_INPUT_NS.store(at_ns, Relaxed);
+    within_this_period(at_ns, || LAST_INPUT_NS.store(at_ns, Relaxed));
+}
+
+fn forget_attribution() {
+    LAST_DONE.store(0, Relaxed);
+    LAST_ACTION.store(0, Relaxed);
+    LAST_INPUT_NS.store(0, Relaxed);
 }
 
 #[inline]
@@ -206,6 +225,9 @@ impl SpanGuard {
             CURRENT_SPAN.store(self.previous, Relaxed);
             let us = end.saturating_duration_since(start).as_micros() as u64;
             if us >= STALL_FLOOR_US {
+                if self.span.is_main_work() {
+                    note_done(Culprit::Span(self.span), ns_at(start), ns_at(end));
+                }
                 hangs::blocked_main(
                     ns_at(start),
                     ns_at(end),
@@ -292,7 +314,7 @@ fn finish(span: Span, start: Instant, end: Instant, period: Option<u64>, claim_c
     }
     if claim_culprit && span.is_main_work() {
         offer_culprit(Culprit::Span(span), elapsed.as_micros() as u64);
-        note_done(Culprit::Span(span), ns_at(end));
+        note_done(Culprit::Span(span), ns_at(start), ns_at(end));
     }
     #[cfg(debug_assertions)]
     if on_main() {
@@ -355,7 +377,7 @@ impl Drop for CommandGuard {
         let us = end.saturating_duration_since(start).as_micros() as u64;
         let index = intern(self.name);
         if let Some(index) = index {
-            note_last_action(Culprit::Label(index), ns_at(end));
+            note_last_action(Culprit::Label(index), ns_at(start), ns_at(end));
         }
         if us >= CULPRIT_FLOOR_US {
             if let Some(index) = index {
@@ -395,8 +417,8 @@ pub fn keystroke_handled(action: Option<&'static str>) {
     let Some(index) = intern(name) else {
         return;
     };
-    note_last_action(Culprit::Label(index), end_ns);
-    note_done(Culprit::Label(index), end_ns);
+    note_last_action(Culprit::Label(index), started, end_ns);
+    note_done(Culprit::Label(index), started, end_ns);
     if us >= CULPRIT_FLOOR_US {
         offer_culprit(Culprit::Label(index), us + 1);
     }

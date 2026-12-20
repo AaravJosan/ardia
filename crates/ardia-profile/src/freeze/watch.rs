@@ -99,6 +99,10 @@ pub(crate) fn take(at_ns: u64) -> Captured {
         latest = Some(pending.late);
         samples = samples.saturating_add(pending.late_taken);
     }
+    let (first, latest) = match first {
+        Some(first) => (Some(first), latest),
+        None => (latest, None),
+    };
     let at_mark = ours.then_some(pending.active).flatten();
     let active = at_mark.or_else(app_active);
     if pending.since_ns == at_ns {

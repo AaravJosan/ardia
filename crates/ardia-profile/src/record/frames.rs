@@ -429,7 +429,7 @@ pub(crate) fn record_frame(slot: FrameSlot, window: u64, frame: &PresentedFrame,
     }
     LAST_ACTIVE_NS.store(end_ns, Relaxed);
     offer_culprit(Culprit::Frame(slot), total_us);
-    note_done(Culprit::Frame(slot), end_ns);
+    note_done(Culprit::Frame(slot), ns_at(frame.draw_start), end_ns);
     settle_opens(window, end_ns, deciding.is_some());
     drop(deciding);
     if trace::on() {

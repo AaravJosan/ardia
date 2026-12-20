@@ -207,6 +207,7 @@ pub(crate) fn begin_period<T>(baseline: impl FnOnce() -> T) -> T {
     }
     PERIOD_STARTED_NS.store(now_ns(), Relaxed);
     PERIOD.fetch_add(1, Release);
+    super::forget_attribution();
     if let Ok(mut hangs) = HANGS.lock() {
         hangs.queued.clear();
         hangs.queued_ever = 0;

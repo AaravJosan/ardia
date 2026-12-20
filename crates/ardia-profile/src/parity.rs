@@ -167,3 +167,57 @@ fn a_freeze_still_running_after_ten_seconds_sends_the_same_fields_with_its_sampl
     assert_eq!(fields["input_ago_ms"], Value::Null);
     waiting();
 }
+
+#[test]
+fn work_and_input_from_before_sharing_turned_on_never_attribute_a_later_freeze() {
+    let _guard = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    record::reset_for_tests();
+    freeze::reset_for_tests();
+    mark_main_thread();
+    let (woke, waiting) = main_loop();
+    let clock = record::freeze_clock(1_000_000_000);
+    keystroke_began();
+    clock.advance(ms(5));
+    keystroke_handled(Some("omnibox::Confirm"));
+    crate::record(Span::SessionSave, ms(20));
+    let crossing = crate::span(Span::OmniboxQuery);
+    let started = clock.advance(ms(5));
+    let mut telemetry = report::Telemetry::new(started);
+    assert!(
+        telemetry
+            .tick(Some("a"), started, TELEMETRY_INTERVAL)
+            .is_empty()
+    );
+    clock.advance(ms(30));
+    drop(crossing);
+    clock.advance(ms(5));
+    woke();
+    clock.advance(ms(450));
+    waiting();
+    let events = telemetry.tick(Some("a"), started + ms(1), TELEMETRY_INTERVAL);
+    let (name, freeze) = &events[0];
+    assert_eq!(*name, "app_freeze");
+    for (key, want) in [
+        ("last_activity", json!("none")),
+        ("last_action", json!("none")),
+        ("last_action_ago_ms", Value::Null),
+        ("input_ago_ms", Value::Null),
+        ("unmeasured_ms", json!(450)),
+    ] {
+        assert_eq!(freeze[key], want, "{key}");
+    }
+}
+
+#[test]
+fn a_span_that_freezes_the_main_thread_is_its_own_last_activity() {
+    let _guard = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    record::reset_for_tests();
+    freeze::reset_for_tests();
+    mark_main_thread();
+    crate::record(Span::SyncSave, ms(20));
+    crate::span(Span::SessionSave).end_after(ms(410));
+    let hang = crate::recent_hangs()[0];
+    assert_eq!(hang.culprit, "session.save");
+    assert_eq!(hang.last_activity, "session.save");
+    assert_eq!(hang.unmeasured_ms, 0);
+}
