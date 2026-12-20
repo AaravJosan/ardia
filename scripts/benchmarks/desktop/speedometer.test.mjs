@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { quitOnSignal, QUIT_SIGNALS, appFingerprint, bundlePids, bundleVersion, plistStrings, readPlist, cpuDelta, RunAborted, suiteFingerprint, waitUnlessFailed, positiveInteger, RUN_TO_END, runIdentity, serve, staleRuns, suiteFile, cpuSeconds, launchArgs, launchEnv, markdown, pairs, processKind, report, rotation, scoreFromMetrics, summarize, openArgs, seedTabs, MIN_SEED_TABS, savedTabCount } from "./speedometer.mjs";
+import { quitOnSignal, QUIT_SIGNALS, appFingerprint, bundlePids, bundleVersion, plistStrings, readPlist, cpuDelta, RunAborted, suiteFingerprint, waitUnlessFailed, positiveInteger, RUN_TO_END, runIdentity, serve, staleRuns, suiteFile, cpuSeconds, launchArgs, launchEnv, markdown, pairs, processKind, report, rotation, scoreFromMetrics, summarize, openArgs, seedTabs, MIN_SEED_TABS, savedTabCount, scratchDataDir, seedsOnlyFreshProfiles } from "./speedometer.mjs";
 import { writeSeed } from "./seed.mjs";
 
 test("every app leads one round in turn", () => {
@@ -71,6 +71,16 @@ test("only an Ardia profile is seeded, with enough tabs for both seeded profiles
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("seeding never writes into a data dir other than the run's own fresh one", () => {
+  const home = "/out/runs/00-ardia-tabs/home";
+  assert.equal(scratchDataDir(launchEnv("ardia-tabs", { home, port: 9 }), home), join(home, "data"));
+  const elsewhere = launchEnv("ardia-tabs", { home, port: 9, extra: ["ARDIA_DATA_DIR=/Users/me/Library/Application Support/Ardia"] });
+  assert.throws(() => scratchDataDir(elsewhere, home), /only seeds the run's own fresh profile/);
+  assert.throws(() => seedsOnlyFreshProfiles("ardia-tabs", ["ARDIA_DATA_DIR=/Users/me/live"]), /can't be combined/);
+  assert.doesNotThrow(() => seedsOnlyFreshProfiles("ardia-tabs", ["ARDIA_INSTANCE=allowOcclusion"]));
+  assert.doesNotThrow(() => seedsOnlyFreshProfiles("ardia-tabs"));
 });
 
 test("each suite's steps split into sync and async time, summed per suite and per run", () => {

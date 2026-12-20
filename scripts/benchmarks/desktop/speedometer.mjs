@@ -116,6 +116,16 @@ export function seedTabs(name, value) {
   return tabs;
 }
 
+export function scratchDataDir(environment, home) {
+  const fresh = join(home, "data");
+  if (environment.ARDIA_DATA_DIR !== fresh) throw new Error(`--seed-tabs only seeds the run's own fresh profile (${fresh}), not ARDIA_DATA_DIR=${environment.ARDIA_DATA_DIR}`);
+  return fresh;
+}
+
+export function seedsOnlyFreshProfiles(name, env = []) {
+  if (env.some((kv) => kv.startsWith("ARDIA_DATA_DIR="))) throw new Error(`--seed-tabs ${name} can't be combined with --env ${name}=ARDIA_DATA_DIR: seeding writes only into the run's own fresh profile`);
+}
+
 export function savedTabCount(file) {
   try {
     return JSON.parse(readFileSync(file, "utf8")).tabs?.length ?? null;
@@ -508,7 +518,8 @@ async function runOnce({ name, app, round, out, port, pagePort, opt, env, args, 
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
   const environment = launchEnv(name, { home, port, extra: env, front });
-  if (tabs) writeSeed(environment.ARDIA_DATA_DIR, `http://127.0.0.1:${pagePort}`, version, { tabs });
+  const seeded = tabs ? scratchDataDir(environment, home) : null;
+  if (seeded) writeSeed(seeded, `http://127.0.0.1:${pagePort}`, version, { tabs });
   const argv = [...openArgs({ front }), ...Object.entries(environment).flatMap(([k, v]) => ["--env", `${k}=${v}`]), "-a", app, "--args", ...launchArgs(name, { home, port, extra: args })];
   const startedAt = Date.now();
   current = { pid: 0, port, app };
@@ -574,7 +585,7 @@ async function runOnce({ name, app, round, out, port, pagePort, opt, env, args, 
     if (killed && opt.drain) log(`${name}: ${killed} processes outlived the ${opt.drain} s drain and were killed`);
     current = null;
   }
-  if (tabs) result.sessionTabs = savedTabCount(join(environment.ARDIA_DATA_DIR, "session.json"));
+  if (seeded) result.sessionTabs = savedTabCount(join(seeded, "session.json"));
   if (result.ok) rmSync(home, { recursive: true, force: true });
   return result;
 }
@@ -603,6 +614,7 @@ async function run(opt) {
   const seeds = new Map([...pairs(opt["seed-tabs"])].map(([name, values]) => {
     if (!known.has(name)) throw new Error(`--seed-tabs names no --app: ${name}`);
     if (values.length > 1) throw new Error(`--seed-tabs ${name} is given ${values.length} times`);
+    seedsOnlyFreshProfiles(name, env.get(name));
     return [name, seedTabs(name, values[0])];
   }));
   if (realPathOf(out) === realpathSync(resolve(opt.suite))) throw new Error("--out can't be the --suite folder itself: put it in a folder of its own");
