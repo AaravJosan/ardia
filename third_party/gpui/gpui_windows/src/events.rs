@@ -1056,6 +1056,8 @@ impl WindowsWindowInner {
                 let work_area = monitor_info.rcWork;
                 let width = work_area.right - work_area.left;
                 let height = work_area.bottom - work_area.top;
+                let overhang_x = get_frame_thicknessx(u32::from(wparam.loword()));
+                let overhang_y = get_frame_thicknessy(u32::from(wparam.loword()));
 
                 // Update the window size to match the new monitor work area
                 // This will trigger WM_SIZE which will handle the size change
@@ -1063,10 +1065,10 @@ impl WindowsWindowInner {
                     SetWindowPos(
                         handle,
                         None,
-                        work_area.left,
-                        work_area.top,
-                        width,
-                        height,
+                        work_area.left - overhang_x,
+                        work_area.top - overhang_y,
+                        width + 2 * overhang_x,
+                        height + 2 * overhang_y,
                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                     )
                     .context("unable to set maximized window position after dpi has changed")

@@ -701,8 +701,34 @@ mod tests {
     #[test]
     fn a_maximized_real_app_window_fits_its_monitor_work_area_and_autohide_taskbars() {
         let window = app_window();
-        let _ = unsafe { ShowWindow(window.0, SW_MAXIMIZE) };
+        let monitor = unsafe { MonitorFromWindow(window.0, MONITOR_DEFAULTTONEAREST) };
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        assert!(unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool());
+        let dpi = unsafe { GetDpiForWindow(window.0) };
+        let overhang = unsafe {
+            GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi)
+                + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
+        };
+        let maximized = inflated(info.rcWork, overhang);
+        let style = unsafe { GetWindowLongPtrW(window.0, GWL_STYLE) };
+        unsafe { SetWindowLongPtrW(window.0, GWL_STYLE, style | WS_MAXIMIZE.0 as isize) };
+        unsafe {
+            SetWindowPos(
+                window.0,
+                None,
+                maximized.left,
+                maximized.top,
+                maximized.right - maximized.left,
+                maximized.bottom - maximized.top,
+                SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        }
+        .expect("the window takes the maximized rect");
         assert!(unsafe { IsZoomed(window.0) }.as_bool());
+        assert!(!unsafe { IsWindowVisible(window.0) }.as_bool());
         let mut frame = RECT::default();
         unsafe { GetWindowRect(window.0, &mut frame) }.expect("the window rect");
         let mut client = RECT::default();
@@ -717,12 +743,6 @@ mod tests {
             origin.x + client.right,
             origin.y + client.bottom,
         );
-        let monitor = unsafe { MonitorFromWindow(window.0, MONITOR_DEFAULTTONEAREST) };
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        assert!(unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool());
         assert!(contains(info.rcWork, on_screen), "{on_screen:?} {info:?}");
         assert_eq!(
             on_screen,
@@ -748,6 +768,19 @@ mod tests {
             .find(concat!("fit_maximized", "_client("))
             .expect("a maximized window fits its client to the work area");
         assert!(maximized < fitted);
+        let dpi_changed = &events[events
+            .find(concat!("fn handle_dpi_changed", "_msg("))
+            .expect("the DPI change handler")..];
+        let dpi_changed = &dpi_changed[..dpi_changed.find("\n    }\n").expect("its end")];
+        for overhang in [
+            concat!("get_frame_thickness", "x("),
+            concat!("get_frame_thickness", "y("),
+        ] {
+            assert!(
+                dpi_changed.contains(overhang),
+                "a maximized window moved by a DPI change keeps the system frame overhang"
+            );
+        }
         for (path, text) in sources() {
             if path
                 .file_name()
