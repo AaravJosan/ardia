@@ -684,6 +684,21 @@ test("the Dev gallery references each shared control variant and color role", ()
   assert.deepEqual(missing, [], "add examples to the native component gallery");
 });
 
+test("shared core crates deny production panics and unchecked indexing", () => {
+  for (const path of [
+    "crates/ardia-omnibox",
+    "crates/ardia-browsing-core",
+    "packages/core-rs/crates/ardia-crypto",
+    "packages/core-rs/crates/ardia-import-core",
+  ]) {
+    const source = maskLiterals(read(path + "/src/lib.rs")).replace(/\s/g, "");
+    const guard = block(source, /#!\[cfg_attr\(not\(test\),deny\(([^)]+)\),?\)\]/, path);
+    for (const lint of ["unwrap_used", "expect_used", "panic", "indexing_slicing"]) {
+      assert.ok(guard.split(",").includes("clippy::" + lint), path + " must deny " + lint);
+    }
+  }
+});
+
 test("omnibox selection streams into bounded heaps and reuses the tab index", () => {
   const core = "crates/ardia-omnibox/src";
   const desktop = `${ui}/omnibox`;
@@ -5038,3 +5053,126 @@ test("every window Ardia opens and tracks feeds its presented frames to the watc
   assert.doesNotMatch(production(read("crates/ardia-profile/src/record/frames.rs")), /expect::presented/, "frames reach the watchdog only through window_health::watch_frames, so profiled windows aren't counted twice");
 });
 
+
+function lastCallArgument(code, open) {
+  let depth = 0;
+  let start = open + 1;
+  const args = [];
+  for (let i = open; i < code.length; i++) {
+    const ch = code[i];
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") {
+      depth--;
+      if (depth === 0) {
+        args.push(code.slice(start, i));
+        break;
+      }
+    } else if (ch === "," && depth === 1) {
+      args.push(code.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return args.map((arg) => arg.trim()).filter(Boolean).at(-1) ?? "";
+}
+
+function blockingWindowAnimations(text) {
+  const code = withoutComments(text);
+  const found = [];
+  const lineOf = (index) => code.slice(0, index).split("\n").length;
+  for (const match of code.matchAll(/\banimate:\s*(?:YES|true|Bool::YES)\b/g)) found.push(lineOf(match.index));
+  for (const match of code.matchAll(/setFrame_display_animate\(/g)) {
+    if (lastCallArgument(code, match.index + match[0].length - 1) === "true") found.push(lineOf(match.index));
+  }
+  return found.sort((a, b) => a - b);
+}
+
+test("no window frame change runs AppKit's blocking animation loop on the main thread", () => {
+  const sources = execFileSync("git", ["ls-files", "-z", "--", "*.rs", "*.m", "*.mm"], { cwd: root, encoding: "utf8" })
+    .split("\0").filter((path) => path && !path.startsWith("third_party/") && existsSync(join(root, path)));
+  const offenders = sources.flatMap((path) => blockingWindowAnimations(read(path)).map((line) => `${path}:${line}`));
+  assert.deepEqual(offenders, [], "setFrame:display:animate:YES spins NSMoveHelper's nested run loop and blocks every frame until it ends; move windows with animate:NO and drive motion from the frame clock");
+});
+
+test("the blocking animation rule rejects animated frame changes in both languages", () => {
+  assert.deepEqual(blockingWindowAnimations("[window setFrame:frame display:YES animate:YES];"), [1]);
+  assert.deepEqual(blockingWindowAnimations("let _: () = msg_send![&*w, setFrame: f, display: true, animate: true];"), [1]);
+  assert.deepEqual(blockingWindowAnimations("unsafe {\n  window.setFrame_display_animate(frame, true, true);\n}"), [2]);
+  assert.deepEqual(blockingWindowAnimations("[window setFrame:frame display:YES animate:NO];"), []);
+  assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, true, true,\n);"), [1]);
+  assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, true, false);"), []);
+  assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, true, false,);"), []);
+  assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, std::cmp::max(false, true,), false);"), []);
+  assert.deepEqual(blockingWindowAnimations("window.setFrame_display_animate(frame, false, std::cmp::max(false, true));"), []);
+});
+
+test("opening or closing a sheet never spins AppKit's slide animation on the main thread", () => {
+  const bridge = withoutComments(read("crates/ardia-engine/src/macos/bridge.mm"));
+  const install = bridge.slice(bridge.indexOf('extern "C" ArdiaBridgeStatus ardia_bridge_install(const ArdiaBridgeHost *host) {'));
+  assert.match(install.slice(0, install.indexOf("\n}\n")), /instant_sheets::Install\(\);/, "ardia_bridge_install skips NSSheetMoveHelper's slide animation, a nested run loop that held the main thread ~270-650ms on every file panel and alert sheet open and close");
+  const hook = withoutComments(read("crates/ardia-engine/src/macos/sheets/instant_sheets.mm"));
+  assert.match(hook, /NSClassFromString\(@"NSSheetMoveHelper"\)/);
+  assert.match(hook, /@selector\(shouldSkipAnimation\)/);
+  assert.match(withoutComments(read("crates/ardia-engine/build.rs")), /\.files\(&sheets_sources\)/, "build.rs compiles src/macos/sheets into the bridge");
+  assert.match(read("crates/ardia-engine/tests/integration/macos/mod.rs"), /^mod instant_sheets;$/m);
+});
+
+const metricsAdapters = "crates/ardia-app/src/telemetry_events/platform";
+const adapterFunctions = (code) => new Map([
+  ...[...code.matchAll(/\bpub(?:\([^)]*\))?\s+fn\s+(\w+)/g)].map((m) => [m[1], (functionBody(code, m[1]) ?? "").replace(/\s+/g, "")]),
+  ...[...code.matchAll(/\bpub(?:\([^)]*\))?\s+use\s+[\w:]+\s+as\s+(\w+)\s*;/g)].map((m) => [m[1], "reexport"]),
+]);
+
+test("every macOS telemetry adapter has a Linux and Windows twin, and each one that answers nothing is a named gap", () => {
+  const gaps = JSON.parse(read("crates/ardia-telemetry/os-gaps.json"));
+  const mac = adapterFunctions(production(read(`${metricsAdapters}/macos.rs`)));
+  const other = adapterFunctions(production(read(`${metricsAdapters}/native.rs`)));
+  assert.deepEqual([...other.keys()].sort(), [...mac.keys()].sort(), "native.rs answers every question macos.rs does, so shared code never needs an OS branch");
+  const answersNothing = (body) => /^\{(?:return)?None;?\}$/.test(body);
+  const stubs = [...other].filter(([, body]) => answersNothing(body)).map(([name]) => name).sort();
+  assert.deepEqual(stubs, Object.keys(gaps.adapters).sort(), "a Linux and Windows adapter that answers None is listed in os-gaps.json adapters with the fields it leaves empty, and a filled one leaves the list");
+  for (const [name, body] of mac) assert.ok(!answersNothing(body), `macos.rs ${name} is the reference and answers`);
+  for (const usage of ["unix.rs", "windows.rs"]) {
+    const answers = adapterFunctions(production(read(`${metricsAdapters}/${usage}`)));
+    for (const name of ["process_cpu_us", "resource_usage"]) {
+      assert.ok(answers.has(name), `${usage} reads ${name}`);
+      assert.ok(!answersNothing(answers.get(name)), `${usage} ${name} reads the OS instead of answering None`);
+    }
+  }
+  const shared = functionBody(production(read(`${metricsAdapters}/mod.rs`)), "process_work") ?? "";
+  assert.match(shared, /cpu_us:\s*usage::process_cpu_us\(\)\?/, "perf_memory's CPU share reads one shared process CPU clock on every OS");
+  assert.match(shared, /wakeups:\s*native::wakeups\(\)/, "only the wakeup counter is an OS adapter");
+});
+
+test("perf_memory's CPU share and perf_launch's marks come from one shared builder on every desktop entry", () => {
+  const memory = production(read("crates/ardia-app/src/telemetry_events/memory.rs"));
+  const work = functionBody(memory, "main_process_work") ?? "";
+  assert.match(work, /platform::process_work\(\)/, "the CPU share reads the OS through the platform adapter");
+  assert.match(work, /work_fields\(.*work_share\(/s, "the CPU share is computed by the shared work_share");
+  const beforeTests = (code) => {
+    const cut = code.search(testModule);
+    return cut < 0 ? code : code.slice(0, cut);
+  };
+  const owners = rust("crates").filter((path) => /"browser_(?:cpu_pct|wakeups_per_s)"/.test(beforeTests(withoutComments(read(path)))));
+  assert.deepEqual(owners, ["crates/ardia-app/src/telemetry_events/process_work.rs"], "only the shared builder names the CPU share fields");
+  const entries = [
+    ["crates/ardia-app/src/boot.rs", "run", /telemetry_events::mark_main_entry\(\)/],
+    ["crates/ardia-app-host/src/platform.rs", "start", /telemetry_events::mark_main_entry\(\)/],
+    ["crates/ardia-app/src/boot.rs", "launch", /launch_journey::mark_startup\(\)/],
+    ["crates/ardia-app/src/hosted_desktop/mod.rs", "prepare_profile", /launch_journey::mark_startup\(\)/],
+    ["crates/ardia-app/src/boot.rs", "run_standalone", /telemetry_events::mark_engine_started\(\)/],
+    ["crates/ardia-app/src/hosted_desktop/mod.rs", "start", /telemetry_events::mark_engine_started\(\)/],
+  ];
+  for (const [path, name, mark] of entries) {
+    const body = functionBody(production(read(path)), name) ?? "";
+    assert.match(body, mark, `${path} ${name} records ${mark.source.replace(/\\/g, "")} so perf_launch is filled on that entry`);
+  }
+  const prepare = functionBody(production(read("crates/ardia-app/src/hosted_desktop/mod.rs")), "prepare_profile") ?? "";
+  const at = (call) => prepare.search(call);
+  const marked = at(/launch_journey::mark_startup\(\)/);
+  assert.ok(at(/other_app_holding\(/) >= 0 && at(/other_app_holding\(/) < marked, "the hosted startup mark follows the instance claim and the other-app check, as boot::launch's does");
+  for (const later of [/adopt::decide\(/, /take_adoption\(/, /import_for_start\(/]) {
+    assert.ok(at(later) > marked, `the hosted startup mark comes before ${later.source.replace(/\\/g, "")}, which macOS leaves out of startup_ms`);
+  }
+  const start = functionBody(production(read("crates/ardia-app-host/src/platform.rs")), "start") ?? "";
+  assert.match(start, /^\{\s*ardia_app::telemetry_events::mark_main_entry\(\);/, "the Linux and Windows entry records main before any other app work, as boot::run does on macOS");
+});
