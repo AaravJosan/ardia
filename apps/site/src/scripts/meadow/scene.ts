@@ -191,9 +191,10 @@ const RELIEF_PER_CSS_PX = 0.55;
 const PAINT_REVEAL_MS = 900;
 const CELL_MARGIN = 7;
 const KEEP_OUT_TITLE = '[data-meadow-keep-out="title"]';
-const KEEP_OUT_COPY = '[data-meadow-keep-out="copy"], [data-meadow-keep-out="row"] > *';
+const DOWNLOAD_ROW = '[data-meadow-keep-out="row"]';
+const KEEP_OUT_COPY = '[data-meadow-keep-out="copy"]';
 const TERRAIN_READ_SIZE: [number, number] = [384, 768];
-const INTERACTIVE = "a, button, input, textarea, select, label, summary, [data-send-panel]";
+const INTERACTIVE = "a, button, input, textarea, select, label, summary, [data-download-picker], [data-send-panel]";
 const SLIVER_PX = 48;
 function degrees(value: number) {
   return (value * Math.PI) / 180;
@@ -1958,7 +1959,8 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     }
     const boxesOf = (selector: string): KeepOut[] =>
       [...hero.querySelectorAll<HTMLElement>(selector)].filter((element) => !!element.offsetParent && element.offsetWidth > 0).map(untransformedBox);
-    const copy = boxesOf(KEEP_OUT_COPY);
+    downloads = boxesOf(DOWNLOAD_ROW);
+    const copy = [...boxesOf(KEEP_OUT_COPY), ...downloads];
     const column = copy.length ? { left: 0, top: Math.min(...copy.map((box) => box.top)), right: Math.max(...copy.map((box) => box.right)), bottom: heroHeight } : null;
     const headBlock = hero.querySelector<HTMLElement>(".hero-head") ?? textBlock;
     const blockBottom = untransformedBox(headBlock).bottom;
@@ -1967,10 +1969,7 @@ export function createMeadow(options: MeadowOptions): Meadow | null {
     const clearEdge = shareBottom && blockBottom - shareBottom <= SHARE_ROW_SLACK ? shareBottom - SHARE_ROW_SLACK : blockBottom;
     const firstScreen = options.contained ? heroHeight : Math.min(heroHeight, window.innerHeight - Math.max(0, heroDocTop));
     const fold = { left: -Infinity, top: firstScreen, right: Infinity, bottom: Infinity };
-    if (snow) {
-      mobFraming = null;
-      downloads = boxesOf('[data-meadow-keep-out="row"] > .btn');
-    }
+    if (snow) mobFraming = null;
     holiday = [...hero.querySelectorAll<HTMLButtonElement>("[data-surprise]")].map((button) => new HolidayProp(button, untransformedBox(button)));
     mobs.setKeepOut([...boxesOf(KEEP_OUT_TITLE), ...copy, fold], column);
     const next = { clear: clearEdge / heroHeight, horizon: (firstScreen * STACKED_HORIZON_SCREEN) / heroHeight };

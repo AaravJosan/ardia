@@ -1,8 +1,6 @@
 ---
 import { HEADLINE } from "../data/site";
-import DownloadButton from "./DownloadButton.astro";
-import MacOnlyNote from "./MacOnlyNote.astro";
-import PcNote from "./PcNote.astro";
+import DownloadPicker from "./DownloadPicker.astro";
 import SendToMac from "./SendToMac.astro";
 import { HERO_POSTER_CSS, HERO_POSTER_FALLBACK, HERO_POSTERS } from "../data/heroPoster";
 
@@ -76,15 +74,9 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
         <div class="hero-send">
           <SendToMac location="hero" main />
         </div>
-        <div class="cta-row" data-meadow-keep-out="row">
-          <DownloadButton location="hero" class="not-phone not-pc" />
-          <DownloadButton location="hero" class="not-phone not-pc" nightly label="Nightly" meta="Preview" />
-          <DownloadButton location="hero" platform="windows-x64" />
-          <DownloadButton location="hero" platform="windows-arm64" />
-          <DownloadButton location="hero" platform="linux" />
+        <div class="cta-row not-phone" data-meadow-keep-out="row">
+          <DownloadPicker />
         </div>
-        <MacOnlyNote location="hero" />
-        <PcNote location="hero" />
       </div>
     </div>
   </div>
@@ -201,7 +193,7 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     color: var(--night-ink);
   }
   .slip,
-  .hero :global(:is(.note, .pc-note, .send-more)) {
+  .hero :global(.send-more) {
     --slip-x: min(14px, calc(var(--gutter) - 6px));
     position: relative;
     isolation: isolate;
@@ -214,8 +206,8 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
   }
   .slip::before,
   .slip::after,
-  .hero :global(:is(.note, .pc-note, .send-more))::before,
-  .hero :global(:is(.note, .pc-note, .send-more))::after {
+  .hero :global(.send-more)::before,
+  .hero :global(.send-more)::after {
     content: "";
     position: absolute;
     left: 0;
@@ -233,12 +225,12 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
       linear-gradient(#000 0 0) 0 8px / 100% 100% no-repeat;
   }
   .slip::before,
-  .hero :global(:is(.note, .pc-note, .send-more))::before {
+  .hero :global(.send-more)::before {
     top: 0;
     bottom: calc(50% - 1px);
   }
   .slip::after,
-  .hero :global(:is(.note, .pc-note, .send-more))::after {
+  .hero :global(.send-more)::after {
     top: 50%;
     bottom: 0;
     scale: 1 -1;
@@ -290,9 +282,6 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     :global(.js) .hero:not([data-meadow="ready"]):not([data-meadow="failed"]) :is(.line > span, .lede, .hero-send, .cta-row) {
       opacity: 0;
     }
-    :global(.js) .hero:not([data-meadow="ready"]):not([data-meadow="failed"]) :global(:is(.note, .pc-note)) {
-      opacity: 0;
-    }
     :global(.js) .hero:is([data-meadow="ready"], [data-meadow="failed"]) .line > span {
       animation: hero-title-in 380ms var(--ease-out) 160ms both;
     }
@@ -304,9 +293,6 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     }
     :global(.js) .hero:is([data-meadow="ready"], [data-meadow="failed"]) :is(.hero-send, .cta-row) {
       animation: hero-paint-in 340ms var(--ease-out) 510ms both;
-    }
-    :global(.js) .hero:is([data-meadow="ready"], [data-meadow="failed"]) :global(:is(.note, .pc-note)) {
-      animation: hero-paint-in 320ms var(--ease-out) 600ms both;
     }
   }
   @keyframes hero-title-in {
@@ -338,11 +324,8 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     margin-top: clamp(14px, 2.4vh, 26px);
   }
   .cta-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px 28px;
-    margin-top: clamp(22px, 3.4vh, 34px);
+    width: min(100%, 430px);
+    margin-top: clamp(18px, 2.7vh, 30px);
   }
   .hero :global(.nightly-btn) {
     --btn-bg: var(--paper);
@@ -352,18 +335,6 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     background-size: 640px;
     background-blend-mode: soft-light;
     box-shadow: inset 0 0 0 1.5px var(--day-ink);
-  }
-  .hero .cta-row :global(.btn) {
-    border-radius: 14px;
-    box-shadow: 0 0 0 1px rgb(239 232 220 / 0.24);
-  }
-  .hero .cta-row :global(.nightly-btn) {
-    background-image: none;
-    box-shadow: 0 0 0 1px rgb(22 19 15 / 0.14);
-  }
-  .hero :global(.pc-note) {
-    margin-top: 16px;
-    color: var(--ink-2);
   }
   .welcome {
     margin-top: 12px;
@@ -419,7 +390,6 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     }
     .cta-row {
       margin-top: 0;
-      gap: 8px 16px;
     }
     .hero-text :global(.send) {
       margin-top: 0;
@@ -450,12 +420,6 @@ const dawnPosters = HERO_POSTERS.filter((poster) => !poster.fallback && !poster.
     .hero-text :global(.send-more::before),
     .hero-text :global(.send-more::after) {
       display: none;
-    }
-  }
-  @media (max-width: 480px) {
-    .cta-row :global(.btn) {
-      flex: 1 1 100%;
-      justify-content: center;
     }
   }
 </style>
