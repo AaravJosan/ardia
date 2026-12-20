@@ -1452,6 +1452,64 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_lookup_begun_for_a_left_document_opens_nothing_for_the_next_one() {
+        use ardia_engine::BlockedPopup;
+        let world = crate::tab_lifecycle::tests::World::new(1);
+        let tab = world.front.clone();
+        let page = world.engine_tab(&tab);
+        let window = world.app.window_of(&tab).expect("window");
+        let settle = || {
+            for _ in 0..5 {
+                world.pump();
+                world.app.poll_parked();
+            }
+        };
+        let block = |id: &str| {
+            world.engine.emit(EngineEvent::PopupBlocked {
+                tab: page,
+                popup: BlockedPopup {
+                    id: id.into(),
+                    url: "https://same.example/ad".into(),
+                    origin: "https://same.example".into(),
+                },
+            });
+            settle();
+        };
+        let popover = || {
+            world
+                .app
+                .store()
+                .snapshot()
+                .window(window.as_str())
+                .and_then(|w| w.chrome.popover.clone())
+        };
+        let gate = world.engine.gate();
+        gate.hold_services(&["ac_site_settings_get"]);
+        block("left");
+        world
+            .engine
+            .emit(EngineEvent::DocumentCommitted { tab: page });
+        settle();
+        block("here");
+        let lookups = gate.held();
+        assert_eq!(lookups.len(), 2, "each document's first pop-up asks once");
+        gate.release(lookups[0].id);
+        settle();
+        assert_eq!(
+            popover(),
+            None,
+            "the reply for the left document's list says nothing about the next document's"
+        );
+        gate.release(lookups[1].id);
+        settle();
+        assert_eq!(
+            popover(),
+            Some(Popover::BlockedPopups),
+            "the reply for the list on screen opens it"
+        );
+    }
+
+    #[test]
     fn an_app_link_ask_leaves_with_the_page_a_profile_move_retires() {
         use ardia_engine::mock::MockCall;
         use ardia_engine::{BrowserEngine, GlobalCommand, PromptKey};

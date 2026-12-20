@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::coordinator::AppCoordinator;
 
 impl AppCoordinator {
-    pub(crate) fn popup_was_blocked(&self, tab: &TabId, origin: &str, first: bool) {
+    pub(crate) fn popup_was_blocked(&self, tab: &TabId, id: &str, origin: &str, first: bool) {
         self.signal.emit(HostTopics::SITE);
         if !first {
             return;
@@ -29,7 +29,7 @@ impl AppCoordinator {
             .settings(origin);
         let me = self.weak();
         let tab = tab.clone();
-        let origin = origin.to_owned();
+        let id = id.to_owned();
         self.spawn(async move {
             let ask = reply.await.map_or(true, |value| {
                 value
@@ -47,7 +47,7 @@ impl AppCoordinator {
                 .prompts
                 .blocked_popups(&tab)
                 .first()
-                .is_some_and(|popup| popup.origin == origin);
+                .is_some_and(|popup| popup.id == id);
             let state = me.store.snapshot();
             let active = state
                 .window(window.as_str())
