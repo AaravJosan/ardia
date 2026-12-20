@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn every_page_capture_needs_a_web_page_and_frames_need_the_adapter() {
-        for url in ["", "ardia://settings"] {
+        for url in ["", "ardia://history", "ardia://newtab"] {
             assert!(!super::captures_page(url));
             assert!(!super::captures_frames(url));
         }
