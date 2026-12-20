@@ -134,11 +134,12 @@ test("the benchmark and replay CLIs fail closed", (t) => {
     "--browser", "ardia-control=/missing", "--browser", "ardia-next=/missing-next");
   assert.equal(dry.status, 0, dry.stderr);
   assert.equal(JSON.parse(dry.stdout).options.web, true);
+  assert.match(cli("perf-ratchet.mjs", "--help").stdout, /Usage: .*perf-ratchet\.mjs/);
   assert.equal(cli("perf-ratchet.mjs").status, 64);
   for (const [input, status] of [[run(), 0], [run((s) => s.metrics.browserRssMb += 1000), 1], [{}, 2]]) {
     writeFileSync(file, JSON.stringify(input));
     const r = cli("perf-ratchet.mjs", file);
     assert.equal(r.status, status, r.stderr);
-    if (status !== 2) assert.equal(JSON.parse(r.stdout).pass, status === 0);
+    if (status !== 2) assert.deepEqual(JSON.parse(r.stdout), evaluate(input));
   }
 });

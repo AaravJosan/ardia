@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { pairedBootstrap } from "./desktop/vitals/stats.mjs";
 
 const metrics = ["speedometer31", "coldLaunchMs", "tabSwitchMs", "browserRssMb", "idleWakeupsPerSec", "frameDrop120HzPct"];
@@ -95,7 +96,7 @@ export function evaluate(run, policy = read(policyFile)) {
   return { control: names[0], candidate: names[1], pass: !rows.some((row) => row.regression), rows };
 }
 
-if (import.meta.main) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const usage = "Usage: node scripts/benchmarks/perf-ratchet.mjs <vitals.json>";
   if (process.argv[2] === "--help") {
     console.log(usage);
