@@ -2,8 +2,10 @@ use std::borrow::Borrow;
 
 pub(crate) const MAX_WINDOWS: usize = 16;
 
+type Slot<W, K, V> = Option<((W, K, V), u64)>;
+
 pub(crate) struct WindowTables<W, K, V, const CAP: usize = MAX_WINDOWS> {
-    slots: [Option<((W, K, V), u64)>; CAP],
+    slots: [Slot<W, K, V>; CAP],
     uses: u64,
 }
 
