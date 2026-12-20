@@ -106,6 +106,16 @@ impl Tx<'_> {
         if carried.is_empty() {
             return;
         }
+        let members: Vec<Vec<TabId>> = carried
+            .iter()
+            .map(|g| {
+                g.tab_ids
+                    .iter()
+                    .filter(|t| self.s.tabs.get(*t).is_some_and(|t| t.pin.is_none()))
+                    .cloned()
+                    .collect()
+            })
+            .collect();
         let covered: Vec<bool> = {
             let arrived: HashSet<&TabId> = self
                 .s
@@ -113,10 +123,7 @@ impl Tx<'_> {
                 .get(window)
                 .map(|w| w.tab_ids.iter().collect())
                 .unwrap_or_default();
-            carried
-                .iter()
-                .map(|g| held_by(&g.tab_ids, &arrived))
-                .collect()
+            members.iter().map(|m| held_by(m, &arrived)).collect()
         };
         let parents: Vec<Option<usize>> = carried
             .iter()
@@ -128,11 +135,13 @@ impl Tx<'_> {
             .collect();
         let mut blocks: Vec<Vec<TabId>> = Vec::new();
         let mut landed: Vec<TabGroup> = Vec::new();
-        for (group, plan) in carried.iter().zip(carry_plan(&covered, &parents)) {
+        let plans = carry_plan(&covered, &parents);
+        for ((group, plan), kept) in carried.iter().zip(plans).zip(members) {
             let Carry::Lands { parent } = plan else {
                 continue;
             };
             let mut moved = (**group).clone();
+            moved.tab_ids = kept;
             moved.window_id = window.clone();
             moved.parent_id = parent.map(|p| carried[p].id.clone());
             if moved.parent_id.is_none() {

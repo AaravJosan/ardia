@@ -1,7 +1,7 @@
 use crate::common::{World, check_invariants};
 use ardia_state::actions::Action;
 use ardia_state::ids::{GroupId, TabId, WindowId};
-use ardia_state::model::Orientation;
+use ardia_state::model::{Orientation, TabPin};
 use ardia_state::windows::WindowKind;
 
 #[derive(Clone, Copy, Debug)]
@@ -9,6 +9,7 @@ enum Split {
     None,
     Inside,
     Across,
+    AcrossPinnedRow,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -58,7 +59,12 @@ fn cases() -> Vec<Case> {
         for after in 0..=1 {
             for members in 1..=3 {
                 for nested in [false, true] {
-                    for split in [Split::None, Split::Inside, Split::Across] {
+                    for split in [
+                        Split::None,
+                        Split::Inside,
+                        Split::Across,
+                        Split::AcrossPinnedRow,
+                    ] {
                         for active_in_group in [false, true] {
                             for target_grouped in [false, true] {
                                 for route in routes() {
@@ -137,6 +143,15 @@ fn build(w: &mut World, case: Case) -> Option<Built> {
         Split::Across => {
             w.try_act(Action::SplitTabs {
                 tabs: vec![members[0].clone(), outside.clone()?],
+                orientation: Orientation::Horizontal,
+            })
+            .ok()?;
+        }
+        Split::AcrossPinnedRow => {
+            let row = outside.clone()?;
+            w.set_pin(&row, Some(TabPin::Row));
+            w.try_act(Action::SplitTabs {
+                tabs: vec![members[0].clone(), row],
                 orientation: Orientation::Horizontal,
             })
             .ok()?;
@@ -314,15 +329,21 @@ fn moving_a_whole_group_to_any_window_by_any_route_keeps_it_and_its_nested_group
             .get(&built.group)
             .unwrap_or_else(|| panic!("{shown}: the moved group disappeared"));
         assert_eq!(group.window_id, target, "{shown}: group stayed behind");
+        let unpinned: Vec<TabId> = built
+            .members
+            .iter()
+            .filter(|t| w.state.tabs.get(*t).is_some_and(|t| t.pin.is_none()))
+            .cloned()
+            .collect();
         assert_eq!(
-            group.tab_ids, built.members,
+            group.tab_ids, unpinned,
             "{shown}: the moved group lost or reordered tabs"
         );
         assert!(
             group.parent_id.is_none(),
             "{shown}: moved root kept a parent"
         );
-        for t in &built.members {
+        for t in &unpinned {
             let tab = w
                 .state
                 .tabs
@@ -330,7 +351,7 @@ fn moving_a_whole_group_to_any_window_by_any_route_keeps_it_and_its_nested_group
                 .unwrap_or_else(|| panic!("{shown}: member {t} was closed"));
             assert_eq!(tab.window_id, target, "{shown}: member {t} stayed behind");
         }
-        assert_block(&w, &target, &built.members, &shown, "the moved group");
+        assert_block(&w, &target, &unpinned, &shown, "the moved group");
         if let Some(child) = &built.child {
             let c = w
                 .state
@@ -339,14 +360,14 @@ fn moving_a_whole_group_to_any_window_by_any_route_keeps_it_and_its_nested_group
                 .unwrap_or_else(|| panic!("{shown}: the nested group disappeared"));
             assert_eq!(c.window_id, target, "{shown}: nested group stayed behind");
             assert_eq!(c.parent_id.as_ref(), Some(&built.group));
-            assert_eq!(c.tab_ids, built.child_members);
-            assert_block(
-                &w,
-                &target,
-                &built.child_members,
-                &shown,
-                "the nested group",
-            );
+            let kept: Vec<TabId> = built
+                .child_members
+                .iter()
+                .filter(|t| unpinned.contains(t))
+                .cloned()
+                .collect();
+            assert_eq!(c.tab_ids, kept);
+            assert_block(&w, &target, &kept, &shown, "the nested group");
         }
         if let Some((theirs, members)) = &built.theirs
             && target == built.target
@@ -367,7 +388,7 @@ fn moving_a_whole_group_to_any_window_by_any_route_keeps_it_and_its_nested_group
         }
         check_invariants(&w.state);
     }
-    assert!(walked >= 2500, "walked only {walked} cases");
+    assert!(walked >= 3000, "walked only {walked} cases");
 }
 
 #[test]
