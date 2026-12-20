@@ -4868,6 +4868,7 @@ extern "C" uint64_t ardia_bridge_hosted_window_count(void) {
 
 @interface ABTestPopupTab : NSObject
 @property(nonatomic, weak) id delegate;
+@property(nonatomic) BOOL loading;
 @end
 
 @implementation ABTestPopupTab
