@@ -120,6 +120,16 @@ thread_local! {
     static ATTACHED_PLATFORM: RefCell<Weak<WindowsPlatformInner>> = const { RefCell::new(Weak::new()) };
 }
 
+pub(crate) fn attached_turn() -> Option<gpui::main_loop::HostedTurn> {
+    ATTACHED_PLATFORM
+        .with(|attached| {
+            attached
+                .try_borrow()
+                .is_ok_and(|attached| attached.strong_count() > 0)
+        })
+        .then(gpui::main_loop::hosted_turn)
+}
+
 pub fn pre_translate_message(msg: &MSG) -> bool {
     let inner = ATTACHED_PLATFORM.with(|attached| attached.borrow().upgrade());
     inner.is_some_and(|inner| inner.pre_translate(msg))
@@ -2219,6 +2229,7 @@ unsafe extern "system" fn window_procedure(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    let _turn = attached_turn();
     if msg == WM_NCCREATE {
         let params = unsafe { &*(lparam.0 as *const CREATESTRUCTW) };
         let creation_context = params.lpCreateParams as *mut PlatformWindowCreateContext;

@@ -5161,3 +5161,25 @@ test("perf_memory's CPU share and perf_launch's marks come from one shared build
   const start = functionBody(production(read("crates/ardia-app-host/src/platform.rs")), "start") ?? "";
   assert.match(start, /^\{\s*ardia_app::telemetry_events::mark_main_entry\(\);/, "the Linux and Windows entry records main before any other app work, as boot::run does on macOS");
 });
+
+function checkProfiledLaunches(source) {
+  const body = (path, name) => {
+    const code = functionBody(production(source(path)), name);
+    assert.ok(code, `${path} needs ${name}`);
+    return code;
+  };
+  for (const [path, name] of [[`${app}/boot.rs`, "launch"], [`${app}/hosted_desktop/mod.rs`, "start"]]) {
+    assert.match(body(path, name), /\bprofiling::start\s*\(/, `${path}::${name} must start profiling, or that launch never sends app_freeze or perf_gpui (#12391)`);
+  }
+  assert.match(body("third_party/gpui/gpui_linux/src/linux/platform.rs", "dispatch_attached"), /main_loop::hosted_turn\s*\(/, "an attached Linux dispatch must be a main-loop turn for the freeze watcher");
+  for (const path of ["third_party/gpui/gpui_windows/src/platform.rs", "third_party/gpui/gpui_windows/src/window.rs"]) {
+    assert.match(body(path, "window_procedure"), /\battached_turn\s*\(/, `${path}::window_procedure must be a main-loop turn when attached`);
+  }
+}
+
+test("every desktop launch starts profiling and attached loops report their turns", () => {
+  checkProfiledLaunches(read);
+  assert.throws(() => checkProfiledLaunches((path) => path === `${app}/hosted_desktop/mod.rs`
+    ? read(path).replace(/crate::profiling::start\(&config\.data_dir\);/, "")
+    : read(path)), assert.AssertionError);
+});

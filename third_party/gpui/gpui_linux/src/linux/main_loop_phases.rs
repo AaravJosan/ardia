@@ -40,44 +40,77 @@ impl EventSource for MainLoopPhases {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod observed {
     use std::sync::atomic::{AtomicU32, Ordering};
-    use std::time::Duration;
+    use std::sync::{Mutex, MutexGuard, Once, PoisonError};
 
-    use calloop::EventLoop;
     use gpui::main_loop::{MainLoopObserver, observe_main_loop};
-
-    use super::*;
 
     static WOKE: AtomicU32 = AtomicU32::new(0);
     static WAITING: AtomicU32 = AtomicU32::new(0);
+    static SERIAL: Mutex<()> = Mutex::new(());
+    static INSTALL: Once = Once::new();
+
+    pub(crate) struct Turns {
+        _serial: MutexGuard<'static, ()>,
+        woke: u32,
+        waiting: u32,
+    }
+
+    impl Turns {
+        pub(crate) fn since(&self) -> (u32, u32) {
+            (
+                WOKE.load(Ordering::SeqCst) - self.woke,
+                WAITING.load(Ordering::SeqCst) - self.waiting,
+            )
+        }
+    }
+
+    pub(crate) fn watch() -> Turns {
+        INSTALL.call_once(|| {
+            assert!(observe_main_loop(MainLoopObserver {
+                woke: || {
+                    WOKE.fetch_add(1, Ordering::SeqCst);
+                },
+                waiting: || {
+                    WAITING.fetch_add(1, Ordering::SeqCst);
+                },
+            }));
+        });
+        let serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+        Turns {
+            _serial: serial,
+            woke: WOKE.load(Ordering::SeqCst),
+            waiting: WAITING.load(Ordering::SeqCst),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use calloop::EventLoop;
+
+    use super::*;
 
     #[test]
     fn each_dispatch_reports_waiting_before_the_poll_and_woke_after_it() {
-        observe_main_loop(MainLoopObserver {
-            woke: || {
-                assert_eq!(
-                    WAITING.load(Ordering::SeqCst),
-                    WOKE.load(Ordering::SeqCst) + 1
-                );
-                WOKE.fetch_add(1, Ordering::SeqCst);
-            },
-            waiting: || {
-                assert_eq!(WAITING.load(Ordering::SeqCst), WOKE.load(Ordering::SeqCst));
-                WAITING.fetch_add(1, Ordering::SeqCst);
-            },
-        });
+        let turns = observed::watch();
         let mut event_loop = EventLoop::<()>::try_new().expect("event loop");
         event_loop
             .handle()
             .insert_source(MainLoopPhases, |_, _, _| {})
             .expect("main loop phases");
-        for _ in 0..3 {
+        event_loop
+            .dispatch(Some(Duration::ZERO), &mut ())
+            .expect("dispatch");
+        assert_eq!(turns.since(), (1, 1));
+        for _ in 0..2 {
             event_loop
                 .dispatch(Some(Duration::ZERO), &mut ())
                 .expect("dispatch");
         }
-        assert_eq!(WAITING.load(Ordering::SeqCst), 3);
-        assert_eq!(WOKE.load(Ordering::SeqCst), 3);
+        assert_eq!(turns.since(), (3, 3));
     }
 }

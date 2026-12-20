@@ -489,6 +489,7 @@ impl LinuxPlatform {
         let Some(attached) = self.attached.as_ref() else {
             return;
         };
+        let _turn = gpui::main_loop::hosted_turn();
         match attached.event_loop.try_borrow_mut() {
             Ok(mut event_loop) => {
                 let Some(event_loop) = event_loop.as_mut() else {
@@ -2066,6 +2067,35 @@ async fn await_idle_sleep_prevention(
 mod tests {
     use super::*;
     use gpui::{Point, px};
+
+    struct QuietHost;
+
+    impl crate::linux::HostLoop for QuietHost {
+        fn watch_fd(
+            &self,
+            _: std::os::fd::RawFd,
+            _: crate::linux::FdInterest,
+            _: Box<dyn FnMut()>,
+        ) -> anyhow::Result<crate::linux::HostWatch> {
+            Ok(crate::linux::HostWatch(1))
+        }
+
+        fn unwatch(&self, _: crate::linux::HostWatch) {}
+
+        fn post_task(&self, _: std::time::Duration, _: Box<dyn FnOnce()>) {}
+
+        fn request_quit(&self) {}
+    }
+
+    #[test]
+    fn each_dispatch_the_host_loop_hands_an_attached_platform_is_one_main_loop_turn() {
+        let turns = crate::linux::main_loop_phases::observed::watch();
+        let platform = LinuxPlatform::attached_shell(Rc::new(QuietHost), WindowingModes::HEADLESS);
+        platform.dispatch_attached();
+        assert_eq!(turns.since(), (1, 1));
+        platform.dispatch_attached();
+        assert_eq!(turns.since(), (2, 2));
+    }
 
     #[test]
     fn power_mode_callbacks_can_reenter_and_replace_themselves() -> anyhow::Result<()> {

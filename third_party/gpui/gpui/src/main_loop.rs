@@ -1,5 +1,7 @@
 #![allow(missing_docs)]
 
+use std::cell::Cell;
+use std::marker::PhantomData;
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug)]
@@ -32,6 +34,36 @@ pub fn main_loop_waiting() {
     }
 }
 
+thread_local! {
+    static HOSTED_DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+#[must_use = "a hosted turn lasts until it is dropped"]
+pub struct HostedTurn {
+    on_this_thread: PhantomData<*const ()>,
+}
+
+pub fn hosted_turn() -> HostedTurn {
+    let depth = HOSTED_DEPTH.get();
+    HOSTED_DEPTH.set(depth.saturating_add(1));
+    if depth == 0 {
+        main_loop_woke();
+    }
+    HostedTurn {
+        on_this_thread: PhantomData,
+    }
+}
+
+impl Drop for HostedTurn {
+    fn drop(&mut self) {
+        let depth = HOSTED_DEPTH.get().saturating_sub(1);
+        HOSTED_DEPTH.set(depth);
+        if depth == 0 {
+            main_loop_waiting();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -42,7 +74,7 @@ mod tests {
     static WAITING: AtomicU32 = AtomicU32::new(0);
 
     #[test]
-    fn the_first_observer_hears_every_turn_and_a_second_is_refused() {
+    fn the_first_observer_hears_every_turn_and_a_nested_hosted_turn_counts_once() {
         main_loop_woke();
         main_loop_waiting();
         assert!(observe_main_loop(MainLoopObserver {
@@ -60,8 +92,17 @@ mod tests {
         }));
         main_loop_woke();
         main_loop_waiting();
-        main_loop_woke();
-        assert_eq!(WOKE.load(Ordering::SeqCst), 2);
+        assert_eq!(WOKE.load(Ordering::SeqCst), 1);
         assert_eq!(WAITING.load(Ordering::SeqCst), 1);
+        {
+            let _outer = hosted_turn();
+            assert_eq!(WOKE.load(Ordering::SeqCst), 2);
+            {
+                let _nested = hosted_turn();
+            }
+            assert_eq!(WAITING.load(Ordering::SeqCst), 1);
+        }
+        assert_eq!(WOKE.load(Ordering::SeqCst), 2);
+        assert_eq!(WAITING.load(Ordering::SeqCst), 2);
     }
 }
