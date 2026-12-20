@@ -96,6 +96,28 @@ struct DeckModelTests {
     #expect(deck.liftOffset.velocity > 0)
   }
 
+  @Test(arguments: [false, true])
+  func `throwing a lifted card back down cannot take it past home`(reduced: Bool) {
+    var time = 0.0
+    let deck = DeckModel(source: source, app: app) { time }
+    deck.enter(focusing: "t3")
+    let geometry = DeckGeometry(screen: CGSize(width: 402, height: 874), safeTop: 62)
+    deck.beginLift("t3")
+    deck.updateLift(-20, velocity: 2000, cardHeight: geometry.cardHeight)
+    deck.endLift(dy: -20, velocity: 2000, geometry: geometry, reduceMotion: reduced)
+    var offsets = [deck.liftOffset.value]
+    for frame in 1...60 {
+      time = Double(frame) / 120
+      deck.liftOffset.tick()
+      offsets.append(deck.liftOffset.value)
+      if deck.lifted == nil { break }
+    }
+    #expect(offsets.max() == 0)
+    #expect(zip(offsets, offsets.dropFirst()).allSatisfy { $0 <= $1 })
+    #expect(deck.lifted == nil)
+    if reduced { #expect(time <= Motion.fadeDuration) }
+  }
+
   @Test func `a flick closes from a short lift, and an upward release past a third closes without a second haptic`() {
     let geometry = DeckGeometry(screen: CGSize(width: 402, height: 874), safeTop: 62)
     deck.beginLift("t3")
@@ -342,5 +364,38 @@ struct DeckModelTests {
     deck.refresh()
     deck.requestCloseAll()
     #expect(app.toasts.current?.title == "No Open Tabs")
+  }
+
+  @Test func `a tab with no Space is scoped to the default Space the source gave it, not the first one synced`() {
+    let loose = CoreTab(id: "loose", url: "https://loose.example", title: "", isPrivate: false, lastActiveMs: 1)
+    let snapshot = DeckSnapshot(
+      tabs: [DeckTab(id: "loose", url: loose.url, title: "", host: "loose.example", isPrivate: false, spaceId: "home")],
+      spaces: [Self.work, Self.home],
+      currentSpaceId: "home"
+    )
+    let scope = snapshot.spaceScope(core: [loose])
+    #expect(scope.contains(loose))
+    #expect(!DeckSnapshot(tabs: snapshot.tabs, spaces: snapshot.spaces, currentSpaceId: "work").spaceScope(core: [loose]).contains(loose))
+  }
+
+  @Test func `the deck shares its current Space so bar swipes and the mini player stay in it`() {
+    #expect(app.spaceScope.current == "home")
+    #expect(app.spaceScope.known == ["home", "work"])
+    let t2 = try! #require(app.tabs.tabs.first { $0.id == "t2" })
+    #expect(app.spaceScope.contains(t2))
+    source.assign("t2", to: "work")
+    deck.refresh()
+    #expect(app.spaceScope.assigned == ["t2": "work"])
+    #expect(!app.spaceScope.contains(t2))
+    deck.selectSpace(Self.work)
+    #expect(app.spaceScope.current == "work")
+    #expect(app.spaceScope.contains(t2))
+    #expect(!app.spaceScope.contains(try! #require(app.tabs.tabs.first { $0.id == "t1" })))
+  }
+
+  @Test func `one Space or none leaves every tab in scope`() {
+    let solo = AppModel(core: PreviewCoreServices(tabs: [], selectedId: nil), haptics: Haptics(recordsPlayed: true))
+    _ = DeckModel(source: ShellDeckSource(model: solo, spaces: [Self.home]), app: solo)
+    #expect(solo.spaceScope == .unsplit)
   }
 }

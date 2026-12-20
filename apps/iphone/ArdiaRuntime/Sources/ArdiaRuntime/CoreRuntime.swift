@@ -28,7 +28,7 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
     var listeners: [UUID: AsyncStream<ArdiaShell.CoreEvent>.Continuation] = [:]
     var mobileListeners: [UUID: AsyncStream<MobileEvent>.Continuation] = [:]
     var coalescer = EventCoalescer()
-    var flushScheduled = false
+    var flushTask: Task<Void, Never>?
     var pump: Task<Void, Never>?
     var rules: (signature: String, rules: LiveContentRules)?
     var syncCycle: (@Sendable () async -> Void)?
@@ -38,12 +38,14 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
     var legacySettled = false
     var legacyShares: (system: URL, ledger: URL)?
     var cachedTabs: TabsSnapshot?
+    var recentTabsChanges: [TabsChange] = []
     var cacheGeneration: UInt64 = 0
   }
 
   public typealias Opener = @Sendable (CoreConfig) async throws -> CoreClient
 
   static let signposter = OSSignposter(subsystem: AppIdentity.current.bundleRoot, category: "launch")
+  private static let tabsChangeLimit = 32
 
   private let state = Mutex(State())
   private let flushDelay: Duration
@@ -75,6 +77,7 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
   public static let setAsideDamagedAndReopen: Opener? = { config in try await CoreClient.setAsideAndReopen(config) }
 
   public var phase: CorePhase { state.withLock { $0.phase } }
+  public var isOpening: Bool { phase == .opening }
   public var client: CoreClient? { state.withLock { $0.client } }
 
   public func openedClient() async -> CoreClient? {
@@ -195,7 +198,7 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
     let subscription = client.events()
     let pump = Task(priority: .utility) { [weak self] in
       for await event in subscription {
-        guard let self else { return }
+        guard !Task.isCancelled, let self else { return }
         self.receive(event)
       }
     }
@@ -217,30 +220,31 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
   }
 
   func receive(_ event: MobileEvent) {
+    if case .tabsChanged(let revision, let change) = event { syncTabs(to: revision, change: change) }
     let mobileListeners = state.withLock { Array($0.mobileListeners.values) }
     for listener in mobileListeners { listener.yield(event) }
     guard let shellEvent = CoreMapping.event(event) else { return }
-    let schedule = state.withLock { state -> Bool in
+    state.withLock { state in
+      guard state.phase != .closed else { return }
       state.coalescer.add(shellEvent)
-      guard !state.flushScheduled else { return false }
-      state.flushScheduled = true
-      return true
-    }
-    guard schedule else { return }
-    let delay = flushDelay
-    Task(priority: .userInitiated) { [weak self] in
-      try? await Task.sleep(for: delay)
-      self?.flush()
+      guard state.flushTask == nil else { return }
+      state.flushTask = Task(priority: .userInitiated) { [weak self, flushDelay] in
+        try? await Task.sleep(for: flushDelay)
+        guard !Task.isCancelled else { return }
+        self?.flush()
+      }
     }
   }
 
+  var pendingFlush: Task<Void, Never>? { state.withLock { $0.flushTask } }
+
   private func flush() {
-    let (events, listeners) = state.withLock { state in
-      state.flushScheduled = false
-      return (state.coalescer.drain(), Array(state.listeners.values))
-    }
-    for event in events {
-      for listener in listeners { listener.yield(event) }
+    state.withLock { state in
+      guard state.phase != .closed else { return }
+      state.flushTask = nil
+      for event in state.coalescer.drain() {
+        for listener in state.listeners.values { listener.yield(event) }
+      }
     }
   }
 
@@ -285,10 +289,6 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
       }
     }
     return stream
-  }
-
-  func announce(_ event: MobileEvent) {
-    receive(event)
   }
 
   public func setSyncCycle(_ cycle: (@Sendable () async -> Void)?) {
@@ -343,10 +343,34 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
     return CoreMapping.snapshot(currentTabsSnapshot(client))
   }
 
+  private func syncTabs(to revision: UInt64, change: TabsChange?) {
+    state.withLock { state in
+      if let change, state.phase != .closed {
+        state.recentTabsChanges.append(change)
+        if state.recentTabsChanges.count > Self.tabsChangeLimit { state.recentTabsChanges.removeFirst() }
+      }
+      guard let cached = state.cachedTabs, cached.revision < revision else { return }
+      state.cachedTabs = change.flatMap { Self.applyDelta($0, to: cached) }
+      state.cacheGeneration &+= 1
+    }
+  }
+
+  func tabsChanges(after revision: UInt64, through target: UInt64) -> [TabsChange]? {
+    guard target > revision, target - revision <= Self.tabsChangeLimit else { return nil }
+    return state.withLock { state in
+      var changes: [TabsChange] = []
+      for next in (revision + 1)...target {
+        guard let change = state.recentTabsChanges.last(where: { $0.revision == next }) else { return nil }
+        changes.append(change)
+      }
+      return changes
+    }
+  }
+
   func currentTabsSnapshot(_ client: CoreClient) -> TabsSnapshot {
     let revision = client.tabs.revision()
     let (cached, generation) = state.withLock { ($0.cachedTabs, $0.cacheGeneration) }
-    if let cached, cached.privates.isEmpty, cached.revision == revision {
+    if let cached, cached.revision == revision {
       return cached
     }
     let fresh = client.tabs.snapshot()
@@ -381,6 +405,23 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
     return try applyMobileWithSnapshot(action, client: client, nowMs: nowMs).change
   }
 
+  @discardableResult
+  func changeTabs(_ change: (CoreClient) throws -> TabsChange) throws(ArdiaShell.CoreError) -> TabsChange {
+    guard let client else { throw .storage(code: .busy) }
+    let result: TabsChange
+    do {
+      result = try change(client)
+    } catch {
+      throw CoreMapping.error(folding: error)
+    }
+    state.withLock { state in
+      guard state.client === client else { return }
+      state.cacheGeneration &+= 1
+      state.cachedTabs = nil
+    }
+    return result
+  }
+
   private func applyMobileWithSnapshot(
     _ action: TabAction, client: CoreClient, nowMs: Int64
   ) throws(ArdiaShell.CoreError) -> (change: TabsChange, snapshot: TabsSnapshot?) {
@@ -405,6 +446,10 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
 
   static func applyDelta(_ change: TabsChange, for action: TabAction, to cached: TabsSnapshot) -> TabsSnapshot? {
     guard deltaCoversAction(action, change: change, cached: cached) else { return nil }
+    return applyDelta(change, to: cached)
+  }
+
+  static func applyDelta(_ change: TabsChange, to cached: TabsSnapshot) -> TabsSnapshot? {
     let changeMutated =
       !change.upserted.isEmpty || !change.removedIds.isEmpty || !change.endedPageIds.isEmpty || change.clearArchived || change.opened != nil
     let expectedRevision = changeMutated ? (cached.revision == .max ? .max : cached.revision + 1) : cached.revision
@@ -450,8 +495,13 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
       return !privateIds.contains(id)
     case .reopenLastClosed, .restoreArchived:
       return !selectedWasPrivate
-    case .close, .archive, .closePrivate, .closeAllPrivate, .closeAll, .forgetAll, .deleteArchived, .clearArchive, .moveToSpace, .moveTabsToSpace,
-      .runAutoArchive:
+    case .close(let id):
+      return !privateIds.contains(id)
+    case .closePrivate, .closeAllPrivate:
+      return false
+    case .closeAll, .forgetAll:
+      return privateIds.isEmpty
+    case .archive, .deleteArchived, .clearArchive, .moveToSpace, .moveTabsToSpace, .runAutoArchive:
       return true
     }
   }
@@ -499,12 +549,19 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
   }
 
   public func trimMemory() {
+    state.withLock { state in
+      state.cachedTabs = nil
+      state.cacheGeneration &+= 1
+    }
     client?.core.trimMemory()
   }
 
   public func close() async {
     let (client, pump, listeners, mobileListeners, waiters) = state.withLock { state in
       state.phase = .closed
+      state.flushTask?.cancel()
+      state.flushTask = nil
+      state.coalescer = EventCoalescer()
       defer {
         state.client = nil
         state.pump = nil
@@ -513,15 +570,16 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
         state.waiters.removeAll()
         state.rules = nil
         state.cachedTabs = nil
+        state.recentTabsChanges.removeAll()
         state.cacheGeneration &+= 1
       }
       return (state.client, state.pump, Array(state.listeners.values), Array(state.mobileListeners.values), state.waiters)
     }
-    for waiter in waiters { waiter.resume(returning: nil) }
-    try? await client?.close()
     pump?.cancel()
+    for waiter in waiters { waiter.resume(returning: nil) }
     for listener in listeners { listener.finish() }
     for listener in mobileListeners { listener.finish() }
+    try? await client?.close()
   }
 
   public var omnibox: (any OmniboxServices)? { LiveOmnibox(runtime: self) }

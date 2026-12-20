@@ -1,6 +1,11 @@
+mod app_route;
+
+pub use app_route::{AppRoute, app_url_route};
+
 use crate::go_link::is_go_link;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use std::{collections::HashSet, sync::OnceLock};
+use std::collections::HashSet;
+use std::sync::OnceLock;
 
 const TLD_SOURCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -134,7 +139,6 @@ const HIDDEN_CHARS: [(char, char); 12] = [
     ('\u{e0100}', '\u{e01ef}'),
 ];
 pub const APP_SCHEME: &str = "ardia";
-const APP_PAGES: [&str; 4] = ["history", "bookmarks", "downloads", "plugin"];
 
 const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -668,37 +672,6 @@ pub fn app_url_origin(url: &str) -> Option<String> {
     Some(format!("{view_source}{APP_SCHEME}://{host}"))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AppRoute {
-    Page(&'static str),
-    Settings(Option<String>),
-    NewTab,
-    Engine(String),
-}
-
-pub fn app_url_route(url: &str) -> Option<AppRoute> {
-    let url = &crate::new_tab::app_new_tab_address(url.to_owned());
-    let rest = url
-        .strip_prefix("ardia://")
-        .filter(|r| !r.is_empty() && !r.starts_with(['/', '?', '#']))?;
-    let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let host = rest[..host_end].to_lowercase();
-    if let Some(page) = APP_PAGES.iter().find(|p| **p == host) {
-        return Some(AppRoute::Page(page));
-    }
-    match host.as_str() {
-        "newtab" => Some(AppRoute::NewTab),
-        "settings" => {
-            let path = &rest[host_end..];
-            let path = &path[..path.find(['?', '#']).unwrap_or(path.len())];
-            Some(AppRoute::Settings(
-                path.split('/').find(|s| !s.is_empty()).map(str::to_owned),
-            ))
-        }
-        _ => Some(AppRoute::Engine(to_engine_url(url))),
-    }
-}
-
 pub fn host_of(url: &str) -> String {
     let Some(scheme) = scheme_of(url.trim()) else {
         return String::new();
@@ -758,9 +731,16 @@ pub fn url_for_display(url: &str) -> String {
     }
 }
 
+pub fn strip_trailing_path_slash(url: &str) -> &str {
+    url.strip_suffix('/')
+        .filter(|rest| !rest.contains(['?', '#']))
+        .unwrap_or(url)
+}
+
 pub fn display_url(url: &str) -> String {
-    let shown = url_for_display(url);
-    shown.strip_suffix('/').map(str::to_owned).unwrap_or(shown)
+    let mut shown = url_for_display(url);
+    shown.truncate(strip_trailing_path_slash(&shown).len());
+    shown
 }
 
 pub fn breadcrumb_host(url: &str) -> String {
@@ -1008,13 +988,14 @@ pub fn classify_paste(text: &str) -> Option<PasteAction> {
     }
 }
 
+pub(crate) fn address_key(u: &str) -> String {
+    url::Url::parse(u.trim())
+        .map(|p| p.to_string())
+        .unwrap_or_else(|_| u.trim().to_owned())
+}
+
 pub fn same_address(a: &str, b: &str) -> bool {
-    let key = |u: &str| {
-        url::Url::parse(u.trim())
-            .map(|p| p.to_string())
-            .unwrap_or_else(|_| u.trim().to_owned())
-    };
-    key(a) == key(b)
+    address_key(a) == address_key(b)
 }
 
 pub fn same_page(a: &str, b: &str) -> bool {
@@ -1343,6 +1324,21 @@ mod tests {
         assert_eq!(display_url("ardia://settings/"), "ardia://settings");
         assert_eq!(breadcrumb_host("https://www.github.com/x"), "github.com");
         assert_eq!(breadcrumb_host("http://localhost:3000/"), "localhost:3000");
+    }
+
+    #[test]
+    fn display_url_trims_only_a_final_path_slash() {
+        for (url, expected) in [
+            ("https://a.example/", "a.example"),
+            ("https://a.example/x/", "a.example/x"),
+            ("https://a.example/x//", "a.example/x/"),
+            ("https://a.example/?q=/", "a.example/?q=/"),
+            ("https://a.example/x?q=/", "a.example/x?q=/"),
+            ("https://a.example/x?q=", "a.example/x?q="),
+            ("https://a.example/x#/foo/", "a.example/x#/foo/"),
+        ] {
+            assert_eq!(display_url(url), expected, "{url}");
+        }
     }
 
     #[test]

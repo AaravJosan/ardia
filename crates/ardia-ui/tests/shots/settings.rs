@@ -1,5 +1,24 @@
 use super::*;
 
+pub(super) fn shoot_pip_caption_settings() {
+    for appearance in ["light", "dark"] {
+        let mut shot = Shot::settings(
+            Pane::Tabs,
+            SettingsPatch::new()
+                .set("appearance", appearance)
+                .set("pipCaptionSize", 109),
+            |_| {},
+        );
+        let (top, _) = reveal(&mut shot, "setting:tabs.pipCaptions");
+        let header = bounds_of(&mut shot, "setting:tabs.pipCaptions");
+        let preview = bounds_of(&mut shot, "pip-caption-preview");
+        assert!(header.bottom() <= preview.top());
+        assert_eq!(header.center().x, preview.center().x);
+        assert!(preview.size.width > header.size.width * 0.9);
+        shot.save(&format!("pip-caption-settings-{appearance}"), top, 480);
+    }
+}
+
 pub(super) fn shoot_the_on_launch_choices_in_settings() {
     for appearance in ["light", "dark"] {
         let mut shot = Shot::settings(
@@ -57,6 +76,38 @@ pub(super) fn shoot_the_auto_hide_tabs_row_in_settings() {
             },
             0,
             420,
+        );
+    }
+}
+
+fn reveal_setting(shot: &mut Shot, id: &str) {
+    shot.cx
+        .update_window(shot.handle, |root, _, cx| {
+            root.downcast::<ardia_ui::settings::SettingsWindowView>()
+                .expect("the settings view")
+                .update(cx, |view, cx| view.reveal(id, cx));
+        })
+        .expect("the window is open");
+    shot.settle();
+}
+
+pub(super) fn shoot_the_open_links_in_apps_row_in_settings() {
+    for dark in [false, true] {
+        let mut shot = Shot::settings(
+            Pane::Tabs,
+            SettingsPatch::new().set("appearance", if dark { "dark" } else { "light" }),
+            |_| {},
+        );
+        reveal_setting(&mut shot, "tabs.openLinksInApps");
+        let (top, height) = reveal(&mut shot, "setting:tabs.openLinksInApps");
+        shot.save(
+            if dark {
+                "settings-open-links-in-apps-dark"
+            } else {
+                "settings-open-links-in-apps-light"
+            },
+            top.saturating_sub(120),
+            height + 240,
         );
     }
 }
@@ -145,17 +196,7 @@ pub(super) fn shoot_the_save_passwords_note_in_settings() {
                 );
             },
         );
-        shot.cx
-            .update_window(shot.handle, |root, _, cx| {
-                let view = root
-                    .downcast::<ardia_ui::settings::SettingsWindowView>()
-                    .expect("the settings view");
-                view.update(cx, |view, cx| {
-                    view.reveal("profiles.offerToSavePasswords", cx)
-                });
-            })
-            .expect("the window is open");
-        shot.settle();
+        reveal_setting(&mut shot, "profiles.offerToSavePasswords");
         shot.save(&format!("settings-save-passwords-{appearance}"), 0, 2000);
     }
 }
@@ -269,6 +310,50 @@ pub(super) fn shoot_the_theme_editor_hex_field_in_settings() {
                 "settings-theme-hex-light"
             },
             0,
+            height,
+        );
+    }
+}
+
+pub(super) fn shoot_middle_click_autoscroll_in_settings() {
+    for appearance in ["light", "dark"] {
+        let mut shot = Shot::settings(
+            Pane::Shortcuts,
+            SettingsPatch::new().set("appearance", appearance),
+            |_| {},
+        );
+        shot.cx
+            .update_window(shot.handle, |root, _, cx| {
+                let view = root
+                    .downcast::<ardia_ui::settings::SettingsWindowView>()
+                    .expect("the settings view");
+                view.update(cx, |view, cx| {
+                    view.search_for("autoscroll", cx);
+                    view.preview_selected(cx);
+                });
+            })
+            .expect("the window is open");
+        shot.settle();
+        let (top, height) = reveal(&mut shot, "setting:shortcuts.middleClickAutoscroll");
+        let (top, height) = (0, top + height);
+        shot.save(
+            &format!("middle-click-autoscroll-off-{appearance}"),
+            top,
+            height,
+        );
+        let at = bounds_of(&mut shot, "toggle:middleClickAutoscroll").center();
+        click(&mut shot, at, 1);
+        shot.settle();
+        assert!(
+            shot.host
+                .store()
+                .snapshot()
+                .settings
+                .middle_click_autoscroll
+        );
+        shot.save(
+            &format!("middle-click-autoscroll-on-{appearance}"),
+            top,
             height,
         );
     }
