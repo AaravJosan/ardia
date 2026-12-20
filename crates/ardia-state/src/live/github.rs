@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use serde_json::Value;
 
@@ -19,8 +19,8 @@ const PR_FIELDS: &str = "
     commits(last: 1) {
       nodes { commit { statusCheckRollup { state contexts(first: 60) { nodes {
         __typename
-        ... on CheckRun { name status conclusion detailsUrl }
-        ... on StatusContext { context state targetUrl }
+        ... on CheckRun { name status conclusion detailsUrl startedAt completedAt checkSuite { workflowRun { workflow { name } } } }
+        ... on StatusContext { context state targetUrl createdAt }
       } } } } }
     }
   }";
@@ -129,6 +129,83 @@ fn check_state(check: &Value) -> CheckState {
     }
 }
 
+fn is_check_run(check: &Value) -> bool {
+    text(check, "__typename") == Some("CheckRun")
+}
+
+fn check_identity(check: &Value) -> (bool, String, String) {
+    if is_check_run(check) {
+        let workflow = check
+            .pointer("/checkSuite/workflowRun/workflow/name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        (
+            true,
+            workflow.to_owned(),
+            text(check, "name").unwrap_or_default().to_owned(),
+        )
+    } else {
+        (
+            false,
+            String::new(),
+            text(check, "context").unwrap_or_default().to_owned(),
+        )
+    }
+}
+
+fn check_recency(check: &Value) -> (i64, i64) {
+    let at = |key| text(check, key).and_then(parse_rfc3339);
+    if !is_check_run(check) {
+        let created = at("createdAt").unwrap_or(i64::MIN);
+        return (created, created);
+    }
+    let unfinished_default = if text(check, "status") == Some("COMPLETED") {
+        i64::MIN
+    } else {
+        i64::MAX
+    };
+    let completed = at("completedAt");
+    (
+        at("startedAt").or(completed).unwrap_or(unfinished_default),
+        completed.unwrap_or(unfinished_default),
+    )
+}
+
+pub fn latest_checks(nodes: &[Value]) -> Vec<PullRequestCheck> {
+    let mut slots: Vec<(usize, (i64, i64, usize))> = Vec::new();
+    let mut slot_of: HashMap<(bool, String, String), usize> = HashMap::new();
+    for (index, node) in nodes.iter().enumerate() {
+        let (started, finished) = check_recency(node);
+        let rank = (started, finished, index);
+        match slot_of.entry(check_identity(node)) {
+            Entry::Occupied(slot) => {
+                let held = &mut slots[*slot.get()];
+                if rank > held.1 {
+                    *held = (index, rank);
+                }
+            }
+            Entry::Vacant(slot) => {
+                slot.insert(slots.len());
+                slots.push((index, rank));
+            }
+        }
+    }
+    slots
+        .into_iter()
+        .map(|(index, _)| {
+            let node = &nodes[index];
+            let run = is_check_run(node);
+            PullRequestCheck {
+                name: text(node, if run { "name" } else { "context" })
+                    .unwrap_or_default()
+                    .to_owned(),
+                state: check_state(node),
+                url: text(node, if run { "detailsUrl" } else { "targetUrl" }).map(str::to_owned),
+            }
+        })
+        .collect()
+}
+
 pub fn pr_item(raw: &Value, section: Option<PullRequestSection>) -> Option<LiveItem> {
     let id = text(raw, "id")?;
     let repo = raw
@@ -140,22 +217,7 @@ pub fn pr_item(raw: &Value, section: Option<PullRequestSection>) -> Option<LiveI
     let checks = rollup
         .and_then(|r| r.pointer("/contexts/nodes"))
         .and_then(Value::as_array)
-        .map(|nodes| {
-            nodes
-                .iter()
-                .map(|c| {
-                    let run = text(c, "__typename") == Some("CheckRun");
-                    PullRequestCheck {
-                        name: text(c, if run { "name" } else { "context" })
-                            .unwrap_or_default()
-                            .to_owned(),
-                        state: check_state(c),
-                        url: text(c, if run { "detailsUrl" } else { "targetUrl" })
-                            .map(str::to_owned),
-                    }
-                })
-                .collect()
-        })
+        .map(|nodes| latest_checks(nodes))
         .unwrap_or_default();
     let pr = PullRequestInfo {
         number: num,
