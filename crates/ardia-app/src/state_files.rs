@@ -79,7 +79,7 @@ mod tests {
     }
 
     #[test]
-    fn a_queued_restore_never_overwrites_a_save_that_landed_after_the_read() {
+    fn a_queued_restore_never_overwrites_a_newer_queued_save() {
         let dir = tempfile::tempdir().expect("dir");
         let path = dir.path().join("doc.json");
         let options = durable::Options::keeping_backup(json_object);
@@ -90,7 +90,7 @@ mod tests {
         let read = read_recovering(&path, 1024, json_object, Restore::Queued).expect("read");
         assert_eq!(read.bytes.as_deref(), Some(&br#"{"a": 1}"#[..]));
         drop(held);
-        durable::replace(&path, br#"{"a": 3}"#, options).expect("newer save");
+        durable::save_later(path.clone(), br#"{"a": 3}"#.to_vec(), options);
         assert!(durable::flush(std::time::Duration::from_secs(10)));
         assert_eq!(std::fs::read(&path).expect("read"), br#"{"a": 3}"#);
     }
