@@ -369,9 +369,9 @@ one or two crates, then one per crate up to 12. The first shard reports doctests
 attached harnesses. `GPUI Linux shards` verifies every listed test passed exactly once across all reports.
 The Linux and Windows shards run the packed test binaries from a sparse checkout, so a portable test opens a
 repository file or folder at run time only if that checkout lists it. Embed any other file with `include_str!`, which
-the builders' checkouts hold, or gate a test that walks a folder with `#[cfg(target_os = "macos")]`, whose checkout holds
-every source. Otherwise `workflow-paths.test.mjs` fails on the test (`runtimeRepoReads`, which also follows
-`.join("a").join("b")` chains and folders).
+the builders' checkouts hold, or `workflow-paths.test.mjs` fails on the test (`runtimeRepoReads`, which also follows
+`.join("a").join("b")` chains and folders). A check that walks native source folders belongs in a root `node --test`
+file, which runs on a full checkout.
 When tuning `LIBTEST_SINGLETON_WEIGHTS`, put specific names before broader prefixes. The log reports
 elapsed time for the whole chunk. Split suspected outliers before attributing that time to one test.
 The ten macOS app harnesses share one Cargo target. Run one with
