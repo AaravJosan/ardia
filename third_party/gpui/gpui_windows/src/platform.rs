@@ -673,12 +673,15 @@ impl Platform for WindowsPlatform {
         let mut msg = MSG::default();
         crate::fast::app_borrow::drain(&self.inner);
         unsafe {
+            gpui::main_loop::main_loop_waiting();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                gpui::main_loop::main_loop_woke();
                 if !self.inner.translate_accelerator(&msg) {
                     _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
                 crate::fast::app_borrow::drain(&self.inner);
+                gpui::main_loop::main_loop_waiting();
             }
         }
 

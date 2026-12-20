@@ -38,6 +38,9 @@ static CULPRIT_US: AtomicU64 = AtomicU64::new(0);
 static KEY_STARTED_NS: AtomicU64 = AtomicU64::new(0);
 static KEY_PERIOD: AtomicU64 = AtomicU64::new(0);
 pub(crate) static LAST_ACTIVE_NS: AtomicU64 = AtomicU64::new(0);
+static LAST_DONE: AtomicU64 = AtomicU64::new(0);
+static LAST_ACTION: AtomicU64 = AtomicU64::new(0);
+static LAST_INPUT_NS: AtomicU64 = AtomicU64::new(0);
 static INPUT_WAIT_NS: AtomicU64 = AtomicU64::new(0);
 static ACTION_IN_FLIGHT: Mutex<Option<fn() -> &'static str>> = Mutex::new(None);
 static BASE: OnceLock<Instant> = OnceLock::new();
@@ -112,6 +115,29 @@ impl Culprit {
             Culprit::Label(index) => Self::LABEL | index,
         }
     }
+}
+
+#[inline]
+fn stamped(culprit: Culprit, at_ns: u64) -> u64 {
+    let ms = u32::try_from(at_ns / 1_000_000).unwrap_or(u32::MAX);
+    (u64::from(culprit.encode()) << 32) | u64::from(ms)
+}
+
+#[inline]
+fn note_done(culprit: Culprit, end_ns: u64) {
+    if on_main() {
+        LAST_DONE.store(stamped(culprit, end_ns), Relaxed);
+    }
+}
+
+#[inline]
+fn note_last_action(culprit: Culprit, end_ns: u64) {
+    LAST_ACTION.store(stamped(culprit, end_ns), Relaxed);
+}
+
+#[inline]
+fn note_last_input(at_ns: u64) {
+    LAST_INPUT_NS.store(at_ns, Relaxed);
 }
 
 #[inline]
@@ -266,6 +292,7 @@ fn finish(span: Span, start: Instant, end: Instant, period: Option<u64>, claim_c
     }
     if claim_culprit && span.is_main_work() {
         offer_culprit(Culprit::Span(span), elapsed.as_micros() as u64);
+        note_done(Culprit::Span(span), ns_at(end));
     }
     #[cfg(debug_assertions)]
     if on_main() {
@@ -324,9 +351,14 @@ impl Drop for CommandGuard {
         let Some(start) = self.span.start else {
             return;
         };
-        let us = clock_now().saturating_duration_since(start).as_micros() as u64;
+        let end = clock_now();
+        let us = end.saturating_duration_since(start).as_micros() as u64;
+        let index = intern(self.name);
+        if let Some(index) = index {
+            note_last_action(Culprit::Label(index), ns_at(end));
+        }
         if us >= CULPRIT_FLOOR_US {
-            if let Some(index) = intern(self.name) {
+            if let Some(index) = index {
                 offer_culprit(Culprit::Label(index), us + 1);
             }
             note_action(self.name, us);
@@ -340,6 +372,7 @@ pub fn keystroke_began() {
         let now = now_ns();
         KEY_STARTED_NS.store(now, Relaxed);
         LAST_ACTIVE_NS.store(now, Relaxed);
+        note_last_input(now);
     }
 }
 
@@ -351,16 +384,20 @@ pub fn keystroke_handled(action: Option<&'static str>) {
     let (Some(name), true) = (action, started != 0) else {
         return;
     };
-    let us = now_ns().saturating_sub(started) / 1_000;
+    let end_ns = now_ns();
+    let us = end_ns.saturating_sub(started) / 1_000;
     if let Some(_deciding) = Deciding::begin()
         && began_in_period(started, KEY_PERIOD.load(Relaxed))
     {
         SPANS[Span::KeyAction as usize].record_us(us);
     }
     note_action(name, us);
-    if us >= CULPRIT_FLOOR_US
-        && let Some(index) = intern(name)
-    {
+    let Some(index) = intern(name) else {
+        return;
+    };
+    note_last_action(Culprit::Label(index), end_ns);
+    note_done(Culprit::Label(index), end_ns);
+    if us >= CULPRIT_FLOOR_US {
         offer_culprit(Culprit::Label(index), us + 1);
     }
 }

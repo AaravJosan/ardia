@@ -330,6 +330,7 @@ impl WindowsWindowInner {
                 );
             }
         }
+        gpui::main_loop::main_loop_waiting();
         None
     }
 
@@ -337,16 +338,20 @@ impl WindowsWindowInner {
         unsafe {
             KillTimer(Some(handle), SIZE_MOVE_LOOP_TIMER_ID).log_err();
         }
+        gpui::main_loop::main_loop_woke();
         None
     }
 
     fn handle_timer_msg(&self, handle: HWND, wparam: WPARAM) -> Option<isize> {
         if wparam.0 == SIZE_MOVE_LOOP_TIMER_ID {
+            gpui::main_loop::main_loop_woke();
             let mut runnables = self.main_receiver.clone().try_iter();
             while let Some(Ok(runnable)) = runnables.next() {
                 WindowsDispatcher::execute_runnable(runnable);
             }
-            self.handle_paint_msg(handle)
+            let painted = self.handle_paint_msg(handle);
+            gpui::main_loop::main_loop_waiting();
+            painted
         } else {
             None
         }

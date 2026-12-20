@@ -948,6 +948,10 @@ impl Platform for LinuxPlatform {
             .take()
             .expect("App is already running");
         event_loop
+            .handle()
+            .insert_source(super::main_loop_phases::MainLoopPhases, |_, _, _| {})
+            .log_err();
+        event_loop
             .run(None, &mut (), |_| self.apply_pending_mode())
             .log_err();
 
