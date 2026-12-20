@@ -530,7 +530,7 @@ impl MetalFrames {
             gesture
                 .presenter
                 .borrow_mut()
-                .presented(frame.started.max(committed), committed);
+                .presented_after_handoff(frame.started, committed);
         }
     }
 
@@ -1406,6 +1406,33 @@ mod tests {
         frames.record_deferred_gesture_present(first);
         assert_ne!(committed.load(Ordering::Relaxed), 0);
         assert_eq!(gesture.frame_committed.borrow().load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_frame_presented_after_its_gpu_handoff_keeps_its_refresh_slot() {
+        let interval = 1.0 / 120.0;
+        for handoff in [0.0015, 0.004, 0.007] {
+            let frames = gesture_frames();
+            frames.begin_dispatch();
+            frames.end_dispatch(true);
+            frames.gesture_after_event(GesturePhase::Moving);
+            let gesture = frames.gesture.as_ref().unwrap();
+            let started = host_time_seconds() - handoff;
+            gesture.frame_started.set(started);
+            frames.record_deferred_gesture_present(frames.deferred_gesture().unwrap());
+            let presenter = gesture.presenter.borrow();
+            assert!(
+                presenter.may_present(started + interval, interval),
+                "{handoff}"
+            );
+            assert!(!presenter.may_present(started + interval - 0.002, interval));
+            assert!(
+                (presenter.next_present_at(started + 0.0001, interval) - (started + interval))
+                    .abs()
+                    < 1e-9,
+                "a {handoff} s handoff pushed the next refresh slot"
+            );
+        }
     }
 
     #[test]
