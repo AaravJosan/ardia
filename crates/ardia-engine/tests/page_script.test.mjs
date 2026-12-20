@@ -1399,6 +1399,15 @@ test("a subframe runs none of the top frame's theme, scroll, selection or pinch 
   assert.deepEqual(env.messages.filter((m) => TOP_FRAME_ONLY_MESSAGES.includes(m.kind)), []);
 });
 
+test("a subframe with login fields on adds only the key placement's scroll and resize listeners, never the theme's", () => {
+  const counts = (env, target) => Object.fromEntries(TOP_FRAME_ONLY_LISTENERS.map((type) => [type, env.listenerTypes(target).filter((t) => t === type).length]));
+  const env = loadPageScript({ top: false, idle: true });
+  env.receive("fieldProvider", JSON.stringify({ login: true, generation: 1 }));
+  env.flushTimers();
+  assert.deepEqual(counts(env, env.sandbox), { scroll: 1, transitionend: 0, resize: 1 });
+  assert.deepEqual(counts(env, env.document), { scroll: 0, transitionend: 0, resize: 0 });
+});
+
 test("the top frame reports its theme right after its first paint and watches the page for changes", () => {
   const env = loadPageScript({ idle: true });
   assert.deepEqual(env.messages.filter((m) => m.kind === "theme"), [], "nothing reads the theme before the first paint");
