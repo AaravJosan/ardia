@@ -14,7 +14,6 @@ val nativePackage = when (upgradeTarget) {
     else -> "com.shivamhwp.ardiarust"
 }
 val phoneShared = projectDir.resolve("../../../packages/phone")
-val phoneApp = projectDir.resolve("../../phone")
 
 abstract class GenerateSeededSchemes : DefaultTask() {
     @get:InputFile
@@ -165,6 +164,7 @@ val sharePhoneSources = tasks.register<SharePhoneSources>("sharePhoneSources") {
             "talk/TalkToMe.kt",
             "talk/TalkToMeVoice.kt",
             "talk/TalkVoiceDownload.kt",
+            "talk/TalkVoiceFiles.kt",
             "talk/TalkVoiceFolder.kt",
             "talk/TalkVoiceHttp.kt",
             "talk/TalkVoicePack.kt",
@@ -316,8 +316,8 @@ abstract class GenerateMaterialSymbols : DefaultTask() {
 }
 
 val generateMaterialSymbols = tasks.register<GenerateMaterialSymbols>("generateMaterialSymbols") {
-    symbolsJson.set(phoneApp.resolve("assets/material-symbols.json"))
-    sfSymbolNames.set(phoneApp.resolve("src/components/ui/sfSymbolNames.ts"))
+    symbolsJson.set(projectDir.resolve("symbols/material-symbols.json"))
+    sfSymbolNames.set(projectDir.resolve("symbols/sfSymbolNames.ts"))
     destination.set(layout.buildDirectory.dir("generated/material-symbols"))
 }
 
@@ -406,6 +406,10 @@ android {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+}
+
 val mobileCore = project(":ardia-mobile")
 
 tasks.withType<Test>().configureEach {
@@ -440,13 +444,17 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3:1.5.0")
+    implementation("androidx.navigation3:navigation3-ui:1.1.1")
+    implementation("androidx.compose.material3.adaptive:adaptive-navigation3:1.3.0")
+    implementation("androidx.compose.material3.adaptive:adaptive-layout:1.3.0")
+    implementation("androidx.compose.material3.adaptive:adaptive-navigation:1.3.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-process:2.9.4")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("com.google.mlkit:genai-prompt:1.0.0-beta4")
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("net.java.dev.jna:jna:5.19.1")
