@@ -1,0 +1,7 @@
+{
+  "source": "crates/ardia-app/src/mouse_shortcuts/platform.rs",
+  "stubs": {
+    "install": "tracked:#5077",
+    "window_number_of": "tracked:#5077"
+  }
+}

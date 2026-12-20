@@ -1,5 +1,18 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  checkDesktopStubs,
+  maskRust,
+  parseItems,
+  readBaselines,
+  scanDesktopStubs,
+  validateDesktopStubs,
+} from "./desktop-stubs.mjs";
 
 import {
   checkRepositoryParity,
@@ -102,4 +115,142 @@ test("extractors parse settings and commands macro blocks", () => {
 
   const mobile = extractMobileSettings('\nsettings! {\n    NightShade = "browsing.nightShade", Kind::Flag, SettingValue::Bool(false);\n}\n');
   assert.deepEqual(mobile, ["browsing.nightShade"]);
+});
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+function stubFixture(files) {
+  const root = mkdtempSync(join(tmpdir(), "desktop-stubs-"));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+const fixtureCrate = {
+  "crates/demo/src/lib.rs": '#[cfg_attr(target_os = "macos", path = "platform/macos.rs")]\nmod platform;\n',
+  "crates/demo/src/platform/macos.rs": "pub fn record() {}\npub const SUPPORTED: bool = false;\n",
+  "crates/demo/src/platform/mod.rs": '#[path = "../capture/platform.rs"]\npub(crate) mod capture;\npub fn real() -> u32 {\n    7\n}\n',
+  "crates/demo/src/capture/platform.rs":
+    "pub const SUPPORTED: bool = false;\npub fn record(_: u32) {}\npub fn label() -> &'static str {\n    \"linux\"\n}\n#[cfg(test)]\nmod tests {\n    fn helper() {}\n}\n",
+  "spec/desktop-stubs/demo.capture.json": `${JSON.stringify(
+    {
+      source: "crates/demo/src/capture/platform.rs",
+      stubs: { SUPPORTED: "tracked:#5077", record: "desktop-only:appkit-event-path" },
+    },
+    null,
+    2,
+  )}\n`,
+};
+
+test("desktop stub gate passes a fixture whose every non-macOS stub is baselined", () => {
+  const root = stubFixture(fixtureCrate);
+  try {
+    const result = checkDesktopStubs(root);
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.modules, 1);
+    assert.equal(result.stubs, 2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("desktop stub gate fails when a module's baseline file is removed", () => {
+  const { "spec/desktop-stubs/demo.capture.json": _removed, ...rest } = fixtureCrate;
+  const root = stubFixture(rest);
+  try {
+    const { errors } = checkDesktopStubs(root);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /Un-baselined non-macOS stub\(s\) in crates\/demo\/src\/capture\/platform\.rs/);
+    assert.match(errors[0], /spec\/desktop-stubs\/demo\.capture\.json/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("desktop stub gate fails when an undocumented silent no-op is added", () => {
+  const silent = [
+    "pub fn added(_: &str) -> bool {\n    let _ = 1;\n    false\n}\n",
+    "pub fn added() -> Option<u8> {\n    None\n}\n",
+    "pub fn added() -> Vec<u8> {\n    Vec::new()\n}\n",
+    "pub fn added() -> std::io::Result<()> {\n    Ok(())\n}\n",
+    "pub fn added() -> usize {\n    0\n}\n",
+    "impl Demo {\n    pub fn added(&self) {}\n}\n",
+  ];
+  for (const body of silent) {
+    const root = stubFixture({
+      ...fixtureCrate,
+      "crates/demo/src/capture/platform.rs": fixtureCrate["crates/demo/src/capture/platform.rs"] + body,
+    });
+    try {
+      const { errors } = checkDesktopStubs(root);
+      assert.equal(errors.length, 1, body);
+      assert.match(errors[0], /Un-baselined non-macOS stub crates\/demo\/src\/capture\/platform\.rs:\d+ (?:Demo::)?added/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("desktop stub gate makes baselines shrink and rejects untracked statuses", () => {
+  const root = stubFixture({
+    ...fixtureCrate,
+    "crates/demo/src/capture/platform.rs": "pub const SUPPORTED: bool = false;\npub fn record(value: u32) {\n    println!(\"{value}\");\n}\n",
+    "spec/desktop-stubs/demo.gone.json": '{"source": "crates/demo/src/gone/platform.rs", "stubs": {"x": "tracked:#1"}}\n',
+  });
+  try {
+    const { errors } = checkDesktopStubs(root);
+    assert.ok(errors.some((e) => e.includes("Stale entry record in spec/desktop-stubs/demo.capture.json")));
+    assert.ok(errors.some((e) => e.includes("Stale baseline spec/desktop-stubs/demo.gone.json")));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  const clean = stubFixture(fixtureCrate);
+  const { modules } = scanDesktopStubs(clean);
+  rmSync(clean, { recursive: true, force: true });
+  const errors = validateDesktopStubs({
+    modules,
+    baselines: new Map([
+      ["demo.capture", { source: "crates/demo/src/capture/platform.rs", stubs: { SUPPORTED: "wip", record: "tracked:#0" } }],
+    ]),
+  });
+  assert.ok(errors.some((e) => e.includes("SUPPORTED must be tracked:#N or desktop-only:<reason>")));
+  assert.ok(errors.some((e) => e.includes("record must be tracked:#N or desktop-only:<reason>")));
+});
+
+test("repository desktop stub gate fails when any real baseline file is removed or a stub is added", () => {
+  const { modules, unresolved } = scanDesktopStubs(repoRoot);
+  const baselines = readBaselines(repoRoot);
+  assert.deepEqual(unresolved, []);
+  assert.deepEqual(validateDesktopStubs({ modules, baselines }), []);
+  assert.ok(modules.has("ardia-app.synthetic_input"));
+  for (const key of baselines.keys()) {
+    const without = new Map(baselines);
+    without.delete(key);
+    const errors = validateDesktopStubs({ modules, baselines: without });
+    assert.equal(errors.length, 1, key);
+    assert.match(errors[0], new RegExp(`spec/desktop-stubs/${key.replace(/\./g, "\\.")}\\.json`));
+  }
+  const grown = new Map(modules);
+  const synthetic = grown.get("ardia-app.synthetic_input");
+  grown.set("ardia-app.synthetic_input", { ...synthetic, stubs: new Map([...synthetic.stubs, ["silently_ignored", 99]]) });
+  assert.deepEqual(validateDesktopStubs({ modules: grown, baselines }), [
+    "Un-baselined non-macOS stub crates/ardia-app/src/synthetic_input/platform.rs:99 silently_ignored: implement it for Linux and Windows or list it in spec/desktop-stubs/ardia-app.synthetic_input.json",
+  ]);
+});
+
+test("stub parser ignores string contents, test modules, and real bodies", () => {
+  const source = [
+    'pub fn braces() -> &\'static str { "{}" }',
+    "pub fn empty_text() -> &'static str { \"\" }",
+    "#[cfg(test)]\nfn only_in_tests() {}",
+    '#[cfg(target_os = "macos")]\nfn mac_only() {}',
+    "fn computes(a: u8) -> u8 { a + 1 }",
+    "pub(crate) unsafe fn raw() -> bool { false }",
+    "trait Probe { fn probe(&self) -> Option<u8> { None } }",
+    "impl<T: Clone> Probe for Holder<T> { fn probe(&self) -> Option<u8> { Some(1) } }",
+  ].join("\n");
+  const { stubs } = parseItems(maskRust(source), source);
+  assert.deepEqual(stubs.map((s) => s.symbol), ["empty_text", "raw", "Probe::probe"]);
 });
