@@ -1256,6 +1256,9 @@ impl AppCoordinator {
                     let changed =
                         std::mem::replace(&mut bridge.runtime_mut(&tab).media_access, access)
                             != access;
+                    if changed {
+                        self.note_capture_activity(&bridge, any);
+                    }
                     drop(bridge);
                     if changed {
                         self.signal.emit(ardia_ui::host_data::HostTopics::PAGE);
@@ -1437,7 +1440,11 @@ impl AppCoordinator {
                 self.open_url_at(&url, crate::links::Batch::SINGLE);
             }
             EngineEvent::DockReopen => self.effect(ShellEffect::DockReopened),
-            EngineEvent::WindowRequested => self.open_relaunch_window(),
+            EngineEvent::WindowRequested {
+                private,
+                urls,
+                activation,
+            } => self.open_relaunch_window(private, &urls, activation),
             EngineEvent::MenuCommand { command, arg } if command == "terminateRequested" => {
                 self.terminate_requested(arg.as_deref());
             }

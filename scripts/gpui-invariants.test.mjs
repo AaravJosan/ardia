@@ -391,9 +391,9 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
   assert.match(body(`${mac}/native_views.rs`, "changes_composited_groups"), /!self\.reuse_surfaces && \(!state\.composited_groups\.is_idle\(\) \|\| self\.has_groups\)/);
   assert.match(body(`${mac}/native_views.rs`, "changes_shown_materials"), /self\.changes_composited_groups\(state\)/);
   assert.match(draw, /let link_callback = this\.in_frame_callback\s*&& metal_frames\s*\.as_ref\(\)\s*\.is_some_and\(\|frames\| frames\.is_attached\(\)\)/);
-  assert.match(draw, /let chrome_transaction = material_changes\s*&& presentation == first_frame::Presentation::Normal\s*&& \(scene\.traffic_lights\.is_some\(\)\s*\|\| \(!link_callback && native_view_layout\.changes_composited_groups\(&this\)\)\);\s*this\.renderer\.set_chrome_transaction\(chrome_transaction\)[\s\S]*?frame_drawable::next_drawable/, "group placement and withdrawal must bind fresh pixels even without traffic lights");
+  assert.match(draw, /let chrome_transaction = material_changes\s*&& presentation == first_frame::Presentation::Normal\s*&& \(!link_callback \|\| this\.deferred_present_delivery\.is_some\(\)\)\s*&& \(scene\.traffic_lights\.is_some\(\)\s*\|\| native_view_layout\.changes_composited_groups\(&this\)\s*\|\| \(link_callback && !supports_gesture_present\)\);\s*this\.renderer\.set_chrome_transaction\(chrome_transaction\)[\s\S]*?frame_drawable::next_drawable/, "group placement and withdrawal must bind fresh pixels even without traffic lights");
   assert.match(draw, /if onset && !chrome_transaction \{\s*composited_groups::Prepared::none\(\)\s*\} else \{\s*self\.prepare_composited/);
-  assert.match(draw, /if draws_into_link_drawable\s*&& !chrome_transaction\s*&& composited_groups::moves_groups/);
+  assert.match(draw, /if draws_into_link_drawable\s*&& !this\.renderer\.uses_chrome_surfaces\(\)\s*&& composited_groups::moves_groups/);
   assert.match(draw, /let present = \|\| self\.present_and_place\([\s\S]*?if uses_chrome_surfaces \{\s*liquid_glass::with_disabled_actions\(present\)/);
   assert.doesNotMatch(draw, /native_views::apply_layout/, "a parked or skipped drawable cannot advance the native panel");
   assert.match(draw, /if this\.keeps_drawables_parked\(\) \{\s*this\.unpresented_frames = 0;\s*self\.place_native_views_unseen\(this, scene\);\s*return false;\s*\}/, "an unseen parked window (ARDIA_BACKGROUND=1, occluded) still sizes its pages: they otherwise stay 0x0 forever (#12123)");
@@ -426,11 +426,11 @@ test("macOS chrome moves only with its rendered scene and ready drawable", () =>
   assert.doesNotMatch(submit, /\b(?:waitUntilCompleted|waitUntilScheduled|presentDrawable)\b/, "never block the main thread on a stalled GPU");
   assert.match(body(metal, "transaction_enabled"), /\|\| self\.chrome_surfaces\.is_bound\(\)/);
   assert.match(body(metal, "uses_chrome_surfaces"), /\(self\.chrome_transaction \|\| self\.chrome_surfaces\.is_bound\(\)\)\s*&& self\.deferred_present_ready\.is_some\(\)/);
-  assert.match(submit, /let chrome = matches!\(frame, TransactionFrame::Chrome\(_\)\);[\s\S]*?if chrome \{\s*command_buffer\.addCompletedHandler\([\s\S]*?else \{\s*command_buffer\.addScheduledHandler\([\s\S]*?command_buffer\.commit\(\);[\s\S]*?if handoff\.wait_for_ready\(wait\) \{\s*set_layer_opacity\([^;]*;\s*self\.chrome_surfaces\.present_frame\(frame\);/);
-  assert.match(submit, /transaction_schedule_wait\(\s*self\.deferred_present_ready\.is_some\(\),\s*chrome,\s*self\.display_refresh_interval,?\s*\);\s*if handoff\.wait_for_ready\(wait\)/, "use the same frame kind for readiness and the main-thread wait budget");
+  assert.match(submit, /let chrome = matches!\(frame, TransactionFrame::Chrome\(_\)\);[\s\S]*?if chrome \{\s*command_buffer\.addCompletedHandler\([\s\S]*?else \{\s*command_buffer\.addScheduledHandler\([\s\S]*?command_buffer\.commit\(\);[\s\S]*?if !defer_chrome && handoff\.wait_for_ready\(wait\) \{\s*set_layer_opacity\([^;]*;\s*self\.chrome_surfaces\.present_frame\(frame\);/);
+  assert.match(submit, /transaction_schedule_wait\(\s*self\.deferred_present_ready\.is_some\(\),\s*chrome,\s*self\.display_refresh_interval,?\s*\);\s*let defer_chrome = chrome && wait\.is_zero\(\);\s*let handoff = Arc::new\(TransactionHandoff::new\(defer_chrome\)\)/, "use the same frame kind for readiness and the main-thread wait budget");
   assert.match(body(metal, "wait_for_ready"), /while !timeout\.is_zero\(\) && \*state == HandoffState::Waiting/, "a zero budget must hand off without entering a condition wait");
   assert.match(body(metal, "transaction_schedule_wait"), /transaction_wait::budget\(deferred, chrome, refresh_interval, wait_override\)/);
-  assert.match(body("third_party/gpui/gpui_apple/src/metal_renderer/transaction_wait.rs", "budget"), /else if chrome \{\s*Duration::ZERO\s*\}/, "standard refresh chrome must defer GPU completion without the queue scheduling wait");
+  assert.match(body("third_party/gpui/gpui_apple/src/metal_renderer/transaction_wait.rs", "budget"), /else if chrome \{\s*Duration::ZERO\s*\} else if !is_standard_refresh_interval/, "all deferred chrome must defer GPU completion without the queue scheduling wait");
   assert.match(submit, /DeferredPresent \{\s*chrome_surfaces: self\.chrome_surfaces\.clone\(\),\s*frame,/);
   assert.match(body(metal, "present"), /self\.chrome_surfaces\.present_frame\(self\.frame\)/);
   assert.match(body(metal, "allocate"), /IOSurfaceRef::new\([\s\S]*?newTextureWithDescriptor_iosurface_plane\(/);
@@ -1352,6 +1352,38 @@ test("GPUI text caches bound raster keys, idle wrappers and character widths", (
   assert.match(text, /wrapper_pool:\s*Mutex<TextCache<FontIdWithSize,\s*Option<CharWidthCache>,\s*MAX_WRAPPER_SIZES>>/);
   assert.match(wrapper, /other:\s*TextCache<char,\s*Pixels,\s*\w+>/);
   assert.doesNotMatch(text, /self\.order\.remove\(0\)/);
+});
+
+test("Apple text keeps every UI font style in a sixteen-slot move-to-front thread cache", () => {
+  const tables = production(read("third_party/gpui/gpui_apple/src/fast/ascii_tables.rs"));
+  const slots = Number(/const TLS_ASCII_TABLE_SLOTS:\s*usize\s*=\s*(\d+)\s*;/.exec(tables)?.[1]);
+  assert.ok(slots >= 16, `TLS_ASCII_TABLE_SLOTS is ${slots}; Ardia draws at least eight font styles at once, and fewer than sixteen slots sends text runs back to the shared table lock`);
+  const hit = rustFns(tables).find((fn) => fn.name === "hit")?.body ?? "";
+  assert.match(hit, /self\.promote\(at\)/, "a cache hit must move its table to the most recent slot");
+  const text = production(read("third_party/gpui/gpui_apple/src/text_system.rs"));
+  assert.match(text, /static TLS_ASCII_TABLES:\s*RefCell<\s*MruSlots<[^;]*?,\s*TLS_ASCII_TABLE_SLOTS\s*>,?\s*>/);
+  assert.doesNotMatch(text, /entries\.remove\(0\)|entries\.push\(/, "evicting the oldest insert ignores hits; go through MruSlots");
+});
+
+test("Apple glyph rasterization releases the text system lock before CoreGraphics draws", () => {
+  const text = production(read("third_party/gpui/gpui_apple/src/text_system.rs"));
+  const entry = rustFns(text).find((fn) => fn.name === "rasterize_glyph" && /&self/.test(fn.body.split("{")[0]))?.body ?? "";
+  assert.match(entry, /let font = self\.0\.read\(\)\.raster_font\([^;]*\);\s*AppleTextSystemState::rasterize_glyph\(&font,/, "take the kept CTFont under the read guard and drop the guard before drawing");
+  assert.doesNotMatch(text, /\.read\(\)\s*\.rasterize_glyph\(/, "a read guard held across CGContext drawing stalls every font load behind glyph rasterization");
+  const raster = rustFns(text).find((fn) => fn.name === "rasterize_glyph" && /font: &CTFont/.test(fn.body))?.body ?? "";
+  assert.match(raster, /\bfont\.draw_glyphs\(/);
+  assert.doesNotMatch(raster, /\bself\b|synthetic_italic::sized\(/, "the rasterizer must draw with the kept font and never reach back into the locked state");
+});
+
+test("the software window backdrop rasterizes a small fixed grid and batches few swipe rasters", () => {
+  const fallback = production(read("crates/ardia-ui/src/window/backdrop_fallback.rs"));
+  const backdrop = production(read("crates/ardia-ui/src/window/backdrop.rs"));
+  const longSide = Number(/const RASTER_LONG_SIDE:\s*f32\s*=\s*([\d.]+)\s*;/.exec(fallback)?.[1]);
+  const retired = Number(/const SWIPE_RASTER_LIMIT:\s*usize\s*=\s*(\d+)\s*;/.exec(backdrop)?.[1]);
+  assert.ok(longSide > 0 && longSide <= 128, `RASTER_LONG_SIDE is ${longSide}; the GPU stretches the backdrop, so the CPU raster must stay a small grid, never the window's size`);
+  assert.ok(retired > 0 && retired <= 32, `SWIPE_RASTER_LIMIT is ${retired}; retired swipe rasters must drain in small batches`);
+  const raster = rustFns(fallback).find((fn) => fn.name === "raster")?.body ?? "";
+  assert.match(raster, /Self::raster_size\(size\)/, "size the backdrop raster from raster_size, not from the viewport");
 });
 
 const clockFreeGestures = ["third_party/gpui/gpui/src/gestures.rs"];
@@ -5175,4 +5207,40 @@ test("perf_memory's CPU share and perf_launch's marks come from one shared build
   }
   const start = functionBody(production(read("crates/ardia-app-host/src/platform.rs")), "start") ?? "";
   assert.match(start, /^\{\s*ardia_app::telemetry_events::mark_main_entry\(\);/, "the Linux and Windows entry records main before any other app work, as boot::run does on macOS");
+});
+
+function checkProfiledLaunches(source) {
+  const body = (path, name) => {
+    const code = functionBody(production(source(path)), name);
+    assert.ok(code, `${path} needs ${name}`);
+    return code;
+  };
+  for (const [path, name] of [[`${app}/boot.rs`, "launch"], [`${app}/hosted_desktop/mod.rs`, "start"]]) {
+    assert.match(body(path, name), /\bprofiling::start\s*\(/, `${path}::${name} must start profiling, or that launch never sends app_freeze or perf_gpui (#12391)`);
+  }
+  const turn = /main_loop::main_loop_turn\s*\(/;
+  assert.match(body("third_party/gpui/gpui_linux/src/linux/platform.rs", "dispatch_attached"), turn, "an attached Linux dispatch must be a main-loop turn for the freeze watcher");
+  assert.match(production(source("third_party/gpui/gpui_linux/src/linux/wayland/client.rs")), /\.set_display_dispatch\(Some\(main_loop_turn_around\(/, "the host's direct Wayland display dispatch must be a main-loop turn");
+  assert.match(body("third_party/gpui/gpui_linux/src/linux/wayland/client.rs", "main_loop_turn_around"), turn, "main_loop_turn_around must take a main-loop turn");
+  for (const path of ["third_party/gpui/gpui_windows/src/platform.rs", "third_party/gpui/gpui_windows/src/window.rs"]) {
+    assert.match(body(path, "window_procedure"), turn, `${path}::window_procedure must be a main-loop turn, including the messages a native modal loop runs`);
+  }
+  assert.match(body("third_party/gpui/gpui_windows/src/platform.rs", "pre_translate_message"), turn, "a key the attached Windows app handles before DispatchMessage must still be a main-loop turn");
+  assert.match(body("third_party/gpui/gpui_windows/src/platform.rs", "run"), turn, "each message the Windows run loop dispatches must be a main-loop turn");
+  const events = "third_party/gpui/gpui_windows/src/events.rs";
+  assert.match(body(events, "handle_size_move_loop"), /main_loop::modal_loop_entered\s*\(/, "entering a native size/move or menu loop must hand turn accounting to the messages it runs");
+  assert.match(body(events, "handle_size_move_loop_exit"), /main_loop::modal_loop_exited\s*\(/, "leaving a native modal loop must restore the turns outside it");
+}
+
+test("every desktop launch starts profiling and attached loops report their turns", () => {
+  checkProfiledLaunches(read);
+  assert.throws(() => checkProfiledLaunches((path) => path === `${app}/hosted_desktop/mod.rs`
+    ? read(path).replace(/crate::profiling::start\(&config\.data_dir\);/, "")
+    : read(path)), assert.AssertionError);
+  assert.throws(() => checkProfiledLaunches((path) => path === "third_party/gpui/gpui_windows/src/events.rs"
+    ? read(path).replace("gpui::main_loop::modal_loop_entered();", "gpui::main_loop::main_loop_waiting();")
+    : read(path)), assert.AssertionError);
+  assert.throws(() => checkProfiledLaunches((path) => path === "third_party/gpui/gpui_linux/src/linux/wayland/client.rs"
+    ? read(path).replace("set_display_dispatch(Some(main_loop_turn_around(", "set_display_dispatch(Some(Box::new(")
+    : read(path)), assert.AssertionError);
 });

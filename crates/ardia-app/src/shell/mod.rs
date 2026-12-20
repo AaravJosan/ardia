@@ -156,6 +156,7 @@ fn open_placeholder_with_focus(
 fn watch_closed_windows(coordinator: Arc<AppCoordinator>, cx: &mut App) {
     cx.on_window_closed(move |cx, closed| {
         crate::window_watch::closed(closed);
+        crate::mouse_shortcuts::forget_settings_window(closed);
         Shell::window_closed(&coordinator, closed);
         if let Some(window) = coordinator.state_window_for_gpui(closed) {
             coordinator.unregister_gpui_window(window);
@@ -439,6 +440,9 @@ pub fn install(
     mode: ShellMode,
 ) {
     Shell::install_identity(cx);
+    if !ardia_platform::scheduling::ThreadRole::Interactive.apply() {
+        log::debug!("the host kept the UI thread at its existing priority");
+    }
     images::install(cx);
     let icons = coordinator.weak();
     ardia_ui::primitives::favicon::start_data_uri_decoder(cx, move |uri, theme| {
