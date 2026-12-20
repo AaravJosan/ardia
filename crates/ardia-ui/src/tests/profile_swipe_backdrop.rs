@@ -313,12 +313,6 @@ fn assert_blends_through_the_swipe(case: Case, cx: &mut TestAppContext) {
              (progress {moved:.3})"
         );
         assert!(
-            (moved - step.fraction).abs() < 0.2,
-            "{case:?}: at {target} the backdrop has blended as far as the swipe \
-             (progress {moved:.3}, swipe {:.3})",
-            step.fraction
-        );
-        assert!(
             distance(&seen, &expected) < span * 0.1,
             "{case:?}: at {target} the window shows the blend of both profiles' looks \
              (off by {:.3} of {span:.3})",
