@@ -872,6 +872,10 @@ pub const ROWS: &[Row] = &[
         .says("Off, it shows only the domain.")
         .keys("hover hover card popup url address link domain full url path")
         .when(When::TabHoverMenu, "Turn on Show tab hover menu to use this"),
+    row("tabs.showPagePreviewInTabHoverMenu", Tabs, "Tabs and Top Apps", "Show page preview in tab hover menu", Toggle("showPagePreviewInTabHoverMenu"))
+        .says("A small picture of the page from when you last had it open.")
+        .keys("hover hover card popup preview picture thumbnail screenshot image")
+        .when(When::TabHoverMenu, "Turn on Show tab hover menu to use this"),
     row("tabs.autoPictureInPicture", Tabs, "Media", "Automatic Picture in Picture", Toggle("autoPictureInPicture"))
         .says("Videos and calls pop out when you switch tabs or leave the window.")
         .keys("pip video floating mini player"),

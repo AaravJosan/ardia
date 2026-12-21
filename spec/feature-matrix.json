@@ -823,6 +823,11 @@
       "iphone": "desktop-only:desktop-pointer-and-keyboard-ux",
       "android": "desktop-only:desktop-pointer-and-keyboard-ux"
     },
+    "showPagePreviewInTabHoverMenu": {
+      "desktop": "implemented",
+      "iphone": "desktop-only:desktop-pointer-and-keyboard-ux",
+      "android": "desktop-only:desktop-pointer-and-keyboard-ux"
+    },
     "showProfileDots": {
       "desktop": "implemented",
       "iphone": "desktop-only:desktop-sidebar-and-toolbar-layout",

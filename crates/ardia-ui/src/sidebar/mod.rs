@@ -16,6 +16,7 @@ pub mod group_list;
 pub mod header;
 pub mod header_room;
 pub mod hover_card;
+pub(crate) mod hover_preview;
 pub mod icon_picker;
 pub mod list_motion;
 pub mod live_folders;

@@ -1332,6 +1332,7 @@ pub fn tab_card(c: &Chrome, tab: &Tab) -> AnyElement {
         c.p,
     )
     .body()
+    .children(super::hover_preview::preview_of(c, tab))
     .child(action_row(actions(c, tab)))
     .into_any_element()
 }
