@@ -151,3 +151,64 @@ fn previews_are_off_until_chosen_and_never_ask_for_a_picture(cx: &mut TestAppCon
     assert!(browser.visual(cx).debug_bounds(PREVIEW).is_none());
     assert!(!browser.host.wanted_pictures().contains(&tab));
 }
+
+fn rest_on_strip(browser: &Browser, cx: &mut TestAppContext, tab: &TabId) {
+    let selector: &'static str = Box::leak(format!("strip-tab:{}", tab.as_str()).into_boxed_str());
+    let chip = browser.drawn(cx, selector);
+    let mut visual = browser.visual(cx);
+    visual.simulate_mouse_move(chip.center(), None, Modifiers::none());
+    visual.run_until_parked();
+    visual.simulate_mouse_move(
+        chip.center() + point(px(1.), px(0.)),
+        None,
+        Modifiers::none(),
+    );
+    for _ in 0..200 {
+        visual.executor().advance_clock(Duration::from_millis(10));
+        visual.run_until_parked();
+        if visual.debug_bounds("strip-hover-card").is_some() {
+            visual.executor().advance_clock(Duration::from_millis(400));
+            visual.run_until_parked();
+            return;
+        }
+    }
+    panic!("the strip card shows once the pointer rests");
+}
+
+fn strip_with_previews(cx: &mut TestAppContext) -> (Browser, TabId) {
+    let browser = open_with_previews(cx);
+    let first = browser.active();
+    let tab = browser.new_tab(cx, "https://example.org/");
+    browser.act(cx, ardia_state::Action::ActivateTab { tab: first });
+    browser.keys(cx, "shift-cmd-s");
+    (browser, tab)
+}
+
+#[gpui::test]
+fn the_strip_card_shows_the_picture_inside_the_card(cx: &mut TestAppContext) {
+    let (browser, tab) = strip_with_previews(cx);
+    browser.host.set_tab_picture(&tab, picture());
+    rest_on_strip(&browser, cx, &tab);
+    let mut visual = browser.visual(cx);
+    let card = visual.debug_bounds("strip-hover-card").expect("card");
+    let preview = visual
+        .debug_bounds(PREVIEW)
+        .expect("the strip card shows the cached picture");
+    assert!(preview.left() > card.left() && preview.right() < card.right());
+    assert!(preview.top() > card.top() && preview.bottom() < card.bottom());
+}
+
+#[gpui::test]
+fn a_picture_that_arrives_late_appears_on_the_open_strip_card(cx: &mut TestAppContext) {
+    let (browser, tab) = strip_with_previews(cx);
+    rest_on_strip(&browser, cx, &tab);
+    assert!(browser.host.wanted_pictures().contains(&tab));
+    assert!(browser.visual(cx).debug_bounds(PREVIEW).is_none());
+
+    browser.host.set_tab_picture(&tab, picture());
+    cx.run_until_parked();
+    assert!(
+        browser.visual(cx).debug_bounds(PREVIEW).is_some(),
+        "the open strip card redraws when its picture is ready"
+    );
+}

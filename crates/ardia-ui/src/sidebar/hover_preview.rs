@@ -7,7 +7,7 @@ use gpui::{AnyElement, ImageSource, ObjectFit, Window, div, img, prelude::*};
 
 use crate::host_data::HostTopics;
 use crate::scale::px;
-use crate::sidebar::{hover_card, row_look};
+use crate::sidebar::{hover_card, row_look, strip_hover};
 use crate::window::chrome::Chrome;
 
 const PREVIEW_HEIGHT: f32 = 135.0;
@@ -20,7 +20,8 @@ pub(crate) fn redraw_for_picture(
 ) {
     if topics.contains(HostTopics::PICTURES)
         && state.settings.show_page_preview_in_tab_hover_menu
-        && hover_card::shown_tab(window_id.as_str()).is_some()
+        && (hover_card::shown_tab(window_id.as_str()).is_some()
+            || strip_hover::shown_tab(window_id.as_str()).is_some())
     {
         window.refresh();
     }

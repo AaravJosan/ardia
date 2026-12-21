@@ -474,7 +474,8 @@ pub fn overlay(c: &Chrome, strip_bottom: f32) -> Option<AnyElement> {
         c.state.settings.show_full_url_in_tab_hover_menu,
         c.p,
     )
-    .body();
+    .body()
+    .children(crate::sidebar::hover_preview::preview_of(c, tab));
     let panel_frame = crate::sidebar::peek_backdrop::measured_panel(
         with(key, |s| s.card),
         [left, top],
