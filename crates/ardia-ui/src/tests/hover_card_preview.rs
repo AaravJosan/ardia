@@ -57,7 +57,7 @@ fn a_picture_that_arrives_late_appears_on_the_open_card(cx: &mut TestAppContext)
     let tab = browser.new_tab(cx, "https://example.org/");
     browser.new_tab(cx, "https://example.net/");
     rest_on(&browser, cx, &tab);
-    assert!(browser.host.wanted_pictures().contains(&tab));
+    assert!(browser.host.wanted_saved_pictures().contains(&tab));
     assert!(browser.visual(cx).debug_bounds(PREVIEW).is_none());
 
     browser.host.set_tab_picture(&tab, picture());
@@ -149,7 +149,7 @@ fn previews_are_off_until_chosen_and_never_ask_for_a_picture(cx: &mut TestAppCon
     browser.host.set_tab_picture(&tab, picture());
     rest_on(&browser, cx, &tab);
     assert!(browser.visual(cx).debug_bounds(PREVIEW).is_none());
-    assert!(!browser.host.wanted_pictures().contains(&tab));
+    assert!(!browser.host.wanted_saved_pictures().contains(&tab));
 }
 
 fn rest_on_strip(browser: &Browser, cx: &mut TestAppContext, tab: &TabId) {
@@ -202,7 +202,7 @@ fn the_strip_card_shows_the_picture_inside_the_card(cx: &mut TestAppContext) {
 fn a_picture_that_arrives_late_appears_on_the_open_strip_card(cx: &mut TestAppContext) {
     let (browser, tab) = strip_with_previews(cx);
     rest_on_strip(&browser, cx, &tab);
-    assert!(browser.host.wanted_pictures().contains(&tab));
+    assert!(browser.host.wanted_saved_pictures().contains(&tab));
     assert!(browser.visual(cx).debug_bounds(PREVIEW).is_none());
 
     browser.host.set_tab_picture(&tab, picture());
@@ -211,4 +211,65 @@ fn a_picture_that_arrives_late_appears_on_the_open_strip_card(cx: &mut TestAppCo
         browser.visual(cx).debug_bounds(PREVIEW).is_some(),
         "the open strip card redraws when its picture is ready"
     );
+}
+
+#[gpui::test]
+fn hovering_only_reads_saved_pictures(cx: &mut TestAppContext) {
+    let browser = open_with_previews(cx);
+    let tab = browser.new_tab(cx, "https://example.org/");
+    browser.new_tab(cx, "https://example.net/");
+    browser.host.set_tab_picture(&tab, picture());
+    rest_on(&browser, cx, &tab);
+    assert!(browser.visual(cx).debug_bounds(PREVIEW).is_some());
+    assert!(!browser.host.wanted_pictures().contains(&tab));
+
+    let (browser, tab) = strip_with_previews(cx);
+    browser.host.set_tab_picture(&tab, picture());
+    rest_on_strip(&browser, cx, &tab);
+    assert!(browser.visual(cx).debug_bounds(PREVIEW).is_some());
+    assert!(!browser.host.wanted_pictures().contains(&tab));
+}
+
+fn set(browser: &Browser, cx: &mut TestAppContext, patch: ardia_state::settings::SettingsPatch) {
+    browser.act(
+        cx,
+        ardia_state::Action::UpdateSettings {
+            patch,
+            from_sync: false,
+        },
+    );
+}
+
+#[gpui::test]
+fn previews_save_pictures_in_every_switcher_view(cx: &mut TestAppContext) {
+    for view in ["compactList", "none", "thumbnails"] {
+        let browser = open_with_previews(cx);
+        set(
+            &browser,
+            cx,
+            ardia_state::settings::SettingsPatch::new().set("tabSwitcherView", view),
+        );
+        let tab = browser.new_tab(cx, "https://example.org/");
+        cx.executor()
+            .advance_clock(crate::sidebar::tab_switcher::PICTURE_SETTLE);
+        cx.run_until_parked();
+        assert!(browser.host.remembered_pictures().contains(&tab), "{view}");
+    }
+}
+
+#[gpui::test]
+fn previews_save_nothing_while_the_hover_menu_is_off(cx: &mut TestAppContext) {
+    let browser = open_with_previews(cx);
+    set(
+        &browser,
+        cx,
+        ardia_state::settings::SettingsPatch::new()
+            .set("tabSwitcherView", "none")
+            .set("showTabHoverMenu", false),
+    );
+    browser.new_tab(cx, "https://example.org/");
+    cx.executor()
+        .advance_clock(crate::sidebar::tab_switcher::PICTURE_SETTLE);
+    cx.run_until_parked();
+    assert!(browser.host.remembered_pictures().is_empty());
 }

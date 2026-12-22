@@ -358,6 +358,7 @@ struct Recorded {
     tab_pictures: HashMap<TabId, Arc<gpui::RenderImage>>,
     retired_tab_pictures: Vec<Arc<gpui::RenderImage>>,
     wanted_pictures: Vec<TabId>,
+    wanted_saved_pictures: Vec<TabId>,
     media_access: HashMap<TabId, crate::host_data::MediaCapture>,
     media_pips: HashSet<TabId>,
     remembered_pictures: Vec<TabId>,
@@ -550,6 +551,10 @@ impl MockUiHost {
 
     pub fn wanted_pictures(&self) -> Vec<TabId> {
         self.recorded.lock().wanted_pictures.clone()
+    }
+
+    pub fn wanted_saved_pictures(&self) -> Vec<TabId> {
+        self.recorded.lock().wanted_saved_pictures.clone()
     }
 
     fn retire_closed_tab_pictures(&self) {
@@ -1423,6 +1428,12 @@ impl UiHost for MockUiHost {
     fn tab_picture(&self, tab_id: &TabId) -> Option<Arc<gpui::RenderImage>> {
         let mut recorded = self.recorded.lock();
         recorded.wanted_pictures.push(tab_id.clone());
+        recorded.tab_pictures.get(tab_id).cloned()
+    }
+
+    fn saved_tab_picture(&self, tab_id: &TabId) -> Option<Arc<gpui::RenderImage>> {
+        let mut recorded = self.recorded.lock();
+        recorded.wanted_saved_pictures.push(tab_id.clone());
         recorded.tab_pictures.get(tab_id).cloned()
     }
 

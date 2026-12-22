@@ -19,7 +19,7 @@ pub(crate) fn redraw_for_picture(
     window: &mut Window,
 ) {
     if topics.contains(HostTopics::PICTURES)
-        && state.settings.show_page_preview_in_tab_hover_menu
+        && state.settings.previews_pages_on_tab_hover()
         && (hover_card::shown_tab(window_id.as_str()).is_some()
             || strip_hover::shown_tab(window_id.as_str()).is_some())
     {
@@ -42,14 +42,14 @@ fn preview_allowed(tab: &Tab, window_kind: WindowKind, is_active: bool) -> bool 
 }
 
 pub(super) fn preview_of(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
-    if !c.state.settings.show_page_preview_in_tab_hover_menu {
+    if !c.state.settings.previews_pages_on_tab_hover() {
         return None;
     }
     let window_kind = c.state.window(c.window.id.as_str())?.kind;
     if !preview_allowed(tab, window_kind, c.is_active(&tab.id)) {
         return None;
     }
-    let picture = c.host.tab_picture(&tab.id)?;
+    let picture = c.host.saved_tab_picture(&tab.id)?;
     let corner = (radius::card() - 4.0).max(6.0);
     Some(
         div()

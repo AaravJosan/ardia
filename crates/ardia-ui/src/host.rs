@@ -987,6 +987,10 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
+    fn saved_tab_picture(&self, _tab_id: &TabId) -> Option<Arc<gpui::RenderImage>> {
+        None
+    }
+
     fn remember_tab_picture(&self, _tab_id: &TabId) {}
 
     fn settle_tab_picture(&self, tab_id: &TabId) {

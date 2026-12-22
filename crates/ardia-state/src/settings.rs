@@ -82,6 +82,10 @@ impl Settings {
             (true, false) => OnLaunch::KeepWindowsAndTabs,
         }
     }
+
+    pub const fn previews_pages_on_tab_hover(&self) -> bool {
+        self.show_tab_hover_menu && self.show_page_preview_in_tab_hover_menu
+    }
 }
 
 impl SleepUnusedTabsAfter {
