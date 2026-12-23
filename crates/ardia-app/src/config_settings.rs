@@ -297,10 +297,7 @@ pub fn checked(
             .into_iter()
             .map(|e| e.id)
             .collect();
-            if !value
-                .as_str()
-                .is_some_and(|v| engines.iter().any(|e| e == v))
-            {
+            if !engines.iter().any(|engine| value == engine) {
                 out.problems.push(format!(
                     "{label}: searchEngine must name an existing engine ({})",
                     listed(&engines)

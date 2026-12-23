@@ -8,7 +8,7 @@ use gpui::{AnyElement, ImageSource, ObjectFit, Window, div, img, prelude::*};
 use crate::host_data::HostTopics;
 use crate::scale::px;
 use crate::sidebar::{hover_card, row_look, strip_hover};
-use crate::window::chrome::Chrome;
+use crate::window::chrome::{Chrome, TabHoverCard};
 
 const PREVIEW_HEIGHT: f32 = 135.0;
 
@@ -41,7 +41,19 @@ fn preview_allowed(tab: &Tab, window_kind: WindowKind, is_active: bool) -> bool 
     !(url.starts_with("ardia:") || url.starts_with("chrome:") || url.starts_with("about:"))
 }
 
-pub(super) fn preview_of(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
+pub(super) fn card_body(c: &Chrome, tab: &Tab, icon_side: f32) -> gpui::Div {
+    TabHoverCard::new(
+        tab,
+        c.favicon(tab),
+        icon_side,
+        c.state.settings.show_full_url_in_tab_hover_menu,
+        c.p,
+    )
+    .body()
+    .children(preview_of(c, tab))
+}
+
+fn preview_of(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
     if !c.state.settings.previews_pages_on_tab_hover() {
         return None;
     }
