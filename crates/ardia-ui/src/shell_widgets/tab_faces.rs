@@ -400,7 +400,6 @@ impl NativeWidget for TabRowWidget {
                             div()
                                 .flex_none()
                                 .ml(px(crate::primitives::unread::UNREAD_INLINE_GAP))
-                                .mr(px(row_look::unread_trailing(unread)))
                                 .child(unread_count(unread, Some(ink), look.p.dark)),
                         )
                     }),

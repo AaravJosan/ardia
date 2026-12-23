@@ -33,6 +33,9 @@ pub const TILE_PILL: PillSize = PillSize {
     text: 9.0,
 };
 
+pub const ROW_PILL_TRAILING: f32 =
+    (ardia_theme::tokens::icon_button::S.box_size - ROW_PILL.height) / 2.0;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UnreadInk {
     pub row_fill: Hsla,
@@ -68,7 +71,7 @@ pub fn row_unread_width(unread: &Unread) -> f32 {
         Unread::Dot => UNREAD_DOT,
         Unread::Count(label) => {
             let glyphs = label.chars().count().max(1) as f32;
-            (glyphs * 7.2 + ROW_PILL.pad_x * 2.0).max(ROW_PILL.height)
+            (glyphs * 7.2 + ROW_PILL.pad_x * 2.0).max(ROW_PILL.height) + ROW_PILL_TRAILING
         }
     }
 }
@@ -98,6 +101,10 @@ pub fn unread_dot(row_ink: Option<Hsla>, dark: bool) -> gpui::Div {
 }
 
 pub fn unread_count(unread: &Unread, row_ink: Option<Hsla>, dark: bool) -> AnyElement {
+    let trailing = match unread {
+        Unread::Dot => 0.0,
+        Unread::Count(_) => ROW_PILL_TRAILING,
+    };
     let badge = match unread {
         Unread::Dot => unread_dot(row_ink, dark),
         Unread::Count(label) => {
@@ -107,6 +114,7 @@ pub fn unread_count(unread: &Unread, row_ink: Option<Hsla>, dark: bool) -> AnyEl
     };
     div()
         .flex_none()
+        .mr(px(trailing))
         .debug_selector(|| "row-unread".into())
         .child(badge)
         .into_any_element()
