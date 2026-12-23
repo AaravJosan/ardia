@@ -1411,6 +1411,62 @@ if (ARGS.includes("--expired")) {
       rmSync(sparse, { recursive: true, force: true });
     }
   });
+  test("iPhone settings are written through LiveSettings, because UserDefaults hides them from the Rust settings (#14812)", () => {
+    const allowed = new Set([
+      "ArdiaRuntime/Sources/ArdiaRuntime/CustomFilterLists.swift",
+      "ArdiaRuntime/Sources/ArdiaRuntime/DefaultBrowserStatus.swift",
+      "ArdiaRuntime/Sources/ArdiaRuntime/LiveSettings.swift",
+      "ArdiaRuntime/Sources/ArdiaRuntime/NightShade.swift",
+      "ArdiaRuntime/Sources/ArdiaRuntime/SettingsBridge.swift",
+      "ArdiaRuntime/Sources/ArdiaRuntime/TranslationPreferences.swift",
+      "ArdiaUI/Sources/ArdiaBrowsing/Reader/ReaderView.swift",
+      "ArdiaUI/Sources/ArdiaIntegration/Focus/SpaceFocus.swift",
+      "ArdiaUI/Sources/ArdiaPageMenu/Model/PageMenuTile.swift",
+      "ArdiaUI/Sources/ArdiaShell/Core/SiteStore.swift",
+      "ArdiaUI/Sources/ArdiaShell/Links/AirTrafficStore.swift",
+      "ArdiaUI/Sources/ArdiaSystem/Notifications/NotificationPreferences.swift",
+      "ArdiaUI/Sources/ArdiaSystem/Share/ShareRecentsStore.swift",
+      "ArdiaUI/Sources/ArdiaSystem/Spotlight/SpotlightFingerprints.swift",
+    ].map((path) => `apps/iphone/${path}`));
+    const ownArguments = (code, start) => {
+      let own = "";
+      for (let at = start, depth = 1; at < code.length && depth; at++) {
+        if (code[at] === ")") depth--;
+        if (depth === 1) own += code[at];
+        if (code[at] === "(") depth++;
+      }
+      return own;
+    };
+    const writes = (text) => {
+      const { code } = scanFile(text, "swift");
+      let calls = code;
+      for (let before = ""; before !== calls; ) [before, calls] = [calls, calls.replace(/\((?:[^()]|\(\))+\)/g, "()")];
+      return /@AppStorage\b|[dD]efaults\b(?:\(\))?(?:\s*[?!]?\.\w+(?:\(\))?)*?\s*[?!]?\.setValue\(/.test(calls) || [...code.matchAll(/\.set\(/g)].some((call) => /\bforKey:/.test(ownArguments(code, call.index + call[0].length)));
+    };
+    for (const text of [
+      "UserDefaults.standard.set(isOn, forKey: Self.onKey)",
+      "defaults.set(\n  Double(max(a, 1)),\n  forKey: key)",
+      "UserDefaults.standard.setValue(true, forKey: key)",
+      "UserDefaults.standard\n  .setValue(true, forKey: key)",
+      "UserDefaults(suiteName: suite)?.setValue(true, forKey: key)",
+      "UserDefaults(suiteName: name(of: makeSuite()))?.setValue(true, forKey: key)",
+      "store.set(transform(clamp(value())), forKey: key)",
+      '@AppStorage("reader.step") private var step = 1',
+    ]) assert.ok(writes(text), text);
+    for (const text of [
+      "offset.set(0)\nlet on = defaults.bool(forKey: key)",
+      "settings.set(key: .talkToMe, value: .bool(true))",
+      "defaults.removeObject(forKey: key)",
+      'setValue(1, forKey: "viewScale")',
+      "offset.set(defaults.double(forKey: key))",
+      "let on = defaults.bool(forKey: key)\nview.setValue(on, forKey: name)",
+      "// Use LiveSettings instead of @AppStorage.\nstruct Empty {}",
+      'let tip = "UserDefaults.standard.set(true, forKey: key)"',
+    ]) assert.ok(!writes(text), text);
+    const files = spawnSync("git", ["-C", REPO, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "apps/iphone/*.swift"], { encoding: "utf8" }).stdout.split("\0").filter((path) => path && !path.includes("/Tests/") && existsSync(REPO + path));
+    assert.ok(files.length > 100);
+    assert.deepEqual(files.filter((path) => !allowed.has(path) && writes(readFileSync(REPO + path, "utf8"))), [], "add the setting to SettingsKey and keep it in LiveSettings");
+  });
   test("the flags spec/cli.md says the Linux ardia launcher hands to the CLI are the ones it hands over", () => {
     const spec = readFileSync(REPO + "spec/cli.md", "utf8").replace(/\s+/g, " ");
     const sentence = spec.match(/The command answers its own flags (.*?), alone or after shared options/);

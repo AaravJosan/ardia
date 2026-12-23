@@ -148,6 +148,7 @@ public final class LiveServices {
     web.summarizer = OnDeviceSummarizer(isEnabled: { [weak settings] in
       settings?.bool(.pageSummaries) ?? UserDefaults.standard.bool(forKey: OnDeviceSummarizer.enabledKey)
     })
+    TalkToMe.preferences = settings
     web.background = SystemBackgroundWork()
     web.prewarm()
     web.blocker.source = rules
