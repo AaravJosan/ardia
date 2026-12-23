@@ -132,6 +132,8 @@ Storage
   `sync.expo-handled` and `retire.json`, but a pairing that works is kept as it is and they are read again at the next
   launch. When `sync.json` shows the old pairing is lost, an unreadable `retire.json` doesn't hold that up: it is left as
   it is, and the next launch adds the old device ids unless sync was connected again before that.
+- Password filling follows the same rule (`EnclavePresenceKeys.problem`): only a key or sealed phrase that can never work
+  again is `keyLost`, which tells people to connect again. An unknown error is `failed`, so the next fill tries again.
 - A locked store waits for protected data. A damaged store is set aside once (`CoreClient.setAsideAndReopen`) and
   reopened; a second failure shows a message. A store written by a newer Ardia fails with its own message.
 
