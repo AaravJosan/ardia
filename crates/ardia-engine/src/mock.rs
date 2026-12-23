@@ -160,6 +160,9 @@ struct MockState {
     opening_tabs: HashMap<EngineTabId, (i32, Vec<EngineEvent>)>,
     defer_component_loads: bool,
     component_loads: Vec<HeldComponentLoad>,
+    failing_component_loads: usize,
+    component_loads_asked: HashMap<EngineProfileId, usize>,
+    extensions_at_open: HashMap<EngineTabId, usize>,
     navigations: navigation::MockNavigations,
     offers: HashMap<String, (TabOffer, EngineProfileId)>,
 }
@@ -273,6 +276,8 @@ impl MockState {
             });
         }
         self.note_request(profile, url);
+        let extensions = (self.profiles.get(&profile)).map_or(0, |entry| entry.extensions.len());
+        self.extensions_at_open.insert(id, extensions);
         self.tabs.insert(id, tab);
         if let Some(entry) = self.windows.get_mut(&window) {
             entry.tabs.push(id);
@@ -742,6 +747,14 @@ impl MockBrowserEngine {
         if path.is_empty() {
             return Ok(None);
         }
+        *state.component_loads_asked.entry(profile).or_default() += 1;
+        if state.failing_component_loads > 0 {
+            state.failing_component_loads -= 1;
+            return Err(EngineError::Service {
+                service: "profile.op".into(),
+                message: "refused".into(),
+            });
+        }
         let id: String = path.bytes().fold(String::from("mock"), |mut id, b| {
             id.push(char::from(b'a' + b % 16));
             id
@@ -754,6 +767,21 @@ impl MockBrowserEngine {
             .extensions
             .insert(id.clone(), path.to_owned());
         Ok(Some(id))
+    }
+
+    pub fn fail_component_loads(&self, count: usize) {
+        self.state.lock().failing_component_loads = count;
+    }
+
+    pub fn component_loads_asked(&self, profile: EngineProfileId) -> usize {
+        let state = self.state.lock();
+        (state.component_loads_asked.get(&profile))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub fn extensions_at_open(&self, tab: EngineTabId) -> Option<usize> {
+        self.state.lock().extensions_at_open.get(&tab).copied()
     }
 
     pub fn defer_component_loads(&self, deferred: bool) {

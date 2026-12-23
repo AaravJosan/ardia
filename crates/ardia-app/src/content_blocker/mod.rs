@@ -46,6 +46,17 @@ pub const SETTLE_AFTER_LAUNCH: Duration = Duration::from_millis(1500);
 pub const INHERIT_FOR: Duration = Duration::from_secs(180);
 pub const PAGE_LOAD_LIMIT: Duration = Duration::from_secs(10);
 pub const NAVIGATION_HOLD_FOR: Duration = Duration::from_secs(10);
+const START_AGAIN_AFTER: [Duration; 3] = [
+    Duration::from_millis(250),
+    Duration::from_secs(1),
+    Duration::from_secs(4),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BlockerStart {
+    number: u64,
+    asked_at: Instant,
+}
 
 type ProfileLock = Arc<futures::lock::Mutex<()>>;
 
@@ -67,6 +78,9 @@ enum ExtensionLookup {
 pub struct BlockerBook {
     extension: ExtensionLookup,
     loaded: HashMap<EngineProfileId, String>,
+    starting: HashMap<EngineProfileId, BlockerStart>,
+    starts: u64,
+    missed_starts: HashMap<EngineProfileId, u32>,
     pages: HashMap<EngineProfileId, (EngineWindowId, EngineTabId)>,
     locks: HashMap<EngineProfileId, ProfileLock>,
     idle_deadlines: HashMap<EngineProfileId, Instant>,
@@ -109,6 +123,8 @@ impl BlockerBook {
 
     pub(crate) fn forget_profile(&mut self, profile: EngineProfileId) {
         self.loaded.remove(&profile);
+        self.starting.remove(&profile);
+        self.missed_starts.remove(&profile);
         self.pages.remove(&profile);
         self.locks.remove(&profile);
         self.idle_deadlines.remove(&profile);
@@ -761,6 +777,16 @@ impl AppCoordinator {
         if already {
             return;
         }
+        let start = {
+            let mut bridge = self.bridge.lock();
+            bridge.blocker.starts += 1;
+            let start = BlockerStart {
+                number: bridge.blocker.starts,
+                asked_at: self.clock_now(),
+            };
+            bridge.blocker.starting.insert(id, start);
+            start
+        };
         self.hold_blocker_navigations(id);
         match self.blocker_load(id) {
             BlockerLoad::Done(loaded) => {
@@ -772,6 +798,9 @@ impl AppCoordinator {
                 self.spawn(async move {
                     let answer = reply.await;
                     if let Some(me) = me.upgrade() {
+                        if me.bridge.lock().blocker.starting.get(&id) != Some(&start) {
+                            return;
+                        }
                         let loaded = me.blocker_loaded(id, answer);
                         me.content_blocker_extension_loaded(&profile, id, loaded);
                     }
@@ -780,12 +809,64 @@ impl AppCoordinator {
         }
     }
 
+    pub(crate) fn start_missed_blocker(&self, profile: &ProfileId) {
+        let owner = if profile.is_incognito() {
+            profile.incognito_original()
+        } else {
+            profile.clone()
+        };
+        let (Some(id), Some(engine)) = (self.engine_profile(&owner), self.engine()) else {
+            return;
+        };
+        let now = self.clock_now();
+        let missed = {
+            let bridge = self.bridge.lock();
+            let starting = bridge.blocker.starting.get(&id);
+            bridge.blocker.missed_starts.contains_key(&id)
+                && starting.is_none_or(|start| now >= start.asked_at + OP_SECONDS)
+                && !bridge.blocker.loaded.contains_key(&id)
+        };
+        if missed && blocker_profile_alive(engine.as_ref(), id) {
+            log::info!("[blocker] starting the content blocker in {owner} again");
+            self.content_blocker_profile_loaded(&owner, id);
+        }
+    }
+
+    fn note_blocker_start(&self, profile: &ProfileId, id: EngineProfileId, started: bool) {
+        let missed = {
+            let mut bridge = self.bridge.lock();
+            bridge.blocker.starting.remove(&id);
+            if started {
+                bridge.blocker.missed_starts.remove(&id);
+                return;
+            }
+            let missed = bridge.blocker.missed_starts.entry(id).or_default();
+            *missed = missed.saturating_add(1);
+            *missed as usize
+        };
+        let Some(wait) = START_AGAIN_AFTER.get(missed - 1).copied() else {
+            return;
+        };
+        let profile = profile.clone();
+        self.later_under(
+            "ardia-blocker-start",
+            crate::counted::token(),
+            wait,
+            move |app| {
+                if !app.is_shutting_down() {
+                    app.start_missed_blocker(&profile);
+                }
+            },
+        );
+    }
+
     fn content_blocker_extension_loaded(
         &self,
         profile: &ProfileId,
         id: EngineProfileId,
         loaded: Result<String, String>,
     ) {
+        self.note_blocker_start(profile, id, loaded.is_ok());
         let is_default = self.blocker_default_profile() == Some(id);
         let next = self
             .bridge
@@ -2307,6 +2388,290 @@ mod tests {
         launch.app.clock().moved();
         assert_eq!(launch.next_retry(), Some(None));
         assert_eq!(launch.reads.load(Ordering::SeqCst), reads);
+    }
+
+    struct BlockerWorld {
+        world: crate::tab_lifecycle::tests::World,
+        window: ardia_state::WindowId,
+        personal: ProfileId,
+        work: ProfileId,
+    }
+
+    impl BlockerWorld {
+        fn new() -> Self {
+            let world = crate::tab_lifecycle::tests::World::new(0);
+            let app = &world.app;
+            app.bridge.lock().blocker.launch.settle();
+            app.bridge.lock().blocker.idle_after = Some(Duration::from_millis(50));
+            world.engine.set_evaluator(|_, _| {
+                Ok(Some(
+                    json!({"value": {"lists": ["easylist"], "whitelist": []}}),
+                ))
+            });
+            let state = app.store().snapshot();
+            let window = state.window_order[0].clone();
+            let personal = state.window(window.as_str()).unwrap().profile_id.clone();
+            let work = app
+                .dispatch_action(Action::CreateProfile {
+                    name: "Work".into(),
+                    color: None,
+                    icon: None,
+                })
+                .unwrap()
+                .profile
+                .unwrap();
+            app.set_content_blocker_extension(Some("blocker-fixture".into()));
+            Self {
+                world,
+                window,
+                personal,
+                work,
+            }
+        }
+
+        fn wait(&self, what: &str, done: impl Fn() -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(12);
+            loop {
+                self.world.app.pump();
+                self.world.app.poll_parked();
+                if done() {
+                    return;
+                }
+                assert!(Instant::now() < deadline, "{what}");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+
+        fn show(&self, profile: &ProfileId) {
+            self.world
+                .app
+                .dispatch_action(Action::SwitchProfile {
+                    window: self.window.clone(),
+                    profile: profile.clone(),
+                })
+                .unwrap();
+            self.world.pump();
+        }
+
+        fn load(&self) -> EngineProfileId {
+            self.wait("the profile never loaded", || {
+                self.world.app.resolve_profile(&self.work).is_some()
+            });
+            self.world.app.engine_profile(&self.work).unwrap()
+        }
+
+        fn open(&self, url: &str) -> TabId {
+            let tab = self
+                .world
+                .app
+                .dispatch_action(Action::NewTab {
+                    window: self.window.clone(),
+                    tab: ardia_state::actions::NewTab {
+                        url: Some(url.into()),
+                        profile: Some(self.work.clone()),
+                        ..Default::default()
+                    },
+                })
+                .unwrap()
+                .tab
+                .unwrap();
+            self.wait("the page never opened", || {
+                self.world.app.engine_tab(&tab).is_some()
+            });
+            tab
+        }
+
+        fn holds(&self) -> usize {
+            self.world
+                .engine
+                .calls()
+                .iter()
+                .filter(|call| {
+                    matches!(
+                        call,
+                        ardia_engine::mock::MockCall::Profile(
+                            _,
+                            ProfileCommand::HoldNavigationsUntilRulesetsOf { .. }
+                        )
+                    )
+                })
+                .count()
+        }
+    }
+
+    #[test]
+    fn a_failed_start_is_tried_again_when_a_tab_opens() {
+        let world = BlockerWorld::new();
+        world.world.engine.fail_component_loads(1);
+        let profile = world.load();
+        assert!(!(world.world.app.bridge.lock().blocker.loaded).contains_key(&profile));
+        let holds = world.holds();
+        world.show(&world.work);
+        let tab = world.open("https://first.example/");
+        let page = world.world.app.engine_tab(&tab).unwrap();
+        assert_eq!(world.world.engine.extensions_at_open(page), Some(1));
+        assert!(world.holds() > holds, "no second hold");
+    }
+
+    #[test]
+    fn a_default_profile_that_starts_late_keeps_its_own_settings() {
+        use ardia_engine::BrowserEngine;
+
+        let world = BlockerWorld::new();
+        let app = &world.world.app;
+        let written = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let default_id = Arc::new(parking_lot::Mutex::new(None::<EngineProfileId>));
+        world.world.engine.set_evaluator({
+            let written = Arc::clone(&written);
+            let default_id = Arc::clone(&default_id);
+            let engine = Arc::downgrade(&world.world.engine);
+            move |tab, code| {
+                let owner = engine
+                    .upgrade()
+                    .and_then(|engine| engine.tab_info(tab).ok())
+                    .and_then(|info| info.profile);
+                if code.contains("const want = ") {
+                    written.lock().push((owner, code.to_owned()));
+                }
+                let whose = if owner.is_some() && owner == *default_id.lock() {
+                    "default"
+                } else {
+                    "other"
+                };
+                Ok(Some(json!({"value": {
+                    "lists": [format!("{whose}-list")],
+                    "whitelist": [format!("{whose}.example")]
+                }})))
+            }
+        });
+        app.dispatch_quietly(Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new()
+                .set("defaultProfileId", world.work.as_str()),
+            from_sync: false,
+        });
+        app.bridge.lock().blocker.launch = hold::Launch::default();
+        world.world.engine.fail_component_loads(1);
+        let default = world.load();
+        *default_id.lock() = Some(default);
+        assert!(app.bridge.lock().blocker.launch.settled());
+        let other = app.engine_profile(&world.personal).unwrap();
+        app.content_blocker_profile_loaded(&world.personal, other);
+        world.wait("the default profile never started", || {
+            let bridge = app.bridge.lock();
+            bridge.blocker.loaded.contains_key(&default)
+                && bridge.blocker.loaded.contains_key(&other)
+                && bridge.blocker.inheriting.is_empty()
+        });
+        assert_eq!(app.blocker_default_profile(), Some(default));
+        let written = written.lock();
+        assert!(!written.is_empty(), "the other profile got no settings");
+        for (owner, script) in written.iter() {
+            assert_eq!(*owner, Some(other), "settings went to the wrong profile");
+            assert!(
+                script.contains("default-list") && script.contains("default.example"),
+                "the other profile didn't get the default's settings"
+            );
+            assert!(!script.contains("other-list") && !script.contains("other.example"));
+        }
+    }
+
+    #[test]
+    fn a_late_answer_of_an_earlier_start_counts_for_nothing() {
+        let world = BlockerWorld::new();
+        let app = &world.world.app;
+        world.world.engine.fail_component_loads(1);
+        world.world.engine.defer_component_loads(true);
+        let profile = world.load();
+        app.forget_engine_profile(profile);
+        let calls = world.world.engine.calls().len();
+        assert_eq!(world.load(), profile);
+        assert_eq!(world.world.engine.component_loads_asked(profile), 2);
+        world.world.engine.finish_component_loads();
+        world.wait("the new start never ended", || {
+            app.bridge.lock().blocker.loaded.contains_key(&profile)
+        });
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(400) {
+            app.pump();
+            app.poll_parked();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            world.world.engine.component_loads_asked(profile),
+            2,
+            "started twice"
+        );
+        assert!(
+            !(app.bridge.lock().blocker.missed_starts).contains_key(&profile),
+            "the old answer counted as a missed start"
+        );
+        assert!(app.bridge.lock().blocker.loaded.contains_key(&profile));
+        assert!(
+            !world.world.engine.calls()[calls..]
+                .iter()
+                .any(|call| matches!(
+                    call,
+                    ardia_engine::mock::MockCall::Profile(
+                        id,
+                        ProfileCommand::ReleaseNavigationHold { .. }
+                    ) if *id == profile
+                )),
+            "the old answer released the hold"
+        );
+    }
+
+    #[test]
+    fn a_late_success_of_an_earlier_start_does_not_hide_a_missed_one() {
+        let world = BlockerWorld::new();
+        let app = &world.world.app;
+        world.world.engine.defer_component_loads(true);
+        let profile = world.load();
+        app.forget_engine_profile(profile);
+        world.world.engine.fail_component_loads(1);
+        assert_eq!(world.load(), profile);
+        world.world.engine.defer_component_loads(false);
+        world.world.engine.finish_component_loads();
+        world.world.pump();
+        app.poll_parked();
+        assert!(
+            !app.bridge.lock().blocker.loaded.contains_key(&profile),
+            "the old answer was taken for the new start"
+        );
+        world.wait("the missed start was never made up for", || {
+            app.bridge.lock().blocker.loaded.contains_key(&profile)
+        });
+        assert_eq!(world.world.engine.component_loads_asked(profile), 3);
+    }
+
+    #[test]
+    fn a_failed_start_is_tried_again_by_the_timer() {
+        let world = BlockerWorld::new();
+        world.world.engine.fail_component_loads(2);
+        world.show(&world.work);
+        let profile = world.load();
+        world.wait("the blocker never started again", || {
+            (world.world.app.bridge.lock().blocker.loaded).contains_key(&profile)
+        });
+    }
+
+    #[test]
+    fn a_start_that_always_fails_stops_after_a_few_tries() {
+        let world = BlockerWorld::new();
+        let app = &world.world.app;
+        world.world.engine.fail_component_loads(usize::MAX);
+        let profile = world.load();
+        world.wait("the last try never came", || {
+            let bridge = app.bridge.lock();
+            bridge.blocker.missed_starts.get(&profile).copied() >= Some(3)
+        });
+        world.show(&world.work);
+        world.open("https://first.example/");
+        let tries = world.world.engine.component_loads_asked(profile);
+        assert!(tries <= 8, "{tries} tries");
+        assert!(
+            !app.bridge.lock().blocker.holds.is_held(profile),
+            "the hold was not released"
+        );
     }
 
     #[test]

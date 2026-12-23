@@ -2224,6 +2224,7 @@ impl AppCoordinator {
         }
         let listed = state.tab(tab.as_str())?;
         let profile = self.resolve_profile(&listed.profile_id)?;
+        self.start_missed_blocker(&listed.profile_id);
         let restore = listed
             .page
             .pending_restore()
@@ -2373,6 +2374,7 @@ impl AppCoordinator {
             self.mark_dirty();
             return false;
         };
+        self.start_missed_blocker(&listed.profile_id);
         let state_text = saved
             .as_ref()
             .and_then(|value| value.get("state"))
