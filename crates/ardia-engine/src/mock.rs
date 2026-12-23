@@ -161,6 +161,7 @@ struct MockState {
     defer_component_loads: bool,
     component_loads: Vec<HeldComponentLoad>,
     failing_component_loads: usize,
+    keeps_profiles: bool,
     component_loads_asked: HashMap<EngineProfileId, usize>,
     extensions_at_open: HashMap<EngineTabId, usize>,
     navigations: navigation::MockNavigations,
@@ -780,6 +781,28 @@ impl MockBrowserEngine {
             .unwrap_or(0)
     }
 
+    pub fn has_extension(&self, profile: EngineProfileId, id: &str) -> bool {
+        let state = self.state.lock();
+        (state.profiles.get(&profile)).is_some_and(|entry| entry.extensions.contains_key(id))
+    }
+
+    pub fn close_profile(&self, profile: EngineProfileId) {
+        if let Some(entry) = self.state.lock().profiles.get_mut(&profile) {
+            entry.info.destroyed = true;
+            entry.extensions.clear();
+        }
+    }
+
+    pub fn keep_profiles(&self) {
+        self.state.lock().keeps_profiles = true;
+    }
+
+    pub fn reopen_without_extensions(&self, profile: EngineProfileId) {
+        if let Some(entry) = self.state.lock().profiles.get_mut(&profile) {
+            entry.extensions.clear();
+        }
+    }
+
     pub fn extensions_at_open(&self, tab: EngineTabId) -> Option<usize> {
         self.state.lock().extensions_at_open.get(&tab).copied()
     }
@@ -1183,6 +1206,10 @@ impl MockBrowserEngine {
 impl BrowserEngine for MockBrowserEngine {
     fn backend(&self) -> EngineBackend {
         *self.reported_backend.read()
+    }
+
+    fn reopens_profiles_unasked(&self) -> bool {
+        !self.state.lock().keeps_profiles
     }
 
     fn events(&self) -> &EventBus {

@@ -2710,6 +2710,10 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
         self.transport.backend()
     }
 
+    fn reopens_profiles_unasked(&self) -> bool {
+        self.transport.backend() == EngineBackend::Linux
+    }
+
     fn events(&self) -> &EventBus {
         &self.shared.bus
     }

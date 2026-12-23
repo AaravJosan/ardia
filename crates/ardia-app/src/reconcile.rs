@@ -2224,7 +2224,9 @@ impl AppCoordinator {
         }
         let listed = state.tab(tab.as_str())?;
         let profile = self.resolve_profile(&listed.profile_id)?;
-        self.start_missed_blocker(&listed.profile_id);
+        if !self.blocker_ready_for_page(&listed.profile_id) {
+            return None;
+        }
         let restore = listed
             .page
             .pending_restore()
@@ -2374,7 +2376,9 @@ impl AppCoordinator {
             self.mark_dirty();
             return false;
         };
-        self.start_missed_blocker(&listed.profile_id);
+        if !self.blocker_ready_for_page(&listed.profile_id) {
+            return false;
+        }
         let state_text = saved
             .as_ref()
             .and_then(|value| value.get("state"))
@@ -2762,11 +2766,12 @@ impl AppCoordinator {
     pub(crate) fn unbind_tab(&self, tab: &TabId) {
         crate::scroll_zoom::forget_tab(tab);
         let closed = self.store().snapshot().tab(tab.as_str()).is_none();
-        let (engine_tab, share_idle) = {
+        let (engine_tab, share_idle, left_profile) = {
             let mut bridge = self.bridge.lock();
             let engine_tab = bridge.tabs.remove_left(tab);
             bridge.chromium_groups.sessions.remove_left(tab);
-            bridge.tab_bindings.remove(tab);
+            let left_profile =
+                (bridge.tab_bindings.remove(tab)).and_then(|binding| binding.engine_profile());
             if let Some(runtime) = bridge.tab_runtime.get_mut(tab) {
                 runtime.engine = Default::default();
             }
@@ -2796,8 +2801,11 @@ impl AppCoordinator {
                 bridge.lifecycle.forget_tab(tab);
                 share_idle = bridge.share.forget_tab(tab);
             }
-            (engine_tab, share_idle)
+            (engine_tab, share_idle, left_profile)
         };
+        if let Some(left_profile) = left_profile {
+            self.note_profile_without_pages(left_profile);
+        }
         if share_idle {
             crate::screen_capture::clear_thumbs();
         }
