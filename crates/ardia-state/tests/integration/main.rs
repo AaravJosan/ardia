@@ -4,6 +4,7 @@ mod common;
 mod action_sequences;
 mod apply_perf;
 mod binary_plist;
+mod blank_shared_copy;
 mod cancel_fresh_tab;
 mod cli_model_parity;
 mod close_counts;

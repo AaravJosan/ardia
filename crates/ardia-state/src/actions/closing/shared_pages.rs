@@ -14,4 +14,22 @@ impl Tx<'_> {
             self.activate(next);
         }
     }
+
+    pub(in crate::actions) fn page_to_record<'t>(&'t self, tab: &'t Tab) -> &'t Tab {
+        if !crate::tabs::is_blank_address(tab.saved_url()) {
+            return tab;
+        }
+        self.s
+            .tabs
+            .values()
+            .map(|copy| &**copy)
+            .filter(|copy| {
+                copy.id != tab.id
+                    && copy.profile_id == tab.profile_id
+                    && copy.pin_key() == tab.pin_key()
+                    && !crate::tabs::is_blank_address(&copy.url)
+            })
+            .max_by_key(|copy| copy.last_active_at)
+            .unwrap_or(tab)
+    }
 }
