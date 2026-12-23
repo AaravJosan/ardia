@@ -12,6 +12,7 @@ pub mod edge_peek;
 pub mod empty_field;
 pub mod folders;
 pub mod footer;
+mod footer_corner;
 pub mod group_list;
 pub mod header;
 pub mod header_room;
