@@ -50,7 +50,9 @@ public final class WebTab: NSObject {
   private var navigationCounter: UInt64 = 0
   private var pendingTransition: CoreTransition?
   private var isProvisional = false
-  private var lastCommittedURL: URL?
+  private var approvedTraversal: URL?
+  private(set) var lastCommittedURL: URL?
+  var lastNavigationCommit: Task<Void, Never>?
   private var restoring: Task<Void, Never>?
   private var blockerWait: Task<Void, Never>?
   private var progressGate = ProgressGate()
@@ -607,10 +609,11 @@ public final class WebTab: NSObject {
     watch(\.estimatedProgress) { tab, view in tab.progressChanged(view.estimatedProgress) }
     watch(\.url) { tab, view in tab.urlChanged(view.url) }
     watch(\.title) { tab, view in
-      let title = PageRequestCopy.clean(view.title ?? "", limit: 300)
+      let title = Self.title(of: view)
       if tab.state.title != title, !title.isEmpty || view.url != nil {
         tab.state.title = title
         if tab.navigationCounter > 0, !title.isEmpty {
+          tab.commitMoveInPlace()
           tab.session?.commitNavigation(tab, navigationId: tab.navigationCounter, transition: .other)
         }
       }
@@ -632,6 +635,10 @@ public final class WebTab: NSObject {
       tab.state.isFullscreen = fullscreen
       if !fullscreen { tab.returnFromFullscreen(view) }
     }
+  }
+
+  private static func title(of view: WKWebView) -> String {
+    PageRequestCopy.clean(view.title ?? "", limit: 300)
   }
 
   private func returnFromFullscreen(_ view: WKWebView) {
@@ -664,6 +671,7 @@ public final class WebTab: NSObject {
     if loading, !state.isLoading { state.loadGeneration &+= 1 }
     state.isLoading = loading
     if !loading {
+      commitMoveInPlace()
       state.isRetrying = false
       endRefreshIfDue()
     }
@@ -675,12 +683,17 @@ public final class WebTab: NSObject {
       state.url = url
       session?.pageMoved(self)
     }
-    if navigationCounter > 0, !isProvisional, url != lastCommittedURL {
-      navigationCounter &+= 1
-      lastCommittedURL = url
-      session?.commitNavigation(self, navigationId: navigationCounter, transition: .link)
-    }
+    commitMoveInPlace()
     securityChanged()
+  }
+
+  private func commitMoveInPlace() {
+    guard navigationCounter > 0, let webView, let url = webView.url, url != lastCommittedURL else { return }
+    let isCurrentEntry = !isProvisional && url != approvedTraversal && webView.backForwardList.currentItem?.url == url
+    guard !webView.isLoading || isCurrentEntry else { return }
+    navigationCounter &+= 1
+    lastCommittedURL = url
+    session?.commitNavigation(self, navigationId: navigationCounter, transition: .link)
   }
 
   private func securityChanged() {
@@ -873,6 +886,7 @@ extension WebTab: WKNavigationDelegate {
       }
       if isMainFrame {
         preferences.preferredContentMode = desktopSite(for: request.url) ? .desktop : .mobile
+        approvedTraversal = navigationAction.navigationType == .backForward && !request.isRedirect ? request.url : nil
       }
       return (.allow, preferences)
     }
@@ -900,6 +914,7 @@ extension WebTab: WKNavigationDelegate {
     guard webView === self.webView else { return }
     startedGeneration &+= 1
     isProvisional = true
+    approvedTraversal = nil
     state.failure = nil
     refusedSite = nil
     snapshotTask?.cancel()
@@ -911,6 +926,7 @@ extension WebTab: WKNavigationDelegate {
     isProvisional = false
     navigationCounter &+= 1
     lastCommittedURL = webView.url
+    state.title = Self.title(of: webView)
     let transition = pendingTransition ?? .other
     pendingTransition = nil
     recovery.pageCommitted(host: webView.url?.host())
