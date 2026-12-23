@@ -25,15 +25,12 @@ struct PaneBlocks {
 }
 
 impl PaneScroller {
-    pub(super) fn new(owner: WeakEntity<SettingsWindowView>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(cx: &mut Context<SettingsWindowView>) -> Entity<Self> {
+        let owner = cx.weak_entity();
         let blocks = cx.new(|_| PaneBlocks {
             owner: owner.clone(),
         });
-        PaneScroller { owner, blocks }
-    }
-
-    pub(super) fn rebuild_with_owner(scroller: &Entity<Self>, cx: &mut App) {
-        scroller.update(cx, |scroller, cx| scroller.blocks.update(cx, |_, _| ()));
+        cx.new(|_| PaneScroller { owner, blocks })
     }
 }
 
@@ -76,6 +73,12 @@ impl Render for PaneBlocks {
 impl SettingsWindowView {
     fn slot_key(&self) -> Option<&'static str> {
         pane_key(self.pane).filter(|_| self.sub.detail.is_none() && self.query.is_empty())
+    }
+
+    pub(super) fn rebuilt_pane(&self, cx: &mut App) -> Entity<PaneScroller> {
+        self.pane_scroller
+            .update(cx, |scroller, cx| scroller.blocks.update(cx, |_, _| ()));
+        self.pane_scroller.clone()
     }
 
     fn pane_blocks(&self) -> impl Iterator<Item = AnyElement> + use<> {

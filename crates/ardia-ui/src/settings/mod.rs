@@ -436,10 +436,7 @@ impl SettingsWindowView {
             system: rows::System::default(),
             login: None,
             popup: cx.new(|_| fitted_menu::Popup::default()),
-            pane_scroller: {
-                let owner = cx.weak_entity();
-                cx.new(|cx| slots::PaneScroller::new(owner, cx))
-            },
+            pane_scroller: slots::PaneScroller::new(cx),
             menu: None,
             profile: requested.as_ref().and_then(|d| d.profile.clone()),
             selected_result: 0,
@@ -2704,7 +2701,6 @@ impl SettingsWindowView {
         self.note_blocker_outage();
         self.menu_viewport = window.viewport_size();
         extras::pairing_probe::ensure_pairing_probe(self, cx);
-        slots::PaneScroller::rebuild_with_owner(&self.pane_scroller, cx);
         div()
             .id("settings-window")
             .children(self.backdrop.fallback(window))
@@ -2755,7 +2751,7 @@ impl SettingsWindowView {
                     .flex_col()
                     .bg(p.canvas())
                     .relative()
-                    .child(self.pane_scroller.clone())
+                    .child(self.rebuilt_pane(cx))
                     .child(self.toolbar()),
             )
             .when_some(self.clean_up_sheet, |this, (unit, invalid)| {
