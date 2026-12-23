@@ -196,7 +196,7 @@ public final class LiveServices {
       clearOnExit.coreOpened()
       await settings.start()
       if let model, onboarding.needsOnboarding, !model.shell.isOnboarding {
-        model.send(.beginOnboarding)
+        model.send(.beginOnboarding, by: .app)
       }
       if settings.bool(.autoOpenSearch) { model?.openSearchOnLaunch() }
       await sync.start()
