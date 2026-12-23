@@ -208,6 +208,7 @@ pub struct SettingsWindowView {
     pub(crate) system: rows::System,
     pub(crate) login: Option<crate::host::LoginItemState>,
     pub(crate) popup: Entity<fitted_menu::Popup>,
+    pane_scroller: Entity<slots::PaneScroller>,
     pub(crate) menu: Option<SharedString>,
     pub(crate) profile: Option<ardia_state::ProfileId>,
     pub(crate) selected_result: usize,
@@ -435,6 +436,10 @@ impl SettingsWindowView {
             system: rows::System::default(),
             login: None,
             popup: cx.new(|_| fitted_menu::Popup::default()),
+            pane_scroller: {
+                let owner = cx.weak_entity();
+                cx.new(|cx| slots::PaneScroller::new(owner, cx))
+            },
             menu: None,
             profile: requested.as_ref().and_then(|d| d.profile.clone()),
             selected_result: 0,
@@ -475,7 +480,7 @@ impl SettingsWindowView {
             flash: None,
             flash_at: None,
             flash_task: None,
-            scroll: gpui::ScrollHandle::new(),
+            scroll: gpui::ScrollHandle::with_nested_items(),
             restoring_scroll: None,
             backdrop: BackdropDriver::default(),
             window_active: crate::window::looks_active(window),
@@ -2699,7 +2704,7 @@ impl SettingsWindowView {
         self.note_blocker_outage();
         self.menu_viewport = window.viewport_size();
         extras::pairing_probe::ensure_pairing_probe(self, cx);
-        let blocks = panes::content(self);
+        slots::PaneScroller::rebuild_with_owner(&self.pane_scroller, cx);
         div()
             .id("settings-window")
             .children(self.backdrop.fallback(window))
@@ -2750,7 +2755,7 @@ impl SettingsWindowView {
                     .flex_col()
                     .bg(p.canvas())
                     .relative()
-                    .child(self.pane_content(blocks))
+                    .child(self.pane_scroller.clone())
                     .child(self.toolbar()),
             )
             .when_some(self.clean_up_sheet, |this, (unit, invalid)| {
