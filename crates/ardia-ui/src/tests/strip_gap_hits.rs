@@ -1,6 +1,6 @@
 use gpui::{Modifiers, MouseButton, TestAppContext, point, px};
 
-use super::support::{Browser, tab_selector as selector, top_strip};
+use super::support::{Browser, SteppedClock, tab_selector as selector, top_strip};
 use crate::scale::px as scaled;
 use crate::sidebar::strip_layout::GAP;
 
@@ -46,10 +46,11 @@ fn the_gap_between_strip_tabs_belongs_to_the_nearer_tab(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn the_gap_between_sidebar_rows_belongs_to_the_nearer_row(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
     let browser = Browser::open(cx);
     let first = browser.new_tab(cx, "https://example.org/first");
     let second = browser.new_tab(cx, "https://example.net/second");
-    browser.redraw(cx);
+    browser.settle_rows(cx);
     let mut rows = [first, second].map(|id| {
         let bounds = browser.drawn(cx, selector("tab-row", &id));
         (id, bounds)
