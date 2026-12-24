@@ -31,7 +31,6 @@ and plugins come only from the app's own folder.
   plugins/<name>/      plugins (spec/plugins-v3.md)
   config.schema.json   written by the app
   theme.schema.json    written by the app
-  plugin.schema.json   written by the app
 ```
 
 Ardia never creates the folder. `ardia config init` does, or the user does.
@@ -392,14 +391,19 @@ and in Ardia's context menus. A name macOS doesn't have draws nothing.
 
 ## Schemas
 
-The app writes `config.schema.json`, `theme.schema.json` and `plugin.schema.json` (JSON Schema 2020-12) to `<data dir>/config-schema/` at
+The app writes `config.schema.json` and `theme.schema.json` (JSON Schema 2020-12) to `<data dir>/config-schema/` at
 every launch, and into the config folder whenever it exists, rewriting only when the content changed (temp file and
-rename, replacing a symlinked schema rather than writing through it). They are generated from the allowlisted
-`SETTING_SPECS` entries (each spec carries its schema; a test checks schema and validator agree on samples and
-defaults), the command catalog (the property names of `shortcuts`), `colorRoles` (each role's `default` is
-Ardia's dark or light value) and the look spec in `apps/browser/src/lib/themeLook.ts` (ranges, parts and defaults
-of `type`, `metrics`, `layout` and `icons`), so they never drift. They help editors and the CLI; the app always validates with its
-own code.
+rename, replacing a symlinked schema rather than writing through it). A config folder that appears later gets the
+files it lacks. A launch reads `config.json` before it writes any of them, and a write that fails is only logged.
+On Linux an existing config folder, wherever `XDG_CONFIG_HOME` puts it, also gets copies in its
+`config-schema/` and in the `ardia` command's older folder when that exists: `$ARDIA_CONFIG_HOME/ardia/config/` for an
+absolute `ARDIA_CONFIG_HOME`, else its own `config/`.
+They are generated from the accepted setting keys (`CONFIG_SETTING_KEYS`, each with its row in
+`setting_schemas.json` and its value in `Settings::default()`; `shortcuts` and `launchActions` list the command ids
+this platform accepts), the theme roles (each role's `default` is Ardia's dark or light value) and the look
+ranges, parts and defaults in `ardia-theme`.
+They help editors and the CLI; the app always validates with its own code. `plugin.schema.json` isn't written yet:
+there is no schema for manifest 3.
 
 They use only this subset, which `ardia` checks itself without a JSON Schema library (other keywords are ignored):
 `type` (one or a list), `enum`, `const`, `default`, `description`, `minimum`, `maximum`, `exclusiveMinimum`,
