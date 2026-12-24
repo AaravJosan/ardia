@@ -127,9 +127,9 @@ pub struct HitsAtRest {
     child: AnyElement,
 }
 
-pub fn hits_at_rest(drawn_from_rest: Point<Pixels>, child: AnyElement) -> HitsAtRest {
+pub fn hits_at_rest(slid_x: f32, child: AnyElement) -> HitsAtRest {
     HitsAtRest {
-        drawn_from_rest,
+        drawn_from_rest: gpui::point(crate::scale::px(slid_x), crate::scale::px(0.0)),
         child,
     }
 }

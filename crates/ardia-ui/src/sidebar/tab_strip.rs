@@ -3995,10 +3995,7 @@ fn strip_items(c: &Chrome, frame: &StripFrame) -> AnyElement {
                     opacity < 0.999 && local_hidden != Some(current_slot),
                     |this| this.scale(0.95 + 0.05 * opacity),
                 )
-                .child(crate::sidebar::list_motion::hits_at_rest(
-                    gpui::point(px(slide), px(0.0)),
-                    element,
-                ))
+                .child(crate::sidebar::list_motion::hits_at_rest(slide, element))
                 .into_any_element(),
         );
     }
