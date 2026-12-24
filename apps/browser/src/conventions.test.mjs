@@ -1485,6 +1485,15 @@ if (ARGS.includes("--expired")) {
     const [first] = nodes;
     assert.deepEqual(nodes.filter(({ image }) => image !== first.image).map(({ path, image }) => `${path}: ${image}, not ${first.image}`), []);
   });
+  test("an iPhone tab's features read the address of the page on screen, not of a load WebKit dropped (#15725)", () => {
+    const reads = (text) => /\b(?:webView|view|web)[?!]?\.url\b/.test(text);
+    for (const text of ["LoginOrigin(url: webView?.url)", "let view = webView\nlet page = view.url", "web!.url?.host()"]) assert.ok(reads(text), text);
+    assert.ok(!reads("LoginOrigin(url: self.pageURL)"));
+    const files = git(["ls-files", "-z", "--", "apps/iphone/ArdiaUI/Sources/ArdiaWeb", "apps/iphone/ArdiaRuntime/Sources"]).toString().split("\0")
+      .filter((path) => /\/WebTab\+\w+\.swift$|\/ArdiaRuntime\/Sources\/.*\.swift$/.test(path));
+    assert.ok(files.length > 40);
+    assert.deepEqual(files.filter((path) => reads(readFileSync(REPO + path, "utf8"))), [], "read WebTab.pageURL");
+  });
   test("the iPhone app moves a page through history only once a stopped Back or Forward is undone (#15800)", () => {
     const direct = /\b(?:webView|view)[?!]?\.(?:goBack|goForward|go|reload|load)\([^)\n]*/g;
     const firstLoads = ["view.load(URLRequest(url: pendingURL", "view.load(URLRequest(url: pendingURL", "webView.load(URLRequest(url: url"];
