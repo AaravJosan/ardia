@@ -377,3 +377,44 @@ fn the_sliding_highlight_never_dips_when_closing_the_active_row(cx: &mut TestApp
     );
     paint_log::record(false);
 }
+
+struct SlidingClip(std::rc::Rc<std::cell::Cell<u32>>);
+
+impl gpui::Render for SlidingClip {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement, ParentElement, Styled, div, px};
+        let pressed = self.0.clone();
+        let control = div()
+            .size_full()
+            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+                pressed.set(pressed.get() + 1);
+            });
+        let drawn = div()
+            .absolute()
+            .left(px(40.0))
+            .size(px(20.0))
+            .overflow_hidden()
+            .child(control);
+        div().size_full().child(super::hits_at_rest(
+            40.0,
+            gpui::IntoElement::into_any_element(drawn),
+        ))
+    }
+}
+
+#[gpui::test]
+fn a_clipped_control_in_a_sliding_row_is_clicked_where_it_will_rest(cx: &mut TestAppContext) {
+    let pressed = std::rc::Rc::new(std::cell::Cell::new(0));
+    let clip = SlidingClip(pressed.clone());
+    let (_, visual) = cx.add_window_view(|_, _| clip);
+    visual.run_until_parked();
+    visual.simulate_click(
+        gpui::point(gpui::px(10.0), gpui::px(10.0)),
+        Modifiers::none(),
+    );
+    assert_eq!(pressed.get(), 1);
+}
