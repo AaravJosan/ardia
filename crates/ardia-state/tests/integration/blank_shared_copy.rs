@@ -121,67 +121,90 @@ fn a_group_deleted_or_closed_where_its_tab_is_blank_brings_the_other_windows_pag
     }
 }
 
+fn page_shared_by_two_windows_and_blank_in_the_first() -> (World, GroupId, TabId, [TabId; 2]) {
+    let mut w = World::new();
+    w.set_setting("shareTabsAcrossWindows", true);
+    let one = w.open();
+    w.open_tab(&one, "https://rest.example/");
+    let blank = w.act(new_tab(&one, None)).tab.unwrap();
+    let (tabs, name) = (vec![blank.clone()], "G".to_owned());
+    let group = w.act(Action::CreateGroup { tabs, name }).group.unwrap();
+    w.act(Action::MoveGroup {
+        group: group.clone(),
+        before: None,
+        pinned: true,
+        parent: None,
+    });
+    let copies = [w.open(), w.open()].map(|window| {
+        let mut listed = w.state.windows[&window].tab_ids.iter();
+        let copy = listed.find(|t| w.state.tabs[*t].pin_key() == blank.as_str());
+        copy.expect("every window shows the group").clone()
+    });
+    for tab in &copies {
+        let (tab, input) = (tab.clone(), PAGE.into());
+        w.act(Action::Navigate { tab, input });
+    }
+    (w, group, blank, copies)
+}
+
 #[test]
-fn a_group_closed_where_its_tab_is_blank_keeps_back_and_forward_of_the_window_that_holds_the_page() {
-    let mut read_through_a_copy = 0;
+fn a_blank_copy_closed_keeps_back_and_forward_of_the_window_that_holds_the_page() {
+    let mut pointed_elsewhere = 0;
     for last_shown in [0, 1] {
-        for delete in [false, true] {
-            let case = format!("last shown in {last_shown}, delete {delete}");
-            let mut w = World::new();
-            w.set_setting("shareTabsAcrossWindows", true);
-            let one = w.open();
-            w.open_tab(&one, "https://rest.example/");
-            let blank = w.act(new_tab(&one, None)).tab.unwrap();
-            let name = "G".to_owned();
-            let tabs = vec![blank.clone()];
-            let group = w.act(Action::CreateGroup { tabs, name }).group.unwrap();
-            w.act(Action::MoveGroup {
-                group: group.clone(),
-                before: None,
-                pinned: true,
-                parent: None,
-            });
-            let others = [w.open(), w.open()];
-            let copies = others.map(|window| {
-                let mut listed = w.state.windows[&window].tab_ids.iter();
-                let copy = listed.find(|t| w.state.tabs[*t].pin_key() == blank.as_str());
-                copy.expect("every window shows the group").clone()
-            });
-            for copy in &copies {
-                for input in [NORMAL, PAGE] {
-                    w.act(Action::ActivateTab { tab: copy.clone() });
-                    w.act(Action::Navigate {
-                        tab: copy.clone(),
-                        input: input.into(),
-                    });
-                }
+        for how in ["close the group", "delete the group", "close the tab"] {
+            let case = format!("last shown in {last_shown}, {how}");
+            let (mut w, group, blank, copies) = page_shared_by_two_windows_and_blank_in_the_first();
+            for shown in [1 - last_shown, last_shown] {
+                let tab = copies[shown].clone();
+                w.act(Action::ActivateTab { tab });
             }
             for shown in [1 - last_shown, last_shown] {
-                w.act(Action::ActivateTab {
-                    tab: copies[shown].clone(),
-                });
+                let window = w.state.tabs[&copies[shown]].window_id.clone();
+                w.open_tab(&window, NORMAL);
             }
             assert_eq!(w.state.tabs[&blank].url, "", "{case}");
-            let with_page = copies.iter().filter(|t| w.state.tabs[*t].page.has_page());
-            let holders: Vec<&TabId> = with_page.collect();
-            assert_eq!(holders.len(), 1, "{case}: one window holds the page");
-            let history = w.state.tabs[holders[0]].history_key().to_string();
-            read_through_a_copy += copies
-                .iter()
-                .filter(|t| holder_of_page(w.state.tabs.get(*t).map(|t| &**t)) == Some(holders[0]))
-                .count();
-            w.act(if delete {
-                Action::DeleteGroup { group }
-            } else {
-                Action::CloseGroup { group }
+            let mut holders = copies.iter().filter(|t| w.state.tabs[*t].page.has_page());
+            let holder = holders.next().expect("one window holds the page").clone();
+            assert!(
+                holders.next().is_none(),
+                "{case}: one page for both windows"
+            );
+            let of = |t: &TabId| holder_of_page(w.state.tabs.get(t).map(|t| &**t)).cloned();
+            pointed_elsewhere +=
+                usize::from(copies.iter().any(|t| of(t).as_ref() == Some(&holder)));
+            let history = w.state.tabs[&holder].history_key();
+            let tabs = vec![holder];
+            w.act(Action::SleepTabs { tabs });
+
+            w.act(match how {
+                "close the group" => Action::CloseGroup { group },
+                "delete the group" => Action::DeleteGroup { group },
+                _ => Action::CloseSyncedTabs { tabs: vec![blank] },
             });
-            let entry = recorded(&w);
-            assert_eq!(entry.tabs[0].url, PAGE, "{case}");
-            assert_eq!(entry.tab_ids, Some(vec![history]), "{case}");
+            assert!(w.state.tabs.values().all(|t| t.url != PAGE), "{case}");
+            let closed = &w.state.closed;
+            let groups = closed.groups.iter().chain(&closed.deleted_groups);
+            let in_groups = groups.flat_map(|g| &g.tabs);
+            let listed = in_groups.chain(closed.tabs.iter().map(|c| &c.tab));
+            assert_eq!(listed.filter(|t| t.url == PAGE).count(), 1, "{case}");
+
+            w.state = reloaded(&w.state, w.now + 1);
+            if how == "close the tab" {
+                w.act(Action::ReopenClosed { window: None });
+            } else {
+                let id = recorded(&w).id.clone();
+                w.act(Action::RestoreClosed { id, window: None });
+            }
             check_invariants(&w.state);
+            let back = w.state.tabs.values().filter(|t| t.url == PAGE);
+            let mut histories = back.filter_map(|t| t.page.pending_restore());
+            assert!(histories.any(|key| key == history.as_str()), "{case}");
         }
     }
-    assert!(read_through_a_copy > 0, "no copy pointed to another window's page");
+    assert!(
+        pointed_elsewhere > 0,
+        "no copy pointed to another window's page"
+    );
 }
 
 #[test]
