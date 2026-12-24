@@ -223,8 +223,15 @@ UI
   the shared core). `DeckModel` reads that order each time Tabs opens and keeps it until the next time, so picking a tab
   never reshuffles the cards on screen (#12910). Closing the current tab there makes the card under it current. Grid,
   keyboard tab switching and the Duo sidebar use the fixed tab order (#13307).
-- The search morph is the system Liquid Glass morph (`glassEffectID` in a `GlassEffectContainer`). The UIKit
-  SearchStage animation was not ported.
+- The search morph is one progress value (`MorphingField`, `SearchMorph`): the field frame, the anchor glyph and
+  tint, the text and the sheet are all functions of it, so a fold retraces the open on the same curves.
+  `MorphMachine` (opening, open, closing, departing, gone) carries a generation so a stale completion never hands
+  the field back after a reopen. The open starts on `keyboardWillShow` with a 300 ms fallback. Asking for the same
+  search while it folds, or tapping the folding field, turns that stage around (`AppModel.resumeSearch`).
+  `AppModel.openSearch` compares the mode you are in now, not the one the open search started in: the same mode keeps
+  the stage and its text if the anchor matches too, the other mode gets a fresh stage through `searchEpoch`.
+  On the phone the field rests just above the keyboard and results list upward from it, best match nearest the field.
+  The Duo command bar keeps the field on top (#11094).
 - SwiftUI builds a sheet or cover twice when it opens as search closes, so its `onDisappear` must not end shared work
   while its route is still showing (#15233).
 - Glass Clarity is a slider from Frosted (0) to Clear (1) in hundredths, like Expo, and the stored value is kept as is.
@@ -232,7 +239,7 @@ UI
   The shade fades to zero at both ends. Below Standard, `Glass.regular` gets a frost veil. Above Standard,
   `Glass.clear` gets a veil that thins to nothing at Clear. Use `clarityGlass` or `materializedGlass` in
   `ArdiaDesign` for app glass. Reduce Transparency disables the slider and drops both shade and veil.
-- The paste row detects clipboard patterns without reading them and reads only on tap, so no paste banner appears.
+- Search never offers what is on the clipboard and never reads it, so no paste banner appears from search.
 - Settings search finds single settings as well as pages. `SettingsItem` (`ArdiaSettings/Model`) declares each one
   once: its page, title, tile, search keywords and when it is shown. Pages draw them with `SettingToggle`,
   `SettingPicker`, `SettingsActionRow(_:)` or `.setting(_:)`, and `SettingsSearchIndex` reads the same list, so the
