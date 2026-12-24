@@ -7,6 +7,7 @@ use crate::tabs::TabSnapshot;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 mod cleared;
+mod deleted_profile;
 mod forgotten;
 mod whole_closes;
 
@@ -295,14 +296,6 @@ pub struct ClosedWindow {
 }
 
 impl ClosedWindow {
-    pub fn without_profile(&self, profile: &crate::ids::ProfileId) -> Option<ClosedWindow> {
-        let mut left = self.keeping(|tab| tab.profile_id != *profile)?;
-        if left.tabs.len() < self.tabs.len() && left.window.profile_id.as_ref() == Some(profile) {
-            left.window.profile_id = Some(left.tabs[0].snapshot.profile_id.clone());
-        }
-        Some(left)
-    }
-
     fn keeping(&self, keep: impl Fn(&TabSnapshot) -> bool) -> Option<ClosedWindow> {
         let kept: Vec<usize> = (0..self.tabs.len())
             .filter(|i| keep(&self.tabs[*i].snapshot))
