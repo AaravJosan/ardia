@@ -855,6 +855,13 @@ struct SearchGeometryTests {
     #expect(toggle.contains(#"title: "Voice Search""#))
   }
 
+  @Test func `the app switcher follows the Incognito switch inside search`() throws {
+    let stage = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/ArdiaSearch/Stage/SearchStage.swift").standardizedFileURL
+    let text = try String(contentsOf: stage, encoding: .utf8)
+    #expect(text.contains("private var incognito: Bool { query.incognito }"))
+    #expect(text.contains(".hidesInAppSwitcher(whileShowingIncognito: incognito)"))
+  }
+
   @Test func `a result row is rebuilt when its stage is handed another search`() {
     let row = SearchRow(id: "q", kind: .query(text: "swift", url: "", bangEngine: nil, remembered: false))
     let actions = SearchRowActions(
