@@ -378,7 +378,10 @@ fn the_sliding_highlight_never_dips_when_closing_the_active_row(cx: &mut TestApp
     paint_log::record(false);
 }
 
-struct SlidingClip(std::rc::Rc<std::cell::Cell<u32>>);
+struct SlidingClip {
+    viewport: f32,
+    pressed: std::rc::Rc<std::cell::Cell<u32>>,
+}
 
 impl gpui::Render for SlidingClip {
     fn render(
@@ -387,7 +390,7 @@ impl gpui::Render for SlidingClip {
         _: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::{InteractiveElement, ParentElement, Styled, div, px};
-        let pressed = self.0.clone();
+        let pressed = self.pressed.clone();
         let control = div()
             .size_full()
             .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
@@ -399,22 +402,37 @@ impl gpui::Render for SlidingClip {
             .size(px(20.0))
             .overflow_hidden()
             .child(control);
-        div().size_full().child(super::hits_at_rest(
-            40.0,
-            gpui::IntoElement::into_any_element(drawn),
-        ))
+        let slide = if self.viewport < 40.0 { 40.0 } else { 5.0 };
+        div()
+            .w(px(self.viewport))
+            .h(px(100.0))
+            .overflow_hidden()
+            .child(super::hits_at_rest(
+                slide,
+                gpui::IntoElement::into_any_element(drawn),
+            ))
     }
+}
+
+fn clicks_on_sliding_control(cx: &mut TestAppContext, viewport: f32, x: f32) -> u32 {
+    let pressed = std::rc::Rc::new(std::cell::Cell::new(0));
+    let view = SlidingClip {
+        viewport,
+        pressed: pressed.clone(),
+    };
+    let (_, visual) = cx.add_window_view(|_, _| view);
+    visual.run_until_parked();
+    visual.simulate_click(gpui::point(gpui::px(x), gpui::px(10.0)), Modifiers::none());
+    pressed.get()
 }
 
 #[gpui::test]
 fn a_clipped_control_in_a_sliding_row_is_clicked_where_it_will_rest(cx: &mut TestAppContext) {
-    let pressed = std::rc::Rc::new(std::cell::Cell::new(0));
-    let clip = SlidingClip(pressed.clone());
-    let (_, visual) = cx.add_window_view(|_, _| clip);
-    visual.run_until_parked();
-    visual.simulate_click(
-        gpui::point(gpui::px(10.0), gpui::px(10.0)),
-        Modifiers::none(),
-    );
-    assert_eq!(pressed.get(), 1);
+    assert_eq!(clicks_on_sliding_control(cx, 200.0, 37.0), 1);
+}
+
+#[gpui::test]
+fn a_sliding_control_keeps_its_whole_resting_area_up_to_the_viewport_edge(cx: &mut TestAppContext) {
+    assert_eq!(clicks_on_sliding_control(cx, 50.0, 48.0), 1);
+    assert_eq!(clicks_on_sliding_control(cx, 30.0, 10.0), 1);
 }
