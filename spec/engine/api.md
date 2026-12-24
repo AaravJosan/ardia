@@ -595,6 +595,7 @@ macOS, Linux and Windows all build. Tracing is the example to copy.
 |---|---|---|---|
 | `ac_tracing_begin` | none | `{started}`: false when a trace is already running or doesn't start within 10 seconds | `begin_tracing` |
 | `ac_tracing_end` | `keep` | `{path}`: the file in Downloads with `keep`, otherwise null. With `keep` it is null too when no trace is running, there is no folder to write to, the engine can't stop the trace into the file, or the file isn't written within 60 seconds | `end_tracing` |
+| `ac_component_extension_storage_read` | `id`, `key` | `{value}`: what the profile's enabled component extension `id` keeps under `key` in `chrome.storage.local`, `null` when it keeps nothing there. It is read whether or not the extension's background page runs yet. Any other extension, a failed read and a profile that closes first answer an error | `Extensions::component_storage` |
 
 1. **Write the function.** `AC_ARGS_CALL(ac_tracing_begin) { … }` in `ac_tracing.cc`. Use `AC_PROFILE_CALL` when it
    needs a profile. That line is also the registration: the Mac exports every `ac_` symbol, and the Linux, Windows and
@@ -657,8 +658,13 @@ changes:
 - A numeric `tab` or `window` the engine sends itself is ignored, so an engine-side id never names an app tab.
 - A 64-bit field that isn't a number or a decimal string, or a typed payload that doesn't decode, drops the event
   ([Names on the wire](#names-on-the-wire)).
-- **Size.** No event payload, on any topic, is over `MAX_HOST_EVENT_BYTES` (4 MiB). The sink trampoline scans at most
-  that many bytes for the terminating NUL; a longer payload is dropped there, before it is copied or parsed.
+- **Size.** Most event payloads are capped at `MAX_HOST_EVENT_BYTES` (4 MiB). `cliDevTools` events (direct or
+  wrapped in an `engine` envelope) are admitted up to `MAX_DEVTOOLS_EVENT_BYTES` (16 MiB plus 64 KiB envelope
+  headroom) to match the engine's inspection event cap; other `engine` service topics still enforce
+  `MAX_HOST_EVENT_BYTES`. The sink trampoline scans at most the topic's limit for the terminating NUL; a longer
+  payload is dropped there before it is copied or parsed, and dropping an oversized `engine` or `cliDevTools` event
+  records a transport loss (`EventsDropped { count: 1, resync: false }`) so DevTools sessions mark their output
+  truncated.
 - **Prompts.** A prompt-carrying event (`permissionRequest`, `extensionInstallPrompt`, `deviceChooser`,
   `castDialog`, `passwordPrompt`, `autofillPrompt`, `externalApp`, `confirmCloseWithDownloads`) over
   `MAX_PROMPT_EVENT_BYTES` (64 KiB) is dropped, and so is a `tab.opened` offer over `MAX_OFFER_EVENT_BYTES`

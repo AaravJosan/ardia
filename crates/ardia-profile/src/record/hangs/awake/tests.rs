@@ -1,3 +1,5 @@
+mod timings;
+
 use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -68,6 +70,15 @@ fn on_every_machine(check: impl Fn(&Machine)) {
 
 fn lengths(hangs: &[Hang]) -> Vec<u64> {
     hangs.iter().map(|hang| hang.us).collect()
+}
+
+#[test]
+fn only_a_made_up_sleep_counts_in_tests() {
+    let _machine = Machine::new(true);
+    slept_for_tests(HOUR_NS);
+    for _ in 0..1_000_000 {
+        assert_eq!(slept_ns(), HOUR_NS);
+    }
 }
 
 #[test]
@@ -307,4 +318,26 @@ fn the_unmeasured_tail_leaves_out_only_the_sleep_after_the_last_work() {
             }
         }
     });
+}
+
+#[test]
+fn a_sleep_inside_a_stretch_never_adds_to_it_at_any_edge() {
+    let edges = [
+        0,
+        1,
+        CLOCK_NOISE_NS - 1,
+        CLOCK_NOISE_NS,
+        CLOCK_NOISE_NS + 1,
+        HOUR_NS,
+        u64::MAX - 1,
+        u64::MAX,
+    ];
+    for awake in edges {
+        for slept in edges {
+            for noise in edges {
+                check_sleep_inside(awake, slept, noise);
+            }
+        }
+    }
+    assert_eq!(slept_inside_ns(SECOND_NS, HOUR_NS), 0);
 }
