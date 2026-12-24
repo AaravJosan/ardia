@@ -3131,7 +3131,7 @@ mod tests {
         let page = app.engine_tab(&tab).unwrap();
         app.unbind_tab(&tab);
         ardia_engine::BrowserEngine::close_now(engine.as_ref(), page).unwrap();
-        app.bridge.lock().lifecycle.history_bound.remove(&tab);
+        app.bridge.lock().lifecycle.history_pages.unload(&tab);
         engine.close_profile(id);
         app.mark_dirty();
         world.wait("the tab never got its page back", || {
