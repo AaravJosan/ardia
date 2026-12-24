@@ -10084,8 +10084,7 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
 
         let content_mask = crate::fast::layers::input::hitbox_mask(self);
-        let (bounds, content_mask) =
-            self.hitbox_geometry(bounds + self.hitbox_shift, content_mask);
+        let (bounds, content_mask) = self.hitbox_geometry(bounds + self.hitbox_shift, content_mask);
         let id = self.next_hitbox_id;
         self.next_hitbox_id = self.next_hitbox_id.next();
         let hitbox = Hitbox {
