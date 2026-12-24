@@ -344,6 +344,16 @@ test("Stateright models keep their hot paths optimized under the GPUI test profi
   }
 });
 
+test("cargo test on a developer's machine optimizes the workspace as much as CI does, so a one-line edit doesn't wait on LLVM", () => {
+  const sections = read("Cargo.toml").split(/^\[/m);
+  const level = (name) => sections.find((section) => section.startsWith(`${name}]`))?.match(/^opt-level\s*=\s*(\d)\s*$/m)?.[1];
+  const ci = new Set([...read(".github/workflows/gpui.yml").matchAll(/^\s+CARGO_PROFILE_TEST_OPT_LEVEL: "(\d)"$/gm)].map(([, found]) => found));
+  assert.deepEqual([level("profile.test")], [...ci], "[profile.test] in Cargo.toml follows CARGO_PROFILE_TEST_OPT_LEVEL in gpui.yml");
+  const raised = [...read("scripts/ci/gpui-tests.py").matchAll(/"profile\.test\.package\.([\w-]+)\.opt-level=([1-3])"/g)];
+  assert.ok(raised.length, "gpui-tests.py raises some packages above the workspace");
+  for (const [, name, found] of raised) assert.equal(level(`profile.test.package.${name}`), found, `${name}'s test opt-level in Cargo.toml`);
+});
+
 test("Linux and Windows tab PiP can reach a player without a media session", () => {
   for (const host of ["engine/ardiacore-linux/src/ardia/linux/ac_linux_app_host.cc", "scripts/windows/engine/src/ardia/win/tab_calls.cc"]) {
     assert.match(withoutComments(read(host)), /ardia::desktop::DispatchDesktopTabOp\(/, host);
