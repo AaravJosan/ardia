@@ -32,7 +32,10 @@ pub fn downloads_button(c: &Chrome, spot: ButtonSpot) -> AnyElement {
         &p,
     )
     .debug_selector(|| "downloads-button".into())
-    .when(spot == ButtonSpot::Footer, |this| this.continuous_corners())
+    .when(
+        spot == ButtonSpot::Footer && crate::sidebar::footer_corner::in_window_corner(c),
+        |this| this.continuous_corners(),
+    )
     .observe_control_click(crate::press_telemetry::dead_click::DOWNLOADS)
     .on_mouse_down(MouseButton::Left, {
         let window_id = c.window.id.clone();

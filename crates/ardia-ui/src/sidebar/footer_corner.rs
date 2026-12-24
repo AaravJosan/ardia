@@ -21,6 +21,10 @@ pub fn footer_corner(layout: &ChromeLayout) -> Option<f32> {
     })
 }
 
+pub fn in_window_corner(c: &Chrome) -> bool {
+    footer_corner(c.layout).is_some() && plugin_band(c) <= 0.0
+}
+
 pub fn footer_corner_radius(c: &Chrome, own: f32, chosen: bool) -> f32 {
     match footer_corner(c.layout).filter(|_| plugin_band(c) <= 0.0) {
         Some(corner) if chosen => own.min(corner),
