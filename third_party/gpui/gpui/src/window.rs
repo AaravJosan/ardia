@@ -4569,6 +4569,14 @@ impl Window {
             .and_then(|id| FocusHandle::for_id(id, &cx.focus_handles))
     }
 
+    #[allow(missing_docs)]
+    pub fn focused_element_left_the_frame(&self) -> bool {
+        self.focus_lost_path.last().is_some_and(|leaf| {
+            let still_drawn = self.rendered_frame.dispatch_tree.focusable_node_id(*leaf);
+            still_drawn.is_none() && self.focus.is_none_or(|focused| focused == *leaf)
+        })
+    }
+
     /// While focus-lost listeners are being dispatched, returns the closest ancestor of the
     /// previously focused element that can still receive focus, making it a suitable target
     /// for focus restoration. Returns `None` at all other times, or when no such ancestor exists.
