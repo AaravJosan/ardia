@@ -32,7 +32,7 @@ mkdirSync(join(repo, "scripts", "agent"), { recursive: true });
 mkdirSync(join(repo, "crates", "ardia-ui", "src"), { recursive: true });
 mkdirSync(bin);
 mkdirSync(locks);
-for (const name of ["run", "locked", "ci-status", "ci-log-digest.mjs", "warm-main", "warm-main-lib.mjs", "build-folders", "build-folders-lib.mjs", "reclaim-lib.mjs", "disk-guard.mjs", "free-space.mjs"]) copyFileSync(join(here, name), join(repo, "scripts", "agent", name));
+for (const name of ["run", "deadline", "locked", "ci-status", "ci-log-digest.mjs", "warm-main", "warm-main-lib.mjs", "build-folders", "build-folders-lib.mjs", "reclaim-lib.mjs", "disk-guard.mjs", "free-space.mjs"]) copyFileSync(join(here, name), join(repo, "scripts", "agent", name));
 copyFileSync(join(here, "..", "gpui-checks.sh"), join(repo, "scripts", "gpui-checks.sh"));
 writeFileSync(join(repo, "scripts", "agent", "pick-host"), `#!/bin/bash\necho "$PICK_HOSTS" >> "${pickLog}"\necho "\${FAKE_PICK:-localhost}"\n`);
 chmodSync(join(repo, "scripts", "agent", "pick-host"), 0o755);
@@ -252,6 +252,53 @@ test("a CI run prints its output even when GitHub names no step, and a failed on
   }
   const silent = spawnSync(runScript, ["--ci", "--", "true"], { cwd: repo, env: env({ TMPDIR: logs, FAKE_GH_SIGNED_IN: "1", FAKE_GH_CONCLUSION: "failure" }), encoding: "utf8", timeout: 60_000 });
   assert.match(silent.stderr, /GitHub gave no output for this run; try later: gh run view 5150 --log/);
+  writeFileSync(log, `Command\tSet up job\t2026-12-25T01:02:03.4567890Z setting up\n`);
+  const quiet = spawnSync(runScript, ["--ci", "--", "true"], { cwd: repo, env: env({ TMPDIR: logs, FAKE_GH_SIGNED_IN: "1", FAKE_GH_CONCLUSION: "success", FAKE_GH_LOG: log }), encoding: "utf8", timeout: 60_000 });
+  assert.equal(quiet.status, 0, quiet.stderr);
+  assert.equal(quiet.stdout, "");
+  assert.match(quiet.stderr, /the log holds no output of the command; all GitHub sent is in \S+5150\.log/);
+  assert.doesNotMatch(quiet.stderr, /couldn't read the log|GitHub gave no output/);
+});
+
+test("a digest that crashes is tried once more, and never costs the log or blames GitHub", { skip: !canLock && "needs lockf or flock" }, () => {
+  const [log, logs, tries] = ["crash-log", "crash-logs", "crash-tries"].map((name) => join(scratch, name));
+  const reader = join(repo, "scripts", "agent", "ci-log-digest.mjs");
+  const real = join(scratch, "real-digest.mjs");
+  mkdirSync(logs);
+  copyFileSync(reader, real);
+  const raw = ['exec bash -c "$AGENT_COMMAND"', "##[endgroup]", "test the_only_one ... ok"].map((line) => `Command\tRun\t2026-12-25T01:02:03.4567890Z ${line}\n`).join("");
+  writeFileSync(log, raw);
+  const digestCrashing = (times, crash = "kill -BUS $$") => {
+    writeFileSync(tries, "");
+    writeFileSync(reader, `#!/bin/bash\necho try >> "${tries}"\n[ "$(grep -c "" "${tries}")" -gt ${times} ] || ${crash}\nexec node "${real}" "$@"\n`);
+    const result = spawnSync(runScript, ["--ci", "--", "true"], { cwd: repo, env: env({ TMPDIR: logs, FAKE_GH_SIGNED_IN: "1", FAKE_GH_CONCLUSION: "success", FAKE_GH_LOG: log }), encoding: "utf8", timeout: 60_000 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /the_only_one \.\.\. ok/);
+    assert.doesNotMatch(result.stderr, /GitHub gave no output/);
+    assert.equal(readFileSync(tries, "utf8"), "try\ntry\n");
+    assert.deepEqual(readdirSync(join(logs, "ardia-agent-run-logs")), ["5150.log"]);
+    return { ...result, saved: readFileSync(join(logs, "ardia-agent-run-logs", "5150.log"), "utf8") };
+  };
+  try {
+    assert.equal(digestCrashing(1).saved, "test the_only_one ... ok\n");
+    const always = digestCrashing(2);
+    assert.match(always.stderr, /ci-log-digest\.mjs couldn't read the log \(exit 1(?:35|38)\).*the whole log is in \S+5150\.log/);
+    assert.equal(always.saved, raw);
+    const threw = digestCrashing(2, `exec node -e 'throw new Error("read-only log")'`);
+    assert.match(threw.stderr, /ci-log-digest\.mjs couldn't read the log \(exit 1\)/);
+    assert.doesNotMatch(threw.stderr, /holds no output/);
+    assert.equal(threw.saved, raw);
+    writeFileSync(join(bin, "mv"), `#!/bin/bash\ncase "$*" in *.raw.log*) exit 1 ;; esac\nexec /bin/mv "$@"\n`);
+    chmodSync(join(bin, "mv"), 0o755);
+    writeFileSync(tries, "");
+    const unmoved = spawnSync(runScript, ["--ci", "--", "true"], { cwd: repo, env: env({ TMPDIR: logs, FAKE_GH_SIGNED_IN: "1", FAKE_GH_CONCLUSION: "success", FAKE_GH_LOG: log }), encoding: "utf8", timeout: 60_000 });
+    const named = unmoved.stderr.match(/the whole log is in (\S+)/)?.[1];
+    assert.match(named ?? unmoved.stderr, /5150\.raw\.log$/);
+    assert.equal(readFileSync(named, "utf8"), raw);
+  } finally {
+    rmSync(join(bin, "mv"), { force: true });
+    copyFileSync(real, reader);
+  }
 });
 
 test("a CI run sends its artifact back when it passes and when it fails, and a failed run still fails", { skip: !canLock && "needs lockf or flock" }, () => {
