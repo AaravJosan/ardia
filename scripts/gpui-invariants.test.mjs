@@ -898,6 +898,25 @@ test("macOS display notifications cannot interrupt a pending Metal frame", () =>
   assert.doesNotMatch(commit, /has_follow_up/, "a missed link deadline must reach the direct presenter");
 });
 
+test("macOS screen rates are read in one place, whose worker never asks for the display mode, since macOS can answer late after a wake (#14361)", () => {
+  const dir = "third_party/gpui/gpui_macos/src";
+  const rates = `${dir}/screen_rates.rs`;
+  const asks = /\b(?:minimumRefreshInterval|maximumFramesPerSecond)\b/;
+  const readers = files(dir, (path) => path.endsWith(".rs")).filter((path) => asks.test(production(read(path))));
+  assert.deepEqual(readers, [rates]);
+  const fns = rustFns(production(read(rates)));
+  const body = (name) => fns.find((fn) => fn.name === name).body;
+  assert.match(body("rate_of").replace(/^[^{]*\{/, "").trim(), /^if let Some\(rate\) = RATES\.with_borrow\(\|rates\| rates\.known\(id\)\) \{\s*return rate;/);
+  assert.doesNotMatch(production(read(rates)), /display_mode/, "a window's pacing must not wait for the display mode");
+  for (const name of ["ask_again", "ask"]) assert.doesNotMatch(body(name), /rate_of/);
+  assert.match(body("ask_again"), /let answers = autoreleasepool\(/);
+  assert.match(body("ask_again"), /DispatchQueue::main\(\)\.exec_async\(move \|\| \{\s*drop\(questions\);/);
+  const patch = read("engine/patches/chromium-mac-known-screens-off-main.patch");
+  const versions = (text, list) => text.match(list)[1].split(",").map(Number);
+  assert.deepEqual(versions(read(rates), /SCREENS_OFF_MAIN_TESTED: \[isize; \d\] = \[([\d, ]+)\]/), versions(patch, /kMacOSVersionsWithScreensOffMainTested\[\] = \{([\d, ]+)\}/));
+  assert.equal(quoted(read(rates).match(/ASK_DIRECTLY_SWITCH: &str = .+;/)[0])[0].slice(2), patch.match(/HasSwitch\(\s*\+?\s*"([\w-]+)"\)/)[1]);
+});
+
 test("macOS cancels drawable prefetch before attaching a Metal display link", () => {
   let callers = 0;
   for (const path of rust("third_party/gpui/gpui_macos/src")) {
