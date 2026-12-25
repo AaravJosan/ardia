@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Looper
 import android.view.View
 import android.webkit.WebChromeClient
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.ardia.browser.DevelopmentWebViewEngine
 import com.ardia.browser.FullscreenVideo
 import com.ardia.browser.PageMediaWebView
@@ -16,6 +18,7 @@ import com.ardia.browser.WebViewPageChromeClient
 import com.ardia.browser.holdWindow
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -103,6 +106,28 @@ class FullscreenHoldTest {
         host.show(activity, FullscreenVideo(view) {})
         activity.window.decorView.dispatchWindowVisibilityChanged(View.GONE)
         assertEquals(View.GONE, view.visibilities.last())
+    }
+
+    @Test
+    fun openingTheKeyboardEndsFullscreenOnlyInAnIncognitoPage() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        for (incognito in listOf(false, true)) {
+            val web = PageMediaWebView(activity).apply { noPersonalizedLearning = incognito }
+            val page = pageWith(activity, web)
+            val view = View(activity)
+            val host = FullscreenHost()
+            host.show(activity, shownFullscreen(page, view))
+            fun keyboard(isOpen: Boolean) {
+                val insets = WindowInsetsCompat.Builder().setVisible(WindowInsetsCompat.Type.ime(), isOpen).build()
+                ViewCompat.dispatchApplyWindowInsets(view.parent as View, insets)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            keyboard(isOpen = false)
+            assertNotNull(page.mutableFullscreen.value)
+            keyboard(isOpen = true)
+            assertEquals(incognito, page.mutableFullscreen.value == null)
+            host.hide("test over")
+        }
     }
 
     @Test
