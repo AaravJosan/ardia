@@ -63,7 +63,7 @@ struct IndexKey {
     data_store: String,
     history: Option<Arc<History>>,
     bookmarks: Option<Weak<BookmarkTree>>,
-    redirects: Option<Weak<TypedRedirects>>,
+    redirects: Option<Arc<TypedRedirects>>,
 }
 
 fn same_weak<T>(seen: &Option<Weak<T>>, current: Option<&Arc<T>>) -> bool {
@@ -87,21 +87,23 @@ impl IndexKey {
             data_store,
             history: history.cloned(),
             bookmarks: bookmarks.map(Arc::downgrade),
-            redirects: redirects.map(Arc::downgrade),
+            redirects: redirects.cloned(),
         }
     }
 
-    fn same_inputs(
+    fn same_base(
         &self,
         profile: &ardia_state::ProfileId,
         data_store: &str,
         bookmarks: Option<&Arc<BookmarkTree>>,
-        redirects: Option<&Arc<TypedRedirects>>,
     ) -> bool {
         self.profile == *profile
             && self.data_store == data_store
             && same_weak(&self.bookmarks, bookmarks)
-            && same_weak(&self.redirects, redirects)
+    }
+
+    fn same_redirects(&self, redirects: Option<&Arc<TypedRedirects>>) -> bool {
+        self.redirects.as_ref().map(Arc::as_ptr) == redirects.map(Arc::as_ptr)
     }
 }
 
@@ -359,7 +361,13 @@ fn base_actions(platform: crate::platform::Platform, incognito: bool) -> Vec<Com
         .iter()
         .filter(|spec| !spec.command.id().starts_with("std:"))
         .filter(|spec| spec.offered_on(platform) && !needs_a_window(spec.command))
-        .filter(|spec| !incognito || spec.command != Command::ToggleAdaptiveDarkModeForSite)
+        .filter(|spec| {
+            !incognito
+                || !matches!(
+                    spec.command,
+                    Command::ToggleAdaptiveDarkModeForSite | Command::TogglePinnedRow
+                )
+        })
         .filter(|spec| spec.variants.is_empty() || spec.chooses.is_some())
         .flat_map(|spec| {
             let base = spec.command.id();
@@ -2178,13 +2186,14 @@ mod tests {
         assert!(actions.iter().any(|a| a.id == "setAppearance:dark"));
         assert!(actions.iter().all(|a| !a.id.starts_with("std:")));
         assert!(!actions.iter().any(|a| a.id == "selectTab"));
-        let site_command = Command::ToggleAdaptiveDarkModeForSite.id();
-        assert!(actions.iter().any(|a| a.id == site_command));
-        assert!(
-            !base_actions(Platform::current(), true)
-                .iter()
-                .any(|a| a.id == site_command)
-        );
+        let private = base_actions(Platform::current(), true);
+        for command in [
+            Command::ToggleAdaptiveDarkModeForSite,
+            Command::TogglePinnedRow,
+        ] {
+            assert!(actions.iter().any(|a| a.id == command.id()));
+            assert!(!private.iter().any(|a| a.id == command.id()));
+        }
     }
 
     #[test]

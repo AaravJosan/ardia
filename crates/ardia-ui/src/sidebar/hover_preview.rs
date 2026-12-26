@@ -47,7 +47,8 @@ pub(super) fn card_body(c: &Chrome, tab: &Tab, icon_side: f32) -> gpui::Div {
         c.favicon(tab),
         icon_side,
         c.state.settings.show_full_url_in_tab_hover_menu,
-        c.p,
+        &super::peek_backdrop::hover_card_look(c.look).p,
+        c.state,
     )
     .body()
     .children(preview_of(c, tab))

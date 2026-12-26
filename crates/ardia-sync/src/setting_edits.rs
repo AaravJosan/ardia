@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,8 @@ pub(super) struct SettingEdits {
     without_thread: bool,
     pub(super) looping: bool,
     pub(super) saved: u64,
+    #[cfg(test)]
+    pub(super) once_awaited: Option<super::TestHook>,
 }
 
 const SETTING_EDITS_WAIT: Duration = Duration::from_secs(10);
@@ -29,7 +32,11 @@ impl SyncEngine {
     ) {
         let consent = ardia_telemetry::counts::consent_in_scope();
         let edit = move |engine: &SyncEngine| {
-            let landed = edit(engine, ack);
+            let landed =
+                catch_unwind(AssertUnwindSafe(|| edit(engine, ack))).unwrap_or_else(|_| {
+                    log::error!("[sync] saving a sync setting crashed, so it may not be applied");
+                    false
+                });
             if !landed {
                 ardia_telemetry::counts::add_for(consent.as_ref(), SETTING_EDITS_REFUSED, 1);
             }
@@ -129,7 +136,9 @@ impl SyncEngine {
                 edits.queue.pop_front();
                 edits.saved += 1;
             }
-            self.publish(None);
+            if catch_unwind(AssertUnwindSafe(|| self.publish(None))).is_err() {
+                log::error!("[sync] showing the sync settings crashed; the next change shows them");
+            }
         }
     }
 
@@ -137,6 +146,12 @@ impl SyncEngine {
         let deadline = Instant::now() + SETTING_EDITS_WAIT;
         let mut edits = self.setting_edits.lock();
         while edits.draining {
+            #[cfg(test)]
+            edits
+                .once_awaited
+                .take()
+                .into_iter()
+                .for_each(|tell| tell());
             if self
                 .setting_edits_settled
                 .wait_until(&mut edits, deadline)

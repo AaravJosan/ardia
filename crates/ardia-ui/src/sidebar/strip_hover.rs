@@ -439,8 +439,10 @@ impl RenderOnce for FadingStripCard {
         if running {
             window.request_animation_frame();
         }
-        self.panel
-            .when(alpha < 1.0, |el| el.opacity_group().opacity(alpha))
+        let panel = self.panel;
+        #[cfg(test)]
+        let panel = super::hover_card::text_probe::trace(panel, cx);
+        panel.when(alpha < 1.0, |el| el.opacity_group().opacity(alpha))
     }
 }
 
@@ -498,7 +500,7 @@ pub fn overlay(c: &Chrome, strip_bottom: f32) -> Option<AnyElement> {
                 .position(point(gpui::px(left * scale), gpui::px(top * scale)))
                 .child(animated),
         )
-        .with_priority(2)
+        .with_priority(crate::window::overlay_layers::POPOVER_PRIORITY)
         .into_any_element(),
     )
 }

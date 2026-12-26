@@ -48,8 +48,11 @@ mod ops;
 mod page_chrome;
 #[path = "desktop_peek.rs"]
 mod peek;
+mod profile_folder;
 #[path = "desktop_window_flags.rs"]
 mod window_flags;
+
+pub use profile_folder::profile_folder_on_disk;
 
 pub type Done = Box<dyn FnOnce(EngineResult<Value>) + Send>;
 
@@ -213,6 +216,13 @@ pub fn wire_profile_name(folder: &str) -> &str {
     } else {
         folder.strip_prefix("Profile ").unwrap_or(folder)
     }
+}
+
+pub fn private_original(name: &str) -> Option<&str> {
+    name.strip_prefix("private-")?
+        .split_once('@')
+        .filter(|(number, _)| !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit()))
+        .map(|(_, original)| original)
 }
 
 fn service_profile(profile_dir: &str) -> &str {
@@ -1582,6 +1592,7 @@ impl DesktopShared {
                 }
                 "unresponsive" => events.push(EngineEvent::Unresponsive { tab }),
                 "responsive" => events.push(EngineEvent::Responsive { tab }),
+                "questionShown" => events.push(EngineEvent::PageQuestionShown { tab }),
                 "focus" => events.push(EngineEvent::FocusGained { tab }),
                 other => events.push(EngineEvent::Service(ServiceEvent {
                     topic: format!("tab.{other}"),
@@ -2708,6 +2719,13 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
 
     fn backend(&self) -> EngineBackend {
         self.transport.backend()
+    }
+
+    fn reopens_profiles_unasked(&self) -> bool {
+        matches!(
+            self.transport.backend(),
+            EngineBackend::Linux | EngineBackend::Windows
+        )
     }
 
     fn events(&self) -> &EventBus {
@@ -3837,7 +3855,7 @@ mod tests {
     }
 
     #[test]
-    fn the_windows_host_takes_the_link_peek_keys_and_other_hosts_refuse_them() {
+    fn windows_and_linux_hosts_take_the_link_peek_keys() {
         let (engine, host, _, _) = desktop();
         engine.set_link_keys("alt", "altShift").unwrap();
         let (verb, args, native) = host.calls.lock().last().cloned().unwrap();
@@ -3845,16 +3863,11 @@ mod tests {
         assert_eq!(args, json!({ "peek": "alt", "split": "altShift" }));
         assert_eq!(native, 0);
         *host.linux.lock() = true;
-        let before = host.calls.lock().len();
-        assert!(matches!(
-            engine.set_link_keys("shift", "altShift"),
-            Err(EngineError::Unsupported(_))
-        ));
-        assert_eq!(
-            host.calls.lock().len(),
-            before,
-            "Linux takes no peek.config"
-        );
+        engine.set_link_keys("shift", "altShift").unwrap();
+        let (verb, args, native) = host.calls.lock().last().cloned().unwrap();
+        assert_eq!(verb, "peek.config");
+        assert_eq!(args, json!({ "peek": "shift", "split": "altShift" }));
+        assert_eq!(native, 0);
     }
 
     #[test]
@@ -4577,6 +4590,15 @@ mod tests {
                 hidden + 1,
                 "showing it again after a hide always asks the engine"
             );
+        }
+    }
+
+    #[test]
+    fn windows_and_linux_reopen_a_closed_profile_unasked() {
+        let (engine, host, _, _) = desktop();
+        for linux in [false, true] {
+            *host.linux.lock() = linux;
+            assert!(engine.reopens_profiles_unasked(), "linux: {linux}");
         }
     }
 
