@@ -3,28 +3,18 @@ use ardia_state::state::BrowserState;
 use ardia_state::tabs::Tab;
 use ardia_state::windows::WindowKind;
 use ardia_theme::tokens::radius;
-use gpui::{AnyElement, ImageSource, ObjectFit, Window, div, img, prelude::*};
+use gpui::{AnyElement, ImageSource, ObjectFit, div, img, prelude::*};
 
-use crate::host_data::HostTopics;
 use crate::scale::px;
 use crate::sidebar::{hover_card, row_look, strip_hover};
 use crate::window::chrome::{Chrome, TabHoverCard};
 
 const PREVIEW_HEIGHT: f32 = 135.0;
 
-pub(crate) fn redraw_for_picture(
-    topics: HostTopics,
-    state: &BrowserState,
-    window_id: &WindowId,
-    window: &mut Window,
-) {
-    if topics.contains(HostTopics::PICTURES)
-        && state.settings.previews_pages_on_tab_hover()
+pub(crate) fn shows_pictures(state: &BrowserState, window_id: &WindowId) -> bool {
+    state.settings.previews_pages_on_tab_hover()
         && (hover_card::shown_tab(window_id.as_str()).is_some()
             || strip_hover::shown_tab(window_id.as_str()).is_some())
-    {
-        window.refresh();
-    }
 }
 
 fn preview_allowed(tab: &Tab, window_kind: WindowKind, is_active: bool) -> bool {

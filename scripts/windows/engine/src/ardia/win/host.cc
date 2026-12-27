@@ -17,6 +17,7 @@
 #include "ardia/desktop/ac_desktop_engine_ops.h"
 #include "ardia/desktop/ac_desktop_extension_view_policy.h"
 #include "ardia/desktop/ac_desktop_ruleset_hold.h"
+#include "ardia/desktop/ac_desktop_swipe_back.h"
 #include "ardia/desktop/ac_desktop_tab_calls.h"
 #include "ardia/linux/ac_linux_extensions.h"
 #include "ardia/win/autoplay.h"
@@ -52,6 +53,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/browser_active_state_manager/browser_active_state_manager.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
@@ -62,7 +64,6 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/exclusive_access/exclusive_access_manager.h"
 #include "chrome/browser/ui/unload_controller.h"
-#include "chrome/browser/lifetime/browser_shutdown.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_delegate.h"
 #include "chrome/common/pref_names.h"
 #include "content/public/browser/browser_context.h"
@@ -83,11 +84,13 @@
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
 #include "ui/events/event.h"
+#include "ui/events/event_constants.h"
 #include "ui/events/event_target.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/events/types/event_type.h"
 #include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/widget/desktop_aura/desktop_native_widget_aura.h"
 #include "ui/views/widget/widget.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
@@ -572,6 +575,11 @@ void HostNotesOfferInserted() {
   Host::Get()->OfferInserted();
 }
 
+bool HostRunsExtensionShortcut(const views::FocusManager* focus,
+                               const ui::Accelerator& accelerator) {
+  return Host::Get()->RunExtensionShortcut(focus, accelerator);
+}
+
 void CALLBACK MoveLoopStarting(HWINEVENTHOOK hook,
                                DWORD event,
                                HWND window,
@@ -597,9 +605,14 @@ void Host::Start() {
         Emit("bridge", std::move(event));
       }),
       ProfileDisplayNames());
+  ardia::desktop::InstallDesktopExtensionSidePanel(
+      base::BindRepeating([](base::DictValue event) {
+        Emit("bridge", std::move(event));
+      }));
   g_ardia_win_prompt_window = &PromptWindow;
   g_ardia_win_open_as_offer = &HostOpensAsOffer;
   g_ardia_win_offer_inserted = &HostNotesOfferInserted;
+  g_ardia_win_dispatch_reserved_shortcut = &HostRunsExtensionShortcut;
   move_loop_hook_ = ::SetWinEventHook(
       EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZESTART, CURRENT_MODULE(),
       &MoveLoopStarting, ::GetCurrentProcessId(), ::GetCurrentThreadId(),
@@ -639,6 +652,7 @@ void Host::Start() {
   InstallHostedPageMenus();
   InstallAutoplayPolicy();
   ardia::desktop::InstallDesktopNavigationHold();
+  ardia::desktop::InstallDesktopSwipeBack(base::BindRepeating(&AskQuestion));
   StartRendererEfficiency();
   browsers_observation_.Observe(GlobalBrowserCollection::GetInstance());
 }
@@ -649,7 +663,9 @@ void Host::Stop() {
     move_loop_hook_ = nullptr;
   }
   g_ardia_linux_unhandled_key = nullptr;
+  g_ardia_win_dispatch_reserved_shortcut = nullptr;
   ardia::desktop::UninstallDesktopExtensionInstallPrompt();
+  ardia::desktop::UninstallDesktopExtensionSidePanel();
   while (!parents_.empty()) {
     UnwatchParent(*parents_.begin());
   }
@@ -658,6 +674,57 @@ void Host::Stop() {
   attached_windows_.clear();
   attach_generation_.clear();
   automation_parents_.clear();
+}
+
+bool Host::RunExtensionShortcut(const views::FocusManager* focus,
+                                const ui::Accelerator& accelerator) {
+  for (auto& [browser, hosted] : hosted_) {
+    ui::BaseWindow* window = browser->GetWindow();
+    const views::Widget* page =
+        window ? views::Widget::GetWidgetForNativeWindow(
+                     window->GetNativeWindow())
+               : nullptr;
+    if (!page || page->GetFocusManager() != focus) {
+      continue;
+    }
+    if (hosted.shown.empty() || !hosted.parent ||
+        !::IsWindowEnabled(hosted.parent)) {
+      return false;
+    }
+    if (!hosted.extension_shortcuts) {
+      hosted.extension_shortcuts =
+          std::make_unique<ExtensionActionShortcuts>(browser);
+    }
+    return hosted.extension_shortcuts->Run(accelerator, hosted.shown);
+  }
+  return false;
+}
+
+bool Host::RunExtensionShortcutFor(const base::DictValue& args, HWND parent) {
+  const std::string tab = Text(args, "tab");
+  const int modifiers = args.FindInt("modifiers").value_or(0);
+  const ui::Accelerator accelerator(
+      static_cast<ui::KeyboardCode>(args.FindInt("keyCode").value_or(0)),
+      ardia::desktop::EventFlagsOfKeyModifiers(modifiers) |
+          (args.FindBool("repeat").value_or(false) ? ui::EF_IS_REPEAT : 0));
+  for (auto& [browser, hosted] : hosted_) {
+    if (tab.empty() || hosted.parent != parent || hosted.shown != tab) {
+      continue;
+    }
+    ui::BaseWindow* window = browser->GetWindow();
+    views::Widget* page = window ? views::Widget::GetWidgetForNativeWindow(
+                                       window->GetNativeWindow())
+                                 : nullptr;
+    views::FocusManager* focus = page ? page->GetFocusManager() : nullptr;
+    if (!focus || !::IsWindowEnabled(parent) ||
+        focus->shortcut_handling_suspended()) {
+      return false;
+    }
+    return RunExtensionShortcut(focus, accelerator) ||
+           (focus->HasPriorityHandler(accelerator) &&
+            focus->ProcessAccelerator(accelerator));
+  }
+  return false;
 }
 
 void Host::AttachWindow(HWND window) {
@@ -692,6 +759,10 @@ void Host::DetachWindow(HWND window) {
     hosted.parent = nullptr;
   }
   keyboard_wanted_.erase(window);
+  front_pages_.erase(window);
+  if (users_parent_ == window) {
+    users_parent_ = nullptr;
+  }
   for (const base::WeakPtr<content::WebContents>& contents :
        core_.OffersForParent(ParentId(window))) {
     if (contents) {
@@ -953,6 +1024,10 @@ void Host::CreateTab(base::DictValue args, HWND parent, Reply reply) {
     return;
   }
   std::string profile_name = Text(args, "profile");
+  if (IsQuitting()) {
+    std::move(reply).Run(Error("Ardia is quitting"));
+    return;
+  }
   std::optional<uint64_t> attach_generation;
   if (auto found = attach_generation_.find(parent);
       found != attach_generation_.end()) {
@@ -975,6 +1050,10 @@ void Host::CreateTabInProfile(std::string key,
                               std::optional<uint64_t> attach_generation,
                               Reply reply,
                               Profile* profile) {
+  if (IsQuitting()) {
+    std::move(reply).Run(Error("Ardia is quitting"));
+    return;
+  }
   if (!profile) {
     std::move(reply).Run(Error("the profile did not load"));
     return;
@@ -1100,6 +1179,10 @@ base::DictValue Host::ShowTab(const base::DictValue& args, HWND parent) {
   performance_manager::PageLiveStateDecorator::SetIsActiveTab(contents, true);
   ardiacore::NoteTabInShownSlot(contents);
   ardiacore::NoteTabShownByHost(contents, true);
+  if (auto front = front_pages_.find(parent);
+      front != front_pages_.end() && front->second == key) {
+    ActivateFrontPage(parent);
+  }
   return Ok();
 }
 
@@ -1217,6 +1300,7 @@ base::DictValue Host::Info() {
   base::DictValue result = core_.BuildHostInfo(params);
   result.Set("chromiumVersion", std::string(version_info::GetVersionNumber()));
   result.Set("keepAlive", KeepAliveActive());
+  result.Set("pageInFront", true);
   result.Set("crashesStayInProfile", true);
   return result;
 }
@@ -1296,8 +1380,24 @@ void Host::DispatchWindowOp(const base::DictValue& args,
     std::move(reply).Run(base::Value(Ok()));
     return;
   }
+  if (op == "pageInFront") {
+    const std::string key = Text(args, "key");
+    if (!window || !::IsWindow(window) || !Find(key)) {
+      std::move(reply).Run(base::Value(Error("bad arguments")));
+      return;
+    }
+    WatchParent(window);
+    front_pages_[window] = key;
+    ActivateFrontPage(window);
+    std::move(reply).Run(base::Value(Ok()));
+    return;
+  }
   if (op == "openExtensionView") {
     OpenExtensionView(args, window, std::move(reply));
+    return;
+  }
+  if (op == "extensionShortcut") {
+    std::move(reply).Run(base::Value(RunExtensionShortcutFor(args, window)));
     return;
   }
   if (std::optional<base::Value> result =
@@ -1371,8 +1471,7 @@ ardia::desktop::DesktopWindowOpHooks Host::WindowOpHooks() {
         return host->extension_views_.contains(key);
       },
       base::Unretained(this));
-  hooks.is_shutting_down = base::BindRepeating(
-      [] { return browser_shutdown::HasShutdownStarted(); });
+  hooks.is_shutting_down = base::BindRepeating(&IsQuitting);
   hooks.profile_directory = ProfileDirectoryMapping();
   return hooks;
 }
@@ -1415,7 +1514,7 @@ void Host::FinishOpenExtensionView(
     HWND parent,
     ValueReply reply,
     Profile* profile) {
-  if (browser_shutdown::HasShutdownStarted()) {
+  if (IsQuitting()) {
     std::move(reply).Run(base::Value(Error("Ardia is quitting")));
     return;
   }
@@ -1675,7 +1774,7 @@ Browser* Host::NewPage(HWND parent, Profile* profile) {
   Hosted hosted;
   hosted.parent = parent;
   hosted.profile = profile;
-  hosted_[browser] = hosted;
+  hosted_[browser] = std::move(hosted);
   WatchParent(parent);
   Adopt(browser);
   return browser;
@@ -1829,7 +1928,61 @@ void Host::GiveKeyboard(Browser* browser,
   contents->Focus();
 }
 
+bool Host::IsUsersParent(HWND parent) {
+  if (automation_parents_.contains(parent)) {
+    return false;
+  }
+  HWND front = ::GetForegroundWindow();
+  HWND owner = front ? ::GetAncestor(front, GA_ROOTOWNER) : nullptr;
+  if (owner && front_pages_.contains(owner) &&
+      !automation_parents_.contains(owner)) {
+    users_parent_ = owner;
+  }
+  if (!users_parent_ || !::IsWindow(users_parent_)) {
+    users_parent_ = parent;
+  }
+  return users_parent_ == parent;
+}
+
+void Host::ActivateFrontPage(HWND parent) {
+  auto front = front_pages_.find(parent);
+  if (front == front_pages_.end() || !IsUsersParent(parent)) {
+    return;
+  }
+  content::WebContents* contents = Find(front->second);
+  Browser* browser = contents ? BrowserOf(contents) : nullptr;
+  auto found = browser ? hosted_.find(browser) : hosted_.end();
+  if (found == hosted_.end() || found->second.parent != parent ||
+      found->second.shown != front->second || browser->IsDeleteScheduled() ||
+      browser->GetTabStripModel()->GetActiveWebContents() != contents) {
+    return;
+  }
+  const bool last =
+      GlobalBrowserCollection::GetInstance()->GetLastActiveBrowser() == browser;
+  if (last && ProfileManager::GetLastUsedProfileIfLoaded() ==
+                  browser->GetProfile()) {
+    return;
+  }
+  std::vector<Browser*> others;
+  for (const auto& [other, hosted] : hosted_) {
+    if (other != browser && !other->IsDeleteScheduled()) {
+      others.push_back(other);
+    }
+  }
+  for (Browser* other : others) {
+    BrowserActiveStateManager::From(other)->DidBecomeInactive();
+  }
+  BrowserActiveStateManager* state = BrowserActiveStateManager::From(browser);
+  state->DidBecomeInactive();
+  state->DidBecomeActive();
+}
+
 void Host::ParentActivated(HWND parent) {
+  if (front_pages_.contains(parent)) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&Host::ActivateFrontPage,
+                                  weak_factory_.GetWeakPtr(), parent));
+  }
   if (!keyboard_wanted_.contains(parent)) {
     return;
   }

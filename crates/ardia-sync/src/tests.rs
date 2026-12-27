@@ -159,7 +159,7 @@ fn cycle(macs: &[&Mac]) {
     }
 }
 
-fn folder_files(folder: &Path) -> Vec<PathBuf> {
+pub(super) fn folder_files(folder: &Path) -> Vec<PathBuf> {
     let (mut out, mut stack) = (Vec::new(), vec![folder.to_path_buf()]);
     while let Some(dir) = stack.pop() {
         for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -774,7 +774,8 @@ fn cycle_consent_and_queued_setting_ordering() {
             let _ = waits.send(());
         }));
         let e = a.engine.clone();
-        let running = thread::spawn(move || e.run_cycle_now(false, force));
+        let scope = ardia_telemetry::scope::Carried::here();
+        let running = thread::spawn(move || scope.run(|| e.run_cycle_now(false, force)));
         waiting.recv_timeout(Duration::from_secs(10)).unwrap();
         mid();
         release.send(()).unwrap();
@@ -782,7 +783,7 @@ fn cycle_consent_and_queued_setting_ordering() {
     };
 
     {
-        let started = ardia_telemetry::test_client::start_shared(false);
+        let started = ardia_telemetry::test_client::start_isolated(false);
         let (folder, a) = make_on("Late consent");
         fs::rename(chain_of(&a, folder.path()), folder.path().join("aside")).unwrap();
         run_held(&a, false, &|| {
