@@ -3,9 +3,7 @@
 use std::{
     cell::{Cell, RefCell},
     num::NonZeroIsize,
-    path::PathBuf,
     rc::{Rc, Weak},
-    str::FromStr,
     sync::{Arc, Once, atomic::AtomicBool},
     time::{Duration, Instant},
 };
@@ -14,7 +12,6 @@ use anyhow::{Context as _, Result};
 use futures::channel::oneshot::{self, Receiver};
 use gpui_util::ResultExt;
 use raw_window_handle as rwh;
-use smallvec::SmallVec;
 use windows::{
     Win32::{
         Foundation::*,
@@ -62,7 +59,7 @@ pub struct WindowsWindowState {
     pub pending_surrogate: Cell<Option<u16>>,
     pub last_reported_modifiers: Cell<Option<Modifiers>>,
     pub last_reported_capslock: Cell<Option<Capslock>>,
-    pub hovered: Cell<bool>,
+    pub(crate) mouse_tracking: Cell<Option<MouseArea>>,
     pub last_visibility: Cell<Option<WindowVisibility>>,
     pub(crate) fast_teardown: crate::fast::teardown::Teardown,
     pub direct_manipulation: DirectManipulationHandler,
@@ -99,6 +96,12 @@ pub struct WindowsWindowState {
     pub exited: Cell<bool>,
     pub exit_after_capture: Cell<bool>,
     pub releasing_capture_for_mouse_up: Cell<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MouseArea {
+    Client,
+    NonClient,
 }
 
 pub(crate) struct WindowsWindowInner {
@@ -163,7 +166,6 @@ impl WindowsWindowState {
         let pending_surrogate = None;
         let last_reported_modifiers = None;
         let last_reported_capslock = None;
-        let hovered = false;
         let click_state = ClickState::new();
         let nc_button_pressed = None;
         let fullscreen = None;
@@ -193,7 +195,7 @@ impl WindowsWindowState {
             pending_surrogate: Cell::new(pending_surrogate),
             last_reported_modifiers: Cell::new(last_reported_modifiers),
             last_reported_capslock: Cell::new(last_reported_capslock),
-            hovered: Cell::new(hovered),
+            mouse_tracking: Cell::new(None),
             last_visibility: Cell::new(None),
             fast_teardown: crate::fast::teardown::Teardown::default(),
             renderer: RefCell::new(renderer),
@@ -447,7 +449,8 @@ pub(crate) struct Callbacks {
     pub(crate) display_changed: Cell<Option<Box<dyn FnMut()>>>,
     pub(crate) should_close: Cell<Option<Box<dyn FnMut() -> bool>>>,
     pub(crate) close: Cell<Option<Box<dyn FnOnce()>>>,
-    pub(crate) hit_test_window_control: Cell<Option<Box<dyn FnMut() -> Option<WindowControlArea>>>>,
+    pub(crate) hit_test_window_control:
+        Cell<Option<Box<dyn FnMut(Point<Pixels>) -> Option<WindowControlArea>>>>,
     pub(crate) appearance_changed: Cell<Option<Box<dyn FnMut()>>>,
 }
 
@@ -764,6 +767,10 @@ impl PlatformWindow for WindowsWindow {
         self.state.bounds()
     }
 
+    fn cross_window_bounds(&self) -> (Bounds<Pixels>, f32) {
+        (self.bounds(), self.scale_factor())
+    }
+
     fn is_maximized(&self) -> bool {
         self.state.is_maximized()
     }
@@ -946,6 +953,7 @@ impl PlatformWindow for WindowsWindow {
             .executor
             .spawn(async move {
                 this.set_window_placement().log_err();
+                let front = window_that_takes_keys(hwnd);
 
                 unsafe {
                     // If the window is minimized, restore it.
@@ -953,9 +961,11 @@ impl PlatformWindow for WindowsWindow {
                         ShowWindowAsync(hwnd, SW_RESTORE).ok().log_err();
                     }
 
-                    SetActiveWindow(hwnd).ok();
-                    SetFocus(Some(hwnd)).ok();
-                    if SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd {
+                    if front == hwnd {
+                        SetActiveWindow(hwnd).ok();
+                        SetFocus(Some(hwnd)).ok();
+                    }
+                    if SetForegroundWindow(front).as_bool() && GetForegroundWindow() == front {
                         return;
                     }
                 }
@@ -991,7 +1001,7 @@ impl PlatformWindow for WindowsWindow {
 
                 // todo(windows)
                 // crate `windows 0.56` reports true as Err
-                unsafe { SetForegroundWindow(hwnd).as_bool() };
+                unsafe { SetForegroundWindow(front).as_bool() };
             })
             .detach();
     }
@@ -1001,18 +1011,24 @@ impl PlatformWindow for WindowsWindow {
             return;
         }
 
-        let hwnd = self.0.hwnd;
+        let this = Rc::downgrade(&self.0);
         self.0
             .executor
             .spawn(async move {
+                let Some(this) = this.upgrade() else {
+                    return;
+                };
+                if this.state.fast_teardown.closed() || this.hwnd == unsafe { GetActiveWindow() } {
+                    return;
+                }
                 let info = FLASHWINFO {
                     cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
-                    hwnd,
+                    hwnd: this.hwnd,
                     dwFlags: FLASHW_ALL,
                     uCount: 1,
                     dwTimeout: 0,
                 };
-                unsafe { FlashWindowEx(&info).ok().log_err() };
+                let _ = unsafe { FlashWindowEx(&info) };
             })
             .detach();
     }
@@ -1026,7 +1042,7 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn is_hovered(&self) -> bool {
-        self.state.hovered.get()
+        self.state.mouse_tracking.get().is_some()
     }
 
     fn background_appearance(&self) -> WindowBackgroundAppearance {
@@ -1048,6 +1064,7 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
+        let background_appearance = crate::fast::backdrop::drawn_appearance(background_appearance);
         self.state.background_appearance.set(background_appearance);
         let hwnd = self.0.hwnd;
 
@@ -1082,6 +1099,9 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn minimize(&self) {
+        if self.state.fast_teardown.closed() {
+            return;
+        }
         unsafe { ShowWindowAsync(self.0.hwnd, SW_MINIMIZE).ok().log_err() };
     }
 
@@ -1092,11 +1112,17 @@ impl PlatformWindow for WindowsWindow {
                     && !self.state.is_maximized()
                     && !IsIconic(self.0.hwnd).as_bool()
                 {
-                    let hwnd = self.0.hwnd;
+                    let this = Rc::downgrade(&self.0);
                     self.0
                         .executor
                         .spawn(async move {
-                            crate::fast::unfocused_open::maximize_without_activating(hwnd)
+                            let Some(this) = this.upgrade() else {
+                                return;
+                            };
+                            if this.state.fast_teardown.closed() {
+                                return;
+                            }
+                            crate::fast::unfocused_open::maximize_without_activating(this.hwnd)
                                 .log_err();
                         })
                         .detach();
@@ -1225,7 +1251,10 @@ impl PlatformWindow for WindowsWindow {
         self.state.callbacks.close.set(Some(callback));
     }
 
-    fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {
+    fn on_hit_test_window_control(
+        &self,
+        callback: Box<dyn FnMut(Point<Pixels>) -> Option<WindowControlArea>>,
+    ) {
         self.0
             .state
             .callbacks
@@ -1280,6 +1309,10 @@ impl PlatformWindow for WindowsWindow {
         view: std::ptr::NonNull<std::ffi::c_void>,
     ) -> Option<Box<dyn std::any::Any>> {
         self.native_views.attach(&self.0, id, view)
+    }
+
+    fn new_external_surface(&self) -> Result<Rc<dyn PlatformExternalSurface>> {
+        Ok(Rc::new(crate::external_surface::CompositionHost::new()?))
     }
 
     fn set_focused_native_view(&self, id: Option<NativeViewId>) {
@@ -1472,14 +1505,28 @@ impl accesskit::ActionHandler for A11yActionHandler {
 }
 
 #[implement(IDropTarget)]
-struct WindowsDragDropHandler(pub Rc<WindowsWindowInner>);
+struct WindowsDragDropHandler {
+    window: Rc<WindowsWindowInner>,
+    takes_drag: Cell<bool>,
+}
 
 impl WindowsDragDropHandler {
-    fn handle_drag_drop(&self, input: PlatformInput) {
-        if let Some(mut func) = self.0.state.callbacks.input.take() {
-            func(input);
-            self.0.state.callbacks.input.set(Some(func));
-        }
+    #[must_use]
+    fn handle_drag_drop(&self, event: FileDropEvent) -> bool {
+        let Some(mut func) = self.window.state.callbacks.input.take() else {
+            return false;
+        };
+        let result = func(PlatformInput::FileDrop(event));
+        self.window.state.callbacks.input.set(Some(func));
+        !result.propagate
+    }
+
+    fn position(&self, mut cursor: POINT) -> Point<Pixels> {
+        unsafe { ScreenToClient(self.window.hwnd, &mut cursor) }
+            .ok()
+            .log_err();
+        let scale_factor = self.window.state.scale_factor.get();
+        logical_point(cursor.x as f32, cursor.y as f32, scale_factor)
     }
 }
 
@@ -1492,54 +1539,18 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
+        let idata_obj = pdataobj.ok()?;
+        let cursor = POINT { x: pt.x, y: pt.y };
+        let entered = external_drop::entered(idata_obj, self.position(cursor));
+        self.takes_drag.set(entered.is_some());
+        let taken = entered.is_some_and(|event| self.handle_drag_drop(event));
         unsafe {
-            let idata_obj = pdataobj.ok()?;
-            let config = FORMATETC {
-                cfFormat: CF_HDROP.0,
-                ptd: std::ptr::null_mut() as _,
-                dwAspect: DVASPECT_CONTENT.0,
-                lindex: -1,
-                tymed: TYMED_HGLOBAL.0 as _,
-            };
-            let cursor_position = POINT { x: pt.x, y: pt.y };
-            if idata_obj.QueryGetData(&config as _) == S_OK {
-                *pdweffect = DROPEFFECT_COPY;
-                let Some(mut idata) = idata_obj.GetData(&config as _).log_err() else {
-                    return Ok(());
-                };
-                if idata.u.hGlobal.is_invalid() {
-                    return Ok(());
-                }
-                let hdrop = HDROP(idata.u.hGlobal.0);
-                let mut paths = SmallVec::<[PathBuf; 2]>::new();
-                with_file_names(hdrop, |file_name| {
-                    if let Some(path) = PathBuf::from_str(&file_name).log_err() {
-                        paths.push(path);
-                    }
-                });
-                ReleaseStgMedium(&mut idata);
-                let mut cursor_position = cursor_position;
-                ScreenToClient(self.0.hwnd, &mut cursor_position)
-                    .ok()
-                    .log_err();
-                let scale_factor = self.0.state.scale_factor.get();
-                let input = PlatformInput::FileDrop(FileDropEvent::Entered {
-                    position: logical_point(
-                        cursor_position.x as f32,
-                        cursor_position.y as f32,
-                        scale_factor,
-                    ),
-                    paths: ExternalPaths(paths),
-                });
-                self.handle_drag_drop(input);
-            } else {
-                *pdweffect = DROPEFFECT_NONE;
-            }
+            *pdweffect = external_drop::effect(*pdweffect, taken);
             crate::fast::drop_target_helper::drag_enter(
-                &self.0.drop_target_helper,
-                self.0.hwnd,
+                &self.window.drop_target_helper,
+                self.window.hwnd,
                 idata_obj,
-                &cursor_position,
+                &cursor,
                 *pdweffect,
             );
         }
@@ -1552,36 +1563,26 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        let mut cursor_position = POINT { x: pt.x, y: pt.y };
+        let cursor = POINT { x: pt.x, y: pt.y };
+        let position = self.position(cursor);
+        let taken =
+            self.takes_drag.get() && self.handle_drag_drop(FileDropEvent::Pending { position });
         unsafe {
-            *pdweffect = DROPEFFECT_COPY;
+            *pdweffect = external_drop::effect(*pdweffect, taken);
             crate::fast::drop_target_helper::drag_over(
-                &self.0.drop_target_helper,
-                &cursor_position,
+                &self.window.drop_target_helper,
+                &cursor,
                 *pdweffect,
             );
-            ScreenToClient(self.0.hwnd, &mut cursor_position)
-                .ok()
-                .log_err();
         }
-        let scale_factor = self.0.state.scale_factor.get();
-        let input = PlatformInput::FileDrop(FileDropEvent::Pending {
-            position: logical_point(
-                cursor_position.x as f32,
-                cursor_position.y as f32,
-                scale_factor,
-            ),
-        });
-        self.handle_drag_drop(input);
-
         Ok(())
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
-        crate::fast::drop_target_helper::drag_leave(&self.0.drop_target_helper);
-        let input = PlatformInput::FileDrop(FileDropEvent::Exited);
-        self.handle_drag_drop(input);
-
+        crate::fast::drop_target_helper::drag_leave(&self.window.drop_target_helper);
+        if self.takes_drag.take() {
+            let _ = self.handle_drag_drop(FileDropEvent::Exited);
+        }
         Ok(())
     }
 
@@ -1593,29 +1594,19 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
         let idata_obj = pdataobj.ok()?;
-        let mut cursor_position = POINT { x: pt.x, y: pt.y };
+        let cursor = POINT { x: pt.x, y: pt.y };
+        let takes_drag = self.takes_drag.take();
+        let position = self.position(cursor);
+        let taken = takes_drag && self.handle_drag_drop(FileDropEvent::Submit { position });
         unsafe {
-            *pdweffect = DROPEFFECT_COPY;
+            *pdweffect = external_drop::effect(*pdweffect, taken);
             crate::fast::drop_target_helper::drop(
-                &self.0.drop_target_helper,
+                &self.window.drop_target_helper,
                 idata_obj,
-                &cursor_position,
+                &cursor,
                 *pdweffect,
             );
-            ScreenToClient(self.0.hwnd, &mut cursor_position)
-                .ok()
-                .log_err();
         }
-        let scale_factor = self.0.state.scale_factor.get();
-        let input = PlatformInput::FileDrop(FileDropEvent::Submit {
-            position: logical_point(
-                cursor_position.x as f32,
-                cursor_position.y as f32,
-                scale_factor,
-            ),
-        });
-        self.handle_drag_drop(input);
-
         Ok(())
     }
 }
@@ -1853,7 +1844,10 @@ fn get_module_handle() -> HMODULE {
 
 fn register_drag_drop(window: &Rc<WindowsWindowInner>) -> Result<()> {
     let window_handle = window.hwnd;
-    let handler = WindowsDragDropHandler(window.clone());
+    let handler = WindowsDragDropHandler {
+        window: window.clone(),
+        takes_drag: Cell::new(false),
+    };
     // The lifetime of `IDropTarget` is handled by Windows, it won't release until
     // we call `RevokeDragDrop`.
     // So, it's safe to drop it here.
@@ -2042,6 +2036,17 @@ fn is_cloaked(hwnd: HWND) -> bool {
     .is_ok_and(|()| cloaked != 0)
 }
 
+fn window_that_takes_keys(hwnd: HWND) -> HWND {
+    if unsafe { IsWindowEnabled(hwnd) }.as_bool() {
+        return hwnd;
+    }
+    let dialog = unsafe { GetLastActivePopup(hwnd) };
+    let takes_keys = !dialog.is_invalid()
+        && unsafe { IsWindowVisible(dialog) }.as_bool()
+        && unsafe { IsWindowEnabled(dialog) }.as_bool();
+    if takes_keys { dialog } else { hwnd }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2114,6 +2119,51 @@ mod tests {
             }
         }
         unsafe { DestroyWindow(parent) }.unwrap();
+    }
+
+    #[test]
+    fn a_window_blocked_by_its_dialog_gives_the_keyboard_to_the_dialog() {
+        use super::window_that_takes_keys;
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetActiveWindow};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SW_HIDE, ShowWindow, WINDOW_EX_STYLE, WS_POPUP,
+            WS_VISIBLE,
+        };
+        use windows::core::w;
+
+        let window = |owner: Option<HWND>| unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("asks"),
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                10,
+                10,
+                owner,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        let owner = window(None);
+        let dialog = window(Some(owner));
+        unsafe { SetActiveWindow(dialog) }.unwrap();
+        assert_eq!(window_that_takes_keys(owner), owner, "nothing blocks it");
+        let _ = unsafe { EnableWindow(owner, false) };
+        assert_eq!(
+            window_that_takes_keys(owner),
+            dialog,
+            "the dialog blocks it"
+        );
+        let _ = unsafe { ShowWindow(dialog, SW_HIDE) };
+        assert_eq!(window_that_takes_keys(owner), owner, "nobody sees that one");
+        unsafe { DestroyWindow(dialog) }.unwrap();
+        assert_eq!(window_that_takes_keys(owner), owner, "it is gone");
+        unsafe { DestroyWindow(owner) }.unwrap();
     }
 
     #[test]

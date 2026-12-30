@@ -3,11 +3,12 @@ use x11rb::connection::RequestConnection;
 
 use crate::linux::{X11ClientStatePtr, open_pickers::OpenPickers};
 use gpui::{
-    AnyWindowHandle, Bounds, Decorations, DevicePixels, ForegroundExecutor, GpuSpecs, Modifiers,
-    Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow,
-    Point, PromptButton, PromptLevel, RequestFrameOptions, ResizeEdge, ScaledPixels, Scene, Size,
-    Tiling, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowKind, WindowParams, WindowVisibility, popup::PopupNotSupportedError, px,
+    AnyWindowHandle, Bounds, Decorations, DevicePixels, FileDropEvent, ForegroundExecutor,
+    GpuSpecs, Modifiers, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput,
+    PlatformInputHandler, PlatformWindow, Point, PromptButton, PromptLevel, RequestFrameOptions,
+    ResizeEdge, ScaledPixels, Scene, Size, Tiling, WindowAppearance, WindowBackgroundAppearance,
+    WindowBounds, WindowDecorations, WindowKind, WindowParams, WindowVisibility,
+    popup::PopupNotSupportedError, px,
 };
 use gpui_wgpu::{CompositorGpuHint, DeviceRecovery, WgpuRenderer, WgpuSurfaceConfig, wgpu};
 
@@ -49,12 +50,13 @@ x11rb::atom_manager! {
         XdndTypeList,
         XdndActionCopy,
         TextUriList: b"text/uri-list",
+        MozUrl: b"text/x-moz-url",
+        INCR,
         UTF8_STRING,
         TEXT,
         STRING,
         TEXT_PLAIN_UTF8: b"text/plain;charset=utf-8",
         TEXT_PLAIN: b"text/plain",
-        XDND_DATA,
         WM_PROTOCOLS,
         WM_DELETE_WINDOW,
         WM_CHANGE_STATE,
@@ -1176,6 +1178,15 @@ impl X11Window {
 }
 
 impl X11WindowStatePtr {
+    pub(crate) fn trim_memory(&self) {
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            let visibility = state.visibility;
+            if let Some(renderer) = state.renderer.as_mut() {
+                renderer.trim_memory(visibility);
+            }
+        }
+    }
+
     pub(crate) fn begin_window_move(&self) {
         if crate::fast::x11_window_move::started(self) {
             return;
@@ -1463,6 +1474,19 @@ impl X11WindowStatePtr {
         }
     }
 
+    #[must_use]
+    pub(crate) fn takes_file_drop(&self, event: FileDropEvent) -> bool {
+        if self.is_blocked() {
+            return false;
+        }
+        let Some(mut callback) = self.callbacks.borrow_mut().input.take() else {
+            return false;
+        };
+        let result = callback(PlatformInput::FileDrop(event));
+        self.callbacks.borrow_mut().input = Some(callback);
+        !result.propagate
+    }
+
     pub fn handle_input(&self, input: PlatformInput) {
         if self.is_blocked() {
             return;
@@ -1622,6 +1646,7 @@ impl X11WindowStatePtr {
         if let Some(renderer) = &mut state.renderer {
             renderer.update_drawable_size(gpu_size);
         }
+        self.native_views.fit_square_window(gpu_size);
         if let Some(value) = state.last_sync_counter.take() {
             check_reply(
                 || "X11 sync SetCounter failed.",
@@ -1870,6 +1895,18 @@ impl PlatformWindow for X11Window {
             .upgrade()
             .map(|ref_cell| ref_cell.borrow().modifiers)
             .unwrap_or_default()
+    }
+
+    fn live_modifiers(&self) -> Modifiers {
+        get_reply(
+            || "X11 QueryPointer failed.",
+            self.0.xcb.query_pointer(self.0.x_window),
+        )
+        .log_err()
+        .map_or_else(
+            || self.modifiers(),
+            |reply| super::event::modifiers_from_state(reply.mask),
+        )
     }
 
     fn capslock(&self) -> gpui::Capslock {
@@ -2272,6 +2309,10 @@ impl PlatformWindow for X11Window {
         self.0.native_views.attach(id, view)
     }
 
+    fn native_view_frame_shown(&self, id: gpui::NativeViewId) -> Option<bool> {
+        self.0.native_views.frame_shown(id)
+    }
+
     fn leave_keys_to_pointer(&self, leaves: bool) {
         self.0.native_views.leave_keys_to_pointer(leaves);
     }
@@ -2579,7 +2620,7 @@ impl PlatformWindow for X11Window {
     fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
         let mut state = self.0.state.borrow_mut();
         if let Some(adapter) = state.accesskit_adapter.as_mut() {
-            adapter.update_if_active(|| tree_update);
+            adapter.update_if_active(|| crate::fast::a11y::for_at_spi(tree_update));
         }
     }
 
@@ -2620,7 +2661,7 @@ struct TrivialActivationHandler {
 
 impl accesskit::ActivationHandler for TrivialActivationHandler {
     fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
-        (self.callback)()
+        (self.callback)().map(crate::fast::a11y::for_at_spi)
     }
 }
 

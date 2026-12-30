@@ -4,16 +4,11 @@ import { fingerprint, lookUp, newest, notice, orRunEverything, passed } from "./
 
 export const WORKFLOWS = {
   kani: {
-    workflow: "Kani",
+    workflow: "Formal verification",
+    workflowPath: ".github/workflows/verify-formal.yml",
     scopeJob: "which proofs run",
     title: "Kani job scopes",
     groups: ({ matrix }) => matrix.map((job) => ({ key: job.name, covers: job, checks: [`Kani (${job.name})`], entries: [job] })),
-  },
-  fixtures: {
-    workflow: "Linux engine fixtures",
-    scopeJob: "Linux engine fixture scope",
-    title: "Linux engine fixture scopes",
-    groups: ({ matrix, only }) => (matrix.length ? [{ key: "shards", covers: { matrix, only }, checks: matrix.map((shard) => `Linux engine fixtures (${shard})`), entries: matrix }] : []),
   },
 };
 
